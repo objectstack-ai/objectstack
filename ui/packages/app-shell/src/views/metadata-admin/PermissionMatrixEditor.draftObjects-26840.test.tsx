@@ -76,6 +76,13 @@ vi.mock('./useMetadata', () => ({
 vi.mock('./AssignedUsersSection', () => ({ AssignedUsersSection: () => null }));
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/spec/kernel';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
@@ -88,14 +95,13 @@ function freshServer(): Server {
   };
 }
 
-function renderMatrix(opts: { packageId?: string; studio?: boolean } = {}) {
+function renderMatrix(opts: { packageId?: string } = {}) {
   return render(
     <MemoryRouter>
       <PermissionMatrixEditPage
         type="permission"
         name="sales_perms"
         packageId={opts.packageId}
-        studio={opts.studio ? { tab: 'objects', onTabChange: () => {} } : undefined}
       />
     </MemoryRouter>,
   );
@@ -113,15 +119,6 @@ describe('PermissionMatrixEditPage — draft objects at the package door (object
     const invoiceMarks = draftMarks(rowOf('Invoice'));
     expect(invoiceMarks).toHaveLength(1);
     expect(invoiceMarks[0]).toHaveTextContent('(draft)');
-    expect(draftMarks(rowOf('Account'))).toHaveLength(0);
-  });
-
-  it('badges the draft-only row in the Studio layout too', async () => {
-    clientImpl = makeClient(freshServer());
-    renderMatrix({ packageId: 'app.a', studio: true });
-
-    await screen.findByText('Invoice');
-    expect(draftMarks(rowOf('Invoice'))).toHaveLength(1);
     expect(draftMarks(rowOf('Account'))).toHaveLength(0);
   });
 

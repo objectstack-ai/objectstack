@@ -33,6 +33,11 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
+// First loads of the source's dynamic imports, paid at collection
+// (`check:test-source-alias`).
+import '@object-ui/core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { ObjectSchema } from '@objectstack/spec/data';
 
@@ -105,9 +110,9 @@ describe('a new validation rule waits for its condition (objectui#11820)', () =>
     expect(screen.getByDisplayValue('validation_2')).toBeInTheDocument();
     // The hold's own sentence, naming the rule, and its hint under the guard.
     expect(screen.getByTestId('rule-held')).toHaveTextContent(
-      'Not saved yet: the rule “validation_2” needs a condition. Your changes are kept here and saved once it is filled in.',
+      'Not ready to save: the rule “validation_2” needs a condition. Your changes are kept here; fill it in, then Save.',
     );
-    expect(screen.getByTestId('rule-held-hint')).toHaveTextContent('Required. Changes are saved once this has a value.');
+    expect(screen.getByTestId('rule-held-hint')).toHaveTextContent('Required. Nothing is saved until this has a value.');
   });
 
   it('starts on Create + Update', () => {

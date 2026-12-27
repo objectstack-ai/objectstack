@@ -60,6 +60,13 @@ export interface SharedAdvancingRun {
     flowVersion?: number;
     startedAt: string;
     trigger: ExecutionLogEntry['trigger'];
+    /**
+     * The organization the run's row is stamped with, `null` where it names
+     * none: whose members another process may serve the run to meanwhile.
+     * Absent where it could not be told, and on an entry an earlier release
+     * wrote; such a run is then served to no reader the organization bounds.
+     */
+    organizationId?: string | null;
 }
 
 /** Options of {@link shareAdvancingRuns}. */
@@ -115,8 +122,9 @@ export class AdvancingRuns {
      * claim took the pause. With a KV attached, also write its entry and renew
      * it until {@link release}. A failed write is logged and the resume goes
      * on: other processes then read the stored rows, as before #40798.
+     * `organizationId` is carried on the entry ({@link SharedAdvancingRun.organizationId}).
      */
-    async hold(runId: string, run: SuspendedRun): Promise<void> {
+    async hold(runId: string, run: SuspendedRun, organizationId?: string | null): Promise<void> {
         this.local.set(runId, run);
         const shared = this.shared;
         if (!shared) return;
@@ -126,6 +134,7 @@ export class AdvancingRuns {
             ...(run.flowVersion !== undefined ? { flowVersion: run.flowVersion } : {}),
             startedAt: run.startedAt,
             trigger: buildRunTrigger(run.context),
+            ...(organizationId !== undefined ? { organizationId } : {}),
         };
         const key = ADVANCING_RUN_KEY_PREFIX + runId;
         let entry;

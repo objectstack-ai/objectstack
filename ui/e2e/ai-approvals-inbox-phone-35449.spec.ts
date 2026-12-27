@@ -108,11 +108,11 @@ const BASE = {
   tabsTrigger: grab(`${UI}/tabs.tsx`, /"(inline-flex items-center justify-center whitespace-nowrap rounded-sm[^"]+)"/, ['px-3']),
   tableBox: grab(`${UI}/table.tsx`, /<div className=\{cn\("(relative w-full overflow-auto)"/, ['overflow-auto']),
   table: grab(`${UI}/table.tsx`, /cn\("(w-full caption-bottom text-sm)"/, ['w-full']),
-  th: grab(`${UI}/table.tsx`, /"(h-12 px-4 text-left align-middle[^"]+)"/, ['px-4']),
+  th: grab(`${UI}/table.tsx`, /"(h-12 px-4 text-start align-middle[^"]+)"/, ['px-4']),
   td: grab(`${UI}/table.tsx`, /cn\("(p-4 align-middle[^"]+)"/, ['p-4']),
   sheet: grab(`${UI}/sheet.tsx`, /const sheetVariants = cva\(\s*"([^"]+)"/, ['fixed']),
   sheetRight: grab(`${UI}/sheet.tsx`, /right:\s*"([^"]+)"/, ['w-3/4']),
-  sheetHeader: grab(`${UI}/sheet.tsx`, /"(flex flex-col space-y-2 text-center sm:text-left)"/, ['flex-col']),
+  sheetHeader: grab(`${UI}/sheet.tsx`, /"(flex flex-col space-y-2 text-center sm:text-start)"/, ['flex-col']),
   sheetTitle: grab(`${UI}/sheet.tsx`, /cn\("(text-lg font-semibold text-foreground)"/, ['text-lg']),
   sheetDescription: grab(`${UI}/sheet.tsx`, /cn\("(text-sm text-muted-foreground)", className\)/, ['text-sm']),
 };
@@ -172,7 +172,7 @@ const ROWS = [
   { id: 'a3', tool: 'action_invoice_send', action: 'send_invoice', object: 'invoice', status: 'Executed', pending: false },
 ];
 
-const icon = '<svg class="h-3.5 w-3.5 mr-1" width="14" height="14"></svg>';
+const icon = '<svg class="h-3.5 w-3.5 me-1" width="14" height="14"></svg>';
 
 /** The inbox in its card variant, inside the page's 16 px gutter. `tableAtPhone` shows the desktop face below `md` — the pre-fix arm. */
 function inbox(l: Labels, opts: { tableAtPhone?: boolean; rows?: typeof ROWS } = {}): string {

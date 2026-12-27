@@ -9,10 +9,10 @@
 import React from 'react';
 
 /**
- * The left padding a text input reserves for a symbol drawn over its start —
+ * The start padding a text input reserves for a symbol drawn over its start —
  * a currency adornment such as `$`, `US$`, `CHF` (objectstack#36678).
  *
- * The invariant: the input's text starts AFTER the symbol's right edge, plus a
+ * The invariant: the input's text starts AFTER the symbol's far edge, plus a
  * gap, for every symbol `Intl` can hand back. A fixed inset holds that only
  * for symbols as narrow as `$`; `currencySymbol()` answers by currency AND
  * display locale (`US$` under zh-CN, `CA$` / `CHF` under en-US), so the width
@@ -20,22 +20,23 @@ import React from 'react';
  *
  * Spacing stays on static Tailwind utilities (no inline style), so the inset
  * is one rung of {@link INSET_LADDER}: the narrowest rung, at or above the
- * caller's floor, that clears the measured right edge plus the gap.
+ * caller's floor, that clears the measured far edge plus the gap. The
+ * start is the left, and the right in a right-to-left page (objectstack#44399).
  */
 export const INSET_LADDER = [
-  { className: 'pl-6', rem: 1.5 },
-  { className: 'pl-7', rem: 1.75 },
-  { className: 'pl-8', rem: 2 },
-  { className: 'pl-9', rem: 2.25 },
-  { className: 'pl-10', rem: 2.5 },
-  { className: 'pl-11', rem: 2.75 },
-  { className: 'pl-12', rem: 3 },
-  { className: 'pl-14', rem: 3.5 },
-  { className: 'pl-16', rem: 4 },
-  { className: 'pl-20', rem: 5 },
-  { className: 'pl-24', rem: 6 },
-  { className: 'pl-28', rem: 7 },
-  { className: 'pl-32', rem: 8 },
+  { className: 'ps-6', rem: 1.5 },
+  { className: 'ps-7', rem: 1.75 },
+  { className: 'ps-8', rem: 2 },
+  { className: 'ps-9', rem: 2.25 },
+  { className: 'ps-10', rem: 2.5 },
+  { className: 'ps-11', rem: 2.75 },
+  { className: 'ps-12', rem: 3 },
+  { className: 'ps-14', rem: 3.5 },
+  { className: 'ps-16', rem: 4 },
+  { className: 'ps-20', rem: 5 },
+  { className: 'ps-24', rem: 6 },
+  { className: 'ps-28', rem: 7 },
+  { className: 'ps-32', rem: 8 },
 ] as const;
 
 export type InsetClass = (typeof INSET_LADDER)[number]['className'];
@@ -51,7 +52,7 @@ const ESTIMATED_REM_PER_CHAR = 0.65;
 export interface AdornmentInsetOptions {
   /** The narrowest rung: what a `$`-wide symbol has always been given at this call site. */
   floor: InsetClass;
-  /** The symbol's own left offset inside the wrapper, in rem (`left-3` = 0.75). */
+  /** The symbol's own start offset inside the wrapper, in rem (`start-3` = 0.75). */
   startRem: number;
   /** Clear space between the symbol and the first typed character, in rem. */
   gapRem: number;
@@ -101,8 +102,11 @@ export function useAdornmentInset(
       // Zero width: not laid out (hidden, or no layout engine). Keep the estimate.
       if (!(span.width > 0)) return;
       const box = el.parentElement?.getBoundingClientRect();
-      const rightPx = box ? span.right - box.left : span.width + startRem * rootFontPx();
-      const insetClass = pickInsetClass(rightPx / rootFontPx() + gapRem, floor);
+      const rtl = !!el.parentElement && getComputedStyle(el.parentElement).direction === 'rtl';
+      const reachPx = box
+        ? rtl ? box.right - span.left : span.right - box.left
+        : span.width + startRem * rootFontPx();
+      const insetClass = pickInsetClass(reachPx / rootFontPx() + gapRem, floor);
       setMeasured((prev) =>
         prev && prev.symbol === symbol && prev.insetClass === insetClass ? prev : { symbol, insetClass },
       );

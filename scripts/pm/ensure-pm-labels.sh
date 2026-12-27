@@ -394,7 +394,7 @@ gh label create needs:upgrade-harness -R objectstack-ai/objectstack -c 006b75 -d
 
 # needs:dogfood-battery — the opt-in pre-merge dogfood battery (#38688, maintainer
 # ruling 7269391948, letter D, 「云端流水线代跑」). Its first consumer is the job
-# guard in `.github/workflows/dogfood-optin.yml`, which runs the three queue
+# guard in `.github/workflows/dogfood-optin.yml`, which runs the queue's
 # shards on the PR's merge preview only while this label is on the PR. Unlike
 # its two siblings above it has a second consumer in scripts/pm/: the landing
 # door (`label-write.mjs --land`, through `land-dogfood-lane.mjs`) refuses a
@@ -403,7 +403,7 @@ gh label create needs:upgrade-harness -R objectstack-ai/objectstack -c 006b75 -d
 # add this label. The owning seat hangs it by hand on the head it means to
 # land; nothing auto-applies it, and every later push to a labelled PR is
 # another full run. Same colour as its family: an opt-in pre-merge check.
-gh label create needs:dogfood-battery -R objectstack-ai/objectstack -c 006b75 -d "Opt-in pre-merge dogfood battery: the three queue shards on a breaking PR head (ruling D, #38688)" 2>/dev/null || true
+gh label create needs:dogfood-battery -R objectstack-ai/objectstack -c 006b75 -d "Opt-in pre-merge dogfood battery: the queue's shards on a breaking PR head (ruling D, #38688)" 2>/dev/null || true
 
 # needs:contract-review — a MARKER, never a gate; rules in
 # .claude/skills/pm-dispatch/references/contract-review.md 〈等 L2 标记〉. The
@@ -422,6 +422,16 @@ gh label create needs:dogfood-battery -R objectstack-ai/objectstack -c 006b75 -d
 # here. Colour bfdadc sits outside the state and red (blocked / decision)
 # families.
 gh label create needs:contract-review -R objectstack-ai/objectstack -c bfdadc -d "Marker only — PR awaits its at-tier Contract review PASS; no check reads it, the record decides" 2>/dev/null || true
+
+# ci:held / ci:go-first — the busy-CI hold (#45526; the numbers and both names
+# live once, in scripts/pm/fleet-write/ci-hold.mjs). dispatch.mjs puts `ci:held`
+# on a pull whose `pr_ready` / `pr_update_branch` it held back and takes it off
+# once that write lands, so the label's timeline is the record of how often and
+# for how long CI was too busy; no gate reads it. dispatch.mjs READS
+# `ci:go-first`: a pull that carries it is never held. It goes on at the
+# maintainer's word alone. This repo only: the hold covers no other.
+gh label create ci:held     -R objectstack-ai/objectstack -c fbca04 -d "Record only — a write that starts CI waits while runners are busy; the relay adds and removes it" 2>/dev/null || true
+gh label create ci:go-first -R objectstack-ai/objectstack -c fbca04 -d "Never held back while runners are busy — added on the maintainer's word alone" 2>/dev/null || true
 
 # pinned and work-in-progress — the two STALE-SWEEP EXEMPTION labels. Their
 # reader is a WORKFLOW rather than a query: `.github/workflows/stale.yml`

@@ -118,6 +118,37 @@ describe('summarizeFlowInputParams (#15705)', () => {
         ]);
     });
 
+    it('lists a `list` input as an array and an `object` input as an object when no screen collects it', () => {
+        const flow = {
+            ...FLOW,
+            variables: ['text', 'number', 'boolean', 'object', 'list'].map((type) => ({ name: `a_${type}`, type, isInput: true })),
+        };
+        expect(summarizeFlowInputParams(flow).map((p) => [p.name, p.type])).toEqual([
+            ['a_text', 'string'],
+            ['a_number', 'number'],
+            ['a_boolean', 'boolean'],
+            ['a_object', 'object'],
+            ['a_list', 'array'],
+        ]);
+    });
+
+    it('takes the collecting screen field\'s type over the variable\'s own; a field that names no type leaves the variable\'s', () => {
+        const flow = {
+            variables: [
+                { name: 'typed', type: 'list', isInput: true },
+                { name: 'untyped', type: 'list', isInput: true },
+            ],
+            nodes: [{
+                id: 's', type: 'screen',
+                config: { fields: [{ name: 'typed', type: 'text' }, { name: 'untyped', label: 'Names' }] },
+            }],
+        };
+        expect(summarizeFlowInputParams(flow)).toEqual([
+            { name: 'typed', type: 'string', required: false },
+            { name: 'untyped', type: 'array', required: false, description: 'Names' },
+        ]);
+    });
+
     it('is inert on every absence', () => {
         expect(summarizeFlowInputParams(undefined)).toEqual([]);
         expect(summarizeFlowInputParams({})).toEqual([]);
@@ -146,6 +177,11 @@ describe('summarizeActionParams / summarizeAction fall back to the flow (#15705)
         };
         const params = summarizeActionParams(declaring, undefined, FLOW);
         expect(params.map((p: any) => p.name)).toEqual(['only_this']);
+    });
+
+    it('CONTROL — a declared param is read as a field type: `list` and `object` are flow variable words, not its own', () => {
+        const declaring = { ...FLOW_ACTION, params: [{ name: 'a', type: 'list' }, { name: 'b', type: 'object' }] };
+        expect(summarizeActionParams(declaring, undefined, FLOW).map((p: any) => p.type)).toEqual(['string', 'string']);
     });
 
     it('CONTROL — a non-flow action handed a flow is unchanged (the caller resolves none)', () => {

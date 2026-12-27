@@ -56,7 +56,6 @@ import { asPre18TenantColumn } from './pre-18-tenant-column.testkit.js';
 /** The postures, with the environment a real deployment of each carries. */
 const POSTURES = [
   { posture: 'single', multiOrg: undefined },
-  { posture: 'group', multiOrg: 'true' },
   { posture: 'isolated', multiOrg: 'true' },
 ] as const;
 
@@ -388,7 +387,7 @@ describe('ADR-0120 — one app package, three tenancy postures (S13/S14 acceptan
   }
 
   describe('posture portability', () => {
-    it('all three postures materialize BYTE-IDENTICAL unique shapes', async () => {
+    it('both requestable postures materialize BYTE-IDENTICAL unique shapes', async () => {
       // Captured independently per posture above; compared here. This is the
       // ADR's invariant stated as an equality — "no index shape reads the
       // posture" is false the moment any two of these differ.
@@ -400,9 +399,8 @@ describe('ADR-0120 — one app package, three tenancy postures (S13/S14 acceptan
         await driver.initObjects(FIXTURE_APP as any);
         captured[posture] = await shapeSnapshot();
       }
-      expect(captured.group).toEqual(captured.single);
       expect(captured.isolated).toEqual(captured.single);
-      // …and they are the DECLARED shapes, not three identical empties.
+      // …and they are the DECLARED shapes, not two identical empties.
       expect(captured.single).toEqual(EXPECTED_UNIQUE_KEY_PARTS);
     });
 

@@ -300,6 +300,19 @@ export interface ChartSeriesOptions {
    * wire `label`, which for a built-in default is the server's English.
    */
   builtinAggregateLabels?: BuiltinAggregateLabels;
+  /**
+   * The rows to key buckets by, one per entry of `rows` and in the same order:
+   * each row with a dimension's label replaced by the stored value it was
+   * grouped by (`datasetBucketRows(…).rows`). Every bucket id comes from these
+   * rows and every drawn text from `rows`, so two records of one name are two
+   * buckets that read alike.
+   *
+   * Pass both helpers the rows that belong to the `rows` they get, and pass both
+   * or neither: a click is resolved through the ids the chart was built with.
+   * A caller that reorders `rows` reorders these with them. Absent, or of
+   * another length than `rows`, every bucket keys by the value in its own row.
+   */
+  bucketRows?: ReadonlyArray<Record<string, unknown>>;
 }
 
 /** Per-CLICK knobs for {@link findChartSeriesRow}, on top of the shared ones. */
@@ -456,19 +469,21 @@ function bucketNullCategories(
   rows: Array<Record<string, unknown>>,
   key: string,
   label: string,
+  keyRows: ReadonlyArray<Record<string, unknown>>,
 ): Array<Record<string, unknown>> {
   // The value this row's bar will PAINT — the label when its category is null,
   // its own value otherwise. Ambiguity is a question about that string.
   const displayOf = (row: Record<string, unknown>): unknown =>
     isNullCategory(row, key) ? label : row[key];
   const ambiguous = ambiguousDisplays(
-    rows.filter((row) => carriesKey(row, key)).map((row) => ({
-      id: chartBucketId(row[key]),
-      display: bucketDisplayKey(displayOf(row)),
-    })),
+    rows.flatMap((row, i) =>
+      carriesKey(row, key)
+        ? [{ id: chartBucketId(keyRows[i][key]), display: bucketDisplayKey(displayOf(row)) }]
+        : [],
+    ),
   );
   let changed = false;
-  const next = rows.map((row) => {
+  const next = rows.map((row, i) => {
     if (!carriesKey(row, key)) return row;
     const isNull = isNullCategory(row, key);
     const shared = ambiguous.has(bucketDisplayKey(displayOf(row)));
@@ -477,10 +492,40 @@ function bucketNullCategories(
     return {
       ...row,
       ...(isNull ? { [key]: label } : {}),
-      ...(shared ? { [CHART_BUCKET_ID_KEY]: chartBucketId(row[key]) } : {}),
+      ...(shared ? { [CHART_BUCKET_ID_KEY]: chartBucketId(keyRows[i][key]) } : {}),
     };
   });
   return changed ? next : rows;
+}
+
+/**
+ * The rows every bucket id is read from: {@link ChartSeriesOptions.bucketRows}
+ * when they line up with the drawn rows, the drawn rows themselves otherwise.
+ * One answer for the whole call, so an id is never half stored value, half label.
+ */
+function bucketKeyRows(
+  rows: Array<Record<string, unknown>>,
+  options: ChartSeriesOptions | undefined,
+): ReadonlyArray<Record<string, unknown>> {
+  return options?.bucketRows?.length === rows.length ? options.bucketRows : rows;
+}
+
+/** The marks already reported by {@link warnOverwrittenMark}, so a redraw does not repeat one. */
+const reportedOverwrites = new Set<string>();
+
+/**
+ * A mark draws one value. Two rows for one mark mean the rows are split finer
+ * than the chart (a third dimension) or two groups read alike and the answer
+ * does not state their stored values; the chart then draws the last row, and
+ * says here that it left one out.
+ */
+function warnOverwrittenMark(measure: string, xKey: string, groupKey: string): void {
+  const message =
+    `[chart] More than one row gives "${measure}" for the same "${xKey}" and "${groupKey}". `
+    + 'The chart draws the last one, so its marks add up to less than the total.';
+  if (reportedOverwrites.has(message)) return;
+  reportedOverwrites.add(message);
+  console.warn(message);
 }
 
 /**
@@ -515,11 +560,11 @@ interface PivotSeriesBucket {
  *  - a bucket keys its column by its own LABEL — so an ordinary pivot's rows
  *    and series are byte-identical to what they have always been, and the
  *    legend, the tooltip and the drill title read the group's own text;
- *  - unless that label cannot NAME it: shared with another bucket (the null
- *    bucket beside a stored value spelling its label — objectui#4508's second
- *    collision, on the series axis), reserved by the row itself (`xKey`, whose
- *    column IS the axis value, and {@link CHART_BUCKET_ID_KEY}), or equal to
- *    some bucket's identity;
+ *  - unless that label cannot NAME it: shared with another bucket (two records
+ *    of one name, or the null bucket beside a stored value spelling its label —
+ *    objectui#4508's second collision, on the series axis), reserved by the row
+ *    itself (`xKey`, whose column IS the axis value, and
+ *    {@link CHART_BUCKET_ID_KEY}), or equal to some bucket's identity;
  *  - in which case it keys by its own IDENTITY, which no other bucket has.
  *
  * The third exclusion is what makes the first two safe rather than merely
@@ -535,6 +580,10 @@ interface PivotSeriesBucket {
  * `getValueByDataKey` path as any other key and draws the bar at its true
  * height. That measurement is pinned at the DOM in plugin-charts.
  *
+ * A blank group that keys by its identity (two records without a name) says a
+ * no-break space instead: a renderer reads an empty series label as absent and
+ * draws the key, which would put a stored id in the legend.
+ *
  * A row that does not carry `groupKey` at all gets NO bucket and contributes no
  * column — the other half of the doctrine, unchanged: "known to be empty" draws
  * and "cannot know" refuses (framework#4033). Inventing a group for it would
@@ -545,11 +594,12 @@ function pivotSeriesBuckets(
   groupKey: string,
   nullLabel: string,
   xKey: string,
+  keyRows: ReadonlyArray<Record<string, unknown>>,
 ): PivotSeriesBucket[] {
   const byId = new Map<string, { id: string; label: string }>();
-  for (const row of rows) {
+  for (const [i, row] of rows.entries()) {
     if (!carriesKey(row, groupKey)) continue;
-    const id = chartBucketId(row[groupKey]);
+    const id = chartBucketId(keyRows[i][groupKey]);
     if (byId.has(id)) continue;
     byId.set(id, { id, label: isNullCategory(row, groupKey) ? nullLabel : String(row[groupKey]) });
   }
@@ -557,11 +607,11 @@ function pivotSeriesBuckets(
   const shared = ambiguousDisplays(buckets.map(({ id, label }) => ({ id, display: label })));
   const reserved = new Set([xKey, CHART_BUCKET_ID_KEY]);
   const identities = new Set(buckets.map(({ id }) => id));
-  return buckets.map(({ id, label }) => ({
-    id,
-    label,
-    dataKey: shared.has(label) || reserved.has(label) || identities.has(label) ? id : label,
-  }));
+  return buckets.map(({ id, label }) =>
+    shared.has(label) || reserved.has(label) || identities.has(label)
+      ? { id, label: label === '' ? '\u00a0' : label, dataKey: id }
+      : { id, label, dataKey: label },
+  );
 }
 
 export function buildChartSeries(
@@ -574,6 +624,7 @@ export function buildChartSeries(
   const dims = (dimensions ?? []).filter(Boolean);
   const vals = (values ?? []).filter(Boolean);
   const safeRows = Array.isArray(rows) ? rows : [];
+  const keyRows = bucketKeyRows(safeRows, options);
   // A measure's series label: the locale label when the field declares itself
   // a built-in default measure and the caller resolved one, else the wire
   // `label` verbatim (objectui#4106), else the name — see `resolveMeasureLabel`.
@@ -597,11 +648,11 @@ export function buildChartSeries(
     // Every second-dimension group, INCLUDING the null and empty-string ones
     // the `gId !== ''` gate used to drop on the floor (objectui#4673), each
     // already carrying the column its measure lands in.
-    const groups = pivotSeriesBuckets(safeRows, groupKey, nullLabel, xKey);
+    const groups = pivotSeriesBuckets(safeRows, groupKey, nullLabel, xKey, keyRows);
     const columnById = new Map(groups.map(({ id, dataKey }) => [id, dataKey]));
     const byX = new Map<string, Record<string, unknown>>();
 
-    for (const row of safeRows) {
+    for (const [i, row] of safeRows.entries()) {
       const xRaw = row[xKey];
       // The bucket KEY is the bucket's IDENTITY, not its display string
       // (objectui#4508). It used to be `String(xRaw ?? '')`, which merged two
@@ -660,7 +711,7 @@ export function buildChartSeries(
       // key-absent row `(None)`. Both halves of that doctrine are now live in
       // this branch: key absent everywhere → the framework#4033 placeholder;
       // key present with a null value → the bucket label.
-      const xId = chartBucketId(xRaw);
+      const xId = chartBucketId(keyRows[i][xKey]);
       let bucket = byX.get(xId);
       if (!bucket) byX.set(xId, (bucket = {}));
       if (carriesKey(row, xKey) && !carriesKey(bucket, xKey)) {
@@ -672,9 +723,11 @@ export function buildChartSeries(
       // bound to, and after objectui#4673 the empty-string GROUP's column,
       // which would hand an unprojected row's number to a real group's bar.
       const column = carriesKey(row, groupKey)
-        ? columnById.get(chartBucketId(row[groupKey]))
+        ? columnById.get(chartBucketId(keyRows[i][groupKey]))
         : undefined;
-      if (column !== undefined) bucket[column] = row[measure];
+      if (column === undefined) continue;
+      if (Object.prototype.hasOwnProperty.call(bucket, column)) warnOverwrittenMark(measure, xKey, groupKey);
+      bucket[column] = row[measure];
     }
 
     // Two DISTINCT buckets can still render the same axis text — the null
@@ -720,7 +773,7 @@ export function buildChartSeries(
   const xKey = dims[0];
   return {
     data: xKey
-      ? bucketNullCategories(safeRows, xKey, options?.nullCategoryLabel ?? NULL_CATEGORY_LABEL)
+      ? bucketNullCategories(safeRows, xKey, options?.nullCategoryLabel ?? NULL_CATEGORY_LABEL, keyRows)
       : safeRows,
     xAxisKey: xKey,
     series: vals.map((v) => ({ dataKey: v, label: labelOf(v), ...aggregateOf(v) })),
@@ -795,8 +848,8 @@ export function relabelDimensions(
  * The SERIES comparison is not string-wise at all as of objectui#4673: a series
  * key is a `dataKey` {@link buildChartSeries} assigned, so it is resolved back
  * through the same {@link pivotSeriesBuckets} assignment (same rows, same
- * `nullCategoryLabel`) to the group IDENTITY it names, and rows are matched on
- * that. A null-valued second dimension had no series at all before, so its
+ * `bucketRows`, same `nullCategoryLabel`) to the group IDENTITY it names, and
+ * rows are matched on that. A null-valued second dimension had no series at all before, so its
  * segment could not be clicked; now it can, and `String(r[gDim] ?? '')` would
  * have answered that click with an empty-string group's rows — the same
  * conflation objectui#4508 removed on the x-axis.
@@ -841,6 +894,7 @@ export function findChartSeriesRow(
   const dims = (dimensions ?? []).filter(Boolean);
   const vals = (values ?? []).filter(Boolean);
   const safeRows = Array.isArray(rows) ? rows : [];
+  const keyRows = bucketKeyRows(safeRows, options);
   const xDim = dims[0];
   if (!xDim) return -1;
   const c = String(category ?? '');
@@ -849,12 +903,12 @@ export function findChartSeriesRow(
   // Identity wins outright when the click carried one: it is the ONE thing that
   // survives two buckets painting the same axis text, which is the case the
   // display string provably cannot answer.
-  const matchesX =
+  const matchesX: (r: Record<string, unknown>, i: number) => boolean =
     typeof bucketId === 'string' && bucketId !== ''
-      ? (r: Record<string, unknown>): boolean => chartBucketId(r[xDim]) === bucketId
+      ? (_r, i) => chartBucketId(keyRows[i][xDim]) === bucketId
       // Otherwise the bucket's own display string, exactly: a null category
       // reads as its rendered label, every other value as itself.
-      : (r: Record<string, unknown>): boolean => (r[xDim] == null ? nullLabel : String(r[xDim])) === c;
+      : (r) => (r[xDim] == null ? nullLabel : String(r[xDim])) === c;
   if (dims.length >= 2 && vals.length === 1) {
     const gDim = dims[1];
     // The clicked series key is a `dataKey` `buildChartSeries` ASSIGNED, so it
@@ -865,17 +919,17 @@ export function findChartSeriesRow(
     // objectui#4508's answer extended to the series axis: `String(r[gDim] ?? '')`
     // was display-string matching, and it spelled a null group and an
     // empty-string group alike — the tolerance #4508 removed one dimension over.
-    const groups = pivotSeriesBuckets(safeRows, gDim, nullLabel, xDim);
+    const groups = pivotSeriesBuckets(safeRows, gDim, nullLabel, xDim, keyRows);
     const gId = groups.find(({ dataKey }) => dataKey === String(seriesKey ?? ''))?.id;
     // No bucket answers to that key: these rows have no such group, so no row
     // can belong to it. `-1` is the documented "nothing matched" — widening to
     // a string comparison here would put back exactly what #4508 measured out.
     if (gId === undefined) return -1;
     return safeRows.findIndex(
-      (r) => matchesX(r) && carriesKey(r, gDim) && chartBucketId(r[gDim]) === gId,
+      (r, i) => matchesX(r, i) && carriesKey(r, gDim) && chartBucketId(keyRows[i][gDim]) === gId,
     );
   }
-  return safeRows.findIndex((r) => matchesX(r));
+  return safeRows.findIndex(matchesX);
 }
 
 /**

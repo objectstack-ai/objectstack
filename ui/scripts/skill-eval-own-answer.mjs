@@ -17,6 +17,13 @@
  * to avoid. Plain substring, case-sensitive: that is how the runner grades it
  * (`packages/qa/scenarios/src/skill-evals/grade.ts`).
  *
+ * A `must_not_contain_in_code` entry is read the way the runner reads it too:
+ * it is at fault only where it stands inside FENCED CODE of the
+ * `expected_output`. Named in its prose, or in an inline span, it is what that
+ * form allows. `fencedCode` below is a copy of the runner's rule for what a
+ * fence is, because this module cannot import TypeScript; a self-test case
+ * holds the copy equal to the runner's source, so the two cannot drift unseen.
+ *
  * ## Why the catalog is walked on this ONE axis
  *
  * `check-skill-eval-tokens.mjs` scores the bundle `skillsWalk()` hands it, which
@@ -56,6 +63,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { skillBundleBase } from './skill-bundle-root.mjs';
+import { uiRoot } from './ui-root.mjs';
 
 /** The finding's `reason`, shared with the gate's own shape findings. */
 export const OWN_ANSWER_REASON = 'forbids-own-answer';
@@ -63,30 +71,86 @@ export const OWN_ANSWER_REASON = 'forbids-own-answer';
 /** The published catalog's directory name under the base its labels are relative to. */
 export const CATALOG_DIR = 'skills';
 
+/** The assertion key whose entries are refused inside an answer's fenced code only. */
+export const IN_CODE_KEY = 'must_not_contain_in_code';
+
+/** The runner's source, from the monorepo root: where `fencedCode` below is copied from. */
+export const GRADER_SOURCE = 'packages/qa/scenarios/src/skill-evals/grade.ts';
+
+// ⛔ A COPY of `FENCE_OPEN`, `FENCE_LINE` and `fencedCode` in GRADER_SOURCE.
+// Change the runner first, then bring these three to it: the self-test compares them.
+const FENCE_OPEN = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)*(?:(`{3,})[^`]*$|(~{3,}))/;
+const FENCE_LINE = /^[\s>]*(`{3,}|~{3,})\s*$/;
+
 /**
- * The `must_not_contain` entries of one eval case that its own
- * `expected_output` contains. Pure. A malformed list or entry yields nothing:
- * the shape is the gate's (and the runner's) to refuse.
+ * The lines inside each fenced block of `answer`, one string per block: the
+ * runner's reading of what an answer's code is. Pure.
+ *
+ * @param {string} answer
+ * @returns {string[]}
+ */
+export function fencedCode(answer) {
+  const blocks = [];
+  let fence;
+  let body = [];
+  for (const line of answer.split('\n')) {
+    if (fence === undefined) {
+      const open = FENCE_OPEN.exec(line);
+      fence = open?.[1] ?? open?.[2];
+      continue;
+    }
+    const close = FENCE_LINE.exec(line)?.[1];
+    if (close !== undefined && close[0] === fence[0] && close.length >= fence.length) {
+      blocks.push(body.join('\n'));
+      fence = undefined;
+      body = [];
+    } else body.push(line);
+  }
+  if (fence !== undefined) blocks.push(body.join('\n'));
+  return blocks;
+}
+
+/**
+ * The forbidden entries of one eval case that its own `expected_output` writes
+ * where the runner would refuse them. Pure. A malformed list or entry yields
+ * nothing: the shape is the gate's (and the runner's) to refuse.
+ *
+ * A `must_not_contain` entry anywhere in the `expected_output` is a hit, given
+ * as the token itself. A `must_not_contain_in_code` entry is a hit only inside
+ * its fenced code, given as `{ key, token }` so the finding names its list.
  *
  * @param {unknown} item one entry of an eval file's `evals` list
- * @returns {string[]}
+ * @returns {(string | { key: string, token: string })[]}
  */
 export function ownAnswerHits(item) {
   if (typeof item !== 'object' || item === null) return [];
   const expected = typeof item.expected_output === 'string' ? item.expected_output : '';
-  const list = item.assertions?.must_not_contain;
-  if (expected === '' || !Array.isArray(list)) return [];
-  return list.filter((token) => typeof token === 'string' && token !== '' && expected.includes(token));
+  if (expected === '') return [];
+  const tokens = (list) => (Array.isArray(list) ? list.filter((token) => typeof token === 'string' && token !== '') : []);
+  const anywhere = tokens(item.assertions?.must_not_contain).filter((token) => expected.includes(token));
+  const scoped = tokens(item.assertions?.[IN_CODE_KEY]);
+  const code = scoped.length ? fencedCode(expected) : [];
+  const inCode = scoped.filter((token) => code.some((block) => block.includes(token)));
+  return [...anywhere, ...inCode.map((token) => ({ key: IN_CODE_KEY, token }))];
 }
 
-/** One finding, in the shape the gate's `shapeFindings` rows take. */
-export function ownAnswerFinding(evalPath, evalId, token) {
+/**
+ * One finding, in the shape the gate's `shapeFindings` rows take.
+ *
+ * @param {string} evalPath
+ * @param {unknown} evalId
+ * @param {string | { key: string, token: string }} hit one entry of `ownAnswerHits`
+ */
+export function ownAnswerFinding(evalPath, evalId, hit) {
+  const inCode = typeof hit === 'object';
   return {
     site: `${evalPath} eval ${evalId}`,
     reason: OWN_ANSWER_REASON,
-    detail:
-      `must_not_contain holds ${JSON.stringify(token)}, which this case's own expected_output ` +
-      'contains — narrow it to what a wrong answer writes, or drop it',
+    detail: inCode
+      ? `${hit.key} holds ${JSON.stringify(hit.token)}, which this case's own expected_output writes ` +
+        'inside fenced code — narrow it to what a wrong answer writes, or drop it'
+      : `must_not_contain holds ${JSON.stringify(hit)}, which this case's own expected_output ` +
+        'contains — narrow it to what a wrong answer writes, or drop it',
   };
 }
 
@@ -191,4 +255,46 @@ export function ownAnswerSelfTestCases({ t, tree, analyze }) {
     baseline: new Set(),
   });
   t('a bundle the gate scored is not read twice: one finding, and no catalog row', own.shapeFindings.length === 1 && own.catalog.length === 0, JSON.stringify(own.shapeFindings));
+
+  // ── must_not_contain_in_code: at fault inside fenced code only ───────────
+  const F = '`'.repeat(3);
+  const fenced = `Drop \`orderBy:\` from the call.\n\n${F}ts\nfind({ limit: 5 })\n${F}\n`;
+  const inCode = (expected_output, list, extra = {}) => ({ expected_output, assertions: { ...extra, [IN_CODE_KEY]: list } });
+  const shown = (hits) => hits.map((hit) => (typeof hit === 'object' ? `${hit.key}=${hit.token}` : hit)).join();
+  t('in code: an entry inside a fenced block of the expected_output is a hit, and only that entry', shown(ownAnswerHits(inCode(fenced, ['orderBy:', 'limit: 5']))) === `${IN_CODE_KEY}=limit: 5`);
+  t('in code: an entry the expected_output names in prose or an inline span is NOT a hit', ownAnswerHits(inCode('no `orderBy:` key, and no orderBy: at all', ['orderBy:'])).length === 0);
+  t('in code: must_not_contain still matches anywhere, and comes first', shown(ownAnswerHits(inCode(fenced, ['limit: 5'], { must_not_contain: ['orderBy:', 'find('] }))) === `orderBy:,find(,${IN_CODE_KEY}=limit: 5`);
+  t('in code: a malformed list or entry yields nothing', ownAnswerHits(inCode(fenced, 'limit: 5')).length === 0 && ownAnswerHits(inCode(fenced, [7, '', null])).length === 0);
+  t('in code: the finding names the list and the scope', ownAnswerFinding('p', 1, { key: IN_CODE_KEY, token: 'x' }).detail.startsWith(`${IN_CODE_KEY} holds "x"`) && ownAnswerFinding('p', 1, 'x').detail.startsWith('must_not_contain holds "x"'));
+
+  const blocks = (answer) => JSON.stringify(fencedCode(answer));
+  t('fence: backticks and tildes, a language, and a block left open', blocks(`${F}ts\na\n${F}\nb\n~~~\nc\n~~~\n${F}\nd`) === '["a","c","d"]');
+  t('fence: an inline span, a one-line fenced span and an indented block are not code', blocks(`use \`a\`\n${F}b${F}\n    c\n`) === '[]');
+  t('fence: closes only on the same character, at least as long', blocks(`${F}${F}\na\n${F}\n~~~\n${F}${F}\nb`) === '["a\\n```\\n~~~"]', blocks(`${F}${F}\na\n${F}\n~~~\n${F}${F}\nb`));
+  t('fence: opens after a quote mark or a list marker', blocks(`> ${F}\n> a\n> ${F}\n- ${F}js\n  b\n  ${F}\n1. ${F}\n   c`) === '["> a","  b","   c"]');
+
+  // The copy against the runner's own source: the two patterns, and the function body with its type annotations taken out.
+  const graderPath = join(skillBundleBase(uiRoot()), GRADER_SOURCE);
+  const grader = existsSync(graderPath) ? readFileSync(graderPath, 'utf8') : '';
+  const pattern = (name) => new RegExp(`^const ${name} = /(.*)/;$`, 'm').exec(grader)?.[1];
+  const squeezed = (text) => text.replace(/\s+/g, ' ').trim();
+  const bodyOf = (text) => squeezed(text.slice(text.indexOf('{', text.indexOf('fencedCode(')) + 1, text.lastIndexOf('return blocks;')));
+  const theirs = bodyOf(grader.slice(grader.indexOf('export function fencedCode('), grader.indexOf('export type Grader'))).replace(/: string(\[\])?( \| undefined)?/g, '');
+  t(`the copy of the fence patterns equals the runner's (${GRADER_SOURCE})`, pattern('FENCE_OPEN') === FENCE_OPEN.source && pattern('FENCE_LINE') === FENCE_LINE.source, grader === '' ? `${graderPath} is not there to compare` : 'bring FENCE_OPEN and FENCE_LINE here to the runner');
+  t("the copy of fencedCode equals the runner's, type annotations aside", theirs !== '' && theirs === bodyOf(fencedCode.toString()), grader === '' ? `${graderPath} is not there to compare` : `runner: ${theirs}`);
+  t('the comparison can fail: one changed character in either copy is a difference', bodyOf(fencedCode.toString().replace('>= fence.length', '> fence.length')) !== theirs && pattern('FENCE_OPEN') !== FENCE_LINE.source);
+
+  const scopedSibling = (expected_output, list) => JSON.stringify({ evals: [{ id: 9, prompt: 'p', expected_output, assertions: { must_contain: ['wordNoGuideSays'], [IN_CODE_KEY]: list } }] });
+  const redInCode = run({ 'skills/other/evals/b.json': scopedSibling(fenced, ['limit: 5', 'orderBy:']) });
+  t(
+    'a bundle beside the scored one is REFUSED when a case forbids, in code, what its own answer fences',
+    redInCode.shapeFindings.length === 1 && redInCode.shapeFindings[0].site === 'skills/other/evals/b.json eval 9' && redInCode.shapeFindings[0].reason === OWN_ANSWER_REASON && redInCode.shapeFindings[0].detail.includes(`${IN_CODE_KEY} holds "limit: 5"`),
+    JSON.stringify(redInCode.shapeFindings),
+  );
+  t('the same entries pass when the answer only names them in prose', run({ 'skills/other/evals/b.json': scopedSibling('no `limit: 5`, no `orderBy:`', ['limit: 5', 'orderBy:']) }).shapeFindings.length === 0);
+  const ownInCode = analyze({
+    root: tree({ 'skills/fixture/guides/a.md': 'taughtToken\n', 'skills/fixture/evals/a.json': scopedSibling(fenced, ['limit: 5']).replace('wordNoGuideSays', 'taughtToken') }),
+    baseline: new Set(),
+  });
+  t('the bundle the gate scores is refused the same way, once', ownInCode.shapeFindings.length === 1 && ownInCode.shapeFindings[0].detail.includes(`${IN_CODE_KEY} holds "limit: 5"`), JSON.stringify(ownInCode.shapeFindings));
 }

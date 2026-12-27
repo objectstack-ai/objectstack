@@ -21,7 +21,8 @@ import { SysExchangeRate, SysPlatformSetting, SysSecret, SysSetting } from '@obj
 import { SettingsServicePlugin } from './settings-service-plugin.js';
 import type { SettingsService } from './settings-service.js';
 import { localizationSettingsManifest } from './manifests/localization.manifest.js';
-import { EXCHANGE_RATE_OBJECT } from './localization-currency-lock.js';
+import { CURRENCY_LOCK_COPY, EXCHANGE_RATE_OBJECT } from './localization-currency-lock.js';
+import { SettingsValidationError } from './settings-service.types.js';
 import { HOME_CURRENCY_RECORD_NAMESPACE, homeCurrencyRecordKey } from './localization-currency-record.js';
 
 type Row = Record<string, unknown>;
@@ -286,6 +287,24 @@ describe('recording, once', () => {
   });
 });
 
+/** The read, the page and the save give one answer: USD is locked by its record, and the record stays. */
+async function expectLockedByRecord(b: Awaited<ReturnType<typeof boot>>, db: Db) {
+  expect(await b.settings().get('localization', 'currency')).toMatchObject({ value: 'USD', locked: true });
+  const reason = CURRENCY_LOCK_COPY.en.recorded('USD');
+  expect(await b.settings().liveStatusOf('localization')).toMatchObject({
+    type: 'info_banner', label: CURRENCY_LOCK_COPY.en.lockedLabel('USD'), bannerText: reason, bannerSeverity: 'info',
+  });
+  for (const next of ['EUR', null]) {
+    const err = await b.settings().set('localization', 'currency', next).then(() => undefined, (e: unknown) => e);
+    expect(err).toBeInstanceOf(SettingsValidationError);
+    expect((err as SettingsValidationError).code).toBe('SETTINGS_VALIDATION');
+    expect((err as SettingsValidationError).fields).toEqual([
+      expect.objectContaining({ field: 'currency', code: 'invalid_value', message: reason, constraint: { lockedBy: 'recorded' } }),
+    ]);
+  }
+  expect(db.recordOf()).toBe('USD');
+}
+
 describe('the lift', () => {
   it('deleting the last exchange rate drops the record; the next first use records the code in force then', async () => {
     const db = database({ invoices: false });
@@ -303,14 +322,85 @@ describe('the lift', () => {
     await b.kernel.shutdown();
   });
 
-  it('a change the lock admits with nothing using the currency drops the record it ends', async () => {
+  it('a save never ends a record: a change and a clear are refused while it stands, though nothing uses the currency', async () => {
     const db = database({ recorded: { deployment: 'USD' }, invoices: false });
+    const b = await boot(db, {});
+    await b.kernel.bootstrap();
+    await expectLockedByRecord(b, db);
+    // The value in force saved again changes nothing, so it passes.
+    await b.settings().set('localization', 'currency', 'USD');
+    expect(db.recordOf()).toBe('USD');
+    await b.kernel.shutdown();
+  });
+
+  it('CONTROL: with nothing recorded and nothing using it, the currency changes and the page states nothing', async () => {
+    const db = database({ invoices: false });
     const b = await boot(db, {});
     await b.kernel.bootstrap();
     await b.settings().set('localization', 'currency', 'USD');
     await b.settings().set('localization', 'currency', 'CNY');
-    expect(db.recordOf()).toBeUndefined();
-    expect((await b.settings().get('localization', 'currency')).value).toBe('CNY');
+    expect(await b.settings().get('localization', 'currency')).toMatchObject({ value: 'CNY', locked: false });
+    expect(await b.settings().liveStatusOf('localization')).toBeUndefined();
+    await b.kernel.shutdown();
+  });
+
+  it("another organization's record does not lock the deployment's currency", async () => {
+    const db = database({ recorded: { 'organization:org_a': 'EUR' }, invoices: false });
+    const b = await boot(db, {});
+    await b.kernel.bootstrap();
+    await b.settings().set('localization', 'currency', 'USD');
+    await b.settings().set('localization', 'currency', 'CNY');
+    expect(db.recordOf('organization:org_a')).toBe('EUR');
+    await b.kernel.shutdown();
+  });
+});
+
+describe('the stored row names the organization, whatever an app hook answers', () => {
+  const ORG_INVOICE = { ...INVOICE, name: 'fx_org_invoice', fields: { ...INVOICE.fields, organization_id: { type: 'text' } } };
+  const answers: Array<[string, (ctx: any) => void]> = [
+    ['assigns another row', (ctx) => { ctx.result = { ...ctx.result, organization_id: 'org_b' }; }],
+    ['edits the row in place', (ctx) => { ctx.result.organization_id = 'org_b'; }],
+    ['leaves the field out and edits the payload', (ctx) => { delete ctx.result.organization_id; ctx.input.data.organization_id = 'org_b'; }],
+    ['answers null and edits the payload', (ctx) => { ctx.result = null; ctx.input.data.organization_id = 'org_b'; }],
+  ];
+  const writes: Array<[string, Row]> = [
+    [EXCHANGE_RATE_OBJECT, { currency: 'JPY', rate: 150, effective_date: '2026-01-01' }],
+    ['fx_org_invoice', { currency_code: 'USD', invoice_date: '2026-03-01', amount: 90 }],
+  ];
+
+  async function booted(db: Db) {
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    await b.kernel.bootstrap();
+    b.engine.registry.registerObject(ORG_INVOICE as any, 'test');
+    return b;
+  }
+
+  for (const [object, row] of writes) {
+    it.each(answers)(`a create of ${object}: a hook that %s leaves the record with the row's organization`, async (_what, answer) => {
+      for (const [organization, key] of [['org_a', 'organization:org_a'], [null, 'deployment']] as const) {
+        const db = database({ invoices: false });
+        const b = await booted(db);
+        b.engine.registerHook('afterInsert', async (ctx: any) => { answer(ctx); }, { object, priority: 1 } as never);
+        await b.engine.insert(object, { ...row, organization_id: organization }, SYS);
+        await expect.poll(() => db.records()).toBe(1);
+        expect(db.recordOf(key)).toBe('USD');
+        await b.kernel.shutdown();
+      }
+    });
+  }
+
+  it.each<[string, (ctx: any) => void]>([
+    ['assigns another row before the write', (ctx) => { ctx.previous = { ...ctx.previous, organization_id: 'org_b' }; }],
+    ['edits the row before the write in place', (ctx) => { ctx.previous.organization_id = 'org_b'; }],
+    ['leaves the field out', (ctx) => { delete ctx.previous.organization_id; }],
+  ])('a delete of the last rate: a hook that %s drops the record of its organization', async (_what, answer) => {
+    const db = database({ recorded: { 'organization:org_a': 'USD', 'organization:org_b': 'USD' }, rates: [['EUR', 0.9, 'org_a']], invoices: false });
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    await b.kernel.bootstrap();
+    b.engine.registerHook('afterDelete', async (ctx: any) => { answer(ctx); }, { object: EXCHANGE_RATE_OBJECT, priority: 1 } as never);
+    await b.engine.delete(EXCHANGE_RATE_OBJECT, { where: { id: 'rate_EUR' }, context: { isSystem: true } } as never);
+    await expect.poll(() => db.recordOf('organization:org_a')).toBeUndefined();
+    expect(db.recordOf('organization:org_b')).toBe('USD');
     await b.kernel.shutdown();
   });
 });
@@ -338,6 +428,8 @@ describe('an uninstall that ends the use lifts the record', () => {
     const outcomes = await b.protocol.uninstall(b.engine, FX_PACKAGE, ['fx_invoice']);
     expect(outcomes).toEqual([{ name: 'settings.home-currency-record', success: true, removed: 1 }]);
     expect(db.recordOf()).toBeUndefined();
+    await b.settings().set('localization', 'currency', 'EUR');
+    expect(await b.settings().get('localization', 'currency')).toMatchObject({ value: 'EUR', locked: false });
     await b.kernel.shutdown();
     const again = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' });
     await again.kernel.bootstrap();
@@ -355,6 +447,35 @@ describe('an uninstall that ends the use lifts the record', () => {
     await b.kernel.shutdown();
     const again = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' });
     await expect(again.kernel.bootstrap()).rejects.toThrow(REFUSAL);
+  });
+
+  it('an uninstall that keeps the data keeps the currency locked, before and after a restart: the kept row keeps its currency', async () => {
+    const db = database({ invoices: false });
+    const b = await inUse(db);
+    await b.protocol.uninstall(b.engine, FX_PACKAGE, ['fx_invoice'], { keepData: true });
+    await expectLockedByRecord(b, db);
+    await b.kernel.shutdown();
+    const again = await boot(db, {});
+    await again.kernel.bootstrap();
+    await expectLockedByRecord(again, db);
+    again.engine.registerApp(FX_APP as never);
+    expect([...db.rowsOf('fx_invoice').values()]).toEqual([expect.objectContaining({ amount: 90, amount_home: 90 })]);
+    expect((await again.settings().get('localization', 'currency')).value).toBe('USD');
+    await again.kernel.shutdown();
+  });
+
+  it('an object that stops declaring its home amount keeps the currency locked', async () => {
+    const db = database({ invoices: false });
+    const b = await inUse(db);
+    await b.kernel.shutdown();
+    const again = await boot(db, {});
+    again.engine.registerApp({
+      ...FX_APP, objects: [{ ...INVOICE, fields: { currency_code: { type: 'text' }, amount: { type: 'number' } } }],
+    } as never);
+    await again.kernel.bootstrap();
+    expect(again.engine.registry.getObject('fx_invoice')).toBeDefined();
+    await expectLockedByRecord(again, db);
+    await again.kernel.shutdown();
   });
 
   it('CONTROL: an exchange rate still recorded keeps the record, and a changed pin is still refused', async () => {

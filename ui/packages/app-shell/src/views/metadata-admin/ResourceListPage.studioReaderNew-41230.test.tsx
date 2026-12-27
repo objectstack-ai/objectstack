@@ -69,7 +69,7 @@ const fetchMock = vi.fn(async (url: string) => {
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const u = String(url);
-  if (u === '/api/v1/packages') {
+  if (u === '/api/v1/packages/summary') {
     return json(200, { success: true, data: { packages: [{ manifest: { id: PKG, name: 'Field Service', scope: 'installed' }, writable: true }] } });
   }
   if (u.startsWith('/api/v1/data/sys_metadata_activation')) {

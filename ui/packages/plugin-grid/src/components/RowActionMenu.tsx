@@ -385,6 +385,77 @@ export function planRowActionMenu(input: {
 }
 
 /**
+ * Is a declared action off for this record? The rule, without a hook, so a
+ * selection can ask it once per record (`../bulkEligibility`,
+ * objectstack#44500) and give the row menu's answer. Fails CLOSED, as
+ * {@link RowActionMenuItem} says, and only where a gate is declared.
+ */
+export function isRowActionDisabled(
+  def: { name: string; disabled?: unknown },
+  row: any,
+  scope: Record<string, unknown>,
+  objectFields: unknown,
+): boolean {
+  const gate = def.disabled;
+  if (!hasDeclaredPredicate(gate)) return false;
+  if (typeof gate === 'boolean') return gate;
+  return evalRowPredicate(gate as never, row ?? {}, {
+    fallback: true,
+    scope,
+    warnOnError: true,
+    label: `${def.name}:disabled`,
+    fields: objectFields as never,
+  });
+}
+
+/**
+ * {@link isRowActionDisabled} for one row, and why: read by the menu item, the
+ * button, and the selection bar's report to the command palette
+ * (objectstack#43809).
+ */
+export function useRowActionDisabled(
+  def: RowActionDef,
+  row: any,
+  objectFields: unknown,
+): { isDisabled: boolean; disabledReason: ReturnType<typeof useDisabledReason> } {
+  const scope = usePredicateScope();
+  const isDisabled = React.useMemo(
+    () => isRowActionDisabled(def, row, scope, objectFields),
+    [def, row, scope, objectFields],
+  );
+  // The record header's reason for the same verdict; only the declared
+  // `disabled` earns it.
+  const disabledReason = useDisabledReason(isDisabled, def.disabledReason);
+  return { isDisabled, disabledReason };
+}
+
+/**
+ * The same question for a built-in Edit or Delete. `disabledWhen` fails soft;
+ * a record-grained verdict on its way (objectstack#34208) turns the item off
+ * without earning a reason.
+ */
+export function useBuiltinRowActionDisabled(
+  name: 'edit' | 'delete',
+  predicates: BuiltinRowActionPredicates | undefined,
+  row: any,
+  objectFields: unknown,
+  verdictPending: boolean,
+): { disabled: boolean; disabledReason: ReturnType<typeof useDisabledReason> } {
+  const isDisabled = useRowPredicate(predicates?.disabledWhen, row, {
+    fallback: false,
+    warnOnError: true,
+    label: `builtin:${name}:disabledWhen`,
+    fields: objectFields,
+  });
+  const disabledByPredicate = predicates?.disabledWhen != null && isDisabled;
+  // The reason the record page gives for the same verdict (objectstack#35135):
+  // `userActions` declares no reason key, so the generic
+  // `actions.notAvailableForRecord` sentence.
+  const disabledReason = useDisabledReason(disabledByPredicate);
+  return { disabled: verdictPending || disabledByPredicate, disabledReason };
+}
+
+/**
  * One schema-driven row-action menu item. Extracted into its own component
  * so the `visible` CEL predicate can be evaluated with a hook
  * (`useCondition`) without violating the rules-of-hooks inside a `.map()`.
@@ -427,12 +498,8 @@ const RowActionMenuItem: React.FC<{
     () => isCustomRowActionVisible(def, row, scope, objectFields),
     [def, row, scope, objectFields],
   );
-  const disabledGate = (def as any).disabled;
-  const disabledVerdict = useRowPredicate(disabledGate, row, { fallback: true, warnOnError: true, label: `${def.name}:disabled`, fields: objectFields });
-  const isDisabled = hasDeclaredPredicate(disabledGate) && disabledVerdict;
-  // The record header's reason for the same verdict, as the item's second line
-  // and its accessible description; only the declared `disabled` earns it.
-  const disabledReason = useDisabledReason(isDisabled, def.disabledReason);
+  // The reason is the item's second line and its accessible description.
+  const { isDisabled, disabledReason } = useRowActionDisabled(def, row, objectFields);
   if (!isVisible) return null;
   // The declared `icon`, drawn the way the built-in Edit / Delete items beside
   // it draw theirs; `null` (none declared, or a name no glyph answers) leaves
@@ -448,7 +515,7 @@ const RowActionMenuItem: React.FC<{
     >
       {/* Resolved from the shared icon seam, not a component created during render. */}
       {/* eslint-disable-next-line react-hooks/static-components */}
-      {ActionIcon && <ActionIcon className="mr-2 h-4 w-4" />}
+      {ActionIcon && <ActionIcon className="me-2 h-4 w-4" />}
       {/* An item with no reason keeps its bare label, as before. */}
       {disabledReason
         ? <DisabledReasonMenuLabel reason={disabledReason}>{def.label ?? formatActionLabel(def.name)}</DisabledReasonMenuLabel>
@@ -497,22 +564,8 @@ export const BuiltinRowActionItem: React.FC<{
     () => isBuiltinRowActionVisible(predicates, name, row, scope, objectFields),
     [predicates, name, row, scope, objectFields],
   );
-  const isDisabled = useRowPredicate(predicates?.disabledWhen, row, {
-    fallback: false,
-    warnOnError: true,
-    label: `builtin:${name}:disabledWhen`,
-    fields: objectFields,
-  });
-  // The declared `disabledWhen` verdict alone — never the OR below, so a
-  // pending record-grained verdict greys the item without earning a reason.
-  const disabledByPredicate = predicates?.disabledWhen != null && isDisabled;
-  // The reason the record page gives for the same verdict (objectstack#35135):
-  // `userActions` declares no reason key, so the generic
-  // `actions.notAvailableForRecord` sentence, as the item's second line and its
-  // accessible description. Called ahead of the early return.
-  const disabledReason = useDisabledReason(disabledByPredicate);
+  const { disabled, disabledReason } = useBuiltinRowActionDisabled(name, predicates, row, objectFields, verdictPending);
   if (!isVisible) return null;
-  const disabled = verdictPending || disabledByPredicate;
   return (
     <DropdownMenuItem
       disabled={disabled}
@@ -575,10 +628,7 @@ export const RowActionInlineButton: React.FC<{
     () => isCustomRowActionVisible(def, row, scope, objectFields),
     [def, row, scope, objectFields],
   );
-  const disabledGate = def.disabled;
-  const disabledVerdict = useRowPredicate(disabledGate, row, { fallback: true, warnOnError: true, label: `${def.name}:disabled`, fields: objectFields });
-  const isDisabled = hasDeclaredPredicate(disabledGate) && disabledVerdict;
-  const disabledReason = useDisabledReason(isDisabled, def.disabledReason);
+  const { isDisabled, disabledReason } = useRowActionDisabled(def, row, objectFields);
   if (!isVisible) return null;
   // Same seam and same posture as the "⋮" item: the icon goes BESIDE the label,
   // never instead of it (objectui#12772).
@@ -595,7 +645,7 @@ export const RowActionInlineButton: React.FC<{
     >
       {/* Resolved from the shared icon seam, not a component created during render. */}
       {/* eslint-disable-next-line react-hooks/static-components */}
-      {ActionIcon && <ActionIcon className="mr-2 h-4 w-4" />}
+      {ActionIcon && <ActionIcon className="me-2 h-4 w-4" />}
       {def.label ?? formatActionLabel(def.name)}
     </Button>
   );
@@ -731,7 +781,7 @@ export const RowActionMenuItems: React.FC<{
           name="edit"
           predicates={editPredicates}
           row={row}
-          icon={<Edit className="mr-2 h-4 w-4" />}
+          icon={<Edit className="me-2 h-4 w-4" />}
           label={t('grid.edit')}
           objectFields={objectFields}
           verdictPending={!!crudVerdictPending?.edit}
@@ -767,7 +817,7 @@ export const RowActionMenuItems: React.FC<{
           name="delete"
           predicates={deletePredicates}
           row={row}
-          icon={<Trash2 className="mr-2 h-4 w-4" />}
+          icon={<Trash2 className="me-2 h-4 w-4" />}
           label={t('grid.delete')}
           objectFields={objectFields}
           verdictPending={!!crudVerdictPending?.delete}

@@ -29,10 +29,11 @@
  * and Timeline heading.
  *
  * ── Left as written on purpose (the objectui#10678 / objectui#10651 ruling) ──
- * A widget's stored `title` (`New bar chart`) is author data, and adding a
- * widget keeps writing it in English. Node labels, node ids, node types, branch
- * labels, CEL sources and a guard's `true` / `false` value read the same in
- * every locale; the cases assert them as they are.
+ * A widget's stored `title` is author data: once written it reads the same in
+ * every locale. The default title a new widget is written with is in the
+ * author's display language (objectstack#44760). Node labels, node ids, node
+ * types, branch labels, CEL sources and a guard's `true` / `false` value read
+ * the same in every locale; the cases assert them as they are.
  *
  * `DashboardRenderer` is a stand-in here: the cases read the preview's own
  * chrome, and the stand-in can suspend or throw on demand, which is what shows
@@ -61,6 +62,13 @@ vi.mock('@object-ui/plugin-dashboard', async (importOriginal) => {
 // `React.lazy` factory resolves at once instead of racing the test's wait
 // window (AGENTS.md, flaky-test discipline).
 import '@object-ui/plugin-dashboard';
+// The previews reach these by a dynamic import; paying their first loads
+// here, at collection, keeps them out of a clocked case
+// (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 // The Debug run's paused screen mounts `ScreenPreview`, which reads both.
 vi.mock('../../../providers/AdapterProvider', () => ({
@@ -252,9 +260,9 @@ describe('DashboardPreview — the selected-widget strip (objectui#10835)', () =
   }
 });
 
-describe('DashboardPreview — the stored default title stays English (objectui#10835 control)', () => {
-  for (const lang of ['zh', 'en'] as const) {
-    it(`${lang}: adding a bar chart from the canvas writes type bar and the title New bar chart`, async () => {
+describe('DashboardPreview — the stored default title is in the author’s language (objectstack#44760)', () => {
+  for (const [lang, title] of [['zh', '新柱状图'], ['en', 'New bar chart']] as const) {
+    it(`${lang}: adding a bar chart from the canvas writes type bar and the title ${title}`, async () => {
       const onPatch = vi.fn();
       mountDashboard(lang, { onPatch });
       fireEvent.click(addWidgetTrigger(lang));
@@ -265,7 +273,7 @@ describe('DashboardPreview — the stored default title stays English (objectui#
       expect(entry, 'the bar entry').toBeTruthy();
       fireEvent.click(entry!);
       const patch = onPatch.mock.calls.at(-1)?.[0] as { widgets?: Array<Record<string, unknown>> } | undefined;
-      expect(patch?.widgets?.[0]).toMatchObject({ type: 'bar', title: 'New bar chart' });
+      expect(patch?.widgets?.[0]).toMatchObject({ type: 'bar', title });
     });
   }
 });
@@ -327,7 +335,14 @@ const SCREEN_INPUT_FLOW = linear(
   { id: 'form', type: 'screen', label: 'Form', config: { fields: [{ name: 'discount', label: 'Discount', type: 'number' }] } },
   END,
 );
-const SCREEN_NO_INPUT_FLOW = linear(START, { id: 'info', type: 'screen', label: 'Info', config: { title: 'Thanks' } }, END);
+// `waitForInput: false` is the author's own pass-through: since objectstack#43807
+// a screen with only text stops on a person's run (the Debug run is one), so
+// the note this pin reads needs the screen told to pass.
+const SCREEN_NO_INPUT_FLOW = linear(
+  START,
+  { id: 'info', type: 'screen', label: 'Info', config: { title: 'Thanks', waitForInput: false } },
+  END,
+);
 const SCREEN_SCOPE_FLOW = linear(
   START,
   {

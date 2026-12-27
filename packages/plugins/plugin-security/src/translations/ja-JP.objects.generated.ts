@@ -25,8 +25,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "割り当ての UUID。"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and the permission set assigned to them (computed on read)"
+        label: "タイトル",
+        help: "レコードのタイトル：ユーザーと、割り当てられた権限セット（読み取り時に計算）"
       },
       user_id: {
         label: "ユーザー",
@@ -41,8 +41,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "この付与が属する組織。"
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "権限セットの提供元アプリ",
+        help: "権限セットの提供元のアプリ。同じ名前の権限セットを複数のアプリが提供している場合に、付与側がどのアプリのものかを指定します。それ以外はプラットフォームが自動で入力します。権限セットをここで作成した場合や、複数のアプリが同じ名前の権限セットを提供していて付与に指定がない場合は空です。"
       },
       granted_by: {
         label: "付与者",
@@ -81,7 +81,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The grant is active from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts grants nothing. Leave Valid From empty for a grant that starts at once."
+        message: "「有効終了」は「有効開始」より後にする必要があります。付与は「有効開始」から「有効終了」の直前まで有効なため、開始時点またはそれより前に終わる期間では何も付与されません。すぐに開始する付与の場合は、「有効開始」を空のままにしてください。"
       }
     }
   },
@@ -95,8 +95,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "ユーザーポジション割り当ての UUID。"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and the position they hold (computed on read)"
+        label: "タイトル",
+        help: "レコードのタイトル：ユーザーと、担当するポジション（読み取り時に計算）"
       },
       user_id: {
         label: "ユーザー",
@@ -108,7 +108,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "ビジネスユニット",
-        help: "割り当てレベルの BU アンカー：このポジション割り当てが適用される範囲。readScope/writeScope の深さアンカー、委任管理の境界、監査事実として機能します。Null = アンカーなし（レガシー/テナント全体）。委任管理者は割り当てを自身のサブツリー内にアンカーする必要があります。割り当てのアンカーになっているビジネスユニットは、その割り当てを別のユニットに移すか削除するまで削除できません。"
+        help: "割り当てレベルの BU アンカー：このポジション割り当てが適用される範囲。readScope/writeScope の深さアンカー、委任管理の境界、監査事実として機能します。Null = ユニットなし：深さは本人が所属するビジネスユニットに適用されます。委任管理者は割り当てを自身のサブツリー内にアンカーする必要があります。割り当てのアンカーになっているビジネスユニットは、その割り当てを別のユニットに移すか削除するまで削除できません。"
       },
       organization_id: {
         label: "組織",
@@ -151,7 +151,65 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       reserved_identity_position: {
-        message: "'position' cannot spell a framework-reserved built-in identity name (platform_admin, org_owner, org_admin, org_member, org_external). These names are built-in identities: the platform projects them into current_user.positions from their own sources of truth, and a row spelling one is not an assignment of that identity. Choose a different name."
+        message: "'position' には、フレームワークが予約している組み込み ID の名前（platform_admin、org_owner、org_admin、org_member、org_external）を指定できません。これらは組み込みの ID であり、プラットフォームがそれぞれの正本から current_user.positions に反映します。これらの名前を書いた行は、その ID の割り当てにはなりません。別の名前を選んでください。"
+      }
+    }
+  },
+  sys_audience_binding_suggestion: {
+    label: "対象者バインドの提案",
+    pluralLabel: "対象者バインドの提案",
+    description: "パッケージが自分の権限セットの 1 つをサインインする全員に付与するよう求める提案と、それに対する決定。",
+    fields: {
+      id: {
+        label: "提案 ID",
+        help: "この提案の UUID。"
+      },
+      package_id: {
+        label: "パッケージ",
+        help: "提案された権限セットを提供しているパッケージ。"
+      },
+      permission_set_name: {
+        label: "権限セット",
+        help: "提案された権限セットの名前（確認時にセキュリティカタログで検索されます）。"
+      },
+      permission_set_package: {
+        label: "権限セットの提供元アプリ",
+        help: "提案された権限セットを提供しているアプリ。プラットフォームが設定します。"
+      },
+      anchor: {
+        label: "対象者アンカー",
+        help: "パッケージが割り当て先として提案している対象者アンカーのポジション。",
+        options: {
+          everyone: "全メンバー",
+          guest: "ゲスト"
+        }
+      },
+      status: {
+        label: "ステータス",
+        help: "保留中 = 決定待ち。確認済み = 「全メンバー」のポジションにこの権限セットが含まれている（承認されたか、もともと基準に含まれていた）。閉じた = 提案が閉じられたか、取り消された。",
+        options: {
+          pending: "保留中",
+          confirmed: "確認済み",
+          dismissed: "閉じた"
+        }
+      },
+      deployment_decision: {
+        label: "デプロイ全体の決定",
+        help: "manage_metadata 権限の保有者が、デプロイ全体としてこの提案を承認したか閉じた場合に true。このフラグがあり承認済みの行だけが「全メンバー」のポジションの付与を広げます。フラグのない処理済みの行は、システムが検出したものか、承認がデプロイ全体の決定になる前にテナント管理者が決めたもので、基準にその権限セットが含まれていない限り再度開かれます。"
+      },
+      resolved_by: {
+        label: "対応者",
+        help: "提案を承認したか閉じた人。確認済みで空欄の場合は、提案から承認されたのではなく、その権限セットがもともと「全メンバー」のポジション（デプロイの基準）に含まれていたことを示します。"
+      },
+      resolved_at: {
+        label: "対応日時",
+        help: "提案が保留中でなくなった日時。"
+      },
+      created_at: {
+        label: "作成日時"
+      },
+      updated_at: {
+        label: "更新日時"
       }
     }
   }

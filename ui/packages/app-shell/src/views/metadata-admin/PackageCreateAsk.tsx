@@ -14,14 +14,15 @@
  *
  * Invariants:
  *  - The choose list holds the packages the server says this caller may
- *    write (`writable: true` on `GET /api/v1/packages`, read through
- *    {@link fetchPackages}), never a client guess, and never a kernel package.
+ *    write (`writable: true` on the package list, read through
+ *    {@link fetchPackageSummaries}), never a client guess, and never a kernel package.
  *    A read-only base appears only as its `.custom` pair, and only once that
  *    pair is a listed writable package.
  *  - objectstack#40333 (ADR-0146 D3 merge question 18; ruling 7867403089,
  *    Q2 A) — a package that serves `admittedTypes` (the organization
  *    customization package, 「组织定制」) is offered only for a type it
- *    admits, and then FIRST; for any other type it is left out, since the
+ *    admits: FIRST for a position or a permission set, in its place by name
+ *    for a view (ADR-0146 merge question 25); for any other type it is left out, since the
  *    server would refuse the save. An ask that names no `type` cannot judge
  *    it and offers it where the list puts it, as before. The package is
  *    offered only once it exists (merge question 19): the ask never creates
@@ -36,6 +37,7 @@
  */
 
 import * as React from 'react';
+import { isOrganizationCustomizationNamedFirst } from '@objectstack/spec/browser-safe';
 import {
   Button,
   Dialog,
@@ -48,7 +50,8 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from '@object-ui/components';
-import { fetchPackages, type PkgEntry } from '../studio-design/packages-io.js';
+import type { PkgEntry } from '../studio-design/packages-io.js';
+import { fetchPackageSummaries } from '../studio-design/packageSummaryRead.js';
 import { CreatePackageDialog } from './PackagesPage.js';
 import { t, tFormat, useMetadataLocale } from './i18n.js';
 
@@ -93,14 +96,15 @@ export function packageAdmitsType(entry: Pick<PkgEntry, 'admittedTypes'>, type: 
 /**
  * The packages the ask offers: the server's writable verdict, kernel packages
  * out, by name. With a `type`, a package that serves `admittedTypes` is
- * offered only where it admits the type, and then ahead of the rest
- * (objectstack#40333, ruling 7867403089 Q2 A).
+ * offered only where it admits the type; for a position or a permission set it
+ * then comes ahead of the rest (objectstack#40333, ruling 7867403089 Q2 A;
+ * ADR-0146 merge question 25).
  */
 export function packageAskOptions(entries: readonly PkgEntry[], type?: string): PkgEntry[] {
   const offered = entries
     .filter((p) => p.writable && !p.kernel && (type === undefined || packageAdmitsType(p, type)))
     .sort((a, b) => a.name.localeCompare(b.name));
-  if (type === undefined) return offered;
+  if (!isOrganizationCustomizationNamedFirst(type)) return offered;
   const restricted = (p: PkgEntry) => p.admittedTypes !== undefined;
   return [...offered.filter(restricted), ...offered.filter((p) => !restricted(p))];
 }
@@ -115,7 +119,7 @@ export function PackageCreateAskDialog({
   title: askTitle,
   description: askDescription,
   onAnswer,
-  readPackages = fetchPackages,
+  readPackages = fetchPackageSummaries,
 }: PackageAskRequest & {
   open: boolean;
   /** The chosen or created package id, or `null` for Cancel. */
@@ -298,19 +302,17 @@ export function usePackageCreateAsk(): {
 
 /**
  * objectstack#38149 — what a console create that no package could take says
- * (decisions Q-b of topic objectstack#37424, answered C): in a system app the
- * reason and where to go instead (My views for a view, a business app for
- * either), and for a caller the ensure door refuses, the door's own reason.
+ * (decisions Q-b of topic objectstack#37424, answered C): for a report in a
+ * system app the reason and where to go instead (a business app), and for a
+ * caller the ensure door refuses, the door's own reason. A view of a system
+ * app is saved (objectstack#42776), so only the report has the first text.
  * `null` for a cancelled ask, which says nothing.
  */
 export function runtimeCreateRefusalText(
   notSaved: { reason: 'cancelled' | 'system-app' | 'caller-refused'; message: string },
-  kind: 'view' | 'report',
   locale: string,
 ): string | null {
   if (notSaved.reason === 'cancelled') return null;
-  if (notSaved.reason === 'system-app') {
-    return t(kind === 'view' ? 'engine.packageAsk.systemApp.view' : 'engine.packageAsk.systemApp.report', locale);
-  }
+  if (notSaved.reason === 'system-app') return t('engine.packageAsk.systemApp.report', locale);
   return tFormat('engine.packageAsk.callerRefused', locale, { reason: notSaved.message });
 }

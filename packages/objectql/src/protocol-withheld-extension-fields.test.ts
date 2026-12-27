@@ -1,9 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#34901, #42179] A view, a form, a dataset, a report and a dashboard over a
- * field a DISABLED package contributes, through the real protocol over the real
- * `ObjectQL` engine and an in-memory driver.
+ * [#34901, #42179] A view, a form, a dataset, a report, a dashboard and a page
+ * over a field a DISABLED package contributes, through the real protocol over
+ * the real `ObjectQL` engine and an in-memory driver.
  *
  * Package P extends Q's object with `crm_project`; Q's list view names it as a
  * column and as its sort. Disabling P withholds the field from the served
@@ -16,9 +16,8 @@
  *  - the view save door judges a view write against the storage fold, so the
  *    view saves into Q's customization pair while P is off, and a typo'd
  *    column is still refused;
- *  - so do a dataset, a report and a dashboard over the field (the types
- *    `JUDGED_AGAINST_STORAGE_FOLD` names, `protocol-authoring-gate.ts`); a page
- *    is not one of them and is still judged against the served object;
+ *  - so do a dataset, a report, a dashboard and a page over the field (the
+ *    types `JUDGED_AGAINST_STORAGE_FOLD` names, `protocol-authoring-gate.ts`);
  *  - a field the disabled package redeclares is judged as the served object
  *    declares it, and a body refused there is judged once more with the disabled
  *    package's definition: only a body wrong both ways is refused, with the
@@ -201,19 +200,22 @@ describe('[#34901] a view over a field a disabled package contributes', () => {
     expect((saved as any).message).toContain('config.columns[3].field');
   });
 
-  it('the fold is not for a page: one sorting by the withheld field is still refused while P is off', async () => {
+  // [#44030] A page's sort, columns and filters read the field as a view's do.
+  it.each<[string, (field: string) => Record<string, unknown>, string]>([
+    ['a sort', (field) => ({ interfaceConfig: { source: O, sort: [{ field, order: 'asc' }] } }), 'pages[0].interfaceConfig.sort[0]'],
+    ['a column', (field) => ({ interfaceConfig: { source: O, columns: ['name', field] } }), 'pages[0].interfaceConfig.columns[1]'],
+    ['a filter', (field) => ({ interfaceConfig: { source: O, filterBy: [{ field, operator: 'equals', value: 'x' }] } }), 'pages[0].interfaceConfig.filterBy[0].field'],
+    ['a grid column', (field) => ({ regions: [{ name: 'main', components: [{ type: 'object-grid', properties: { objectName: O, columns: ['name', field] } }] }] }),
+      'pages[0].regions[0].components[0].properties.columns[1]'],
+  ])('a page naming the withheld field in %s is renamed while P is off; a misspelt name is refused and a served field saves', async (_slot, body, path) => {
     const { registry, protocol } = await boot();
-    const page = (field: string) => ({
-      name: 'crm_custom_expenses', label: 'Expenses', type: 'list', object: O,
-      interfaceConfig: { source: O, sort: [{ field, order: 'asc' }] },
-    });
-    const save = (field: string) => outcome(() => protocol.saveMetaItem({ type: 'page', name: 'crm_custom_expenses', item: page(field), packageId: PAIR }));
+    const save = (field: string, label = 'Expenses') => saveInPair(protocol, 'page', { name: 'crm_custom_expenses', label, type: 'list', object: O, ...body(field) } as { name: string });
     expect(await save('crm_project'), 'precondition: with P on the page saves').toEqual({ ok: true });
 
     registry.disablePackage(P);
-    const refused = await save('crm_project');
-    expect(refused).toMatchObject({ ok: false, status: 422 });
-    expect((refused as any).rules).toEqual(['page-field-unknown']);
+    expect(await save('crm_project', 'Renamed'), 'P off').toEqual({ ok: true });
+    expect((await protocol.getMetaItem({ type: 'page', name: 'crm_custom_expenses' })).item.label).toBe('Renamed');
+    expect(await save('crm_projcet'), 'P off, typo').toMatchObject({ ok: false, code: 'INVALID_METADATA', status: 422, rules: ['page-field-unknown'], paths: [path] });
     expect(await save('name'), 'control: a served field saves').toEqual({ ok: true });
   });
 

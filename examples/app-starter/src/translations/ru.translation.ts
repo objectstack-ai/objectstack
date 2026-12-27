@@ -12,7 +12,7 @@ import type { TranslationData } from '@objectstack/spec/system';
 export const ru: TranslationData = {
   packages: {
     'com.example.starter': {
-      name: 'Стартовое приложение',
+      name: 'Старт',
       description: 'Компании, контакты и справочные статьи, а также задачи и заметки платформы в меню.',
     },
   },
@@ -176,9 +176,9 @@ export const ru: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: 'Участники стартового приложения', description: 'Просмотр, создание и изменение компаний, контактов и справочных статей.' },
+    biz_member: { label: 'Участники приложения «Старт»', description: 'Просмотр, создание и изменение компаний, контактов и справочных статей.' },
     biz_staff: {
-      label: 'Сотрудники стартового приложения',
+      label: 'Сотрудники приложения «Старт»',
       description: 'Просмотр и экспорт компаний, контактов и справочных статей.',
     },
   },

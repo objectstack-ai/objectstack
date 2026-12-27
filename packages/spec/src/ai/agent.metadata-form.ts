@@ -18,8 +18,9 @@ export const agentForm = defineMetadataForm({
       description: 'How users see and reference this agent.',
       columns: 2,
       fields: [
-        { field: 'name', required: true, colSpan: 1, helpText: 'Unique identifier (snake_case)' },
+        // The display name first: Studio's create form derives the identifier from it.
         { field: 'label', required: true, colSpan: 1, helpText: 'Display name (e.g., "Sales Assistant")' },
+        { field: 'name', required: true, colSpan: 1, helpText: 'Unique identifier (snake_case)' },
         // `required: false`: the key carries a default (`AGENT_DEFAULT_ROLE`),
         // so the served JSON Schema lists it as required, and the row would
         // draw a required star beside help text that says it is optional.
@@ -46,12 +47,54 @@ export const agentForm = defineMetadataForm({
           placeholder: 'For example: You triage new support tickets. Read each ticket, set its priority and write a short summary for the person who picks it up.',
           helpText: 'System prompt — tell the agent how to behave and what it can do',
         },
-        { field: 'model', type: 'composite', helpText: 'AI model configuration (model name, temperature, etc.)' },
-        { field: 'planning', type: 'composite', helpText: 'Autonomous reasoning configuration: a runaway fuse counted in model calls, each one model call plus its tool batch, after which the agent stops (1–1000, default 10).' },
-        { field: 'memory', type: 'composite', helpText: 'Long-term memory: distilled notes kept per user, recalled before each conversation and written by a reflection every reflectionInterval delivered interactions. When long-term memory is enabled, maxEntries and reflectionInterval are required. Enforced by the cloud AI runtime.' },
+        {
+          field: 'model',
+          type: 'composite',
+          helpText: 'AI model configuration (model name, temperature, etc.)',
+          fields: [
+            { field: 'model', label: 'Model', helpText: 'The AI model this agent uses. Left empty, it uses the default model of this environment.' },
+            { field: 'temperature', label: 'Temperature', helpText: 'How much the answers vary, 0 to 2. Lower is steadier, higher is freer. Left empty, it is 0.7.' },
+            { field: 'maxTokens', label: 'Longest answer (tokens)', helpText: 'The longest answer the model may write, in tokens.' },
+            { field: 'topP', label: 'Top P', helpText: 'Another way to say how much the answers vary, above 0 up to 1. Set this or the temperature, not both; some models take neither.' },
+          ],
+        },
+        { field: 'planning', type: 'composite', helpText: 'Autonomous reasoning configuration: a runaway fuse counted in model calls, each one model call plus its tool batch, after which the agent stops (1–1000, default 10).', fields: [
+          { field: 'maxIterations', label: 'Step limit', helpText: 'How many times one run may call the model before it stops, 1 to 1000. Left empty, it is 10.' },
+        ] },
+        { field: 'memory', type: 'composite', helpText: 'Long-term memory: distilled notes kept per user, recalled before each conversation and written by a reflection every reflectionInterval delivered interactions. When long-term memory is enabled, maxEntries and reflectionInterval are required. Enforced by the cloud AI runtime.', fields: [
+          {
+            field: 'longTerm',
+            label: 'Long-term memory',
+            type: 'composite',
+            helpText: 'Notes kept for each person and recalled at the start of a conversation.',
+            fields: [
+              { field: 'enabled', label: 'Enabled', helpText: 'Keep notes from one conversation to the next. When this is on, fill in the two numbers below.' },
+              { field: 'maxEntries', label: 'Notes kept', helpText: 'How many notes are kept for each person. The oldest are dropped first.' },
+            ],
+          },
+          { field: 'reflectionInterval', label: 'Replies between notes', helpText: 'A new note is written each time the agent has given this many replies. Leave it empty while long-term memory is off.' },
+        ] },
         // `lifecycle` input removed with the key (#21320): the conversation state
         // machine was parsed and never read — a form for it was false compliance.
-        { field: 'structuredOutput', type: 'composite', helpText: "Output contract for the agent's final answer: JSON format, the JSON Schema it is checked against, retries, fallback format and transform steps. Enforced by the cloud AI runtime." },
+        { field: 'structuredOutput', type: 'composite', helpText: "Output contract for the agent's final answer: JSON format, the JSON Schema it is checked against, retries, fallback format and transform steps. Enforced by the cloud AI runtime.", fields: [
+          { field: 'format', label: 'Format', helpText: 'What the final answer must be. Fill this in whenever you set anything else here.', options: [
+            { label: 'JSON object', value: 'json_object' },
+            { label: 'JSON that follows a schema', value: 'json_schema' },
+          ] },
+          { field: 'schema', label: 'JSON schema', helpText: 'The shape the answer must have, written as a JSON Schema.' },
+          { field: 'strict', label: 'Strict', helpText: 'The answer must match the schema exactly.' },
+          { field: 'retryOnValidationFailure', label: 'Try again when the check fails', helpText: 'Ask the model again when its answer does not pass the check.' },
+          { field: 'maxRetries', label: 'Number of retries', helpText: 'How many times to ask the model again. Left empty, it is 3.' },
+          { field: 'fallbackFormat', label: 'Fallback format', helpText: 'When the retries are used up, the last answer is checked against this format instead.', options: [
+            { label: 'JSON object', value: 'json_object' },
+            { label: 'JSON that follows a schema', value: 'json_schema' },
+          ] },
+          { field: 'transformPipeline', label: 'Steps on the answer', widget: 'multiselect', helpText: 'What is done to the answer before it is used.', options: [
+            { label: 'Trim spaces', value: 'trim' },
+            { label: 'Read as JSON', value: 'parse_json' },
+            { label: 'Check against the schema', value: 'validate' },
+          ] },
+        ] },
       ],
     },
     {
@@ -115,7 +158,31 @@ export const agentForm = defineMetadataForm({
       label: 'Background trigger',
       description: 'Run the agent by itself when a record of its write-back object is created or updated.',
       fields: [
-        { field: 'trigger', type: 'composite', helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only write-back fields never starts a run. Runs only where the deployment provides a background runner." },
+        // The rows are declared, not left to the composite's schema walk: an
+        // undeclared row reads its raw key and its zod describe text, which no
+        // translation catalog names. The options are AGENT_TRIGGER_EVENTS.
+        {
+          field: 'trigger',
+          type: 'composite',
+          helpText: 'When the agent runs in the background. Needs a write-back target. An edit that changes only write-back fields never starts a run. Runs only where the deployment provides a background runner.',
+          fields: [
+            {
+              field: 'on',
+              label: 'Run when',
+              options: [
+                { value: 'create', label: 'A record is created' },
+                { value: 'update', label: 'A record is updated' },
+                { value: 'write', label: 'A record is created or updated' },
+              ],
+              helpText: 'The change to a record of the write-back object that starts a run.',
+            },
+            {
+              field: 'condition',
+              label: 'Condition',
+              helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). A new record has no previous: a condition that reads one of its fields starts no run for it. Leave empty to run on every such change.",
+            },
+          ],
+        },
       ],
     },
     {
@@ -131,7 +198,16 @@ export const agentForm = defineMetadataForm({
       fields: [
         // `access` / `permissions` are not offered: both keys are retired
         // (#40906, ADR-0049) — an agent acts as the person who runs it.
-        { field: 'guardrails', type: 'composite', helpText: 'Safety rules and content policies' },
+        {
+          field: 'guardrails',
+          type: 'composite',
+          helpText: 'Safety rules and content policies',
+          fields: [
+            { field: 'maxTokensPerInvocation', label: 'Token limit', helpText: 'The most tokens one turn may use. The turn stops when it is reached.' },
+            { field: 'maxExecutionTimeSec', label: 'Time limit (seconds)', helpText: 'The longest one turn may take, in seconds.' },
+            { field: 'blockedTopics', label: 'Blocked tools and actions', helpText: 'What the agent may not use. Enter the exact name of a tool, a tool category, or action_ followed by the kind of action.' },
+          ],
+        },
       ],
     },
   ],

@@ -123,17 +123,17 @@ model: opus
 - ② 受影响包自己的 `pnpm test` / `pnpm typecheck`,用 `--filter` 圈定。
 - 受影响包 = 本包;import 方只在公开面变化时欠测试:spec 契约、发布的 `exports`、线上形状。
 - 公开面字节不变 ⇒ 只欠本包测试与派生门禁,⛔ 不给每个 import 方补测试。
-- ② 不含 `test:repo`(vitest `repo` 项目):它归 CI,`Test Core` 在 PR 与 push 跑,队列不跑。
-- 仅 diff 改该项目测试或派生清单点名它时本地跑,否则 `deviations` 写明;席位 ACCEPT 读其 CI。
+- ② 不含 `test:repo`(vitest `repo` 项目):归 CI,`Test Core` 在 PR、push 跑,队列仅 runtime,draft 不跑。
+- 仅 diff 改其测试或派生点名时本地跑,否则 `deviations` 写明;席位 ready 后读其 CI。
 - ③ 读到改动文件的门禁族 = `--commands` 派生清单(按 diff 收窄);派发词清单与全农场归 CI。
 - 新 fake engine ⇒ `check:engine-double-contract`;新错误码 ⇒ `check:error-code-casing`。
 - 改名或删除导出符号 ⇒ push 前跑 `node scripts/check-platform-checklist.mjs --changed-from origin/main`。
 - 判定行原样记 `gates`;它非派生族,不在 `--commands` 清单,`--ran` 只把它列为派生外、不报错。
 - ④ 报告 `gates`:CI 跑的每族引 PR check-runs(名+结论),⛔ 不本地重跑;`--ran` 只对账本地子集。
-- 推导用 `node scripts/pm/dispatch-gates.mjs --commands` 不传路径,脚本自己从 merge-base 取变更集。
+- 推导用 `node scripts/pm/dispatch-gates.mjs --commands` 不传路径,脚本从 merge-base 取变更集;分支非切自 main ⇒ 加 `--base <父分支>`,`--ran` 同。
 - 变更集含未提交与未跟踪;跑完把已跑清单交给 `--ran <file>` 对账,未跑的本地族它会点名。
-- ⛔ 别自己 `git diff` 出一份清单喂它:两点 `origin/main..HEAD` 按此刻的 origin/main 求值。
-- 浅检出上脚本响亮拒绝而非给错清单,照它说的加深。
+- ⛔ 别喂它 `git diff` 清单:两点式按此刻 origin/main 求值。
+- 浅检出上脚本会拒绝,照它说的加深。
 - 派生点名却不在 PR check-runs 的族(选择器跳过或仅 push/schedule):本地读数即证据,报告标明。
 - 本地独有族(CI 只跑其 `--self-test`,不跑扫描):`check:dev-prereqs`、`check:skill-frame-freshness`。
 - 二者判本机状态(`packages/spec/dist` 过期否、检出对 origin/main 新鲜否),CI 新检出无可判。

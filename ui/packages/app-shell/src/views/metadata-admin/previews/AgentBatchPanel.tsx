@@ -18,6 +18,8 @@
  *
  * Who may do this is the host's answer: a caller the list refuses with
  * PERMISSION_DENIED, and a deployment that serves no batches, get no section.
+ * An agent's name is unique inside its package only, so every call names the
+ * package holding this one.
  * A start whose answer never arrived may have started, so the list is read
  * again and the same start is not offered a second time.
  */
@@ -55,9 +57,7 @@ import {
 } from '@objectstack/spec/api';
 import { formatCredits } from '../../../layout/aiUsageReading.js';
 import { t as tr, tFormat } from '../i18n.js';
-import { holdersOfName } from '../permission-set-holder.js';
 import { isZhLocale } from '../schema-field-label.js';
-import { useMetadataClient } from '../useMetadata.js';
 import {
   AGENT_BATCH_MAX_RECORDS,
   AGENT_BATCH_POLL_MS,
@@ -231,37 +231,6 @@ function useRecordNames(
   return names;
 }
 
-/**
- * Whether more than one package holds an agent of this name. The batch routes
- * take the name alone and run the holder the host serves, which need not be the
- * one this page shows, so nothing is started then. `undefined` until read; a
- * list that cannot be read holds nothing back. A row no package holds is a
- * customization of the package's agent, not a second one.
- */
-function useNameShared(agentName: string): boolean | undefined {
-  const client = useMetadataClient();
-  // The read follows the name, never the client's identity.
-  const clientRef = React.useRef(client);
-  React.useEffect(() => {
-    clientRef.current = client;
-  });
-  const [read, setRead] = React.useState<{ name: string; shared: boolean }>();
-  React.useEffect(() => {
-    let alive = true;
-    const done = (shared: boolean) => {
-      if (alive) setRead({ name: agentName, shared });
-    };
-    clientRef.current.list<unknown>('agent').then(
-      (agents) => done(holdersOfName(agents, agentName).filter((holder) => holder !== null).length > 1),
-      () => done(false),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [agentName]);
-  return read?.name === agentName ? read.shared : undefined;
-}
-
 type Confirm =
   | { step: 'checking' }
   | { step: 'ready' | 'starting'; preview: AiAgentBatchPreview }
@@ -269,6 +238,8 @@ type Confirm =
 
 export interface AgentBatchPanelProps {
   agentName: string;
+  /** The package holding the agent, whose agent and batches the routes then mean; absent when none holds it. */
+  packageId?: string;
   /** The PUBLISHED definition's write-back target: the only definition a batch runs. */
   writeBack?: AgentWriteBack;
   /** Whether the agent has a published definition. */
@@ -280,10 +251,11 @@ export interface AgentBatchPanelProps {
   locale?: string;
 }
 
-export function AgentBatchPanel({ agentName, writeBack, published, background, onEnded, locale }: AgentBatchPanelProps) {
+export function AgentBatchPanel({ agentName, packageId, writeBack, published, background, onEnded, locale }: AgentBatchPanelProps) {
   const adapter = useAdapter() as unknown as PickerDataSource | null;
   const { objectLabel, fieldLabel } = useObjectLabel();
-  const { state, reload, install } = useAgentBatches(agentName, onEnded);
+  const agent = { agentName, packageId };
+  const { state, reload, install } = useAgentBatches(agent, onEnded);
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [picked, setPicked] = React.useState<string[]>([]);
   const [confirm, setConfirm] = React.useState<Confirm | null>(null);
@@ -295,7 +267,6 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
   const current = state.status === 'ready' ? state.current : null;
   const object = writeBack?.object ?? '';
   const schema = useObjectSchema(adapter, object);
-  const nameShared = useNameShared(agentName);
   const objectName = object ? objectLabel({ name: object, label: schema?.label || object }) : '';
   const fieldNames = (fields: readonly string[]) =>
     quotedFieldList(fields.map((f) => fieldLabel(object, f, schema?.fields?.[f]?.label || f)), locale);
@@ -330,9 +301,7 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
       : idleReason && idleReason !== 'no_trigger'
         ? idleReason
         : undefined;
-  const blockedText = nameShared
-    ? tFormat('engine.agentBatch.nameShared', locale, { name: agentName })
-    : blocked && batchRefusalText(blocked, locale);
+  const blockedText = blocked && batchRefusalText(blocked, locale);
   const running = current?.status === 'running';
 
   const check = async (ids: string[]) => {
@@ -340,7 +309,7 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
     const controller = new AbortController();
     preview.current = controller;
     setConfirm({ step: 'checking' });
-    const result = await previewAgentBatch(agentName, { object, recordIds: ids }, controller.signal);
+    const result = await previewAgentBatch(agent, { object, recordIds: ids }, controller.signal);
     if (controller.signal.aborted) return;
     setConfirm(
       result.kind === 'ok'
@@ -372,7 +341,7 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
 
   const start = async (shown: AiAgentBatchPreview) => {
     setConfirm({ step: 'starting', preview: shown });
-    const result = await startAgentBatch(agentName, { object, recordIds: picked });
+    const result = await startAgentBatch(agent, { object, recordIds: picked });
     if (result.kind === 'ok') {
       setPicked([]);
       setConfirm(null);
@@ -392,7 +361,7 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
   const stop = async (batch: AiAgentBatch) => {
     setStopping(true);
     setNotice(null);
-    const result = await stopAgentBatch(agentName, batch.id);
+    const result = await stopAgentBatch(agent, batch.id);
     setStopping(false);
     if (result.kind === 'ok') {
       install(result.data);
@@ -450,7 +419,7 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
           <Button
             type="button"
             className="h-11 shrink-0 sm:h-9"
-            disabled={!!blockedText || nameShared === undefined || !adapter || state.status !== 'ready'}
+            disabled={!!blockedText || !adapter || state.status !== 'ready'}
             onClick={() => setPickerOpen(true)}
             data-testid="agent-batch-pick"
           >
@@ -827,7 +796,7 @@ function CurrentBatch({
   );
 }
 
-const TH = 'px-4 py-2 sm:px-5 text-left text-xs font-medium text-muted-foreground';
+const TH = 'px-4 py-2 sm:px-5 text-start text-xs font-medium text-muted-foreground';
 const TD = 'px-4 py-2.5 align-top sm:px-5';
 
 function EarlierBatches({ batches, locale }: { batches: readonly AgentBatchSummary[]; locale?: string }) {

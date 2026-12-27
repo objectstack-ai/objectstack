@@ -776,6 +776,11 @@ function recordingEngine(env: string, calls: EngineCall[]): unknown {
             calls.push({ env, op: 'transaction' });
             return fn({ __trx: env });
         },
+        // [#44239] The batch runs its operations inside this engine's roll-up scope.
+        deferSummaryRecompute: async (fn: () => unknown) => {
+            calls.push({ env, op: 'deferSummaryRecompute' });
+            return fn();
+        },
         update: async (_object: string, data: any, options: any) => {
             assertEngineUpdateDispatch(data, options);
             calls.push({ env, op: 'update', trx: options?.context?.__trx });
@@ -844,13 +849,14 @@ const ENGINE_DOORS: Record<'batch' | 'state' | 'published', Door> = {
 function batchCalls(env: string): EngineCall[] {
     return [
         { env, op: 'transaction' },
+        { env, op: 'deferSummaryRecompute' },
         { env, op: 'protocol.createData', trx: env },
         { env, op: 'update', trx: env },
         { env, op: 'delete', trx: env },
     ];
 }
 
-const BATCH_OPS = new Set(['transaction', 'protocol.createData', 'update', 'delete']);
+const BATCH_OPS = new Set(['transaction', 'deferSummaryRecompute', 'protocol.createData', 'update', 'delete']);
 
 /** A protocol for the meta read gate's owner step: the plain read serves no item, and names `pkg_<env>`. */
 function ownerStepProtocol(env: string): any {

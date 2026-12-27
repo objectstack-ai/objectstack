@@ -13,7 +13,8 @@
  *    of that approval's state clears it, never opening the chat.
  *
  * objectstack#37858 — the entry is an outlined button that says what it does,
- * 「Ask AI」, beside a chat-bubble icon, on every page: the
+ * 「Ask AI」, beside the assistant's icon (`assistantIcon.ts`,
+ * objectstack#43759), on every page: the
  * page header's button group, the record page's navigation row, the phone's
  * top bar, Home's bar, and the corner button of a route with no shell header.
  * The words are the platform's — no app renames them — and they are Home's
@@ -32,10 +33,10 @@
  */
 import * as React from 'react';
 import { Link } from 'react-router-dom';
-import { MessageCircle } from 'lucide-react';
 import { Button, Kbd, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { usePlanApprovalPending } from '../assistant/assistantBus.js';
+import { AssistantIcon } from './assistantIcon.js';
 import { useChatDockControl, useOpenAssistant } from './chatDockControl.js';
 import type { ChatDockTarget } from './chatDockTarget.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
@@ -110,7 +111,11 @@ export function AssistantTopBarButton({ className, iconOnly = false }: Assistant
   // from its content; the button still reads them as its description, which
   // names the marker by id.
   const marker = planPending ? (
-    <span aria-hidden="true" className="absolute right-1 top-1 flex size-2.5" data-testid="topbar-ai-assistant-plan-pending">
+    <span
+      aria-hidden="true"
+      className={cn('absolute flex size-2.5', phone ? 'right-1 top-1' : 'right-0.5 top-0.5')}
+      data-testid="topbar-ai-assistant-plan-pending"
+    >
       <span className="size-2.5 rounded-full bg-amber-500 ring-2 ring-background" />
       <span id={markerId} className="sr-only">
         {t('console.ai.dock.planAwaitingApproval')}
@@ -119,7 +124,7 @@ export function AssistantTopBarButton({ className, iconOnly = false }: Assistant
   ) : null;
   const face = (
     <>
-      <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <AssistantIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
       {!iconAlone && (
         <span className="whitespace-nowrap" data-testid="topbar-ai-assistant-text">
           {label}
@@ -133,7 +138,8 @@ export function AssistantTopBarButton({ className, iconOnly = false }: Assistant
     size: 'sm' as const,
     className: cn(
       'relative shrink-0',
-      phone ? 'size-11 p-0' : iconAlone ? 'size-8 p-0' : 'h-8 gap-1.5 px-2.5',
+      // 28 px from 768 px up, as the group's other buttons (objectstack#43759).
+      phone ? 'size-11 p-0' : iconAlone ? 'size-7 p-0' : 'h-7 gap-1.5 px-2.5',
       control?.expanded && 'bg-accent text-accent-foreground',
       className,
     ),

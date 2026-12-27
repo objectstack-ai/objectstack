@@ -33,7 +33,7 @@
 import * as React from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { useRecentItems, type RecentNamedItem } from '../../context/RecentItemsProvider.js';
-import { fetchListedPackageIds } from './packages-io.js';
+import { fetchListedPackageSummaries } from './packageSummaryRead.js';
 import { studioPackageOverviewPath } from './studioOverviewAddress.js';
 import { studioEntryFallbackPath, studioNewPackageEntryPath } from './studioEntryPermissions.js';
 import { STUDIO_NEW_PACKAGE_VALUE, STUDIO_NEW_PARAM } from './studioNewPackage.js';
@@ -62,7 +62,7 @@ export function StudioEntryRedirect({
     if (forwardNew || !rememberedKey) return;
     let cancelled = false;
     const ids = rememberedKey.split('\n');
-    fetchListedPackageIds().then(
+    fetchListedPackageSummaries().then(
       (listed) => {
         const open = ids.find((id) => listed.has(id));
         if (!cancelled) setTarget(open ? studioPackageOverviewPath(open) : fallback);

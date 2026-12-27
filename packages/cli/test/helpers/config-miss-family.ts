@@ -62,6 +62,9 @@ export const CONFIG_MISS_FAMILY: Record<string, ConfigMissMember> = {
   // `--from` because `--stored` is its only other way past the flag parser, and
   // `--stored` boots a kernel — a different family, already pinned elsewhere.
   'migrate meta': { explicit: [MISSING_CONFIG, '--from', '4'], auto: ['--from', '4'] },
+  // Both positionals are required, and the config path is a FLAG. It is read
+  // before the item is looked up, so no item of that name has to exist.
+  run: { explicit: ['job', 'any', '--app', MISSING_CONFIG], auto: ['job', 'any'] },
   validate: { explicit: [MISSING_CONFIG], auto: [] },
   // The config path is a FLAG here, not a positional.
   verify: { explicit: ['--app', MISSING_CONFIG], auto: [] },
@@ -80,7 +83,7 @@ export const CONFIG_MISS_REFUSAL = {
  * are the half a "make the helper throw" change silently deletes: a catch-all
  * that re-renders `error.message` reproduces the first line and nothing else,
  * and a containment assertion on the first line passes through that loss. The
- * text face of these ten commands is pinned to this whole string (#15547).
+ * text face of these commands is pinned to this whole string (#15547).
  */
 export function expectedRefusalStderr(branch: 'explicit' | 'auto', absentPath: string): string {
   if (branch === 'explicit') {

@@ -290,7 +290,7 @@ describe('#4474 family 1 — role names come from ONE map and resolve in zh', ()
     // The interpolated sentence took `role: invitation.role` raw, so a fully
     // Chinese sentence carried an English word in the middle of it.
     expect(screen.getByTestId('accept-invitation-page').textContent).toContain(
-      '您受邀以 管理员 身份加入 Acme。',
+      '您受邀以管理员身份加入 Acme。',
     );
   });
 

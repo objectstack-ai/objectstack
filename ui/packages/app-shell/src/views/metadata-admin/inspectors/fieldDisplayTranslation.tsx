@@ -38,18 +38,15 @@
  */
 
 import * as React from 'react';
-import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../../../assistant/assistantBus.js';
 import {
   fetchDeploymentLocales,
-  holdsStoredApp,
   labelLanguageOf,
-  publishPinAt,
   type AppMenuSaveDoors,
   type DeploymentLocales,
 } from '../../../layout/designModeMenuSave.js';
-import { draftReceiptVersion, isDraftVersionConflict, loadDraftPinSchemas } from '../draftVersionGuard.js';
+import { isRecord, translationItemName, writeTranslationItem } from '../translationItemWrite.js';
 import { t, tFormat, type SupportedLocale } from '../i18n.js';
 import { useStudioSaveEntry, type StudioSaveResult } from '../../studio-design/studioSaveBar.js';
 
@@ -87,23 +84,7 @@ export const FieldDisplayTranslationContext = React.createContext<FieldDisplayTr
  * of one object in one language and nothing else.
  */
 export function fieldTranslationName(objectName: string, locale: string): string {
-  const snake = (text: string) => text.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
-  const name = `${snake(objectName)}_fields_${snake(locale)}`;
-  return /^[a-z]/.test(name) ? name : `object_${name}`;
-}
-
-/** Whether `value` is a plain object. */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** A translation item as stored: its effective layer, less what a read adds and what belongs to its package. */
-function storedItem(layers: unknown): Record<string, unknown> {
-  const read = (layers ?? {}) as { effective?: unknown; code?: unknown };
-  const body = stripReadDecorations((read.effective ?? read.code ?? {}) as Record<string, unknown>) as Record<string, unknown>;
-  const doc: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(body)) if (!key.startsWith('_')) doc[key] = value;
-  return doc;
+  return translationItemName(objectName, 'fields', locale, 'object');
 }
 
 /**
@@ -148,10 +129,7 @@ export interface FieldTranslationTexts {
 
 /**
  * Write `fields` as the `locale` translation of the object `objectName` in the
- * package `target`, and publish it: the menu translation's rule
- * (`designModeMenuSave`): the first-write pin, so a draft somebody left
- * pending is refused and said; the publish pinned to the row read; a refused
- * publish discards the draft this write made.
+ * package `target`, and publish it ({@link writeTranslationItem}).
  */
 export async function writeFieldTranslations(
   write: { readonly objectName: string; readonly locale: string; readonly fields: Readonly<Record<string, FieldTranslationEdit>> },
@@ -159,41 +137,16 @@ export async function writeFieldTranslations(
   texts: FieldTranslationTexts,
   doors: Pick<AppMenuSaveDoors, 'client'>,
 ): Promise<void> {
-  const name = fieldTranslationName(write.objectName, write.locale);
-  const layers = await doors.client.layered('translation', name, { packageId: target });
-  const stored = holdsStoredApp(layers) ? storedItem(layers) : {};
-  const body = { ...withFieldTranslations(stored, write.objectName, write.fields), name, locale: write.locale };
-  const pin = publishPinAt(await loadDraftPinSchemas(), layers);
-  let draftVersion: string | undefined;
-  try {
-    draftVersion = draftReceiptVersion(
-      await doors.client.save('translation', name, body, { mode: 'draft', packageId: target, ifNoneMatch: '*' }),
-    );
-  } catch (err) {
-    if (isDraftVersionConflict(err)) throw Object.assign(new Error(texts.pendingDraft), { cause: err });
-    throw err;
-  }
-  try {
-    await doors.client.publish('translation', name, {
-      packageId: target,
-      ...(pin ?? {}),
-      ...(draftVersion ? { draftVersion } : {}),
-    });
-  } catch (err) {
-    try {
-      await doors.client.reset('translation', name, {
-        state: 'draft',
-        packageId: target,
-        ...(draftVersion ? { ifMatch: draftVersion } : {}),
-      });
-    } catch (discardErr) {
-      if (draftVersion && isDraftVersionConflict(discardErr)) {
-        throw Object.assign(new Error(texts.pendingDraft), { cause: err });
-      }
-      console.error('[studio] a refused publish left the field translation draft pending:', discardErr);
-    }
-    throw err;
-  }
+  await writeTranslationItem(
+    {
+      name: fieldTranslationName(write.objectName, write.locale),
+      locale: write.locale,
+      apply: (stored) => withFieldTranslations(stored, write.objectName, write.fields),
+    },
+    target,
+    texts,
+    doors,
+  );
 }
 
 /** The name of the language `locale`, in the language `reader`; the tag itself where the runtime names none. */

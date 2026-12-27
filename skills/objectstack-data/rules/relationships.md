@@ -130,20 +130,26 @@ field keeps the deleted user's id. `restrict`, and `set_null` on a `required`
 field (a `multiple` one only when the removal would empty it), refuse the delete
 with `409 DELETE_RESTRICTED`.
 
-**Change Owner:** `transferBehavior: 'cascade'` (default `'none'`) on a child's `lookup` /
-`master_detail` has the parent's Change Owner dialog offer to move the child rows its
-previous owner owns too; declare it where children follow the parent's owner. Parse
-refuses the key on other types, and `cascade` on a `sys_*` reference, `multiple: true`,
-or a child not offering Change Owner itself (a `controlled_by_parent` detail).
-`os validate` and lint also refuse a `cascade` the dialog never offers: on such a child
-through `objectExtensions[].fields`, to a parent in the stack that does not offer Change
-Owner, or on a child whose `enable` does not serve `update`.
+**Change Owner:** when children follow the parent's owner, `transferBehavior: 'cascade'`
+(default `'none'`) on a child's `lookup` / `master_detail` has the parent's dialog offer
+to move child rows its previous owner owns. Parse refuses the key on other types, and
+`cascade` on a `sys_*` reference, `multiple: true` or a child without Change Owner (a
+`controlled_by_parent` detail). `os validate`, `os build`, `os lint` and a Studio or MCP
+save (within its package and dependencies) refuse one never offered (rule ids:
+`os explain`): on such a child via `objectExtensions[].fields`, on one whose `enable`
+does not serve `update`, or to a parent without Change Owner.
 
 ## Roll-up Summaries
 
 A parent `summary` field aggregates a child collection. The engine recomputes it
-**server-side** on every child insert/update/delete, in the write's
-transaction.
+**server-side**, in the write's transaction, on every child insert and delete.
+An update recomputes it only when it can move it: it writes the summed field
+(or one that field is computed or converted from), the relationship field or a
+field `filter` reads. (A few summaries recompute on every update, such as one
+whose `filter` holds `{today}`.) Any other update leaves the parent unwritten:
+its `updated_at` stays, and its `afterUpdate` hooks, record-triggered flows and
+audit entry do not run. Logic that must run on every line edit goes on the
+line's own object.
 
 ```json
 {
@@ -176,9 +182,8 @@ operator and compound forms work
 completion rate = a child count ÷ a capacity) is a `formula` over a working
 `summary` — author the summary first; the rate computes only once it does.
 
-**The recompute runs only on a child write.** A `summary` declared after its
-parent rows exist reads `NULL` on every existing parent until a child of it is
-written. The backfill is `os migrate summary-nulls --apply`
+A `summary` declared **after its parent rows exist** reads `NULL` on every
+existing parent until a child write that can move it. The backfill is `os migrate summary-nulls --apply`
 (`--recompute-undefined-on-empty OBJECT.FIELD` for a `min` / `max` / `avg`
 declared late) — never an edit to a child. Declare the summary with the object
 where you can; declared late, run the migration before you call the number ready.
@@ -210,7 +215,6 @@ which clients are meant to see, acknowledged — a note:
 
 ## Inline Editing (Master-Detail Entry)
 
-Where a child's table sits is the parent's layout, never a key on the child's field.
 The parent's standard create/edit form enters a `master_detail` child's rows where **a
 field group of the parent names that child** (`relatedList`): the group draws
 the child's table at its place in the record's details and in the
@@ -267,23 +271,24 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
 ```
 
 - **Computed column** — a *stored* `currency`/`number` field with an `expression`
-  renders read-only and recomputes live in the grid, then persists. Keep it
+  renders read-only and recomputes live in the grid. Keep it
   stored (NOT a `formula` field) so the parent `summary` can roll it up; the
   engine computes it from the row the write stores, so a client-sent value
   never stands. It reads only that row: a related record's value
   (`record.product.unit_price`) keeps what it held at this row's last write
   (warning `stored-expression-cross-record-input`), so it stays a `formula`
-  (read time, not totallable) or a snapshot a flow on the related object
+  or a snapshot a flow on the related object
   writes; repair a field left stored with `os migrate stored-expressions
   --object OBJECT --field FIELD --changed --apply`. The clock (`now()`,
   `today()`, `daysFromNow()`, `daysAgo()`), the acting user, `can()` and
   `hasCapability()` are fixed at the write (warning
   `stored-expression-volatile-input`): a `formula` keeps them current (the
   clock: a scheduled flow too).
-- **Catalog auto-fill** — a `lookup` line field + sibling columns whose names
-  match fields on the referenced record →
-  picking a record fills those cells (a `currency` amount only in the same
-  currency: field-types.md → `lookupAutofill`).
+- **Catalog auto-fill** — a pick in a line's `lookup` copies the record's
+  same-named fields into sibling cells that are empty, on a new line's
+  untouched default or an earlier pick's fill. Typed values stay, as do a
+  saved line's. Clearing the lookup empties no cell; the next pick still replaces
+  fills. Currency, `overwrite: true`: field-types.md → `lookupAutofill`.
 - **Sort field** — a numeric `position` / `sort_order` / `sequence` field is
   auto-detected, hidden from the grid, and stamped on drag-reorder.
 

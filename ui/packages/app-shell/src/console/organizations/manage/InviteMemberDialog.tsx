@@ -6,7 +6,7 @@
  * mailer is configured server-side.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -27,11 +27,17 @@ import { useAuth, invitableOrgRoles, ORG_ROLE_MEMBER } from '@object-ui/auth';
 import type { AuthInvitation, DelegableScope, OrgRole } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { Loader2, Copy, Check } from 'lucide-react';
+import { notifyDataChanged, useAdapter } from '@object-ui/react';
 import { toast } from 'sonner';
 import { resolveConsoleUrl } from '../resolveHomeUrl.js';
 import { resolveOrgRoleLabel } from '../orgRoleLabel.js';
 import { resolveOrgErrorMessage } from '../orgErrorMessage.js';
-import { canPlaceFrom } from '../../../views/delegablePlacement.js';
+import { assignablePositionsOf, canPlaceFrom } from '../../../views/delegablePlacement.js';
+import { readPositionLabels, usePlacementFetch } from '../../../views/actionParamPlacement.js';
+import { readUnitNames } from '../../../views/setup/positions/members/membersReads.js';
+
+/** The unit picker's "No placement" row: a Select item cannot carry an empty value. */
+const NO_PLACEMENT = '__none__';
 
 interface InviteMemberDialogProps {
   organizationId: string;
@@ -48,6 +54,8 @@ export function InviteMemberDialog({
 }: InviteMemberDialogProps) {
   const { t } = useObjectTranslation();
   const { inviteMember, describeDelegableScope, activeMember } = useAuth();
+  const adapter = useAdapter();
+  const doFetch = usePlacementFetch();
 
   // [objectstack-ai/objectstack#3697] The roles this issuer may actually confer. Mirrors the
   // server's invitation role cap — a below-admin issuer (e.g. a
@@ -68,10 +76,13 @@ export function InviteMemberDialog({
   // The invitation may carry the unit the invitee lands in and the positions
   // they get on acceptance. The options are NARROWED to what this issuer may
   // actually delegate (`my-delegable-scope`); the server still authorizes the
-  // pair against their adminScope, so this is convenience, not the boundary.
+  // placement against their adminScope, so this is convenience, not the boundary.
   // No delegable authority (or no runtime exposing it) ⇒ the whole section is
   // hidden rather than offering a form the server would refuse.
   const [delegable, setDelegable] = useState<DelegableScope | null>(null);
+  // What the units and positions are called: the scope names both by key only.
+  const [unitNames, setUnitNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const [positionLabels, setPositionLabels] = useState<Readonly<Record<string, string>>>({});
   const [businessUnitId, setBusinessUnitId] = useState<string>('');
   const [positions, setPositions] = useState<string[]>([]);
 
@@ -91,8 +102,20 @@ export function InviteMemberDialog({
     if (!open) return;
     let cancelled = false;
     describeDelegableScope?.()
-      .then((scope) => {
-        if (!cancelled) setDelegable(scope);
+      .then(async (scope) => {
+        // The names are read before the section is drawn, so no key shows
+        // first. A name that cannot be read leaves its key (both reads answer
+        // empty on a refusal, and never reject).
+        const [units, labels] = canPlaceFrom(scope)
+          ? await Promise.all([
+              adapter ? readUnitNames(adapter, scope.placeableBusinessUnitIds) : new Map<string, string>(),
+              readPositionLabels(doFetch),
+            ])
+          : [new Map<string, string>(), {}];
+        if (cancelled) return;
+        setUnitNames(units);
+        setPositionLabels(labels);
+        setDelegable(scope);
       })
       .catch(() => {
         /* absent surface — placement stays hidden */
@@ -100,10 +123,20 @@ export function InviteMemberDialog({
     return () => {
       cancelled = true;
     };
+    // Read once per opening, not on the adapter's or the fetch's identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, describeDelegableScope]);
 
   // One reading with Setup's Invite User dialog (`delegablePlacement.ts`).
   const canPlace = canPlaceFrom(delegable);
+  const assignablePositions = canPlace ? assignablePositionsOf(delegable) : [];
+  const units = useMemo(
+    () =>
+      (canPlaceFrom(delegable) ? delegable.placeableBusinessUnitIds : [])
+        .map((id) => ({ id, name: unitNames.get(id) || id }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [delegable, unitNames],
+  );
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
@@ -116,13 +149,13 @@ export function InviteMemberDialog({
           organizationId,
           email: email.trim(),
           role,
-          // Placement travels only when BOTH halves are chosen — a unit with
-          // no positions (or the reverse) is not a placement, and sending a
-          // half-intent would have the server reject an otherwise fine invite.
-          ...(canPlace && businessUnitId && positions.length > 0
-            ? { businessUnitId, positions }
+          // A unit alone is a placement: the invitee joins it. Positions are
+          // offered only once a unit is chosen, so they never travel alone.
+          ...(canPlace && businessUnitId
+            ? { businessUnitId, ...(positions.length > 0 ? { positions } : {}) }
             : {}),
         });
+        notifyDataChanged({ objectName: 'sys_invitation' });
         setCreatedInvitation(inv);
         onInvited?.(inv);
       } catch (err) {
@@ -164,7 +197,9 @@ export function InviteMemberDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[480px]" data-testid="invite-member-dialog">
+      {/* At most 90vh tall. Only the fields of the form scroll, so its title
+          and its buttons stay on screen however many positions are listed. */}
+      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-[480px]" data-testid="invite-member-dialog">
         {createdInvitation ? (
           <>
             <DialogHeader>
@@ -217,7 +252,7 @@ export function InviteMemberDialog({
             </DialogFooter>
           </>
         ) : (
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
             <DialogHeader>
               <DialogTitle>
                 {t('organization.invitations.inviteTitle', { defaultValue: 'Invite a member' })}
@@ -228,7 +263,7 @@ export function InviteMemberDialog({
                 })}
               </DialogDescription>
             </DialogHeader>
-            <div className="grid gap-4 py-4">
+            <div className="-mx-6 grid min-h-0 flex-1 gap-4 overflow-y-auto px-6 py-4" data-testid="invite-fields">
               <div className="grid gap-2">
                 <Label htmlFor="invite-email">
                   {t('organization.invitations.emailLabel', { defaultValue: 'Email' })}
@@ -288,7 +323,15 @@ export function InviteMemberDialog({
                     <Label htmlFor="invite-business-unit" className="text-xs">
                       {t('organization.invitations.businessUnitLabel', { defaultValue: 'Business unit' })}
                     </Label>
-                    <Select value={businessUnitId} onValueChange={setBusinessUnitId}>
+                    <Select
+                      value={businessUnitId}
+                      onValueChange={(v) => {
+                        const unit = v === NO_PLACEMENT ? '' : v;
+                        setBusinessUnitId(unit);
+                        // Positions are held in the unit: taken back with it.
+                        if (!unit) setPositions([]);
+                      }}
+                    >
                       <SelectTrigger id="invite-business-unit" data-testid="invite-business-unit-select">
                         <SelectValue
                           placeholder={t('organization.invitations.businessUnitPlaceholder', {
@@ -297,22 +340,27 @@ export function InviteMemberDialog({
                         />
                       </SelectTrigger>
                       <SelectContent>
-                        {delegable!.placeableBusinessUnitIds.map((id) => (
+                        <SelectItem value={NO_PLACEMENT} data-testid="invite-business-unit-none">
+                          {t('organization.invitations.businessUnitPlaceholder', {
+                            defaultValue: 'No placement',
+                          })}
+                        </SelectItem>
+                        {units.map(({ id, name }) => (
                           <SelectItem key={id} value={id}>
-                            {id}
+                            {name}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                   </div>
 
-                  {businessUnitId && (
+                  {businessUnitId && assignablePositions.length > 0 && (
                     <div className="grid gap-2" data-testid="invite-positions">
                       <Label className="text-xs">
                         {t('organization.invitations.positionsLabel', { defaultValue: 'Positions' })}
                       </Label>
                       <div className="flex flex-wrap gap-2">
-                        {delegable!.assignablePositions.map((name) => {
+                        {assignablePositions.map((name) => {
                           const selected = positions.includes(name);
                           return (
                             <Button
@@ -328,7 +376,7 @@ export function InviteMemberDialog({
                                 )
                               }
                             >
-                              {name}
+                              {positionLabels[name] || name}
                             </Button>
                           );
                         })}
@@ -346,7 +394,7 @@ export function InviteMemberDialog({
                 {t('common.cancel', { defaultValue: 'Cancel' })}
               </Button>
               <Button type="submit" disabled={isSubmitting || !email.trim()} data-testid="invite-submit">
-                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                 {t('organization.invitations.sendInvite', { defaultValue: 'Send invite' })}
               </Button>
             </DialogFooter>

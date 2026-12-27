@@ -47,7 +47,7 @@ import type { IRealtimeService } from '@objectstack/spec/contracts';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { postureUsesUnionScope } from '@objectstack/spec/security';
-import { EXCHANGE_RATE_OBJECT, homeAmountsTouched, memoizeHomeAmountServing, planHomeAmounts, projectHomeAmounts } from './home-amount-projection.js';
+import { EXCHANGE_RATE_OBJECT, RATE_FIELDS, homeAmountsTouched, memoizeHomeAmountServing, namedAmountOf, planHomeAmounts, projectHomeAmounts, refuseHomeCurrencyRate } from './home-amount-projection.js';
 import type { HomeAmountPlanEntry, HomeAmountReads, HomeAmountServing, HomeLocalization, HomeLocalizationResolver } from './home-amount-projection.js';
 import { PARENT_CODE_UNREAD } from './validation/record-currency-code.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
@@ -189,6 +189,8 @@ export class ReferencesAndMasterDetailFacet {
         for (const row of Array.isArray(rows) ? rows : []) if (row?.id != null && readable.has(String(row.id))) out.set(String(row.id), row);
         return out;
       },
+      // The amount a `homeAmount.rateFrom` names, as its object is served now.
+      amountOf: (object, field) => namedAmountOf(this._registry.getObject(object), field),
     });
   }
 
@@ -220,7 +222,14 @@ export class ReferencesAndMasterDetailFacet {
    * stored row with the patch over it), answering nothing and writing
    * nothing — it throws exactly the refusal the write would.
    */
-  static async previewHomeAmounts(this: Pick<ReferencesAndMasterDetailHost, 'homeAmountServing'>, object: string, schema: unknown, mode: 'insert' | 'update', row: Record<string, unknown>, image: Record<string, unknown>, context: ExecutionContext | undefined, recordId: unknown): Promise<void> {
+  static async previewHomeAmounts(this: Pick<ReferencesAndMasterDetailHost, 'homeAmountServing' | 'resolveEnginePosture'>, object: string, schema: unknown, mode: 'insert' | 'update', row: Record<string, unknown>, image: Record<string, unknown>, context: ExecutionContext | undefined, recordId: unknown): Promise<void> {
+    // [#44741] And of the write's refusal of a rate for the home currency
+    // (`exchange-rate-hooks.ts`), under the same organization. `single` has one
+    // home currency, so a row that names no organization is judged there too.
+    if (object === EXCHANGE_RATE_OBJECT && (mode === 'insert' || RATE_FIELDS.some((field) => field in row))) {
+      const organizationId = ObjectQL.homeAmountOrganizationOf(image, context);
+      if (organizationId !== undefined || this.resolveEnginePosture() === 'single') await refuseHomeCurrencyRate(image, () => this.homeAmountServing(context).homeCurrency(organizationId));
+    }
     const plan = planHomeAmounts(schema);
     const entries = mode === 'insert' ? plan : homeAmountsTouched(plan, row);
     if (entries.length === 0) return;
@@ -237,18 +246,20 @@ export class ReferencesAndMasterDetailFacet {
    * only the declarations the patch touches ({@link homeAmountsTouched}),
    * computed over the stored row with the patch laid over it. Shared by the
    * write and its `validate()` preview, so a dry run refuses what the write
-   * refuses.
+   * refuses. Answers what it converted, empty when the patch touches none.
    */
-  static async projectHomeAmountsOntoPatch(this: Pick<ReferencesAndMasterDetailHost, 'homeAmountServing'>, object: string, plan: readonly HomeAmountPlanEntry[], prior: Record<string, unknown> | null | undefined, patch: Record<string, unknown>, context: ExecutionContext | undefined, recordId: unknown, serving: HomeAmountServing = this.homeAmountServing(context)): Promise<void> {
+  static async projectHomeAmountsOntoPatch(this: Pick<ReferencesAndMasterDetailHost, 'homeAmountServing'>, object: string, plan: readonly HomeAmountPlanEntry[], prior: Record<string, unknown> | null | undefined, patch: Record<string, unknown>, context: ExecutionContext | undefined, recordId: unknown, serving: HomeAmountServing = this.homeAmountServing(context)): Promise<Record<string, unknown>> {
     const touched = homeAmountsTouched(plan, patch);
-    if (touched.length === 0) return;
+    if (touched.length === 0) return {};
     const image = { ...(prior ?? {}), ...patch };
-    Object.assign(patch, await projectHomeAmounts(touched, image, serving, {
+    const projected = await projectHomeAmounts(touched, image, serving, {
       object,
       operation: 'update',
       organizationId: ObjectQL.homeAmountOrganizationOf(image, context),
       recordId,
-    }));
+    });
+    Object.assign(patch, projected);
+    return projected;
   }
 
   /**

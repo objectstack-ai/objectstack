@@ -102,6 +102,22 @@ describe('ImportWizard: an import undo that leaves rows unreverted says so (obje
     }
   });
 
+  it('History list: the undo of an interrupted import names the rows it cannot vouch for, and counts no refused row when there is none', async () => {
+    const UNRECORDED = 'The import was undone as far as possible. It was cut off while it was writing rows 201 to 400 of the file, so the records in those rows may still hold imported values. Please check them.';
+    const undoImportJob = vi.fn()
+      .mockResolvedValueOnce({ ...PARTIAL, unrecorded: { fromRow: 201, toRow: 400 } })
+      .mockResolvedValueOnce({ ...FULL, success: false, unrecorded: { fromRow: 201, toRow: 400 } });
+    const { undo } = await openHistory(undoImportJob, () => [HISTORY_ROW]);
+    fireEvent.click(undo);
+    const notice = await screen.findByTestId('import-history-undo-partial');
+    expect(notice).toHaveTextContent(PARTIAL_SENTENCE);
+    expect(notice).toHaveTextContent(UNRECORDED);
+
+    await waitFor(() => expect(screen.getByTestId(`import-history-undo-${JOB_ID}`)).toBeEnabled());
+    fireEvent.click(screen.getByTestId(`import-history-undo-${JOB_ID}`));
+    await waitFor(() => expect(screen.getByTestId('import-history-undo-partial').textContent).toBe(UNRECORDED));
+  });
+
   it('History list: undoing again clears the notice, and a full answer shows no refusal', async () => {
     const undoImportJob = vi.fn()
       .mockResolvedValueOnce(PARTIAL)

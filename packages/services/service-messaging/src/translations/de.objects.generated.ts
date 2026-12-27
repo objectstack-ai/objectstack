@@ -141,6 +141,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Empfangender Benutzer",
         help: "Der Benutzer, für den die Zustellung bestimmt ist. Leer, wenn der Empfänger eine E-Mail-Adresse oder Telefonnummer ist, die keinem Benutzer gehört."
       },
+      recipient_address: {
+        label: "Empfängeradresse",
+        help: "Die E-Mail-Adresse oder Telefonnummer, an die die Zustellung geht. Leer, wenn der Empfänger ein Benutzer ist (beim Lesen berechnet)."
+      },
       channel: {
         label: "Kanal"
       },
@@ -174,7 +178,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Beansprucht von",
-        help: "Knoten-ID während in_flight"
+        help: "Knoten-ID, solange der Status \"in Zustellung\" ist"
       },
       claimed_at: {
         label: "Beansprucht am (ms)"

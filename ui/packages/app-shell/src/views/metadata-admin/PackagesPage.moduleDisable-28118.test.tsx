@@ -38,10 +38,12 @@ import { t } from './i18n';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // The sheet's package form reaches the CEL authoring helpers, which load these
-// two lazily; warmed here so their first load is paid at import, not inside a
+// lazily; warmed here so their first load is paid at import, not inside a
 // test's bounded wait.
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 // The zh catalogue of the designer strings is fetched on first use; loaded here
 // so a zh render answers in zh from its first paint.
@@ -55,7 +57,7 @@ const OTHER_WRITES = ['edit', 'publish', 'revert', 'duplicate', 'deletePackage']
 const MODULE_ID = 'com.acme.suite.orders';
 
 function moduleRow(
-  extra: { enabled?: boolean; scope?: 'project'; disableable?: unknown; type?: string } = {},
+  extra: { enabled?: boolean; scope?: 'project'; disableable?: unknown; type?: string; source?: InstalledPackageRow['source'] } = {},
 ): InstalledPackageRow {
   return {
     manifest: {
@@ -66,7 +68,7 @@ function moduleRow(
       ...(extra.scope ? { scope: extra.scope } : {}),
     },
     enabled: extra.enabled ?? true,
-    source: 'marketplace',
+    source: extra.source ?? 'marketplace',
     writable: false,
     // `disableable: undefined` stands for a row that carries no such key.
     ...(!('disableable' in extra)
@@ -164,8 +166,8 @@ describe('PackageDetailSheet — a module row with the served verdict (objectsta
   });
 
   it.each([
-    ['a scope-less module (installed from the marketplace)', moduleRow(), 'readOnlyDisableable'],
-    ['a project-scoped module (booted from code)', moduleRow({ scope: 'project' }), 'codeReadOnlyDisableable'],
+    ['a scope-less module (installed from the marketplace)', moduleRow(), 'marketplaceModuleReadOnlyDisableable'],
+    ['a project-scoped module (booted from code)', moduleRow({ scope: 'project', source: 'code' }), 'codeReadOnlyDisableable'],
   ])('(2) %s states that it is read-only and can be disabled', async (_name, pkg, key) => {
     await renderSheet(pkg);
     expect(screen.getByTestId('pkg-detail-readonly-reason')).toHaveTextContent(label(key));
@@ -187,11 +189,11 @@ describe('PackageDetailSheet — a read-only row without the verdict (objectstac
   it.each([
     ['served disableable: false', moduleRow({ disableable: false })],
     ['no disableable key at all', moduleRow({ disableable: undefined })],
-  ])('(3) %s offers no Disable and keeps the plain read-only reason', async (_name, pkg) => {
+  ])('(3) %s offers no Disable, and its reason says that it cannot be disabled here', async (_name, pkg) => {
     await renderSheet(pkg);
     expect(screen.queryByRole('button', { name: label('disable') })).toBeNull();
     expect(screen.queryByRole('button', { name: label('enable') })).toBeNull();
-    expect(screen.getByTestId('pkg-detail-readonly-reason')).toHaveTextContent(label('readOnly'));
+    expect(screen.getByTestId('pkg-detail-readonly-reason')).toHaveTextContent(label('marketplaceModuleReadOnly'));
   });
 
   it('(5) the verdict decides, not manifest.type: a non-module row served disableable offers Disable', async () => {

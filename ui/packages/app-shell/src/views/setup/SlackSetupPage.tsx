@@ -42,8 +42,10 @@ import {
 } from '@object-ui/components';
 import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
 import { usePermissions } from '@object-ui/permissions';
 import { SchemaRendererContext } from '@object-ui/react';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import {
   installSlack,
@@ -66,14 +68,27 @@ type Removal = { kind: 'install' } | { kind: 'link'; link: SlackLink };
 const loaded = <T,>(out: SlackAnswer<T>): Loaded<T> =>
   out.ok ? { state: 'read', value: out.data } : { state: 'failed', message: out.refusal.message };
 
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
 export function SlackSetupPage() {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className="mx-auto max-w-3xl">
+      <SlackSetupPageBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function SlackSetupPageBody() {
   const { t } = useObjectTranslation();
   const { hasCapabilities } = usePermissions();
   const apiFetch = useContext(SchemaRendererContext)?.apiFetch as Fetch | undefined;
   const allowed = hasCapabilities([SLACK_ADMIN_CAPABILITY]);
 
   // ADR-0167 D1 / D3 (objectstack#41436) — a settings page is a column page:
-  // the frame draws the 44px bar and the page's `h1` in the centred column.
+  // the frame draws the 48px bar and the page's `h1` in the centred column.
   const frame = {
     title: t('slackSetup.title'),
     subtitle: t('slackSetup.subtitle'),
@@ -258,7 +273,7 @@ function SlackSetupBody({ apiFetch }: { apiFetch: Fetch }) {
                             : t('slackSetup.proposedLink')}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">{formatAt(link.confirmedAt)}</TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="text-end">
                           <Button variant="ghost" size="sm" disabled={busy} data-testid={`slack-setup-remove-${link.id}`}
                             onClick={() => setRemoval({ kind: 'link', link })}>
                             {t('slackSetup.remove')}

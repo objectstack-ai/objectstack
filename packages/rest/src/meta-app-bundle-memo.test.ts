@@ -575,7 +575,7 @@ describe('[#42127] the port table is a closed record', () => {
     it('classifies exactly the build host\'s members and the item answer ports', () => {
         expect(Object.keys(BUNDLE_MEMO_PORTS).sort()).toEqual([
             'getObjectItem', 'isItemOfDisabledPackage', 'listMetaItems', 'metaItemAnswerSources', 'metaListSource',
-            'navPruneLogged', 'packagelessLayeredReadRefusal', 'requestLocale', 'resolveAudienceSystemPermissions',
+            'navDatasetReads', 'navPruneLogged', 'packagelessLayeredReadRefusal', 'requestLocale', 'resolveAudienceSystemPermissions',
             'resolveCaller', 'resolveMessageTranslator', 'resolveObjectMasker', 'resolveProtocol', 'resolveSecurityService',
             'sendMetaReadRefusal', 'serviceProbe', 'translateEnvelope',
         ]);

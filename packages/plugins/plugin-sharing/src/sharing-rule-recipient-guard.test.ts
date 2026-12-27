@@ -222,6 +222,19 @@ describe('[#38254] the /data door refuses a sharing rule whose user recipient do
     expect((await storedRules()).map((r) => r.recipient_id)).toEqual([MEMBER_A]);
   });
 
+  it('a multi-row update that sends recipient_id alone is judged on each stored rule it matches', async () => {
+    const { ql, storedRules, seedRule } = await boot('isolated');
+    await seedRule('r_multi_1', MEMBER_A);
+    await seedRule('r_multi_2', MEMBER_A);
+    const updateAll = (recipient_id: string) => refusalOf(ql.update(
+      'sys_sharing_rule', { recipient_id }, { where: { object_name: OBJECT }, multi: true, context: ORG_A_ADMIN } as never,
+    ));
+    expect((await updateAll(UNKNOWN))?.message).toBe(RULE_REFUSAL(UNKNOWN));
+    expect((await storedRules()).map((r) => r.recipient_id)).toEqual([MEMBER_A, MEMBER_A]);
+    expect(await updateAll('u_admin')).not.toBeNull();
+    expect(await updateAll(MEMBER_A)).toBeNull();
+  });
+
   it('control: an update that moves a stored rule onto a member is stored', async () => {
     const { ql, storedRules, seedRule } = await boot('isolated');
     await seedRule('r_ok', UNKNOWN);

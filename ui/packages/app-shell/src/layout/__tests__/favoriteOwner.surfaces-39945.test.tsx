@@ -75,7 +75,10 @@ import { FavoriteMenuItem, useObjectListFavorite } from '../SidebarItemMenu';
 import { useRecordFavoriteElsewhere } from '../favoriteOwner';
 import { ObjectViewSwitcherMenu } from '../../views/objectViewSwitcherMenu';
 import { ObjectViewMoreMenu } from '../../views/objectViewPageHeader';
-import { PaletteCurrentPageGroup } from '../../chrome/PaletteCurrentPage';
+// Reached through a dynamic import by the console sources under test: its first
+// load is paid here, at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import { PaletteCurrentPageGroup, usePaletteCurrentPageRows } from '../../chrome/PaletteCurrentPage';
 
 const VIEW_HREF = '/apps/com.acme.crm/crm_lead/view/hot';
 const starViewIn = (href: string) => {
@@ -306,14 +309,14 @@ describe('the record header star’s reading (objectstack#39945)', () => {
 
 describe('the ⌘K palette’s Current page favorite row (objectstack#39945)', () => {
   function Palette({ run = (command: () => void) => command() }: { run?: (command: () => void) => void }) {
+    const rows = usePaletteCurrentPageRows(
+      { kind: 'record', appSegment: 'sales', objectName: 'crm_lead', recordId: 'L1' },
+      { name: 'crm_lead', label: 'Lead', pluralLabel: 'Leads' },
+    );
     return (
       <Command>
         <CommandList>
-          <PaletteCurrentPageGroup
-            page={{ kind: 'record', appSegment: 'sales', objectName: 'crm_lead', recordId: 'L1' }}
-            objectDef={{ name: 'crm_lead', label: 'Lead', pluralLabel: 'Leads' }}
-            run={run}
-          />
+          <PaletteCurrentPageGroup rows={rows} run={run} />
         </CommandList>
       </Command>
     );

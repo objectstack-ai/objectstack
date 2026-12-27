@@ -47,6 +47,9 @@ import { TENANT_SCOPE_FIELD_DEF, isCodeArtifactBody } from '@objectstack/metadat
 import { DEFAULT_EXTENDER_PRIORITY, applyFieldPatches, ownFieldNamesOf, packagedAddedFields, stableStringify, withoutField } from './registry-top-level.js';
 import type { ObjectContributor, ObjectExtensionBody, ObjectExtensionFoldOptions } from './registry-top-level.js';
 import { TENANT_SCOPE_INDEX, extendContributionRefusal, provisionTenantScopeIndex } from './registry.js';
+import { rollUpRefusal, type RollUpDeclaration, type RollUpRefusal } from './roll-up-refusal.js';
+import { evaluateValidationRules } from './validation/rule-validator.js';
+import { validateInsertValues } from './validation/record-validator.js';
 import { applyExtensionPlacements, fieldAdderOf, fieldGroupKeysOf, placementContributorsOf } from './registry-extension-placement.js';
 import type { SchemaRegistry } from './registry.js';
 
@@ -598,6 +601,30 @@ export class PlatformGlobalFacet {
   /** The body of `SchemaRegistry#extendContributionRefusal`; the method's docblock there is its contract. */
   static extendContributionRefusal(schema: { name?: unknown; defaultRowScope?: unknown; membershipKeys?: unknown }, packageId: string | undefined): Error | undefined {
     return extendContributionRefusal(schema, packageId);
+  }
+
+  /**
+   * [#44447] The body and the contract of `SchemaRegistry#newRowRefusal`: what an
+   * insert of `row` would be refused for. The insert path's own rule check when
+   * `schema` carries `validations`, its value check otherwise. `undefined` when
+   * the row would be accepted. Nothing is written, no hook runs.
+   *
+   * The metadata doors ask it of the new row an object extension would leave the
+   * sign-in library to write.
+   */
+  static newRowRefusal(schema: { fields: Record<string, any>; validations?: unknown[] }, row: Record<string, unknown>): Error | undefined {
+    try {
+      if (schema.validations === undefined) validateInsertValues(schema, row);
+      else evaluateValidationRules(schema, row, 'insert');
+      return undefined;
+    } catch (err) {
+      return err instanceof Error ? err : new Error(String(err));
+    }
+  }
+
+  /** [#44447] The body of `SchemaRegistry#rollUpRefusal`; its contract is `roll-up-refusal.ts`. */
+  static rollUpRefusal(rollUp: RollUpDeclaration, schemaOf: (name: string) => unknown): RollUpRefusal | undefined {
+    return rollUpRefusal(rollUp, schemaOf);
   }
 
   /** The body of `SchemaRegistry#registerObjectExtension`; the method's docblock there is its contract. */

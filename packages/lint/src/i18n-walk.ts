@@ -70,10 +70,15 @@
  *   objects.<name>.fields.<field>.label
  *   objects.<name>.fields.<field>.help
  *   objects.<name>.fields.<field>.placeholder
+ *   objects.<name>.fields.<field>.nullLabel   (only where the field authors one)
  *   objects.<name>.fields.<field>.options.<value>
  *     ^ a field an `objectExtensions` entry adds too, keyed under the TARGET
- *       object, whether or not this stack defines it (#42420)
+ *       object, whether or not this stack defines it (#42420); and the texts
+ *       its `fieldPatches` write on the target's own fields (#44273), except
+ *       a `placeholder`, which no read translates
  *   objects.<name>._sections.<section>.label
+ *     ^ the heading a field group gives the child table it places
+ *       (`fieldGroups[].relatedList`) too (#43379)
  *   objects.<name>._sections.<section>.fields.<field>.{label,placeholder,helpText}
  *   objects.<name>._views.<view>.label
  *   objects.<name>._views.<view>.description
@@ -92,7 +97,8 @@
  *                                                that authors a `label`, as the
  *                                                `.custom` arrangement leaves
  *                                                it, or an arrangement entry
- *                                                that authors one)
+ *                                                that authors one, on an
+ *                                                object of another package too)
  *   objects.<name>._actions.<action>.label
  *   objects.<name>._actions.<action>.description
  *   objects.<name>._actions.<action>.confirmText
@@ -124,6 +130,7 @@
  *       (#24993; see `navigationContributionsOf`)
  *   dashboards.<dash>.label / .description
  *   dashboards.<dash>.widgets.<w>.title / .description
+ *   dashboards.<dash>.widgets.<w>.emptyState.title / .message / .link.label
  *   datasets.<dataset>.label / .description
  *   datasets.<dataset>.dimensions.<dim>.label
  *   datasets.<dataset>.measures.<measure>.label
@@ -153,6 +160,7 @@
  *   flows.<flow>.notices.<node_id>.message                     (#28251)
  *   flows.<flow>.records.<node_id>.fields.<field>              (ruling 6913660232)
  *   flows.<flow>.approvals.<node_id>.label                     (#24916)
+ *   flows.<flow>.approvals.<node_id>.groups.<group>
  *   flows.<flow>.nodes.<node_id>.label                         (ruling 7076440876)
  *     ^ walked because the ledger's `flows` row is `live` and warns no
  *       author; a group the ledger does warn on is left out of the walk
@@ -166,6 +174,7 @@
  *   globalActions.<action>.texts.<key>.message)
  *   positions.<position>.label / .description
  *   permissions.<permission_set>.label / .description
+ *   queues.<queue>.label / .description
  *   books.<book>.label / .description
  *   books.<book>.groups.<group_key>.label   (a doc book's section title, #26690)
  *   mappings.<mapping>.label                (a named import mapping's label)
@@ -209,8 +218,11 @@ import { expandViewContainer, InlineLocaleMapSchema } from '@objectstack/spec/ui
 import { authorWarnedProperties } from './lint-liveness-properties.js';
 import { walkPageComponents } from './page-walk.js';
 import { objectExtensionsByTarget, recordsOf, servedFieldGroupsByObject, type VisibleObjectExtension } from './object-graph.js';
+import { extensionFieldsOf } from './i18n-walk-field-patches.js';
 import { addOwnerRelatedLists, emptyRelatedListTitles, foldRelatedListExtensions } from './related-list-titles.js';
 import { actionNoticeTranslationSlots } from './i18n-walk-action-notices.js';
+import { approvalGroupsOf } from './approval-groups.js';
+import { childTableHeadings } from './i18n-walk-child-table-headings.js';
 
 // ─── Public types ──────────────────────────────────────────────────────
 
@@ -297,6 +309,7 @@ export interface ExpectedEntry {
     | 'hook'
     | 'position'
     | 'permission'
+    | 'queue'
     | 'book'
     | 'mapping'
     | 'package'
@@ -1041,22 +1054,28 @@ function pushRelatedListLabels(
 }
 
 /**
- * Emit `objects.<object>.fields.<field>.{label,help,placeholder}` and
+ * Emit `objects.<object>.fields.<field>.{label,help,placeholder,nullLabel}` and
  * `.options.<value>` for ONE field. The one emitter for a field's keys: an
  * object's own field and a field an `objectExtensions` entry adds to it (#42420)
  * are read by the same resolver at the same address, so they are extracted by
  * the same code.
+ *
+ * [#44273] `patchOnly`: `raw` holds only the texts a `fieldPatches` entry writes
+ * on a field this stack does not define. A missing `label` is then the owner's,
+ * so no key is derived from the field's name.
  */
-function pushFieldEntries(out: ExpectedEntry[], objectName: string, fieldName: string, raw: any): void {
+function pushFieldEntries(out: ExpectedEntry[], objectName: string, fieldName: string, raw: any, patchOnly = false): void {
   const field = raw ?? {};
-  pushDerived(
-    out,
-    ['objects', objectName, 'fields', fieldName, 'label'],
-    inlineText(field.label) ?? fieldName,
-    field.label,
-    'field',
-    { objectName },
-  );
+  if (!patchOnly || field.label !== undefined) {
+    pushDerived(
+      out,
+      ['objects', objectName, 'fields', fieldName, 'label'],
+      inlineText(field.label) ?? fieldName,
+      field.label,
+      'field',
+      { objectName },
+    );
+  }
 
   // `inlineHelpText` is the key `FieldSchema` spells help text with, so it
   // is the authored default-locale text of `help` — after `help`, before
@@ -1079,6 +1098,11 @@ function pushFieldEntries(out: ExpectedEntry[], objectName: string, fieldName: s
     { objectName },
   );
   pushOptional(out, ['objects', objectName, 'fields', fieldName, 'placeholder'], field.placeholder, 'field', { objectName });
+  // Only where the field authors one: `translateObject` gives no other field a
+  // word, so an entry filed under a field with none stays dangling.
+  if (field.nullLabel) {
+    pushOptional(out, ['objects', objectName, 'fields', fieldName, 'nullLabel'], field.nullLabel, 'field', { objectName });
+  }
   // [#41414] A child FK's `inlineTitle` / `relatedListTitle` retired in
   // 19.1: the titles are the parent's (`_sections.<group>.label`,
   // `_relatedLists.<list>.label`), so no field key is emitted for them.
@@ -1121,21 +1145,6 @@ function pushFieldEntries(out: ExpectedEntry[], objectName: string, fieldName: s
       pushOption(value, label);
     }
   }
-}
-
-/**
- * [#42420] The fields `objectExtensions` entries add to one object, by name, as
- * the registry folds them ({@link objectExtensionsByTarget}): each entry in
- * fold order, a later writer replacing the whole field.
- */
-function extensionFieldsOf(exts: readonly VisibleObjectExtension[]): Map<string, Record<string, unknown>> {
-  const fields = new Map<string, Record<string, unknown>>();
-  for (const ext of exts) {
-    for (const field of ext.fields) {
-      if (typeof field.name === 'string' && field.name.length > 0) fields.set(field.name, field);
-    }
-  }
-  return fields;
 }
 
 // ─── Object sections (`objects.<o>._sections.<section>.label`) ─────────
@@ -1427,11 +1436,14 @@ function walkObjectSections(config: any, out: ExpectedEntry[]): void {
   const objects: any[] = Array.isArray(config?.objects) ? config.objects : [];
   const placementGroups = servedFieldGroupsByObject(config, { arrangement: false });
   const extensionsByTarget = objectExtensionsByTarget(config);
+  //     [#43379] A group that places a child table holds no fields, so the
+  //     derivation drops it; the pages that head the table with its label read
+  //     the same key. Which ones do: `i18n-walk-child-table-headings.ts`.
+  const tableHeadings = childTableHeadings(config);
   for (const obj of objects) {
     if (!obj?.name) continue;
     const served = sectionSourceAsServed(obj, placementGroups.get(obj.name), extensionsByTarget.get(obj.name) ?? []);
-    const derived = deriveFieldGroupLayout(served);
-    if (!derived) continue;
+    const derived = deriveFieldGroupLayout(served) ?? [];
     // The derivation substitutes the key for a missing label; read the
     // declared label back so `inline` stays honest about what was authored.
     const declaredLabels = new Map<string, unknown>();
@@ -1446,19 +1458,33 @@ function walkObjectSections(config: any, out: ExpectedEntry[]): void {
       if (section.key === undefined) continue;
       addSection(index, obj.name, section.key, declaredLabels.get(section.key));
     }
+    const headings = tableHeadings.drawnOn({
+      name: obj.name,
+      definition: obj,
+      fieldGroups: Array.isArray(served.fieldGroups) ? served.fieldGroups : [],
+      fields: served.fields,
+      fieldSections: new Map(derived.flatMap((section) => (section.key === undefined ? [] : [[section.key, section.fields] as const]))),
+    });
+    for (const [key, label] of headings) addSection(index, obj.name, key, label);
   }
   //     [#42361] An extension of an object this stack does not define: the
   //     groups it places are the stack's own text, as its added fields are
   //     (#42420), so each one that draws a heading over the extension's own
-  //     fields gets its key. Every other group belongs to the package that
-  //     defines the object. Whether that object declares groups at all is not
-  //     visible from here; an object with none serves no placed group.
+  //     fields, or over a child table ([#43379]), gets its key. No other group
+  //     gets one. A group no extension here places is either the target's own,
+  //     which the package that defines the object translates, or one a `.custom`
+  //     arrangement introduces, which is this stack's text: the arrangement
+  //     states every group whole and the target is not here to compare with, so
+  //     the two cannot be told apart and neither is asked for. Whether the
+  //     target declares groups at all is not visible either; an object with
+  //     none serves no placed group.
   const definedObjects = new Set(objects.map((obj) => obj?.name));
   for (const [target, exts] of extensionsByTarget) {
     if (definedObjects.has(target)) continue;
     const placed = new Map<string, Record<string, unknown>>();
     for (const ext of exts) {
       for (const group of ext.placedGroups) {
+        if (tableHeadings.placesForeignChild(group, ext.carrier)) continue;
         if (typeof group.key === 'string' && !placed.has(group.key)) placed.set(group.key, group);
       }
     }
@@ -1469,6 +1495,8 @@ function walkObjectSections(config: any, out: ExpectedEntry[]): void {
       const group = served.fieldGroups.find((g: any) => g?.key === section.key);
       addSection(index, target, section.key, group?.label);
     }
+    const headings = tableHeadings.drawnOn({ name: target, fieldGroups: served.fieldGroups, fields: served.fields, fieldSections: new Map() });
+    for (const [key, label] of headings) if (placed.has(key)) addSection(index, target, key, label);
   }
 
   // (b) authored sections of a `views[]` entry that is a bare form view. A
@@ -1787,15 +1815,16 @@ export function collectExpectedEntries(
     // Fields (always a record on normalized schemas), as the registry serves
     // them: the object's own, then the ones an extension adds. An extension
     // field of the same name replaces the object's own whole, so its text is
-    // the text a reader sees and the one seeded, under one key (#42420).
-    const extensionFields = extensionFieldsOf(extensionsByTarget.get(objectName) ?? []);
+    // the text a reader sees and the one seeded, under one key (#42420); so is
+    // a text a `fieldPatches` entry writes on the object's own field (#44273).
+    const extensionFields = extensionFieldsOf(extensionsByTarget.get(objectName) ?? [], obj.fields ?? {});
     if (obj.fields && typeof obj.fields === 'object') {
       for (const [fieldName, raw] of Object.entries<any>(obj.fields)) {
-        pushFieldEntries(out, objectName, fieldName, extensionFields.get(fieldName) ?? raw);
+        pushFieldEntries(out, objectName, fieldName, extensionFields.get(fieldName)?.field ?? raw);
         extensionFields.delete(fieldName);
       }
     }
-    for (const [fieldName, field] of extensionFields) pushFieldEntries(out, objectName, fieldName, field);
+    for (const [fieldName, { field }] of extensionFields) pushFieldEntries(out, objectName, fieldName, field);
 
     // Object-nested listViews (object-protocol view bundle).
     if (obj.listViews && typeof obj.listViews === 'object') {
@@ -1848,13 +1877,20 @@ export function collectExpectedEntries(
 
   // [#42420] An extension of an object this stack does not define (a plugin
   // adding a field to another package's object): the stack ships the field, so
-  // it owns the field's text (ADR-0029 D8). Only the added fields are emitted:
+  // it owns the field's text (ADR-0029 D8), and so does the text it patches onto
+  // the owner's field (#44273). Only what the stack writes is emitted:
   // the object's own label, and everything else it declares, belongs to the
   // package that defines it.
   const definedObjects = new Set(objects.map((obj) => obj?.name));
   for (const [objectName, exts] of extensionsByTarget) {
     if (definedObjects.has(objectName)) continue;
-    for (const [fieldName, field] of extensionFieldsOf(exts)) pushFieldEntries(out, objectName, fieldName, field);
+    for (const [fieldName, { field, patchOnly }] of extensionFieldsOf(exts, undefined)) {
+      pushFieldEntries(out, objectName, fieldName, field, patchOnly);
+    }
+    // [#43379] …and the tab titles its `.custom` arrangement writes, which are
+    // this stack's text too. An entry that writes none keeps the owner's title,
+    // which is not visible from here and is the owner's to translate.
+    pushRelatedListLabels(out, objectName, undefined, exts);
   }
 
   // ── Top-level views ──────────────────────────────────────────────
@@ -1992,6 +2028,13 @@ export function collectExpectedEntries(
       if (w.description) {
         pushEntry(out, ['dashboards', name, 'widgets', wid, 'description'], w.description, 'widget');
       }
+      const empty = w.emptyState;
+      if (empty && typeof empty === 'object') {
+        const at = ['dashboards', name, 'widgets', wid, 'emptyState'];
+        if (empty.title) pushEntry(out, [...at, 'title'], empty.title, 'widget');
+        if (empty.message) pushEntry(out, [...at, 'message'], empty.message, 'widget');
+        if (empty.link?.label) pushEntry(out, [...at, 'link', 'label'], empty.link.label, 'widget');
+      }
     }
     // Global-filter copy (#16772) — `dashboards.<name>.globalFilters.<key>`,
     // the filter bar drawn above the widget titles. The KEY is imported from
@@ -2024,7 +2067,7 @@ export function collectExpectedEntries(
   // ── Shared option lists (`picklists.<name>.…`) ────────────────────
   walkPicklists(config, out);
 
-  // ── Security catalog (`positions.<name>.…`, `permissions.<name>.…`) ─
+  // ── Security catalog (`positions.<name>.…`, `permissions.<name>.…`, `queues.<name>.…`) ─
   walkSecurityCatalog(config, out);
 
   // ── Doc books (`books.<name>.…`) ──────────────────────────────────
@@ -2327,31 +2370,34 @@ function walkReports(config: any, out: ExpectedEntry[]): void {
   }
 }
 
-// ─── Security catalog (`positions.<name>.…`, `permissions.<name>.…`) ───
+// ─── Security catalog (`positions.<name>.…`, `permissions.<name>.…`, `queues.<name>.…`) ───
 
 /**
  * Emit the security-catalog copy surface:
  *
  *   positions.<name>.label / .description
  *   permissions.<name>.label / .description
+ *   queues.<name>.label / .description
  *
- * Read off the stack's `positions[]` and `permissions[]` (the permission-set
- * collection — the bundle group is spelled as the stack spells it). Both are
- * served through `translatePosition` / `translatePermissionSet`, registered in
+ * Read off the stack's `positions[]`, `permissions[]` (the permission-set
+ * collection — the bundle group is spelled as the stack spells it) and
+ * `queues[]`. All are served through `translatePosition` /
+ * `translatePermissionSet` / `translateQueue`, registered in
  * `METADATA_DOCUMENT_TRANSLATORS`, so the REST boundary localizes them; this
  * pass is the half that writes the skeleton and lets `os i18n check` see the
  * gap.
  *
- * `pushOptional` for every key: a permission set's `label` and both
+ * `pushOptional` for every key: a permission set's `label` and all three
  * `description`s are optional at the authoring site, and no renderer fallback
  * for an absent one is measured, so a string nobody wrote is recorded without
- * an `inline` and never demanded as a translation. A position's `label` is
- * required, so it is always authored text.
+ * an `inline` and never demanded as a translation. A position's and a queue's
+ * `label` are required, so each is always authored text.
  */
 function walkSecurityCatalog(config: any, out: ExpectedEntry[]): void {
   const groups = [
     { group: 'positions', items: config?.positions, source: 'position' },
     { group: 'permissions', items: config?.permissions, source: 'permission' },
+    { group: 'queues', items: config?.queues, source: 'queue' },
   ] as const;
   for (const { group, items, source } of groups) {
     if (!Array.isArray(items)) continue;
@@ -2879,6 +2925,13 @@ function walkScreenFlows(config: any, out: ExpectedEntry[]): void {
       // No id, no key: the request's `current_step` could not name the node.
       if (!nodeId) continue;
       pushOptional(out, ['flows', flowName, 'approvals', nodeId, 'label'], node.label, 'flow', scope);
+      // `groups.<group>`: the approver groups the request names beside each
+      // approver and on each tally. Only `per_group` reads them, and the
+      // group's own text is what an untranslated request shows.
+      if (node.config?.behavior !== 'per_group') continue;
+      for (const group of approvalGroupsOf(node.config)) {
+        pushOptional(out, ['flows', flowName, 'approvals', nodeId, 'groups', group], group, 'flow', scope);
+      }
     }
 
     // [ruling 7076440876] `flows.<flow>.nodes.<node_id>.label` — the label of

@@ -83,6 +83,7 @@ import {
   AGENT_RUN_FALLBACK,
   type SysActivityRow,
 } from './recordActivityFeed';
+import { CONNECTED_APP_ACTOR_FALLBACK, CONNECTED_APP_FALLBACK } from './connectedAppActor';
 import { useRecordAriaProps } from './recordComponentAria';
 import { useDefaultRecordPage } from '../defaultRecordPage';
 import {
@@ -263,6 +264,9 @@ export const RecordActivityRenderer: React.FC<RecordActivityRendererProps> = ({
   // An AI employee's write names the agent and the run (objectstack#41776).
   const agentActorTemplate = tt('detail.agentActor', AGENT_ACTOR_FALLBACK);
   const agentRunTemplate = tt('detail.agentRun', AGENT_RUN_FALLBACK);
+  // A connected application's write names the application (objectstack#42850).
+  const connectedAppActorTemplate = tt('detail.connectedAppActor', CONNECTED_APP_ACTOR_FALLBACK);
+  const connectedAppLabel = tt('detail.connectedApp', CONNECTED_APP_FALLBACK);
 
   React.useEffect(() => {
     if (!canSelfFetch) return;
@@ -294,6 +298,8 @@ export const RecordActivityRenderer: React.FC<RecordActivityRendererProps> = ({
           const item = activityRowToFeedItem(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, {
             actor: agentActorTemplate,
             run: agentRunTemplate,
+            app: connectedAppActorTemplate,
+            unnamedApp: connectedAppLabel,
           });
           if (item) mapped.push(item);
         }
@@ -319,7 +325,7 @@ export const RecordActivityRenderer: React.FC<RecordActivityRendererProps> = ({
         if (!cancelled) setSelfLoading(false);
       });
     return () => { cancelled = true; };
-  }, [canSelfFetch, dataSource, objectName, recordId, pageSize, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplate, agentRunTemplate]);
+  }, [canSelfFetch, dataSource, objectName, recordId, pageSize, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplate, agentRunTemplate, connectedAppActorTemplate, connectedAppLabel]);
 
   // objectstack#27055, Target 3 — on the synthesized default record page this
   // block IS the 动态 stream: ONE stream of the discussion, the activity and

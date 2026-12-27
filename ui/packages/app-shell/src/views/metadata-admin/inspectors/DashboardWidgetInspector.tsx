@@ -75,7 +75,7 @@ import {
 } from '../../studio-design/datasetCreate.js';
 import type { ObjectFieldInfo } from '../previews/useObjectFields.js';
 import { widgetMissingInputs } from '../../studio-design/metadataError.js';
-import { WIDGET_TYPE_IDS, WIDGET_TYPE_META } from '../previews/widget-types.js';
+import { WIDGET_TYPE_META, widgetTypeChoices } from '../previews/widget-types.js';
 
 // ADR-0021: dashboard widgets author the semantic-layer dataset shape only
 // (dataset + dimensions + values). The pre-ADR-0021 inline single-object query
@@ -91,11 +91,11 @@ import { WIDGET_TYPE_IDS, WIDGET_TYPE_META } from '../previews/widget-types.js';
  *
  * Each label is a catalogue key, resolved in the designer locale at render
  * (objectui#10748, the objectui#10586 `KeyedOption` shape); the stored `value`
- * never moves.
+ * never moves. A type that is not offered is listed only for the widget that
+ * already stores it (objectstack#43810), so its select is never blank.
  */
-const WIDGET_TYPES: ReadonlyArray<{ value: DashboardWidgetTypeName; labelKey: string }> = WIDGET_TYPE_IDS.map(
-  (id) => ({ value: id, labelKey: WIDGET_TYPE_META[id].selectLabelKey }),
-);
+const widgetTypeOptions = (stored?: string): Array<{ value: DashboardWidgetTypeName; labelKey: string }> =>
+  widgetTypeChoices(stored).map((m) => ({ value: m.id, labelKey: m.selectLabelKey }));
 
 const COLORS = [
   'default',
@@ -177,6 +177,36 @@ export function datasetSwitchPatch(
   };
   keep('dimensions', offered(entry?.dimensions));
   keep('values', offered(entry?.measures));
+  return patch;
+}
+
+/**
+ * objectstack#43577 — {@link datasetSwitchPatch} for a dataset made from this
+ * widget with New dataset, so the card draws at once: a widget left with no
+ * measure gets the first field the author chose to total, else the dataset's
+ * first measure (its row count); a chart or a table left with no dimension
+ * gets the first group-by field. A widget that shows one number is given no
+ * dimension. The picks land in the panel's own lists, where they are changed.
+ * For a published dataset only (the app's design mode): a draft one (Studio)
+ * answers no query yet, so there its picks stay the author's.
+ */
+export function createdDatasetPatch(
+  next: string,
+  widget: Record<string, unknown>,
+  datasets: ReadonlyArray<Pick<DatasetCatalogEntry, 'name' | 'dimensions' | 'measures'>>,
+): Record<string, unknown> {
+  const patch = datasetSwitchPatch(next, widget, datasets);
+  const entry = datasets.find((d) => d.name === next);
+  if (!entry) return patch;
+  const isEmpty = (key: 'dimensions' | 'values') => {
+    const names = key in patch ? patch[key] : widget[key];
+    return !Array.isArray(names) || names.length === 0;
+  };
+  const measure = entry.measures.find((m) => m.field) ?? entry.measures[0];
+  if (measure && isEmpty('values')) patch.values = [measure.name];
+  const dimension = entry.dimensions[0];
+  const grouped = WIDGET_TYPE_META[String(widget.type ?? 'metric')]?.category !== 'kpi';
+  if (dimension && grouped && isEmpty('dimensions')) patch.dimensions = [dimension.name];
   return patch;
 }
 
@@ -306,6 +336,7 @@ export function DashboardWidgetInspector({
   // offers included. So the switch waits for the re-read (a new `datasets`
   // list, no longer loading) and is judged against it, on the widget the
   // Create was pressed from. A catalog that cannot re-read switches at once.
+  const patchCreated = datasetPublish && !datasetAuthoring ? createdDatasetPatch : datasetSwitchPatch;
   const [createdSwitch, setCreatedSwitch] = React.useState<{
     name: string;
     widgetId: string;
@@ -319,10 +350,10 @@ export function DashboardWidgetInspector({
     const widgets = [...widgetsAll];
     widgets[target.index] = {
       ...widgets[target.index],
-      ...(datasetSwitchPatch(createdSwitch.name, target.widget as Record<string, unknown>, catalog.datasets) as Partial<DashboardWidgetSchema>),
+      ...(patchCreated(createdSwitch.name, target.widget as Record<string, unknown>, catalog.datasets) as Partial<DashboardWidgetSchema>),
     };
     onPatch({ widgets });
-  }, [createdSwitch, catalog.loading, catalog.datasets, draft, widgetsAll, onPatch]);
+  }, [createdSwitch, catalog.loading, catalog.datasets, draft, widgetsAll, onPatch, patchCreated]);
 
   // objectui#11161 — the options read the author's text in the one form the
   // Report inspector's pickers share (see `datasetPickerOptions` and its
@@ -580,7 +611,7 @@ export function DashboardWidgetInspector({
             // items rather than casting it onto the closed type — a value not in
             // the palette writes nothing instead of storing a `type` the
             // platform refuses at publish.
-            const picked = WIDGET_TYPES.find((wt) => wt.value === v);
+            const picked = widgetTypeOptions(widget.type).find((wt) => wt.value === v);
             if (picked) patchWidget({ type: picked.value });
           }}
           disabled={readOnly}
@@ -589,7 +620,7 @@ export function DashboardWidgetInspector({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {WIDGET_TYPES.map((wt) => (
+            {widgetTypeOptions(widget.type).map((wt) => (
               <SelectItem key={wt.value} value={wt.value}>
                 {t(wt.labelKey, locale)}
               </SelectItem>

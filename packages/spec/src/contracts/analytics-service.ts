@@ -220,9 +220,10 @@ export interface AnalyticsResult {
     object?: string;
 
     // ── Drill-through sidecars (ADR-0021 D2) ────────────────────────────────
-    // Five keys a `queryDataset` answer carries so a host can drill a clicked
-    // number back to the records behind it: four for the bucket, and
-    // `drillScopes` for the measure. Each is set only on a drillable
+    // Six keys a `queryDataset` answer carries so a host can drill a clicked
+    // number back to the records behind it: four for the bucket,
+    // `compareDrillRanges` for the bucket's comparison, and `drillScopes` for
+    // the measure. Each is set only on a drillable
     // answer, by the conditions stated per member; none is set on a `query`
     // (cube) answer, on an answer with no rows, or on a draft-preview answer
     // computed over pending seed rows (`previewDrafts`).
@@ -275,14 +276,16 @@ export interface AnalyticsResult {
      * `selection.timeDimensions[].dateRange` window filters every row, so its
      * dimension gets an entry on every row: the window the query filtered by,
      * a preset as resolved in the reference timezone, an explicit `[a, b]`
-     * with a bare-day `b` running to the start of the next day. When the
+     * with a bare-day `b` running to the start of the next day, each bare
+     * day starting, on a `datetime` field, where that day starts in the
+     * reference timezone. When the
      * windowed field is also a bucket's field, the bucket's entry is narrowed
      * to the part inside the window (an edge bucket can be wider than it),
      * and the window gets no entry of its own.
      *
      * `gte` and `lt` are `YYYY-MM-DD` calendar days, except for a dimension
      * whose source field is `datetime`: those are ISO-8601 instants, a
-     * bucket's at midnight in the reference timezone (the selection's
+     * bucket's at the start of a day in the reference timezone (the selection's
      * `timezone`, else the request's, else UTC). A row whose bucket value is
      * `null` gets no bucket entry. A window with no exact half-open spelling
      * gets no entry: an explicit end that is an instant, or one on the last
@@ -298,6 +301,31 @@ export interface AnalyticsResult {
      * `drillRanges` and none of the equality sidecars.
      */
     drillRanges?: Array<Record<string, { field: string; gte: string; lt: string }>>;
+    /**
+     * [#45463] The ranges behind a row's `<measure>__compare` numbers, aligned
+     * to `rows` by index and shaped as {@link drillRanges}: which records the
+     * `selection.compareTo` pass counted for that row.
+     *
+     * On the dimension `compareTo` compares, the entry is the shifted window,
+     * and when that dimension is a time bucket of the grid, the bucket the
+     * comparison counted cut by that window: a row at `2026-02` compared with
+     * the previous year carries February 2025. Every other bucket and window
+     * is the row's own, as in `drillRanges`.
+     *
+     * A drill on a `__compare` number lists the equality dimensions AND these
+     * ranges AND the base measure's `drillScopes` entry AND the request's
+     * `runtimeFilter`. They take the place of `drillRanges`, and of the date
+     * windows a host sent as `timeDimensions`: ANDing the current window with
+     * the compared one would list nothing.
+     *
+     * An entry is `{}` when the comparison counted nothing for the row, which
+     * offers no drill. Set only on a `queryDataset` answer that has rows and a
+     * `selection.compareTo`, and only when every window the comparison ran in
+     * has an exact range. Absent when one has none (as in `drillRanges`), when
+     * the compared dimension is grouped without a granularity (its groups are
+     * not lined up with the comparison's), and on a draft-preview answer.
+     */
+    compareDrillRanges?: Array<Record<string, { field: string; gte: string; lt: string }>>;
     /**
      * [#30526] The per-MEASURE drill scope: each selected measure NAME → the
      * list filter, on `object`, that selects the records that measure
@@ -329,7 +357,8 @@ export interface AnalyticsResult {
      * refuses as a filter key. The nested-relation form
      * (`{ account: { region: 'emea' } }`) is kept: the record list serves it.
      * Keyed by the selection's measure names, so a `<measure>__compare`
-     * column has no entry: its records lie in another window.
+     * column has no entry: its records lie in another window, and its base
+     * measure's entry with {@link compareDrillRanges} selects them.
      *
      * Set on every `queryDataset` answer that has rows, `{}` included when no
      * selected measure has a scope; absent on a `query` (cube) answer, on an

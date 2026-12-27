@@ -542,7 +542,7 @@ function SectionHeading({ id, label, icon }: { id: string; label: string; icon?:
     <div className="border-b border-border" data-submitted-section-heading>
       <h4
         id={id}
-        className="flex min-h-11 sm:min-h-9 w-full scroll-mt-3 items-center gap-2 py-1.5 text-left text-sm font-medium text-foreground"
+        className="flex min-h-11 sm:min-h-9 w-full scroll-mt-3 items-center gap-2 py-1.5 text-start text-sm font-medium text-foreground"
       >
         {icon && <SectionIcon name={icon} />}
         <span className="min-w-0 break-words">{label}</span>
@@ -932,7 +932,7 @@ function ChildRowSheet({ openRow, onClose }: { openRow: OpenChildRow | null; onC
         data-object={openRow?.objectName}
         data-record-id={openRow?.recordId}
       >
-        <SheetHeader className="border-b px-4 py-3 pr-12 text-left">
+        <SheetHeader className="border-b px-4 py-3 pe-12 text-start">
           <SheetTitle id={headingId} className="break-words text-base">{title}</SheetTitle>
           <SheetDescription className="text-xs">
             {objectName}

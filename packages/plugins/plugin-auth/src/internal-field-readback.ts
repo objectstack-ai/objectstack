@@ -253,6 +253,21 @@ const READBACK_FIELDS: Readonly<Record<string, readonly ReadbackColumn[]>> = {
   [SystemObjectName.OAUTH_APPLICATION]: [{ field: 'client_secret', absenceProvesStrip: false }],
 };
 
+/**
+ * Most ids one `$in` read here names: a set of rows has no bound, and every SQL
+ * dialect the engine serves caps the ids one statement may carry
+ * (`GRANT_ROWS_PER_WRITE`, `password-reset-ends-added-access.ts`, lists the
+ * ceilings this sits inside).
+ */
+const IDS_PER_READ = 500;
+
+/** `items` in order, {@link IDS_PER_READ} at a time. */
+export function idChunks<T>(items: readonly T[]): T[][] {
+  const chunks: T[][] = [];
+  for (let at = 0; at < items.length; at += IDS_PER_READ) chunks.push(items.slice(at, at + IDS_PER_READ));
+  return chunks;
+}
+
 /** What breaks if a stripped row is handed to better-auth un-repaired. */
 const FAIL_CLOSED_CONSEQUENCE: Readonly<Record<string, string>> = {
   [SystemObjectName.SESSION]:
@@ -478,14 +493,15 @@ async function recoverColumns(
       );
     }
 
-    const ids = stripped.map((r) => String(r.id));
-    const values = await engine.resolveInternalField(objectName, ids, field);
-    for (const row of stripped) {
-      const id = String(row.id);
-      // An id missing from the map is a row deleted between the read and the
-      // dereference — leave it stripped; the consuming route treats it as the
-      // already-gone record it is.
-      if (values.has(id)) row[field] = values.get(id);
+    for (const part of idChunks(stripped)) {
+      const values = await engine.resolveInternalField(objectName, part.map((r) => String(r.id)), field);
+      for (const row of part) {
+        const id = String(row.id);
+        // An id missing from the map is a row deleted between the read and the
+        // dereference — leave it stripped; the consuming route treats it as the
+        // already-gone record it is.
+        if (values.has(id)) row[field] = values.get(id);
+      }
     }
   }
 }

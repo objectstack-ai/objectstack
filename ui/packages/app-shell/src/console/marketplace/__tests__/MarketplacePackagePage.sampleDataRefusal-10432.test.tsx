@@ -214,7 +214,7 @@ describe('CONTROL: INTERNAL_ERROR keeps today\'s retryable behaviour', () => {
 });
 
 describe('a cloud purge is confirmed in its own words (objectstack#43160)', () => {
-  it('it never promises that added records stay: the control plane keeps no sample row for them', async () => {
+  it('it draws the hosted sentence, never the local one: the control plane counts the rows it keeps only after the purge', async () => {
     render(<MarketplacePackagePage />);
 
     fireEvent.click((await openMenu()).purge);

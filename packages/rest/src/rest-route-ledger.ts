@@ -417,6 +417,8 @@ export const REST_ROUTE_LEDGER: readonly RestRouteLedgerEntry[] = [
   { route: 'GET /api/v1/data/import/jobs', family: 'data-actions', source: 'route-manager', disposition: 'sdk', client: 'data.listImportJobs' },
   { route: 'GET /api/v1/data/:object/export', family: 'data-actions', source: 'route-manager', disposition: 'sdk', client: 'data.export',
     note: 'file-stream response; the SDK returns the raw Response rather than a JSON envelope' },
+  { route: 'POST /api/v1/data/:object/export', family: 'data-actions', source: 'route-manager', disposition: 'sdk', client: 'data.export',
+    note: 'the same export with the GET\'s parameters in a JSON body, for a filter too long for an address; the SDK picks it by length. One handler behind both' },
 
   // ── recycle bin (#30237, ADR-0148; the overview #39474) ───────────────────
   { route: 'GET /api/v1/data/recycle-bin', family: 'recycle-bin', source: 'route-manager', disposition: 'sdk', client: 'recycleBin.overview' },

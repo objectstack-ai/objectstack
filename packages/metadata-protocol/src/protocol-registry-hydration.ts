@@ -69,7 +69,7 @@ import type { ProtocolHost } from './protocol-host.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import { declinesLeftoverDocRow, type LeftoverDocRegistry, recordPackagelessDocRow, SEALED_SIBLING_TYPES } from './protocol-leftover-doc-heal.js';
-import { isOwnPackageItemRow, isOwnPackageItemType } from './protocol-own-package-item.js';
+import { isNameHolderType, takesOwnPackageSlot } from './protocol-own-package-item.js';
 import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordDeclinedViewRow, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
@@ -548,7 +548,7 @@ function healSoleHolderEnvelopes(registry: EnvelopeRegistry, records: Map<string
  * served its body while every read declined it. It is not registered, as a
  * declined package-less row is not (#32568). A shipper's own row (#4624,
  * #31699 R2-B) and a shipper's pair's row (#32692) keep their registration;
- * a package's own item is no declined row ({@link isOwnPackageItemRow}).
+ * a package's own item is no declined row (`isOwnPackageItemRow`).
  */
 function declinedStrangerRow(
     host: Pick<ProtocolHost, 'declinesStoredRow' | 'engine' | 'shippedArtifactsOf'>,
@@ -563,6 +563,20 @@ function declinedStrangerRow(
     if (shippers.some((shipper) => isPairOf(bound, shipper, installed))) return false;
     return host.declinesStoredRow(type, name, { type, package_id: bound, metadata: data } as never);
 }
+
+/**
+ * [#44158] The sealed type (ADR-0131 D6) ADR-0150 does not address by
+ * `(package, name)` whose stored row the hydrator still laid in the bare slot
+ * of a name another package ships ({@link declinedStrangerRow}). A closed
+ * list. `doc` is kept out by the envelope it would borrow
+ * ({@link declinesBorrowedEnvelope}), `view` by its own rule (#22057), and a
+ * `translation` is not sealed, so its stored rows are edits the reads serve.
+ * ⛔ Never `position` or `capability`: the cold boot refuses such a row
+ * (ADR-0048 N.3, `findEnvironmentHeldSecurityCatalogNames` in
+ * `@objectstack/objectql`) by finding it in the registry, so a row kept out
+ * here would let that boot start.
+ */
+const STRANGER_ROW_DECLINED_TYPES: ReadonlySet<string> = new Set(['form']);
 
 export class ProtocolRegistryHydrationFacet {
     /**
@@ -822,7 +836,8 @@ export class ProtocolRegistryHydrationFacet {
      *
      * A row of these three types bound to a package that ships no artifact of
      * its name (or bundle member), under a name another package ships, is not
-     * registered either ({@link declinesBorrowedEnvelope}). The artifact lookup
+     * registered either ({@link declinesBorrowedEnvelope}), unless it is that
+     * package's own item ({@link takesOwnPackageSlot}). The artifact lookup
      * falls back to the package that ships the name, so the bare entry wore
      * THAT package's envelope (`_packageId`, `_provenance: 'package'`) and the
      * per-package layer listed it as that package's own item: after a `.custom`
@@ -1018,7 +1033,9 @@ export class ProtocolRegistryHydrationFacet {
         // name)` (a sealed managed item's stored row), is not registered.
         // Registered, it took the first holder's slot under that holder's
         // envelope, so one stored row was served as that holder's own item
-        // after a hydration and declined before it. ⛔ Not a flow: its tenant
+        // after a hydration and declined before it. [#43916] A `form`, which
+        // ADR-0150 does not address so, is judged here too, as the sealed
+        // sibling type it is ({@link SEALED_SIBLING_TYPES}). ⛔ Not a flow: its tenant
         // row registers as it is, without the envelope (below), so the boot
         // pull reports it (#20913).
         const rowName = String((data as any).name);
@@ -1043,7 +1060,7 @@ export class ProtocolRegistryHydrationFacet {
         // one heal walk (#23198), so the registry answers the package's item
         // whichever came first. The walk re-hydrates the stored rows, and this
         // row then finds no copy of its own, so it stops there.
-        if (leftoverDocRow || (scoped && canonicalType !== 'flow' && !options.packageId && host.declinesStoredRow(type, rowName, { type, package_id: null, metadata: data }))) {
+        if (leftoverDocRow || ((scoped || SEALED_SIBLING_TYPES.has(canonicalType)) && canonicalType !== 'flow' && !options.packageId && host.declinesStoredRow(type, rowName, { type, package_id: null, metadata: data }))) {
             // [#34402 R2, seat L2 7701777582 M1, 7704344496 M2] The heal is for
             // THIS row's copy, a package-less one: a tenant-authored entry bound
             // to no package. `getItem` answers the bare slot first, where that
@@ -1104,7 +1121,12 @@ export class ProtocolRegistryHydrationFacet {
         const rowShippers = scoped && boundPackageOf(options.packageId) !== undefined
             ? shippingPackageIds(host.shippedArtifactsOf(type, rowName))
             : undefined;
-        if (scoped && declinedStrangerRow(host, type, rowName, options.packageId, data, rowShippers)) {
+        // [#44158] …and so is such a row of a `form`
+        // ({@link STRANGER_ROW_DECLINED_TYPES}).
+        // Registered, it wore the shipper's envelope in the shipper's slot, so
+        // every read of the shipper's item answered another package's body,
+        // the row of a disabled package included.
+        if ((scoped || STRANGER_ROW_DECLINED_TYPES.has(canonicalType)) && declinedStrangerRow(host, type, rowName, options.packageId, data, rowShippers)) {
             const strayPackage = boundPackageOf(options.packageId)!;
             const slotted = typeof registry.getPackageScopedItem === 'function'
                 ? registry.getPackageScopedItem(canonicalType, rowName, strayPackage, bundleMemberOf(type, data))
@@ -1132,12 +1154,14 @@ export class ProtocolRegistryHydrationFacet {
         // id falls back to; one that binds to no holder is declined. ⛔ Only
         // the types {@link judgesRowHolder} names.
         // [#34402 ruling A, #41151] A row that is its package's OWN item of
-        // the name ({@link isOwnPackageItemRow}: a package another package
+        // the name (`isNameHolderRow`: a package another package
         // ships the name beside, with no claim on that package) is judged by
         // no holder: it wears no shipper's envelope, takes its own package's
         // overlay slot below, and so never stands in a shipper's slot.
-        const ownItem = scoped && boundPackageOf(options.packageId) !== undefined
-            && isOwnPackageItemRow(host.engine, canonicalType, rowName, { package_id: options.packageId, metadata: data }, rowShippers);
+        // A FLOW no package ships takes its own package's slot too (#42773);
+        // both readings are {@link takesOwnPackageSlot}'s.
+        const ownItem = rowShippers !== undefined
+            && takesOwnPackageSlot(host.engine, canonicalType, rowName, { package_id: options.packageId, metadata: data }, rowShippers);
         const judged = scoped && !ownItem && judgesRowHolder(canonicalType);
         const pairHolder = judged
             ? pairRowEnvelopeHolder(registry, canonicalType, options.packageId, rowName, data)
@@ -1262,7 +1286,7 @@ export class ProtocolRegistryHydrationFacet {
         // name, or in the slot while one did and has since been uninstalled),
         // is retired first.
         // [seat L2 7704344496 N5] Only a type an own item is judged for can hold such a slot.
-        if (rowPackage !== undefined && !takesPackageOverlaySlot(canonicalType) && isOwnPackageItemType(canonicalType)) {
+        if (rowPackage !== undefined && !takesPackageOverlaySlot(canonicalType) && isNameHolderType(canonicalType)) {
             const rowMember = bundleMemberOf(type, data);
             if (overlaySlot) {
                 const bare = registry.getItem?.(type, rowName, undefined, rowMember);

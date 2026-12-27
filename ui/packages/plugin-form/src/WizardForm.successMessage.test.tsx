@@ -49,14 +49,14 @@ describe('WizardForm — declarative successMessage', () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Project created'));
   });
 
-  it('falls back to a default message when none configured', async () => {
+  it('names the record in the wizard instead when none configured (objectstack#43891)', async () => {
     toastSuccess.mockClear();
     const ds = makeDS();
     const schema = {
       type: 'object-form', formType: 'wizard', objectName: 'o', mode: 'create',
       sections: [{ label: 'A', fields: ['name'] }],
     };
-    const { container } = render(<WizardForm schema={schema as any} dataSource={ds as any} />);
+    const { container, getByTestId } = render(<WizardForm schema={schema as any} dataSource={ds as any} />);
     const input = await waitFor(() => {
       const el = container.querySelector('input[name="name"]') as HTMLInputElement | null;
       if (!el) throw new Error('input not ready');
@@ -64,6 +64,7 @@ describe('WizardForm — declarative successMessage', () => {
     });
     fireEvent.change(input, { target: { value: 'Beta' } });
     fireEvent.submit(container.querySelector('form') as HTMLFormElement);
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Created'));
+    await waitFor(() => expect(getByTestId('created-record-line').textContent).toContain('Created “Beta”.'));
+    expect(toastSuccess).not.toHaveBeenCalled();
   });
 });

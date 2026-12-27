@@ -27,8 +27,9 @@
  * name it may carry has each holder row moved to the new name: only the
  * `position` column is written, so the user, organization, business unit,
  * validity window, reason and delegation columns stay as they were. A holder
- * who already holds the new name in the same organization keeps both rows:
- * the row on the old name is left and named, never deleted.
+ * who already holds the new name in the same business unit of the same
+ * organization (or, for a row without a unit, holds it without one) keeps both
+ * rows: the row on the old name is left and named, never deleted.
  *
  * Idempotent: once carried, no row names the old name, so the next boot
  * reads nothing to move. A row an administrator already re-pointed by hand is
@@ -96,7 +97,8 @@
  * ## What it is not
  *
  * Not a downgrade path: a version that drops the rename does not carry the
- * holders back. Not a metadata rewrite: Setup-authored bodies that name an
+ * holders back. Only a door that takes back its own save moves back the rows
+ * that save moved (`position-holder-moves.ts`). Not a metadata rewrite: Setup-authored bodies that name an
  * old position are not read. It never fails the boot, nor the install that
  * announced it. A row whose write fails is named and skipped, so the rows
  * after it still move; a read that fails ends that claim only, and the rows it
@@ -175,11 +177,13 @@
 import { catalogEntryAddress, readDisabledCatalogNames, type SecurityCatalogEntry, type SecurityCatalogReader } from '@objectstack/core';
 import { isUniqueViolationError, keysetWalk } from '@objectstack/types';
 import { POSITION_ASSIGNMENT_OBJECT } from './catalog-reference-report.js';
+import { noteHolderMoved } from './position-holder-moves.js';
 
 /** The column of `sys_user_position` naming the position (ADR-0150 D8 row R2: a bare name). */
 const POSITION_COLUMN = 'position';
 const HOLDER_COLUMN = 'user_id';
 const ORGANIZATION_COLUMN = 'organization_id';
+const UNIT_COLUMN = 'business_unit_id';
 
 /** The activation ledger (ADR-0126 §4), read for an old name's recorded owner. */
 const ACTIVATION_LEDGER_OBJECT = 'sys_metadata_activation';
@@ -220,7 +224,7 @@ export interface CarriedPositionRename extends PositionRenameClaim {
   /** Rows moved, per organization (`''`: a row with no organization). */
   readonly byOrganization: Readonly<Record<string, number>>;
   readonly rows: number;
-  /** Rows left on the old name because their holder already holds the new one in that organization. */
+  /** Rows left on the old name because their holder already holds the new one in the same unit of that organization. */
   readonly alreadyHolds: ReadonlyArray<{ readonly id: string; readonly organization: string }>;
 }
 
@@ -361,6 +365,22 @@ function disabledPackagePositions(engine: PositionRenameCarryReads): SecurityCat
   return out;
 }
 
+/** A position that stands under its name, and whether its package is switched off. */
+interface StandingPosition { readonly entry: SecurityCatalogEntry; readonly disabled: boolean }
+
+/**
+ * Every position that stands under a name, by name: what the catalog serves,
+ * and what a disabled package still holds ([condition 2]). An old name in here
+ * is in use: the carry and the undo of a carry (`position-holder-moves.ts`) both read it here.
+ */
+export async function standingPositions(engine: PositionRenameCarryReads, catalog: PositionRenameCarryDeps['catalog']): Promise<Map<string, StandingPosition>> {
+  const standing = new Map<string, StandingPosition>();
+  for (const e of await catalog.list('position')) standing.set(e.name, { entry: e, disabled: false });
+  const served = new Set(standing.keys());
+  for (const e of disabledPackagePositions(engine)) if (!served.has(e.name)) standing.set(e.name, { entry: e, disabled: true });
+  return standing;
+}
+
 /** The old names a position's `renamedFrom` claims, each once, grammar-valid and not its own name. */
 function claimedNamesOf(entry: SecurityCatalogEntry): string[] {
   const list = (entry.definition as { renamedFrom?: unknown }).renamedFrom;
@@ -385,9 +405,30 @@ interface CarryProgress {
   rows: number;
 }
 
+/**
+ * Which of `names` somebody holds, or `undefined` when that could not be read:
+ * then each claim reads for itself, so one failed read is not every claim's.
+ */
+async function heldNames(engine: PositionRenameCarryReads, names: readonly string[]): Promise<ReadonlySet<string> | undefined> {
+  if (names.length < 2 || !registers(engine, POSITION_ASSIGNMENT_OBJECT)) return undefined;
+  const held = new Set<string>();
+  try {
+    for await (const page of pagesOf(engine, POSITION_ASSIGNMENT_OBJECT, { [POSITION_COLUMN]: { $in: [...names] } }, ['id', POSITION_COLUMN])) {
+      for (const row of page) {
+        const name = text(row[POSITION_COLUMN]);
+        if (name !== null) held.add(name);
+      }
+      if (held.size >= names.length) break;
+    }
+  } catch {
+    return undefined;
+  }
+  return held;
+}
+
 /** Move every holder row of `claim.from` to `claim.to` (module doc), recording each move in `progress`. */
 async function carryHolders(engine: PositionRenameCarryReads, claim: PositionRenameClaim, progress: CarryProgress, write: PositionRenameCarryEngine | undefined): Promise<void> {
-  const fields = ['id', POSITION_COLUMN, HOLDER_COLUMN, ORGANIZATION_COLUMN];
+  const fields = ['id', POSITION_COLUMN, HOLDER_COLUMN, ORGANIZATION_COLUMN, UNIT_COLUMN];
   // Read the whole set first: each write takes its row out of the filter.
   const holders = await readAll(engine, POSITION_ASSIGNMENT_OBJECT, { [POSITION_COLUMN]: claim.from }, fields);
   // Who would hold the new name by now, for a judgement that writes nothing.
@@ -397,10 +438,17 @@ async function carryHolders(engine: PositionRenameCarryReads, claim: PositionRen
     // The driver filters; this re-check keeps a loose driver from moving another row.
     if (id === null || row[POSITION_COLUMN] !== claim.from) continue;
     const organization = text(row[ORGANIZATION_COLUMN]) ?? '';
+    // One person may hold one position in several units, a row each (#44073).
+    const unit = text(row[UNIT_COLUMN]);
     const user = text(row[HOLDER_COLUMN]);
     if (user !== null) {
       const twin = await engine.find(POSITION_ASSIGNMENT_OBJECT, {
-        where: { [HOLDER_COLUMN]: user, [POSITION_COLUMN]: claim.to, [ORGANIZATION_COLUMN]: organization === '' ? null : organization },
+        where: {
+          [HOLDER_COLUMN]: user,
+          [POSITION_COLUMN]: claim.to,
+          [UNIT_COLUMN]: unit,
+          [ORGANIZATION_COLUMN]: organization === '' ? null : organization,
+        },
         fields: ['id'],
         limit: 1,
         context: SYSTEM_CTX,
@@ -415,7 +463,7 @@ async function carryHolders(engine: PositionRenameCarryReads, claim: PositionRen
       }
     }
     if (!write) {
-      const holder = JSON.stringify([user, organization]);
+      const holder = JSON.stringify([user, organization, unit]);
       if (user !== null && wouldHold.has(holder)) {
         progress.alreadyHolds.push({ id, organization });
         continue;
@@ -428,8 +476,10 @@ async function carryHolders(engine: PositionRenameCarryReads, claim: PositionRen
       // Spelled as a literal (`POSITION_ASSIGNMENT_OBJECT`), so the tenant-audit census reads the object this writes.
       await write.update('sys_user_position', { id, [POSITION_COLUMN]: claim.to }, { context: SYSTEM_CTX });
     } catch (e: unknown) {
-      // The unique key (user, position, organization) answered for a twin the
-      // read above did not see: the same case, reported the same way.
+      // The unique key (user, position, unit, organization) answered for a twin
+      // the read above did not see: the same case, reported the same way. So is a
+      // database whose old key, which has no unit, is not retired yet: the boot
+      // after that carries the row.
       if (!isUniqueViolationError(e)) {
         progress.failedRows.push({ id, organization, error: e instanceof Error ? e.message : String(e) });
         continue;
@@ -437,6 +487,7 @@ async function carryHolders(engine: PositionRenameCarryReads, claim: PositionRen
       progress.alreadyHolds.push({ id, organization });
       continue;
     }
+    noteHolderMoved(write, { id, from: claim.from, to: claim.to });
     progress.byOrganization[organization] = (progress.byOrganization[organization] ?? 0) + 1;
     progress.rows += 1;
   }
@@ -639,13 +690,7 @@ async function judgeRenames(
   options: PositionRenameCarryOptions,
   write: PositionRenameCarryEngine | undefined,
 ): Promise<PositionRenameCarryReport> {
-  const served = await deps.catalog.list('position');
-  // [condition 2] A disabled package still holds its names: judge them too.
-  const servedNames = new Set(served.map((e) => e.name));
-  const disabled = disabledPackagePositions(engine).filter((e) => !servedNames.has(e.name));
-  const current = new Map<string, { entry: SecurityCatalogEntry; disabled: boolean }>();
-  for (const e of served) current.set(e.name, { entry: e, disabled: false });
-  for (const e of disabled) current.set(e.name, { entry: e, disabled: true });
+  const current = await standingPositions(engine, deps.catalog);
   const { only, afterRemovalOf } = options;
   if (afterRemovalOf) current.delete(afterRemovalOf.name);
   const claimsByOld = new Map<string, PositionRenameClaim[]>();
@@ -693,6 +738,11 @@ async function judgeRenames(
     }
   }
 
+  // Every boot judges every claim, and once carried an old name has no holder:
+  // one read says which still have one. A name a claim takes is no standing
+  // position, so no carry of this run adds holders to it.
+  const held = await heldNames(engine, olds);
+
   // The old names a carry ran for: the only ones whose other references are left behind by it.
   const carriedOlds = new Set<string>();
   for (const [from, claims] of claimsByOld) {
@@ -739,7 +789,7 @@ async function judgeRenames(
     carriedOlds.add(from);
     const progress: CarryProgress = { byOrganization: {}, alreadyHolds: [], failedRows: [], rows: 0 };
     try {
-      await carryHolders(engine, claim, progress, write);
+      if (!held || held.has(from)) await carryHolders(engine, claim, progress, write);
     } catch (e: unknown) {
       // A read that fails ends this claim only: the other claims still run.
       failed.push({ ...claim, error: e instanceof Error ? e.message : String(e), rows: progress.rows, byOrganization: progress.byOrganization, failedRows: progress.failedRows });
@@ -803,7 +853,7 @@ export function logPositionRenameCarry(
     if (c.alreadyHolds.length === 0) continue;
     warn(
       `[security] position rename '${c.from}' → '${c.to}': ${c.alreadyHolds.length} holder row(s) were left on '${c.from}' because the same `
-        + `user already holds '${c.to}' in that organization; each grants nothing now. Review them in Setup before removing either row: `
+        + `user already holds '${c.to}' in the same business unit of that organization (or both rows name no unit), or in another unit while the database still has the older key without the unit, which a later schema sync or "os migrate apply" retires: the next boot then moves the row. Each grants nothing now. Review them in Setup before removing either row: `
         + `when the row on '${c.to}' is a time-boxed delegation, the old row is the lasting assignment and is the one to re-point: ${listIds(c.alreadyHolds.map((r) => r.id))}.`,
       { alreadyHolds: c.alreadyHolds },
     );

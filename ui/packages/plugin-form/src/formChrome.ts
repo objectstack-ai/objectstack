@@ -41,6 +41,11 @@ const FORM_CHROME_DEFAULTS = {
   'common.cancel': 'Cancel',
   'form.created': 'Created',
   'form.saved': 'Saved',
+  // The line a page's create form shows after a save, and its link
+  // (`createdRecordLine.tsx`, objectstack#43805). Both are the packs' existing
+  // words for exactly this, not keys of the form's own.
+  'home.build.blankApp.created': 'Created “{{name}}”.',
+  'notifications.arrivalOpen': 'View',
   'form.savedNamed': '{{title}} saved',
   'form.errorLoading': 'Error loading form',
   'form.navigateRefused':
@@ -60,9 +65,17 @@ const FORM_CHROME_DEFAULTS = {
   'form.masterDetail.lineItem': 'Line item',
   'form.masterDetail.rowTitle': '{{title}} — row {{row}}',
   'form.masterDetail.applyRow': 'Apply',
+  'form.masterDetail.openLineChanged': 'The open line has changes that are not applied. Choose {{apply}} or {{cancel}} there first.',
   'detail.add': 'Add',
   'common.close': 'Close',
   'detail.saving': 'Saving…',
+  'form.saveOutcome.confirming': 'Confirming whether it was saved',
+  'form.saveOutcome.checkAgain': 'Check again',
+  'form.saveOutcome.openSaved': 'Open saved version',
+  'form.saveOutcome.earlierAttempt': 'An earlier attempt may already have been saved.',
+  'form.saveOutcome.closeTitle': 'Close without knowing whether it was saved?',
+  'form.saveOutcome.closeMessage': 'This may already have been saved. Before you enter it again, check the list.',
+  'form.saveOutcome.closeAnyway': 'Close anyway',
   // A collection's three configuration hints (objectui#11160): no
   // `childObject`, a child schema that failed to load, and no field on the
   // child that links it to the parent. Each hole is filled with a property or
@@ -91,6 +104,9 @@ const FORM_CHROME_DEFAULTS = {
   'form.lineItems.untouchedNotSaved': '{{count}} blank line was not saved',
   'form.lineItems.untouchedNotSaved_one': '{{count}} blank line was not saved',
   'form.lineItems.untouchedNotSaved_other': '{{count}} blank lines were not saved',
+  // The total a save could not bring up to the lines it stored (objectstack#45942).
+  'form.lineItems.totalNotSaved': 'The lines were saved, but the total could not be updated',
+  'fields.grid.totalAwaitsSave': 'Lines without an amount are added to the total when you save',
   'detail.bodyTableRow': 'Row {{row}}',
 };
 

@@ -55,6 +55,8 @@ interface Setup {
   probeError?: Error;
   renderError?: unknown;
   noMint?: boolean;
+  /** `false`: the host skips the start-up probe, so nothing has contacted the engine yet. */
+  probeAtStart?: boolean;
   revokeError?: Error;
   /** When given, every member the service reads off the engine or its registry is pushed here, by name. */
   touched?: string[];
@@ -98,6 +100,7 @@ async function harness(setup: Setup = {}): Promise<Harness> {
   const minter: PrincipalSessionMinter = { mint };
   const service = new PrintService({
     placement,
+    ...(setup.probeAtStart === undefined ? {} : { probeAtStart: setup.probeAtStart }),
     driver: placement.state === 'configured' ? (driver as ChromiumDriver) : null,
     getEngine: () => {
       const registry = {
@@ -122,7 +125,7 @@ async function harness(setup: Setup = {}): Promise<Harness> {
     getMinter: () => (setup.noMint ? undefined : minter),
     logger: { error: loggerError },
   });
-  await service.probe();
+  if (setup.probeAtStart !== false) await service.probe();
   return { service, driver, mint, revoke, findOne, metadataGet, loggerError };
 }
 
@@ -358,6 +361,53 @@ describe('PrintService — an engine lost after it answered', () => {
       expect(h.service.status().state).toBe('ready');
     });
   }
+});
+
+describe('PrintService — a host that skips the start-up probe', () => {
+  const unreachable = () => new PrintEngineUnreachableError('Chromium could not be reached at the remote endpoint wss://b.example.com: 429');
+
+  it('reads unprobed, and the first print opens the browser once: a render, no probe', async () => {
+    const h = await harness({ probeAtStart: false });
+    expect(h.service.status()).toMatchObject({ state: 'unprobed', placement: 'local' });
+    const out = await h.service.printRecordToPdf(REQUEST, USER);
+    expect(out.pdf).toBe(PDF);
+    expect(h.driver.renderPdf).toHaveBeenCalledTimes(1);
+    expect(h.driver.probe).not.toHaveBeenCalled();
+    expect(h.revoke).toHaveBeenCalledTimes(1);
+    expect(h.service.status()).toEqual({ state: 'ready', placement: 'local' });
+  });
+
+  it('every refusal still comes first: an unreadable record is 404 with nothing minted and no browser opened', async () => {
+    const h = await harness({ probeAtStart: false, record: null });
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
+    expect([r.code, r.status]).toEqual(['RECORD_NOT_FOUND', 404]);
+    expect(h.driver.probe).not.toHaveBeenCalled();
+    expectNothingStarted(h);
+    expect(h.service.status().state).toBe('unprobed');
+  });
+
+  it('a first print whose browser cannot be opened: 503, session revoked, and a later print recovers', async () => {
+    const h = await harness({ probeAtStart: false });
+    h.driver.renderPdf.mockRejectedValueOnce(unreachable());
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
+    expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
+    expect(h.revoke).toHaveBeenCalledTimes(1);
+    expect(h.service.status().state).toBe('unavailable');
+
+    const out = await h.service.printRecordToPdf(REQUEST, USER);
+    expect(out.pdf).toBe(PDF);
+    expect(h.driver.probe).toHaveBeenCalledTimes(1); // the re-probe an engine that failed gets
+    expect(h.service.status().state).toBe('ready');
+  });
+
+  it('a missing service is named before any print: unavailable, not unprobed', async () => {
+    const h = await harness({ probeAtStart: false, noMint: true });
+    expect(h.service.status()).toMatchObject({ state: 'unavailable' });
+    expect(h.service.status().reason).toContain('mintPrincipalSession');
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
+    expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
+    expectNothingStarted(h);
+  });
 });
 
 describe('PrintService — the page (step ③)', () => {

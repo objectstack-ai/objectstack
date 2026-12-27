@@ -214,6 +214,10 @@ export type {
 // words. A consumer calls this; it does not re-derive the check.
 export { viewContainerNameRefusal } from './view-container-name-refusal.js';
 export type { ViewContainerNameRefusal } from './view-container-name-refusal.js';
+// What the boot loop logs for a `views:` container that binds to no object, in
+// the words `os validate`, `os build` and `os lint` say it to the author.
+export { unboundViewContainer } from './view-container-unbound.js';
+export type { UnboundViewContainer } from './view-container-unbound.js';
 // [ADR-0150 D2, child N] Inside one namespace, a `(type, name)` of the twelve
 // uncovered bucket 2/3 types has one package holder. Exported because
 // `os validate` is the second door that asks it — of an artifact's packages, in
@@ -349,6 +353,9 @@ export {
   SyncProvenanceWriteRefusedError,
   SYNC_PROVENANCE_WRITE_REFUSED_CODE,
 } from './sync-provenance-write.js';
+// [ADR-0153 D4] What a delete of a long set of rows would be refused for, asked
+// before its first statement (the synced-row purge, `@objectstack/service-automation`).
+export { findRestrictingReferences, type RestrictingReference } from './restricting-references.js';
 // [#32768] What `ObjectQL#judgeFieldWriteLock` answers for a field its
 // `readonlyWhen` locks now: the drop reason and the strict refusal's phrase.
 export type { FieldWriteLock } from './engine-field-write-lock.js';
@@ -431,12 +438,28 @@ export {
 // The platform's own system api over a hook's api: the context elevated, with
 // no app-automation provenance. Read by plugin-audit's ledger writer.
 export { platformSystemApi } from './platform-system-api.js';
+// An action body's api with the body's owner on its context. Called by the
+// runtime's body runner.
+export { apiOfBodyOwner } from './body-owner-api.js';
+// The stored row and its pre-image of an `after*` dispatch, whatever a hook did
+// to `ctx.result` or `ctx.previous`. Read by the platform's own recorders
+// (plugin-audit); it changes nothing.
+export { storedHookRow } from './hook-stored-row.js';
+export type { StoredHookRow } from './hook-stored-row.js';
 // Whether a write runs inside a transaction a write beside it joins, or one it
 // cannot reach: read by the runtime's script-body doors.
 export { openTransactionKind } from './open-transaction.js';
-// A write the database may refuse, inside a transaction that goes on: read by
-// plugin-sharing's grant writer.
-export { runInSavepoint } from './open-transaction.js';
+// An error about a stored write says that it is stored. Called by the runtime's body runner.
+export { sayStoredWrite } from './stored-write-said.js';
+export type { StoredWriteWords } from './stored-write-said.js';
+// The unit of work a write rides, for rows that must commit with it and may be
+// written together just before the commit: read by plugin-audit's writer.
+export { openUnitOfWrite } from './unit-detach.js';
+export type { OpenUnit } from './unit-detach.js';
+// A write the database may refuse, inside a transaction that goes on, and
+// whether that is possible now: read by plugin-sharing's grant writer and by a
+// flow's `create_record` over a list.
+export { canRunInSavepoint, runInSavepoint } from './open-transaction.js';
 export type { OpenTransactionKind } from './open-transaction.js';
 export type { HookRunAs, HookRunAsRef, RunAsDerivableApi } from './hook-run-as.js';
 // Boot guard: thrown by `ObjectQL.init()` when a registered driver's connect()
@@ -612,6 +635,10 @@ export { wrapDeclarativeHook, HookConditionError } from './hook-wrappers.js';
 // described a batch-scoped `before*` dispatch that no longer exists.
 export type { WrapDeclarativeOptions } from './hook-wrappers.js';
 export { hookRecordState } from './hook-wrappers.js';
+// [#46004] Hooks with `batch: true`: what the body runner reads of their context.
+export { batchHookRows, bindBatchRecordTitles } from './batch-hooks.js';
+export { markHookTimeLimit } from './hook-time-limit.js';
+export type { BatchRecordTitleReader } from './batch-hooks.js';
 
 // Export record-title resolution (#11293) — "what is this record called?",
 // answered from the object's own `nameField` declaration with a formula title
@@ -761,6 +788,7 @@ export type {
     HomeAmountRecomputeReport,
     HomeAmountRecomputeChange,
     HomeAmountRecomputeSkip,
+    HomeAmountRecomputeFollower,
     HomeAmountSkipReason,
     HomeAmountRecomputeOrganization,
     HomeAmountRecomputeFailure,
@@ -770,6 +798,27 @@ export type {
     HomeAmountRecomputeOptions,
 } from './home-amount-recompute.js';
 export type { HomeAmountReads, HomeAmountServing, ExchangeRateRow } from './home-amount-projection.js';
+// [ADR-0158 L1, U7 R2] The explicit recompute of stored base quantities behind
+// `os migrate recompute-base-quantities`: the write's own projection over stored rows.
+export {
+    recomputeBaseQuantities,
+    formatBaseQuantityRecomputeReport,
+    baseQuantityRecomputeComplete,
+    BASE_QUANTITY_SKIP_REASONS,
+} from './base-quantity-recompute.js';
+export type {
+    BaseQuantityRecomputeReport,
+    BaseQuantityRecomputeCounts,
+    BaseQuantityRecomputeChange,
+    BaseQuantityRecomputeSkip,
+    BaseQuantitySkipReason,
+    BaseQuantityRecomputeOrganization,
+    BaseQuantityRecomputeFailure,
+    BaseQuantityRecomputeAudit,
+    BaseQuantityRecomputeEngine,
+    BaseQuantityRecomputeLogger,
+    BaseQuantityRecomputeOptions,
+} from './base-quantity-recompute.js';
 export { summaryEmptySetValue, summaryNullIsBackfillable, aggregateSummaryValue } from './summary-aggregate.js';
 export type { SummaryDescriptor, SummaryAggregateEngine } from './summary-aggregate.js';
 export { evaluateValidationRules, needsPriorRecord, legalNextStates } from './validation/rule-validator.js';

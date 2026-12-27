@@ -302,6 +302,7 @@ const ROSTER: Record<string, Member> = {
     },
     writes: () => [seams.resumeMigrationJournal],
   },
+  'recompute-base-quantities': { argv: ['--apply', '--object', 'stock_line'], confirm: '--yes', writes: BOOT },
   'recompute-home-amounts': {
     argv: ['--apply', '--object', 'invoice'],
     confirm: '--yes',

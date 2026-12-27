@@ -335,7 +335,7 @@ export function ConditionalFormattingEditor({
           onClick={addRule}
           data-testid="cf-add"
         >
-          <Plus className="mr-1 h-3.5 w-3.5" />
+          <Plus className="me-1 h-3.5 w-3.5" />
           {t('engine.inspector.view.cf.add')}
         </Button>
       </div>

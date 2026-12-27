@@ -3,7 +3,7 @@
 // [ADR-0131 D3 · #15204 W2] The walled catalog refusal at the PACKAGE doors, on
 // a REAL booted stack.
 //
-// ADR-0131 D3: under `group` / `isolated` "tenant admins cannot create or edit
+// ADR-0131 D3: under `isolated` "tenant admins cannot create or edit
 // catalog items; the operator defines the catalog for every tenant (managed
 // packages, Studio)". A package that declares a position, a permission set or
 // a capability is the operator's instrument.
@@ -117,7 +117,7 @@ interface Harness {
  * runtime package `RT_PKG` and saves `RT_SET` into it; B holds both sets; A
  * holds `manage_metadata` (inside org A under a wall).
  */
-async function boot(posture: 'isolated' | 'group' | 'single'): Promise<Harness> {
+async function boot(posture: 'isolated' | 'single'): Promise<Harness> {
   const walled = posture !== 'single';
   if (walled) process.env.OS_TENANCY_POSTURE = posture;
   else delete process.env.OS_TENANCY_POSTURE;
@@ -178,7 +178,7 @@ const sessionOrgOf = async (h: Harness): Promise<string | undefined> =>
 const grantsOf = (h: Harness, user: string, org: string | undefined) =>
   resolveUserAuthzGrants(h.ql as never, user, org ? { tenantId: org } : {});
 
-for (const posture of ['isolated', 'group'] as const) {
+for (const posture of ['isolated'] as const) {
   describe(`[ADR-0131 D3 · #15204 W2] ${posture}: a catalog-carrying package is the platform operator's`, () => {
     let h: Harness;
     const previous = process.env.OS_TENANCY_POSTURE;

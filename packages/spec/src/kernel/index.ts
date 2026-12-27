@@ -52,7 +52,7 @@ export * from './override-declaration.zod';
 export * from './protection-field-keys';
 export * from './customization-package';
 // [ADR-0146 D3, amended 2026-12-09] The deployment's one organization
-// customization package: its fixed id, namespace, name and the two types it takes.
+// customization package: its fixed id, namespace, name and the types it takes.
 export * from './organization-customization-package';
 // The read path's OWN annotations (`_diagnostics`, `_draft`) — the underscore
 // keys that, unlike the protection envelope above, must never survive back into
@@ -62,6 +62,12 @@ export * from './metadata-type-schemas';
 // Per-type read-path redaction seam (#8300) — the registry #8154's metadata
 // read exits consume, beside the schema/actions registries it mirrors.
 export * from './metadata-type-redaction';
+// The `package` redactor's served key lists, and the way back for a served
+// package that is saved.
+export {
+  PACKAGE_MANIFEST_SERVED_KEYS,
+  PACKAGE_RECORD_SERVED_KEYS,
+} from './package-manifest-redaction';
 // Pre-parse unknown-key walker over EVERY metadata collection (#3786). Lives
 // here, not in data/, because covering every type means importing every schema.
 export * from './metadata-authoring-lint';

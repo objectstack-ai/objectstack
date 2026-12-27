@@ -13,7 +13,7 @@
  * field is opened rather than a heading that may be another one.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { headingsOf } from '@objectstack/spec/ai';
+import { headingsOf } from '@objectstack/spec/browser-safe';
 import {
   RECORD_SECTION_TARGET_ATTR,
   focusRecordSection,

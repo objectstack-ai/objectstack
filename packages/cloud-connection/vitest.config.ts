@@ -146,6 +146,13 @@ export default defineConfig({
         find: /^@objectstack\/platform-objects$/,
         replacement: path.resolve(__dirname, '../platform-objects/src/index.ts'),
       },
+      // The object translation bundle picks the current English source through
+      // `withSourceFallback` (`src/translations/index.ts`), so the served-label
+      // suite judges THIS checkout's rule. Anchored like the entries above.
+      {
+        find: /^@objectstack\/platform-objects\/apps$/,
+        replacement: path.resolve(__dirname, '../platform-objects/src/apps/index.ts'),
+      },
       {
         find: /^@objectstack\/service-settings$/,
         replacement: path.resolve(__dirname, '../services/service-settings/src/index.ts'),

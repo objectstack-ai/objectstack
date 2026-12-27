@@ -87,31 +87,31 @@ const cellTitle = (name: string) => screen.getByTestId(`line-items-invalid-0-${n
 const lastError = (kind: 'lookup' | 'file') => seen[kind].filter((e) => e !== undefined).at(-1);
 
 describe('GridField: a required, empty cell reads validation.required in the session locale (objectui#11160)', () => {
-  it('zh: the plain cell\'s title reads Qty不能为空', async () => {
+  it('zh: the plain cell\'s title reads Qty 不能为空', async () => {
     grid('zh');
 
     // `waitFor`: the zh catalogue loads after the first render.
-    await waitFor(() => expect(cellTitle('qty')).toBe('Qty不能为空'));
+    await waitFor(() => expect(cellTitle('qty')).toBe('Qty 不能为空'));
   });
 
-  it('zh: the lookup cell is handed Product不能为空 as its error, and its title says the same', async () => {
+  it('zh: the lookup cell is handed Product 不能为空 as its error, and its title says the same', async () => {
     grid('zh');
 
-    await waitFor(() => expect(lastError('lookup')).toBe('Product不能为空'));
-    expect(cellTitle('product')).toBe('Product不能为空');
+    await waitFor(() => expect(lastError('lookup')).toBe('Product 不能为空'));
+    expect(cellTitle('product')).toBe('Product 不能为空');
   });
 
-  it('zh: the file cell is handed Receipt不能为空 as its error, and its title says the same', async () => {
+  it('zh: the file cell is handed Receipt 不能为空 as its error, and its title says the same', async () => {
     grid('zh');
 
-    await waitFor(() => expect(lastError('file')).toBe('Receipt不能为空'));
-    expect(cellTitle('receipt')).toBe('Receipt不能为空');
+    await waitFor(() => expect(lastError('file')).toBe('Receipt 不能为空'));
+    expect(cellTitle('receipt')).toBe('Receipt 不能为空');
   });
 
   it('zh: no invalid cell keeps the English sentence', async () => {
     const { container } = grid('zh');
 
-    await waitFor(() => expect(cellTitle('qty')).toBe('Qty不能为空'));
+    await waitFor(() => expect(cellTitle('qty')).toBe('Qty 不能为空'));
     const titles = Array.from(container.querySelectorAll('[data-testid^="line-items-invalid-"]')).map((td) =>
       td.getAttribute('title'),
     );
@@ -128,7 +128,7 @@ describe('GridField: a required, empty cell reads validation.required in the ses
     ]);
 
     await waitFor(() => expect(cellTitle('qty')).toBe('数量不能为空'));
-    expect(cellTitle('sku_code')).toBe('sku_code不能为空');
+    expect(cellTitle('sku_code')).toBe('sku_code 不能为空');
   });
 
   it('CONTROL en: all three sites read the English sentence, byte for byte', async () => {

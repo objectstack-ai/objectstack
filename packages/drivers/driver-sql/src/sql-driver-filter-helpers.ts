@@ -48,7 +48,8 @@ import { emitBalancedGroup } from './sql-driver-balanced-group.js';
 import { assertInListWithinRequestCeiling, emitInList, emitNotInValueTest } from './sql-driver-in-list-ceiling.js';
 import { applyInstantGrainEquality, applyInstantGrainOrdering, isInstantGrainOperator, isInstantGrainOrderingOperator } from './sql-driver-instant-grain.js';
 import { findMisplacedFixedReadLeaf, misplacedFixedReadLeafMessage } from './fixed-read-leaf-compile.js';
-import { presentStoredBoolean, sqliteBooleanBinding } from './sql-driver-sqlite-serialisation.js';
+import { presentBitText, presentStoredBoolean, sqliteBooleanBinding } from './sql-driver-sqlite-serialisation.js';
+import { filterHelpersHost } from './sql-driver-facet-hosts.js';
 import { needsBooleanTextCellRead, sqliteBooleanCellSql, SQLITE_BOOLEAN_CELL_EXPR_REFS } from './sql-driver-boolean-text-cell.js';
 import type { Knex } from 'knex';
 import {
@@ -66,12 +67,16 @@ import {
   isOracleUuidText,
   oracleDayBinding,
   oracleInstantBinding,
+  oracleRaw16AsUuid,
   oracleUuidRawBinding,
 } from './sql-driver-oracle-dialect.js';
 import type { OracleUuidBindingRole } from './sql-driver-oracle-dialect.js';
 import { jsonMembershipUnsupportedOnOracleError } from './sql-driver-predicate-emitters.js';
 import { oneTypeList, presentRecordKey } from './exact-integer-read.js';
-import { assertExactKeyText } from './sql-driver-federated-key-text.js';
+import { assertExactKeyText, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
+import { binaryUuidBytes, binaryUuidLookup, writtenUuidBytes } from './mysql-binary-uuid.js';
+import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
+import { assertFilterFieldHasRemoteColumn } from './sql-driver-field-mapping.js';
 import { integerColumnComparand } from './sql-driver-integer-column-comparand.js';
 import type { ReadPresentationKind } from './sql-driver-top-level.js';
 import { objectOf } from './builder-object.js';
@@ -151,10 +156,38 @@ export interface FilterHelpersHost {
   withWithheldFilterLog: SqlDriver['withWithheldFilterLog'];
 }
 
+/**
+ * [#45794] Whether `field` is a declared boolean of an EXTERNAL object on
+ * PostgreSQL, whose column may be a `bit(1)`.
+ *
+ * PostgreSQL reads a bound `true` as `'true'`, which a `bit` column refuses
+ * (22P02). It reads `'1'` and `'0'` for both a `bit(1)` and a `boolean`, so
+ * those are bound without asking the catalog which one the column is, and a
+ * `boolean` answers what it always has. A filter on a wider `bit(n)` never binds
+ * them: `assertExactKeyText` refused it. A managed object's column is always a
+ * `boolean`, so nothing changes there.
+ */
+function isExternalPostgresBoolean(
+  host: Pick<FilterHelpersHost, 'booleanFields' | 'knex' | 'managedObjectFields'>,
+  object: string,
+  field: string,
+): boolean {
+  return host.booleanFields[object]?.includes(field) === true
+    && host.knex.client.dialect === 'postgresql'
+    && !host.managedObjectFields.has(object);
+}
+
 /** The bodies of the "Filter helpers" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
 export class FilterHelpersFacet {
   /** The body of `SqlDriver#oracleUuidBinding`; the method's docblock there is its contract. */
-  static oracleUuidBinding(this: Pick<FilterHelpersHost, 'isOracle' | 'knex' | 'oracleRawUuidFieldsByObject'>, object: string | null | undefined, field: string, value: unknown, role: OracleUuidBindingRole): unknown {
+  static oracleUuidBinding(this: Pick<FilterHelpersHost, 'isMysql' | 'isOracle' | 'knex' | 'oracleRawUuidFieldsByObject' | 'remoteColumn'>, object: string | null | undefined, field: string, value: unknown, role: OracleUuidBindingRole): unknown {
+    // [#43139] MySQL's uuid kept as bytes, for the same callers: a `BINARY(16)`
+    // column is bound the 16 bytes. A comparand that is no uuid was refused
+    // before this (`assertExactKeys`, `assertExactKeyText`).
+    if (this.isMysql && object && value !== null && value !== undefined) {
+      if (!isBinaryUuidColumn(this.knex.client, object, this.remoteColumn(object, field, field))) return value;
+      return role === 'write' ? writtenUuidBytes(field, value) : binaryUuidBytes(value) ?? value;
+    }
     if (!this.isOracle || !object || value === null || value === undefined) return value;
     if (this.oracleRawUuidFieldsByObject.get(object)?.has(field) !== true) return value;
     return oracleUuidRawBinding(this.knex, field, value, role);
@@ -190,7 +223,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#coerceFilterValue`; the method's docblock there is its contract. */
-  static coerceFilterValue(this: Pick<FilterHelpersHost, 'booleanFields' | 'coerceFilterValue' | 'isMssql' | 'isMysql' | 'isOracle' | 'isSqlite' | 'oracleRawUuidFieldsByObject' | 'oracleUuidBinding' | 'storageDatetimeValue' | 'temporalFieldKind' | 'toDateOnly'>, table: string | null, field: string, value: any): any {
+  static coerceFilterValue(this: Pick<FilterHelpersHost, 'booleanFields' | 'coerceFilterValue' | 'isMssql' | 'isMysql' | 'isOracle' | 'isSqlite' | 'knex' | 'managedObjectFields' | 'oracleRawUuidFieldsByObject' | 'oracleUuidBinding' | 'storageDatetimeValue' | 'temporalFieldKind' | 'toDateOnly'>, table: string | null, field: string, value: any): any {
     if (value == null || !table) return value;
     if (Array.isArray(value)) {
       const members = value.map((v) => this.coerceFilterValue(table, field, v));
@@ -207,6 +240,9 @@ export class FilterHelpersFacet {
       return sqliteBooleanBinding(value === true || value === 1);
     }
 
+    // [#45794] PostgreSQL: a boolean of an external object, as its write binds it.
+    if (typeof value === 'boolean' && isExternalPostgresBoolean(this, table, field)) return sqliteBooleanBinding(value);
+
     // [#31390] Oracle: a comparand against a `RAW(16)` uuid column (as the
     // catalog reports it — `SqlDriver#primeOracleRawUuidColumns`) binds as
     // `HEXTORAW(?)`. A comparison comparand that is not uuid text was refused
@@ -214,6 +250,13 @@ export class FilterHelpersFacet {
     // computed here too but never bound as the value, so it is left as it is.
     if (this.isOracle && this.oracleRawUuidFieldsByObject.get(table)?.has(field) === true) {
       return isOracleUuidText(value) ? this.oracleUuidBinding(table, field, value, 'comparand') : value;
+    }
+
+    // [#43139] MySQL: uuid text against a `BINARY(16)` column binds as its bytes. A
+    // pattern operator's text is computed here too, and is left as it is.
+    if (this.isMysql) {
+      const bound = this.oracleUuidBinding(table, field, value, 'comparand');
+      if (bound !== value) return bound;
     }
 
     const kind = this.temporalFieldKind(table, field);
@@ -243,6 +286,22 @@ export class FilterHelpersFacet {
     // NLS format: the calendar day is bound as the instant its UTC midnight
     // names (see `oracleDayBinding`).
     return this.isOracle ? oracleDayBinding(day) : day;
+  }
+
+  /**
+   * [#45794] The row a write hands `formatInput`: on PostgreSQL each boolean of
+   * an external object ({@link isExternalPostgresBoolean}) as the text a filter
+   * binds too. Every other row is returned as it came.
+   */
+  static bindExternalBooleans(driver: SqlDriver, object: string, data: any): any {
+    const host = filterHelpersHost.of(driver);
+    let row = data;
+    for (const field of host.booleanFields[object] ?? []) {
+      if (typeof data?.[field] !== 'boolean' || !isExternalPostgresBoolean(host, object, field)) continue;
+      if (row === data) row = { ...data };
+      row[field] = sqliteBooleanBinding(data[field]);
+    }
+    return row;
   }
 
   /** The body of `SqlDriver#storageDatetimeValue`; the method's docblock there is its contract. */
@@ -307,8 +366,10 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#readPresentationKind`; the method's docblock there is its contract. */
-  static readPresentationKind(this: Pick<FilterHelpersHost, 'booleanFields' | 'isMysql' | 'isOracle' | 'isSqlite' | 'numericFields' | 'temporalFieldKind'>, table: string | null | undefined, field: string): ReadPresentationKind | null {
+  static readPresentationKind(this: Pick<FilterHelpersHost, 'booleanFields' | 'isMysql' | 'isOracle' | 'isSqlite' | 'knex' | 'managedObjectFields' | 'numericFields' | 'remoteColumn' | 'temporalFieldKind'>, table: string | null | undefined, field: string): ReadPresentationKind | null {
     if (!table) return null;
+    // [#43139] By the column, not the declared type: `formatOutput` asks it first too.
+    if (this.isMysql && isBinaryUuidColumn(this.knex.client, table, this.remoteColumn(table, field, field))) return 'binary_uuid';
     const temporal = this.temporalFieldKind(table, field);
     if (temporal) return temporal;
     if ((AUDIT_TIMESTAMP_COLUMNS as readonly string[]).includes(field)) return 'audit_timestamp';
@@ -319,6 +380,8 @@ export class FilterHelpersFacet {
     if ((this.isSqlite || this.isMysql || this.isOracle) && this.booleanFields[table]?.includes(field)) {
       return 'boolean';
     }
+    // [#45794] PostgreSQL: an external column may be a `bit(1)`, read as text.
+    if (isExternalPostgresBoolean(this, table, field)) return 'boolean';
     // [#16318] Every dialect, for the reason `formatOutput`'s own numeric pass
     // records: an exact-decimal column is handed back as a STRING by
     // node-postgres and by mysql2, so `aggregate()` / `distinct()` would present
@@ -329,7 +392,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#presentReadValue`; the method's docblock there is its contract. */
-  static presentReadValue(this: Pick<FilterHelpersHost, 'toDateOnly' | 'toTimeOnly'>, kind: ReadPresentationKind, value: any): any {
+  static presentReadValue(this: Pick<FilterHelpersHost, 'isMysql' | 'isOracle' | 'isSqlite' | 'toDateOnly' | 'toTimeOnly'>, kind: ReadPresentationKind, value: any): any {
     if (value == null) return value;
     switch (kind) {
       case 'date':
@@ -360,7 +423,9 @@ export class FilterHelpersFacet {
       case 'boolean':
         // [#34974] The presenter `formatOutput` applies to a `find()` row, so
         // the text `'0'` / `'false'` a TEXT-affinity or unconverted column
-        // holds presents as `false` here too, never `Boolean('0')`.
+        // holds presents as `false` here too, never `Boolean('0')`. [#45794]
+        // PostgreSQL has a presenter of its own there, so it has it here.
+        if (!this.isSqlite && !this.isMysql && !this.isOracle) return presentBitText(value);
         return presentStoredBoolean(value);
       case 'number':
         // [#20889] The presenter lives in `@objectstack/core`, beside
@@ -370,6 +435,9 @@ export class FilterHelpersFacet {
       case 'record_key':
         // A numeric `id`, as `formatOutput` presents it on a `find()` row.
         return presentRecordKey(value);
+      case 'binary_uuid':
+        // [#43139] The 16 bytes as uuid text, as `formatOutput` presents them.
+        return oracleRaw16AsUuid(value);
     }
   }
 
@@ -630,7 +698,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#compileFilters`; the method's docblock there is its contract. */
-  static compileFilters(this: Pick<FilterHelpersHost, 'applyFilterCondition' | 'applyNormalizedComparison' | 'assertOperatorAppliesToColumn' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'isOracle' | 'knex' | 'oracleRawUuidFieldsByObject' | 'remoteColumn' | 'temporalFieldKind' | 'managedObjectFields' | 'valueShapeFields'>, builder: Knex.QueryBuilder, filters: any, options?: DriverOptions) {
+  static compileFilters(this: Pick<FilterHelpersHost, 'applyFilterCondition' | 'applyNormalizedComparison' | 'assertOperatorAppliesToColumn' | 'booleanFields' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'isOracle' | 'knex' | 'managedObjectFields' | 'oracleRawUuidFieldsByObject' | 'remoteColumn' | 'temporalFieldKind' | 'valueShapeFields'>, builder: Knex.QueryBuilder, filters: any, options?: DriverOptions) {
     if (!filters) return;
 
     // [#5158] `where` is a `FilterCondition` OBJECT. It always was — the spec
@@ -673,6 +741,8 @@ export class FilterHelpersFacet {
       for (const [key, value] of Object.entries(filters)) {
         if (['limit', 'offset', 'fields', 'orderBy'].includes(key)) continue;
         const column = this.remoteColumn(table, key, key);
+        // A field without a remote column is refused here: a statement PostgreSQL refuses ends the caller's transaction.
+        assertFilterFieldHasRemoteColumn(table, key, column, refusalSubtree(value, filters));
         // #5240 — `{ field: {} }` reaches this loop when NO key of the filter
         // carries an operator; the combinator path refuses it on the reduction
         // walk. Refused here with the SAME message so one condition has one
@@ -742,7 +812,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#applyFilterCondition`; the method's docblock there is its contract. */
-  static applyFilterCondition(this: Pick<FilterHelpersHost, 'applyContainsLike' | 'applyCrossFieldComparison' | 'applyEmptyOperator' | 'applyFalseConstant' | 'applyFilterCondition' | 'applyJsonMembership' | 'applyLike' | 'applyLikePattern' | 'applyNormalizedComparison' | 'applyNowAnchorComparison' | 'applyNullSafeNegative' | 'applyTextOperatorOverNonTextColumn' | 'assertOperatorAppliesToColumn' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'isJsonColumn' | 'isMssql' | 'isNonTextColumn' | 'isOracle' | 'knex' | 'mapSortField' | 'mssqlGuidColumnsByObject' | 'oracleRawUuidFieldsByObject' | 'readableIdsSubquery' | 'remoteColumn' | 'withWithheldFilterLog' | 'fixedReadLeafSubquery' | 'readableIdsDriverName' | 'temporalFieldKind' | 'managedObjectFields' | 'valueShapeFields'>,
+  static applyFilterCondition(this: Pick<FilterHelpersHost, 'applyContainsLike' | 'applyCrossFieldComparison' | 'applyEmptyOperator' | 'applyFalseConstant' | 'applyFilterCondition' | 'applyJsonMembership' | 'applyLike' | 'applyLikePattern' | 'applyNormalizedComparison' | 'applyNowAnchorComparison' | 'applyNullSafeNegative' | 'applyTextOperatorOverNonTextColumn' | 'assertOperatorAppliesToColumn' | 'booleanFields' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'fixedReadLeafSubquery' | 'isJsonColumn' | 'isMssql' | 'isMysql' | 'isNonTextColumn' | 'isOracle' | 'knex' | 'managedObjectFields' | 'mapSortField' | 'mssqlGuidColumnsByObject' | 'oracleRawUuidFieldsByObject' | 'readableIdsDriverName' | 'readableIdsSubquery' | 'remoteColumn' | 'temporalFieldKind' | 'valueShapeFields' | 'withWithheldFilterLog'>,
     builder: Knex.QueryBuilder,
     condition: any,
     logicalOp: 'and' | 'or' = 'and',
@@ -871,6 +941,7 @@ export class FilterHelpersFacet {
         // same compilation the top-level loop gives it.
         const localField = this.mapSortField(key);
         const field = this.remoteColumn(table, key, localField);
+        assertFilterFieldHasRemoteColumn(table, key, field, refusalSubtree(value, condition));
         // Non-null only for a SQLite `Field.datetime`, whose two stored forms
         // (INTEGER epoch / ISO TEXT) must be unified before comparing (#3912).
         const columnExpr = this.filterColumnExpr(table, localField, field);
@@ -887,7 +958,16 @@ export class FilterHelpersFacet {
           // here: `applyFilters` refused it at every other position.
           if (rawOp === '$in' && isComposedReadableIds(opValue)) {
             const mIn = logicalOp === 'or' ? 'orWhereIn' : 'whereIn';
-            (builder as any)[mIn](field, this.readableIdsSubquery(opValue, options));
+            const readable = this.readableIdsSubquery(opValue, options);
+            let lookup: string | Knex.Raw = field;
+            // [#44884] MySQL: a uuid kept as text on one side and as BINARY(16) on the other.
+            if (this.isMysql && table !== null) {
+              const parent = readableIdsLeafObject(opValue);
+              const key = this.remoteColumn(parent, 'id', 'id');
+              const bytes = (object: string, column: string) => ({ column, bytes: isBinaryUuidColumn(this.knex.client, object, column) });
+              lookup = binaryUuidLookup(this.knex, bytes(table, field), bytes(parent, key), readable);
+            }
+            (builder as any)[mIn](lookup, readable);
             continue;
           }
           // [ADR-0155 D2, D4] A fixed-read leaf, the other non-list a `$in` may
@@ -1172,6 +1252,7 @@ export class FilterHelpersFacet {
       } else {
         const localField = this.mapSortField(key);
         const field = this.remoteColumn(table, key, localField);
+        assertFilterFieldHasRemoteColumn(table, key, field, refusalSubtree(value, condition));
         const method = logicalOp === 'or' ? 'orWhere' : 'where';
         // #7398 — the bare `{ field: value }` spelling again, reached when the
         // condition carries an operator SOMEWHERE (so `applyFilters` routed the

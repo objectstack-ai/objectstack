@@ -31,7 +31,7 @@ lane 里一道门红了其余照跑(`lint.yml` 头注 EVERY GATE RUNS);实测仍
 `check:variant-docs`)不跑;dogfood 不在 PR 上跑,只在合并队列跑(§4 末项)。
 
 先读验证侧:`packages/spec/liveness/README.md`(裁定怎么得出、`verifiedAt`、为什么
-preview renderer 不算消费者)与 AGENTS.md §"Touched `packages/spec`?"(六个生成产
+preview renderer 不算消费者)与 AGENTS.md §"Touched `packages/spec`?"(生成产
 物)。本文不重复它们。
 
 ## 0. 动手删之前:删除是正确的处置吗?
@@ -151,10 +151,13 @@ ratchet(#2978)会先开火,要求你**有意删除**对应的 manifest key;删�
 3. 一个破折号从句讲**它为何惰性或错误** —— "it never had an effect"、"no renderer ever read it"。
 4. 祈使句修复:改名写 "use `<replacement>`" + "Rename the key; the value (…) is unchanged.";删除写 "Delete
    the key." + **真正生效的机制是什么**。
-5. ``Run `os migrate meta --from <N-1>` to list the mechanical edits for existing sources;
+5. ``Run `os migrate meta --from <N>` to list the mechanical edits for existing sources;
    `--write` applies the ones it can prove, and you apply the rest by hand.``
+   `<N>` 是起点:`T.0.0` 退役的键写 `T-1`;`T` 线上此后退役的键写其 conversion 的 `retiredAfter`(19.1.0
+   退役即 `19.0`),正文另写明来自 `T-1` 线的应用从 `T-1` 起;`T.0.0` 已拒收的值仍写 `T-1`(`guidanceFor`)。
+   规则住 `shared/retired-key.ts` 头注;`retired-key-removal-version.pin.test.ts` 推导起点。
    消息不点名 conversion id;conversion 由 CLI 命令引用。唯一允许的变体(按形状、不按站点):
-   conversion 只覆盖值的一部分时,两从句形点名覆盖的部分 —— ``Run `os migrate meta --from <N-1>`
+   conversion 只覆盖值的一部分时,两从句形点名覆盖的部分 —— ``Run `os migrate meta --from <N>`
    to list the mechanical edits for the <X> case; `--write` applies the ones it can prove, and
    <what the tool does with the rest>.``
    (样板:`ui/dashboard.zod.ts` `compareTo.offset`)。守这两个形状的 pin 人群含本文件:
@@ -186,10 +189,7 @@ conversion 是消费者跟的;D3 条目是升级方的 agent 读的。三个都�
       这就是门 (b) 按精确集合成员读的字符串;不做推断,也不从邻键辐射。
       ⚠ **不要**在墓碑落地前先加条目:点名一个还活着的键的
       条目,会以「无人消费的注册」打红门 (b2)。
-      *为什么要第二张表:* #4659 之前门 (b) 拿键的**叶名**去比对每条已注册的
-      `surface`(`endsWith('.' + name)`,全 major,def 忽略),于是 `dashboard.aria`
-      注册中了 `ui/FormView:aria`,protocol 11 的 `flow.node.type` 注册中了任意
-      `.type`(#4658)。对每个常见叶名,保证早已失效。
+      *为什么要第二张表:* 按叶名比对 `surface` 会串键:`dashboard.aria` 曾替 `ui/FormView:aria` 注册(#4658)。
       *条目同时启动老化时钟(#5898):* 门 (c) 读同一张表来决定这个墓碑的
       `authorable-surface/` 行何时可删(一个 major —— ADR-0087 2026-10-26 修订,#25767;
       此前 ~两个),时钟从你写它的那个 major 的 release 数起。更老的退役由第二个来源
@@ -199,8 +199,7 @@ conversion 是消费者跟的;D3 条目是升级方的 agent 读的。三个都�
       ⚠ 永不加一行你定不了日期的:这里的估计会被之后每个门当成事实读。
 - [ ] **`surface` 保持散文 —— 它不再被匹配。** 按作者写元数据的方式写
       (`flow.nodes[].outputSchema`),那也是 upgrade guide 打印的。多键 conversion
-      仍用恰好 `' / '` 连接子句(tool 清扫以来的 house style)。下游不再有任何东西
-      从它解析归属 —— 那个职责移给了上面的条目。
+      仍用恰好 `' / '` 连接子句。
 - [ ] **`retiredFromLoadPath: true` 与 `retiredAfter: 'x.y.z'`** —— 后者必填(缺则 `tsc` 拒),新退役填
       落地时最新 stable 发布(标签为 `x.y.z-next.N` 时永不填它或 `x.y.z`;`retired-after.census.test.ts`
       逐值钉;artifact 门据它逐条开窗;TSDoc 为准)。前者退役恒真,但管辖权只有 authoring 漏斗
@@ -326,9 +325,9 @@ pnpm check:i18n; I=$?; pnpm --filter @objectstack/spec test; echo "i18n=$I test=
 
 ## 6. 各费过一轮红构建的陷阱
 
-⚠️ 三个陷阱不写在这里,因为它们对每个 dev 都成立、锚点在别处:过期 `dist` 的假红、
+⚠️ 三个陷阱不写在这里,因为它们对每个 dev 都成立:过期 `dist` 的假红、
 管道吃掉退出码、`--check` 是门而裸模式重写。锚点是 AGENTS.md 的「Touched `packages/spec`?」
-一节与 `.claude/agents/os-dev.md` 的「本地验证范围」;⛔ 这里不留第二份拷贝。
+一节及其 `build-and-test.md` 与 `.claude/agents/os-dev.md` 的「本地验证范围」;⛔ 这里不留第二份拷贝。
 
 - **截断的 grep 漏掉编写者。** `| head -8` 藏掉了 `SKILL.md` 的 `defineSkill` 示例;先按上下文找
   文件,再进文件里 grep 键 —— 且把 `tsc` 和门禁当权威清扫器。

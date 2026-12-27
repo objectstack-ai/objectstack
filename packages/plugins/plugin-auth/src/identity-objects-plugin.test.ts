@@ -244,7 +244,7 @@ describe('[ADR-0131 D3] 5. the Default Organization, kept by the plugin that reg
     expect((await organizations(ql)).map((o) => o.id)).toEqual([org.id]);
   });
 
-  it.each(['group', 'isolated'])('under the walled %s posture, nothing changes: no organization is created', async (posture) => {
+  it.each(['isolated'])('under the walled %s posture, nothing changes: no organization is created', async (posture) => {
     vi.stubEnv('OS_TENANCY_POSTURE', posture);
     const ql = await boot([createIdentityObjectsPlugin()]);
 

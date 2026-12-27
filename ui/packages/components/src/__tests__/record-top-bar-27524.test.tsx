@@ -46,7 +46,8 @@ describe('RecordTopBar (objectstack#27524, Target 7)', () => {
       />,
     );
     const bar = document.querySelector('[data-record-top-bar]')!;
-    // objectstack#35593 — 44 px: the record header's one row.
+    // objectstack#35593 — the record header's one row: 44 px from `sm`, and
+    // 48 px from 768 px up (objectstack#43758).
     expect(bar.className).toContain('sm:h-11');
     expect(screen.getByText('Leads › Mira Costa')).toBeInTheDocument();
     expect(order()).toEqual(['position', 'next', 'previous', 'divider', 'toggles', 'close']);

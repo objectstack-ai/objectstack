@@ -83,7 +83,7 @@ describe('ObjectForm — showReset draws the Reset button (objectstack#27247)', 
   });
 
   it('a save does not clear the form because of showReset', async () => {
-    const { container, ds } = renderForm({ showReset: true });
+    const { container, ds } = renderForm({ showReset: true, resetOnSuccess: false });
     fireEvent.change(await waitInput(container, 'name'), { target: { value: 'Alpha' } });
     fireEvent.submit(container.querySelector('form') as HTMLFormElement);
     await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(1));

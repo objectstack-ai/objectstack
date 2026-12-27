@@ -82,29 +82,29 @@ describe('data-table sticky offsets follow measured header widths', () => {
     const { container } = renderTable(schema);
 
     const headCells = container.querySelectorAll('thead th');
-    // The leading (select-all) header sticks at the container edge via `left-0`.
-    expect(headCells[0].className).toContain('left-0');
+    // The leading (select-all) header sticks at the container edge via `start-0`.
+    expect(headCells[0].className).toContain('start-0');
     // First frozen data column sticks right after the MEASURED 47px leading
     // cell (a hardcoded 40px would leave a 7px overlap).
-    expect((headCells[1] as HTMLElement).style.left).toBe('47px');
+    expect((headCells[1] as HTMLElement).style.insetInlineStart).toBe('47px');
 
     const bodyCells = document.querySelectorAll('tbody tr')[0].querySelectorAll('td');
-    expect(bodyCells[0].className).toContain('left-0');
+    expect(bodyCells[0].className).toContain('start-0');
     // The row number and the checkbox are in that one cell, not two.
     expect(bodyCells[0].querySelector('[role="checkbox"]')).not.toBeNull();
     expect(bodyCells[0]).toHaveTextContent('1');
-    expect((bodyCells[1] as HTMLElement).style.left).toBe('47px');
+    expect((bodyCells[1] as HTMLElement).style.insetInlineStart).toBe('47px');
   });
 
   it('without selection the row-number cell leads, and the frozen cell follows its measured width', () => {
     const { container } = renderTable({ ...schema, selectable: false });
     const headCells = container.querySelectorAll('thead th');
     expect(headCells[0]).toHaveTextContent('#');
-    expect(headCells[0].className).toContain('left-0');
-    expect((headCells[1] as HTMLElement).style.left).toBe('47px');
+    expect(headCells[0].className).toContain('start-0');
+    expect((headCells[1] as HTMLElement).style.insetInlineStart).toBe('47px');
     const bodyCells = document.querySelectorAll('tbody tr')[0].querySelectorAll('td');
-    expect(bodyCells[0].className).toContain('left-0');
-    expect((bodyCells[1] as HTMLElement).style.left).toBe('47px');
+    expect(bodyCells[0].className).toContain('start-0');
+    expect((bodyCells[1] as HTMLElement).style.insetInlineStart).toBe('47px');
   });
 
   it('keeps non-sticky layout untouched when nothing is frozen', () => {
@@ -112,6 +112,6 @@ describe('data-table sticky offsets follow measured header widths', () => {
     const headCells = container.querySelectorAll('thead th');
     expect(headCells[0].className).not.toContain('sticky');
     expect(headCells[1].className).not.toContain('sticky');
-    expect((headCells[1] as HTMLElement).style.left).toBe('');
+    expect((headCells[1] as HTMLElement).style.insetInlineStart).toBe('');
   });
 });

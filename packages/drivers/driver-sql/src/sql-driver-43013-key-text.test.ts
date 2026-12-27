@@ -18,6 +18,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterCondition } from '@objectstack/spec/data';
 import { SqlDriver } from './sql-driver.js';
+import { assertExactKeyText, primeKeyColumnTypes, type KeyColumnHost, type KeyTextFilterHost } from './sql-driver-federated-key-text.js';
 import { DIALECT_CELLS, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 const NUMBERS = 'os43013_numbers';
@@ -290,6 +291,21 @@ describe('which column types round a key text (sqlite)', () => {
     for (let i = 0; i < 2; i += 1) await expect(driver.delete('t', '1.0', BYPASS)).rejects.toMatchObject(refusedWrite);
     await expect(driver.find('t', { where: { id: '1.0' } } as never, BYPASS)).rejects.toMatchObject(refusedFilter);
     expect(reads).toHaveBeenCalledTimes(1);
+    await driver.disconnect();
+  });
+
+  it('[#43784] keeps the reading of one request when another\'s fails before its filter compiles', async () => {
+    const driver = new SqlDriver(config);
+    driver.registerExternalObject({ name: 't', external: { remoteName: 't' }, fields: { id: { type: 'text' } } });
+    const host = driver as unknown as KeyColumnHost & KeyTextFilterHost;
+    const where = { id: '1.0' };
+    const prime = (raw: () => Promise<unknown>) => primeKeyColumnTypes(host, 't', where, { transaction: { raw } } as never);
+    let fail!: (reason: Error) => void;
+    const failing = prime(() => new Promise((_, reject) => { fail = reject; }));
+    await prime(async () => [{ name: 'id', type: 'bigint' }]);
+    fail(new Error('connection lost'));
+    await failing;
+    expect(() => assertExactKeyText(host, 't', 'id', 'id', '=', '1.0', where)).toThrow(expect.objectContaining(refusedFilter));
     await driver.disconnect();
   });
 

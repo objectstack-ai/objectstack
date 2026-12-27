@@ -26,6 +26,11 @@
  * that metadata type's items and commits the item's name (objectui#7611 Q3b),
  * with the same manual-entry escape hatch.
  *
+ * A `flow` reference keeps that free-text box, and at rest reads as the flow's
+ * label, its machine name on hover (objectstack#42846), as the object picker
+ * beside it does: the name is what is stored, what the box shows while it has
+ * the focus, and what an unlisted flow is shown by.
+ *
  * An `object` reference renders the shared {@link ObjectPicker} instead
  * (objectui#11783): still suggest-but-allow-anything, but the value is committed
  * once, on a choice, Enter or blur, rather than on every keystroke.
@@ -65,11 +70,11 @@ import {
   type RegistryAndDataValueSource,
 } from '../../../utils/approverValueSources.js';
 import { isStudioHiddenSystemField } from '../../studio-design/studioHiddenSystemField.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../metadataClientFactory.js';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/** The console's one authenticated fetch: a read waits there while the system starts, a write is sent once (objectstack#44574). */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 /** Context the reference picker needs to resolve dynamic option sources. */
@@ -473,20 +478,30 @@ export function connectorsToOptions(connectors: unknown, locale?: SupportedLocal
     });
 }
 
+interface MetadataListOptions {
+  options: Option[];
+  /** Each labelled item's own label, by its machine name. */
+  labels: ReadonlyMap<string, string>;
+  loading: boolean;
+}
+
+const NO_LABELS: ReadonlyMap<string, string> = new Map();
+
 /**
  * Fetch a metadata type's items as combobox options. `type === undefined`
  * disables the fetch (returns empty), so the hook can be called
  * unconditionally regardless of the reference kind.
  */
-function useMetadataListOptions(type: string | undefined): { options: Option[]; loading: boolean } {
+function useMetadataListOptions(type: string | undefined): MetadataListOptions {
   const client = useMetadataClient();
-  const [state, setState] = React.useState<{ options: Option[]; loading: boolean }>({
+  const [state, setState] = React.useState<MetadataListOptions>({
     options: [],
+    labels: NO_LABELS,
     loading: !!type,
   });
   React.useEffect(() => {
     if (!type) {
-      setState({ options: [], loading: false });
+      setState({ options: [], labels: NO_LABELS, loading: false });
       return;
     }
     let cancelled = false;
@@ -495,16 +510,18 @@ function useMetadataListOptions(type: string | undefined): { options: Option[]; 
       .list<{ name?: string; label?: string }>(type)
       .then((rows) => {
         if (cancelled) return;
-        const options = (Array.isArray(rows) ? rows : [])
-          .filter((r) => r && typeof r.name === 'string' && r.name)
-          .map((r) => ({
-            value: String(r.name),
-            label: typeof r.label === 'string' && r.label && r.label !== r.name ? `${r.label} (${r.name})` : String(r.name),
-          }));
-        setState({ options, loading: false });
+        const named = (Array.isArray(rows) ? rows : []).filter((r) => r && typeof r.name === 'string' && r.name);
+        const labels = new Map<string, string>();
+        const options = named.map((r) => {
+          const value = String(r.name);
+          const label = typeof r.label === 'string' && r.label && r.label !== r.name ? r.label : null;
+          if (label !== null) labels.set(value, label);
+          return { value, label: label !== null ? `${label} (${value})` : value };
+        });
+        setState({ options, labels, loading: false });
       })
       .catch(() => {
-        if (!cancelled) setState({ options: [], loading: false });
+        if (!cancelled) setState({ options: [], labels: NO_LABELS, loading: false });
       });
     return () => {
       cancelled = true;
@@ -1008,6 +1025,7 @@ function ObjectFieldsOfHint({ objectName, locale }: { objectName: string; locale
 
 export function ReferenceCombobox({ resolved, value, onCommit, onBlur, onSelect, disabled, placeholder, context, showHint = true, ariaLabel }: ReferenceComboboxProps) {
   const listId = React.useId();
+  const [focused, setFocused] = React.useState(false);
   // No `locale` prop here: the out-of-enum tier flag reads the designer's
   // locale itself, as the sibling `FlowObjectListField` does (objectui#10448).
   const locale = useMetadataLocale();
@@ -1033,7 +1051,7 @@ export function ReferenceCombobox({ resolved, value, onCommit, onBlur, onSelect,
     kind && kind !== 'object-field' && kind !== 'node' && kind !== 'connector-action' && kind !== 'connector'
       ? KIND_TO_META_TYPE[kind]
       : undefined;
-  const { options: listOptions } = useMetadataListOptions(listType);
+  const { options: listOptions, labels: listLabels } = useMetadataListOptions(listType);
 
   // The field-type filters, keyed as text so the options memo reads values, not array identities.
   const onlyFieldTypes = resolved?.onlyFieldTypes?.join(',');
@@ -1233,13 +1251,21 @@ export function ReferenceCombobox({ resolved, value, onCommit, onBlur, onSelect,
     );
   }
 
+  const stored = value != null ? String(value) : '';
+  const flowLabel = kind === 'flow' && !focused ? listLabels.get(stored) : undefined;
+
   return (
     <div className="w-full space-y-1">
       <Input
         list={options.length ? listId : undefined}
-        value={value != null ? String(value) : ''}
+        title={flowLabel ? stored : undefined}
+        value={flowLabel ?? stored}
         onChange={(e) => onCommit(e.target.value)}
-        onBlur={onBlur}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          onBlur?.();
+        }}
         placeholder={placeholder}
         disabled={disabled}
         className="h-8 text-sm"

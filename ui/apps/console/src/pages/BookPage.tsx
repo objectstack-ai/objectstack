@@ -14,6 +14,24 @@ import { DocShell } from './DocShell';
 import { useBookData } from './use-book-data';
 import { resolveBookTree, bookSlug, firstDoc } from './book-nav';
 
+export const NAME_SLOT = '{{name}}';
+
+/**
+ * A translated sentence that names a doc or a book, the name drawn as code. The
+ * caller passes `NAME_SLOT` as the sentence's `name`, so the slot stays where
+ * each language puts it and the name takes its place as an element.
+ */
+export function NamedSentence({ sentence, name }: { sentence: string; name?: string }) {
+  const [before, ...after] = sentence.split(NAME_SLOT);
+  return (
+    <p className="text-sm text-muted-foreground">
+      {before}
+      {after.length > 0 ? <code className="rounded bg-muted px-1 py-0.5">{name}</code> : null}
+      {after.join(NAME_SLOT)}
+    </p>
+  );
+}
+
 /**
  * The refusal a member outside a doc's or a book's audience gets on a direct
  * route (objectui#10188): the server answered the single-item read with 401
@@ -24,11 +42,14 @@ import { resolveBookTree, bookSlug, firstDoc } from './book-nav';
  * answer) and `DocPage` (the reader).
  */
 export function DocRefusal({ message }: { message?: string }) {
+  const { t } = useObjectTranslation();
   return (
     <DocShell>
       <div className="mx-auto flex max-w-3xl flex-col items-center gap-3 p-10 text-center">
         <Lock className="h-10 w-10 text-muted-foreground" />
-        <h1 className="text-lg font-semibold">You do not have access to this documentation</h1>
+        <h1 className="text-lg font-semibold">
+          {t('help.docAccessDenied', { defaultValue: 'You do not have access to this documentation' })}
+        </h1>
         {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
       </div>
     </DocShell>
@@ -74,15 +95,19 @@ export default function BookPage() {
           <>
             <BookOpen className="h-10 w-10 text-muted-foreground" />
             <h1 className="text-lg font-semibold">{found.label ?? slug}</h1>
-            <p className="text-sm text-muted-foreground">This book has no documents yet.</p>
+            <p className="text-sm text-muted-foreground">{t('help.bookEmpty', { defaultValue: 'This book has no documents yet.' })}</p>
           </>
         ) : (
           <>
             <FileQuestion className="h-10 w-10 text-muted-foreground" />
-            <h1 className="text-lg font-semibold">Book not found</h1>
-            <p className="text-sm text-muted-foreground">
-              No book named <code className="rounded bg-muted px-1 py-0.5">{slug}</code> is installed.
-            </p>
+            <h1 className="text-lg font-semibold">{t('help.bookNotFoundTitle', { defaultValue: 'Book not found' })}</h1>
+            <NamedSentence
+              sentence={t('help.bookNotFoundDescription', {
+                defaultValue: 'No book named {{name}} is installed.',
+                name: NAME_SLOT,
+              })}
+              name={slug}
+            />
           </>
         )}
       </div>

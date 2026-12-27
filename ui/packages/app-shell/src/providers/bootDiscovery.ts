@@ -18,14 +18,17 @@
  *   the error states the wait as it was.
  */
 
-import { getSharedDiscovery } from '@object-ui/data-objectstack';
+import { ENVIRONMENT_START_BUDGET_MS, getSharedDiscovery } from '@object-ui/data-objectstack';
 import type { BootFailure } from './bootConnection.js';
 
 /** How long one try waits for the server. */
 export const DISCOVERY_TRY_TIMEOUT_MS = 10_000;
 
-/** How long the boot keeps starting new tries. */
-export const BOOT_DISCOVERY_BUDGET_MS = 60_000;
+/**
+ * How long the boot keeps starting new tries: as long as the adapter keeps
+ * sending a read of an open page again (objectstack#43217).
+ */
+export const BOOT_DISCOVERY_BUDGET_MS = ENVIRONMENT_START_BUDGET_MS;
 
 /** The wait before each retry; the last one repeats. */
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000] as const;

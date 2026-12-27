@@ -101,8 +101,8 @@ export interface FlowVariableHost {
  *
  * | key | declared by | bound at |
  * |---|---|---|
- * | `iteratorVariable` | `control-flow.zod.ts` (loop), `builtin-node-config.zod.ts` (map) | `loop-node.ts`, `map-node.ts` |
- * | `indexVariable` | the same two | the same two |
+ * | `iteratorVariable` | `control-flow.zod.ts` (loop), `builtin-node-config.zod.ts` (map, create_record) | `loop-node.ts`, `map-node.ts`, and for the node's own `fields` alone `create-record-list.ts` |
+ * | `indexVariable` | the same three | the same three |
  * | `errorVariable` | `control-flow.zod.ts` (try_catch) | `try-catch-node.ts` |
  * | `outputVariable` | `builtin-node-config.zod.ts`, `schemaless-node-config.zod.ts` | `crud-nodes.ts`, `screen-nodes.ts`, `map-node.ts`, `subflow-node.ts` |
  *
@@ -112,6 +112,26 @@ export interface FlowVariableHost {
  * Directive #12).
  */
 export const VARIABLE_NAME_CONFIG_KEYS = ['iteratorVariable', 'indexVariable', 'errorVariable', 'outputVariable'] as const;
+
+/** The keys a `create_record` over a list binds for its own `fields` alone. */
+const ITEM_NAME_KEYS: readonly string[] = ['iteratorVariable', 'indexVariable'];
+
+/**
+ * The names a `create_record` over a list (`collection`) binds while its
+ * `fields` are computed, and nowhere else: `iteratorVariable` (`item` when
+ * absent, the executor's own default) and `indexVariable`. Empty for every
+ * other node.
+ */
+export function createRecordItemNames(node: { readonly type?: unknown; readonly config?: unknown }): readonly string[] {
+  const config = node.config;
+  if (node.type !== 'create_record' || !config || typeof config !== 'object' || Array.isArray(config)) return [];
+  const { collection, iteratorVariable, indexVariable } = config as AnyRec;
+  if (collection === undefined) return [];
+  return [
+    typeof iteratorVariable === 'string' && iteratorVariable ? iteratorVariable : 'item',
+    ...(typeof indexVariable === 'string' && indexVariable ? [indexVariable] : []),
+  ];
+}
 
 /**
  * The node type whose `config` names variables *structurally* rather than
@@ -141,6 +161,13 @@ const SCREEN_NODE_TYPE = 'screen';
  */
 export const ASSIGNMENT_ENTRY_NAME_KEYS = ['variable', 'name', 'key'] as const;
 
+/** One variable an `assignment` node binds, and where under the node's `config` its name is written. */
+export interface AssignmentTarget {
+  readonly name: string;
+  /** `['assignments', 'total']`, `['assignments', 0, 'variable']` or `['total']`. */
+  readonly path: readonly (string | number)[];
+}
+
 /**
  * Variable names an `assignment` node binds — **three shapes**, mirroring the
  * executor's own dispatch in `logic-nodes.ts` branch for branch.
@@ -153,27 +180,27 @@ export const ASSIGNMENT_ENTRY_NAME_KEYS = ['variable', 'name', 'key'] as const;
  * here that is a MISSED warning, and under any stricter rule it would have been
  * a false rejection.
  */
-function assignmentTargets(config: AnyRec): string[] {
+export function assignmentTargets(config: AnyRec): AssignmentTarget[] {
   const raw = config.assignments;
-  const out: string[] = [];
+  const out: AssignmentTarget[] = [];
   if (Array.isArray(raw)) {
     // Shape 2: [{ variable | name | key, value }, …]
-    for (const item of raw) {
-      if (!item || typeof item !== 'object') continue;
+    raw.forEach((item: unknown, index) => {
+      if (!item || typeof item !== 'object') return;
       const entry = item as AnyRec;
       for (const nameKey of ASSIGNMENT_ENTRY_NAME_KEYS) {
         const name = entry[nameKey];
-        if (typeof name === 'string' && name) { out.push(name); break; }
+        if (typeof name === 'string' && name) { out.push({ name, path: ['assignments', index, nameKey] }); break; }
       }
-    }
+    });
     return out;
   }
   if (raw && typeof raw === 'object') {
     // Shape 1: { <var>: <value>, … } — the canonical Studio shape.
-    return Object.keys(raw as AnyRec);
+    return Object.keys(raw as AnyRec).map((name) => ({ name, path: ['assignments', name] }));
   }
   // Shape 3: no wrapper — the config's own keys are the variable names.
-  return Object.keys(config);
+  return Object.keys(config).map((name) => ({ name, path: [name] }));
 }
 
 /**
@@ -206,10 +233,17 @@ function assignmentTargets(config: AnyRec): string[] {
  *    dollar-prefixed, so they can never be the bare undeclared identifier this
  *    module looks for, and adding them would only widen the set with names no
  *    object may declare as a field anyway
+ *
+ * The item and index names of a `create_record` over a list are in the set
+ * although they exist for that node's `fields` alone
+ * ({@link createRecordItemNames}): a reader that stands down on a name needs
+ * them, and one that REFUSES a name the run does not bind passes
+ * `nodeLocalNames: false`.
  */
 export function collectFlowVariableNames(
   flow: FlowVariableHost,
   graphs: readonly FlowGraphLike[],
+  options: { readonly nodeLocalNames?: boolean } = {},
 ): ReadonlySet<string> {
   const names = new Set<string>();
 
@@ -238,12 +272,13 @@ export function collectFlowVariableNames(
       const config = rawConfig as AnyRec;
       // Rows 2-6 — declared keys whose value is a name.
       for (const key of VARIABLE_NAME_CONFIG_KEYS) {
+        if (options.nodeLocalNames === false && flowNode.type === 'create_record' && ITEM_NAME_KEYS.includes(key)) continue;
         const value = config[key];
         if (typeof value === 'string' && value) names.add(value);
       }
       // Row 7 — assignment targets.
       if (flowNode.type === ASSIGNMENT_NODE_TYPE) {
-        for (const target of assignmentTargets(config)) if (target) names.add(target);
+        for (const { name } of assignmentTargets(config)) if (name) names.add(name);
       }
     }
   }

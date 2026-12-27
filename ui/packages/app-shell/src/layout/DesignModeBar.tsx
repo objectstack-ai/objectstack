@@ -19,18 +19,33 @@
  * listed with the line its commit gave, what it still needs and that the
  * change is kept, drawn muted as a not-sent one is: only a refusal is drawn
  * as an error.
+ *
+ * 「Cancel」 asks first while anything is staged (objectstack#43645); with
+ * nothing staged it leaves the mode at once.
  */
 
 import * as React from 'react';
 import { CircleAlert, PencilRuler } from 'lucide-react';
-import { Button, Popover, PopoverContent, PopoverTrigger } from '@object-ui/components';
+import { Button, Popover, PopoverContent, PopoverTrigger, cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import type { DesignModeItemResult, DesignModeValue } from './designMode.js';
 import { DesignModeStudioReturn } from './DesignModeStudioReturn.js';
+import { useDiscardQuestion } from '../chrome/DiscardQuestion.js';
 
 export function DesignModeBar({ mode }: { mode: DesignModeValue }) {
   const { t } = useObjectTranslation();
   const title = t('designMode.title', { defaultValue: 'Design mode' });
+  const discard = useDiscardQuestion();
+  const cancel = () => {
+    if (!mode.dirty) {
+      mode.cancel();
+      return;
+    }
+    discard.ask({
+      lost: [t('designMode.leaveUnsaved', { defaultValue: 'Leave Design mode? Your unsaved changes will be lost.' })],
+      onDiscard: mode.cancel,
+    });
+  };
   return (
     <div
       role="region"
@@ -42,11 +57,13 @@ export function DesignModeBar({ mode }: { mode: DesignModeValue }) {
       <PencilRuler className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span className="truncate text-sm font-semibold">{title}</span>
       {mode.dirty && (
-        <span className="hidden min-w-0 truncate text-xs text-primary-foreground/80 md:inline" data-testid="design-mode-not-kept">
-          {t('designMode.notKept', { defaultValue: 'Unsaved changes are not kept if the page reloads.' })}
+        <span className={cn('hidden min-w-0 truncate md:inline', mode.notes.length > 0 ? 'text-sm' : 'text-xs text-primary-foreground/80')} data-testid="design-mode-not-kept">
+          {mode.notes.length > 0
+            ? mode.notes.join(' ')
+            : t('designMode.notKept', { defaultValue: 'Unsaved changes are not kept if the page reloads.' })}
         </span>
       )}
-      <div className="ml-auto flex shrink-0 items-center gap-2">
+      <div className="ms-auto flex shrink-0 items-center gap-2">
         {mode.results && <SaveResults results={mode.results} onDismiss={mode.dismissResults} />}
         <Button
           type="button"
@@ -54,7 +71,7 @@ export function DesignModeBar({ mode }: { mode: DesignModeValue }) {
           size="sm"
           className="h-8 border-primary-foreground/40 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
           disabled={mode.saving}
-          onClick={mode.cancel}
+          onClick={cancel}
           data-testid="design-mode-cancel"
         >
           {t('common.cancel', { defaultValue: 'Cancel' })}
@@ -72,6 +89,7 @@ export function DesignModeBar({ mode }: { mode: DesignModeValue }) {
         </Button>
         <DesignModeStudioReturn mode={mode} />
       </div>
+      {discard.dialog}
     </div>
   );
 }

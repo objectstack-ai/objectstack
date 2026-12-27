@@ -216,12 +216,15 @@ export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'r
  * - `chain_cap`: the write's chain already holds `AGENT_CHAIN_MAX_RUNS` runs (bound 2).
  * - `rate`: this agent's runs on this record reached the rate (bound 3, the host's).
  *
- * The host's own (only a host that has the plan, seat, budget, cap or search
+ * The host's own (only a host that has the plan, seat, budget, limit, cap or search
  * service in question records them):
  *
  * - `free_plan`: the organization's plan runs no agent in the background.
  * - `no_seat`: the bound account holds no seat.
  * - `budget_exhausted`: the organization's AI budget is spent.
+ * - `agent_credit_limit`: this agent has used the credits an administrator
+ *   allows it in the current billing period. Not `budget_exhausted`, which is
+ *   the organization's, nor `agent_run_cap`, which counts runs.
  * - `agent_run_cap`: the host's cap on one agent's background runs across
  *   records, in a window, is reached. The window and the number are the
  *   host's. Not `rate`, which is D6's bound 3 on one record.
@@ -254,6 +257,7 @@ export const AiAgentRunSkipReasonSchema = lazySchema(() => z.enum([
   'free_plan',
   'no_seat',
   'budget_exhausted',
+  'agent_credit_limit',
   'agent_run_cap',
   'web_search_unavailable',
   'check_unavailable',

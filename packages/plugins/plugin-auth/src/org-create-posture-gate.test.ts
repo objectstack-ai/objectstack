@@ -328,18 +328,6 @@ describe('#5233 — no tenancy service wired: the gate reads OS_TENANCY_POSTURE,
     expect(run.tenancyPosture).toBe('isolated');
   });
 
-  it('`group` is a multi-org posture too — it creates, it is not just `isolated`', async () => {
-    // The gate asks `postureEnforcesWall`, the spec's own vocabulary, rather
-    // than comparing against `'isolated'`: `group` walls organizations just as
-    // much (ADR-0105 D1), it only widens READ scope across the membership set.
-    const run = await runGuidedWorkspaceCreation({ posture: 'group' }, 'group-posture');
-
-    expect(run.status).toBe(200);
-    expect(run.orgRows).toHaveLength(1);
-    expect(run.multiOrgEnabled).toBe(true);
-    expect(run.tenancyPosture).toBe('group');
-  });
-
   it('legacy-boolean-only deployment keeps working — back-compat via the posture resolver', async () => {
     // No behaviour change for anything already deployed: `resolveTenancyPosture()`
     // falls back to `OS_MULTI_ORG_ENABLED` when the posture knob is unset, so the
@@ -436,25 +424,6 @@ describe('#5233 — with a `tenancy` service wired, as a real kernel boot has', 
     expect(run.degradedTenancy).toBe(true);
   });
 
-  it('DEGRADED (group requested) refuses too — the entitlement gates BOTH walled postures', async () => {
-    // `group` walls organizations as much as `isolated` does (ADR-0105 D1); the
-    // wall's code is open but ACTIVATING a multi-organization posture is the
-    // entitlement, so a `group` request without the enterprise runtime degrades
-    // to `single` exactly like `isolated`. Asserted separately because reading
-    // the gate as an `isolated`-only concern is how `group` briefly became a
-    // free multi-org back door around it.
-    const run = await runGuidedWorkspaceCreation(
-      { posture: 'group', tenancy: degradedTenancy('group') },
-      'degraded-group',
-    );
-
-    expect(run.status).toBe(403);
-    expect(run.orgRows).toHaveLength(0);
-    expect(run.multiOrgEnabled).toBe(false);
-    expect(run.tenancyPosture).toBe('single');
-    expect(run.degradedTenancy).toBe(true);
-  });
-
   it('the env knobs cannot talk the gate past a degraded tenancy service', async () => {
     // The escape hatch #5261 deliberately closes. `resolveTenancyPosture()` is
     // still the fallback for a lean embedding with no tenancy service, so the
@@ -543,7 +512,6 @@ describe('#5233 / #5261 — /auth/config and the gate agree on EVERY deployment 
   // what let the exception go, and the exception's absence is itself the proof.
   const scenarios: Array<{ name: string; scenario: Scenario; allowed: boolean }> = [
     { name: 'posture=isolated (legacy unset)', scenario: { posture: 'isolated' }, allowed: true },
-    { name: 'posture=group (legacy unset)', scenario: { posture: 'group' }, allowed: true },
     { name: 'posture=single (legacy unset)', scenario: { posture: 'single' }, allowed: false },
     { name: 'legacy=true (posture unset)', scenario: { legacy: 'true' }, allowed: true },
     { name: 'legacy=false (posture unset)', scenario: { legacy: 'false' }, allowed: false },
@@ -559,11 +527,6 @@ describe('#5233 / #5261 — /auth/config and the gate agree on EVERY deployment 
       allowed: true,
     },
     {
-      name: 'tenancy service: group + enforced',
-      scenario: { posture: 'group', tenancy: enforcedTenancy('group') },
-      allowed: true,
-    },
-    {
       name: 'tenancy service: single',
       scenario: { posture: 'single', tenancy: enforcedTenancy('single') },
       allowed: false,
@@ -572,11 +535,6 @@ describe('#5233 / #5261 — /auth/config and the gate agree on EVERY deployment 
     {
       name: 'tenancy service: isolated requested + DEGRADED (no enterprise runtime)',
       scenario: { posture: 'isolated', tenancy: degradedTenancy('isolated') },
-      allowed: false,
-    },
-    {
-      name: 'tenancy service: group requested + DEGRADED (no enterprise runtime)',
-      scenario: { posture: 'group', tenancy: degradedTenancy('group') },
       allowed: false,
     },
     {

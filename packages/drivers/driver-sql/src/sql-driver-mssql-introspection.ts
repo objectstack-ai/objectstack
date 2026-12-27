@@ -42,6 +42,7 @@
 import type { Knex } from 'knex';
 import type { IntrospectedColumn, IntrospectedForeignKey } from './sql-driver-top-level.js';
 import type { PhysicalIndex } from './schema-drift.js';
+import { decimalDigits } from './ordered-column-facts.js';
 
 /** A table as SQL Server's catalog names it: its schema and its own name. */
 export interface MssqlTableName {
@@ -116,7 +117,8 @@ export async function mssqlColumns(knex: Knex, name: MssqlTableName): Promise<In
   const rows = rowsOf(
     await knex.raw(
       `SELECT c.COLUMN_NAME AS column_name, c.DATA_TYPE AS data_type, c.IS_NULLABLE AS is_nullable,
-              c.COLUMN_DEFAULT AS column_default, c.CHARACTER_MAXIMUM_LENGTH AS max_length
+              c.COLUMN_DEFAULT AS column_default, c.CHARACTER_MAXIMUM_LENGTH AS max_length,
+              c.NUMERIC_PRECISION AS numeric_precision, c.NUMERIC_SCALE AS numeric_scale
          FROM INFORMATION_SCHEMA.COLUMNS c
         WHERE c.TABLE_NAME = ? AND c.TABLE_SCHEMA = COALESCE(?, SCHEMA_NAME())
         ORDER BY c.ORDINAL_POSITION`,
@@ -133,6 +135,7 @@ export async function mssqlColumns(knex: Knex, name: MssqlTableName): Promise<In
       primaryKey: false,
       isUnique: false,
       ...(maxLength === undefined ? {} : { maxLength }),
+      ...decimalDigits(r),
     };
   });
 }

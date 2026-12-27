@@ -51,7 +51,9 @@ export const InboxMessage = ObjectSchema.create({
     },
     description: 'User-facing in-app notification rows materialized by the inbox messaging channel.',
     nameField: 'title', // [ADR-0079] canonical primary-title pointer (single-field titleFormat)
-    highlightFields: ['title', 'user_id', 'severity', 'created_at'],
+    // [#42846] No `user_id`: a reader is served their own rows, so it is always
+    // the reader, and as a plain text column it would print an internal id.
+    highlightFields: ['title', 'severity', 'created_at'],
 
     listViews: {
         mine: {

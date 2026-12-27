@@ -181,6 +181,32 @@ describe('WorkCalendarService — the cache', () => {
     await svc.resolve(ORG);
     expect(engine.reads.length).toBe(afterFix + 4);
   });
+
+  it('[#45454] a caller inside a transaction waits for no load of another caller, and takes one that has answered', async () => {
+    let transaction: object | undefined;
+    let held: Promise<void> | undefined;
+    const rows = readDouble([CN], HOLIDAYS);
+    const engine = {
+      txStore: { getStore: () => ({ transaction }) },
+      find: async (object: string, query: Row) => { const wait = held; await wait; return rows.find(object, query); },
+    };
+    const svc = new WorkCalendarService({ getEngine: () => engine });
+    // A load outside any transaction, waiting for a connection.
+    let connect!: () => void;
+    held = new Promise((resolve) => { connect = resolve; });
+    const outside = svc.resolve(ORG);
+    held = undefined;
+    transaction = {};
+    const code = async () => (await svc.resolve(ORG)).code;
+    expect(await code()).toBe('cn_standard');
+    const reads = rows.reads.length;
+    expect(await code()).toBe('cn_standard');
+    transaction = undefined;
+    expect(await code()).toBe('cn_standard');
+    expect(rows.reads.length).toBe(reads);
+    connect();
+    expect((await outside).code).toBe('cn_standard');
+  });
 });
 
 describe('WorkCalendarService — a 调休 Saturday and a National Day week (ADR-0157 D1, D10)', () => {

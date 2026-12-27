@@ -77,11 +77,12 @@ import { defaultNodeLabel, flowNodeDisplayName, paletteTypeOptions } from '../pr
 import { FlowNodeConfigField } from './FlowNodeConfigField.js';
 import { specRequiredColumns, specRequiresField } from './flow-required-keys.js';
 import { useFlowScope } from './useFlowScope.js';
-import { hasCommittedConnectorAction, nodeOutputRefs, type ScopeRef } from './flow-scope.js';
+import { createRecordItemRefs, hasCommittedConnectorAction, nodeOutputRefs, type ScopeRef } from './flow-scope.js';
 import { NESTED_NODE_KIND, parseNestedNodeId, locateFlowNode, type InspectorFlowNode } from './flow-nested-selection.js';
 import { displayRegionLabel } from '../previews/flow-region-label.js';
 import type { FlowDesignerEdge } from '../previews/flow-canvas-layout.js';
 import { ScreenPreview } from '../previews/ScreenPreview.js';
+import { readScreenStop, screenStopCommit, screenStopUnsetDraw } from './screenWaitForInput.js';
 import { ObjectLabelsProvider } from './ObjectPicker.js';
 import {
   boundaryRefsAfterNodeRename,
@@ -360,9 +361,12 @@ export function FlowNodeInspector({
   const paletteItems = useFlowNodePalette();
   // A nested node anchors its scope on the container (ADR-0031 outer scope). The
   // container's own outputs — a loop's iteratorVariable — are excluded from the
-  // graph walk at its id, so inject the loop group explicitly for a body node.
+  // graph walk at its id, so inject the loop group explicitly for a body node,
+  // and with it the item names a body node binds for its own values.
   const nestedLoopRefs = React.useMemo<ScopeRef[]>(
-    () => (loc?.nested && loc.container ? nodeOutputRefs(loc.container).filter((r) => r.group === 'loop') : []),
+    () => (loc?.nested && loc.container
+      ? [...(loc.node ? createRecordItemRefs(loc.node) : []), ...nodeOutputRefs(loc.container).filter((r) => r.group === 'loop')]
+      : []),
     [loc],
   );
   // #4305 — a COMMITTED connector action (connector + action both chosen) types
@@ -503,6 +507,20 @@ export function FlowNodeInspector({
   if (refusalShownFor !== shownNodeId) {
     setRefusalShownFor(shownNodeId);
     setRemoveRefusedId(null);
+  }
+  // objectstack#43592 — and the Advanced box shows the selected node's own JSON.
+  // The effect below follows `extraJson`, which reads the same for two nodes
+  // with no extra keys, so text left unfinished on one node stayed in the box
+  // for the next, where completing it saved it. Keyed by the selection, not the
+  // node id: two container regions may each hold a node of one id.
+  const shownSelection = `${selection.kind}:${selection.id}`;
+  const [advShownFor, setAdvShownFor] = React.useState(shownSelection);
+  if (advShownFor !== shownSelection) {
+    setAdvShownFor(shownSelection);
+    setAdvText(extraJson);
+    setAdvError(null);
+    setAdvOpen(extraJson.trim() !== '');
+    setAdvReveal(false);
   }
   React.useEffect(() => {
     setAdvText(extraJson);
@@ -874,6 +892,13 @@ export function FlowNodeInspector({
         // through the same `disabled` control a read-only flow draws, and is
         // never offered as a cron: the designer edits cron cadences only.
         const cadence = readOnlyScheduleCadence(node, field);
+        // objectstack#43807 — a screen's "Stop for the user to confirm" draws
+        // what unset does on THIS node in THIS flow, and a commit that lands on
+        // it clears the key (`screenWaitForInput.ts`).
+        const stopReading =
+          node.type === 'screen' && field.path.length === 2 && field.path[0] === 'config' && field.path[1] === 'waitForInput'
+            ? readScreenStop(asConfig(node), draft)
+            : undefined;
         // A NESTED node can't wire top-level edges, so drop the virtual Target
         // column from its Branches editor and skip the withBranchTargets augment
         // (its region routing is out of scope this phase).
@@ -889,7 +914,20 @@ export function FlowNodeInspector({
                     help: t('engine.inspector.flowNode.cadenceReadOnly', locale),
                     placeholder: undefined,
                   }
-                : field;
+                : stopReading !== undefined
+                  ? {
+                      ...field,
+                      defaultValue: screenStopUnsetDraw(stopReading),
+                      help:
+                        stopReading === 'own'
+                          ? t('engine.inspector.flowNode.screenStopOwnHelp', locale)
+                          : stopReading === 'unattended'
+                            ? t('engine.inspector.flowNode.screenStopUnattendedHelp', locale)
+                            : stopReading === 'empty'
+                              ? t('engine.inspector.flowNode.screenStopEmptyHelp', locale)
+                              : field.help,
+                    }
+                  : field;
         // The Branches editor's Target column (#1942) is virtual: derived from the
         // node's out-edges, never stored on the branch rows (top-level only).
         const value = cadence
@@ -913,7 +951,7 @@ export function FlowNodeInspector({
             <FlowNodeConfigField
               field={effField}
               value={value}
-              onCommit={(v, alongside) => setField(field, v, alongside)}
+              onCommit={(v, alongside) => setField(field, stopReading !== undefined ? screenStopCommit(stopReading, v) : v, alongside)}
               disabled={readOnly || !!cadence}
               locale={locale}
               context={{ draft, node }}

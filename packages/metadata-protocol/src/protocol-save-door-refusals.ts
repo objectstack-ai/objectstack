@@ -63,8 +63,9 @@ import { resolveItemLock, withItemLockFamily } from './item-lock.js';
 import type { ItemAddress } from './item-lock.js';
 import { describeCallerlessPermissionSetUses, isFederatedObject, PackageScopedNameRefusedError, permissionSetHoldersMeet } from '@objectstack/core';
 import type { CallerlessPermissionSetUse } from '@objectstack/core';
-import { itemDiscriminator } from '@objectstack/metadata-core';
-import { externalBindingDatasourceRefusal, resolveInjectedSystemColumns, SeedSchema } from '@objectstack/spec/data';
+import { isPairOf, itemDiscriminator } from '@objectstack/metadata-core';
+import { installedManifestsOfEngine } from './installed-manifests.js';
+import { externalBindingDatasourceRefusal, injectedSystemColumnDefs, resolveInjectedSystemColumns, SeedSchema } from '@objectstack/spec/data';
 import { METADATA_ITEM_NAME_PATTERN } from '@objectstack/spec/shared';
 import { PLATFORM_CAPABILITY_NAMES } from '@objectstack/spec/security';
 import { defaultRecordPageObject } from '@objectstack/spec/ui';
@@ -74,6 +75,7 @@ import { MetadataProtectionFields, findNamespaceObjectNameClashes, validateObjec
 // walk and agrees with this door by pin, not by sharing it.) ⛔ Never a second
 // walk here.
 import { collectPicklistReferences } from '@objectstack/metadata/picklist-references';
+import { otherPackagesExtensionsOf } from './protocol-authoring-gate.js';
 import { OBJECT_EXTENSION_TYPE } from './protocol-object-extension-item.js';
 
 /** The lock family `body` carries: each member with a value, and nothing else. */
@@ -332,7 +334,7 @@ export async function defaultRecordPageSaveRefusal(
  * Not caught: the reading is in memory, and a throw from it is a fault to
  * surface, never "nobody holds the name".
  */
-export function registryPackageHoldersOf(registry: unknown, name: string, catalogType: 'permission' | 'capability' = 'permission'): readonly string[] {
+export function registryPackageHoldersOf(registry: unknown, name: string, catalogType: 'permission' | 'capability' | 'position' = 'permission'): readonly string[] {
     const read = (registry as { packageHeldSecurityCatalogNames?: unknown } | null | undefined)
         ?.packageHeldSecurityCatalogNames;
     if (typeof read !== 'function') return [];
@@ -358,6 +360,14 @@ export function registryPackageHoldersOf(registry: unknown, name: string, catalo
  * any read (ADR-0090 D5 revision, boundary 1: the platform floor is
  * absolute), because a declaration under it would re-declare a platform
  * power's `scope`.
+ *
+ * [ADR-0150 D7] …and a `position`: an assignment carries its name alone, so a
+ * position's name has ONE definition per environment. Every holder meets every
+ * other, as for a capability, and the environment's stored row is a holder of
+ * its own beside a package's: it carries its own `permissionSets`, so it is
+ * never read as that package's. Another package's position is changed through
+ * a `position_extension` adjustment, never by a second definition of its name.
+ * A disabled package still holds its name: enabling it again serves it.
  *
  * A `permission` set's name was its identity across the whole deployment (Q4 =
  * A on #15196, record 6050490870). [ADR-0150 D2/D9, #31698] It is now one name
@@ -437,8 +447,27 @@ export async function permissionSetNameCollisionRefusal(
     verb: 'save' | 'publish' | 'restore',
     body?: unknown,
 ): Promise<(Error & { code: 'NAMESPACE_CONFLICT'; status: 422 }) | undefined> {
-    if (singularType !== 'permission' && singularType !== 'capability') return undefined;
+    if (singularType !== 'permission' && singularType !== 'capability' && singularType !== 'position') return undefined;
     const capability = singularType === 'capability';
+    const position = singularType === 'position';
+    // One name per deployment, whatever the namespaces (ADR-0150 D7 for a position).
+    const oneName = capability || position;
+    // A position a package ships in code is sealed, and where the store itself
+    // refuses the write (`NOT_OVERRIDABLE` or `ITEM_LOCKED`, 403) that refusal
+    // answers, as the save door's own seal does before this: at every publish,
+    // and at every restore but one into a paired `.custom` package's row, which
+    // the store is told is no edit of the shipped item (`restoreWriteFor`,
+    // `protocol-class-head.ts`) and which is therefore judged below.
+    let shippedBy: unknown;
+    if (position && verb !== 'save') {
+        const registry = this.engine?.registry as { getArtifactItem?: (type: string, name: string) => unknown } | undefined;
+        const shipped = typeof registry?.getArtifactItem === 'function' ? registry.getArtifactItem('position', name) : undefined;
+        shippedBy = (shipped as { _packageId?: unknown } | null | undefined)?._packageId;
+        const installed = installedManifestsOfEngine(this.engine);
+        const intoPair = () => [shippedBy, ...registryPackageHoldersOf(registry, name, 'position')]
+            .some((shipper) => isPairOf(owner, shipper, installed));
+        if (shipped !== undefined && (verb === 'publish' || !intoPair())) return undefined;
+    }
     // [#35157] A capability is ONE name per deployment: a grant and a
     // requirement match it by string, whichever package declared it, so no
     // namespace scopes it. And the platform floor is absolute (ADR-0090 D5
@@ -474,10 +503,14 @@ export async function permissionSetNameCollisionRefusal(
         else storedUnbound = true;
     }
     // [#23165] A package-less row beside exactly one package's row is that package's.
-    const residueOf = storedUnbound && storedPackages.size === 1 ? [...storedPackages][0] : undefined;
+    // Not for a position: each stored row is a definition of its own (docblock).
+    const residueOf = !position && storedUnbound && storedPackages.size === 1 ? [...storedPackages][0] : undefined;
 
     const holders = new Set<string | null>(storedPackages);
     for (const packageId of registryPackageHoldersOf(this.engine?.registry, name, singularType)) holders.add(packageId);
+    // The package that ships a position holds its name, whichever names the
+    // registry's reading lists.
+    if (typeof shippedBy === 'string' && shippedBy !== '') holders.add(shippedBy);
     if (storedUnbound && residueOf === undefined) holders.add(null);
 
     const written = typeof owner === 'string' && owner !== '' ? owner : residueOf ?? null;
@@ -501,12 +534,12 @@ export async function permissionSetNameCollisionRefusal(
         if (callerless !== undefined) return callerless;
         const read = (this.engine?.registry as { callerlessPermissionSetUses?: (name: string) => CallerlessPermissionSetUse[] } | undefined)
             ?.callerlessPermissionSetUses?.(name) ?? [];
-        const own = !capability && !!body && typeof body === 'object' && (body as { isDefault?: unknown }).isDefault === true
+        const own = !oneName && !!body && typeof body === 'object' && (body as { isDefault?: unknown }).isDefault === true
             && !read.some((u) => u.kind === 'default-set' && u.packageId === written);
-        return (callerless = capability ? [] : own ? [{ kind: 'default-set', packageId: written }, ...read] : read);
+        return (callerless = oneName ? [] : own ? [{ kind: 'default-set', packageId: written }, ...read] : read);
     };
     const meets = (holder: string | null): boolean =>
-        holder === null || written === null || capability
+        holder === null || written === null || oneName
         || permissionSetHoldersMeet(namespaceOf(written), namespaceOf(holder), name, callerlessUses().length > 0);
     const foreign = [...holders]
         .filter((holder) => holder !== written && meets(holder))
@@ -521,19 +554,30 @@ export async function permissionSetNameCollisionRefusal(
     // the metadata door); never an edit inside another package. A set a
     // package ships leaves the writer only the rename.
     const deletable = foreign.filter((holder) => holder === null || storedPackages.has(holder));
-    const noun = capability ? 'capability' : 'set';
+    const noun = oneName ? singularType : 'set';
     const releases = deletable
         .map((holder) => (holder === null ? `delete the environment catalog's ${noun}` : `delete the ${noun} package "${holder}" stores`))
         .join(', or ');
-    if (capability) {
-        const remedy = verb === 'restore'
-            ? `Restore it once the name is free${releases === '' ? '' : ` (${releases} first)`}, or save this version's body as a capability of a name no other holder holds.`
-            : `Rename this capability to a name no other holder holds (prefix it with your own module prefix)${releases === '' ? '' : `, or ${releases} first`}.`;
+    if (oneName) {
+        // The writer holds the position too: one definition stays, and deleting
+        // the others is that step. A delete naming no package removes a
+        // package's row before the environment's, so beside one the
+        // environment's definition is the one left, and is edited in place.
+        const doubled = position && written !== null && storedPackages.has(written);
+        const remedy = doubled
+            ? storedUnbound
+                ? `Keep one definition: delete the position ${[...storedPackages].sort().map((id) => `package "${id}"`).join(' and ')} stores, then edit the environment catalog's.`
+                : `Keep one definition: delete the position ${writer} stores${releases === '' ? '' : `, or ${releases}`}.`
+            : verb === 'restore'
+            ? `Restore it once the name is free${releases === '' ? '' : ` (${releases} first)`}, or save this version's body as a ${noun} of a name no other holder holds.`
+            : `Rename this ${noun} to a name no other holder holds (prefix it with your own module prefix)${releases === '' ? '' : `, or ${releases} first`}.`;
         const err = new Error(
-            `Security catalog name conflict: ${writer} cannot ${verb} the capability "${name}" — it is already held by `
+            `Security catalog name conflict: ${writer} cannot ${verb} the ${noun} "${name}" — it is already held by `
             + `${foreign.map(holderPhrase).join(' and ')}. Nothing was ${verb === 'publish' ? 'published' : 'written'}. ${remedy} `
-            + 'A capability holds one name per deployment: a grant and a requirement match it by name, whichever '
-            + 'package declared it.',
+            + (position
+                ? 'A position\'s name has one definition: an assignment carries the name alone.'
+                : 'A capability holds one name per deployment: a grant and a requirement match it by name, whichever '
+                    + 'package declared it.'),
         ) as Error & { code: 'NAMESPACE_CONFLICT'; status: 422 };
         err.code = 'NAMESPACE_CONFLICT';
         err.status = 422;
@@ -835,6 +879,87 @@ export async function unknownPicklistBindingSaveRefusal(
             + '`defineStack({ picklists })`) in a package installed here, or give the field its own `options` instead.',
         code: 'custom',
     }));
+    const err = new Error(
+        `${singularType}/${name} failed spec validation: ${specValidationFindings(writeFace, issues)}`,
+    ) as Error & { code: 'INVALID_METADATA'; status: 422; issues: MetadataIssueEntry[] };
+    err.code = 'INVALID_METADATA';
+    err.status = 422;
+    err.issues = issues;
+    return err;
+}
+
+/**
+ * The body of `ObjectStackProtocolImplementation#summaryReadSaveRefusal`: an
+ * `object` (or an `object_extension`) with a roll-up that names a column the
+ * platform never returns, or one no field declares, is refused, by the engine's own judgement
+ * (`ObjectQL#summaryReadRefusal`, which also keeps such a roll-up from being
+ * computed), so a door and the recompute cannot disagree.
+ *
+ * The child is judged as the publish will have it: the body itself for a
+ * roll-up over its own object, an object or an extension of the same batch
+ * (`pending`), else the engine's registered definition. An object body is the
+ * whole object: its fields are its own, the platform's columns and the ones
+ * extensions add, and never one the body drops. On a draft save, a column of an object
+ * that is itself still a draft, the child or one the `filter` reaches, is
+ * judged at the publish, and so is a name no field declares yet. A child nothing knows is judged on
+ * nothing: the engine judges it when it is registered.
+ *
+ * Unlike {@link unknownPicklistBindingSaveRefusal}, a roll-up the object
+ * already holds is refused too: it is not computed any more, and the save that
+ * keeps it would answer that all is well. An engine without the judgement is
+ * a test double or a metadata-only store, which computes no roll-up.
+ *
+ * Answered as the schema gate answers: `422 INVALID_METADATA`, one finding per
+ * roll-up at `fields.FIELD.summaryOperations.KEY`.
+ */
+export async function summaryReadSaveRefusal(
+    this: Pick<SaveDoorRefusalHost, 'engine' | 'listDrafts'>,
+    singularType: string,
+    item: unknown,
+    name: string,
+    pending?: 'drafts' | ReadonlyArray<unknown>,
+    writeFace?: MetadataWriteFace,
+): Promise<(Error & { code: 'INVALID_METADATA'; status: 422; issues: MetadataIssueEntry[] }) | undefined> {
+    if (singularType !== 'object' && singularType !== OBJECT_EXTENSION_TYPE) return undefined;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined;
+    if (typeof this.engine?.summaryReadRefusal !== 'function') return undefined;
+    const { extend, fields } = item as { extend?: unknown; fields?: unknown };
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return undefined;
+    const rollUps = Object.entries(fields as Record<string, { type?: unknown; summaryOperations?: unknown } | null>)
+        .filter(([, def]) => def?.type === 'summary' && def.summaryOperations);
+    if (rollUps.length === 0) return undefined;
+    const object = singularType === OBJECT_EXTENSION_TYPE && typeof extend === 'string' && extend !== '' ? extend : name;
+
+    const registry = this.engine.registry as { getObject?(name: string): unknown } | undefined;
+    const declared = new Map<string, unknown>();
+    // In the order the registry folds them: the platform's columns, the body's own, the extensions'.
+    const replace = (of: string, body: { fields?: unknown }) => {
+        const added = otherPackagesExtensionsOf(registry, of, '').map((extension) => extension.fields as object | undefined);
+        declared.set(of, { ...body, fields: Object.assign(injectedSystemColumnDefs(body), body.fields, ...added) });
+    };
+    const extendWith = (of: string, more: unknown) => {
+        const known = (declared.get(of) ?? registry?.getObject?.(of)) as { fields?: object } | undefined;
+        declared.set(of, { ...known, fields: { ...known?.fields, ...(more as object | undefined) } });
+    };
+    const batch = Array.isArray(pending) ? pending as Array<{ name?: unknown; extend?: unknown; fields?: unknown } | null> : [];
+    for (const body of batch) if (typeof body?.name === 'string' && typeof body.extend !== 'string') replace(body.name, body);
+    if (singularType === 'object') replace(object, item);
+    for (const body of batch) if (typeof body?.extend === 'string') extendWith(body.extend, body.fields);
+    if (singularType === OBJECT_EXTENSION_TYPE) extendWith(object, fields);
+    const drafts = pending === 'drafts'
+        ? new Set((await this.listDrafts({ type: 'object' })).drafts.map((draft) => draft.name))
+        : undefined;
+
+    const issues: MetadataIssueEntry[] = [];
+    for (const [field, def] of rollUps) {
+        const child = (def!.summaryOperations as { object?: unknown }).object;
+        if (typeof child === 'string' && child !== object && drafts?.has(child)) continue;
+        const refusal = this.engine.summaryReadRefusal(object, field, def!.summaryOperations, declared);
+        if (!refusal || (refusal.object !== object && drafts?.has(refusal.object))) continue;
+        if (drafts && refusal.withheld === false && refusal.field) continue;
+        issues.push({ path: `fields.${field}.summaryOperations.${refusal.key}`, message: refusal.message, code: 'custom' });
+    }
+    if (issues.length === 0) return undefined;
     const err = new Error(
         `${singularType}/${name} failed spec validation: ${specValidationFindings(writeFace, issues)}`,
     ) as Error & { code: 'INVALID_METADATA'; status: 422; issues: MetadataIssueEntry[] };

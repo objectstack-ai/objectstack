@@ -22,10 +22,8 @@
  * The access upgrade report's notice is built the same way
  * (`securityAccessUpgradeNotice*`, `securityAccessUpgradeKind*`,
  * `securityAccessUpgradeItem*`, `../access-upgrade-report.ts`; with
- * `securityAccessAdjustmentNotice*` as its title and opening when its only
- * findings are adjustments made on the installed app version, and
  * [#42617] `securityAccessUpgradeAdjustmentNotice*` as its opening when its
- * only findings are adjustments after a real upgrade), and its body
+ * only findings are adjustments), and its body
  * names the Setup page holding the full findings: Setup, Notifications,
  * Notification Events, spelled in each locale with the labels the Setup app's
  * own pack serves (`@objectstack/platform-objects`, `apps/translations/*.ts`).
@@ -75,7 +73,7 @@ export const enUpgradeReportTopicMessages = {
   securityUpgradeImpactOrphansVariable:
     'How many flow, action or webhook switch-offs name an item the installed packages no longer ship.',
   securityUpgradeImpactSharedActionSwitchesVariable:
-    'How many switched-off action names are declared on more than one object, so one switch-off covers them all.',
+    'How many switched-off action names are used on more than one object, or on an object and by an action that belongs to no object, so one switch-off covers them all.',
   securityUpgradeImpactShadowedFlowsVariable:
     'How many stored flows hold the name of a flow a package ships, so the stored flow never runs.',
   securityUpgradeImpactWithheldWebhooksVariable:
@@ -113,7 +111,9 @@ export const enUpgradeReportTopicMessages = {
   securityUpgradeImpactItemOrphanNoEffect:
     "{{kind}} '{{name}}': its switch names an item no installed package ships any more and has no effect. No action is needed.",
   securityUpgradeImpactItemSharedActionSwitch:
-    "Action '{{name}}': you switched it off, and it is now declared on several objects ({{objects}}), so the one switch turns it off on all of them. If only one was meant, switch it back on and ask the package publishers for distinct action names.",
+    "Action '{{name}}': you switched it off, and it is now declared on several objects ({{objects}}), so the one switch turns it off on all of them. If only one was meant, switch it back on and ask the package publishers for distinct action names. Until the names differ, one of them cannot be switched off alone.",
+  securityUpgradeImpactItemSharedActionSwitchNoObject:
+    "Action '{{name}}': you switched it off, and the name is now used on {{objects}} and also by an action that belongs to no object, so the one switch turns all of them off. If only one was meant, switch it back on and ask the package publishers for distinct action names. Until the names differ, one of them cannot be switched off alone.",
   securityUpgradeImpactItemShadowedFlow:
     "Flow '{{name}}': a flow stored here has the name of a flow package {{package}} ships, so the packaged flow runs and the stored one never does. Save the stored flow under a new name, and switch the packaged one off if it must not run.",
   securityUpgradeImpactItemWithheldWebhook:
@@ -137,11 +137,6 @@ export const enUpgradeReportTopicMessages = {
     "A package upgrade renamed, removed or collided with a sharing rule, permission set, position or capability your access settings name. Nothing was changed. Review each item below and take the step it suggests:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Notifications › Notification Events.",
   securityAccessUpgradeNoticeBodyNoAction:
     "A package upgrade removed access items your settings name. Nothing was changed, and nothing here needs your action:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Notifications › Notification Events.",
-  securityAccessAdjustmentNoticeTitle: 'Your access adjustments differ from the app',
-  securityAccessAdjustmentNoticeBody:
-    'Your access adjustments differ from what the app ships, and the app has not been upgraded since you made them. Nothing was changed. Review each item below and take the step it suggests:\n• {{findings}}\nThe full findings are in this notification\'s event under Setup › Notifications › Notification Events.',
-  securityAccessAdjustmentNoticeBodyNoAction:
-    'Your access adjustments differ from what the app ships, and the app has not been upgraded since you made them. Nothing was changed, and nothing here needs your action:\n• {{findings}}\nThe full findings are in this notification\'s event under Setup › Notifications › Notification Events.',
   securityAccessUpgradeAdjustmentNoticeBody:
     "The app was upgraded, and your access adjustments differ from what it ships now, or no longer apply. Nothing was changed. Review each item below and take the step it suggests:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Notifications › Notification Events.",
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
@@ -224,7 +219,7 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeUncoveredDeniesVariable: '在此编写的权限集中，有多少授予了某个对象，而软件包提供的权限集拒绝了该对象的某个字段，且这些权限集没有该字段的条目。',
   securityUpgradeImpactReEnablementsVariable: '你停用的流程、操作或 Webhook 中，有多少已不再以原名称提供，可能以新名称重新生效。',
   securityUpgradeImpactOrphansVariable: '有多少流程、操作或 Webhook 的停用记录指向已安装软件包不再提供的项。',
-  securityUpgradeImpactSharedActionSwitchesVariable: '有多少已停用的操作名称在多个对象上声明，因此一次停用会作用于所有这些对象。',
+  securityUpgradeImpactSharedActionSwitchesVariable: '有多少已停用的操作名称用于多个对象，或既用于对象又用于一个不属于任何对象的操作，因此一次停用会作用于所有这些操作。',
   securityUpgradeImpactShadowedFlowsVariable: '有多少已存储的流程与软件包提供的流程同名，因此已存储的流程永远不会运行。',
   securityUpgradeImpactWithheldWebhooksVariable: '有多少已存储的 Webhook 与软件包声明的 Webhook 同名，因此声明的 Webhook 被搁置。',
   securityUpgradeImpactOverlayOrphansVariable: '有多少自定义的视图、仪表板、报表、翻译或邮件模板绑定到不再提供该项的软件包。',
@@ -251,7 +246,9 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}}「{{name}}」：你已停用它，但已安装的软件包都不再提供它，因此这条停用记录不起作用。如果它被改名了，请把新名称也停用；否则无需处理。',
   securityUpgradeImpactItemOrphanNoEffect: '{{kind}}「{{name}}」：它的开关记录指向已安装软件包不再提供的项，已不起作用。无需处理。',
   securityUpgradeImpactItemSharedActionSwitch:
-    '操作「{{name}}」：你已停用它，而它现在声明在多个对象上（{{objects}}），因此这一条停用记录会在所有这些对象上停用它。如果只想停用其中一个，请重新启用它，并请软件包发布方使用不同的操作名称。',
+    '操作「{{name}}」：你已停用它，而它现在声明在多个对象上（{{objects}}），因此这一条停用记录会在所有这些对象上停用它。如果只想停用其中一个，请重新启用它，并请软件包发布方使用不同的操作名称。在名称区分开之前，无法单独停用其中一个。',
+  securityUpgradeImpactItemSharedActionSwitchNoObject:
+    '操作「{{name}}」：你已停用它，而这个名称现在用于对象（{{objects}}），同时也用于一个不属于任何对象的操作，因此这一条停用记录会把它们全部停用。如果只想停用其中一个，请重新启用它，并请软件包发布方使用不同的操作名称。在名称区分开之前，无法单独停用其中一个。',
   securityUpgradeImpactItemShadowedFlow:
     '流程「{{name}}」：此处存储的流程与软件包 {{package}} 提供的流程同名，因此运行的是软件包中的流程，存储的流程永远不会运行。请把存储的流程另存为新名称；如果软件包中的流程不应运行，请将其停用。',
   securityUpgradeImpactItemWithheldWebhook:
@@ -272,11 +269,6 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
     '软件包升级重命名、移除了你的访问设置所指向的共享规则、权限集、岗位或能力，或与其同名冲突。系统未做任何更改。请逐项查看下列内容，并按建议处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
   securityAccessUpgradeNoticeBodyNoAction:
     '软件包升级移除了你的访问设置所指向的项。系统未做任何更改，以下内容都无需你处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
-  securityAccessAdjustmentNoticeTitle: '你的访问调整与应用自带的设置不同',
-  securityAccessAdjustmentNoticeBody:
-    '你在系统设置中所做的访问调整与应用自带的设置不同，做出这些调整之后应用没有升级过。系统未做任何更改。请逐项查看下列内容，并按建议处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
-  securityAccessAdjustmentNoticeBodyNoAction:
-    '你在系统设置中所做的访问调整与应用自带的设置不同，做出这些调整之后应用没有升级过。系统未做任何更改，以下内容都无需你处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
   securityAccessUpgradeAdjustmentNoticeBody:
     '应用升级之后，你在系统设置中所做的访问调整与应用现在自带的设置不同，或已不再起作用。系统未做任何更改。请逐项查看下列内容，并按建议处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
@@ -352,7 +344,7 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeUncoveredDeniesVariable: '在此編寫的權限集中，有多少授予了某個物件，而套件提供的權限集拒絕了該物件的某個欄位，且這些權限集沒有該欄位的項目。',
   securityUpgradeImpactReEnablementsVariable: '你停用的流程、動作或 Webhook 中，有多少已不再以原名稱提供，可能以新名稱重新生效。',
   securityUpgradeImpactOrphansVariable: '有多少流程、動作或 Webhook 的停用記錄指向已安裝套件不再提供的項目。',
-  securityUpgradeImpactSharedActionSwitchesVariable: '有多少已停用的動作名稱在多個物件上宣告，因此一次停用會作用於所有這些物件。',
+  securityUpgradeImpactSharedActionSwitchesVariable: '有多少已停用的動作名稱用於多個物件，或既用於物件又用於一個不屬於任何物件的動作，因此一次停用會作用於所有這些動作。',
   securityUpgradeImpactShadowedFlowsVariable: '有多少已儲存的流程與套件提供的流程同名，因此已儲存的流程永遠不會執行。',
   securityUpgradeImpactWithheldWebhooksVariable: '有多少已儲存的 Webhook 與套件宣告的 Webhook 同名，因此宣告的 Webhook 被擱置。',
   securityUpgradeImpactOverlayOrphansVariable: '有多少自訂的檢視、儀表板、報表、翻譯或郵件範本繫結到不再提供該項目的套件。',
@@ -379,7 +371,9 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}}「{{name}}」：你已停用它，但已安裝的套件都不再提供它，因此這筆停用記錄不起作用。如果它被改名了，請把新名稱也停用；否則不需處理。',
   securityUpgradeImpactItemOrphanNoEffect: '{{kind}}「{{name}}」：它的開關記錄指向已安裝套件不再提供的項目，已不起作用。不需處理。',
   securityUpgradeImpactItemSharedActionSwitch:
-    '動作「{{name}}」：你已停用它，而它現在宣告在多個物件上（{{objects}}），因此這一筆停用記錄會在所有這些物件上停用它。如果只想停用其中一個，請重新啟用它，並請套件發布者使用不同的動作名稱。',
+    '動作「{{name}}」：你已停用它，而它現在宣告在多個物件上（{{objects}}），因此這一筆停用記錄會在所有這些物件上停用它。如果只想停用其中一個，請重新啟用它，並請套件發布者使用不同的動作名稱。在名稱區分開之前，無法單獨停用其中一個。',
+  securityUpgradeImpactItemSharedActionSwitchNoObject:
+    '動作「{{name}}」：你已停用它，而這個名稱現在用於物件（{{objects}}），同時也用於一個不屬於任何物件的動作，因此這一筆停用記錄會把它們全部停用。如果只想停用其中一個，請重新啟用它，並請套件發布者使用不同的動作名稱。在名稱區分開之前，無法單獨停用其中一個。',
   securityUpgradeImpactItemShadowedFlow:
     '流程「{{name}}」：此處儲存的流程與套件 {{package}} 提供的流程同名，因此執行的是套件中的流程，儲存的流程永遠不會執行。請把儲存的流程另存為新名稱；如果套件中的流程不應執行，請將其停用。',
   securityUpgradeImpactItemWithheldWebhook:
@@ -401,11 +395,6 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
     '套件升級重新命名、移除了你的存取設定所指向的共用規則、權限集、職位或功能，或與其同名衝突。系統未做任何變更。請逐項檢視下列內容，並依建議處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
   securityAccessUpgradeNoticeBodyNoAction:
     '套件升級移除了你的存取設定所指向的項目。系統未做任何變更，以下內容都不需要你處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
-  securityAccessAdjustmentNoticeTitle: '你的存取調整與應用程式內建的設定不同',
-  securityAccessAdjustmentNoticeBody:
-    '你在系統設定中所做的存取調整與應用程式內建的設定不同，做出這些調整之後應用程式沒有升級過。系統未做任何變更。請逐項檢視下列內容，並依建議處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
-  securityAccessAdjustmentNoticeBodyNoAction:
-    '你在系統設定中所做的存取調整與應用程式內建的設定不同，做出這些調整之後應用程式沒有升級過。系統未做任何變更，以下內容都不需要你處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
   securityAccessUpgradeAdjustmentNoticeBody:
     '應用程式升級之後，你在系統設定中所做的存取調整與應用程式現在內建的設定不同，或已不再起作用。系統未做任何變更。請逐項檢視下列內容，並依建議處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
@@ -482,7 +471,7 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeUncoveredDeniesVariable: 'ここで作成した権限セットのうち、パッケージ提供の権限セットが項目を拒否しているオブジェクトを付与し、その項目のエントリを持たないものの数。',
   securityUpgradeImpactReEnablementsVariable: '無効化したフロー、アクション、Webhook のうち、元の名前では提供されなくなり、新しい名前で再び有効になっている可能性があるものの数。',
   securityUpgradeImpactOrphansVariable: 'インストール済みパッケージが提供しなくなった項目を指す、フロー・アクション・Webhook の無効化の数。',
-  securityUpgradeImpactSharedActionSwitchesVariable: '複数のオブジェクトで宣言されているため、1 つの無効化がそのすべてに及ぶ無効化済みアクション名の数。',
+  securityUpgradeImpactSharedActionSwitchesVariable: '複数のオブジェクトで、またはオブジェクトとどのオブジェクトにも属さないアクションの両方で使われているため、1 つの無効化がそのすべてに及ぶ無効化済みアクション名の数。',
   securityUpgradeImpactShadowedFlowsVariable: 'パッケージが提供するフローと同じ名前を持つため実行されることのない保存済みフローの数。',
   securityUpgradeImpactWithheldWebhooksVariable: 'パッケージが宣言する Webhook と同じ名前を持つため、宣言された Webhook が保留される保存済み Webhook の数。',
   securityUpgradeImpactOverlayOrphansVariable: 'その項目を提供しなくなったパッケージに紐づく、カスタマイズ済みのビュー、ダッシュボード、レポート、翻訳、メールテンプレートの数。',
@@ -512,7 +501,9 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemOrphanNoEffect:
     '{{kind}}「{{name}}」：このスイッチは、インストール済みのどのパッケージも提供しなくなった項目を指しており、効果がありません。対応は不要です。',
   securityUpgradeImpactItemSharedActionSwitch:
-    'アクション「{{name}}」：あなたが無効にしたものですが、現在は複数のオブジェクト（{{objects}}）で宣言されているため、この一つの無効化がそのすべてで無効にします。一つだけを無効にするつもりだった場合は、有効に戻し、パッケージの発行元に別々のアクション名を依頼してください。',
+    'アクション「{{name}}」：あなたが無効にしたものですが、現在は複数のオブジェクト（{{objects}}）で宣言されているため、この一つの無効化がそのすべてで無効にします。一つだけを無効にするつもりだった場合は、有効に戻し、パッケージの発行元に別々のアクション名を依頼してください。名前が別々になるまで、そのうちの一つだけを無効にすることはできません。',
+  securityUpgradeImpactItemSharedActionSwitchNoObject:
+    'アクション「{{name}}」：あなたが無効にしたものですが、現在この名前はオブジェクト（{{objects}}）に加えて、どのオブジェクトにも属さないアクションでも使われているため、この一つの無効化がそのすべてを無効にします。一つだけを無効にするつもりだった場合は、有効に戻し、パッケージの発行元に別々のアクション名を依頼してください。名前が別々になるまで、そのうちの一つだけを無効にすることはできません。',
   securityUpgradeImpactItemShadowedFlow:
     'フロー「{{name}}」：ここに保存されたフローがパッケージ {{package}} の提供するフローと同じ名前のため、パッケージのフローが実行され、保存されたフローは実行されません。保存されたフローを新しい名前で保存し、パッケージのフローを実行させたくない場合は無効にしてください。',
   securityUpgradeImpactItemWithheldWebhook:
@@ -535,11 +526,6 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
     'パッケージのアップグレードで、アクセス設定が参照している共有ルール、権限セット、ポジション、または機能の名前が変わった、削除された、または同名の項目と衝突しました。システムは何も変更していません。以下の各項目を確認し、推奨される対応を行ってください：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
   securityAccessUpgradeNoticeBodyNoAction:
     'パッケージのアップグレードで、設定が参照しているアクセス項目が削除されました。システムは何も変更しておらず、以下のいずれも対応は不要です：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
-  securityAccessAdjustmentNoticeTitle: 'アクセスの調整がアプリの設定と異なります',
-  securityAccessAdjustmentNoticeBody:
-    'セットアップで行ったアクセスの調整がアプリの設定と異なります。調整を行って以降、アプリはアップグレードされていません。システムは何も変更していません。以下の各項目を確認し、推奨される対応を行ってください：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
-  securityAccessAdjustmentNoticeBodyNoAction:
-    'セットアップで行ったアクセスの調整がアプリの設定と異なります。調整を行って以降、アプリはアップグレードされていません。システムは何も変更しておらず、以下のいずれも対応は不要です：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
   securityAccessUpgradeAdjustmentNoticeBody:
     'アプリがアップグレードされ、セットアップで行ったアクセスの調整が現在のアプリの設定と異なるか、適用されなくなりました。システムは何も変更していません。以下の各項目を確認し、推奨される対応を行ってください：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
@@ -618,7 +604,7 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeUncoveredDeniesVariable: 'Cuántos conjuntos de permisos escritos aquí conceden un objeto cuyo campo deniega un conjunto incluido en un paquete, sin una entrada para ese campo.',
   securityUpgradeImpactReEnablementsVariable: 'Cuántos flujos, acciones o webhooks que desactivó ya no se incluyen con ese nombre y pueden estar activos de nuevo con otro.',
   securityUpgradeImpactOrphansVariable: 'Cuántas desactivaciones de flujos, acciones o webhooks nombran un elemento que los paquetes instalados ya no incluyen.',
-  securityUpgradeImpactSharedActionSwitchesVariable: 'Cuántos nombres de acciones desactivadas se declaran en más de un objeto, de modo que una sola desactivación los cubre todos.',
+  securityUpgradeImpactSharedActionSwitchesVariable: 'Cuántos nombres de acciones desactivadas se usan en más de un objeto, o en un objeto y en una acción que no pertenece a ningún objeto, de modo que una sola desactivación las cubre todas.',
   securityUpgradeImpactShadowedFlowsVariable: 'Cuántos flujos guardados tienen el nombre de un flujo que incluye un paquete, de modo que el flujo guardado nunca se ejecuta.',
   securityUpgradeImpactWithheldWebhooksVariable: 'Cuántos webhooks guardados tienen el nombre de un webhook que declara un paquete, de modo que el webhook declarado queda retenido.',
   securityUpgradeImpactOverlayOrphansVariable: 'Cuántas vistas, paneles, informes, traducciones o plantillas de correo personalizados están vinculados a un paquete que ya no incluye el elemento.',
@@ -649,7 +635,9 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemOrphanNoEffect:
     "{{kind}} '{{name}}': su interruptor nombra un elemento que ya no incluye ningún paquete instalado y no tiene efecto. No hace falta hacer nada.",
   securityUpgradeImpactItemSharedActionSwitch:
-    "Acción '{{name}}': usted la desactivó, y ahora está declarada en varios objetos ({{objects}}), así que esa única desactivación la apaga en todos ellos. Si solo se refería a uno, vuelva a activarla y pida a los editores de los paquetes nombres de acción distintos.",
+    "Acción '{{name}}': usted la desactivó, y ahora está declarada en varios objetos ({{objects}}), así que esa única desactivación la apaga en todos ellos. Si solo se refería a uno, vuelva a activarla y pida a los editores de los paquetes nombres de acción distintos. Mientras los nombres no sean distintos, no se puede desactivar solo una de ellas.",
+  securityUpgradeImpactItemSharedActionSwitchNoObject:
+    "Acción '{{name}}': usted la desactivó, y ahora ese nombre se usa en {{objects}} y también en una acción que no pertenece a ningún objeto, así que esa única desactivación las apaga todas. Si solo se refería a una, vuelva a activarla y pida a los editores de los paquetes nombres de acción distintos. Mientras los nombres no sean distintos, no se puede desactivar solo una de ellas.",
   securityUpgradeImpactItemShadowedFlow:
     "Flujo '{{name}}': un flujo guardado aquí tiene el nombre de un flujo que incluye el paquete {{package}}, así que se ejecuta el del paquete y el guardado nunca. Guarde el flujo con otro nombre y desactive el del paquete si no debe ejecutarse.",
   securityUpgradeImpactItemWithheldWebhook:
@@ -673,11 +661,6 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
     'Una actualización de paquete renombró o eliminó una regla de uso compartido, un conjunto de permisos, un puesto o una capacidad que nombra su configuración de acceso, o coincidió con su nombre. No se cambió nada. Revise cada elemento a continuación y siga el paso que se sugiere:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
   securityAccessUpgradeNoticeBodyNoAction:
     'Una actualización de paquete eliminó elementos de acceso que nombra su configuración. No se cambió nada y nada de esto requiere su intervención:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
-  securityAccessAdjustmentNoticeTitle: 'Sus ajustes de acceso difieren de la aplicación',
-  securityAccessAdjustmentNoticeBody:
-    'Sus ajustes de acceso difieren de lo que incluye la aplicación, y la aplicación no se ha actualizado desde que los hizo. No se cambió nada. Revise cada elemento a continuación y siga el paso que se sugiere:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
-  securityAccessAdjustmentNoticeBodyNoAction:
-    'Sus ajustes de acceso difieren de lo que incluye la aplicación, y la aplicación no se ha actualizado desde que los hizo. No se cambió nada y nada de esto requiere su intervención:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
   securityAccessUpgradeAdjustmentNoticeBody:
     'La aplicación se actualizó, y sus ajustes de acceso difieren de lo que incluye ahora o ya no se aplican. No se cambió nada. Revise cada elemento a continuación y siga el paso que se sugiere:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
@@ -756,7 +739,7 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeUncoveredDeniesVariable: 'Combien d’ensembles d’autorisations rédigés ici accordent un objet dont un champ est refusé par un ensemble fourni par un package, sans entrée pour ce champ.',
   securityUpgradeImpactReEnablementsVariable: 'Combien de flux, d’actions ou de webhooks que vous avez désactivés ne sont plus fournis sous ce nom et peuvent être de nouveau actifs sous un autre.',
   securityUpgradeImpactOrphansVariable: 'Combien de désactivations de flux, d’actions ou de webhooks nomment un élément que les packages installés ne fournissent plus.',
-  securityUpgradeImpactSharedActionSwitchesVariable: 'Combien de noms d’actions désactivées sont déclarés sur plusieurs objets, de sorte qu’une seule désactivation les couvre tous.',
+  securityUpgradeImpactSharedActionSwitchesVariable: 'Combien de noms d’actions désactivées sont utilisés sur plusieurs objets, ou sur un objet et par une action qui n’appartient à aucun objet, de sorte qu’une seule désactivation les couvre toutes.',
   securityUpgradeImpactShadowedFlowsVariable: 'Combien de flux enregistrés portent le nom d’un flux fourni par un package, de sorte que le flux enregistré ne s’exécute jamais.',
   securityUpgradeImpactWithheldWebhooksVariable: 'Combien de webhooks enregistrés portent le nom d’un webhook déclaré par un package, de sorte que le webhook déclaré est retenu.',
   securityUpgradeImpactOverlayOrphansVariable: 'Combien de vues, tableaux de bord, rapports, traductions ou modèles d’e-mail personnalisés sont liés à un package qui ne fournit plus l’élément.',
@@ -787,7 +770,9 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemOrphanNoEffect:
     '{{kind}} « {{name}} » : son interrupteur nomme un élément qu’aucun package installé ne fournit plus et n’a aucun effet. Aucune action n’est nécessaire.',
   securityUpgradeImpactItemSharedActionSwitch:
-    'Action « {{name}} » : vous l’avez désactivée, et elle est désormais déclarée sur plusieurs objets ({{objects}}), donc cette seule désactivation la coupe sur chacun d’eux. Si un seul était visé, réactivez-la et demandez aux éditeurs des packages des noms d’action distincts.',
+    'Action « {{name}} » : vous l’avez désactivée, et elle est désormais déclarée sur plusieurs objets ({{objects}}), donc cette seule désactivation la coupe sur chacun d’eux. Si un seul était visé, réactivez-la et demandez aux éditeurs des packages des noms d’action distincts. Tant que les noms ne sont pas distincts, il est impossible d’en désactiver une seule.',
+  securityUpgradeImpactItemSharedActionSwitchNoObject:
+    'Action « {{name}} » : vous l’avez désactivée, et ce nom est désormais utilisé sur {{objects}} ainsi que par une action qui n’appartient à aucun objet, donc cette seule désactivation les coupe toutes. Si une seule était visée, réactivez-la et demandez aux éditeurs des packages des noms d’action distincts. Tant que les noms ne sont pas distincts, il est impossible d’en désactiver une seule.',
   securityUpgradeImpactItemShadowedFlow:
     'Flux « {{name}} » : un flux enregistré ici porte le nom d’un flux que fournit le package {{package}}, donc le flux du package s’exécute et celui enregistré jamais. Enregistrez votre flux sous un nouveau nom, et désactivez celui du package s’il ne doit pas s’exécuter.',
   securityUpgradeImpactItemWithheldWebhook:
@@ -811,11 +796,6 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
     'Une mise à niveau de package a renommé ou supprimé une règle de partage, un ensemble d’autorisations, un poste ou une capacité que vos paramètres d’accès nomment, ou est entrée en collision avec eux. Rien n’a été modifié. Examinez chaque élément ci-dessous et suivez l’étape suggérée :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
   securityAccessUpgradeNoticeBodyNoAction:
     'Une mise à niveau de package a supprimé des éléments d’accès que vos paramètres nomment. Rien n’a été modifié, et rien ici ne demande d’action de votre part :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
-  securityAccessAdjustmentNoticeTitle: 'Vos ajustements d’accès diffèrent de l’application',
-  securityAccessAdjustmentNoticeBody:
-    'Vos ajustements d’accès diffèrent de ce que fournit l’application, et l’application n’a pas été mise à niveau depuis que vous les avez faits. Rien n’a été modifié. Examinez chaque élément ci-dessous et suivez l’étape suggérée :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
-  securityAccessAdjustmentNoticeBodyNoAction:
-    'Vos ajustements d’accès diffèrent de ce que fournit l’application, et l’application n’a pas été mise à niveau depuis que vous les avez faits. Rien n’a été modifié, et rien ici ne demande d’action de votre part :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
   securityAccessUpgradeAdjustmentNoticeBody:
     'L’application a été mise à niveau, et vos ajustements d’accès diffèrent de ce qu’elle fournit désormais, ou ne s’appliquent plus. Rien n’a été modifié. Examinez chaque élément ci-dessous et suivez l’étape suggérée :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
@@ -894,7 +874,7 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeUncoveredDeniesVariable: 'Quantos conjuntos de permissões escritos aqui concedem um objeto cujo campo um conjunto fornecido por um pacote nega, sem uma entrada para esse campo.',
   securityUpgradeImpactReEnablementsVariable: 'Quantos fluxos, ações ou webhooks que você desativou não são mais fornecidos com esse nome e podem estar ativos de novo com outro.',
   securityUpgradeImpactOrphansVariable: 'Quantas desativações de fluxos, ações ou webhooks nomeiam um item que os pacotes instalados não fornecem mais.',
-  securityUpgradeImpactSharedActionSwitchesVariable: 'Quantos nomes de ações desativadas são declarados em mais de um objeto, de modo que uma única desativação cobre todos eles.',
+  securityUpgradeImpactSharedActionSwitchesVariable: 'Quantos nomes de ações desativadas são usados em mais de um objeto, ou em um objeto e por uma ação que não pertence a nenhum objeto, de modo que uma única desativação cobre todas elas.',
   securityUpgradeImpactShadowedFlowsVariable: 'Quantos fluxos salvos têm o nome de um fluxo fornecido por um pacote, de modo que o fluxo salvo nunca é executado.',
   securityUpgradeImpactWithheldWebhooksVariable: 'Quantos webhooks salvos têm o nome de um webhook declarado por um pacote, de modo que o webhook declarado fica retido.',
   securityUpgradeImpactOverlayOrphansVariable: 'Quantas visualizações, painéis, relatórios, traduções ou modelos de e-mail personalizados estão vinculados a um pacote que não fornece mais o item.',
@@ -925,7 +905,9 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemOrphanNoEffect:
     '{{kind}} "{{name}}": seu interruptor nomeia um item que nenhum pacote instalado fornece mais e não tem efeito. Nenhuma ação é necessária.',
   securityUpgradeImpactItemSharedActionSwitch:
-    'Ação "{{name}}": você a desativou, e agora ela está declarada em vários objetos ({{objects}}), então essa única desativação a desliga em todos eles. Se só um era o alvo, reative-a e peça aos publicadores dos pacotes nomes de ação distintos.',
+    'Ação "{{name}}": você a desativou, e agora ela está declarada em vários objetos ({{objects}}), então essa única desativação a desliga em todos eles. Se só um era o alvo, reative-a e peça aos publicadores dos pacotes nomes de ação distintos. Enquanto os nomes não forem distintos, não é possível desativar apenas uma delas.',
+  securityUpgradeImpactItemSharedActionSwitchNoObject:
+    'Ação "{{name}}": você a desativou, e agora esse nome é usado em {{objects}} e também por uma ação que não pertence a nenhum objeto, então essa única desativação desliga todas elas. Se só uma era o alvo, reative-a e peça aos publicadores dos pacotes nomes de ação distintos. Enquanto os nomes não forem distintos, não é possível desativar apenas uma delas.',
   securityUpgradeImpactItemShadowedFlow:
     'Fluxo "{{name}}": um fluxo salvo aqui tem o nome de um fluxo que o pacote {{package}} fornece, então o fluxo do pacote é executado e o salvo nunca. Salve o fluxo com um novo nome e desative o do pacote se ele não deve ser executado.',
   securityUpgradeImpactItemWithheldWebhook:
@@ -949,11 +931,6 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
     'Uma atualização de pacote renomeou ou removeu uma regra de compartilhamento, um conjunto de permissões, um cargo ou uma capacidade que suas configurações de acesso nomeiam, ou colidiu com eles. Nada foi alterado. Revise cada item abaixo e siga a etapa sugerida:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
   securityAccessUpgradeNoticeBodyNoAction:
     'Uma atualização de pacote removeu itens de acesso que suas configurações nomeiam. Nada foi alterado, e nada aqui exige ação sua:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
-  securityAccessAdjustmentNoticeTitle: 'Seus ajustes de acesso diferem do aplicativo',
-  securityAccessAdjustmentNoticeBody:
-    'Seus ajustes de acesso diferem do que o aplicativo fornece, e o aplicativo não foi atualizado desde que você os fez. Nada foi alterado. Revise cada item abaixo e siga a etapa sugerida:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
-  securityAccessAdjustmentNoticeBodyNoAction:
-    'Seus ajustes de acesso diferem do que o aplicativo fornece, e o aplicativo não foi atualizado desde que você os fez. Nada foi alterado, e nada aqui exige ação sua:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
   securityAccessUpgradeAdjustmentNoticeBody:
     'O aplicativo foi atualizado, e seus ajustes de acesso diferem do que ele fornece agora ou não se aplicam mais. Nada foi alterado. Revise cada item abaixo e siga a etapa sugerida:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
@@ -1032,7 +1009,7 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeUncoveredDeniesVariable: 'Wie viele hier geschriebene Berechtigungssätze ein Objekt gewähren, dessen Feld ein vom Paket gelieferter Satz verweigert, ohne Eintrag für dieses Feld.',
   securityUpgradeImpactReEnablementsVariable: 'Wie viele Flows, Aktionen oder Webhooks, die Sie deaktiviert haben, nicht mehr unter diesem Namen geliefert werden und unter einem neuen wieder aktiv sein können.',
   securityUpgradeImpactOrphansVariable: 'Wie viele Deaktivierungen von Flows, Aktionen oder Webhooks ein Element nennen, das die installierten Pakete nicht mehr liefern.',
-  securityUpgradeImpactSharedActionSwitchesVariable: 'Wie viele deaktivierte Aktionsnamen auf mehr als einem Objekt deklariert sind, sodass eine Deaktivierung sie alle betrifft.',
+  securityUpgradeImpactSharedActionSwitchesVariable: 'Wie viele deaktivierte Aktionsnamen auf mehr als einem Objekt oder auf einem Objekt und von einer Aktion, die zu keinem Objekt gehört, verwendet werden, sodass eine Deaktivierung sie alle betrifft.',
   securityUpgradeImpactShadowedFlowsVariable: 'Wie viele gespeicherte Flows den Namen eines Flows tragen, den ein Paket liefert, sodass der gespeicherte Flow nie ausgeführt wird.',
   securityUpgradeImpactWithheldWebhooksVariable: 'Wie viele gespeicherte Webhooks den Namen eines Webhooks tragen, den ein Paket deklariert, sodass der deklarierte Webhook zurückgehalten wird.',
   securityUpgradeImpactOverlayOrphansVariable: 'Wie viele angepasste Ansichten, Dashboards, Berichte, Übersetzungen oder E-Mail-Vorlagen an ein Paket gebunden sind, das das Element nicht mehr liefert.',
@@ -1063,7 +1040,9 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemOrphanNoEffect:
     '{{kind}} „{{name}}“: Sein Schalter nennt ein Element, das kein installiertes Paket mehr liefert, und hat keine Wirkung. Keine Aktion nötig.',
   securityUpgradeImpactItemSharedActionSwitch:
-    'Aktion „{{name}}“: Sie haben sie ausgeschaltet, und sie ist jetzt auf mehreren Objekten deklariert ({{objects}}), daher schaltet der eine Schalter sie auf allen aus. Wenn nur eines gemeint war, schalten Sie sie wieder ein und bitten Sie die Paketanbieter um eindeutige Aktionsnamen.',
+    'Aktion „{{name}}“: Sie haben sie ausgeschaltet, und sie ist jetzt auf mehreren Objekten deklariert ({{objects}}), daher schaltet der eine Schalter sie auf allen aus. Wenn nur eines gemeint war, schalten Sie sie wieder ein und bitten Sie die Paketanbieter um eindeutige Aktionsnamen. Solange die Namen gleich sind, lässt sich keine davon einzeln ausschalten.',
+  securityUpgradeImpactItemSharedActionSwitchNoObject:
+    'Aktion „{{name}}“: Sie haben sie ausgeschaltet, und der Name wird jetzt auf {{objects}} und außerdem von einer Aktion verwendet, die zu keinem Objekt gehört, daher schaltet der eine Schalter sie alle aus. Wenn nur eine gemeint war, schalten Sie sie wieder ein und bitten Sie die Paketanbieter um eindeutige Aktionsnamen. Solange die Namen gleich sind, lässt sich keine davon einzeln ausschalten.',
   securityUpgradeImpactItemShadowedFlow:
     'Flow „{{name}}“: Ein hier gespeicherter Flow trägt den Namen eines Flows, den das Paket {{package}} liefert, daher läuft der Flow des Pakets und der gespeicherte nie. Speichern Sie den gespeicherten Flow unter neuem Namen und schalten Sie den des Pakets aus, wenn er nicht laufen soll.',
   securityUpgradeImpactItemWithheldWebhook:
@@ -1087,11 +1066,6 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
     'Ein Paket-Upgrade hat eine Freigaberegel, einen Berechtigungssatz, eine Position oder eine Fähigkeit, die Ihre Zugriffseinstellungen nennen, umbenannt, entfernt oder ist mit ihr kollidiert. Es wurde nichts geändert. Prüfen Sie jedes Element unten und führen Sie den vorgeschlagenen Schritt aus:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
   securityAccessUpgradeNoticeBodyNoAction:
     'Ein Paket-Upgrade hat Zugriffselemente entfernt, die Ihre Einstellungen nennen. Es wurde nichts geändert, und nichts davon erfordert eine Aktion von Ihnen:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
-  securityAccessAdjustmentNoticeTitle: 'Ihre Zugriffsanpassungen weichen von der App ab',
-  securityAccessAdjustmentNoticeBody:
-    'Ihre Zugriffsanpassungen weichen von dem ab, was die App mitliefert, und die App wurde seit Ihren Anpassungen nicht aktualisiert. Es wurde nichts geändert. Prüfen Sie jedes Element unten und führen Sie den vorgeschlagenen Schritt aus:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
-  securityAccessAdjustmentNoticeBodyNoAction:
-    'Ihre Zugriffsanpassungen weichen von dem ab, was die App mitliefert, und die App wurde seit Ihren Anpassungen nicht aktualisiert. Es wurde nichts geändert, und nichts davon erfordert eine Aktion von Ihnen:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
   securityAccessUpgradeAdjustmentNoticeBody:
     'Die App wurde aktualisiert, und Ihre Zugriffsanpassungen weichen von dem ab, was sie jetzt mitliefert, oder gelten nicht mehr. Es wurde nichts geändert. Prüfen Sie jedes Element unten und führen Sie den vorgeschlagenen Schritt aus:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
@@ -1170,7 +1144,7 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeUncoveredDeniesVariable: 'Сколько написанных здесь наборов разрешений дают доступ к объекту, поле которого запрещает поставляемый пакетом набор, без записи для этого поля.',
   securityUpgradeImpactReEnablementsVariable: 'Сколько отключённых вами потоков, действий или веб-хуков больше не поставляются под этим именем и могут снова действовать под новым.',
   securityUpgradeImpactOrphansVariable: 'Сколько отключений потоков, действий или веб-хуков указывают на элемент, который установленные пакеты больше не поставляют.',
-  securityUpgradeImpactSharedActionSwitchesVariable: 'Сколько имён отключённых действий объявлены более чем на одном объекте, так что одно отключение действует на все.',
+  securityUpgradeImpactSharedActionSwitchesVariable: 'Сколько имён отключённых действий используются более чем на одном объекте либо на объекте и действием, которое не относится ни к одному объекту, так что одно отключение действует на все.',
   securityUpgradeImpactShadowedFlowsVariable: 'Сколько сохранённых потоков носят имя потока, который поставляет пакет, так что сохранённый поток никогда не запускается.',
   securityUpgradeImpactWithheldWebhooksVariable: 'Сколько сохранённых веб-хуков носят имя веб-хука, который объявляет пакет, так что объявленный веб-хук не действует.',
   securityUpgradeImpactOverlayOrphansVariable: 'Сколько настроенных представлений, панелей, отчётов, переводов или шаблонов писем привязаны к пакету, который больше не поставляет этот элемент.',
@@ -1201,7 +1175,9 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemOrphanNoEffect:
     '{{kind}} «{{name}}»: его переключатель указывает на элемент, который больше не поставляет ни один установленный пакет, и ни на что не действует. Действий не требуется.',
   securityUpgradeImpactItemSharedActionSwitch:
-    'Действие «{{name}}»: вы его отключили, а теперь оно объявлено на нескольких объектах ({{objects}}), поэтому одно отключение выключает его на всех них. Если имелся в виду только один, включите его снова и попросите издателей пакетов использовать разные имена действий.',
+    'Действие «{{name}}»: вы его отключили, а теперь оно объявлено на нескольких объектах ({{objects}}), поэтому одно отключение выключает его на всех них. Если имелся в виду только один, включите его снова и попросите издателей пакетов использовать разные имена действий. Пока имена совпадают, отключить только одно из них нельзя.',
+  securityUpgradeImpactItemSharedActionSwitchNoObject:
+    'Действие «{{name}}»: вы его отключили, а теперь это имя используется на {{objects}}, а также действием, которое не относится ни к одному объекту, поэтому одно отключение выключает их все. Если имелось в виду только одно, включите его снова и попросите издателей пакетов использовать разные имена действий. Пока имена совпадают, отключить только одно из них нельзя.',
   securityUpgradeImpactItemShadowedFlow:
     'Поток «{{name}}»: сохранённый здесь поток носит имя потока, который поставляет пакет {{package}}, поэтому выполняется поток пакета, а сохранённый — никогда. Сохраните свой поток под новым именем и отключите поток пакета, если он не должен выполняться.',
   securityUpgradeImpactItemWithheldWebhook:
@@ -1225,11 +1201,6 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
     'Обновление пакета переименовало или удалило правило общего доступа, набор разрешений, должность или возможность, на которые ссылаются ваши настройки доступа, либо совпало с ними по имени. Ничего не изменено. Проверьте каждый элемент ниже и выполните предложенный шаг:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
   securityAccessUpgradeNoticeBodyNoAction:
     'Обновление пакета удалило элементы доступа, на которые ссылаются ваши настройки. Ничего не изменено, и ничто здесь не требует ваших действий:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
-  securityAccessAdjustmentNoticeTitle: 'Ваши настройки доступа отличаются от приложения',
-  securityAccessAdjustmentNoticeBody:
-    'Ваши настройки доступа отличаются от того, что поставляет приложение, и приложение не обновлялось с тех пор, как вы их внесли. Ничего не изменено. Проверьте каждый элемент ниже и выполните предложенный шаг:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
-  securityAccessAdjustmentNoticeBodyNoAction:
-    'Ваши настройки доступа отличаются от того, что поставляет приложение, и приложение не обновлялось с тех пор, как вы их внесли. Ничего не изменено, и ничто здесь не требует ваших действий:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
   securityAccessUpgradeAdjustmentNoticeBody:
     'Приложение обновлено, и ваши настройки доступа отличаются от того, что оно поставляет теперь, или больше не действуют. Ничего не изменено. Проверьте каждый элемент ниже и выполните предложенный шаг:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
@@ -1308,7 +1279,7 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeUncoveredDeniesVariable: '여기서 작성한 권한 집합 중 패키지 제공 집합이 필드를 거부하는 개체를 부여하면서 그 필드에 대한 항목이 없는 집합 수.',
   securityUpgradeImpactReEnablementsVariable: '끈 플로우, 작업 또는 웹훅 중 더 이상 그 이름으로 제공되지 않아 새 이름으로 다시 활성화되었을 수 있는 항목 수.',
   securityUpgradeImpactOrphansVariable: '설치된 패키지가 더 이상 제공하지 않는 항목을 가리키는 플로우·작업·웹훅 끄기 기록 수.',
-  securityUpgradeImpactSharedActionSwitchesVariable: '둘 이상의 개체에 선언되어 한 번의 끄기가 모두에 적용되는, 꺼진 작업 이름 수.',
+  securityUpgradeImpactSharedActionSwitchesVariable: '둘 이상의 개체에서, 또는 개체와 어느 개체에도 속하지 않는 작업에서 함께 쓰여 한 번의 끄기가 모두에 적용되는, 꺼진 작업 이름 수.',
   securityUpgradeImpactShadowedFlowsVariable: '패키지가 제공하는 플로우와 이름이 같아 실행되지 않는 저장된 플로우 수.',
   securityUpgradeImpactWithheldWebhooksVariable: '패키지가 선언한 웹훅과 이름이 같아 선언된 웹훅이 보류되는 저장된 웹훅 수.',
   securityUpgradeImpactOverlayOrphansVariable: '더 이상 해당 항목을 제공하지 않는 패키지에 연결된, 사용자 지정한 보기·대시보드·보고서·번역·이메일 템플릿 수.',
@@ -1338,7 +1309,9 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemOrphanNoEffect:
     "{{kind}} '{{name}}': 이 스위치는 설치된 어떤 패키지도 더 이상 제공하지 않는 항목을 가리키며 효과가 없습니다. 조치가 필요하지 않습니다.",
   securityUpgradeImpactItemSharedActionSwitch:
-    "작업 '{{name}}': 회원님이 끈 작업인데, 이제 여러 개체({{objects}})에 선언되어 있어 이 하나의 꺼짐 설정이 모든 개체에서 이 작업을 끕니다. 하나만 끌 생각이었다면 다시 켜고 패키지 게시자에게 서로 다른 작업 이름을 요청하세요.",
+    "작업 '{{name}}': 회원님이 끈 작업인데, 이제 여러 개체({{objects}})에 선언되어 있어 이 하나의 꺼짐 설정이 모든 개체에서 이 작업을 끕니다. 하나만 끌 생각이었다면 다시 켜고 패키지 게시자에게 서로 다른 작업 이름을 요청하세요. 이름이 서로 달라지기 전에는 그중 하나만 끌 수 없습니다.",
+  securityUpgradeImpactItemSharedActionSwitchNoObject:
+    "작업 '{{name}}': 회원님이 끈 작업인데, 이제 이 이름이 개체({{objects}})뿐 아니라 어느 개체에도 속하지 않는 작업에서도 쓰이고 있어 이 하나의 꺼짐 설정이 모두를 끕니다. 하나만 끌 생각이었다면 다시 켜고 패키지 게시자에게 서로 다른 작업 이름을 요청하세요. 이름이 서로 달라지기 전에는 그중 하나만 끌 수 없습니다.",
   securityUpgradeImpactItemShadowedFlow:
     "플로 '{{name}}': 여기에 저장된 플로가 패키지 {{package}}가 제공하는 플로와 이름이 같아, 패키지의 플로가 실행되고 저장된 플로는 실행되지 않습니다. 저장된 플로를 새 이름으로 저장하고, 패키지의 플로가 실행되면 안 된다면 끄세요.",
   securityUpgradeImpactItemWithheldWebhook:
@@ -1361,11 +1334,6 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
     '패키지 업그레이드로 액세스 설정이 가리키는 공유 규칙, 권한 집합, 직위 또는 기능의 이름이 바뀌었거나, 제거되었거나, 같은 이름과 충돌했습니다. 변경된 것은 없습니다. 아래 각 항목을 검토하고 권장 조치를 따르세요:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
   securityAccessUpgradeNoticeBodyNoAction:
     '패키지 업그레이드로 설정이 가리키는 액세스 항목이 제거되었습니다. 변경된 것은 없으며, 아래 내용은 모두 조치가 필요하지 않습니다:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
-  securityAccessAdjustmentNoticeTitle: '액세스 조정이 앱과 다릅니다',
-  securityAccessAdjustmentNoticeBody:
-    '설정에서 한 액세스 조정이 앱이 제공하는 값과 다르며, 조정한 이후 앱은 업그레이드되지 않았습니다. 변경된 것은 없습니다. 아래 각 항목을 검토하고 권장 조치를 따르세요:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
-  securityAccessAdjustmentNoticeBodyNoAction:
-    '설정에서 한 액세스 조정이 앱이 제공하는 값과 다르며, 조정한 이후 앱은 업그레이드되지 않았습니다. 변경된 것은 없으며, 아래 내용은 모두 조치가 필요하지 않습니다:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
   securityAccessUpgradeAdjustmentNoticeBody:
     '앱이 업그레이드되었으며, 설정에서 한 액세스 조정이 앱이 현재 제공하는 값과 다르거나 더 이상 적용되지 않습니다. 변경된 것은 없습니다. 아래 각 항목을 검토하고 권장 조치를 따르세요:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:
@@ -1444,7 +1412,7 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeUncoveredDeniesVariable: 'عدد مجموعات الأذونات المكتوبة هنا التي تمنح كائنًا ترفض مجموعةٌ توفرها حزمة أحد حقوله، دون إدخال لذلك الحقل.',
   securityUpgradeImpactReEnablementsVariable: 'عدد التدفقات أو الإجراءات أو خطافات الويب التي عطّلتها ولم تعد تُوفَّر بهذا الاسم وقد تكون نشطة مجددًا باسم جديد.',
   securityUpgradeImpactOrphansVariable: 'عدد عمليات تعطيل التدفقات أو الإجراءات أو خطافات الويب التي تسمّي عنصرًا لم تعد الحزم المثبتة توفره.',
-  securityUpgradeImpactSharedActionSwitchesVariable: 'عدد أسماء الإجراءات المعطّلة المعلنة على أكثر من كائن، بحيث يشملها جميعًا تعطيل واحد.',
+  securityUpgradeImpactSharedActionSwitchesVariable: 'عدد أسماء الإجراءات المعطّلة المستخدمة على أكثر من كائن، أو على كائن ومن إجراء لا ينتمي إلى أي كائن، بحيث يشملها جميعًا تعطيل واحد.',
   securityUpgradeImpactShadowedFlowsVariable: 'عدد التدفقات المحفوظة التي تحمل اسم تدفق توفره حزمة، بحيث لا يعمل التدفق المحفوظ أبدًا.',
   securityUpgradeImpactWithheldWebhooksVariable: 'عدد خطافات الويب المحفوظة التي تحمل اسم خطاف ويب تعلنه حزمة، بحيث يُحجب الخطاف المعلن.',
   securityUpgradeImpactOverlayOrphansVariable: 'عدد طرق العرض أو لوحات المعلومات أو التقارير أو الترجمات أو قوالب البريد المخصصة المرتبطة بحزمة لم تعد توفر العنصر.',
@@ -1474,7 +1442,9 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemOrphanNoEffect:
     '{{kind}} «{{name}}»: يشير مفتاحه إلى عنصر لم تعد أي حزمة مثبّتة توفّره، ولا أثر له. لا حاجة إلى أي إجراء.',
   securityUpgradeImpactItemSharedActionSwitch:
-    'الإجراء «{{name}}»: لقد أوقفته، وأصبح الآن معرّفًا على عدة كائنات ({{objects}})، لذا يوقفه هذا الإيقاف الواحد عليها جميعًا. إن كان المقصود واحدًا فقط فأعد تشغيله واطلب من ناشري الحزم أسماء إجراءات مختلفة.',
+    'الإجراء «{{name}}»: لقد أوقفته، وأصبح الآن معرّفًا على عدة كائنات ({{objects}})، لذا يوقفه هذا الإيقاف الواحد عليها جميعًا. إن كان المقصود واحدًا فقط فأعد تشغيله واطلب من ناشري الحزم أسماء إجراءات مختلفة. وما دامت الأسماء متطابقة، لا يمكن إيقاف واحد منها وحده.',
+  securityUpgradeImpactItemSharedActionSwitchNoObject:
+    'الإجراء «{{name}}»: لقد أوقفته، وأصبح هذا الاسم مستخدمًا الآن على {{objects}} وكذلك من إجراء لا ينتمي إلى أي كائن، لذا يوقفها هذا الإيقاف الواحد جميعًا. إن كان المقصود واحدًا فقط فأعد تشغيله واطلب من ناشري الحزم أسماء إجراءات مختلفة. وما دامت الأسماء متطابقة، لا يمكن إيقاف واحد منها وحده.',
   securityUpgradeImpactItemShadowedFlow:
     'التدفق «{{name}}»: تدفق محفوظ هنا يحمل اسم تدفق توفّره الحزمة {{package}}، لذا يعمل تدفق الحزمة ولا يعمل المحفوظ أبدًا. احفظ التدفق المحفوظ باسم جديد، وأوقف تدفق الحزمة إن كان يجب ألا يعمل.',
   securityUpgradeImpactItemWithheldWebhook:
@@ -1498,11 +1468,6 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
     'أعادت ترقية حزمة تسمية قاعدة مشاركة أو مجموعة أذونات أو منصب أو قدرة تسمّيها إعدادات الوصول لديك، أو أزالتها، أو تعارضت معها في الاسم. لم يُغيَّر شيء. راجع كل عنصر أدناه واتّبع الخطوة المقترحة:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
   securityAccessUpgradeNoticeBodyNoAction:
     'أزالت ترقية حزمة عناصر وصول تسمّيها إعداداتك. لم يُغيَّر شيء، ولا شيء هنا يحتاج إلى إجراء منك:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
-  securityAccessAdjustmentNoticeTitle: 'تختلف تعديلات الوصول لديك عن التطبيق',
-  securityAccessAdjustmentNoticeBody:
-    'تختلف تعديلات الوصول التي أجريتها عمّا يوفّره التطبيق، ولم تتم ترقية التطبيق منذ أن أجريتها. لم يُغيَّر شيء. راجع كل عنصر أدناه واتّبع الخطوة المقترحة:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
-  securityAccessAdjustmentNoticeBodyNoAction:
-    'تختلف تعديلات الوصول التي أجريتها عمّا يوفّره التطبيق، ولم تتم ترقية التطبيق منذ أن أجريتها. لم يُغيَّر شيء، ولا شيء هنا يحتاج إلى إجراء منك:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
   securityAccessUpgradeAdjustmentNoticeBody:
     'تمت ترقية التطبيق، وتختلف تعديلات الوصول التي أجريتها عمّا يوفّره الآن أو لم تعد سارية. لم يُغيَّر شيء. راجع كل عنصر أدناه واتّبع الخطوة المقترحة:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
   securityAccessUpgradeAdjustmentNoticeBodyNoAction:

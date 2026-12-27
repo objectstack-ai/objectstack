@@ -3,8 +3,8 @@
 /**
  * objectui#13131 — zh-CN Studio home read "新建软件包(可写 base)": the English
  * word "base" (a writable package) was left untranslated. The zh table already
- * renders that sense as 基座 (`engine.package.writableRequired`,
- * `engine.packages.detail.duplicated` / `adopted`), so the fixed rows reuse it.
+ * renders that sense as 基座 (`engine.package.writableRequired`), so the fixed
+ * rows reuse it.
  *
  * The census walks every row of the designer strings' `zh` catalogue, so a row
  * added later is asked the same question. Those rows live in `@object-ui/i18n`'s

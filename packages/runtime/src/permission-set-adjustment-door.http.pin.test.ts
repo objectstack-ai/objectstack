@@ -179,6 +179,18 @@ describe('[ADR-0168 D3.3] the permission-set adjustment door over HTTP', () => {
     expect(restored.body?.data).toMatchObject({ outcome: 'deleted', extension: null });
   });
 
+  it('[#42847] a grant on an object nothing defines is refused 422 INVALID_METADATA, dry run and save alike, and stores nothing', async () => {
+    const permissionSet = { objects: { [OBJECT]: DEAL, pin_nope: { allowRead: true } } };
+    for (const query of ['?dryRun=true', '']) {
+      const res = await as(adminToken, 'PUT', `${DOOR}${query}`, { permissionSet, confirmWidening: true });
+      expect(res.status, JSON.stringify(res.body)).toBe(422);
+      expect(res.body?.error?.code).toBe('INVALID_METADATA');
+      expect(res.body?.error?.message).toContain("grants on object 'pin_nope' which is not defined in objects");
+    }
+    const kept = await as(adminToken, 'PUT', `${DOOR}?dryRun=true`, { permissionSet: { objects: { [OBJECT]: DEAL } } });
+    expect(kept.body?.data).toMatchObject({ outcome: 'unchanged', extension: null });
+  });
+
   it('a signed-in caller without manage_metadata is refused 403 PERMISSION_DENIED', async () => {
     const res = await as(memberToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: { ...DEAL, allowExport: false } } } });
     expect(res.status, JSON.stringify(res.body)).toBe(403);

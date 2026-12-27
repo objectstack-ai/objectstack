@@ -171,6 +171,37 @@ describe('attributeRecordEditRefusal — a refused batch is placed where it belo
     expect(r.rowErrors).toEqual({});
     expect(r.message).toBe('This Order is locked while an approval is in progress');
   });
+
+  describe('the summary is the sentence the server marked for the person (objectstack#45163)', () => {
+    const DEVELOPER = 'Field write denied: not permitted to edit [quantity] on order_line';
+    const MARKED = '您无权编辑“数量”，请撤销这些修改后重试，或联系管理员。';
+
+    it.each([
+      ['on the error, where the client lifts it', { userMessage: MARKED, details: { error: DEVELOPER } }],
+      ['in the body the client keeps', { details: { error: DEVELOPER, userMessage: MARKED } }],
+    ])('%s, word for word', (_where, carried) => {
+      const denied = Object.assign(new Error(DEVELOPER), { httpStatus: 403, code: 'PERMISSION_DENIED' }, carried);
+      const r = attributeRecordEditRefusal(denied, ops, owners);
+      expect(r).toEqual({ fieldErrors: null, rowErrors: {}, tableErrors: {}, message: MARKED });
+    });
+
+    it('beside a reason on one line, which stays on that line', () => {
+      const r = attributeRecordEditRefusal(
+        Object.assign(refused([{ field: 'body', message: '请填写内容' }]), { userMessage: MARKED }),
+        ops,
+        owners,
+      );
+      expect(r.message).toBe(MARKED);
+      expect(r.rowErrors).toEqual({ 'order_note.order': [{ row: 0, field: 'body', message: '请填写内容' }] });
+    });
+
+    it('CONTROL: a refusal without the marking, or with an empty one, reads as before', () => {
+      for (const carried of [{}, { userMessage: '  ' }]) {
+        const denied = Object.assign(new Error(DEVELOPER), { httpStatus: 403, details: { error: DEVELOPER } }, carried);
+        expect(attributeRecordEditRefusal(denied, ops, owners).message).toBe(DEVELOPER);
+      }
+    });
+  });
 });
 
 describe('buildRecordEditBatch — a save that closes the record writes its lines first (ADR-0162 D4, objectstack#38997)', () => {

@@ -500,7 +500,7 @@ function BindingInputEditor({
             </datalist>
           )}
           <Button type="button" variant="outline" size="sm" className="h-8" onClick={add} disabled={!canAdd} data-testid="tool-binding-input-add">
-            <Plus className="mr-1 h-3.5 w-3.5" />
+            <Plus className="me-1 h-3.5 w-3.5" />
             {t('engine.form.toolBinding.inputAdd', locale)}
           </Button>
         </div>
@@ -799,7 +799,7 @@ export function ToolParametersWidget({ ariaLabelledBy, value, onChange, readOnly
             data-testid="tool-parameters-new-name"
           />
           <Button type="button" variant="outline" size="sm" className="h-8" onClick={add} disabled={!canAdd} data-testid="tool-parameters-add">
-            <Plus className="mr-1 h-3.5 w-3.5" />
+            <Plus className="me-1 h-3.5 w-3.5" />
             {t('engine.form.toolParameters.add', locale)}
           </Button>
         </div>

@@ -63,6 +63,8 @@ export const ShowcaseApp = App.create({
         // B3 (#1583) dynamic-options fixture: country → province cascade + a
         // role-gated tier, enforced server-side by the objectql rule path.
         { id: 'nav_cascade', type: 'object', objectName: 'showcase_cascade', label: 'Cascading Select', icon: 'git-fork' },
+        // Users with the employee number this app adds (src/data/extensions/user.extension.ts).
+        { id: 'nav_employees', type: 'page', pageName: 'showcase_employees', label: 'Employees', icon: 'id-card' },
       ],
     },
     {

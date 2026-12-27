@@ -29,6 +29,7 @@ import '@objectstack/formula/formula-return';
 import * as React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SidebarProvider } from '@object-ui/components';
 import { I18nProvider } from '@object-ui/i18n';
@@ -39,9 +40,11 @@ import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
 import { permissionSetsCopy } from './permissionSetsCopy.js';
+import { ACCESS_WORD_FALLBACK, scopeWordValues } from '../accessVocabularyWords.js';
 import {
   i18nWithServedMessages,
   loadServedVocabulary,
+  SCOPES_REWORDED,
   servedMessagesFor,
   type ServedVocabulary,
 } from '../__tests__/accessVocabularyServed.js';
@@ -63,8 +66,11 @@ vi.mock('../../../providers/MetadataProvider.js', () => ({
     items:
       type === 'object'
         ? [
+            { name: 'sys_user', label: '用户', isSystem: true },
+            { name: 'usage_log', label: '用量日志', isSystem: true },
             { name: 'crm_account', label: '客户', fields: { name: { label: '名称' }, region: { label: '区域' } } },
             { name: 'crm_lead', label: '线索' },
+            { name: 'hr_lead', label: '线索' },
           ]
         : type === 'app'
           ? [{ name: 'crm', label: '客户管理' }]
@@ -381,7 +387,7 @@ describe('[#41280] an own set is edited in place', () => {
     mount('/south_export/objects');
     expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
     fireEvent.click(screen.getAllByTestId('permission-set-flag-allowCreate')[0]);
-    expect(screen.getByTestId('permission-set-save-bar')).toHaveTextContent(ZH['save.dirty'].replace('{n}', '3'));
+    expect(screen.getByTestId('permission-set-save-bar')).toHaveTextContent(ZH['save.dirty'].replace('{count}', '3'));
     fireEvent.click(screen.getByTestId('permission-set-discard'));
     expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
   });
@@ -446,7 +452,7 @@ describe('[#41280] the high-privilege guard', () => {
     mount('/member_baseline/objects');
     fireEvent.click(screen.getAllByTestId('permission-set-flag-allowDelete')[0]);
     const bar = screen.getByTestId('permission-set-save-bar');
-    expect(within(bar).getByTestId('permission-set-save-blocked')).toHaveTextContent('这个权限集在「全体成员」中，不能含「客户」的删除或转移');
+    expect(within(bar).getByTestId('permission-set-save-blocked')).toHaveTextContent('这个权限集在「全体成员」中，不能含「客户」的删除、管理回收站或转移');
     expect(within(bar).queryByTestId('permission-set-save')).toBeNull();
   });
 
@@ -587,6 +593,8 @@ describe('[#41608] the system-functions tab names a platform capability from the
 
 describe('[#42658] a refusal for a hierarchy record scope the deployment does not enforce', () => {
   const RULE = 'hierarchy-scope-capability-required';
+  /** No bundle is loaded in these cases, so a scope reads as its English entry. */
+  const SCOPES = scopeWordValues(ACCESS_WORD_FALLBACK);
   const SENTENCE = "[invalid_metadata] permission/south_export failed author-time validation: No hierarchy resolver is mounted on this runtime";
   const refusal = (...rules: string[]) => Object.assign(new Error(SENTENCE), { issues: rules.map((rule) => ({ rule, message: SENTENCE })) });
 
@@ -614,13 +622,13 @@ describe('[#42658] a refusal for a hierarchy record scope the deployment does no
   it.each(['zh-CN', 'en-US'])('editing the name says it in the reader\'s words, and names the set (%s)', async (locale) => {
     held.locale = locale;
     const alert = await editName(refusal(RULE, RULE));
-    expect(alert.textContent).toBe(fill(permissionSetsCopy(locale)['edit.scopeNotEnforced'], { set: '华南导出' }));
+    expect(alert.textContent).toBe(fill(permissionSetsCopy(locale)['edit.scopeNotEnforced'], { ...SCOPES, set: '华南导出' }));
   });
 
   it.each(['zh-CN', 'en-US'])('a copy of the set says it in the reader\'s words, and names the source (%s)', async (locale) => {
     held.locale = locale;
     const alert = await copyOf(refusal(RULE));
-    expect(alert.textContent).toBe(fill(permissionSetsCopy(locale)['new.scopeNotEnforced'], { set: 'CRM 销售用户' }));
+    expect(alert.textContent).toBe(fill(permissionSetsCopy(locale)['new.scopeNotEnforced'], { ...SCOPES, set: 'CRM 销售用户' }));
   });
 
   async function saveGrants(error: Error) {
@@ -634,7 +642,19 @@ describe('[#42658] a refusal for a hierarchy record scope the deployment does no
 
   it.each(['zh-CN', 'en-US'])('saving the grants says it in the reader\'s words (%s)', async (locale) => {
     held.locale = locale;
-    expect((await saveGrants(refusal(RULE))).textContent).toBe(permissionSetsCopy(locale)['save.scopeNotEnforced']);
+    expect((await saveGrants(refusal(RULE))).textContent).toBe(fill(permissionSetsCopy(locale)['save.scopeNotEnforced'], SCOPES));
+  });
+
+  it.each(['zh-CN', 'en-US'])('[#43150] every sentence says a scope in the served word, whatever it is (%s)', async (locale) => {
+    held.locale = locale;
+    i18nWithServedMessages(locale, SCOPES_REWORDED);
+    for (const act of [saveGrants, editName, copyOf]) {
+      const text = (await act(refusal(RULE))).textContent ?? '';
+      for (const word of ['S2', 'S3', 'S4']) expect(text).toContain(word);
+      expect(text).not.toMatch(/\{|Own|epartment|organization”|本人|本部门|全组织/);
+      if (act !== copyOf) expect(text).toMatch(/S1.*S5/);
+      cleanup();
+    }
   });
 
   it.each([
@@ -804,6 +824,54 @@ describe('[#42617] the set page says its cells in the served catalog\'s words', 
     expect(headers()).toEqual(expect.arrayContaining(['Read', 'Create', 'Record scope (view)']));
     expect(headers().join(' ')).not.toMatch(/obj\.|securityAccess/);
     expect(options('permission-set-read-scope')).toEqual(expect.arrayContaining(['Own', 'Whole organization']));
+  });
+});
+
+describe('[objectstack#44757] Setup\'s 「添加对象」 is a list to search', () => {
+  const ZH = permissionSetsCopy('zh-CN');
+  const picker = () => screen.getByRole('combobox', { name: ZH['obj.add'] });
+  /** The picker's own options, or null while it is closed; the page's scope selects have options too. */
+  const offered = () => {
+    const list = screen.queryByRole('listbox');
+    return list && within(list).queryAllByRole('option').map((o) => o.textContent);
+  };
+  const rowNames = () => screen.getAllByTestId('permission-set-object-row').map((r) => r.getAttribute('data-object'));
+
+  it('lists business objects first and the platform\'s last, under a heading, each with its API name; nothing the set already names', () => {
+    mount('/south_export/objects');
+    // Announced by the words it shows.
+    expect(picker()).toHaveTextContent(ZH['obj.add']);
+    fireEvent.click(picker());
+    // Served first: the platform's `sys_user` and the app's `usage_log`, which carries the served mark and no prefix.
+    expect(offered()).toEqual(['线索 crm_lead', '线索 hr_lead', '用户 sys_user', '用量日志 usage_log']);
+    expect(screen.getByRole('group', { name: ZH['obj.groupPlatform'] })).toHaveTextContent('用户 sys_user用量日志 usage_log');
+  });
+
+  it.each([
+    ['part of a label', '用', ['用户 sys_user', '用量日志 usage_log']],
+    ['part of an API name', 'crm_l', ['线索 crm_lead']],
+    ['nothing that matches', '不存在', []],
+  ])('typing %s narrows the list', (_what, text, left) => {
+    mount('/south_export/objects');
+    fireEvent.click(picker());
+    fireEvent.change(screen.getByPlaceholderText(ZH['adj.addSearch']), { target: { value: text } });
+    expect(offered()).toEqual(left);
+    if (!left.length) expect(screen.getByText(ZH['adj.addNone'])).toBeInTheDocument();
+  });
+
+  it('keyboard only: Enter opens, typing filters, arrow and Enter add the object, Escape closes; focus returns each time', async () => {
+    mount('/south_export/objects');
+    picker().focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('lead{ArrowDown}{Enter}');
+    expect(rowNames()).toEqual(['crm_account', 'hr_lead']);
+    await waitFor(() => expect(picker()).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    expect(offered()).toEqual(['线索 crm_lead', '用户 sys_user', '用量日志 usage_log']);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(offered()).toBeNull());
+    await waitFor(() => expect(picker()).toHaveFocus());
+    expect(rowNames()).toEqual(['crm_account', 'hr_lead']);
   });
 });
 

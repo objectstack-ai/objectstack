@@ -66,7 +66,10 @@ import type {
   IDatasourceDriverFactory,
 } from '@objectstack/service-datasource';
 
-/** The engine verify's own default store runs on (`BootOptions.databaseDriver`). */
+/**
+ * The in-memory engine a stand-in is built on: the default store's own
+ * (`BootOptions.databaseDriver`), and `sqlite-wasm` when that is `postgres`.
+ */
 export type VerifyStoreEngine = 'sqlite-wasm' | 'memory';
 
 /**

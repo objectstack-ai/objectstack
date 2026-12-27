@@ -3,6 +3,8 @@
 // alternative to hand-building the column mapping. The server owns the rename +
 // transform pipeline; the wizard only picks a mapping by name and previews it.
 
+import { IMPORT_REQUIRED_HEADER_MARK } from '@objectstack/spec/browser-safe';
+
 export interface SavedMappingEntry {
   source: string | string[];
   target: string | string[];
@@ -14,6 +16,14 @@ export interface SavedMappingEntry {
   };
 }
 
+/** The lines a mapping brings with each document (objectstack#44963). */
+export interface SavedMappingLines {
+  targetObject: string;
+  fieldMapping: SavedMappingEntry[];
+  /** `'delete'`: the lines of the file take the place of a stored document's. */
+  absentLines?: 'delete';
+}
+
 export interface SavedMapping {
   name: string;
   label?: string;
@@ -22,6 +32,8 @@ export interface SavedMapping {
   fieldMapping: SavedMappingEntry[];
   mode?: 'insert' | 'update' | 'upsert';
   upsertKey?: string[];
+  /** Set on a mapping whose rows are lines, each with the document it belongs to. */
+  children?: SavedMappingLines[];
 }
 
 /** Narrow an unknown metadata item to a usable SavedMapping (defensive against
@@ -31,7 +43,21 @@ export function asSavedMapping(item: unknown): SavedMapping | null {
   const m = item as Record<string, unknown>;
   if (typeof m.name !== 'string' || typeof m.targetObject !== 'string') return null;
   if (!Array.isArray(m.fieldMapping)) return null;
+  if (m.children !== undefined) {
+    const lines = Array.isArray(m.children) && m.children.length === 1 ? m.children[0] as Record<string, unknown> | null : null;
+    if (typeof lines?.targetObject !== 'string' || !Array.isArray(lines.fieldMapping)) return null;
+  }
   return m as unknown as SavedMapping;
+}
+
+/** The lines a mapping brings with each document, or `undefined` for one whose rows are records. */
+export function savedMappingLines(m: SavedMapping | null): SavedMappingLines | undefined {
+  return m?.children?.[0];
+}
+
+/** Every entry that reads the file: the mapping's own, then those of its lines. */
+function allEntries(m: SavedMapping): SavedMappingEntry[] {
+  return [...(m.fieldMapping ?? []), ...(savedMappingLines(m)?.fieldMapping ?? [])];
 }
 
 /**
@@ -78,6 +104,122 @@ export function summarizeSavedMapping(
   }));
 }
 
+/** Every source header one entry reads, as the server's `applyMappingToRows`
+ *  reads it: `join` each one it lists, `constant` none, any other the first. */
+export function savedMappingEntrySources(e: SavedMappingEntry): string[] {
+  if (e.transform === 'constant') return [];
+  const listed = (Array.isArray(e.source) ? e.source : [e.source]).map(String);
+  return e.transform === 'join' ? listed : listed.slice(0, 1);
+}
+
+const looseHeader = (h: string) => h.trim().toLowerCase();
+
+/** A header without the mark the import template puts on a required column. */
+const unmarkedHeader = (h: string) => {
+  const loose = looseHeader(h);
+  return loose.endsWith(IMPORT_REQUIRED_HEADER_MARK) ? looseHeader(loose.slice(0, -IMPORT_REQUIRED_HEADER_MARK.length)) : loose;
+};
+
+/**
+ * The file column each of a mapping's source headers is read from. The same
+ * spelling wins; then a header that differs only in letter case or outer spaces;
+ * then one the import template marked as required (`Code *` for `Code`). A header
+ * that is itself another source of the mapping is never taken from it. A column
+ * feeds one source header. A header the file repeats is read from its last column.
+ */
+function matchSourceHeaders(m: SavedMapping, headers: string[]): Map<string, number> {
+  const sources = new Set(allEntries(m).flatMap(savedMappingEntrySources));
+  const exact = new Map<string, number>();
+  const loose = new Map<string, number>();
+  const unmarked = new Map<string, number>();
+  headers.forEach((h, idx) => {
+    if (!h) return;
+    exact.set(h, idx);
+    if (sources.has(h)) return;
+    loose.set(looseHeader(h), idx);
+    unmarked.set(unmarkedHeader(h), idx);
+  });
+  const out = new Map<string, number>();
+  const taken = new Set<number>();
+  const match = (columnOf: (source: string) => number | undefined) => {
+    for (const source of sources) {
+      const idx = out.has(source) ? undefined : columnOf(source);
+      if (idx === undefined || taken.has(idx)) continue;
+      out.set(source, idx);
+      taken.add(idx);
+    }
+  };
+  match((source) => exact.get(source));
+  match((source) => loose.get(looseHeader(source)));
+  match((source) => unmarked.get(looseHeader(source)));
+  return out;
+}
+
+/**
+ * The file's headers as a request naming this mapping must spell them: a column
+ * the mapping reads goes under the mapping's own source header, because the
+ * server looks a source up by its exact spelling. Every other header is kept.
+ */
+export function savedMappingRequestHeaders(m: SavedMapping, headers: string[]): string[] {
+  const out = [...headers];
+  for (const [source, idx] of matchSourceHeaders(m, headers)) out[idx] = source;
+  return out;
+}
+
+/** What a mapping finds of its source columns in one file. */
+export interface SavedMappingCoverage {
+  /** The source headers it reads and the file lacks. */
+  missing: string[];
+  /** The target fields left with no source at all. */
+  lostTargets: Set<string>;
+  /** False when it reads columns and the file has none of them. */
+  readsFile: boolean;
+}
+
+/**
+ * Compare a mapping's source headers with the file's. An entry whose targets are
+ * all in `filled` (fields the import fills itself) needs no column. A `join`
+ * loses its target only when every column it lists is missing, and a compound
+ * field only when each of its mapped parts is lost. A mapping that brings lines
+ * reads a file only when the file has a column of each: `lostTargets` names
+ * fields of the document alone.
+ */
+export function savedMappingCoverage(
+  m: SavedMapping,
+  headers: string[],
+  filled: ReadonlySet<string> = new Set(),
+): SavedMappingCoverage {
+  const columns = matchSourceHeaders(m, headers);
+  const missing = new Set<string>();
+  // By target path: the server writes in entry order, so the last entry decides.
+  const lost = new Map<string, boolean>();
+  let reads = 0;
+  let found = 0;
+  for (const e of m.fieldMapping ?? []) {
+    const targets = (Array.isArray(e.target) ? e.target : [e.target]).map(String);
+    if (targets.every((target) => filled.has(target))) continue;
+    const sources = savedMappingEntrySources(e);
+    const absent = sources.filter((source) => !columns.has(source));
+    absent.forEach((source) => missing.add(source));
+    reads += sources.length;
+    found += sources.length - absent.length;
+    targets.forEach((target) => lost.set(target, sources.length > 0 && absent.length === sources.length));
+  }
+  const byField = new Map<string, boolean>();
+  for (const [target, isLost] of lost) {
+    const [field] = target.split('.');
+    byField.set(field, isLost && (byField.get(field) ?? true));
+  }
+  const lineSources = [...new Set((savedMappingLines(m)?.fieldMapping ?? []).flatMap(savedMappingEntrySources))];
+  const absentLines = lineSources.filter((source) => !columns.has(source));
+  absentLines.forEach((source) => missing.add(source));
+  return {
+    missing: [...missing],
+    lostTargets: new Set([...byField].filter(([, isLost]) => isLost).map(([field]) => field)),
+    readsFile: (reads === 0 || found > 0) && (lineSources.length === 0 || absentLines.length < lineSources.length),
+  };
+}
+
 /**
  * Best-effort index map (CSV column index → target field) for the PREVIEW only
  * — single-source rename entries whose source header is present in the file.
@@ -88,13 +230,20 @@ export function savedMappingToDisplayIndexMap(
   m: SavedMapping,
   headers: string[],
 ): Record<number, string> {
-  const headerIndex = new Map<string, number>();
-  headers.forEach((h, idx) => { if (h) headerIndex.set(h.trim().toLowerCase(), idx); });
+  return displayColumns(m.fieldMapping ?? [], matchSourceHeaders(m, headers));
+}
+
+/** The same for the lines of a mapping that brings them: file column → field of the LINE's object. */
+export function savedMappingLineColumns(m: SavedMapping, headers: string[]): Record<number, string> {
+  return displayColumns(savedMappingLines(m)?.fieldMapping ?? [], matchSourceHeaders(m, headers));
+}
+
+function displayColumns(entries: readonly SavedMappingEntry[], columns: ReadonlyMap<string, number>): Record<number, string> {
   const out: Record<number, string> = {};
-  for (const e of m.fieldMapping ?? []) {
+  for (const e of entries) {
     if (Array.isArray(e.source) || Array.isArray(e.target)) continue; // join / split
     if (e.transform === 'constant') continue; // no source column
-    const idx = headerIndex.get(String(e.source).trim().toLowerCase());
+    const idx = columns.get(String(e.source));
     if (idx !== undefined) out[idx] = String(e.target);
   }
   return out;

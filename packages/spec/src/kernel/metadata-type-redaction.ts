@@ -73,6 +73,7 @@ import { redactDatasourceConfig, refusedCredentialKeys } from '../data/datasourc
 import { resolveDriverId } from '../data/driver/config-registry.zod';
 import { redactConnectorItem } from '../integration/connector-credential-redaction';
 import { derivedCredentialRedactorFor } from './metadata-credential-fields';
+import { redactPackageItem, restorePackageValues } from './package-manifest-redaction';
 import {
   getMetadataTypeSchema,
   listMetadataTypeSchemaTypes,
@@ -195,10 +196,18 @@ function redactDatasourceItem(item: Record<string, unknown>): MetadataRedactionR
  * positions sit inside a union (`auth`) and a provider-owned record
  * (`providerConfig`), which the schema derivation does not reach, so the
  * redactor names them (`integration/connector-credential-redaction.ts`).
+ *
+ * `package` is a container of items, so its redactor asks each item's own
+ * redactor through this same lookup (`package-manifest-redaction.ts`): what a
+ * type withholds at its own door it withholds inside a package too, a redactor
+ * a plugin registers included. It reads the collections `PLURAL_TO_SINGULAR`
+ * names; a type collected under another key (`objectExtensions`,
+ * `picklistExtensions`) has no redactor today and would need its row there.
  */
 const BUILTIN_METADATA_TYPE_REDACTORS: Record<string, MetadataTypeRedactor> = {
   datasource: redactDatasourceItem,
   connector: redactConnectorItem,
+  package: (item) => redactPackageItem(item, getMetadataTypeRedactor),
 };
 
 /** Runtime-extensible overlay populated via `registerMetadataTypeRedactor`. */
@@ -345,6 +354,21 @@ export function getMetadataTypeCarryForwardRetirement(type: string): MetadataCar
   return Object.prototype.hasOwnProperty.call(BUILTIN_CARRY_FORWARD_RETIREMENTS, type)
     ? BUILTIN_CARRY_FORWARD_RETIREMENTS[type]
     : undefined;
+}
+
+/**
+ * What to store when a served package manifest comes back over the same
+ * version: `incoming`, with the stored value at every place the read withheld
+ * it and the author left as served. `served` is what the read gives this
+ * caller for `stored`. The rule, item by item, is `restorePackageValues`'
+ * (`package-manifest-redaction.ts`).
+ */
+export function restoreWithheldPackageValues(
+  incoming: Record<string, unknown>,
+  stored: Record<string, unknown>,
+  served: Record<string, unknown>,
+): Record<string, unknown> {
+  return restorePackageValues(incoming, stored, served, getMetadataTypeRedactor, getMetadataTypeCarryForwardRetirement);
 }
 
 /**

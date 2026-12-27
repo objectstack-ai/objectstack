@@ -7,6 +7,7 @@
  */
 
 import React from 'react';
+import type { RecordHeaderDrawnActions } from './record-header-drawn-actions';
 
 /**
  * The record's one-row header (objectstack#35593): the bar a host draws at the
@@ -48,6 +49,12 @@ export interface RecordHeaderBar {
 
 export const RecordHeaderBarContext = React.createContext<RecordHeaderBar | null>(null);
 
+/** The open state of the record header's `⋯`, spread on the menu that draws it. */
+export interface RecordHeaderMoreMenu {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
 /**
  * What the pieces of the record's own button group are, handed to a host's
  * `group` (objectstack#35593).
@@ -65,6 +72,12 @@ export interface RecordHeaderGroupParts {
    * when the record has none.
    */
   recordMenuItems: React.ReactNode;
+  /**
+   * Whether the header's `⋯` is open. A group that draws a `⋯` of its own in
+   * the record's place spreads it on that menu, so a menu opened before the
+   * state arrived is still open after it.
+   */
+  moreMenu?: RecordHeaderMoreMenu;
   /** `row` in the header, `bar` on a phone's bottom bar. */
   face: 'row' | 'bar';
 }
@@ -94,6 +107,13 @@ export interface RecordHeaderState {
    */
   stage?: (parts: RecordHeaderStageParts) => React.ReactNode;
   /**
+   * Whether the header's `⋯` is open, remembered by the host: a header drawn
+   * in the place of an earlier one (the object's own page arrives after the
+   * default one is drawn) starts from it, so the menu the reader opened is
+   * still open. Told each time the reader opens or closes the menu.
+   */
+  moreMenu?: RecordHeaderMoreMenu;
+  /**
    * The name the header gives the record, where the host knows a better one
    * than the object's declared title: a record that stands for another record
    * (an approval request) is named by the record it stands for. Absent, or
@@ -109,6 +129,13 @@ export interface RecordHeaderState {
    * object's own.
    */
   actionLayout?: { readonly pinned: readonly string[]; readonly more?: readonly string[] };
+  /**
+   * Told which entries the header draws, in its order (objectstack#43809):
+   * the buttons, the `⋯` with the host's refresh, and a state's levers where
+   * the state reports them. The console's command palette lists them. Absent:
+   * nobody is told.
+   */
+  drawnActions?: RecordHeaderDrawnActions;
 }
 
 /**

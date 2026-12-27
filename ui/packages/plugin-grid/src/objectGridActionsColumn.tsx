@@ -7,7 +7,7 @@
 import React from 'react';
 import type { ObjectGridSchema } from '@object-ui/types';
 import { useAction, usePredicateScope, useCapabilityGate } from '@object-ui/react';
-import { isActionSwitchedOff } from '@object-ui/core';
+import { isActionSwitchedOff, statedActionRecord } from '@object-ui/core';
 import { PINNED_RIGHT_SEAM_SHADOW_CLASSES } from '@object-ui/components';
 import { resolveRowRecordCrudAffordance } from './rowCrudAffordances';
 import { useRecordCrudVerdicts } from './hooks/useRecordCrudVerdicts';
@@ -177,7 +177,7 @@ export function resolveObjectGridRowActionOffer({
  * `ObjectGrid` calls it where these lines used to stand.
  */
 export function resolveObjectGridActionsColumn({
-  schema, data, objectSchema, persistedColumns, operations, resolvedRowActionDefs,
+  schema, data, objectName, objectSchema, persistedColumns, operations, resolvedRowActionDefs,
   wantEditAction, wantDeleteAction, mayInvokeRowAction, rowOperations, canEdit, canDelete,
   recordVerdict, approvalLocks, demandRowActions, predicateScope, onEdit, onDelete, editPredicates,
   deletePredicates, executeAction, setRefreshKey, t, foldInlineRowActions = false, drawRowControls = true,
@@ -190,6 +190,8 @@ export function resolveObjectGridActionsColumn({
    * (`RowActionMenuProps.onActionsDemand`).
    */
   demandRowActions: () => void;
+  /** The object the grid's rows are records of. */
+  objectName: string | undefined;
   executeAction: ReturnType<typeof useAction>['execute'];
   setRefreshKey: React.Dispatch<React.SetStateAction<number>>;
   t: ReturnType<typeof useGridTranslation>['t'];
@@ -205,7 +207,7 @@ export function resolveObjectGridActionsColumn({
   /**
    * objectstack#40009 — where the row's actions are drawn: `'column'`, the
    * right-pinned Actions column; `'overlay'`, a column of no width whose cells
-   * hold the actions at the row's right edge, shown on hover, on focus and
+   * hold the actions at the row's end edge, shown on hover, on focus and
    * while the row's menu is open (`./objectGridRowActionsOverlay`). `ObjectGrid`
    * passes `'overlay'` when its host asks for it and while the table overflows.
    */
@@ -301,7 +303,10 @@ export function resolveObjectGridActionsColumn({
           dispatch.actionParams = rawParams;
         }
         dispatch.params = { _rowRecord: r };
-        void executeAction(dispatch).then(res => {
+        // The runner's record is the page's, if any: the page a modal opens is
+        // told the row (objectstack#45410).
+        const stated = statedActionRecord(dispatch, objectName, r);
+        void (stated ? executeAction(dispatch, stated) : executeAction(dispatch)).then(res => {
           if (res?.success) setRefreshKey(k => k + 1);
         });
       },
@@ -332,7 +337,7 @@ export function resolveObjectGridActionsColumn({
           // overflow the fixed-width cell and the leftmost button gets cut off.
           fitContent: true,
           align: 'right',
-          // Stick to the right edge so the actions stay reachable when a wide table
+          // Stick to the end edge so the actions stay reachable when a wide table
           // scrolls horizontally (otherwise the last column sits past the scroll
           // extent and is hidden). Excluded from the frozen-column decision below so
           // this auto-pin doesn't cancel the default left-freeze of the first column.
@@ -350,9 +355,9 @@ export function resolveObjectGridActionsColumn({
   const hasPinnedColumns = pinnedLeftCols.length > 0 || pinnedRightCols.length > 0;
   // Both carry the shared seam shadow (objectui#12708): inside the grouped
   // grid's one scroller (a `seam="pinned"` overflow box) a right-pinned cell
-  // draws it on its own left edge while columns remain to the right. Outside
+  // draws it on its own start edge while columns remain past it. Outside
   // such a box it stays invisible, and `data-table` places its own.
-  const rightPinnedClasses = `sticky right-0 z-10 bg-background border-l border-border ${PINNED_RIGHT_SEAM_SHADOW_CLASSES}`;
+  const rightPinnedClasses = `sticky end-0 z-10 bg-background border-s border-border ${PINNED_RIGHT_SEAM_SHADOW_CLASSES}`;
   // A body cell also layers the row's `--os-row-tint` (set by `useRowColor`)
   // over its opaque `bg-background`, so a tinted row's colour reaches its
   // right-pinned cells while they stay opaque over the content scrolling
@@ -360,7 +365,7 @@ export function resolveObjectGridActionsColumn({
   // `STICKY_ROW_TINT` for its frozen cells; an untinted row resolves it to
   // nothing.
   const rightPinnedCellClasses =
-    `sticky right-0 z-10 bg-background bg-[image:linear-gradient(var(--os-row-tint,transparent),var(--os-row-tint,transparent))] border-l border-border ${PINNED_RIGHT_SEAM_SHADOW_CLASSES}`;
+    `sticky end-0 z-10 bg-background bg-[image:linear-gradient(var(--os-row-tint,transparent),var(--os-row-tint,transparent))] border-s border-border ${PINNED_RIGHT_SEAM_SHADOW_CLASSES}`;
   // The `_actions` column is auto-pinned right (above), so it must be excluded
   // from the frozen-column decision — otherwise every list with row actions
   // would trip `hasPinnedColumns` and lose the implicit left-freeze of its

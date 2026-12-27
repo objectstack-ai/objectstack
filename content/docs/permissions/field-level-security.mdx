@@ -170,8 +170,7 @@ fields: {
   read-only still apply when the record is saved.
 - **Union without deny is unchanged.** A matched conditioned lock is still
   out-voted by another set's unconditioned `editable: true`; an entry
-  without `when` votes on every row, as before (ADR-0066 ⑧, note of
-  2026-10-26).
+  without `when` votes on every row, as before.
 - **Validated at authoring.** `objectstack validate` judges `when` like an
   RLS predicate (`rls-predicate-*` findings on `permissions[].fields[].when`):
   the fields it names must exist on the entry's object, no cross-object
@@ -180,10 +179,10 @@ fields: {
   row under **When (edit)**, in the same CEL editor as the row-level security
   clauses, linted the same way; a condition the publish gate would refuse
   holds the save. Switching **Read** off clears the condition, and the
-  **Read-only all** / **Write all** shortcuts keep it. A field row with no
-  rule shows the object's own Read / Edit in grey, marked as following the
-  object; a click or a shortcut writes a rule only for the boxes it changes,
-  and **Clear** returns the visible rows to the object grant.
+  **Read-only all** / **Write all** shortcuts keep it. The object's **Fields**
+  list holds only the fields the set has a rule for: a field that is not in it
+  follows the object's own Read / Edit. **Restrict a field** adds one, and
+  **Clear** takes the rules off again.
 
 For an administrator's walk-through (the editor path, the matching metadata,
 and when a validation rule is the better tool), see the recipe
@@ -318,8 +317,8 @@ nothing they could not already infer.
 rule pass through untouched — readable *and* writable. Permission sets
 only constrain fields they explicitly enumerate, and field grants union
 most-permissively across a user's sets (one set's `readable: true`
-out-votes another set's `false`). Until a subtractive muting layer lands
-(ADR-0066 ⑧), a `{ readable: false }` rule masks the field only as long
+out-votes another set's `false`). Until a subtractive muting layer lands,
+a `{ readable: false }` rule masks the field only as long
 as **no other set the user holds** declares it `readable: true` or carries
 `viewAllFields` on that object (View All and Modify All cast no field vote)
 — so

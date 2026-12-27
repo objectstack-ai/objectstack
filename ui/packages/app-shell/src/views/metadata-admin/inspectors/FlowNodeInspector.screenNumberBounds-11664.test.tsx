@@ -57,6 +57,13 @@ import { jsonSchemaToFlowFields } from './json-schema-to-fields';
 import type { FlowConfigColumn } from './flow-node-config';
 import type { MetadataSelection } from '../preview-registry';
 import { ScreenConfigSchema } from '@objectstack/spec/automation';
+// The inspector and the screen preview reach these by a dynamic import;
+// paying their first loads here, at collection, keeps them out of a clocked
+// case (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 /** The `screen` descriptor's `configSchema` — see the file header for where it is read from. */
 const SCREEN_CONFIG_SCHEMA = {
@@ -102,7 +109,7 @@ const SCREEN_CONFIG_SCHEMA = {
         },
       },
     },
-    waitForInput: { type: 'boolean', title: 'Wait for input', description: 'Pause to show this screen even with no fields (a message / confirmation). A field-less screen with this off is a server pass-through.' },
+    waitForInput: { type: 'boolean', title: 'Stop for the user to confirm', description: 'On by default. When off, a text-only page is skipped and the user never sees it.' },
     objectName: { type: 'string', title: 'Object form', xRef: { kind: 'object' }, description: 'Render this object’s full create/edit form (incl. master-detail) instead of a flat field list.' },
     idVariable: { type: 'string', title: 'Saved-record variable', description: 'Object form only: variable bound to the saved record’s id, for later steps.' },
     mode: { type: 'string', enum: ['create', 'edit'], default: 'create', title: 'Form mode', description: 'Object form only.' },

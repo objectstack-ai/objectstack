@@ -3,13 +3,13 @@
 /**
  * Per-run fixed cost of one sandboxed hook, under a loaded host heap.
  *
- * Every invocation instantiates a fresh WebAssembly module with its own linear
- * memory (ADR-0102 D2 invariant). What that costs depends on the HOST's heap,
- * not the hook: allocating a new module and memory makes V8 collect garbage,
- * and a collection over a few hundred MB of live server heap costs far more
- * than one over a small test process. A benchmark with an empty heap does not
- * see it, so this one keeps a fixed ballast of live objects alive while it
- * measures (#41727).
+ * Every invocation instantiates a fresh WebAssembly module in a memory no other
+ * running body reaches (ADR-0102 D2 invariant). A memory allocated per run makes
+ * V8 collect garbage, and a collection over a few hundred MB of live server heap
+ * costs far more than one over a small test process; that is why the runner keeps
+ * memories for later runs (`sandbox-memory.ts`). A benchmark with an empty heap
+ * does not see the difference, so this one keeps a fixed ballast of live objects
+ * alive while it measures (#41727): the three sizes should read alike.
  *
  * Run: `pnpm --filter @objectstack/runtime exec vitest bench --run src/sandbox/quickjs-runner.heap.bench.ts`
  *
@@ -49,7 +49,7 @@ function layBallast(mb: number): void {
 
 for (const mb of [0, 100, 400]) {
   describe(`one sandboxed hook run, +${mb} MB of live ballast on the host heap`, () => {
-    bench('fresh module + fresh memory per run', runHook, {
+    bench('fresh module, memory from the runner', runHook, {
       time: 3_000,
       warmupIterations: 10,
       setup: () => layBallast(mb),

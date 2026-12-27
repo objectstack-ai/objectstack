@@ -388,15 +388,15 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
       }
     }
     // PageView uses it twice on the same button (title + aria-label) and
-    // RelatedList four times in four different affordances (the picker title,
-    // the compact card's icon-only ＋, objectstack#27055; the enlarged face's
-    // toolbar Add, objectstack#27524; the related tab's one 「+ 添加」 entry,
-    // whose picker and New branches share one fallback, objectstack#35601) —
+    // RelatedList three times in three different affordances (the compact
+    // card's icon-only ＋, objectstack#27055; the table face's toolbar Add;
+    // the picker's own name, which its title and the related tab's entry
+    // share, objectstack#45922) —
     // the counts are pinned so a silent drop of one of them is visible. AppContent's two record-save toast
     // sites share one message builder since objectstack-ai/objectstack#26172,
     // so its fallback label is written once.
     expect(sourceOf(PAGE_VIEW).split("t('common.editInStudio', { defaultValue: 'Edit in App Studio' })").length - 1).toBe(2);
-    expect(sourceOf(RELATED_LIST).split("t('detail.add', { defaultValue: 'Add' })").length - 1).toBe(4);
+    expect(sourceOf(RELATED_LIST).split("t('detail.add', { defaultValue: 'Add' })").length - 1).toBe(3);
     expect(sourceOf(APP_CONTENT).split("t('common.record', { defaultValue: 'Record' })").length - 1).toBe(1);
   });
 
@@ -481,7 +481,7 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
       expect(at(builtInLocales.de, 'gantt.linkEnd.end')).toBe('Ende');
       expect(at(builtInLocales['zh-Hans'], 'gantt.linkType.fs')).toBe('完成 → 开始');
       expect(at(builtInLocales['zh-Hans'], 'gantt.linkEnd.start')).toBe('开始');
-      expect(at(builtInLocales.ar, 'gantt.linkType.fs')).toBe('نهاية → بداية');
+      expect(at(builtInLocales.ar, 'gantt.linkType.fs')).toBe('نهاية ← بداية');
       expect(at(builtInLocales.ar, 'gantt.linkEnd.start')).toBe('بداية');
       expect(at(builtInLocales.ar, 'gantt.linkEnd.end')).toBe('نهاية');
     });
@@ -693,13 +693,13 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
     expect(at(builtInLocales['zh-Hans'], 'common.edit')).toBe('编辑');
     expect(at(builtInLocales['zh-Hans'], 'common.editInStudio')).toBe('在应用搭建中编辑');
 
-    // `on this instance` — ru and ar both render instance/deployment with their
-    // own environment word, and have done so consistently.
+    // `on this instance` — ru renders instance/deployment as "this system", ar as
+    // "this deployment". Until objectstack#44163 ru used its environment word here.
     // objectui#12600 renamed the row "Local development instance"; the en word
     // is still "instance", and ru/ar still use their environment word.
     expect(at(builtInLocales.en, 'auth.login.devAdminHint.title')).toBe('Local development instance');
-    expect(at(builtInLocales.ru, 'approvalsInbox.recallUnavailable')).toBe('Отзыв недоступен в этой среде.');
-    expect(at(builtInLocales.ru, 'workspace.multiOrgDisabled')).toContain('в этой среде');
+    expect(at(builtInLocales.ru, 'approvalsInbox.recallUnavailable')).toBe('Отзыв недоступен в этой системе.');
+    expect(at(builtInLocales.ru, 'workspace.multiOrgDisabled')).toContain('в этой системе');
     // The Connect an AI Assistant page rewrote this title in plain words; it keeps the word.
     expect(at(builtInLocales.ar, 'connectAgent.disabled.title')).toContain('في هذا النشر');
     expect(at(builtInLocales.ar, 'workspace.multiOrgDisabled')).toContain('في هذا النشر');
@@ -837,16 +837,16 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
   });
 
   it('detail.concurrentUpdateRecordLabel is grammatical in the sentence that embeds it', () => {
-    // This value is not a label on its own: `ConcurrentUpdateDialog` splits
-    // `detail.concurrentUpdateDescription` on `{{field}}` and renders it bolded in
-    // the gap, so the pack value has to fit whatever case/preposition precedes
+    // This value is not a label on its own: `ConcurrentUpdateDialog` fills
+    // the `{{field}}` of `detail.concurrentUpdateDescription` with it and bolds it
+    // there, so the pack value has to fit whatever case/preposition precedes
     // the hole. `de` needs the DATIVE (…Version **von** {{field}}) where its
     // sibling `detail.deleteConfirmation` uses the accusative, and `ru` needs the
     // GENITIVE (…версию {{field}}). This is why the value is not simply the
     // pack's word for "record".
     const dialog = sourceOf(OCC_DIALOG);
     expect(dialog).toContain("const descriptionTemplate = t('detail.concurrentUpdateDescription', { field: '{{field}}' });");
-    expect(dialog).toContain("const [beforeField, afterField] = descriptionTemplate.split('{{field}}');");
+    expect(dialog).toContain('const description = interpolateNames(descriptionTemplate, { field: fieldLabel });');
     expect(dialog).toContain("const fieldLabel = conflict?.label || conflict?.field || '';");
     expect(sourceOf(SAVE_BAR)).toContain("label: t('detail.concurrentUpdateRecordLabel', { defaultValue: 'this record' }),");
 

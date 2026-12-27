@@ -18,7 +18,7 @@ ObjectStack does not ship a base error class — there is no `ObjectStackError`
 export. Instead, define a small server-side helper that extends the native
 `Error` and carries the fields from the `EnhancedApiError` schema (`code`,
 `httpStatus`, `fields`; `category` is optional). The valid `code` values are
-SCREAMING_SNAKE (ADR-0112): a `StandardErrorCode` member (e.g. `VALIDATION_ERROR`,
+SCREAMING_SNAKE: a `StandardErrorCode` member (e.g. `VALIDATION_ERROR`,
 `RESOURCE_CONFLICT`, `PERMISSION_DENIED`) or a code your package registered in
 `ERROR_CODE_LEDGER` (see `@objectstack/spec/api`).
 
@@ -70,7 +70,7 @@ class InvalidStatusTransitionError extends AppError {
 ```
 
 <Callout type="tip">
-**Error Codes:** The top-level `code` is SCREAMING_SNAKE (`StandardErrorCode` or a ledger-registered code). Per-field `code` values are a **separate, lowercase catalog** — `FieldErrorCode`, closed, naming the constraint the value violated (`required`, `max_length`, `invalid_transition`, …). See the [Error Catalog](/docs/api/error-catalog#field-level-codes); the two vocabularies and why they differ are ADR-0114. Use the `category` and `httpStatus` that match — `ErrorHttpStatusMap` in `@objectstack/spec/api` maps each category to its HTTP status.
+**Error Codes:** The top-level `code` is SCREAMING_SNAKE (`StandardErrorCode` or a ledger-registered code). Per-field `code` values are a **separate, lowercase catalog** — `FieldErrorCode`, closed, naming the constraint the value violated (`required`, `max_length`, `invalid_transition`, …). See the [Error Catalog](/docs/api/error-catalog#field-level-codes) for the two vocabularies and why they differ. Use the `category` and `httpStatus` that match — `ErrorHttpStatusMap` in `@objectstack/spec/api` maps each category to its HTTP status.
 </Callout>
 
 ---
@@ -169,8 +169,8 @@ import { zodIssuesToFields } from '@objectstack/spec/api';
 // Map a ZodError onto an AppError carrying field-level errors.
 //
 // Do NOT hand-roll this mapping, and do not reach for a top-level code here: a
-// per-field `code` is a `FieldErrorCode` naming the CONSTRAINT the value violated
-// (ADR-0114), and Zod's own issue codes are Zod's API rather than the wire's.
+// per-field `code` is a `FieldErrorCode` naming the CONSTRAINT the value violated,
+// and Zod's own issue codes are Zod's API rather than the wire's.
 // `zodIssuesToFields` does the translation the platform's own routes use —
 // `too_small` becomes `min_length` / `min_value` / `min_items` depending on what
 // was too small, and a MISSING property becomes `required` instead of the
@@ -179,7 +179,7 @@ import { zodIssuesToFields } from '@objectstack/spec/api';
 // One entry per issue is the common case, NOT a guarantee: Zod folds a failed
 // `z.union` into a single issue whose message is the bare "Invalid input", so a
 // union failure produces the entries of the branch that explains it, addressed
-// with the union's own path (#5014). That bare "Invalid input" entry itself
+// with the union's own path. That bare "Invalid input" entry itself
 // (`invalid_shape`) is dropped whenever an entry below explains it, and kept
 // only when nothing does, where it is the whole answer. Read entries by `field`
 // and `code`, never by position, and read `fields.length` as the number of

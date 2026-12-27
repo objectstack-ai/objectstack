@@ -49,9 +49,11 @@ import type { ObjectStackProtocolImplementation, BatchDataLoopOutcome, BatchData
 import { byIdUpdateRecord, rowRequiredIdError, toRowApiError } from './protocol.js';
 import type { BatchUpdateRequest, BatchUpdateResponse, DeleteManyDataRequest, UpdateManyDataRequest } from '@objectstack/spec/api';
 import type { DroppedFieldsEvent, EngineQueryOptionsParsed } from '@objectstack/spec/data';
-import type { ISecurityService } from '@objectstack/spec/contracts';
-import { engineCanRollBack, recordNotFoundError } from '@objectstack/core';
+import type { IDataDriver, ISecurityService, SaveReceipt, StoredSaveRecord } from '@objectstack/spec/contracts';
+import { engineCanRollBack, engineCanSaveWhole, isSaveUnitOver, recordNotFoundError, saveUnitOf } from '@objectstack/core';
 import { omitInternalFieldsFromWriteResponse } from './write-response-internal-fields.js';
+import { writeAtVersion } from './protocol-record-reads.js';
+import { StoredRows } from './stored-rows.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { staleSummaryAnswerLines, staleSummaryRefusalOrThrow, withEarnedAnswer, type SummaryRecomputeRefusal } from '@objectstack/types';
 import {
@@ -159,6 +161,7 @@ async function callerMayReadObject(
 export interface BatchDataHost {
     assertObjectRegistered: ObjectStackProtocolImplementation['assertObjectRegistered'];
     assertRecordExists: ObjectStackProtocolImplementation['assertRecordExists'];
+    assertVersionMatch: ObjectStackProtocolImplementation['assertVersionMatch'];
     buildBatchDataResponse: ObjectStackProtocolImplementation['buildBatchDataResponse'];
     buildDeleteManyResponse: ObjectStackProtocolImplementation['buildDeleteManyResponse'];
     buildRolledBackBatchResponse: ObjectStackProtocolImplementation['buildRolledBackBatchResponse'];
@@ -166,6 +169,7 @@ export interface BatchDataHost {
     readonly engine: ObjectStackProtocolImplementation['engine'];
     readonly getServicesRegistry: ObjectStackProtocolImplementation['getServicesRegistry'];
     locateBatchCause: ObjectStackProtocolImplementation['locateBatchCause'];
+    probeRecord: ObjectStackProtocolImplementation['probeRecord'];
     reconcileStoppedBatch: ObjectStackProtocolImplementation['reconcileStoppedBatch'];
     runAtomicBatch: ObjectStackProtocolImplementation['runAtomicBatch'];
     runAtomicBatchData: ObjectStackProtocolImplementation['runAtomicBatchData'];
@@ -177,8 +181,8 @@ export interface BatchDataHost {
 /** The body of `ObjectStackProtocolImplementation#batchData`; the method's docblock there is its contract. */
 export async function batchData(
     this: Pick<BatchDataHost, 'assertObjectRegistered' | 'buildBatchDataResponse' | 'engine' | 'getServicesRegistry' | 'runAtomicBatchData' | 'runBatchDataLoop'>,
-    request: { object: string, request: BatchUpdateRequest, context?: any }): Promise<BatchUpdateResponse> {
-    const { object, request: batchReq, context } = request;
+    request: { object: string, request: BatchUpdateRequest, context?: any, receipt?: SaveReceipt }): Promise<BatchUpdateResponse> {
+    const { object, request: batchReq, context, receipt } = request;
     this.assertObjectRegistered(object); // [#3770]
     const { operation, records, options } = batchReq;
 
@@ -226,7 +230,7 @@ export async function batchData(
     // existing caller's failure semantics. The declaration is aligned to
     // the enforced value instead; see the schema's note.
     if (options?.atomic === true) {
-        return await this.runAtomicBatchData({ object, operation, records, options, batchSchema, context, ...(matchPlan ? { matchPlan } : {}) });
+        return await this.runAtomicBatchData({ object, operation, records, options, batchSchema, context, ...(receipt ? { receipt } : {}), ...(matchPlan ? { matchPlan } : {}) });
     }
 
     const outcome = await this.runBatchDataLoop({ object, operation, records, options, batchSchema, context, atomic: false, ...(matchPlan ? { matchPlan } : {}) });
@@ -244,12 +248,20 @@ export async function runAtomicBatchData(
     batchSchema: any;
     context: any;
     matchPlan?: MatchFieldsUpsertPlan;
+    /** [#44544] The caller's key for this save. A repeat throws, with the first save's records on the error (`storedSaveRecordsOf`). */
+    receipt?: SaveReceipt;
 }): Promise<BatchUpdateResponse> {
-    const { object, operation, records, options, batchSchema, context, matchPlan } = args;
+    const { object, operation, records, options, batchSchema, context, matchPlan, receipt } = args;
+    let stored: StoredSaveRecord[] = [];
     return await this.runAtomicBatch({
         object,
         context,
-        runLoop: (trxCtx) => this.runBatchDataLoop({ object, operation, records, options, batchSchema, context: trxCtx, atomic: true, ...(matchPlan ? { matchPlan } : {}) }),
+        oneSave: receipt ? { ...receipt, records: () => stored } : true,
+        runLoop: async (trxCtx) => {
+            const outcome = await this.runBatchDataLoop({ object, operation, records, options, batchSchema, context: trxCtx, atomic: true, ...(matchPlan ? { matchPlan } : {}) });
+            stored = outcome.results.map(({ id }) => ({ object, id: String(id ?? ''), action: operation }));
+            return outcome;
+        },
         onCommit: (outcome) => this.buildBatchDataResponse(operation, records, options, outcome),
         onRollback: (outcome) => this.buildRolledBackBatchResponse(operation, records, outcome),
     });
@@ -261,11 +273,13 @@ export async function runAtomicBatch(
     args: {
     object: string;
     context: any;
+    /** [#44542] `batchData`'s, which also runs in a short transaction (ADR-0119 D4). The others keep their refusal there. */
+    oneSave?: boolean | SaveReceipt;
     runLoop: (trxCtx: any) => Promise<BatchDataLoopOutcome>;
     onCommit: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;
     onRollback: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;
 }): Promise<BatchUpdateResponse> {
-    const { object, context, runLoop, onCommit, onRollback } = args;
+    const { object, context, oneSave, runLoop, onCommit, onRollback } = args;
 
     // Two-level probe, shared with the ADR-0119 D2 migration-journal runner
     // as `engineCanRollBack` (#4617). `engine.transaction()` runs the
@@ -280,9 +294,12 @@ export async function runAtomicBatch(
     // condition written twice, and two copies of "can this runtime actually
     // roll back?" drift by one clause and leave one caller believing it has
     // atomicity it does not have.
-    const engineTx = engineCanRollBack(this.engine)
-        ? this.engine.transaction.bind(this.engine)
-        : undefined;
+    let engineTx: typeof this.engine.transaction | undefined;
+    if (oneSave) {
+        if (engineCanSaveWhole(this.engine)) engineTx = saveUnitOf(this.engine, oneSave === true ? undefined : oneSave);
+    } else if (engineCanRollBack(this.engine)) {
+        engineTx = this.engine.transaction.bind(this.engine);
+    }
 
     if (!engineTx) {
         // REFUSE, do not degrade. A caller that asked for atomicity is
@@ -293,7 +310,9 @@ export async function runAtomicBatch(
         // rather than registering an ADR-0112 synonym.
         const err: any = new Error(
             `Atomic batch on '${object}' requires engine transaction support; this runtime cannot roll back. ` +
-            `Retry without options.atomic, or probe capabilities.transactionalBatch on /discovery first.`,
+            (engineCanSaveWhole(this.engine)
+                ? `Send the rows to the object's batch route instead, which can run them as one save here.`
+                : `Retry without options.atomic, or probe capabilities.transactionalBatch on /discovery first.`),
         );
         err.status = 501;
         err.code = 'NOT_IMPLEMENTED';
@@ -312,7 +331,7 @@ export async function runAtomicBatch(
                 throw ABORT;
             }
             return onCommit(outcome);
-        }, context));
+        }, context, oneSave ? { require: true } : undefined));
     } catch (err) {
         if (err === ABORT && aborted) {
             return onRollback(aborted);
@@ -407,7 +426,7 @@ async function inSummaryBatch(
 
 /** The body of `ObjectStackProtocolImplementation#runBatchDataLoop`; the method's docblock there is its contract. */
 export async function runBatchDataLoop(
-    this: Pick<BatchDataHost, 'assertRecordExists' | 'engine' | 'getServicesRegistry'>,
+    this: Pick<BatchDataHost, 'assertRecordExists' | 'assertVersionMatch' | 'engine' | 'getServicesRegistry' | 'probeRecord'>,
     args: BatchDataLoopArgs,
 ): Promise<BatchDataLoopOutcome> {
     // [#33795] The UPDATE arm is one roll-up batch, as `runUpdateManyLoop` is:
@@ -435,7 +454,7 @@ interface BatchDataLoopArgs {
 
 /** The per-row loop of {@link runBatchDataLoop}, every operation's arm. */
 async function runBatchDataRows(
-    this: Pick<BatchDataHost, 'assertRecordExists' | 'engine' | 'getServicesRegistry'>,
+    this: Pick<BatchDataHost, 'assertRecordExists' | 'assertVersionMatch' | 'engine' | 'getServicesRegistry' | 'probeRecord'>,
     args: BatchDataLoopArgs,
 ): Promise<BatchDataLoopOutcome> {
     const { object, operation, records, options, batchSchema, context, atomic, matchPlan } = args;
@@ -457,6 +476,19 @@ async function runBatchDataRows(
     // `callerMayReadObject`), asked at most once per loop: the object and the
     // context are the loop's, so every row gets the same answer.
     let objectReadable: Promise<boolean> | undefined;
+
+    // [#43693] The by-id update every updating arm below makes, at the version
+    // the row names (`writeAtVersion`): a stale one throws `CONCURRENT_UPDATE`,
+    // which the loop's catch reports as this row's error. `dropped` is the
+    // attempt that landed: a second attempt starts it over.
+    const updateRow = async (id: string, row: BatchUpdateRequest['records'][number]) => {
+        const dropped: DroppedFieldsEvent[] = [];
+        const written = await writeAtVersion(this, { object, id, expectedVersion: row.expectedVersion, context }, (expect) => {
+            dropped.length = 0;
+            return this.engine.update(object, row.data || {}, { where: { id }, onFieldsDropped: (e: DroppedFieldsEvent) => { dropped.push(e); }, ...ctxOpt, ...expect } as any);
+        }).catch((e: unknown) => landedDespiteStaleSummary(e, atomic, object));
+        return { updated: byIdUpdateRecord(written), dropped };
+    };
 
     // [#4793] `index` is the row's position in the REQUEST array — the
     // correlation a caller needs for failure rows that carry no id.
@@ -483,8 +515,7 @@ async function runBatchDataRows(
                 case 'update': {
                     if (!record.id) throw rowRequiredIdError('update');
                     // [#3455] Collect the engine's LEGAL write strips per row.
-                    const dropped: DroppedFieldsEvent[] = [];
-                    const updated = byIdUpdateRecord(await this.engine.update(object, record.data || {}, { where: { id: record.id }, onFieldsDropped: (e: DroppedFieldsEvent) => { dropped.push(e); }, ...ctxOpt } as any).catch((e: unknown) => landedDespiteStaleSummary(e, atomic, object)));
+                    const { updated, dropped } = await updateRow(record.id, record);
                     // [#5088] Same existence answer as `updateMany` and the
                     // single-record PATCH, and in the same place: AFTER the
                     // engine has judged the write (its refusals, then its
@@ -508,8 +539,7 @@ async function runBatchDataRows(
                         // record.
                         const arm = await matchFieldsUpsertArm({ engine: this.engine, object, record, index, plan: matchPlan, batchSchema, context });
                         if ('updateId' in arm) {
-                            const dropped: DroppedFieldsEvent[] = [];
-                            const updated = byIdUpdateRecord(await this.engine.update(object, record.data || {}, { where: { id: arm.updateId }, onFieldsDropped: (e: DroppedFieldsEvent) => { dropped.push(e); }, ...ctxOpt } as any).catch((e: unknown) => landedDespiteStaleSummary(e, atomic, object)));
+                            const { updated, dropped } = await updateRow(arm.updateId, record);
                             if (updated == null) await this.assertRecordExists(object, arm.updateId, context);
                             omitInternalFieldsFromWriteResponse(batchSchema, updated); // [#7823]
                             results.push({ id: arm.updateId, success: true, data: updated, index, ...(dropped.length > 0 ? { droppedFields: dropped } : {}) });
@@ -599,8 +629,7 @@ async function runBatchDataRows(
                             ? await this.engine.findOne(object, callerRead)
                             : null;
                         if (existing) {
-                            const dropped: DroppedFieldsEvent[] = [];
-                            const updated = byIdUpdateRecord(await this.engine.update(object, record.data || {}, { where: { id: record.id }, onFieldsDropped: (e: DroppedFieldsEvent) => { dropped.push(e); }, ...ctxOpt } as any).catch((e: unknown) => landedDespiteStaleSummary(e, atomic, object)));
+                            const { updated, dropped } = await updateRow(record.id, record);
                             omitInternalFieldsFromWriteResponse(batchSchema, updated); // [#7823]
                             results.push({ id: record.id, success: true, data: updated, index, ...(dropped.length > 0 ? { droppedFields: dropped } : {}) });
                         } else {
@@ -642,7 +671,10 @@ async function runBatchDataRows(
                     // inference from a falsy return, so a third-party driver
                     // that answers with the deleted row is not turned into a
                     // spurious 404.
-                    const deleted = await this.engine.delete(object, { where: { id: record.id }, ...ctxOpt } as any).catch((e: unknown) => landedDespiteStaleSummary(e, atomic, object));
+                    // [#43693] At the version the row names, as `updateRow` writes.
+                    const deleted = await writeAtVersion(this, { object, id: record.id, expectedVersion: record.expectedVersion, context },
+                        (expect) => this.engine.delete(object, { where: { id: record.id }, ...ctxOpt, ...expect } as any))
+                        .catch((e: unknown) => landedDespiteStaleSummary(e, atomic, object));
                     if (deleted === false) throw recordNotFoundError(object, record.id, context);
                     // [#19433] The SECOND half of this site, and the THIRD and
                     // last of the by-id delete doors to learn it — the
@@ -712,6 +744,9 @@ async function runBatchDataRows(
                     failed++;
             }
         } catch (err: any) {
+            // [#44542] The short transaction is over: that answers the whole
+            // request, and no row is to blame for it.
+            if (atomic && isSaveUnitOver(err)) throw err;
             // [#8502] `operation` is the request's own verb, so a mixed
             // batch's withheld rows each name what THEY were doing.
             results.push({ id: record.id, success: false, index, errors: [toRowApiError(err, rowOperationFailureFallback(operation))] });
@@ -906,11 +941,11 @@ export async function insertManyData(
     // channel from the batch-level union below, which still names no row.
     // Passed through as the engine answers it; ⛔ nothing here derives a
     // row's drops from the union.
-    const outcomes: Array<{ ok: boolean; record?: any; error?: unknown; droppedFields?: DroppedFieldsEvent[] }> = await engineInsertMany.call(
-        this.engine,
-        request.object,
+    const outcomes: Array<{ ok: boolean; record?: any; error?: unknown; droppedFields?: DroppedFieldsEvent[] }> = await new StoredRows().insertMany(
         request.records,
         opts,
+        // [#44337] Rows stored before a later failure are outcomes too, so no caller inserts them again.
+        (asking) => engineInsertMany.call(this.engine, request.object, request.records, asking),
     );
     // [#7823] Per-outcome ingress strip — the partial-success face hands
     // each written row back as `outcomes[i].record`, so each is the same
@@ -927,6 +962,21 @@ export async function insertManyData(
         outcomes,
         ...(merged.length > 0 ? { droppedFields: merged } : {}),
     };
+}
+
+/**
+ * [#44981] The body of `ObjectStackProtocolImplementation#databaseMakesKey`: the
+ * driver's own answer. `false` where the engine names no driver for the object
+ * or the driver has no such member, as `IDataDriver` says to read its absence.
+ */
+export async function databaseMakesKey(
+    this: Pick<BatchDataHost, 'engine'>,
+    request: { object: string, context?: any }): Promise<boolean> {
+    const driver = (this.engine as { getDriverForObject?: (object: string) => IDataDriver | undefined })
+        .getDriverForObject?.(request.object);
+    if (typeof driver?.databaseMakesKey !== 'function') return false;
+    const transaction = request.context?.transaction;
+    return driver.databaseMakesKey(request.object, transaction === undefined ? undefined : { transaction });
 }
 
 /** The body of `ObjectStackProtocolImplementation#updateManyData`; the method's docblock there is its contract. */
@@ -960,7 +1010,7 @@ export async function updateManyData(
 
 /** The body of `ObjectStackProtocolImplementation#runUpdateManyLoop`; the method's docblock there is its contract. */
 export async function runUpdateManyLoop(
-    this: Pick<BatchDataHost, 'assertRecordExists' | 'engine'>,
+    this: Pick<BatchDataHost, 'assertRecordExists' | 'assertVersionMatch' | 'engine' | 'getServicesRegistry' | 'probeRecord'>,
     args: {
     object: string;
     records: UpdateManyDataRequest['records'];
@@ -1004,7 +1054,11 @@ export async function runUpdateManyLoop(
                 const dropped: DroppedFieldsEvent[] = [];
                 const opts: any = { where: { id: record.id }, onFieldsDropped: (e: DroppedFieldsEvent) => { dropped.push(e); } };
                 if (context !== undefined) opts.context = context;
-                const updated = byIdUpdateRecord(await this.engine.update(object, record.data || {}, opts).catch((e: unknown) => landedDespiteStaleSummary(e, atomic, object)));
+                // [#43693] At the version the row names, as `batchData`'s `updateRow` writes.
+                const updated = byIdUpdateRecord(await writeAtVersion(this, { object, id: record.id, expectedVersion: record.expectedVersion, context }, (expect) => {
+                    dropped.length = 0;
+                    return this.engine.update(object, record.data || {}, { ...opts, ...expect });
+                }).catch((e: unknown) => landedDespiteStaleSummary(e, atomic, object)));
                 // [#5088] Third gap, the same shape: no existence answer. A row
                 // naming no record came back `INTERNAL_ERROR` from #4775's
                 // condition abort — blaming the hook for a caller's stale id. It

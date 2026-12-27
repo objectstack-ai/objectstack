@@ -32,16 +32,22 @@ import { SysJob } from './sys-job.object.js';
  *     — keyed on `name` ALONE. The adapter therefore already assumes the global
  *     key; a per-organization constraint would make that lookup ambiguous
  *     (an arbitrary org's row would win) rather than fix anything.
- *  2. **The `job` metadata type is closed to tenants on all three flags** —
- *     `allowEnvironmentOverlay: false`, `allowRuntimeCreate: false`,
- *     `supportsOverlay: false`. The registry comment says the deciding half in
- *     words: *"no per-org job fork"*.
+ *  2. **No organization holds a `job` of its own** —
+ *     `allowEnvironmentOverlay: false`, `supportsOverlay: false`. The third
+ *     flag, `allowRuntimeCreate`, was false too until ADR-0153 D11 opened the
+ *     `pull` run form (#32063), and the scope was re-decided with it: a stored
+ *     job is one `sys_metadata` row of the installation per (package, name),
+ *     its `organization` is a value the run acts in and no part of its
+ *     identity, and `StoredPullJobsPlugin` schedules it as
+ *     `runtime:<packageId>:<name>`. Two rows cannot produce one key, so
+ *     `'global'` stays true.
  *  3. **No generic write path exists at all.** `enable.apiMethods` is
  *     `['get', 'list']` (ADR-0103 engine-owned): reads stay open for the Setup
  *     grid, every write verb is absent, for every caller — tenant or not.
- *  4. **Every `schedule()` call site is registration-time and
+ *  4. **Every `schedule()` call site is registration-time (or a stored job's write) and
  *     installation-scoped**: `AppPlugin` on `kernel:ready` from the app
  *     bundle's declared jobs, `JobServicePlugin` replaying those registrations,
+ *     `StoredPullJobsPlugin` from the stored pull jobs (point 2),
  *     the schedule / time-relative flow triggers (keyed `<prefix>:${flowName}`,
  *     and `flow` is itself `allowEnvironmentOverlay: false`), the approvals and
  *     reports plugins' fixed names, and wait-node timers keyed
@@ -130,15 +136,17 @@ describe('sys_job — declared uniqueness is installation-wide (#8578)', () => {
       }
     });
 
-    it('the `job` metadata type is closed to tenants on all three flags', () => {
+    it('no organization forks or shadows a `job`', () => {
       // The deciding fact, quoted from the registry: "no environment fork of a
       // packaged job".
-      // Opening `allowEnvironmentOverlay` or `allowRuntimeCreate` is exactly the
-      // "a tenant can register or shadow a job" branch the card named.
+      // Opening `allowEnvironmentOverlay` is exactly the "a tenant can shadow a
+      // job" branch the card named. `allowRuntimeCreate` is open since ADR-0153
+      // D11 and creates one row per (package, name) for the installation, which
+      // is not that branch: see point 2 above.
       const job = DEFAULT_METADATA_TYPE_REGISTRY.find((t: any) => t.type === 'job');
       expect(job).toBeDefined();
       expect((job as any).allowEnvironmentOverlay).toBe(false);
-      expect((job as any).allowRuntimeCreate).toBe(false);
+      expect((job as any).allowRuntimeCreate).toBe(true);
       expect((job as any).supportsOverlay).toBe(false);
     });
 

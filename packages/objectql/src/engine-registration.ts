@@ -51,6 +51,8 @@ import {
   registersManifestAsApp, resolveMetadataItemName, stampObjectPackage, stampPackage,
 } from './engine-top-level.js';
 import type { DatasourceDef } from './engine-top-level.js';
+import { warnSameObjectViewContainers } from './view-container-same-object.js';
+import { unboundViewContainer } from './view-container-unbound.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -143,7 +145,7 @@ export function objectExtensionContribution(ext: any): {
     name: string; fields: unknown; fieldPatches: unknown; label: unknown; pluralLabel: unknown;
     description: unknown; validations: unknown; indexes: unknown; place: unknown;
     fieldGroups: unknown; relatedLists: unknown; actionLayout: unknown; sharingModel: unknown;
-    basedOn?: unknown;
+    owningCompany: unknown; basedOn?: unknown;
   };
   priority: number;
 } {
@@ -165,6 +167,9 @@ export function objectExtensionContribution(ext: any): {
       // applied by the registry fold after every contributor's
       // fields are merged (`applyExtensionPlacements`).
       place: ext.place,
+      // [ADR-0117] Its lookups for the list a new record's company is read
+      // from, applied by the same fold (`foldInheritFrom`).
+      owningCompany: ext.owningCompany,
       // [ADR-0146 D10] The whole arrangement the paired `.custom`
       // package declares — applied by the registry fold, last
       // (`applyCustomArrangement`), which skips any other
@@ -595,10 +600,21 @@ export class RegistrationFacet {
               for (const extension of items) this._registry.registerPicklistExtension(extension, ownerId);
               continue;
           }
-          for (const item of items) {
+          // Two containers of one object: the later one takes the earlier one's
+          // slots below. Said once per object; the registration is unchanged.
+          if (key === 'views') warnSameObjectViewContainers(this.logger, ownerId, items.entries());
+          for (const [index, item] of items.entries()) {
               const itemName = resolveMetadataItemName(key, item);
               if (!itemName) {
-                  this.logger.warn(`Skipping ${pluralToSingular(key)} without a derivable name`, { id: ownerId });
+                  // A view container that binds to no object loses every view
+                  // it holds: say which one and what to write.
+                  const unbound = key === 'views' ? unboundViewContainer(item) : undefined;
+                  this.logger.warn(
+                      unbound
+                          ? `Skipping view container ${key}[${index}]: ${unbound.message}. ${unbound.hint}`
+                          : `Skipping ${pluralToSingular(key)} without a derivable name`,
+                      { id: ownerId, path: `${key}[${index}]` },
+                  );
                   continue;
               }
               // [#28697] Every refusal this seam used to raise here — the

@@ -52,8 +52,8 @@ await kernel.use(
 
 The writer filters the list before it registers anything: duplicates and blanks
 are dropped, and names on the plugin's audit exclusion list (the ledger's own
-tables, auth/session objects, and ADR-0057 telemetry plumbing such as `sys_job`
-/ `sys_job_run` / `sys_job_queue`) are refused **with a warning naming the
+tables, auth/session objects, and telemetry plumbing such as `sys_job`
+/ `sys_job_run` / `sys_job_queue` / `sys_sync_run`) are refused **with a warning naming the
 object** rather than silently accepted. An empty — or fully excluded — set
 registers no hook, so a deployment that opts nothing in pays nothing on its read
 path.
@@ -235,7 +235,7 @@ the platform administrator is served these rows as their request is; a run
 started through the REST or action door carries the posture its caller's
 request carries, and is served them the same way.
 Rows carry the
-ADR-0057 `audit` lifecycle class: retained hot for
+`audit` lifecycle class: retained hot for
 90 days, then archived for seven years where an `archive` datasource is
 registered.
 

@@ -22,6 +22,8 @@
  * concurrent tasks and flags any double-booking (load > 1) as overload.
  */
 
+import { isUndated, type DateOwnership } from './undated';
+
 export interface WorkloadColumn {
   /** Inclusive start of the column's time span. */
   start: Date;
@@ -79,7 +81,7 @@ function overlaps(aStart: Date, aEnd: Date, bStart: Date, bEnd: Date): boolean {
   return aStart.getTime() < bEnd.getTime() && aEnd.getTime() > bStart.getTime();
 }
 
-export function computeWorkload<T extends { start: Date; end: Date }>(
+export function computeWorkload<T extends DateOwnership & { start: Date; end: Date }>(
   tasks: T[],
   columns: WorkloadColumn[],
   opts: WorkloadOptions<T>,
@@ -112,7 +114,8 @@ export function computeWorkload<T extends { start: Date; end: Date }>(
     const cells: ResourceCell[] = columns.map((col) => {
       let load = 0;
       for (const task of b.items) {
-        if (overlaps(task.start, task.end, col.start, col.end)) load += effortFor(task);
+        // An undated task keeps its resource listed and loads no column.
+        if (!isUndated(task) && overlaps(task.start, task.end, col.start, col.end)) load += effortFor(task);
       }
       if (load > peak) peak = load;
       const overloaded = load > cap + 1e-9;

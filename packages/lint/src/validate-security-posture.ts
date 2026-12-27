@@ -10,6 +10,7 @@
  * |-----------------------------------------|---------------------------------|
  * | security-owd-unset            (error)   | objectui#2348 leave_request 事故 |
  * | security-owd-alias            (error)   | ADR-0090 D4 canonical enum — UNPARSED intakes only, see § Intake |
+ * | security-private-no-readable-owner (error) | ADR-0117 D1: a private object needs an owner the platform can read; a unit-owned record's is not one yet, and a record without `owner_id` has none |
  * | security-wildcard-vama        (error)   | ADR-0066 superuser wildcard; since the field-axis split (ruling 6912661484) also `viewAllFields`, the field half of it |
  * | security-anchor-high-privilege(error)   | ADR-0090 D5/D9 anchors — declared `everyone` suggestions (`isDefault: true`) only; no door binds a set to `guest` until ADR-0138 D3 item 5's bind door is built (#16110) |
  * | security-role-word            (error)   | ADR-0090 D3 vocabulary freeze — own function/registry entry since #8310; CLI + runtime publish gate since commit a227afa41 |
@@ -129,6 +130,7 @@ import {
   controlledByParentOwnerMayEdit,
   controlledByParentWriteRequiresMasterRead,
   isControlledByParentMasterField,
+  isPrivateObjectWithoutReadableOwner,
   referenceCarrierOf,
 } from '@objectstack/spec/data';
 import { describeAnchorForbiddenBits, type AnchorBindingContext } from '@objectstack/spec/security';
@@ -142,8 +144,10 @@ import {
   type ObjectGraph,
   type VisibleObjectExtension,
 } from './object-graph.js';
+import { subjectCollection, subjectExtensions } from './subject-reads.js';
 import { injectedColumnsFor } from './system-fields.js';
 import type { UserTextParams } from './finding-user-text.js';
+import { owdUnsetWayOutWithoutOwner, privateWithoutOwnerVerdict } from './private-object-posture.js';
 import {
   PUBLIC_READ_WRITE_WAY_OUT,
   READ_ONLY_EXTERNAL_WAY_OUT,
@@ -155,18 +159,8 @@ import {
 
 export const SECURITY_OWD_UNSET = 'security-owd-unset';
 
-/**
- * [ADR-0153 D4] The fix-line `security-owd-unset` gives a `synced` object. A
- * pull writes its rows with no person owner (attribution is the run, never an
- * owner), so an owner-scoped model hides every row from a member no sharing
- * rule reaches; the recommendation is a model that does not, and members never
- * write the object whatever the model says.
- */
-export const SYNCED_OBJECT_WAY_OUT =
-  "declare sharingModel: 'public_read' (recommended: a pulled row has no person owner, so on 'private' a " +
-  "member reads only the rows a sharing rule grants; members never write a synced object either way), or " +
-  "'private' with a sharing rule that grants read";
 export const SECURITY_OWD_ALIAS = 'security-owd-alias';
+export const SECURITY_PRIVATE_NO_READABLE_OWNER = 'security-private-no-readable-owner';
 export const SECURITY_WILDCARD_VAMA = 'security-wildcard-vama';
 export const SECURITY_ANCHOR_HIGH_PRIVILEGE = 'security-anchor-high-privilege';
 export const SECURITY_ROLE_WORD = 'security-role-word';
@@ -1152,14 +1146,13 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
         //    (#27425), whatever the binding's writability. The publish gate
         //    sees no datasources, so there an allowWrites: false datasource
         //    reads as writable; both doors still never say 'private'.
-        // [ADR-0153 D4] A `synced` object's rows are pulled with no person
-        // owner, so 'private' reads none of them to a member that no sharing
-        // rule reaches: its fix-it names models that do not hide owner-less
-        // rows, as the read-only external one does.
+        // [ADR-0153 D4, ADR-0117 D1] A `synced` object, and one whose records
+        // would have no owner, take their line from `private-object-posture.ts`:
+        // 'private' there is `security-private-no-readable-owner`.
         // Every other object, an external one that declares its owner
         // included, keeps the 'private' recommendation.
-        const synced = obj.managedBy === 'synced';
-        const ownershipGap = synced ? undefined : externalOwnershipGap(obj, readOnlyDatasources);
+        const ownerlessWayOut = owdUnsetWayOutWithoutOwner(obj);
+        const ownershipGap = obj.managedBy === 'synced' ? undefined : externalOwnershipGap(obj, readOnlyDatasources);
         findings.push({
           severity: 'error',
           rule: SECURITY_OWD_UNSET,
@@ -1172,14 +1165,15 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
           message:
             `custom object declares no sharingModel (OWD); the runtime falls back to 'private', ` +
             `but the baseline must be an authored decision`,
-          hint: synced
-            ? SYNCED_OBJECT_WAY_OUT
-            : ownershipGap
-              ? `${PUBLIC_READ_WRITE_WAY_OUT}, or ` +
-                `${declareOwnershipColumnWayOut(ownershipGap.column, ownershipGap.mapped)} ` +
-                `and declare sharingModel: 'private' or 'public_read'; 'controlled_by_parent' for master-detail children`
-              : hasUnprovableOwnerAnchor(obj)
-                ? READ_ONLY_EXTERNAL_WAY_OUT
+          hint: ownershipGap
+            ? `${PUBLIC_READ_WRITE_WAY_OUT}, or ` +
+              `${declareOwnershipColumnWayOut(ownershipGap.column, ownershipGap.mapped)} ` +
+              `and declare sharingModel: ${ownerlessWayOut ? '' : "'private' or "}'public_read'; ` +
+              `'controlled_by_parent' for master-detail children`
+            : hasUnprovableOwnerAnchor(obj)
+              ? READ_ONLY_EXTERNAL_WAY_OUT
+              : ownerlessWayOut
+                ? ownerlessWayOut
                 : `declare sharingModel: 'private' (owner + shares; recommended), 'public_read', ` +
                   `'public_read_write', or 'controlled_by_parent' (master-detail children)`,
         });
@@ -1209,6 +1203,25 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
           hint: `Use one of: ${CANONICAL_OWD.join(', ')}.`,
         });
       }
+    }
+
+    // ── [ADR-0117 D1] private, with no owner the platform can read ───────
+    // A private object needs one. A unit-owned record's owner is its owning
+    // unit, which is not one yet, and a record without an `owner_id` column
+    // has none. The declared value only: an unset one is `security-owd-unset`
+    // above and a non-canonical one is `security-owd-alias`, one finding each.
+    // The predicate asks a system object about the unit only.
+    //
+    // A stored or installed body is not refused by this: it is loaded, and
+    // `@objectstack/plugin-sharing` says so at boot from the same predicate.
+    if (owd === 'private' && isPrivateObjectWithoutReadableOwner(obj)) {
+      findings.push({
+        severity: 'error',
+        rule: SECURITY_PRIVATE_NO_READABLE_OWNER,
+        where: `object "${objName}"`,
+        path: `${objPath}.sharingModel`,
+        ...privateWithoutOwnerVerdict(obj),
+      });
     }
 
     // ── [#7503] controlled_by_parent with nothing to derive access FROM ──
@@ -1755,13 +1768,14 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
   // grants allowRead with neither readScope nor viewAllRecords: every reader
   // sees ONLY their own records. Legitimate (personal to-dos) often enough
   // that this stays `info` — but it is the #1 "why can't 李四 see the data"
-  // support class, so say it out loud at author time.
+  // support class, so say it out loud at author time. An object without a
+  // readable owner is `security-private-no-readable-owner`'s, not this one's.
   const privateObjects = new Set(
     objects
       .filter((o) => o && typeof o === 'object' && !isSystemObject(o))
       .filter((o) => {
         const owd = owdOf(o);
-        return owd == null || owd === 'private';
+        return (owd == null || owd === 'private') && !isPrivateObjectWithoutReadableOwner(o);
       })
       .map((o) => String(o.name ?? '')),
   );
@@ -2018,8 +2032,8 @@ export function validateSecurityRoleWord(stack: AnyRec): SecurityFinding[] {
   const findings: SecurityFinding[] = [];
   if (!stack || typeof stack !== 'object') return findings;
 
-  const objects = recordsOf(stack.objects);
-  const permissionSets = recordsOf(stack.permissions);
+  const objects = recordsOf(subjectCollection(stack, 'objects'));
+  const permissionSets = recordsOf(subjectCollection(stack, 'permissions'));
 
   /**
    * `idKey` is the spelling of the IDENTIFIER slot on the surface being
@@ -2126,7 +2140,7 @@ export function validateSecurityRoleWord(stack: AnyRec): SecurityFinding[] {
   // The loop variables are not `ext` / `obj`: the key-read meta-test in
   // `validate-security-posture.test.ts` holds those receivers to the spec's
   // declared keys, and `visible` is the fold's output (`path` is its own).
-  for (const [target, entries] of objectExtensionsByTarget(stack)) {
+  for (const [target, entries] of objectExtensionsByTarget(subjectExtensions(stack))) {
     for (const visible of entries) {
       flagRoleLabel('object', visible.label, `object "${target}"`, `${visible.path}.label`);
       for (const f of visible.fields) {
@@ -2148,13 +2162,13 @@ export function validateSecurityRoleWord(stack: AnyRec): SecurityFinding[] {
     if (!ps || typeof ps !== 'object') continue;
     flagRole('permission set', ps.name, ps.label, `permission set "${String(ps.name ?? i)}"`, `permissions[${i}].name`);
   }
-  for (const [i, pos] of recordsOf(stack.positions).entries()) {
+  for (const [i, pos] of recordsOf(subjectCollection(stack, 'positions')).entries()) {
     flagRole('position', pos.name, pos.label, `position "${String(pos.name ?? i)}"`, `positions[${i}].name`);
   }
-  for (const [i, app] of recordsOf(stack.apps).entries()) {
+  for (const [i, app] of recordsOf(subjectCollection(stack, 'apps')).entries()) {
     flagRole('app', app.name, app.label, `app "${String(app.name ?? i)}"`, `apps[${i}].name`);
   }
-  for (const [i, book] of recordsOf(stack.books).entries()) {
+  for (const [i, book] of recordsOf(subjectCollection(stack, 'books')).entries()) {
     flagRole('book', book.name, book.label, `book "${String(book.name ?? i)}"`, `books[${i}].name`);
   }
 

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // [ADR-0131 D9] The organization census of a self-registration on a WALLED
-// boot (`group` and `isolated`), end to end on the real stack with the audit
+// boot (`isolated`), end to end on the real stack with the audit
 // and email plugins composed together. The `single` leg is
 // `signup-organization-census.dogfood.test.ts`; this file is its walled
 // sibling, one boot per posture.
@@ -39,7 +39,7 @@
 // The boot is `multiTenant: 'posture-only'`: a real, non-degraded walled
 // posture. Every writer here keys on the posture (whether an organization is
 // derivable), never on row isolation, so the stand-in's lack of a row wall
-// measures nothing away. `OS_TENANCY_POSTURE` selects `group`.
+// measures nothing away.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import crmStack from '@objectstack/example-crm';
@@ -60,7 +60,7 @@ const acceptingTransport = {
 
 type Row = Record<string, unknown>;
 
-for (const posture of ['group', 'isolated'] as const) {
+for (const posture of ['isolated'] as const) {
   describe(`[ADR-0131 D9] ${posture}: a walled self-registration leaves no organization-less row`, () => {
     const REGISTRANT = `census-registrant-${posture}@dogfood.test`;
     const INVITEE = `census-invitee-${posture}@dogfood.test`;

@@ -455,9 +455,9 @@ export function ShareDialog({
               data-testid="share-create"
             >
               {creating ? (
-                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                <Loader2 className="me-1 h-3 w-3 animate-spin" />
               ) : (
-                <Link2 className="mr-1 h-3 w-3" />
+                <Link2 className="me-1 h-3 w-3" />
               )}
               {t('shareDialog.createLink', { defaultValue: 'Create link' })}
             </Button>
@@ -562,7 +562,7 @@ function LinkRow({ link, copied, onCopy, onRevoke, publicBaseUrl, disabled }: Li
             onClick={onCopy}
             data-testid="share-link-copy"
           >
-            <Copy className="mr-1 h-3 w-3" />
+            <Copy className="me-1 h-3 w-3" />
             {copied
               ? t('shareDialog.copied', { defaultValue: 'Copied!' })
               : t('shareDialog.copy', { defaultValue: 'Copy' })}

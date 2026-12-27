@@ -104,8 +104,8 @@ describe("screen field `type: 'record_link'` — a read-only link to a record", 
     expect(ScreenConfigSchema.safeParse({ fields: [LINK] }).success).toBe(true);
   });
 
-  it('leaves every other widget hint alone — the input keys still parse on them', () => {
-    for (const type of [undefined, 'text', 'number', 'select', 'record']) {
+  it('leaves every other type alone — the input keys still parse on them', () => {
+    for (const type of [undefined, 'text', 'number', 'select', 'file']) {
       const r = ScreenFieldConfigSchema.safeParse({
         name: 'x', ...(type ? { type } : {}), required: true, placeholder: 'p', min: 0, max: 1,
         options: [{ value: 'a', label: 'A' }],

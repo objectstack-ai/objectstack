@@ -8,10 +8,11 @@
 
 import { useDeferredValue, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, BookOpen, Loader2, Search } from 'lucide-react';
+import { BookOpen, Loader2, Search } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { filterActiveApps, useMetadata, useServedAppLabel } from '@object-ui/app-shell';
 import { DocShell } from './DocShell';
+import { DocsLoadFailure } from './DocsLoadFailure';
 import { useBookData } from './use-book-data';
 import { buildBookCards, type BookCard } from './book-nav';
 import { groupBooksByApp, searchDocs, type DocsIndexApp, type DocSearchHit } from './docs-index';
@@ -38,7 +39,7 @@ const SEARCH_PARAM = 'q';
  */
 export default function DocsIndex() {
   const { t } = useObjectTranslation();
-  const { books, docs, state, error } = useBookData();
+  const { books, docs, state, error, booksFailure } = useBookData();
   const { apps } = useMetadata();
   const { appLabel } = useServedAppLabel();
   const [params, setParams] = useSearchParams();
@@ -89,13 +90,7 @@ export default function DocsIndex() {
   }
 
   if (state === 'error') {
-    return (
-      <div className="mx-auto flex max-w-3xl flex-col items-center gap-3 p-10 text-center">
-        <AlertCircle className="h-10 w-10 text-destructive" />
-        <h1 className="text-lg font-semibold">{t('help.loadDocsFailed', { defaultValue: 'Failed to load documentation' })}</h1>
-        <p className="text-sm text-muted-foreground">{error}</p>
-      </div>
-    );
+    return <DocsLoadFailure message={error} />;
   }
 
   const searchLabel = t('help.searchAllDocs', { defaultValue: 'Search all documentation' });
@@ -111,7 +106,7 @@ export default function DocsIndex() {
             </p>
           </div>
           <div role="search" className="relative w-full sm:w-80">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <input
               type="search"
               value={query}
@@ -119,13 +114,15 @@ export default function DocsIndex() {
               placeholder={searchLabel}
               aria-label={searchLabel}
               data-testid="docs-search-all"
-              className="h-10 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-10 w-full rounded-md border border-input bg-background ps-9 pe-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
         </header>
 
         {searching ? (
           <SearchResults state={contents.state} error={contents.error} hits={hits} />
+        ) : groups.length === 0 && booksFailure ? (
+          <DocsLoadFailure message={booksFailure.message} />
         ) : groups.length === 0 ? (
           <div className="flex flex-col items-center gap-3 py-16 text-center text-muted-foreground">
             <BookOpen className="h-10 w-10" />

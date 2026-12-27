@@ -3,8 +3,8 @@
 /**
  * [ADR-0126 §6 wall 3] The access upgrade report as `SecurityPlugin` wires it:
  * a REAL `ObjectQL` engine over the SQL driver, the real plugin started on it,
- * and the `kernel:bootstrapped` handler the plugin registered fired by the
- * test. The ledger row, the grants and the organizations are real rows; the
+ * and the boot handlers the plugin registered fired by the test, through the
+ * after-boot queue the report waits in. The ledger row, the grants and the organizations are real rows; the
  * catalog is the plugin's own read over the engine registry; `messaging` and
  * `sharingRules` are the services the plugin looks up by name.
  *
@@ -44,7 +44,7 @@ import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protoco
 import {
   SysMetadataObject, SysMetadataHistoryObject, SysMetadataCommitObject, SysMetadataAuditObject,
 } from '@objectstack/metadata-core';
-import { resetPlatformAdminEmailMemo } from '@objectstack/core';
+import { afterBootSettled, resetPlatformAdminEmailMemo } from '@objectstack/core';
 import { interpolate, MessagingService, NotificationTextRenderer } from '@objectstack/service-messaging';
 import { FileI18nAdapter } from '@objectstack/service-i18n';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
@@ -213,10 +213,13 @@ async function boot(
   }
 
   for (const handler of hooks.get('kernel:bootstrapped') ?? []) await handler();
+  // The reports are handed to the after-boot queue, which opens here.
+  for (const handler of hooks.get('kernel:listening') ?? []) await handler();
+  await afterBootSettled(ctx);
   return { emit, logger, hooks, ctx };
 }
 
-describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:bootstrapped', () => {
+describe('[ADR-0126 §6 wall 3] the access upgrade report, wired after the boot', () => {
   it('single: a switched-off set renamed by the vendor reaches the administrator, naming old, new and the binding position', async () => {
     const { emit, logger } = await boot('single', true);
     expect(emit).toHaveBeenCalledTimes(1);
@@ -284,7 +287,7 @@ describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:boots
     });
   });
 
-  for (const posture of ['isolated', 'group'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`${posture}: the same finding is raised to the operator alone, in the log — no emit, no organization told`, async () => {
       const { emit, logger } = await boot(posture, true);
       expect(emit).not.toHaveBeenCalled();
@@ -296,7 +299,7 @@ describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:boots
     });
   }
 
-  for (const posture of ['isolated', 'group'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`${posture} with OS_PLATFORM_OWNER_ORGANIZATION: one notification in the operator's organization, to the operator, beside the operator line`, async () => {
       const first = await boot(posture, true, 'u1-platform-ops');
       expect(first.emit).toHaveBeenCalledTimes(1);
@@ -340,7 +343,7 @@ describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:boots
  * it under, so a set an upgrade added to an adjusted position is replayed in
  * the delivery; without the door, the boot log says the plan alone lists it.
  */
-describe('[ADR-0168 D2] S32: the access upgrade report reads the door\'s install record, wired at kernel:bootstrapped', () => {
+describe('[ADR-0168 D2] S32: the access upgrade report reads the door\'s install record, wired after the boot', () => {
   const APP = 'com.acme.u1s32';
   const apps = [
     {
@@ -366,6 +369,21 @@ describe('[ADR-0168 D2] S32: the access upgrade report reads the door\'s install
       ['vendor_added_set', 'u1s32_lead', 'u1s32_quote'],
     ]);
     expect(input.keyedText.params.findings.list.at(-1).key).toBe('messages.securityAccessUpgradeItemAdjustmentVendorAddedSet');
+  });
+
+  it('[#44012] a cell the record says the upgrade left as it was is not told; with nothing else to tell, no notification is sent', async () => {
+    const stamped = structuredClone(apps) as any[];
+    stamped[1].positionExtensions[0].basedOn = '1.0.0';
+    const cell = { type: 'position_extension', name: 'u1s32_lead', cell: 'removeSets.u1s32_base', basedOn: '1.0.0' };
+    const unchangedAdjustments = vi.fn((id: string) => (id === APP ? [cell] : undefined));
+    const record = { vendorAddedSets: () => [], unchangedAdjustments };
+    const settled = await boot('single', false, undefined, {}, { services: { [ACCESS_UPGRADE_RECORD_SERVICE]: record }, apps: stamped });
+    expect(unchangedAdjustments).toHaveBeenCalledWith(APP);
+    expect(settled.emit).not.toHaveBeenCalled();
+    expect(settled.logger.info.mock.calls.some(([m]: any[]) => String(m).includes('1 access adjustment cell(s) need no action'))).toBe(true);
+    // CONTROL: the same rows with no such record are told.
+    const owed = await boot('single', false, undefined, {}, { services: { [ACCESS_UPGRADE_RECORD_SERVICE]: { vendorAddedSets: () => [] } }, apps: stamped });
+    expect((owed.emit.mock.calls[0] as any[])[0].payload.findings.adjustments).toHaveLength(1);
   });
 
   it('CONTROL: without the door, no line is replayed and the boot log says the plan alone lists it', async () => {

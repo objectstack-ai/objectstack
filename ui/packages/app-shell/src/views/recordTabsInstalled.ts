@@ -62,6 +62,7 @@ import { deriveRelatedLists, relatedListEntryNames, type DerivedRelatedList } fr
 import { entryDetails, entryWithDetails, relationshipEntry } from './studio-design/relatedListVocabulary.js';
 import {
   RECORD_TABS_ATTACHMENTS,
+  placedListsFirst,
   recordTabId,
   recordTabLabelToWrite,
   type RecordTabId,
@@ -173,9 +174,10 @@ export function initialInstalledTabsDraft(
   catalog: RecordTabsCatalog,
   options: { canRead?: (objectName: string) => boolean } = {},
 ): RecordTabsDraft {
-  const derived = deriveRelatedLists(objectDef as never, objects as never[], {
+  // objectstack#44045 — in the page's order: a list a field group places first.
+  const derived = placedListsFirst(deriveRelatedLists(objectDef as never, objects as never[], {
     ...(options.canRead ? { canRead: options.canRead } : {}),
-  });
+  }), (list) => list.isPrimary);
   const byId = new Map(catalog.candidates.map((c) => [c.id, c] as const));
   const related: RecordTabId[] = [];
   for (const list of derived) {

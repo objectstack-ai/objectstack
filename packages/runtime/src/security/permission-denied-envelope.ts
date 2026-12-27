@@ -62,12 +62,20 @@
  * family — the only dispatcher routes whose path carries an object name.
  * Expects the dispatcher's already-cleaned path (trailing slash removed,
  * `/environments/:environmentId` prefix stripped).
+ *
+ * [#39769] A segment that is not valid percent-encoding (`%zz`) names no
+ * object. ⛔ Never let its `URIError` out: `dispatch()` asks this inside its own
+ * `catch`, so a throw here replaces the refusal being answered with a
+ * `500 INTERNAL_ERROR`.
  */
 export function routeObjectFromPath(cleanPath: string): string | undefined {
     const m = /^\/data\/([^/?#]+)/.exec(cleanPath);
     if (!m) return undefined;
-    const object = decodeURIComponent(m[1]!);
-    return object.length > 0 ? object : undefined;
+    try {
+        return decodeURIComponent(m[1]!);
+    } catch {
+        return undefined;
+    }
 }
 
 /**

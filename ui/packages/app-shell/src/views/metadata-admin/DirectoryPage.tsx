@@ -63,7 +63,7 @@ import {
 } from './i18n.js';
 import { useProjectPackages } from './package-scope.js';
 import { diagnosticsHeaderTone, type DiagnosticsHeaderTone } from './diagnostics-tone.js';
-import { SETUP_DATASOURCES_PATH, useMetadataAreaHost } from './metadataAreaHost.js';
+import { setupDatasourcesPath, useMetadataAreaHost } from './metadataAreaHost.js';
 import { HIDDEN_DIRECTORY_TYPES, scopeDirectoryEntries } from './directoryScope.js';
 import { useAiServiceState, withoutAiServiceTypes } from '../../hooks/useAiService.js';
 import { WritabilityBadge, typeStateWord } from './PageShell.js';
@@ -302,7 +302,7 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
         {/* objectstack#37455 — under Studio, the page's Save and the AI assistant end the title row. */}
         <div className="flex items-center gap-2">
           <h1 className="text-xl font-semibold">{title ?? t('engine.directory.title', locale)}</h1>
-          <span className="ml-auto flex items-center gap-2">
+          <span className="ms-auto flex items-center gap-2">
             <StudioTitleRowEnd divider={false} />
           </span>
         </div>
@@ -338,9 +338,9 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
         {/* Filter row */}
         <div className="flex items-center gap-3 mt-4 flex-wrap">
           <div className="relative flex-1 min-w-[240px] max-w-lg">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <Input
-              className="pl-8"
+              className="ps-8"
               placeholder={t('engine.directory.search', locale)}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -362,7 +362,7 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
               className={DIAGNOSTICS_LINK_TONE_CLASS[diagTone]}
             >
               <Link to="./_diagnostics" data-tone={diagTone}>
-                {diagTone !== 'clean' && <AlertTriangle className="h-3.5 w-3.5 mr-1" />}
+                {diagTone !== 'clean' && <AlertTriangle className="h-3.5 w-3.5 me-1" />}
                 {tFormat('engine.directory.diagnosticsLink', locale, { count: diagSummary.total })}
               </Link>
             </Button>
@@ -441,8 +441,8 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
                       packageFilter={activePackage ?? undefined}
                       environmentScope={!!host && host.packageId === null}
                       // ADR-0146 D1 — under the area, the datasource tile
-                      // opens Setup's Datasources page.
-                      href={host && e.type === 'datasource' ? SETUP_DATASOURCES_PATH : undefined}
+                      // opens Setup's Datasources page, on the area's package.
+                      href={host && e.type === 'datasource' ? setupDatasourcesPath(host.packageId) : undefined}
                     />
                   );
                 })}
@@ -484,7 +484,7 @@ function DomainChip({
           : 'bg-background hover:bg-accent border-border text-muted-foreground')
       }
     >
-      {label ?? domain} <span className="opacity-70 ml-0.5">({count})</span>
+      {label ?? domain} <span className="opacity-70 ms-0.5 [unicode-bidi:isolate]">({count})</span>
     </button>
   );
 }
@@ -622,8 +622,8 @@ function TypeTile({
             <Badge
               variant="outline"
               className="text-[10px] border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/[0.06] inline-flex items-center gap-0.5 px-1.5"
-              title={`${lockedCount} locked item${lockedCount === 1 ? '' : 's'} — see ADR-0010`}
-              aria-label={`${lockedCount} locked items`}
+              title={tFormat('engine.directory.lockedTooltip', locale ?? 'en', { count: lockedCount })}
+              aria-label={tFormat('engine.directory.lockedTooltip', locale ?? 'en', { count: lockedCount })}
             >
               <Lock className="h-2.5 w-2.5" />
               {lockedCount}

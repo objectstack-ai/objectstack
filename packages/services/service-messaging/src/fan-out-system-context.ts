@@ -40,6 +40,12 @@
  * whether each picked user is a member before anything is sent. The door has
  * decided the sender may send before it reads.
  *
+ * And by `RecipientResolver.judgeQueued` (`sys_member` of the organizations a
+ * claimed batch names, projected to `user_id` and `organization_id`; `sys_user`
+ * by id, projected to `id`; one `sys_member` row, projected to `id`): whether a
+ * queued delivery's recipient is still a member. Its answer is a delivery's
+ * own status, read by no caller.
+ *
  * `emit()` takes no caller context. The door in front of an emitting caller
  * has already decided whether it may notify, and every row these calls read or
  * write belongs to a RECIPIENT, not to the emitter — so no caller's grants

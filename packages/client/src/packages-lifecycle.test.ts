@@ -69,6 +69,27 @@ describe('client.packages lifecycle (#3563 PR-4)', () => {
         expect(fetchMock.mock.calls[0][1].method).toBe('POST');
     });
 
+    it('revertCommit sends the choice for items changed since, and the set it answers', async () => {
+        const { client, fetchMock } = createMockClient({ success: true, data: { success: true, kept: [{ type: 'dashboard', name: 'sales', change: 'edited' }] } });
+        const out = await client.packages.revertCommit('p1', 'c1', { laterEdits: 'keep', findingSet: 'commit-revert:abc' });
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ laterEdits: 'keep', findingSet: 'commit-revert:abc' });
+        expect(out.kept).toEqual([{ type: 'dashboard', name: 'sales', change: 'edited' }]);
+    });
+
+    it('revertCommit rejects with the refusal\'s code and findings when items were changed since', async () => {
+        const details = {
+            commitId: 'c1', findingSet: 'commit-revert:abc', confirmWith: 'laterEdits',
+            findings: [{ type: 'dashboard', name: 'sales', change: 'edited', by: 'u_peer', at: '2026-12-24T03:00:00.000Z', describe: 'changed' }],
+        };
+        const { client } = createMockClient(
+            { success: false, error: { code: 'COMMIT_REVERT_CONFIRMATION_REQUIRED', message: 'not reverted', httpStatus: 409, details } },
+            409,
+        );
+        await expect(client.packages.revertCommit('p1', 'c1')).rejects.toMatchObject({
+            code: 'COMMIT_REVERT_CONFIRMATION_REQUIRED', httpStatus: 409, details,
+        });
+    });
+
     it('rollback sends the required commitId in the body', async () => {
         const { client, fetchMock } = createMockClient({ success: true, data: { ok: true } });
         await client.packages.rollback('p1', 'c9', { actor: 'admin' });

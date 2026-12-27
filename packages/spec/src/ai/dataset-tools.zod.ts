@@ -3,11 +3,12 @@
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
-import { DimensionType } from '../data/analytics.zod';
+import { AnalyticsDateRangeSchema, DimensionType } from '../data/analytics.zod';
 import { FilterConditionSchema } from '../data/filter.zod';
 import { AggregationFunction } from '../data/query.zod';
 import { DatasetMeasurePolarity } from '../ui/dataset.zod';
 import { AnalyticsResultResponseSchema, DatasetSelectionSchema } from '../api/analytics.zod';
+import { ObjectQuerySourceSchema } from './object-query-source.zod';
 
 /**
  * Dataset AI tools — the inputs and outputs of `list_datasets` and
@@ -379,7 +380,8 @@ const SELECTION_MEMBERS_AT_TOP_LEVEL = {
   name: 'SELECTION_MEMBERS_AT_TOP_LEVEL',
   keys: [
     'measures', 'dimensions', 'runtimeFilter', 'where', 'filter', 'filters', 'timeDimensions',
-    'dateGranularity', 'order', 'orderBy', 'limit', 'offset', 'compareTo', 'totals', 'timezone',
+    'dateGranularity', 'order', 'orderBy', 'limit', 'offset', 'compareTo', 'totals', 'hideZeroRowsBy',
+    'timezone',
   ],
   prescription: 'Selection members go inside `selection`, not beside it: '
     + '`{ datasetName, selection: { measures: [...], dimensions: [...] } }`. A filter is '
@@ -420,6 +422,20 @@ export const QueryDatasetInputSchema = lazySchema(() => strictObject(
  * The dataset's intrinsic `filter` is deliberately NOT echoed: it can name
  * fields the caller was never admitted to read, and the 口径 it encodes is what
  * the dataset's and the measures' `description` state in words.
+ *
+ * Two members state what the figures cover beside that: `scope`, whose records,
+ * and `dateRanges`, which date windows. Both are facts for a reader to draw in
+ * its own words; no sentence is declared here (ADR-0149 M1). Each is LEFT OUT
+ * when it does not apply, never `null`, and an answer stored before they existed
+ * still parses. `dateRanges` takes the name of the selection key it echoes
+ * (`timeDimensions[].dateRange`), in the plural: `timeDimensions` would name
+ * grouping entries too, and a "window" is also what `offset` and `limit` cut.
+ *
+ * `runtimeFilter` is keyed by field names, and `filterFields` says by which
+ * label each of them may be shown: `runtimeFilter` stays the caller's own words,
+ * and a reader draws the label beside it. A select field's entry says the same of
+ * the option values the filter compares it with (`options`). Both follow the same
+ * rule, left out when they have nothing to say.
  */
 export const DatasetProvenanceSchema = lazySchema(() => z.object({
   kind: z.literal('dataset').describe('The answer was computed from a governed dataset'),
@@ -438,11 +454,86 @@ export const DatasetProvenanceSchema = lazySchema(() => z.object({
   dimensions: z.array(z.object({
     name: z.string().describe('Dimension name'),
     label: z.string().describe('Dimension label at the caller\'s locale'),
-  })).describe('The selected dimensions, in selection order'),
+  })).describe(
+    'The dimensions the figures are grouped by, in selection order. A dimension that only bounds the figures by a '
+    + 'date window is listed in `dateRanges` and not here; one that does both is in both',
+  ),
   runtimeFilter: FilterConditionSchema.optional().describe(
     'The caller\'s `selection.runtimeFilter`, echoed as sent; absent when none was sent. The dataset\'s own '
     + '`filter` is never echoed',
   ),
+  filterFields: z.array(z.object({
+    name: z.string().describe('Field name, as `runtimeFilter` spells the key'),
+    label: z.string().describe('The label the field may be shown by, at the caller\'s locale'),
+    options: z.array(z.object({
+      value: z.string().describe('Stored value, as `runtimeFilter` spells it'),
+      label: z.string().describe('The option\'s label at the caller\'s locale'),
+    })).min(1).optional().describe(
+      'The options of a select field that `runtimeFilter` compares it with, each with the label a reader shows the '
+      + 'value by, in the order the filter first names them. Only a whole stored value is an option: one compared '
+      + 'by equality or by a list (`$eq`, `$ne`, `$in`, `$nin`), or, on a field that stores several values, the member '
+      + 'a `$contains` or `$notContains` names; never the text either looks for on any other field, nor a bound. A '
+      + 'listed value reads by its label under each of these operators. A value '
+      + 'that is not listed is shown as sent: it is no option of the field, or the filter also looks for it as text, '
+      + 'or its label would make two values read '
+      + 'the same. Absent when none is listed, never an empty list',
+    ),
+  })).min(1).optional().describe(
+    'The fields `runtimeFilter` names, each with the label a reader shows it by, in the order the filter first '
+    + 'names them. A name is a condition\'s own key, at any depth of `$and` / `$or` / `$not`; a condition nested on '
+    + 'a related record is listed by its outer key, and the keys inside it are not in the list. A field is '
+    + 'listed only when a dimension this caller may use labels it, or when no dimension of the dataset reads it and '
+    + 'this caller may read it and filter on it: then by its own label, as the caller is served it (for a field of a '
+    + 'related record, the labels of the path joined by a dot). One that is not listed is shown by its name. '
+    + 'Absent when none is listed, never an empty list: no filter was sent, or no field it names has such a label, '
+    + 'or two of its fields would read the same',
+  ),
+  dateRanges: z.array(z.object({
+    name: z.string().describe('Dimension name'),
+    label: z.string().describe('Dimension label at the caller\'s locale'),
+    dateRange: AnalyticsDateRangeSchema.describe(
+      'The entry\'s `dateRange` as sent: a date-range preset name, or the two bounds, each an ISO date or a '
+      + '{date-macro} token. Never resolved to the dates the query read',
+    ),
+  })).min(1).optional().describe(
+    'The date windows the figures are bounded by: one entry per `selection.timeDimensions[]` entry that carries a '
+    + '`dateRange`, in selection order. Absent when none does, never an empty list',
+  ),
+  scope: ObjectQuerySourceSchema.shape.scope.optional().describe(
+    'The row scope the figures cover, in the words an object query\'s `source` states it. `visible_to_you`: a '
+    + 'row-level restriction applied to this caller on an object the query read, or could not be ruled out, so the '
+    + 'figures cover only the records the caller may see. `all_records`: stated only when the service answered that '
+    + 'none applied. It says that a restriction applied or may have, never which one nor how many records it left '
+    + 'out. Absent when the producer does not judge it, so absence claims neither',
+  ),
+}));
+
+/**
+ * One choice field a filter compares with a value that is none of its options:
+ * an entry of `notAnOption`, the member `query_dataset` answers and the object
+ * tools (`query_records`, `aggregate_records`, a `delete_records` preview)
+ * answer in the same shape (card #45413).
+ *
+ * A note, not a refusal and not a verdict on the figure: a stored row may hold
+ * a value its field no longer offers, and a filter on it is right.
+ */
+export const NotAnOptionSchema = lazySchema(() => z.object({
+  field: z.string().describe('The field, as the filter spells the key'),
+  values: z.array(z.object({
+    value: z.union([z.string(), z.number(), z.boolean()]).describe('The value, as the filter sent it'),
+    storedValue: z.string().optional().describe(
+      'The stored value of the one option the value names: by its label at the caller\'s locale, or by its label or '
+      + 'stored value with letter case, character width, spaces, `_` and `-` aside. Absent when it names no option, or more than one',
+    ),
+  })).min(1).describe('The values that are none of the field\'s options, in the order the filter first names them'),
+  options: z.array(z.object({
+    value: z.string().describe('Stored value: what a filter compares'),
+    label: z.string().describe('The option\'s label at the caller\'s locale'),
+  })).min(1).optional().describe(
+    'The field\'s options in declared order, from the first, up to the tool\'s cap. Present exactly when one of '
+    + '`values` has no `storedValue`',
+  ),
+  truncated: z.literal(true).optional().describe('Present, and `true`, when the field has more options than `options` lists'),
 }));
 
 /**
@@ -466,12 +557,22 @@ export const QueryDatasetOutputSchema = lazySchema(() => AnalyticsResultResponse
     provenance: DatasetProvenanceSchema.describe('The dataset and members the answer was computed from'),
     sourceLine: z.string().min(1).optional().describe(
       'The answer\'s source as one finished line, in the caller\'s locale: composed by the tool after the query '
-      + 'ran, never typed by the model. It states `provenance` in words, the `runtimeFilter` included, and two facts '
-      + '`provenance` does not carry: each `selection.timeDimensions[].dateRange` window, as sent, and, when a '
-      + 'row-level restriction applied to this caller or cannot be ruled out, that the figures cover only the '
-      + 'records the caller may see. '
+      + 'ran, never typed by the model. It states `provenance` in words: the `runtimeFilter`, with each field and '
+      + 'select value `filterFields` labels shown by its label, each of `dateRanges` as sent, and, for a `scope` of '
+      + '`visible_to_you`, that the figures cover only the records the caller may see. '
       + 'The wording is the executor\'s; the schema declares the slot and fixes no text (ADR-0149 M1). Absent when '
       + 'the tool composed none, never an empty string',
+    ),
+    notAnOption: z.array(NotAnOptionSchema).min(1).optional().describe(
+      'The choice fields `selection.runtimeFilter` compares with a value that is none of their options, such as an '
+      + 'option\'s label in place of its stored value. Read from a plain value, `$eq`, `$ne`, `$in` and `$nin`, and '
+      + 'from `$contains` and `$notContains` on a field that stores a list, at any depth of `$and` / `$or` / `$not`. '
+      + 'A condition nested on a related record is not read. The query ran on the filter as sent. Absent when there is '
+      + 'none, never an empty list',
+    ),
+    ifNotAnOption: z.string().min(1).optional().describe(
+      'What to do about `notAnOption`, as one finished text in the caller\'s locale. The wording is the executor\'s; '
+      + 'the schema declares the slot and fixes no text (ADR-0149 M1). Present exactly when `notAnOption` is',
     ),
     rowCount: z.number().int().nonnegative().describe('How many rows `rows` holds'),
     truncated: z.boolean().describe(
@@ -479,13 +580,13 @@ export const QueryDatasetOutputSchema = lazySchema(() => AnalyticsResultResponse
     ),
     totalGroups: z.number().int().nonnegative().optional().describe(
       'How many groups the selection formed before `offset` and `limit` cut them: the rows the same selection '
-      + 'answers with no window. The same name and meaning as `aggregate_records`\' `totalGroups`. Never paid for '
+      + 'answers with no window. With `hideZeroRowsBy` the groups it leaves out are not counted. The same name and meaning as `aggregate_records`\' `totalGroups`. Never paid for '
       + 'with a read. Where the window is pushed into the one SQL statement that grouped the answer, the database '
       + 'counts the groups with a window count in that statement. Where the window is applied in memory, it is the '
       + 'length of the grid before the window: an order by a display label (the tool\'s own order when none is sent '
       + 'sorts every selected dimension, so any select or reference dimension brings it in; an order by measures '
       + 'alone does not), a grid assembled from several queries (a measure with its own filter, a derived measure, '
-      + '`compareTo`), and a query the engine\'s aggregate serves, such as a date bucket, a field-to-field filter, an '
+      + '`compareTo`), a selection with `hideZeroRowsBy`, and a query the engine\'s aggregate serves, such as a date bucket, a field-to-field filter, an '
       + 'external object or a driver with no raw SQL. That grid is counted only when every read that built it came '
       + 'back whole: a grid that any cap or row guard cut before the window answers no count. Equals `rowCount` when '
       + 'the answer was not cut. Absent otherwise, which is when: the window was pushed down and the SQL dialect is '
@@ -569,4 +670,5 @@ export type DatasetToolCatalogEntry = z.input<typeof DatasetToolCatalogEntrySche
 export type ListDatasetsOutput = z.input<typeof ListDatasetsOutputSchema>;
 export type QueryDatasetInput = z.input<typeof QueryDatasetInputSchema>;
 export type DatasetProvenance = z.input<typeof DatasetProvenanceSchema>;
+export type NotAnOption = z.input<typeof NotAnOptionSchema>;
 export type QueryDatasetOutput = z.input<typeof QueryDatasetOutputSchema>;

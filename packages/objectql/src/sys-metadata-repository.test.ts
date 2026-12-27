@@ -372,15 +372,15 @@ describe('SysMetadataRepository', () => {
         ).rejects.toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
     });
 
-    it('put refuses statically-registered type with allowRuntimeCreate:false (job)', async () => {
-        // `job` IS in the static registry with both flags false (a code
-        // artifact, #4509). The specimen was `agent` until ADR-0164 D1 made it
-        // runtime-creatable; ADR-0088 retired the `function` placeholder before that.
+    it('put refuses statically-registered type with allowRuntimeCreate:false (api)', async () => {
+        // `api` IS in the static registry with both flags false. The
+        // specimen was `agent`, then `job`, until ADR-0164 D1 and ADR-0153 D11
+        // made them runtime-creatable; ADR-0088 retired the `function` placeholder before that.
         // The new "unknown type ⇒ permissive" branch must NOT relax it.
         await expect(
             repo.put(
-                { org: 'org_alpha', type: 'job', name: 'my_job' },
-                { name: 'my_job', label: 'My Job', schedule: { type: 'cron', expression: '0 0 * * *' }, handler: 'nope' },
+                { org: 'org_alpha', type: 'api', name: 'my_api' },
+                { name: 'my_api', path: '/api/v1/apps/crm/my', method: 'GET', type: 'flow', target: 'my_flow' },
                 { parentVersion: null, actor: 'studio', intent: 'runtime-only' },
             ),
         ).rejects.toMatchObject({ code: 'NOT_CREATABLE', status: 403 });

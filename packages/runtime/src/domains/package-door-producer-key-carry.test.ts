@@ -82,13 +82,15 @@ import { HttpDispatcher } from '../http-dispatcher.js';
  * **Explicit and annotated by construction** — an entry here is a
  * published-surface decision someone wrote down.
  *
- * Empty today: the allowlist carries every field the record declares.
+ *  - `settings` — the values an install was given, an open record: no schema
+ *    says which of them is a credential, so a package answer carries none.
+ *    `package-answer-doors.test.ts` holds the rule at every door.
  *
  * ⛔ Adding a key here to make a red test green is the defect one level up. The
  * question an entry must answer is "why must this door withhold it?", and the
  * answer belongs in the comment beside it.
  */
-const DELIBERATELY_NOT_SERVED: readonly string[] = [];
+const DELIBERATELY_NOT_SERVED: readonly string[] = ['settings'];
 
 /**
  * Keys this door computes ITSELF and adds after the projection — the set the
@@ -410,7 +412,7 @@ describe('GATE: runtime /packages carries every declared and stamped key', () =>
         expect(droppedKeys(recordKeysOf(registry, CODE_PROJECT), served, DELIBERATELY_NOT_SERVED))
             .toEqual(['nextDeclaredField']);
         // …and the exclusion register is the one way to make that green again.
-        expect(droppedKeys(recordKeysOf(registry, CODE_PROJECT), served, ['nextDeclaredField']))
+        expect(droppedKeys(recordKeysOf(registry, CODE_PROJECT), served, [...DELIBERATELY_NOT_SERVED, 'nextDeclaredField']))
             .toEqual([]);
     });
 

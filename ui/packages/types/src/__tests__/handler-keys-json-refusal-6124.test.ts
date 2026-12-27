@@ -297,6 +297,8 @@ const RUNTIME_SLOT: readonly Site[] = [
   // objectstack#35955 — `data-table` calls `schema.onColumnHide(columnKey)` when
   // the column menu's "Hide column" is picked; `ObjectGrid` supplies it.
   ['data-display.zod.ts', 'DataTableSchema', 'onColumnHide', DataTableZod],
+  // objectstack#43834: the same menu's "Filter by this column".
+  ['data-display.zod.ts', 'DataTableSchema', 'onColumnFilter', DataTableZod],
   // ⭐ objectui#7804 — the `DataTableSchema` slice, seven keys the REGISTERED
   // `data-table` renderer read off the authored document while this arm declared
   // none of them, so `BaseSchema.passthrough()` ACCEPTED and KEPT an authored
@@ -585,7 +587,7 @@ describe('census: no on* key in the eight mirrors is declared z.function() (obje
     expect([...spelled.matchAll(NON_ON_FUNCTION)].map((m) => m[1])).toEqual(['cell']);
   });
 
-  it('83 sites are ledgered, 61 runtime slots + 22 retired, with no key filed twice', () => {
+  it('84 sites are ledgered, 61 runtime slots + 23 retired, with no key filed twice', () => {
     // 58 from objectui#6124; the 59th is `ObjectDataTableSchema.onRowClick`,
     // minted with its arm by objectui#6576 / #6914; the 60th is
     // `AlertDialogSchema.onAction`, declared by objectui#7104 for a key the
@@ -643,10 +645,12 @@ describe('census: no on* key in the eight mirrors is declared z.function() (obje
     // ⭐ 61 + 22 → 60 + 23, total unchanged: objectstack#35827 MOVED
     // `DataTableSchema.onBatchSave` to the retired half with the staged editing
     // model it served.
-    expect(RUNTIME_SLOT).toHaveLength(60);
+    //
+    // 60 + 23 → 61 + 23: objectstack#43834 declared `DataTableSchema.onColumnFilter`.
+    expect(RUNTIME_SLOT).toHaveLength(61);
     expect(RETIRED).toHaveLength(23);
     const ids = ALL_SITES.map(([file, schema, key]) => `${file}#${schema}.${key}`);
-    expect(new Set(ids).size).toBe(83);
+    expect(new Set(ids).size).toBe(84);
   });
 
   it.each(ALL_SITES)('%s %s.%s is DECLARED on the mirror shape, with the objectui#6124 guidance as its description', (_file, _schema, key, mirror) => {
@@ -848,6 +852,7 @@ export type assertionRuntimeSlotsKeepTheirFunctionType = [
   Expect<KeepsFunction<DataTableSchema['onColumnsReorder']>>,
   // objectstack#35955 — the column menu's "Hide column" handler.
   Expect<KeepsFunction<DataTableSchema['onColumnHide']>>,
+  Expect<KeepsFunction<DataTableSchema['onColumnFilter']>>,
   // objectui#7804 — the `DataTableSchema` slice. Each TS twin stays callable
   // because the function value REACHES the renderer; the mirror refuses by name.
   Expect<KeepsFunction<DataTableSchema['onAddRecord']>>,

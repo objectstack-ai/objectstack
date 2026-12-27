@@ -600,6 +600,7 @@ describe('queryDataset result fields ARE @objectstack/spec AnalyticsResult field
     type _HasDrillObject = Assert<HasKey<DatasetEnvelope, 'object'>>;
     type _HasDimensionFields = Assert<HasKey<DatasetEnvelope, 'dimensionFields'>>;
     type _HasDrillRawRows = Assert<HasKey<DatasetEnvelope, 'drillRawRows'>>;
+    type _HasDrillRawTotals = Assert<HasKey<DatasetEnvelope, 'drillRawTotals'>>;
     type _HasDrillRanges = Assert<HasKey<DatasetEnvelope, 'drillRanges'>>;
 
     expect(true).toBe(true);
@@ -810,6 +811,17 @@ describe('queryDataset passes the server drillRanges sidecar through (#1752)', (
     // but would make the two sidecars' index alignment meaningless.
     expect(result.drillRanges).toBeUndefined();
     expect(consumerDrillView(result, ['region']).canDrill).toBe(true);
+  });
+
+  it('keeps the ranges of the comparison beside them, an empty entry included (objectstack#45463)', async () => {
+    const compareDrillRanges = [{ close_date: { field: 'close_date', gte: '2025-06-01', lt: '2025-07-01' } }, {}];
+    const answer = async (body: Record<string, unknown>) => {
+      const { fetchImpl } = makeFetch({ ok: true, body: { rows: [{ revenue: 1 }, { revenue: 2 }], fields: [], ...body } });
+      const adapter = new ObjectStackAdapter({ baseUrl: 'http://localhost:3000', autoReconnect: false, fetch: fetchImpl as any });
+      return (await adapter.queryDataset(inlineDataset as any, selection)).compareDrillRanges;
+    };
+    expect(await answer({ compareDrillRanges })).toEqual(compareDrillRanges);
+    expect(await answer({})).toBeUndefined();
   });
 
   it('is pinned at compile time as the SHARED DatasetDrillRange, not a restatement', () => {
@@ -1261,5 +1273,30 @@ describe('queryDataset and queryDatasetBatch send the reader\'s package as ?call
     );
     expect(singleCalls(calls).map((c) => new URL(c.url).searchParams.get('callerPackage'))).toEqual(['com.acme.beta', 'com.acme.beta']);
     expect(outcomes.map((o) => (o.status === 'fulfilled' ? o.value.rows[0].from : null))).toEqual(['com.acme.beta', 'com.acme.beta']);
+  });
+});
+
+describe('queryDataset passes the totals\' stored values through (objectstack#44356)', () => {
+  beforeEach(() => clearSharedDiscoveryCache());
+
+  async function answer(body: Record<string, unknown>) {
+    const { fetchImpl } = makeFetch({
+      ok: true,
+      body: {
+        rows: [{ region: 'North', revenue: 1 }, { region: 'North', revenue: 2 }],
+        fields: [{ name: 'revenue', type: 'number' }],
+        drillRawRows: [{ region: 'r1' }, { region: 'r2' }],
+        totals: [{ dimensions: ['region'], rows: [{ region: 'North', revenue: 1 }, { region: 'North', revenue: 2 }] }],
+        ...body,
+      },
+    });
+    const adapter = new ObjectStackAdapter({ baseUrl: 'http://localhost:3000', autoReconnect: false, fetch: fetchImpl as any });
+    return adapter.queryDataset(inlineDataset as any, { dimensions: ['region'], measures: ['revenue'] } as any);
+  }
+
+  it('keeps drillRawTotals as sent, and leaves it out when the server sends none', async () => {
+    const drillRawTotals = [[{ region: 'r1' }, { region: 'r2' }]];
+    expect((await answer({ drillRawTotals })).drillRawTotals).toEqual(drillRawTotals);
+    expect((await answer({})).drillRawTotals).toBeUndefined();
   });
 });

@@ -39,7 +39,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 const { saveItem, deleteItem, refresh, toastSuccess, toastError, apps } = vi.hoisted(() => ({
   // Typed with the real client signatures, so the argument-by-argument
@@ -93,8 +93,10 @@ vi.mock('@object-ui/app-shell', async (importOriginal) => ({
     getClient: () => ({ meta: { saveItem, deleteItem } }),
     // objectstack#35054 — a save starts from the stored app (the layers read):
     // the listed row minus its read decorations, which no layer carries.
-    getAuthoredItem: async (_type: string, name: string) => {
-      const row = apps.value.find((a: any) => a.name === name);
+    getAuthoredItem: async (_type: string, name: string, options?: { packageId?: string }) => {
+      const row = apps.value.find(
+        (a: any) => a.name === name && (!options?.packageId || a._packageId === options.packageId),
+      );
       return row ? Object.fromEntries(Object.entries(row).filter(([k]) => !k.startsWith('_'))) : null;
     },
   }),
@@ -439,6 +441,176 @@ describe('Bulk toggle — issues one real mutation per selected app', () => {
     await waitFor(() => expect(toastError).toHaveBeenCalled());
     expect(toastSuccess).toHaveBeenCalledWith('1 apps disabled');
     expect(toastError.mock.calls[0][0]).toContain('Failed for 1');
+  });
+});
+
+/**
+ * objectstack#43777 — an app is its name AND its package. The page selected,
+ * confirmed and keyed its cards by the name alone, so with two packages' apps
+ * of one name a click on one card acted on both, or on the other one.
+ */
+describe('Two apps of one name are two cards', () => {
+  const VENDOR_A = { name: 'crm_app', label: 'Vendor A', isDefault: true, _packageId: 'com.vendor.a' };
+  const VENDOR_B = { name: 'crm_app', label: 'Vendor B', _packageId: 'com.vendor.b' };
+
+  function Address() {
+    const { pathname, search } = useLocation();
+    return <output data-testid="address">{pathname + search}</output>;
+  }
+  function renderAtAddress() {
+    return render(
+      <MemoryRouter>
+        <AppManagementPage />
+        <Address />
+      </MemoryRouter>,
+    );
+  }
+  const saves = () =>
+    (saveItem.mock.calls as unknown[][]).map(([, name, body, options]) => ({
+      name,
+      label: (body as { label?: string }).label,
+      packageId: (options as { packageId?: string } | undefined)?.packageId,
+    }));
+
+  beforeEach(() => {
+    apps.value = [VENDOR_A, VENDOR_B, OPS];
+  });
+
+  it('selecting one selects one, and the bulk Disable writes that app', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByLabelText('Select Vendor A'));
+    expect(screen.getByLabelText('Select Vendor A')).toBeChecked();
+    expect(screen.getByLabelText('Select Vendor B')).not.toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Disable' }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 apps disabled'));
+    expect(saves()).toEqual([{ name: 'crm_app', label: 'Vendor A', packageId: 'com.vendor.a' }]);
+  });
+
+  it('Select all reaches every card, and the bulk Disable writes each app once', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const all = screen.getByLabelText('Select all (3)');
+    await user.click(all);
+    expect(all).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Disable' }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('3 apps disabled'));
+    expect(saves()).toEqual([
+      { name: 'crm_app', label: 'Vendor A', packageId: 'com.vendor.a' },
+      { name: 'crm_app', label: 'Vendor B', packageId: 'com.vendor.b' },
+      { name: 'ops_app', label: 'Ops', packageId: undefined },
+    ]);
+  });
+
+  it('the delete confirmation belongs to the card that was clicked', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByLabelText('Delete Vendor A'));
+    expect(screen.getByLabelText('Confirm delete Vendor A')).toBeInTheDocument();
+    // The other card still asks first: one click on it deletes nothing.
+    await user.click(screen.getByLabelText('Delete Vendor B'));
+    expect(deleteItem).not.toHaveBeenCalled();
+
+    await user.click(screen.getByLabelText('Confirm delete Vendor B'));
+    await waitFor(() => expect(deleteItem).toHaveBeenCalledTimes(1));
+    expect(deleteItem.mock.calls[0]).toEqual(['app', 'crm_app', { packageId: 'com.vendor.b' }]);
+  });
+
+  it('Set default moves the default from one to the other, never leaving two', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByLabelText('Set Vendor B as default'));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    expect(
+      (saveItem.mock.calls as unknown[][]).map(([, , body, options]) => [
+        (options as { packageId: string }).packageId,
+        (body as { isDefault: boolean }).isDefault,
+      ]),
+    ).toEqual([['com.vendor.a', false], ['com.vendor.b', true]]);
+  });
+
+  it.each([
+    ['Open Vendor A', '/apps/com.vendor.a'],
+    ['Open Vendor B', '/apps/com.vendor.b'],
+    ['Edit Vendor A', '/edit-app/crm_app?package=com.vendor.a'],
+    ['Edit Vendor B', '/edit-app/crm_app?package=com.vendor.b'],
+    // Nobody shares this name: its links are what they were.
+    ['Edit Ops', '/edit-app/ops_app'],
+  ])('%s goes to %s', async (control, address) => {
+    const user = userEvent.setup();
+    renderAtAddress();
+    await user.click(screen.getByLabelText(control));
+    expect(screen.getByTestId('address').textContent).toBe(address);
+  });
+
+  it('Open reaches a package-less app beside a packaged one, and a package\'s second app', async () => {
+    const SECOND = { name: 'crm_app', label: 'Second', _packageId: 'com.vendor.c' };
+    apps.value = [
+      { name: 'main_app', label: 'Main', _packageId: 'com.vendor.c' },
+      SECOND,
+      { name: 'crm_app', label: 'Vendor A', _packageId: 'com.vendor.a' },
+    ];
+    const user = userEvent.setup();
+    const { unmount } = renderAtAddress();
+    await user.click(screen.getByLabelText('Open Second'));
+    // Its package id opens the package's first app, so its name is its address.
+    expect(screen.getByTestId('address').textContent).toBe('/apps/crm_app');
+    unmount();
+
+    apps.value = [VENDOR_A, { name: 'crm_app', label: 'Local' }];
+    renderAtAddress();
+    await user.click(screen.getByLabelText('Open Local'));
+    expect(screen.getByTestId('address').textContent).toBe('/apps/crm_app');
+  });
+
+  it('a ticked card stays ticked when the app it shares its name with is deleted', async () => {
+    refresh.mockImplementationOnce(async () => {
+      apps.value = [VENDOR_B, OPS];
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByLabelText('Select Vendor B'));
+    await user.click(screen.getByLabelText('Delete Vendor A'));
+    await user.click(screen.getByLabelText('Confirm delete Vendor A'));
+    await waitFor(() => expect(screen.queryByText('Vendor A')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Select Vendor B')).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Disable' }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 apps disabled'));
+    expect(saves()).toEqual([{ name: 'crm_app', label: 'Vendor B', packageId: 'com.vendor.b' }]);
+  });
+
+  it('two packages\' second apps of one name are two selections', async () => {
+    apps.value = [
+      { name: 'main_a', label: 'Main A', _packageId: 'com.vendor.a' },
+      VENDOR_A,
+      { name: 'main_b', label: 'Main B', _packageId: 'com.vendor.b' },
+      VENDOR_B,
+    ];
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByLabelText('Select Vendor A'));
+    expect(screen.getByLabelText('Select Vendor A')).toBeChecked();
+    expect(screen.getByLabelText('Select Vendor B')).not.toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Disable' }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 apps disabled'));
+    expect(saves()).toEqual([{ name: 'crm_app', label: 'Vendor A', packageId: 'com.vendor.a' }]);
+  });
+
+  it('a card nobody shares a name with keeps its name as its test id', () => {
+    renderPage();
+    expect(screen.getByTestId('app-card-ops_app')).toBeInTheDocument();
+    expect(screen.getByTestId('app-card-com.vendor.a/crm_app')).toBeInTheDocument();
+    expect(screen.getByTestId('app-card-com.vendor.b/crm_app')).toBeInTheDocument();
   });
 });
 

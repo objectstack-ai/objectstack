@@ -19,7 +19,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
-// The page's source reach loads this lazily; pay that load during collection (check:test-source-alias).
+// The page's source reach loads these lazily; pay that load during collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -137,7 +139,7 @@ async function heading(): Promise<string> {
 }
 
 const tile = (type: string) => screen.getByTestId(`directory-tile-${type}`);
-const lockBadge = () => screen.queryByLabelText('2 locked items');
+const lockBadge = () => screen.queryByLabelText('2 个条目已锁定');
 
 /** Press ⌘⇧M, the Quick Find shortcut, and let the palette open if one listens. */
 async function pressQuickFind() {

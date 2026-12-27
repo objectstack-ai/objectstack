@@ -77,10 +77,11 @@ export class FlowRefusalSignal {
         /**
          * The rendered reason, already interpolated against the live variables
          * of the run that produced it — the author's `end` `message`, or the
-         * child run's own `refusalMessage` passed through. `undefined` only
-         * when the refusal carried none, which `EndConfigSchema`'s refinement
-         * refuses at the flow parse — recorded honestly rather than filled in
-         * with invented text.
+         * child run's own `refusalMessage` passed through. `undefined`
+         * when it names a value a failed step owed (`closingTextOwes`), or when
+         * the refusal carried none, which `EndConfigSchema`'s refinement refuses
+         * at the flow parse — recorded honestly rather than filled in with
+         * invented text.
          */
         readonly message?: string,
     ) {}
@@ -100,6 +101,10 @@ export function isRefusalSignal(err: unknown): err is FlowRefusalSignal {
 export interface RefusalI18nService {
     t(key: string, locale: string, params?: Record<string, unknown>): string;
     getLocales?(): string[];
+    /** [#43800] Read with {@link getPackageSourceLocale}: the requested locale's own bundle. */
+    getTranslations?(locale: string): Record<string, unknown>;
+    /** [#43800] Whether the package that owns the flow declared its language. */
+    getPackageSourceLocale?(packageId: string): string | undefined;
 }
 
 /**

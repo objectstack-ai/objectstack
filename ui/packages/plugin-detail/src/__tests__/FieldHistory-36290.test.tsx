@@ -396,7 +396,7 @@ describe('FieldHistoryCard — an AI employee\'s write names the agent and the r
     expect(container.textContent).toContain('AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_bg_8');
   });
 
-  it('CONTROL: a person\'s own write, and an MCP client\'s (performed_by with no agent mark), read as the person', async () => {
+  it('CONTROL: a person\'s own write, and a row that names a client and nobody it acted for, read as the person', async () => {
     const { container } = mountIn('zh', pagingSource([
       agentUpdated('u2', '2026-11-21T10:00:00.000Z', {}),
       agentUpdated('u1', '2026-11-20T10:00:00.000Z', { performed_by: 'oauth_client_1' }),

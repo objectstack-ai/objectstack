@@ -142,7 +142,7 @@ describe('the console follows an active organization the server moved (objectsta
     expect(screen.getByTestId('org').textContent).toBe(FIRST.name);
   });
 
-  it('another organization call (an update) reports nothing: no re-read', async () => {
+  it('another organization call (an update) reports no move: the session is not re-read', async () => {
     const server = createServer();
     await boot(server.client);
     const reads = server.client.getSession.mock.calls.length;

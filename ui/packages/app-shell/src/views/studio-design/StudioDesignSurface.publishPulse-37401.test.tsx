@@ -37,15 +37,12 @@ vi.mock('sonner', () => ({
   Toaster: () => null,
 }));
 
-vi.mock('./packages-io', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  return {
-    ...actual,
-    fetchPackages: vi.fn(async () => [
-      { id: PACKAGE_ID, name: PACKAGE_ID, writable: true, namespace: 'b2r4' },
-    ]),
-  };
-});
+vi.mock('./packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchPackageSummaries: vi.fn(async () => [
+    { id: PACKAGE_ID, name: PACKAGE_ID, writable: true, namespace: 'b2r4' },
+  ]),
+}));
 
 vi.mock('@object-ui/react', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();

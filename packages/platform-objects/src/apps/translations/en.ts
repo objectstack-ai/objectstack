@@ -16,7 +16,8 @@ import { standardUnitMessages } from './standard-unit-names.js';
  *   - `apps.setup.label` / `description`
  *   - `apps.setup.navigation.<id>.label` for every group AND leaf
  *   - `dashboards.system_overview.*`
- *   - `datasets.<name>.{measures,dimensions}.<member>.{label,description}` for
+ *   - `datasets.<name>.label` and
+ *     `datasets.<name>.{measures,dimensions}.<member>.{label,description}` for
  *     the System Overview's datasets
  *
  * Object-level labels (Users, Roles, Audit Logs, …) are owned by the
@@ -35,6 +36,7 @@ export const en: TranslationData = {
         nav_workbench_tasks: { label: 'Tasks' },
         nav_workbench_notes: { label: 'Notes' },
         nav_workbench_approvals: { label: 'Approvals' },
+        nav_workbench_people: { label: 'People' },
       },
     },
     account: {
@@ -175,6 +177,8 @@ export const en: TranslationData = {
         nav_search_terms: { label: 'Search Terms' },
         nav_settings_lifecycle: { label: 'Data Retention' },
         nav_recycle_bin: { label: 'Recycle Bin' },
+        nav_job_runs: { label: 'Job Runs' },
+        nav_settings_failing_jobs: { label: 'Failing Jobs' },
         nav_public_forms: { label: 'Public Forms' },
         // Notifications (contributed by @objectstack/service-messaging)
         nav_notification_preferences: { label: 'Notification Preferences' },
@@ -264,6 +268,13 @@ export const en: TranslationData = {
     'com.objectstack.organization-customization': { name: 'Organization customization' },
   },
 
+  // The two built-in manuals. The books are titled with the app's bare name; the
+  // documentation page lists them under the app, so here each says it is a manual.
+  books: {
+    setup_manual: { label: 'Setup Manual', groups: { all: { label: 'Documentation' } } },
+    studio_manual: { label: 'App Studio Manual', groups: { all: { label: 'Documentation' } } },
+  },
+
   dashboards: {
     system_overview: {
       label: 'System Overview',
@@ -322,10 +333,13 @@ export const en: TranslationData = {
   // dataset AI tools list beside it. Mirrors `dashboards/system.datasets.ts`
   // verbatim; keyed `datasets.<name>.{measures,dimensions}.<member>.{label,description}`,
   // and served wherever the saved definition is localized before it is read.
+  // Each dataset's own `label` is its name in a data source list (a report's, a
+  // dashboard widget's), keyed `datasets.<name>.label`.
   // The members' `synonyms` have no key here: they are match input in every
   // language at once, never translated (ADR-0149 D1).
   datasets: {
     sys_user_metrics: {
+      label: 'User Metrics',
       measures: {
         user_count: {
           label: 'Users',
@@ -334,6 +348,7 @@ export const en: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: 'Organization Metrics',
       measures: {
         org_count: {
           label: 'Organizations',
@@ -342,6 +357,7 @@ export const en: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: 'Session Metrics',
       measures: {
         session_count: {
           label: 'Sessions',
@@ -350,6 +366,7 @@ export const en: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: 'Package Installation Metrics',
       measures: {
         package_count: {
           label: 'Installations',
@@ -358,6 +375,7 @@ export const en: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: 'Audit Log Metrics',
       dimensions: {
         action: {
           label: 'Action',

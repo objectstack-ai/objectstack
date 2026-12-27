@@ -67,6 +67,8 @@ export interface LoginFormLabels {
    * (defaults to "Enter your work email to sign in with SSO.").
    */
   ssoEmailRequiredText?: string;
+  /** Shown when no SSO provider serves the address's domain (the server's 404), or when it refuses without a reason. */
+  ssoNoProviderText?: string;
   /**
    * Break-glass link shown under the federated button when SSO-only
    * ("enforced") mode hides the password form (defaults to "Use a password
@@ -476,6 +478,8 @@ export function LoginForm({
     ssoEmailRequiredText: labels.ssoEmailRequiredText ?? 'Enter your work email to sign in with SSO.',
     usePasswordText: labels.usePasswordText ?? 'Use a password instead',
     backToSsoText: labels.backToSsoText ?? 'Back to single sign-on',
+    ssoNoProviderText:
+      labels.ssoNoProviderText ?? 'No SSO provider is configured for this email domain.',
     ssoOnlyDescription:
       labels.ssoOnlyDescription ?? "Sign in with your organization's single sign-on",
     noSignInMethodText:
@@ -633,7 +637,9 @@ export function LoginForm({
         window.location.href = data.url;
         return;
       }
-      setError(data.message || 'No SSO provider is configured for this email domain.');
+      // This route answers 404 for one reason, a domain no provider serves, and
+      // its sentence for it is English for every reader (objectstack#44828).
+      setError((res.status !== 404 && data.message) || l.ssoNoProviderText);
       setSsoSubmitting(false);
     } catch (err) {
       setError(timedOut ? SSO_SIGN_IN_TIMEOUT_TEXT : err instanceof Error ? err.message : String(err));
@@ -908,7 +914,7 @@ export function LoginForm({
                 required
                 autoComplete="current-password"
                 disabled={busy}
-                className={`${AUTH_INPUT_CLASS} pr-12 sm:pr-10`}
+                className={`${AUTH_INPUT_CLASS} pe-12 sm:pe-10`}
               />
               <button
                 type="button"
@@ -919,7 +925,7 @@ export function LoginForm({
                 aria-label={passwordVisible ? l.hidePasswordText : l.showPasswordText}
                 aria-controls="login-password"
                 disabled={busy}
-                className="absolute right-0 top-1/2 inline-flex size-11 -translate-y-1/2 sm:right-1.5 sm:size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:pointer-events-none disabled:opacity-50"
+                className="absolute end-0 top-1/2 inline-flex size-11 -translate-y-1/2 sm:end-1.5 sm:size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:pointer-events-none disabled:opacity-50"
               >
                 {passwordVisible ? <EyeOffIcon /> : <EyeIcon />}
               </button>

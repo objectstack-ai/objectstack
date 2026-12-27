@@ -25,10 +25,12 @@
 import { describe, it, expect } from 'vitest';
 import { render, fireEvent } from '@testing-library/react';
 import React from 'react';
-import { SchemaRenderer, AdapterCtx } from '@object-ui/react';
+import { ActionRecordProvider, SchemaRenderer, AdapterCtx } from '@object-ui/react';
 // Registers PageRenderer for `type:'home'`, which dispatches kind:'react'. At
 // module scope, not in a hook (object-ui/no-dynamic-import-in-test-hook).
 import '../renderers';
+// Its lazy load is paid here, during collection, and not inside a case's clock.
+import '@object-ui/react-runtime';
 import { CAP_REACT_PAGES, enableCapability } from '@object-ui/core';
 
 // `kind:'react'` pages run only where the host turns the react-pages capability on
@@ -122,5 +124,29 @@ describe("kind:'react' page recompiles on content, not schema identity (objectui
 
     // `page` is a declared scope value, and `context.params` rides it.
     expect(getByTestId('counter').textContent).toBe('0');
+  });
+
+  it('keeps its state while it was opened from the same record, and never shows a record it was not opened from', async () => {
+    const schema = pageSchema({
+      source: counterSource("<output data-testid=\"from\">{recordContext ? recordContext.objectName + '/' + recordContext.recordId : 'none'}</output>"),
+    });
+    const host = (record: { objectName: string; recordId: string } | null) => (
+      <ActionRecordProvider record={record}>
+        <Host tick={0} schema={schema} />
+      </ActionRecordProvider>
+    );
+    const { findByTestId, getByTestId, rerender } = render(host({ objectName: 'crm_order', recordId: 'o1' }));
+    fireEvent.click(await findByTestId('counter'));
+    expect(getByTestId('from').textContent).toBe('crm_order/o1');
+
+    rerender(host({ objectName: 'crm_order', recordId: 'o1' }));
+    expect(getByTestId('counter').textContent).toBe('1');
+
+    rerender(host({ objectName: 'crm_order', recordId: 'o2' }));
+    expect(getByTestId('from').textContent).toBe('crm_order/o2');
+    expect(getByTestId('counter').textContent).toBe('0');
+
+    rerender(host(null));
+    expect(getByTestId('from').textContent).toBe('none');
   });
 });

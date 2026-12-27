@@ -25,85 +25,90 @@ metadata:
 # Building an ObjectStack app through the MCP draft door
 
 This door saves drafts only: a person reviews and publishes them in Studio.
-This skill is the order of work. Each type's keys, values and traps stay in
-its domain skill, and each tool's own description is the authority on its
-arguments and its reply.
+Each tool's description governs its arguments and reply.
 
 ## 1. Check the door
 
-- The tools are `list_metadata_items`, `get_metadata_item`, `list_drafts`,
-  `describe_object_access`, `save_metadata_draft` and `delete_metadata_draft`.
-  A connection lists them only with the `metadata:write` scope, for a user who
-  may manage metadata.
+- The tools: `list_metadata_items`, `get_metadata_item`, `list_drafts`,
+  `describe_object_access`, `save_metadata_draft` and `delete_metadata_draft`,
+  listed only with the `metadata:write` scope, for a user who may manage
+  metadata.
 - Not listed: say you cannot author here and stop.
 - Refused `PERMISSION_DENIED`: relay its message and stop what it refuses,
   the door or one type or item. Never write records instead.
 
 ## 2. Read what exists
 
-- `list_metadata_items` for each type you will write, then `get_metadata_item`
-  for every item you will change or name (an object before a view or flow on
-  it). `describe_object` reads an object's fields where the connection lists it.
-- Change an item by reading it whole, editing that, and saving the whole item.
-  Reuse the names that exist, their namespace prefix included; never guess one.
-- A save names a package. An item you change stays in the one its list entry
-  names. For a new item with none named, a save without one is refused with
-  the writable packages listed: use the only one, or ask which of several.
+- `list_metadata_items` for each type you write, then `get_metadata_item`
+  for each item you change or name (a view's object). `describe_object`
+  reads an object's fields where listed.
+- Only an `app` item's `navigation` opens objects, boards and dashboards to a
+  person. A new app's package has no `app` item: save one right after its
+  objects, an entry for each; again as a board, page or dashboard joins.
+  A package with one gets no second: add the entries to it or ask. Adding to
+  an existing app: add its entry or report you did not. A field or flow
+  change leaves navigation alone.
+- Change an item: read it whole, edit that, save it whole.
+  Reuse existing names, namespace prefix included; never guess.
+- A save names a package: for an item you change, the one its list entry
+  names. A new item's save without one is refused, listing the writable
+  packages: use the only one, or ask which.
 
 ## 3. Load the type's domain skill
 
-Load the type's domain skill before you write it: its text is your contract.
-Follow its `node_modules` pointers where you can read files. Else read the
-lean contract (`contract: true`), drill into your key with `contractPath`,
-and let the save check you. Write only keys these show.
+Load it first: its text is your contract. Follow its `node_modules`
+pointers if you can read files. Else read the lean contract
+(`contract: true`), drill to your key with `contractPath`; the save checks
+you. Write only keys these show.
 
 | You write | Skill |
 |:--|:--|
-| An object, field, validation, permission set or seed | objectstack-data |
-| A view, app, page, dashboard, report, dataset or action | objectstack-ui |
-| A flow, approval, job or webhook | objectstack-automation |
-| An agent skill, tool or knowledge source | objectstack-ai |
-| A translation | objectstack-i18n |
-| Any expression: a formula, condition or filter | objectstack-formula |
+| Object, field, validation, permission set or seed | objectstack-data |
+| View, app, page, dashboard, report, dataset or action | objectstack-ui |
+| Flow, approval, job or webhook | objectstack-automation |
+| Agent skill, tool or knowledge source | objectstack-ai |
+| Translation | objectstack-i18n |
+| Any expression: formula, condition or filter | objectstack-formula |
 
-An item is JSON: the literal a TypeScript project passes to its `define…`
-helper.
+An item is the JSON literal a project passes to its `define…` helper.
 
 ## 4. Save, then read the verdict
 
-- `save_metadata_draft`, one item a call, an object before what reads it.
-- A refused save saved nothing: fix what its `error` names and save again.
-- An accepted save's reply carries the publish verdict:
+- `save_metadata_draft`, one item a call, an object before what reads it, a
+  new `app` after its objects, before any flow.
+- A refused save saved nothing: fix what its `error` names, save again.
+- An accepted save's reply carries the verdict:
 
-| The reply shows | What you do |
+| Reply | Do |
 |:--|:--|
-| `verdict.refusals` not empty | A publish would refuse the draft. Fix the item as each `hint` says and save again, until none is left. A fix that renames the item leaves the old-name draft, which blocks the package's publish: delete it with `delete_metadata_draft`, or say it remains. |
-| `verdict.publishable: true` | The item is done. Tell the user what `verdict.advisories` say. |
-| `verdict: null` | The draft is saved and not judged; `verdictWithheld` or `verdictError` says why. Say so. |
+| `verdict.refusals` not empty | Fix as each `hint` says, save again till none is left. A rename leaves the old-name draft, blocking the package's publish: `delete_metadata_draft` it, or say it stays. |
+| `verdict.publishable: true` | Done. Tell the user the `verdict.advisories`. |
+| `verdict: null` | Saved, not judged; `verdictWithheld` or `verdictError` says why. Say so. |
 
 - Never clear a refusal by dropping what the user asked for. Where the hint
-  leaves a choice only the user can make, ask.
-- `list_drafts` before you report. Not all its drafts are yours.
+  leaves the user a choice, ask.
+- `list_drafts` before you report. Not every draft is yours. Empty
+  after a publish: published, not lost.
 - Wrote permission sets? First check every position's writes (objectstack-data
   `rules/security.md`); give the person its explain step for after publishing.
 
-## 5. Hand over to a person
+## 5. Hand over
 
-- Nothing you saved is live. Never say an item is published, live or in use,
-  and never look for another way to publish.
-- Report each draft you saved as that `list_drafts` judges it, not as a
-  save's reply did: its type, name and package, any refusal left, and that it
-  is publishable, or passed a check, only where that verdict says so.
+- Nothing you saved is live: never say an item is published, live or in use,
+  or look for another way to publish.
+- Report each draft you saved as `list_drafts` judges it, not as a
+  save reply did: its type, name and package, any refusal left, and that it
+  is publishable, or passed a check, only where that verdict says so. Name
+  the `app` item that opens what you saved, or say none does.
 - Give the save reply's `review` routes as written (`changes` for the package,
   `item` for one draft).
 
 ## Who may do what on an object
 
 - Asked who can read, create, edit or delete an object, or whether a position
-  or a person can ("can sales reps see contracts?"): call
-  `describe_object_access` on the first ask. Never answer from documentation,
-  or by reading permission sets one by one.
+  or a person can: call `describe_object_access` on the first ask. Never
+  answer from documentation, or by reading permission sets one by one.
 - A `baseline` set is held beside the positions and counts its row shows
-  (`member`: by every member who is not external).
+  (`member`: by every non-external member).
 - Say each part under `notRead` as not read, with its reason, never as no
   access.

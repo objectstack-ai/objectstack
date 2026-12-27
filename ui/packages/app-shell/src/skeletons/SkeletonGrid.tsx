@@ -3,9 +3,9 @@
  *
  * Skeleton loading placeholder for grid/table views, drawn in the frame of an
  * object's list page (objectstack#39927) so the list lands into it in place:
- * the page bar (44 px, with its line), the view bar (40 px), the condition row
- * (40 px), then the table — a header row and body rows of the grid's 36 px,
- * each with its line.
+ * the page bar (48 px from 768 px up, 44 px below, with its line), the view bar
+ * (40 px), the condition row (40 px), then the table — a header row and body
+ * rows of the grid's 36 px, each with its line.
  *
  * ⭐ The table part is the twin of the list's own first-load rows
  * (`ListGridSkeletonRows` in `@object-ui/plugin-list`'s `ListLoadingState`):
@@ -16,7 +16,7 @@
  * @module
  */
 
-import { Skeleton } from '@object-ui/components';
+import { cn, PAGE_BAR_HEIGHT, Skeleton } from '@object-ui/components';
 
 interface SkeletonGridProps {
   /** Number of skeleton rows to render */
@@ -37,9 +37,9 @@ export function SkeletonGrid({ rows = 8, columns = 5 }: SkeletonGridProps) {
   return (
     <div className="flex w-full flex-col" data-skeleton-shape="grid">
       {/* The page bar: the object's name, the page's acts at its end. */}
-      <div className="flex h-11 shrink-0 items-center gap-3 border-b px-4">
+      <div className={cn('flex h-11 shrink-0 items-center gap-3 border-b px-4', PAGE_BAR_HEIGHT)}>
         <Skeleton className="h-4 w-32" />
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ms-auto flex items-center gap-2">
           <Skeleton className="h-7 w-24" />
         </div>
       </div>
@@ -48,7 +48,7 @@ export function SkeletonGrid({ rows = 8, columns = 5 }: SkeletonGridProps) {
       <div className="flex h-10 shrink-0 items-center gap-2 px-4">
         <Skeleton className="h-5 w-36" />
         <Skeleton className="h-5 w-24" />
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ms-auto flex items-center gap-2">
           <Skeleton className="h-7 w-40" />
           <Skeleton className="h-7 w-16" />
         </div>

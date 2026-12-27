@@ -40,8 +40,8 @@ const STICKY_ROW_TINT =
 const RED_TINT =
   'bg-[color:var(--os-row-tint)] [--os-row-tint:var(--color-red-100)] dark:[--os-row-tint:color-mix(in_oklab,var(--color-red-950)_40%,transparent)]';
 /** A right-pinned column's cell classes, as `ObjectGrid` produces them. */
-const PINNED_HEADER = 'sticky right-0 z-10 bg-background border-l border-border';
-const PINNED_CELL = `sticky right-0 z-10 bg-background ${STICKY_ROW_TINT} border-l border-border`;
+const PINNED_HEADER = 'sticky end-0 z-10 bg-background border-s border-border';
+const PINNED_CELL = `sticky end-0 z-10 bg-background ${STICKY_ROW_TINT} border-s border-border`;
 
 const tokens = (cls: string) => cls.split(/\s+/).filter(Boolean);
 

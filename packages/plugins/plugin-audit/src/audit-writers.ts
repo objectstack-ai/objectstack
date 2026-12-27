@@ -17,7 +17,10 @@ import type { IDataEngine, WriteObservabilityOptions } from '@objectstack/spec/c
 // data path", and the engine's read path OMITS it. The ledger is a second exit
 // for the same value, so it honours the same declaration the same way — the
 // producer's declaration consumed, not a masking rule of this package's own.
-import { SECRET_MASK, collectInternalReadFields, collectMaskedReadFields, platformSystemApi } from '@objectstack/objectql/core';
+import { SECRET_MASK, collectInternalReadFields, collectMaskedReadFields, openTransactionKind, platformSystemApi, storedHookRow } from '@objectstack/objectql/core';
+import { runCallerOf } from '@objectstack/core';
+// [#44245] The rows of one unit of work, held and written together.
+import { auditUnitOf, createAuditUnitRows, installAuditUnitHooks, type AuditTrailTable } from './audit-unit-rows.js';
 // [#24625] The mask of a mail-log row's body columns in a copy of it.
 import { maskMailLogBodyCopy } from './mail-log-body-mask.js';
 // The key-material columns no copy of a row carries (`key-material-copy.ts`).
@@ -109,6 +112,7 @@ import {
   replyEmailDedupKey,
   type MentionBuiltinTemplate,
 } from './mention-email.js';
+import { commentNoticePreview } from './comment-notice-text.js';
 // [ADR-0139 E6] The ONE derivation of the two writer-stamped columns the
 // withheld-row rule reads, shared with the before-insert hook and the backfill.
 import {
@@ -328,6 +332,10 @@ const SKIP_OBJECTS = new Set<string>([
   // (2) operational telemetry / plumbing (ADR-0057 — telemetry/transient/event)
   'sys_job',                     // schedule heartbeats (last_run_at churn)
   'sys_job_run',                 // one row per scheduled execution
+  // [ADR-0153 D7] One row per pull, `lifecycle.class: 'telemetry'` and
+  // engine-owned: inserted when the pull starts and updated at each stored
+  // position and at the end. It is itself the record of the run.
+  'sys_sync_run',
   // [#5193, ADR-0057 D5 "stop the amplifier"] `sys_job_queue` is `sys_job_run`'s
   // sibling — `lifecycle.class: 'transient'` since #5179 — and the highest-volume
   // table of this family. It is engine-owned plumbing (`managedBy:
@@ -379,7 +387,13 @@ const SKIP_OBJECTS = new Set<string>([
   // next sweep archives or reaps: cleanup re-feeding the tables it drains.
   // Not an act anyone performed; the ruling that created the object forbids
   // an audit row per sweep.
-  'sys_lifecycle_state',         // sweep watermark (1 write per sweep)
+  'sys_lifecycle_state',         // periodic passes' watermarks (1 write per pass)
+  // Where each sharing rule's whole recompute stands (one row per rule,
+  // `managedBy: 'engine-owned'`, no data API), written ONLY by plugin-sharing
+  // under the system context, once for each group of records a recompute
+  // settles. Audited, one recompute of a large rule would write a ledger and an
+  // activity row per page. The grants it writes stay audited.
+  'sys_sharing_rule_pass',       // a recompute's place (1 write per group)
   // [ADR-0161] Each knowledge source's sync state (one row per source,
   // `managedBy: 'engine-owned'`, `apiMethods: ['get','list']`), written ONLY
   // by `@objectstack/service-knowledge` under the system context: its row at
@@ -535,6 +549,18 @@ const NOISE_FIELDS = new Set<string>([
 ]);
 
 /**
+ * [#44861] Fields that hold a platform worker's own working state, by object:
+ * a change of one is no change a person made, and a diff leaves it out. The
+ * import worker stores `undo_log` again at every batch while it runs, and the
+ * log grows with the rows: diffed, a 5,000-row import wrote its old and its new
+ * copy into the ledger at each of them. What the import did stays recorded, by
+ * the ledger rows of the records it wrote and by the job's own status and counts.
+ */
+const WORKING_STATE_FIELDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['sys_import_job', new Set(['undo_log'])],
+]);
+
+/**
  * [#8144 / commit 1408fe385 / #10101] `createFieldPresenceProbe` and
  * `resolveRecordOrganizationField` were defined HERE until #10101 promoted
  * them to `@objectstack/metadata-core` (the cloud#1395 ruling: one shared
@@ -575,16 +601,19 @@ const PERFORMED_IN_RUN_KEY = 'agent_run_id';
  */
 const PERFORMED_BY_NAME_KEY = 'performed_by_name';
 /**
- * [#42850] The `sys_activity.metadata` key holding the OAuth application's
- * name (`sys_oauth_application.name`) as the writer read it, beside
- * `performed_by` (the application's client id, the fact), so the timeline can
- * name the assistant a person connected over OAuth beside that person. A
+ * [#42850] The `metadata` key holding the OAuth application's name
+ * (`sys_oauth_application.name`) as the writer read it, beside `performed_by`
+ * (the application's client id, the fact), so the timeline can name the
+ * assistant a person connected over OAuth beside that person, and the ledger
+ * row's own page shows which application the id is. A
  * SEPARATE key from {@link PERFORMED_BY_NAME_KEY}, which stays the in-product
  * agent's label (#41776, ruling Q1 A): a reader tells the two performers apart
  * by the key, never by guessing what an id looks like. A snapshot like
  * `impersonated_by_name`: a later rename leaves history as it was. Written on
- * the timeline row only, and only when the OAuth client is the recorded
- * performer; the ledger row keeps the id.
+ * the record write's ledger row and its timeline row, and only when the OAuth
+ * client is the recorded performer. The name is what the application
+ * registered itself as, so it says which application a client id is and
+ * proves nothing about who wrote it.
  */
 const PERFORMED_BY_CLIENT_NAME_KEY = 'performed_by_client_name';
 
@@ -713,6 +742,10 @@ function activityTypeFor(action: 'create' | 'update' | 'delete'): 'created' | 'u
  * The human-readable record label: the value of the object's TITLE field, with
  * the record id as the floor.
  *
+ * [#45078] The floor is for `record_label` and the summary's code, which read
+ * the id back. No sentence quotes it: the composition
+ * (`activity-summary-message.ts`) names the object alone for such a label.
+ *
  * [#21878] Which field that is, is not decided here. The caller hands in the
  * field ADR-0079's resolver answered for the object (`titleFieldOf` in the
  * writer factory, the same answer referenced-record titles use), so the label
@@ -810,20 +843,21 @@ const VIRTUAL_FIELD_TYPES = new Set<string>(['formula']);
 
 /**
  * Compute a shallow JSON diff between two records. Returns only keys whose
- * value changed (and ignores keys in `NOISE_FIELDS` plus computed field
- * types per `fieldDefs`). Both sides are serialisable via `JSON.stringify` —
+ * value changed (and ignores keys in `NOISE_FIELDS`, the object's
+ * {@link WORKING_STATE_FIELDS} and computed field types per `fieldDefs`). Both sides are serialisable via `JSON.stringify` —
  * values that fail to serialise are coerced to `String(value)`.
  */
 function diff(
   before: Record<string, any>,
   after: Record<string, any>,
+  object: string,
   fieldDefs?: Record<string, any> | null,
 ): { old: Record<string, any>; next: Record<string, any> } {
   const oldOut: Record<string, any> = {};
   const newOut: Record<string, any> = {};
   const keys = new Set<string>([...Object.keys(before || {}), ...Object.keys(after || {})]);
   for (const k of keys) {
-    if (NOISE_FIELDS.has(k)) continue;
+    if (NOISE_FIELDS.has(k) || WORKING_STATE_FIELDS.get(object)?.has(k)) continue;
     const type = fieldDefs?.[k]?.type;
     if (typeof type === 'string' && COMPUTED_FIELD_TYPES.has(type)) continue;
     // `?? null` BEFORE comparing: a key absent on one side (undefined) must
@@ -1315,6 +1349,7 @@ function renderChangedFieldsSummary(
   newVals: Record<string, any> | null,
   locale: ActivitySummaryLocale,
   label: string,
+  recordId: string | undefined,
   maxLength: number | undefined,
 ): { text: string; fields: string[]; message: ActivitySummaryMessage } | null {
   if (!newVals) return null;
@@ -1332,7 +1367,7 @@ function renderChangedFieldsSummary(
       fields: ordered.slice(0, shown),
       more: ordered.length - shown,
     };
-    const text = composeStoredSummary(message, locale);
+    const text = composeStoredSummary(message, locale, recordId);
     if (maxLength === undefined || text.length <= maxLength) return { text, fields: ordered, message };
   }
   return null;
@@ -1566,7 +1601,7 @@ function renderMilestoneSummary(
  * unchanged by it.
  *
  * [#21262] `table` is the table whose insert was REFUSED, for a writer that
- * writes more than one (`persistAuditTrailRow` writes the ledger row, then its
+ * writes more than one (`persistAuditTrailRow` writes the ledger row and its
  * `sys_activity` mirror). That writer's `error` line names the table and the
  * row it lost, and every repeat folded under the key is described by that one
  * line — so the key holds everything the line asserts. Without the table, a
@@ -1601,21 +1636,20 @@ export function auditFailureCauseSummary(err: unknown, detail: string): string {
 }
 
 /**
- * The two tables `persistAuditTrailRow` writes, in the order it writes them:
- * the ledger row that records who did it, then its `sys_activity` mirror.
- */
-type AuditTrailTable = 'sys_audit_log' | 'sys_activity';
-
-/**
  * [#21262] Which insert `persistAuditTrailRow` had in flight. It starts on the
  * ledger row and the writer advances it before the activity row, so after a
  * throw it names the table whose insert was REFUSED. The WRITER is the
  * authority on that, not the error: a SQLSTATE such as `42P01` with no phrase
  * naming a relation is a missing-table verdict for any table name, and a
  * constraint or tenancy refusal need not name a table at all.
+ *
+ * [#44844] Rows sent together have a fate each. When the ledger row is the one
+ * refused, `activity` says what became of the other: stored, or refused too.
+ * Absent, the activity row was due after it and was never tried.
  */
 interface AuditTrailWriteProgress {
   writing: AuditTrailTable;
+  activity?: { stored: true } | { stored: false; err: unknown };
 }
 
 /**
@@ -1640,6 +1674,8 @@ function auditWriteFailureLine(f: {
   refusedTable: AuditTrailTable;
   /** A `sys_activity` row was due AFTER the refused ledger row, so it was never written either. */
   activityRowLost: boolean;
+  /** The ledger row sent together with the refused activity row was refused too. */
+  ledgerRowLost?: boolean;
   /** The ledger table the error says does not exist, when it says so. */
   missingTable: AuditTrailTable | undefined;
 }): string {
@@ -1653,15 +1689,20 @@ function auditWriteFailureLine(f: {
           : '') +
         ', and nothing retries it. '
       : `Audit write FAILED on \`sys_activity\` (${f.summary}) — the activity timeline is now INCOMPLETE. ` +
-        'The audited write itself SUCCEEDED and is on disk, and so did its `sys_audit_log` row that records who ' +
-        'did it, so the API returned success and the compliance ledger is whole; only the `sys_activity` row — ' +
-        "the entry the record's activity timeline and the recent-activity feed show — never landed, and nothing " +
-        'retries it. ';
+        (f.ledgerRowLost
+          ? 'The audited write itself SUCCEEDED and is on disk, so the API returned success; but the `sys_activity` ' +
+            "row — the entry the record's activity timeline and the recent-activity feed show — never landed, and " +
+            'neither did its `sys_audit_log` row, whose own refusal is reported on its own line. Nothing retries them. '
+          : 'The audited write itself SUCCEEDED and is on disk, and so did its `sys_audit_log` row that records who ' +
+            'did it, so the API returned success and the compliance ledger is whole; only the `sys_activity` row — ' +
+            "the entry the record's activity timeline and the recent-activity feed show — never landed, and nothing " +
+            'retries it. ');
   const once =
     `Every later audited write of '${f.object}' that \`${f.refusedTable}\` refuses with this same code loses ` +
-    `its \`${f.refusedTable}\` row the same way. This line is printed ONCE per audited object, refused table ` +
-    'and error code: the same fault on another audited object prints its own line, and so does a different ' +
-    'code. Raise the log level to `debug` to see every repeat. ';
+    `its \`${f.refusedTable}\` row the same way. This line is printed ONCE per audited object, refused table, ` +
+    'error code and set of lost rows it names: the same fault on another audited object prints its own line, and ' +
+    'so does a different code, or the same code with other rows named as lost. Raise the log level to `debug` ' +
+    'to see every repeat. ';
   const fix =
     f.missingTable !== undefined
       ? `Fix: \`${f.missingTable}\` does not exist on the connection this write reached, and this line cannot ` +
@@ -1719,14 +1760,50 @@ export function installAuditWriters(
    * that arm ships, which would lose the audit trail of every such write). An
    * api the engine did not build has no context to derive from and keeps its
    * own `sudo()`.
+   *
+   * [#44245] Inside a unit of work the rows are HELD, and written with those of
+   * the unit's other writes just before it commits (`audit-unit-rows.ts`). A
+   * row lost there is reported from there, by the same reporter: this call has
+   * returned by then. With no unit to hold them, they are written here.
+   *
+   * [#44844] Outside a transaction the two rows are sent together: neither
+   * holds anything of the other, and on a remote database each wait is a round
+   * trip. Both have ended when this returns or throws, and the ledger's refusal
+   * is the one thrown. A refused ledger row no longer keeps the activity row
+   * from being stored, so `progress.activity` says what became of it. Inside a
+   * transaction the activity row still follows its ledger row: the two would
+   * share one connection, where the statements queue at best (MongoDB does not
+   * allow it), and a refused one ends a PostgreSQL transaction for the other.
    */
   const persistAuditTrailRow = async (
-    api: any,
+    ctx: HookContext,
+    action: string,
     auditRow: Record<string, any>,
     activityRow: Record<string, any> | undefined,
     progress: AuditTrailWriteProgress,
   ): Promise<void> => {
+    const api: any = ctx.api;
+    const unit = auditUnitOf(engine, ctx.transaction);
+    const later = unit && platformSystemApi(api);
+    if (unit && later) {
+      // Whose rows may share an insert: every row is written elevated, so a
+      // roll-up's own system write shares the insert of the line that caused it.
+      const { session, provenance } = ctx;
+      const caller = JSON.stringify({ session: { ...session, isSystem: undefined }, provenance, runCaller: runCallerOf(session) });
+      return unitRows.hold(unit, caller, later, { object: ctx.object, action, auditRow, activityRow });
+    }
     const sys = platformSystemApi(api) ?? api.sudo();
+    if (activityRow && openTransactionKind(engine, ctx.transaction) === 'none') {
+      const store = async (table: AuditTrailTable, row: Record<string, any>): Promise<void> => { await sys.object(table).create(row); };
+      const [ledger, activity] = await Promise.allSettled([store('sys_audit_log', auditRow), store('sys_activity', activityRow)]);
+      if (ledger.status === 'rejected') {
+        progress.activity = activity.status === 'rejected' ? { stored: false, err: activity.reason } : { stored: true };
+        throw ledger.reason;
+      }
+      progress.writing = 'sys_activity';
+      if (activity.status === 'rejected') throw activity.reason;
+      return;
+    }
     await sys.object('sys_audit_log').create(auditRow);
     if (activityRow) {
       progress.writing = 'sys_activity';
@@ -1763,19 +1840,23 @@ export function installAuditWriters(
    * line now names it (see {@link auditFailureCauseKey}). One missing table
    * therefore prints once per audited object that writes through it, and the
    * line says exactly that rather than "reported ONCE".
+   *
+   * [#44844] Whether the other row was lost with it is part of the unit too: a
+   * line that names one lost row does not speak for a later loss of both.
    */
   const reportedAuditFailureCauses = new Set<string>();
   const reportAuditWriteFailure = (
     object: string,
     action: string,
     err: unknown,
-    refusal: { table: AuditTrailTable; activityRowLost: boolean },
+    refusal: { table: AuditTrailTable; activityRowLost: boolean; ledgerRowLost?: boolean },
   ): void => {
     const detail = String((err as any)?.message ?? err);
     const logger = (engine as any).logger;
     const table = refusal.table;
     try {
-      const cause = auditFailureCauseKey(object, err, table);
+      const bothRowsLost = refusal.activityRowLost || refusal.ledgerRowLost === true;
+      const cause = auditFailureCauseKey(object, err, table) + (bothRowsLost ? ' (both rows)' : '');
       if (reportedAuditFailureCauses.has(cause)) {
         logger?.debug?.('Audit write failed (already reported)', { object, action, table, err: detail, cause });
         return;
@@ -1822,6 +1903,7 @@ export function installAuditWriters(
         summary: auditFailureCauseSummary(err, detail),
         refusedTable: table,
         activityRowLost: refusal.activityRowLost,
+        ledgerRowLost: refusal.ledgerRowLost,
         missingTable,
       });
       // `error` is OPTIONAL on this sink, so `logger?.error?.(…)` printed
@@ -1837,6 +1919,9 @@ export function installAuditWriters(
       /* logging must never break the audited write */
     }
   };
+
+  // [#44245] The rows of the writes inside one unit of work.
+  const unitRows = createAuditUnitRows((entry, err, refusal) => reportAuditWriteFailure(entry.object, entry.action, err, refusal));
 
   // [#24235] The write locale, held per principal scope. Asking for it costs
   // the settings cascade (one `sys_platform_setting` and one `sys_setting`
@@ -2232,7 +2317,7 @@ export function installAuditWriters(
   /** `sys_user`'s profile-image column (ADR-0092 Tier 1: "`image` — avatar URL"). */
   const USER_AVATAR_FIELD = 'image';
   const ACTOR_SNAPSHOT_TTL_MS = 30_000;
-  const actorSnapshotCache = new Map<string, { value: Promise<ActorSnapshot>; expires: number }>();
+  const actorSnapshotCache = new Map<string, KeptRead<ActorSnapshot>>();
   const readActorSnapshot = async (api: any, userId: string): Promise<ActorSnapshot> => {
     const titleField = titleFieldOf(SystemObjectName.USER);
     const avatarField = objectHasField(SystemObjectName.USER, USER_AVATAR_FIELD) ? USER_AVATAR_FIELD : undefined;
@@ -2250,14 +2335,24 @@ export function installAuditWriters(
       avatarUrl: typeof avatar === 'string' && avatar.trim() ? avatar : null,
     };
   };
-  const resolveActorSnapshot = (api: any, userId: string): Promise<ActorSnapshot> => {
+  /**
+   * One read of a display snapshot, kept for {@link ACTOR_SNAPSHOT_TTL_MS}.
+   * [#45454] A caller inside a transaction waits for no read of another's: that
+   * read may be waiting for the connection the caller holds. It takes a read
+   * that has answered, else makes its own.
+   */
+  interface KeptRead<T> { value: Promise<T>; expires: number; answered: boolean }
+  const keptRead = <T>(cache: Map<string, KeptRead<T>>, key: string, read: () => Promise<T>): Promise<T> => {
     const now = Date.now();
-    const hit = actorSnapshotCache.get(userId);
-    if (hit && hit.expires > now) return hit.value;
-    const value = readActorSnapshot(api, userId).catch(() => NO_ACTOR_SNAPSHOT);
-    actorSnapshotCache.set(userId, { value, expires: now + ACTOR_SNAPSHOT_TTL_MS });
-    return value;
+    const hit = cache.get(key);
+    if (hit && hit.expires > now && (hit.answered || openTransactionKind(engine) === 'none')) return hit.value;
+    const kept: KeptRead<T> = { value: read(), expires: now + ACTOR_SNAPSHOT_TTL_MS, answered: false };
+    cache.set(key, kept);
+    void kept.value.then(() => { kept.answered = true; });
+    return kept.value;
   };
+  const resolveActorSnapshot = (api: any, userId: string): Promise<ActorSnapshot> =>
+    keptRead(actorSnapshotCache, userId, () => readActorSnapshot(api, userId).catch(() => NO_ACTOR_SNAPSHOT));
 
   /**
    * [#42850] The name of the OAuth application a client id was issued to
@@ -2273,7 +2368,7 @@ export function installAuditWriters(
    * carries the client id alone, exactly as before. Never the id in its place,
    * and never a failed write: the name is a display snapshot beside the fact.
    */
-  const clientNameCache = new Map<string, { value: Promise<string | undefined>; expires: number }>();
+  const clientNameCache = new Map<string, KeptRead<string | undefined>>();
   const readOAuthClientName = async (api: any, clientId: string): Promise<string | undefined> => {
     if (!getObjectDef(SystemObjectName.OAUTH_APPLICATION)) return undefined;
     const rows: any[] = await api.sudo().object(SystemObjectName.OAUTH_APPLICATION).find({
@@ -2284,14 +2379,8 @@ export function installAuditWriters(
     const row = (rows ?? []).find((r) => typeof r?.client_id === 'string' && r.client_id === clientId);
     return attributionMark(row?.name);
   };
-  const resolveOAuthClientName = (api: any, clientId: string): Promise<string | undefined> => {
-    const now = Date.now();
-    const hit = clientNameCache.get(clientId);
-    if (hit && hit.expires > now) return hit.value;
-    const value = readOAuthClientName(api, clientId).catch(() => undefined);
-    clientNameCache.set(clientId, { value, expires: now + ACTOR_SNAPSHOT_TTL_MS });
-    return value;
-  };
+  const resolveOAuthClientName = (api: any, clientId: string): Promise<string | undefined> =>
+    keptRead(clientNameCache, clientId, () => readOAuthClientName(api, clientId).catch(() => undefined));
 
   /**
    * [#6656, Option A+] The view the ledger records for one record.
@@ -2499,6 +2588,11 @@ export function installAuditWriters(
     const api: any = (ctx as any).api;
     if (!api?.sudo) return;
 
+    // [#44439] An entry records the stored values, whatever an app's hook puts
+    // into the answer: both sides are the engine's own, as they were before any
+    // hook of this write ran, never `ctx.result` / `ctx.previous`, which a hook
+    // may assign or edit in place.
+    //
     // [#6656] Both sides, RAW — the engine's write result and the engine's
     // bound pre-image, now one pipeline. These two are what CHANGE DETECTION
     // reads (`diff`, `matchMilestone`); what the ledger RECORDS is their
@@ -2511,8 +2605,14 @@ export function installAuditWriters(
     // it on `ctx.input.options.multi` or otherwise re-derive the engine's
     // dispatch ladder here (`asScalarId` is unexported for exactly this
     // reason — #4434 / #4550, restated in the #6656 ruling).
-    const after: any = ctx.result;
-    const before: any = (ctx as any).previous ?? null;
+    const stored = storedHookRow(ctx);
+    // [ADR-0057 §3.3] The platform's own clean-up of a record whose declared
+    // time is over writes neither row, whoever declared the object: recorded,
+    // the clean-up would refill the tables it drains. Every other delete is
+    // recorded, a system one and what the clean-up cascades to included.
+    if (stored.expired) return;
+    const after: any = stored.result;
+    const before: any = stored.previous ?? null;
 
     // [#21120] The metadata TYPE off the full row, read once from whichever
     // side the action carries (create/update: `after`; delete: `before`). An
@@ -2528,10 +2628,11 @@ export function installAuditWriters(
             : undefined) as string | undefined)
       : undefined;
 
-    // Resolve record id from after (insert/update) or before (delete) or input.
+    // Resolve record id from the pre-image (update/delete), the stored row
+    // (create) or the input.
     let recordId: string | undefined =
-      (typeof after === 'object' && after?.id) ||
       (typeof before === 'object' && before?.id) ||
+      (typeof after === 'object' && after?.id) ||
       ((ctx.input as any)?.id);
     if (recordId !== undefined) recordId = String(recordId);
 
@@ -2653,7 +2754,7 @@ export function installAuditWriters(
     // `shared`, and on system/sudo paths that write another org's row while
     // carrying a session.
     const recordOrgId: string | undefined =
-      recordOrgResolver.organizationOf(ctx.object, ctx.result, before) ?? undefined;
+      recordOrgResolver.organizationOf(ctx.object, after, before) ?? undefined;
     //
     // [#9516] The fallback arm reads `organizationId` — the ONLY name the
     // engine emits. `ObjectQL.buildSession` builds the hook session as a fixed
@@ -2684,7 +2785,7 @@ export function installAuditWriters(
       // Detect on the raw values, record the masked ones — see the note on
       // `before`/`after` above. `diff` has already dropped computed fields, so
       // its output needs no second pass for them.
-      const d = diff(before || {}, after || {}, getFieldDefs(ctx.object));
+      const d = diff(before || {}, after || {}, ctx.object, getFieldDefs(ctx.object));
       // If nothing meaningfully changed, skip the audit row to avoid noise.
       if (Object.keys(d.next).length === 0) return;
       signInStamp = isSignInStamp(ctx.object, Object.keys(d.next));
@@ -2745,11 +2846,35 @@ export function installAuditWriters(
     // conversation it performed the write in, the pending item the person's
     // approval decided for it, and the agent run it wrote in. Each is present only when the producer stamped it — no
     // confirmation key ⇒ the write needed none.
-    if (performer || impersonatedBy || signInStamp || scimConnectionId) {
+    //
+    // `performed_by_client_name` (#42850) rides ONLY beside a `performed_by`
+    // naming an OAuth client whose application the writer could read: that
+    // application's name, so the ledger row's page names it without a lookup.
+    // One memoized read per client id serves this row and the timeline row
+    // below; a name that cannot be read writes nothing.
+    const performedByClientId = attributionMark(provenance?.performedByClientId);
+    const performerClientName: string | undefined =
+      performer && performedByClientId && performer.performed_by === performedByClientId
+        ? await resolveOAuthClientName(api, performedByClientId)
+        : undefined;
+    // [ruling record 8033782226] A link the engine emptied because the record it
+    // pointed at was deleted. The person needed no right on this record, so the
+    // row says that a delete did it, not an edit. ⛔ Only that: `old_value`
+    // holds the deleted record's id behind the reader's own answer for the
+    // field, and `metadata` has no such answer, so nothing of it is named here.
+    const referenceCleared = action === 'update' && ctx.referentialFieldClear === true;
+    if (performer || impersonatedBy || signInStamp || scimConnectionId || referenceCleared) {
       auditRow.metadata = safeStringify({
         // A sign-in stamp names its event the way a `config_change` row does
-        // (`metadata.event`); every other CRUD row still carries no event.
+        // (`metadata.event`), and so does a link a delete emptied; every other
+        // CRUD row still carries no event.
         ...(signInStamp ? { event: SIGN_IN_STAMP_EVENT } : {}),
+        ...(referenceCleared ? { event: 'record.reference_cleared' } : {}),
+        // The name directly after the id it names: the entry's page draws this
+        // JSON as it is stored, and a key keeps the place it is first given.
+        ...(performer && performerClientName
+          ? { performed_by: performer.performed_by, [PERFORMED_BY_CLIENT_NAME_KEY]: performerClientName }
+          : {}),
         ...(performer ?? {}),
         ...(impersonatedBy ? { [IMPERSONATED_BY_KEY]: impersonatedBy } : {}),
         ...(scimConnectionId ? { [SCIM_CONNECTION_ID_KEY]: scimConnectionId } : {}),
@@ -2817,7 +2942,7 @@ export function installAuditWriters(
     let activityType: string = activityTypeFor(action);
     if (action === 'create' || action === 'delete') {
       summaryMessage = { key: action === 'create' ? 'activityCreated' : 'activityDeleted', object: ctx.object, label };
-      summary = composeStoredSummary(summaryMessage, writeLocale);
+      summary = composeStoredSummary(summaryMessage, writeLocale, recordId);
     } else {
       // ADR-0052 §5b — declarative activity, precedence: a configured semantic
       // milestone (§5b.2) wins; else a tracked field-change diff ("Stage:
@@ -2909,6 +3034,7 @@ export function installAuditWriters(
             activityNew,
             writeLocale,
             label,
+            recordId,
             activitySummaryMaxLength(),
           );
           if (named) {
@@ -2917,7 +3043,7 @@ export function installAuditWriters(
             summarySources = [...new Set([...labelSources, ...named.fields])];
           } else {
             summaryMessage = { key: 'activityUpdated', object: ctx.object, label };
-            summary = composeStoredSummary(summaryMessage, writeLocale);
+            summary = composeStoredSummary(summaryMessage, writeLocale, recordId);
           }
         }
       }
@@ -2957,16 +3083,6 @@ export function installAuditWriters(
         && performer.performed_by === attributionMark(provenance?.performedByAgentId)
         ? agentLabelOf(performer.performed_by)
         : undefined;
-    // [#42850] The OAuth application's name, so the timeline can say
-    // "APP (as Y)" for an assistant a person connected over OAuth. Only when
-    // the client is the recorded performer, and only when a row will be
-    // written; read once per client id (memoized), and a name that cannot be
-    // read writes nothing.
-    const performedByClientId = attributionMark(provenance?.performedByClientId);
-    const performerClientName: string | undefined =
-      mirrorsActivity && performer && performedByClientId && performer.performed_by === performedByClientId
-        ? await resolveOAuthClientName(api, performedByClientId)
-        : undefined;
 
     const activityMetadata = {
       old: activityOld,
@@ -2981,6 +3097,8 @@ export function installAuditWriters(
       // A write with no performer carries none of these keys.
       ...(performer ?? {}),
       ...(performerAgentLabel ? { [PERFORMED_BY_NAME_KEY]: performerAgentLabel } : {}),
+      // [#42850] The application's name, read once above for the ledger row, so
+      // the timeline can say "APP (as Y)" for an assistant connected over OAuth.
       ...(performerClientName ? { [PERFORMED_BY_CLIENT_NAME_KEY]: performerClientName } : {}),
       ...(impersonatedBy
         ? {
@@ -3042,8 +3160,8 @@ export function installAuditWriters(
     }
 
     const activityRowToWrite = mirrorsActivity && activityOrganizationKnown ? activityRow : undefined;
-    // [#21262] The ledger row is written first; the writer advances this
-    // before the activity row, so after a throw it names the refused table.
+    // [#21262] The writer keeps this at the row it is writing, so after a throw
+    // it names the refused table.
     const progress: AuditTrailWriteProgress = { writing: 'sys_audit_log' };
 
     try {
@@ -3058,7 +3176,7 @@ export function installAuditWriters(
       // (Comment @mention notifications remain a platform behavior — they are
       //  handled by the dedicated sys_comment hook below, which judges each
       //  mentioned reader; this writer records the comment write itself.)
-      await persistAuditTrailRow(api, auditRow, activityRowToWrite, progress);
+      await persistAuditTrailRow(ctx, action, auditRow, activityRowToWrite, progress);
     } catch (err) {
       // #5226 — DURABILITY degradation, not a functional one, so it is reported
       // at `error` (AGENTS.md "Degradation log levels"): the audited write
@@ -3069,9 +3187,17 @@ export function installAuditWriters(
       reportAuditWriteFailure(ctx.object, action, err, {
         table: progress.writing,
         // A refused ledger row means the activity row due after it was never
-        // attempted; a refused activity row means the ledger row landed.
-        activityRowLost: progress.writing === 'sys_audit_log' && activityRowToWrite !== undefined,
+        // attempted, unless the two were sent together; a refused activity row
+        // means the ledger row landed.
+        activityRowLost: progress.writing === 'sys_audit_log' && activityRowToWrite !== undefined && !progress.activity,
       });
+      if (progress.activity?.stored === false) {
+        reportAuditWriteFailure(ctx.object, action, progress.activity.err, {
+          table: 'sys_activity',
+          activityRowLost: false,
+          ledgerRowLost: true,
+        });
+      }
     }
   };
 
@@ -3085,6 +3211,8 @@ export function installAuditWriters(
   // Every `sys_audit_log` insert, whoever writes it, fits the column that stores
   // it (`audit-entry-bound.ts`): an audited write leaves its row whatever its size.
   installAuditEntryBound(engine as any, packageId);
+  // [#44245] What the engine owes the rows a unit of work holds.
+  installAuditUnitHooks(engine, packageId, unitRows);
   engine.registerHook('afterUpdate', writeAudit, { excludeObjects: AUDIT_EXCLUDED_OBJECTS, packageId });
   engine.registerHook('afterDelete', writeAudit, { excludeObjects: AUDIT_EXCLUDED_OBJECTS, packageId });
 
@@ -3232,7 +3360,7 @@ export function installAuditWriters(
    * comment write itself is mirrored by `writeAudit` like any other.
    *
    * [#27703] An update judges only the mentions it ADDED — the entries of the
-   * written row's list that the bound pre-image (`ctx.previous`) did not carry
+   * stored row's list that its pre-image did not carry
    * — so a mention added by editing notifies its reader, and an edit that keeps
    * a mention never notifies that user a second time. The users the gate
    * withholds are handed to the write's own `onMentionsWithheld` listener (on
@@ -3247,12 +3375,14 @@ export function installAuditWriters(
     if (ctx.event !== 'afterInsert' && ctx.event !== 'afterUpdate') return named;
     const messaging = getMessaging();
     if (!messaging) return named; // no pipeline installed → no mention notifications
-    const row: any = ctx.result;
+    // [#44439] Whom this comment names is decided on the comment as stored.
+    const stored = storedHookRow(ctx);
+    const row: any = stored.result;
     if (!row || typeof row !== 'object') return named;
 
     let mentioned = parseCommentMentions(row.mentions);
     if (ctx.event === 'afterUpdate') {
-      const before = new Set(parseCommentMentions((ctx as any).previous?.mentions));
+      const before = new Set(parseCommentMentions((stored.previous as any)?.mentions));
       mentioned = mentioned.filter((m) => !before.has(m));
     }
     for (const m of mentioned) named.add(m);
@@ -3273,7 +3403,7 @@ export function installAuditWriters(
       const api: any = (ctx as any).api;
       actorName = api?.sudo ? (await resolveActorSnapshot(api, editorId)).name : null;
     }
-    const bodyPreview = String(row.body ?? '').slice(0, 240);
+    const bodyPreview = commentNoticePreview(row.body);
     const tenantId: string | null = sess.organizationId ?? row.organization_id ?? null;
     const commentId = row.id != null ? String(row.id) : null;
     // [#36410] The notice opens the record with its comment panel at this
@@ -3428,7 +3558,7 @@ export function installAuditWriters(
    */
   const writeCommentReplyNotices = async (ctx: HookContext, mentioned: ReadonlySet<string>): Promise<void> => {
     if (ctx.object !== 'sys_comment' || ctx.event !== 'afterInsert') return;
-    const row: any = ctx.result;
+    const row: any = storedHookRow(ctx).result;
     if (!row || typeof row !== 'object') return;
     const parentId = row.parent_id != null && String(row.parent_id) ? String(row.parent_id) : null;
     if (!parentId) return;
@@ -3483,7 +3613,7 @@ export function installAuditWriters(
     // thread's top-level comment, scrolled to this reply.
     const replyPath = commentRecordPath(source_object, source_id, thread.rootId, commentId);
     const replyUrl = consoleCommentUrl(replyPath);
-    const bodyPreview = String(row.body ?? '').slice(0, 240);
+    const bodyPreview = commentNoticePreview(row.body);
     for (const uid of userIds) {
       try {
         const tr = translateWith(await resolveWriteLocale(tenantId ?? undefined, uid));

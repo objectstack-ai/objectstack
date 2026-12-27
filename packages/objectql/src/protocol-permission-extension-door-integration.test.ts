@@ -173,3 +173,26 @@ describe('[ADR-0168 D3.3] acceptance 8: S15 saved through the door\'s derivation
     expect((served?.definition as any)?.objects?.crm_account).toEqual(ACCOUNT);
   });
 });
+
+describe('[#42847] the write refuses a grant it adds on an object nothing defines, and only one it adds', () => {
+  const withGone = (account: Record<string, unknown>) => ({ objects: { crm_account: account, crm_gone: { allowRead: true } } });
+
+  it('refuses the added grant 422 INVALID_METADATA at its path, and stores nothing', async () => {
+    const rig = await boot();
+    await expect(adjust(rig, withGone(ACCOUNT), 'a typo')).rejects.toMatchObject({
+      status: 422, code: 'INVALID_METADATA', issues: [expect.objectContaining({ path: 'objects.crm_gone' })],
+    });
+    expect(activeBodies(rig.stores)).toEqual([]);
+  });
+
+  it('keeps a grant the stored adjustment already carries, though its object has gone since', async () => {
+    const rig = await boot();
+    rig.registry.registerObject({ name: 'crm_gone', label: 'Gone', fields: {} }, CRM);
+    await adjust(rig, withGone(ACCOUNT), 'while the object is there');
+    rig.registry.unregisterObject('crm_gone', { force: true });
+    expect(rig.registry.getObject('crm_gone'), 'precondition: the object is gone').toBeUndefined();
+
+    await adjust(rig, withGone({ ...ACCOUNT, allowExport: false }), 'another cell of the same set');
+    expect(activeBodies(rig.stores)[0]?.objects).toEqual({ crm_account: { allowExport: false }, crm_gone: { allowRead: true } });
+  });
+});

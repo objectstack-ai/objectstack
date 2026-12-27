@@ -113,18 +113,28 @@ export function useDeferredFirstSend(opts: {
    * included: the pane hands it to the composer as its `unsentText`.
    */
   createError?: Error;
+  /**
+   * objectstack#44010 — told the words of a held message, right after the
+   * replay handed it to `doSend`. The composer of the pane that replays it
+   * never saw it typed (it was asked outside the drawer, or typed in the pane
+   * this one replaced), so only the pane can give it back when the server
+   * refuses that send.
+   */
+  onReplay?: (content: string) => void;
 }): (content: string, files?: File[]) => void {
-  const { chatApi, conversationId, pendingRef, doSend, pendingSignal, agentRoute, ensureConversation, onHeldChange, createError } = opts;
+  const { chatApi, conversationId, pendingRef, doSend, pendingSignal, agentRoute, ensureConversation, onHeldChange, createError, onReplay } = opts;
   const apiMode = Boolean(chatApi);
   // Read through a ref: the replay effect must not re-run (or depend for
   // correctness) on the identity of a host callback — ui/AGENTS.md #10. Synced
   // in a layout effect, which runs before the replay effect below.
   const ensureConversationRef = useRef(ensureConversation);
   const onHeldChangeRef = useRef(onHeldChange);
+  const onReplayRef = useRef(onReplay);
   useLayoutEffect(() => {
     ensureConversationRef.current = ensureConversation;
     onHeldChangeRef.current = onHeldChange;
-  }, [ensureConversation, onHeldChange]);
+    onReplayRef.current = onReplay;
+  }, [ensureConversation, onHeldChange, onReplay]);
   // Only a committed pane is told: a send can reach a render React has not
   // committed (or has thrown away), and a state update there loses the render
   // the stash belongs to. The mount report below covers that pane once it commits.
@@ -192,6 +202,7 @@ export function useDeferredFirstSend(opts: {
       pendingRef.current = null;
       onHeldChangeRef.current?.(null);
       doSend(pending.content, pending.files);
+      onReplayRef.current?.(pending.content);
     }, 0);
     return () => clearTimeout(timer);
   }, [apiMode, conversationId, pendingRef, doSend, pendingSignal, agentRoute]);

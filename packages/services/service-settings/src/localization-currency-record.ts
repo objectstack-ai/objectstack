@@ -22,19 +22,23 @@
  *    boot ({@link HomeCurrencyChangedError}). No pin: nothing to compare.
  *  - **The lift.** A record is dropped when the change that ends its use is
  *    made: the organization's last exchange rate deleted with nothing else
- *    using the currency, a change of `localization.currency` the lock
- *    (`localization-currency-lock.ts`) admits because nothing uses it, or an
- *    uninstall that withdraws objects declaring a home amount and leaves no
- *    row in their tables, with nothing else using the currency
+ *    using the currency, or an uninstall that withdraws objects declaring a
+ *    home amount and leaves no row in their tables, with nothing else using
+ *    the currency
  *    ({@link HomeCurrencyRecord.afterUninstall}). The record follows the data:
  *    an uninstall that keeps those tables with their rows keeps the record,
  *    and a pin that differs is still refused at the next boot.
+ *  - **No save ends it.** While a record stands, a change of
+ *    `localization.currency` is refused (`localization-currency-lock.ts`),
+ *    used or not (ruling record 7957706910 on objectstack#42881).
  *
  * Each key's record is read once per process and remembered; this process's
  * own writes and drops keep that memory. A record written or dropped by
  * another process is seen at this one's next boot (a known limit).
  */
 
+import { storedHookRow } from '@objectstack/core';
+import type { HookContext } from '@objectstack/spec/data';
 import { SystemObjectName } from '@objectstack/spec/system';
 import type { ResolvedSettingValue } from '@objectstack/spec/system';
 import { isMissingTableError } from '@objectstack/types';
@@ -423,20 +427,30 @@ export class HomeCurrencyRecord {
     };
     const organizationOf = (row: unknown): string | null | undefined =>
       !isRecord(row) || !('organization_id' in row) ? undefined : isUnset(row.organization_id) ? null : String(row.organization_id);
+    // The stored row decides, whatever an app's hook answers. The next source is
+    // asked only where the one before has no such key: a row of no organization
+    // is an answer.
+    const firstOrganizationOf = (...rows: unknown[]): string | null => {
+      for (const row of rows) {
+        const organizationId = organizationOf(row);
+        if (organizationId !== undefined) return organizationId;
+      }
+      return null;
+    };
     engine.registerHook('afterInsert', async (context) => {
       const ctx = isRecord(context) ? context : {};
       const object = ctx.object;
       const schema = typeof object === 'string' ? engine.registry?.getObject?.(object) : undefined;
       if (object !== EXCHANGE_RATE_OBJECT && !(isRecord(schema) && declaresHomeAmount(schema))) return;
       if (object !== EXCHANGE_RATE_OBJECT) this.rememberDeclaring(engine, object as string);
-      const organizationId = organizationOf(ctx.result) ?? organizationOf(isRecord(ctx.input) ? ctx.input.data : undefined) ?? null;
+      const organizationId = firstOrganizationOf(storedHookRow(context as HookContext).result, isRecord(ctx.input) ? ctx.input.data : undefined);
       if (this.known.get(homeCurrencyRecordKey(organizationId))) return;
       await later(async () => void (await this.recordFirstUse(organizationId)), `the home currency of ${whoOf(organizationId).toLowerCase()} was not recorded at its first use`);
     }, { packageId: HOME_CURRENCY_RECORD_HOOK_PACKAGE });
     engine.registerHook('afterDelete', async (context) => {
-      const ctx = isRecord(context) ? context : {};
+      const stored = storedHookRow(context as HookContext);
       // A deleted row that names no organization belongs to none.
-      const organizationId = organizationOf(ctx.previous) ?? organizationOf(ctx.result) ?? null;
+      const organizationId = firstOrganizationOf(stored.previous, stored.result);
       await later(async () => {
         if (!(await this.isKeyUsed(engine, organizationId))) await this.lift(organizationId, 'its last exchange rate was deleted');
       }, `the home-currency record of ${whoOf(organizationId).toLowerCase()} was not dropped after its last exchange rate was deleted`);

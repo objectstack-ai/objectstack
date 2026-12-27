@@ -24,6 +24,10 @@
  * reads as its key.
  */
 
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, act, waitFor, screen, fireEvent } from '@testing-library/react';
@@ -117,6 +121,8 @@ const meta = vi.hoisted(() => ({
     list: vi.fn(async () => []),
     // objectstack#39377 — the selection-time check: no draft is pending.
     getDraft: vi.fn(async () => null),
+    // objectstack#45521 — the stored view, which the change is written over.
+    layered: vi.fn(async () => null),
   } as Record<string, any>,
 }));
 vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
@@ -138,11 +144,15 @@ import { resetListDraftStoreForTests } from './listDraftStore';
 import { listLayoutStorageKey, resetListLayoutStoreForTests } from './listLayoutStore';
 import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
 import { DesignModeBar } from '../layout/DesignModeBar';
+import { objectChangeKey } from '../layout/designModeObjectChange';
 
+/** The mode of the last render; `stage` is the store's own, under the value the pages read. */
+const shell = {} as { mode: { stage: (key: string, change: object) => void } };
 /** The shell's design mode, entered for the app on mount, with its bar drawn above the page. */
 function DesignModeOn({ children }: { children: React.ReactNode }) {
   const mode = useDesignModeController({ appName: 'demo', appBasePath: '/apps/demo', enabled: true });
   const { enter } = mode;
+  shell.mode = mode as never;
   React.useEffect(() => {
     enter();
   }, [enter]);
@@ -173,7 +183,7 @@ const PACKAGES = [
   { id: CUSTOM_PACKAGE, name: 'Showcase (custom)', writable: true, namespace: 'showcase' },
 ];
 
-function mount(viewId: string, { designMode = true } = {}) {
+function mount(viewId: string, { designMode = true, shared = SHARED as object } = {}) {
   const Shell = designMode ? DesignModeOn : React.Fragment;
   const dataSource = {
     find: vi.fn(async () => ({ data: [], total: 0 })),
@@ -182,7 +192,7 @@ function mount(viewId: string, { designMode = true } = {}) {
     update: vi.fn(async () => ({})),
     delete: vi.fn(async () => ({})),
     getObjectSchema: vi.fn(async () => ({ name: OBJECT, fields: {} })),
-    listViews: vi.fn(async () => [SHARED, SHIPPED]),
+    listViews: vi.fn(async () => [shared, SHIPPED]),
     updateView: vi.fn(async () => ({})),
   };
   const utils = render(
@@ -271,6 +281,10 @@ beforeEach(() => {
   meta.client.publish.mockReset().mockResolvedValue({});
   meta.client.reset.mockReset().mockResolvedValue({});
   meta.client.getDraft.mockReset().mockResolvedValue(null);
+  meta.client.layered.mockReset().mockImplementation(async (_type: string, name: string) => {
+    const stored = [SHARED, SHIPPED].find((view) => view.name === name) ?? null;
+    return { code: null, overlay: stored, overlayScope: 'env', effective: stored, draft: null };
+  });
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
 });
@@ -362,6 +376,9 @@ describe('objectstack#35955 + objectstack#39377 — under the design mode, the l
     await act(async () => {
       fireEvent.click(screen.getByTestId('design-mode-cancel'));
     });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('discard-question-discard'));
+    });
     await settle();
     expect(meta.client.save).not.toHaveBeenCalled();
     expect(meta.client.publish).not.toHaveBeenCalled();
@@ -412,7 +429,7 @@ describe('objectstack#35955 + objectstack#39377 — under the design mode, the l
     expect((screen.getByTestId('design-mode-save') as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('a view a read-only package ships is offered no save into it (Save as my view stays the reader\'s)', async () => {
+  it('a view of a read-only package whose listing cannot be read is offered no save into it (Save as my view stays the reader\'s)', async () => {
     mount(SHIPPED.name);
     await settle();
     await sortByAmount();
@@ -530,5 +547,41 @@ describe('objectstack#36194 + objectstack#36195 — a shared view\'s save carrie
     await settle();
     await sortByAmount();
     await waitFor(() => expect(typeof listProps.current?.onSaveView).toBe('function'));
+  });
+});
+
+describe('objectstack#45521 — a copy of a shared view staged on a field that is not saved', () => {
+  const boardByStatus = { type: 'kanban', kanban: { groupByField: 'status', columns: SHARED.columns } };
+  it.each<[string, { view?: object; staged?: object; then?: object; fields?: false }, object]>([
+    ['is the layout stored, not a board without a lane', { staged: { groupByField: 'stage' }, then: { lanes: ['one'] } }, { type: 'grid', kanban: undefined }],
+    ['is the board on the saved lane field picked since', { staged: { groupByField: 'stage' }, then: { groupByField: 'status', lanes: null } }, boardByStatus],
+    ['is the board stored, without the lanes of the field that is not saved',
+      { view: { type: 'kanban' }, staged: { groupByField: 'stage' }, then: { lanes: ['one'] } }, boardByStatus],
+    ['names the lane the board draws, picked on that field and not staged', { view: { kanban: undefined }, then: { groupByField: 'stage' } }, boardByStatus],
+    ['names the lane the board draws, picked with no lane field', { view: { kanban: undefined } }, boardByStatus],
+    ['names it too when no field waits to be saved', { view: { kanban: undefined }, fields: false }, boardByStatus],
+  ])('%s, and keeps the sort beside it', async (_case, { view, staged, then, fields }, expected) => {
+    const { dataSource } = mount(SHARED.name, { shared: { ...SHARED, ...view } });
+    await waitFor(() => expect(listProps.current).not.toBeNull());
+    if (fields !== false) act(() => shell.mode.stage(objectChangeKey(OBJECT), {
+      label: 'Task', commit: vi.fn(), value: { objectName: OBJECT, packageId: CUSTOM_PACKAGE, newFields: { added: { stage: { type: 'select', label: 'Stage' } } } },
+    }));
+    await act(async () => {
+      listProps.current?.onViewChange?.('kanban');
+      if (staged) listProps.current?.onKanbanChange?.(staged);
+      listProps.current?.onPersonalizationChange?.(['layout']);
+    });
+    await waitFor(() => expect(listProps.current?.onSaveView).toBeTypeOf('function'));
+    if (staged) await pressSave();
+    await sortByAmount();
+    if (then) await act(async () => listProps.current?.onKanbanChange?.(then));
+    dataSource.create.mockResolvedValue({ id: 'p1' });
+    render(<>{listProps.current?.conditionRowEnd}</>);
+    fireEvent.pointerDown(screen.getByTestId('list-draft-save'), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    fireEvent.click(await screen.findByTestId('list-draft-save-as'));
+    fireEvent.click(await screen.findByTestId('personal-view-name-submit'));
+    await waitFor(() => expect(dataSource.create).toHaveBeenCalled());
+    const { config } = (dataSource.create.mock.calls[0] as any[])[1];
+    expect({ type: config.type, kanban: config.kanban, sort: config.sort }).toEqual({ ...expected, sort: [{ field: 'amount', order: 'desc' }] });
   });
 });

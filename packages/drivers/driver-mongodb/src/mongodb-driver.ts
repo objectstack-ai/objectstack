@@ -11,6 +11,7 @@
 import type { DriverOptions, ValueShapeFieldDef } from '@objectstack/spec/data';
 import type { DriverAggregateQuery, DriverQuery, IDataDriver } from '@objectstack/spec/contracts';
 import { StandardErrorCode } from '@objectstack/spec/api';
+import type { IsolationLevel } from '@objectstack/spec/shared';
 import {
   MongoClient,
   Db,
@@ -51,6 +52,7 @@ import {
   MONGODB_DATE_GRANULARITIES,
 } from './mongodb-aggregation.js';
 import { syncCollectionSchema, dropCollection } from './mongodb-schema.js';
+import { optionOrderPipeline } from './mongodb-option-order.js';
 import {
   assertSingleTenantPosture,
   assertObjectsNotTenantScoped,
@@ -59,6 +61,19 @@ import { isStandaloneHello, refusalForUnitFault, standaloneStoreWarning } from '
 import { createLogger, type Logger } from '@objectstack/core';
 
 const DEFAULT_ID_LENGTH = 16;
+
+/**
+ * [#44872] The isolation levels a MongoDB transaction gives, with the read
+ * concern that gives each. `undefined` is the client's own: such a transaction
+ * reads committed documents only. One snapshot for the whole transaction, on a
+ * sharded cluster too, takes read concern `snapshot`.
+ */
+const READ_CONCERNS: ReadonlyMap<string, 'snapshot' | undefined> = new Map<IsolationLevel, 'snapshot' | undefined>([
+  ['read_uncommitted', undefined],
+  ['read_committed', undefined],
+  ['repeatable_read', 'snapshot'],
+  ['snapshot', 'snapshot'],
+]);
 
 /**
  * Drop every own key whose value is `undefined` (#9276).
@@ -451,7 +466,8 @@ export class MongoDBDriver implements IDataDriver {
     const filter = translateFilter(query.where, this.temporalKindFor(object), this.valueShapeFor(object));
     const findOptions = this.buildFindOptions(query, session);
 
-    const cursor = collection.find(filter, findOptions);
+    const pipeline = optionOrderPipeline(query, filter, findOptions);
+    const cursor = pipeline ? collection.aggregate(pipeline, { session }) : collection.find(filter, findOptions);
     const results = await cursor.toArray().catch(this.unitFault(session));
     return results as Record<string, unknown>[];
   }
@@ -473,9 +489,11 @@ export class MongoDBDriver implements IDataDriver {
     // the engine sends `limit: 1`, which is indistinguishable from "page one of
     // a walk with page size 1", and the two want opposite things
     // (objectstack#4363, and `SqlDriver.findRows` for the measured cost).
-    const result = await collection.findOne(
-      filter,
-      this.buildFindOptions(query, session, { singleRowLookup: true }),
+    const findOptions = this.buildFindOptions(query, session, { singleRowLookup: true });
+    const pipeline = optionOrderPipeline(query, filter, { ...findOptions, limit: 1 });
+    const result = await (pipeline
+      ? collection.aggregate(pipeline, { session }).next()
+      : collection.findOne(filter, findOptions)
     ).catch(this.unitFault(session));
 
     return result as Record<string, unknown> | null;
@@ -755,9 +773,25 @@ export class MongoDBDriver implements IDataDriver {
   // Transactions
   // ===========================================================================
 
-  async beginTransaction(_options?: { isolationLevel?: string }): Promise<ClientSession> {
+  /**
+   * [#44872] The level asked for picks the transaction's read concern
+   * ({@link READ_CONCERNS}). MongoDB has nothing as strict as `serializable`, so
+   * that is refused before a session is opened.
+   */
+  async beginTransaction(options?: { isolationLevel?: IsolationLevel }): Promise<ClientSession> {
+    const asked = options?.isolationLevel;
+    if (asked !== undefined && !READ_CONCERNS.has(asked)) {
+      throw Object.assign(
+        new Error(
+          `MongoDB cannot run a transaction at the isolation level "${asked}". It gives: ${[...READ_CONCERNS.keys()].join(', ')}. ` +
+            'Nothing was opened. Ask for one of those, or for none.',
+        ),
+        { code: StandardErrorCode.enum.NOT_IMPLEMENTED, status: 501 },
+      );
+    }
+    const level = asked && READ_CONCERNS.get(asked);
     const session = this.client.startSession();
-    session.startTransaction();
+    session.startTransaction(level && { readConcern: { level } });
     return session;
   }
 

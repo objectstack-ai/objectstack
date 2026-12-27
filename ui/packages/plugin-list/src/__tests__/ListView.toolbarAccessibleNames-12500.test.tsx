@@ -95,6 +95,7 @@ async function renderToolbar(extra: Record<string, unknown> = {}, props: Record<
           ...extra,
         } as any}
         dataSource={ds}
+        onAddRecord={vi.fn()}
         {...props}
       />
     </SchemaRendererProvider>,

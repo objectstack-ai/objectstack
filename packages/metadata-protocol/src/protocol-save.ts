@@ -26,7 +26,7 @@
 import { storedBatchPassPendingRefusal, storedKeysAwaitingBatchPass, storedObjectRowsBatch, withStoredBatch } from './stored-object-rows-batch.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, formAddressClashRefusal, packagelessListOverFormRefusal, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
-import { MetadataAuthoringSurfaceSchema } from '@objectstack/spec/api';
+import { MetadataAuthoringSurfaceSchema, isPackageAddressedHistoryMetaType } from '@objectstack/spec/api';
 import { stampHtmlPageRequires } from './runtime-authoring-gate.js';
 import { SysMetadataRepository, actionCustomizationHoldersOf, actionHeldOnlyOnOtherObjects, actionRowsBindingObjectOf, isPackageBoundRow, packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
 import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
@@ -55,18 +55,21 @@ import type {
 } from './stored-migration.js';
 import { droppedWithheldKeyNotices } from './protocol-credential-carry-forward.js';
 import { overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
-import { isOwnPackageItem } from './protocol-own-package-item.js';
+import { isNameHolderRow, isNameHolderType, isOwnPackageItem, isOwnPackageItemType, ownItemShippersOf } from './protocol-own-package-item.js';
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
-import { flowVerdictBody } from './protocol-flow-save-replay.js';
+import { flowVerdictBody, storableFlowBody } from './protocol-flow-save-replay.js';
 import { withParsedStoredActions } from './protocol-stored-action-parse.js';
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
 import { withNullMasterRowCounts } from './protocol-destructive-null-master.js';
+import { objectExtensionLoss } from './protocol-destructive-extension.js';
 import { withStillShownBy } from './destructive-still-shown-by.js';
 import { canonicalMetaType, canonicalizeMetaRequestType, resolveOverlaySchema } from './protocol-meta-type-schema.js';
 import {
+    isObjectOfDisabledPackage,
     permissionSetOwnerBindingRefusal,
     protectionBlockRefusal,
     runtimeHookWithoutBodyRefusal,
+    runtimeJobRefusal,
     withoutProtectionBlock,
 } from './protocol-authoring-refusals.js';
 import { zodIssuesToMetadataIssues } from './protocol-metadata-issues.js';
@@ -90,6 +93,7 @@ import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import type { SaveMetaItemRequest } from './protocol-door-requests.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange } from './protocol-stored-expression-fill.js';
+import { captureSharedSyncs } from './protocol-shared-sync-notice.js';
 import { reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import { heldNameCreateRefusal, isHeldNameExemptWrite } from './protocol-held-name.js';
@@ -97,7 +101,8 @@ import type { ProtocolHost } from './protocol-host.js';
 import { packagelessCreateRefusal } from './protocol-packageless-create.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { saveRegistryQuestion } from './registry-question.js';
-import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
+import { OBJECT_EXTENSION_TYPE, registrableObjectExtension, type ObjectExtensionRegistry } from './protocol-object-extension-item.js';
+import { extensionItemSignUpVerdict, extensionSignUpNotices } from './protocol-extension-sign-up-save.js';
 import { PICKLIST_EXTENSION_TYPE, picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { POSITION_EXTENSION_TYPE, positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import { PERMISSION_EXTENSION_TYPE, permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
@@ -108,6 +113,7 @@ import { packagelessContentPackage, shippingPackageIds } from './protocol-enviro
 import type { StoredOverlayRow } from './item-lock.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { soleEnabledRowHolder } from './protocol-enabled-holders.js';
+import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import { pairsOf } from '@objectstack/metadata-core';
 import { BatchRowHealError, canJudgeBatchObjects, isBatchObjectType, readActiveBatchRow, settleBatchObjectRows, undoBatchRowWrite, undoOutcomeForLog, type WrittenBatchRow } from './batch-object-registration.js';
@@ -115,7 +121,8 @@ import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
 import { isPositionAdjustmentWrite, positionAdjustmentDoorRefusal } from './protocol-position-adjustment-judge.js';
-import { CreateOnlyTaken, createOnlyConflict, createOnlyGuardedPut, createOnlyTaken } from './protocol-save-conflict.js';
+import { CreateOnlyTaken, createOnlyConflict, createOnlyTaken, type CreateOnlyHeadReader } from './protocol-save-conflict.js';
+import { holdItemRows } from './stored-item-rows.js';
 // [cloud ADR-0118 D5] The app skill text cap's save-door read; the measure is the spec's.
 import { packageSkillTextCapRefusal } from './protocol-skill-text-cap.js';
 
@@ -362,7 +369,7 @@ export class ProtocolSaveFacet {
     }
 
     /** [#28355] The body of {@link saveMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async saveMetaItemUnaudited(host: Pick<ProtocolHost, 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'assertRuntimeAuthoringRules' | 'authoredLockFamily' | 'authoringChannel' | 'carryForwardRedactedCredentials' | 'classifyObjectContribution' | 'codeOnlyCreateError' | 'codeOnlyOverrideError' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'envWritableTypes' | 'externalBindingSaveRefusal' | 'flowCanonicalizeFallbackWarned' | 'flowSaveReplaysRetired' | 'foldObjectExtendersFromRegistry' | 'getMetaItems' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'readMetaItem' | 'receiptVersion' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseOverride' | 'refuseUngrammaticalMetaItemName' | 'refuseUnmintableMetaType' | 'registryAllowsOverlay' | 'resolveFlowCanonicalizer' | 'resolveSduiManifest' | 'restoreInjectedColumnEchoes' | 'restoreTranslatedObjectEchoes' | 'restoredCredentialPathsFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runAuthoringGate' | 'runMutationProjector' | 'saveConflict' | 'saveWriteBinding' | 'seedExternalIdSaveRefusal' | 'shippedArtifactsOf' | 'storableViewFallbackWarned' | 'storedParentForToken' | 'stripServedObjectColumns' | 'tenantAuthoredWriteRefusal' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'viewContainerNameCollisionRefusal' | 'expandRuntimeViewContainer' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers' | 'restoreArtifactRegistryView'>, request: SaveMetaItemRequest) {
+    static async saveMetaItemUnaudited(host: Pick<ProtocolHost, 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'assertRuntimeAuthoringRules' | 'authoredLockFamily' | 'authoringChannel' | 'carryForwardRedactedCredentials' | 'classifyObjectContribution' | 'codeOnlyCreateError' | 'codeOnlyOverrideError' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'envWritableTypes' | 'externalBindingSaveRefusal' | 'flowCanonicalizeFallbackWarned' | 'flowSaveReplaysRetired' | 'foldObjectExtendersFromRegistry' | 'getMetaItems' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'readMetaItem' | 'receiptVersion' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseOverride' | 'refuseUngrammaticalMetaItemName' | 'refuseUnmintableMetaType' | 'registryAllowsOverlay' | 'resolveFlowCanonicalizer' | 'resolveSduiManifest' | 'restoreInjectedColumnEchoes' | 'restoreTranslatedObjectEchoes' | 'restoredCredentialPathsFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runAuthoringGate' | 'runMutationProjector' | 'saveConflict' | 'saveWriteBinding' | 'seedExternalIdSaveRefusal' | 'summaryReadSaveRefusal' | 'shippedArtifactsOf' | 'storableViewFallbackWarned' | 'storedParentForToken' | 'stripServedObjectColumns' | 'tenantAuthoredWriteRefusal' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'viewContainerNameCollisionRefusal' | 'expandRuntimeViewContainer' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers' | 'restoreArtifactRegistryView' | 'mutationProjectors' | 'facade' | 'overlayLockLayerAt' | 'findEnvironmentRows'>, request: SaveMetaItemRequest) {
         // [ADR-0168 D3.1] The Setup door's pass, read off the request as it
         // entered: later steps may copy the request.
         const visibilityPass = isObjectDefaultVisibilityWrite(request);
@@ -597,8 +604,8 @@ export class ProtocolSaveFacet {
             const unbound = host.uninstalledNamedBaseRefusal(request);
             if (unbound) throw unbound;
             // [#40333, ADR-0146 D3 merge question 18] …and the type gate: the
-            // organization customization package takes positions and
-            // permission sets only. Registry reads only, before any store
+            // organization customization package takes positions,
+            // permission sets, views and object extensions only. Registry reads only, before any store
             // read. See {@link organizationCustomizationTypeRefusal}.
             const wrongType = organizationCustomizationTypeRefusal(host.engine, request, 'save');
             if (wrongType) throw wrongType;
@@ -800,8 +807,21 @@ export class ProtocolSaveFacet {
         // it refuses, so that question always answered "no refusal" here and
         // is gone. One request, one refusal code, on both kernels — the
         // `_lock` gate never pre-empts `NOT_OVERRIDABLE` on either topology.
+        //
+        // [#44844] Before those rows are read, as a publish has it: the first
+        // write of a process on a host that hydrates nothing fills the member
+        // of bundled rows stored before that column existed. Held as they were
+        // before the fill, such a row is not this save's parent, and the write,
+        // which reads it filled, would refuse the save as a conflict with
+        // itself. Once per process; a warm one asks the store nothing here.
+        await host.ensureOverlayIndex();
+        // [#44844] The item's stored rows are read here, once, and held for
+        // this save: this gate, the lock family, the create-only check and the
+        // parent below are picked from the one answer. The write judges a read
+        // of its own, inside its transaction ({@link holdItemRows}).
+        const held = holdItemRows(host, canonicalMetaType(request.type), request.name);
         {
-            const lockErr = await host.assertLockAllowsWrite({
+            const lockErr = await held.host.assertLockAllowsWrite({
                 type: request.type,
                 name: request.name,
                 // [#21761] The save's address carries its package, as the read's does.
@@ -850,6 +870,10 @@ export class ProtocolSaveFacet {
         // [#23514] Whether the CALLER named a package, read before the address
         // below may name one for it: the D9.9 refusal's prescription differs.
         const namedNoPackage = request.packageId == null;
+        // [#43855] The refusal of a row or draft hidden in a disabled package's
+        // customization pair: thrown below the override write gate, whose own
+        // refusal of the pair's body comes first, as with the package enabled.
+        let hiddenRefusal: Error | undefined;
         if (
             mode === 'publish'
             && request.packageId == null
@@ -911,10 +935,10 @@ export class ProtocolSaveFacet {
                     // With every holder disabled it is their customization,
                     // hidden with them, and the save is refused, never
                     // written unseen ({@link packagelessHolderRefusal}).
-                    const hiddenRefusal = packagelessHolderRefusal(
+                    const customizationRefusal = packagelessHolderRefusal(
                         host, 'save', request.type, writeType, request.name, member, address,
                     );
-                    if (hiddenRefusal) throw hiddenRefusal;
+                    if (customizationRefusal) throw customizationRefusal;
                 }
             } else if (address.candidates.length > 1) {
                 // [#34681] …where the read naming no package serves the
@@ -946,6 +970,20 @@ export class ProtocolSaveFacet {
                     : undefined;
                 const resolved = base ?? address.packageId;
                 if (resolved !== null) request = { ...request, packageId: resolved };
+            }
+            // [#42953, ADR-0150 D3] …and, of every type, never a row a disable
+            // hides ({@link disabledRowAddressRefusal}).
+            if (!environmentOwnAction) {
+                const disabledRefusal = disabledRowAddressRefusal(
+                    host, 'save', request.type, writeType, request.name, request.packageId ?? null, address,
+                );
+                if (disabledRefusal) throw disabledRefusal;
+                // [#43855] …nor one hidden with its disabled holders, or a new
+                // one no read would show ({@link hiddenWithDisabledHoldersRefusal}).
+                hiddenRefusal = hiddenWithDisabledHoldersRefusal(host, 'save', request.type, writeType, request.name, {
+                    target: request.packageId ?? null, candidates: address.candidates, unbound: address.unbound,
+                });
+                if (hiddenRefusal && request.packageId == null) throw hiddenRefusal;
             }
         }
 
@@ -1063,15 +1101,22 @@ export class ProtocolSaveFacet {
         if (draftAddress !== undefined && draftAddress.kind !== 'ambiguous') {
             const member = itemDiscriminator(singularType, request.item);
             const active = await host.packagelessAddress(singularType, request.name, member, 'active');
-            const holderRefusal = packagelessHolderRefusal(host, 'save', request.type, singularType, request.name, member, {
+            const stored = {
                 candidates: [...new Set([...active.candidates, ...draftAddress.drafts.candidates])],
                 unbound: active.unbound || draftAddress.drafts.unbound,
-            });
+            };
+            const holderRefusal = packagelessHolderRefusal(host, 'save', request.type, singularType, request.name, member, stored);
             if (holderRefusal) throw holderRefusal;
             // [#42826] …and, of every type, a draft that would still land in
             // a disabled package ({@link disabledDraftAddressRefusal}).
             const disabledRefusal = disabledDraftAddressRefusal(host, 'save', request.type, request.name, draftAddress.into);
             if (disabledRefusal) throw disabledRefusal;
+            // [#43855] …or be hidden with its disabled holders
+            // ({@link hiddenWithDisabledHoldersRefusal}).
+            hiddenRefusal = hiddenWithDisabledHoldersRefusal(host, 'save', request.type, singularType, request.name, {
+                target: draftAddress.into, ...stored,
+            });
+            if (hiddenRefusal && draftAddress.into === null) throw hiddenRefusal;
         }
 
         // [#26921] THE NAMED-BASE RULE for the binding a save naming no
@@ -1116,7 +1161,7 @@ export class ProtocolSaveFacet {
         // `saveMetaItem` still returned a SUCCESS RECEIPT for a write the
         // runtime had discarded (#6995, the silent write-side divergence).
         // The receipt and the registry now agree because the write never
-        // happens: this precedes `ensureOverlayIndex` and every `put`.
+        // happens: this precedes every `put`.
         //
         // [#23514] The same holds for an object its package-less definition
         // owns (the `'sys_metadata'` sentinel): a save naming a package beside
@@ -1246,7 +1291,7 @@ export class ProtocolSaveFacet {
         if (request.source === undefined && request.writeFace !== 'package-duplicate') {
             const protectionRefusal = protectionBlockRefusal(singularType, request.item, request.name);
             if (protectionRefusal) throw protectionRefusal;
-            request.item = await host.authoredLockFamily({
+            request.item = await held.host.authoredLockFamily({
                 type: singularType,
                 name: request.name,
                 packageId: request.packageId,
@@ -1262,7 +1307,11 @@ export class ProtocolSaveFacet {
         // caller has acknowledged the risk with `force: true`. The admin UI
         // surfaces the structured `issues` payload in a confirmation dialog.
         //
-        // [commit 2d8b92ff1] `object` ALONE. This condition used to read
+        // An `object_extension` write is asked the same question about the
+        // live fields it removes or retypes: a field added to an installed
+        // app's object is stored there. See {@link objectExtensionLoss}.
+        //
+        // [commit 2d8b92ff1] ⛔ Not `field`. This condition used to read
         // `(singularType === 'object' || singularType === 'field')`, and the
         // `field` limb could not produce a finding — two independent reasons,
         // BOTH RE-MEASURED through the real `saveMetaItem` before the trim:
@@ -1306,8 +1355,16 @@ export class ProtocolSaveFacet {
         // then as a Feature with that change.
         // `protocol.destructive-gate-reachable-types.test.ts` pins the
         // reachable type set and carries the measurements above.
-        if (!request.force && singularType === 'object') {
+        if (!request.force && (singularType === 'object' || singularType === OBJECT_EXTENSION_TYPE)) {
             try {
+                // The extension's row is addressed by the package this save
+                // writes into; a save bound to none is refused below.
+                const extensionPackage = singularType === OBJECT_EXTENSION_TYPE
+                    ? await host.saveWriteBinding(singularType, request, mode)
+                    : undefined;
+                const extensionLoss = typeof extensionPackage === 'string' && extensionPackage !== ''
+                    ? await objectExtensionLoss(host, { object: request.name, packageId: extensionPackage, item: request.item })
+                    : undefined;
                 // [#23291, ADR-0048] Judged against the row this save
                 // overwrites: the read at the save's own address. A
                 // package-less publish save has resolved `packageId` to the
@@ -1323,12 +1380,12 @@ export class ProtocolSaveFacet {
                 // The API face refuses one, and the `catch` below would read
                 // that refusal as "skip the check", so a field drop would land
                 // without its 409.
-                const existing = await host.readMetaItem({
+                const existing = singularType === 'object' ? await host.readMetaItem({
                     type: request.type,
                     name: request.name,
                     ...(request.packageId ? { packageId: request.packageId } : {}),
-                } as any);
-                const prev = (existing as any)?.item;
+                } as any) : undefined;
+                const prev = extensionLoss?.prev ?? (existing as any)?.item;
                 if (prev) {
                     // [ADR-0029 D9.2] Both sides as the object is SERVED. The
                     // read above folds every enabled extension's `extend`
@@ -1343,12 +1400,12 @@ export class ProtocolSaveFacet {
                     // declared is still a drop. The fold judges nothing and
                     // is not persisted; the body this save writes is the
                     // owner's own.
-                    const next = host.foldObjectExtendersFromRegistry(request.type, request.name, request.item);
+                    const next = extensionLoss?.next ?? host.foldObjectExtendersFromRegistry(request.type, request.name, request.item);
                     // [#28665, ADR-0055 §1] The master of a `controlled_by_parent`
                     // detail made required: its finding names how many stored rows
                     // hold no master, since those stop serving everyone. One count
                     // per such finding, none on any other save; see the module.
-                    const counted = await withNullMasterRowCounts(
+                    const counted = extensionLoss?.findings ?? await withNullMasterRowCounts(
                         detectDestructiveObjectChanges(prev, next), next, request.name,
                         (field) => host.engine.count(request.name, { where: { [field]: { $null: true } }, context: { isSystem: true } }),
                     );
@@ -1532,7 +1589,7 @@ export class ProtocolSaveFacet {
             {
                 const extensionRefusal = host.objectExtensionItemRefusal(
                     singularType, request.item, request.name,
-                    await host.saveWriteBinding(singularType, request, mode),
+                    await host.saveWriteBinding(singularType, request, mode), request.requestObjectExtensions,
                 );
                 if (extensionRefusal) throw extensionRefusal;
                 // [ADR-0168 D3.1] …and its default visibility against the published
@@ -1652,12 +1709,14 @@ export class ProtocolSaveFacet {
             // [#35157] …and a `capability` the same way: one name, one
             // holder, and never a platform capability's name — the same
             // predicate, judged against the same landing binding.
+            // [ADR-0150 D7] …and a `position`: its name has one definition per
+            // environment, whichever package or the environment holds it.
             // [cloud ADR-0118 D5] …and a `skill` the same landing binding is
             // judged against: a save that would put the app (package) it lands
             // in over the skill text cap is refused `422 INVALID_METADATA`,
             // naming the app's total and the cap. See
             // {@link packageSkillTextCapRefusal}.
-            if (singularType === 'permission' || singularType === 'capability' || singularType === 'skill') {
+            if (singularType === 'permission' || singularType === 'capability' || singularType === 'position' || singularType === 'skill') {
                 let landsIn: string | null = null;
                 if (typeof request.packageId === 'string' && request.packageId !== '') {
                     landsIn = request.packageId;
@@ -1830,7 +1889,10 @@ export class ProtocolSaveFacet {
                     result = undefined;
                 }
                 if (result) {
-                    request.item = result.storable;
+                    // Judged in the canonical spelling; stored so too, but for
+                    // a setting its owner has not chosen yet.
+                    flowGateVerdictBody = result.storable;
+                    request.item = storableFlowBody(request.item, result.storable);
                     canonicalized = true;
                 }
             }
@@ -2014,6 +2076,14 @@ export class ProtocolSaveFacet {
             if (hookRefusal) throw hookRefusal;
         }
 
+        // [ADR-0153 D11, #32063] …and a job that runs code, or any job where no
+        // bridge schedules a stored one. Same place, same reason: what is stored
+        // here must be able to run. See {@link runtimeJobRefusal}.
+        {
+            const jobRefusal = runtimeJobRefusal(singularType, request.item, request.name, host.mutationProjectors.has('job'));
+            if (jobRefusal) throw jobRefusal;
+        }
+
         // One default record page per object per deployment (maintainer ruling
         // A on objectstack#23015): a page saved as the default record page of an
         // object another page already holds — a stored page, or a page a
@@ -2081,6 +2151,19 @@ export class ProtocolSaveFacet {
                 singularType, request.item, request.name, request.writeFace,
             );
             if (picklistRefusal) throw picklistRefusal;
+        }
+
+        // An `object` (or an `object_extension`) whose roll-up names a column
+        // the platform never returns is refused, in draft and in publish mode:
+        // stored, the engine does not compute it. A draft over an object that
+        // is itself still a draft is judged at its publish, and an extension the
+        // same request writes counts. A `migrate-stored` re-save rewrites a row
+        // the store already holds and is not judged. See {@link summaryReadSaveRefusal}.
+        if (writeSource !== 'migrate-stored') {
+            const summaryRefusal = await host.summaryReadSaveRefusal(
+                singularType, request.item, request.name, mode === 'draft' ? 'drafts' : request.requestObjectExtensions, request.writeFace,
+            );
+            if (summaryRefusal) throw summaryRefusal;
         }
 
         // [#28952] A keyed `seed` whose `externalId` names no field of its
@@ -2246,8 +2329,8 @@ export class ProtocolSaveFacet {
         //    ADR-0005 (revised 2026-05): isolation key is `organization_id`
         //    (each env = its own DB, so environment_id is redundant). Org-scoped
         //    rows belong to the active organization in the request; env-wide
-        //    overlays are written with organization_id = NULL.
-        await host.ensureOverlayIndex();
+        //    overlays are written with organization_id = NULL. The table's
+        //    indexes were made sure of before the item's rows were read, above.
 
         // ADR-0008 — persistence has exactly ONE route: the repository write
         // path. Every mutation appends to the change log and emits a watch
@@ -2307,6 +2390,7 @@ export class ProtocolSaveFacet {
             }
         }
         if (lateOverrideVerdict.verdict === 'refuse') throw overrideWriteRefusalError(lateOverrideVerdict);
+        if (hiddenRefusal) throw hiddenRefusal;
         const singularTypeForRepo = pluralToSingular(request.type);
         const artifactBacked = host.isArtifactBacked(singularTypeForRepo, request.name) && !isOwnPackageItem(host.engine, singularTypeForRepo, request.name, request.packageId);
         // [ADR-0146 D2] An admitted declared override writes the pair's own
@@ -2420,13 +2504,13 @@ export class ProtocolSaveFacet {
         if (singularTypeForRepo === 'object' && request.source === undefined) {
             const pendingMember = itemDiscriminator(singularTypeForRepo, request.item);
             const draftHead = mode === 'draft'
-                ? await repo.headAt(ref, { state: 'draft', packageId: request.packageId ?? null, member: pendingMember, body: request.item })
+                ? await held.repo.headAt(ref, { state: 'draft', packageId: request.packageId ?? null, member: pendingMember, body: request.item })
                 : undefined;
             const heads = [
                 ...(draftHead ? [{ state: 'draft' as const, head: draftHead.head }] : []),
                 {
                     state: 'active' as const,
-                    head: (await repo.headAt(ref, {
+                    head: (await held.repo.headAt(ref, {
                         state: 'active',
                         packageId: draftHead ? draftHead.packageId : request.packageId ?? null,
                         member: pendingMember,
@@ -2444,12 +2528,12 @@ export class ProtocolSaveFacet {
         // draft, before anything is written. Absent, nothing here runs and the
         // first-write pin keeps its "no row of this lifecycle" meaning.
         const createOnly = request.createOnly === true;
-        const createOnlyCheck = () => createOnlyTaken(
-            repo, ref, request,
+        const createOnlyCheck = (heads: CreateOnlyHeadReader) => createOnlyTaken(
+            heads, ref, request,
             { mode: mode === 'draft' ? 'draft' : 'publish', member: itemDiscriminator(singularTypeForRepo, request.item) },
         );
         if (createOnly) {
-            const taken = await createOnlyCheck();
+            const taken = await createOnlyCheck(held.repo);
             if (taken) throw await createOnlyConflict(host, taken.conflict, request, taken.holder, writeSource);
         }
         let parentVersion: string | null;
@@ -2468,13 +2552,16 @@ export class ProtocolSaveFacet {
             // current published hash. ADR-0048 — scope to the same
             // package the upsert targets so a collision's other-package
             // row is never read as this item's parent.
+            // [#44844] Picked from the held rows: a row that moved since is
+            // refused by the put's own lock, which judges what it reads inside
+            // its transaction.
             // [#22114] The head the item read's `version` is the keyed form of
             // — one read for both halves (`repo.headAt`, the read
             // {@link storedHeadAt} makes for the item read). [#22128] The
             // row the repository's `put` resolves for this address and locks
             // against, the inherited draft binding included. [#23495] Read
             // whole here, since its `packageId` is the receipt's too.
-            const writeHead = await repo.headAt(ref, {
+            const writeHead = await held.repo.headAt(ref, {
                 state: mode === 'draft' ? 'draft' : 'active',
                 packageId: request.packageId ?? null,
                 // [#22877] The write's bundle member, from the body it writes —
@@ -2508,7 +2595,7 @@ export class ProtocolSaveFacet {
                 // head stays `null`, as before.
                 const firstDraft = mode === 'draft' && currentStored === null && typeof request.parentVersion === 'string';
                 const comparedStored = firstDraft
-                    ? (await repo.headAt(ref, {
+                    ? (await held.repo.headAt(ref, {
                         state: 'active',
                         packageId: writeHead.packageId,
                         member: itemDiscriminator(singularTypeForRepo, request.item),
@@ -2593,6 +2680,14 @@ export class ProtocolSaveFacet {
             ...droppedWithheldKeyNotices({ type: singularTypeForRepo, name: request.name, dropped: carried.dropped }),
             // [#29673] Each author slot this save put back to its source text.
             ...translatedEchoNotices(request.name, echoes.restored),
+            // [#44447] A setting that may stop some people from signing up: the save's
+            // gate refused every one that stops them all.
+            ...(singularTypeForRepo === OBJECT_EXTENSION_TYPE && request.packageId
+                ? extensionSignUpNotices(request.name, extensionItemSignUpVerdict({
+                    item: request.item, packageId: request.packageId,
+                    registry: host.engine?.registry as ObjectExtensionRegistry | undefined,
+                }).warnings)
+                : []),
         ];
         // [#20790] …and then OUT of the body: a type with a write-only
         // credential channel (`flow`, registered by the automation plugin)
@@ -2636,12 +2731,13 @@ export class ProtocolSaveFacet {
         };
         try {
             // [#39998] A create re-asks its question inside the put's
-            // transaction, so a row of the other lifecycle stored since the
-            // check above is refused there too (`createOnlyGuardedPut`). A
+            // transaction (`refusalAt`), of the rows the put itself reads
+            // there, so a row of the other lifecycle stored since the
+            // check above is refused there too. A
             // finding leaves the transaction as the plain `CreateOnlyTaken`
             // marker; the refusal and its audit row are built in the catch
             // below, after the rollback.
-            const result = await putFormAware(() => createOnlyGuardedPut(host.engine, createOnly ? createOnlyCheck : undefined, () => repo.put(ref, request.item, {
+            const result = await putFormAware(() => repo.put(ref, request.item, {
                 parentVersion,
                 // #4556 — `actor` lands in `sys_metadata_history.recorded_by`,
                 // a lookup('sys_user'). No caller actor → NULL, never the
@@ -2665,7 +2761,8 @@ export class ProtocolSaveFacet {
                         ...(request.client !== undefined ? { draftChangesClient: authoringClientOf(request.client) } : {}),
                     }
                     : {}),
-            })));
+                ...(createOnly ? { refusalAt: createOnlyCheck } : {}),
+            }));
             // [ADR-0159 D5] The registry heal of each old-shape row the write
             // removed or re-saved, after the commit.
             await healOldShapeFormRowRemovals(host, removedOldShapeRows);
@@ -2683,6 +2780,8 @@ export class ProtocolSaveFacet {
             const storedExpressions = mode === 'publish'
                 ? captureStoredExpressionChange(host.engine, singularTypeForRepo, request.name)
                 : undefined;
+            // [ADR-0153 D3] Which pull jobs write the same records, as served before this save.
+            const sharedSyncs = mode === 'publish' ? captureSharedSyncs(host.engine, singularTypeForRepo) : undefined;
             let storageSyncRefused = false;
             if (mode === 'publish') {
                 const registryRefusal = await host.applyRegistryWriteThrough({
@@ -2726,8 +2825,8 @@ export class ProtocolSaveFacet {
                 state: mode === 'draft' ? 'draft' : 'active',
                 organizationId: null,
                 body: request.item,
-                // [#31698] The row a set's save landed in (ADR-0150 D4).
-                ...projectorEventPackage(singularType, permissionLandsIn),
+                // [#31698] The row a set's save landed in (ADR-0150 D4); a job's is the binding `put` wrote under.
+                ...projectorEventPackage(singularType, singularType === 'job' ? request.packageId ?? null : permissionLandsIn),
             });
             host.emitMetadataMutation({
                 type: singularTypeForRepo,
@@ -2765,11 +2864,21 @@ export class ProtocolSaveFacet {
             // whole package is the door's to make, never this per-item save's.
             // Their write face is server-stated, never a caller's. The signal
             // never rides the cluster channel, so only the origin node announces.
+            //
+            // ⛔ Nor does the package move-in's save (`carriesDefinitionOver`),
+            // which runs inside the move's one transaction. The signal is
+            // awaited, and `ObjectQLPlugin` answers it with a schema sync on a
+            // connection of its own: on a store with one connection (SQLite)
+            // the sync waits for the transaction and the transaction for the
+            // sync, and no later request gets a connection either. It would
+            // also announce a write that can still roll back. The move's route
+            // announces once, after the move has committed.
             if (
                 mode === 'publish'
                 && singularTypeForRepo === 'position'
                 && request.writeFace !== 'package-duplicate'
                 && request.writeFace !== 'package-unmanaged-import'
+                && request.carriesDefinitionOver !== true
             ) {
                 await host.emitMetaItemPublished({
                     type: singularTypeForRepo,
@@ -2785,6 +2894,9 @@ export class ProtocolSaveFacet {
             // other nodes serve the change while the rows are written; before
             // the answer, which reports the counts.
             saveNotices.push(...await fillStoredExpressionChange(storedExpressions, { storageRefused: storageSyncRefused }));
+            // [ADR-0153 D3] A job this save switched on beside another that
+            // writes the same records, or off, is told so.
+            for (const { issue } of sharedSyncs?.notices(request.userTextLocales ?? []) ?? []) saveNotices.push(issue);
             const receiptPackageId = typeof request.packageId === 'string' && request.packageId !== ''
                 ? request.packageId
                 : inheritedDraftPackageId;
@@ -3545,7 +3657,25 @@ async function servedPackagelessSaveAddress(
     if (typeof registry?.isPackageDisabled !== 'function') return undefined;
     const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
     const judged = atObject ? undefined : await servedAddressJudgment(host, type, name, member);
-    if (judged?.kind === 'served') return { packageId: judged.packageId };
+    if (judged?.kind === 'served') {
+        // [#44110] An own `dashboard`, `report` or `email_template` of a
+        // disabled package is a holder the registry counts. Beside it the
+        // served holder may store no row of its own, and the read then serves
+        // the package-unbound row at that holder's address: the save edits
+        // that row, and never writes the holder a new one.
+        //
+        // [#44110 R1] Only beside a disabled package's OWN item
+        // ({@link disabledCandidateHoldsOwnItem}, {@link isNameHolderRow}).
+        // The cell where two packages SHIP the name, the disabled one stores
+        // its shipped item (no name holder) and a package-unbound row exists
+        // is not this guard's: there the read serves the enabled shipper and
+        // the save binds the row to that holder, as on `main`. Without the
+        // own-item check the guard also moved that write onto the unbound row.
+        const editsUnbound = address.unbound && isNameHolderType(type) && !isOwnPackageItemType(type)
+            && !address.candidates.includes(judged.packageId)
+            && await disabledCandidateHoldsOwnItem(host, type, name, address.candidates, disabled);
+        return { packageId: editsUnbound ? null : judged.packageId };
+    }
     if (judged?.kind === 'refused') {
         const served = judged.error.refusal.candidates
             .map((candidate) => (candidate as { packageId?: unknown }).packageId)
@@ -3573,6 +3703,35 @@ async function servedPackagelessSaveAddress(
     const shippers = [...shippingPackageIds(host.shippedArtifactsOf(type, name, undefined, member))].filter((id) => !disabled(id));
     const content = packagelessContentPackage({ packageId: null, candidates: [] }, shippers.map((id) => ({ _packageId: id })));
     return typeof content === 'string' ? { packageId: content } : undefined;
+}
+
+/**
+ * [#44110 R1] Beside the served holder, does a DISABLED candidate hold the
+ * name as its OWN item — a name holder row ({@link isNameHolderRow}) — rather
+ * than as its shipped item? The `editsUnbound` guard in
+ * {@link servedPackagelessSaveAddress} moves the save onto the
+ * package-unbound row only there. Where two packages ship the name and the
+ * disabled candidate's stored row is its shipped item, the row is no name
+ * holder, so the save binds the row to the served holder, as on `main`.
+ */
+async function disabledCandidateHoldsOwnItem(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
+    type: string, name: string, candidates: readonly string[], disabled: (id: string) => boolean,
+): Promise<boolean> {
+    if (!candidates.some(disabled)) return false;
+    let activeRows: readonly StoredOverlayRow[];
+    try {
+        activeRows = await host.readItemActiveRows(type, name);
+    } catch (error) {
+        host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+        return false;
+    }
+    const shippers = ownItemShippersOf(host.engine, type, name);
+    return activeRows.some((row) => {
+        const packageId = typeof row.package_id === 'string' ? row.package_id : undefined;
+        return packageId !== undefined && disabled(packageId) && candidates.includes(packageId)
+            && isNameHolderRow(host.engine, type, name, row, shippers);
+    });
 }
 
 /**
@@ -3990,6 +4149,32 @@ export async function besideOwnItemHoldersRefusal(
 }
 
 /**
+ * [ADR-0150 D3, ruling A] Whether packages hold `(type, name)` and every one
+ * of them is disabled: a registry holder, a code shipper or a stored row's
+ * binding (`candidates`); a row bound to a disabled holder's customization
+ * pair is that holder's. `false` for a name no package holds, and over a
+ * registry without the reads.
+ */
+export function everyHolderDisabled(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
+    type: string,
+    name: string,
+    candidates: readonly string[],
+): boolean {
+    const registry = host.engine?.registry as HolderRegistry | undefined;
+    if (typeof registry?.packageScopedHoldersOf !== 'function' || typeof registry.isPackageDisabled !== 'function') return false;
+    const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
+    const known = [...new Set([
+        ...(registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? []),
+        ...shippingPackageIds(host.shippedArtifactsOf(type, name)),
+    ])];
+    const installed = installedManifestsOfEngine(host.engine);
+    const disabledHoldersPair = (id: string): boolean => known.some((holder) => disabled(holder) && pairsOf(holder, installed).includes(id));
+    const every = [...new Set([...known, ...candidates])];
+    return every.length > 0 && every.every((id) => disabled(id) || disabledHoldersPair(id));
+}
+
+/**
  * [ADR-0150 D3/D5 and red line 2] THE HOLDERS a write naming no package
  * counts before it takes its address from the stored rows' bindings
  * ({@link packagelessAddress}): the holders the read naming no package
@@ -4083,16 +4268,7 @@ export function packagelessHolderRefusal(
         const enabledHolders = enabledHoldersRefusal(registry, verb, shownType, type, name, member);
         if (enabledHolders) return enabledHolders;
     }
-    if (typeof registry.packageScopedHoldersOf !== 'function' || typeof registry.isPackageDisabled !== 'function') return undefined;
-    const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
-    const known = [...new Set([
-        ...(registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? []),
-        ...shippingPackageIds(host.shippedArtifactsOf(type, name)),
-    ])];
-    const installed = installedManifestsOfEngine(host.engine);
-    const disabledHoldersPair = (id: string): boolean => known.some((holder) => disabled(holder) && pairsOf(holder, installed).includes(id));
-    const every = [...new Set([...known, ...address.candidates])];
-    if (every.length === 0 || every.some((id) => !disabled(id) && !disabledHoldersPair(id))) return undefined;
+    if (!everyHolderDisabled(host, type, name, address.candidates)) return undefined;
     // [ADR-0150 D3, the 2026-11-26 note] A package-unbound row of a name only
     // disabled packages hold is their customization, hidden with them: the
     // write is refused with the enable as its remedy, never `?package=`.
@@ -4146,6 +4322,69 @@ export function disabledDraftAddressRefusal(
     const err = new Error(
         `Name the package this ${verb} is for, then send it again: on the REST door add ?package= with the package id, `
         + `in process pass packageId. ${outcome}`,
+    ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
+    err.code = 'RESOURCE_CONFLICT';
+    err.status = 409;
+    return err;
+}
+
+/**
+ * [#42953, ADR-0150 D3] The refusal of a publish-mode save naming no package
+ * whose resolved row a disable hides, so the save would change what no read
+ * shows; `undefined` for any other row. Asked of every type, after
+ * {@link packagelessHolderRefusal}, which judges only the types the registry
+ * reads by package and passes a name the registry also holds as the
+ * environment's own item. A `package` item is exempt, as the reads never hide
+ * one (`withheldByDisable`). Two rows:
+ *
+ *  - a DISABLED package's row (`packageId`): the `?package=` remedy, which
+ *    reaches that row. FROM (`main` 9ff8a754): the save rewrote it;
+ *  - the stored package-unbound row beside a disabled package's row, while
+ *    every package holding the name is disabled ({@link everyHolderDisabled},
+ *    {@link packagelessHolderRefusal}'s own judgment): the by-name read and
+ *    the list show neither row, so the remedy is the enable, as naming the
+ *    package leaves the unbound row where it is. While an enabled package
+ *    holds the name, by code alone too, the read serves that row and the save
+ *    edits it. An `object` is judged as its read is, by the package its
+ *    registered name belongs to. FROM: the save rewrote the hidden row and
+ *    answered success.
+ *
+ * Neither names the disabled package.
+ *
+ * [#44182] The rollback naming no package asks it too, of the row it would
+ * restore into. That door takes `?package=` only for the types in
+ * `PACKAGE_ADDRESSED_HISTORY_META_TYPES` and answers `400` for the rest
+ * (`object`, `view`, `position` and others), so for those the disabled
+ * package's own row has the enable as its remedy. FROM (`main` 3bcb7849): the
+ * rollback rewrote the hidden row and answered success.
+ */
+export function disabledRowAddressRefusal(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
+    verb: 'save' | 'rollback',
+    shownType: string,
+    type: string,
+    name: string,
+    packageId: string | null,
+    address: { readonly candidates: readonly string[]; readonly unbound: boolean },
+): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
+    if (type === 'package') return undefined;
+    const registry = host.engine?.registry as HolderRegistry | undefined;
+    if (packageId === null) {
+        return address.unbound && address.candidates.some((id) => registry?.isPackageDisabled?.(id) === true)
+            && everyHolderDisabled(host, type, name, address.candidates)
+            && (type !== 'object' || isObjectOfDisabledPackage(registry, name))
+            ? disabledHoldersCustomizationRefusal(verb, shownType, name)
+            : undefined;
+    }
+    if (registry?.isPackageDisabled?.(packageId) !== true) return undefined;
+    const outcome = `Nothing was written. The row of ${shownType} '${name}' that a ${verb} naming no package `
+        + `reaches belongs to a disabled package, and no read shows it until that package is enabled.`;
+    const err = new Error(verb === 'rollback' && !isPackageAddressedHistoryMetaType(type)
+        ? `Enable the disabled package that holds ${shownType} '${name}' first, then send this rollback again `
+            + `(GET /api/v1/packages shows which packages are disabled; PATCH /api/v1/packages/:id/enable enables one). `
+            + `${outcome} A rollback of this type cannot name a package.`
+        : `Name the package this ${verb} is for, then send it again: on the REST door add ?package= with the package id, `
+            + `in process pass packageId. ${outcome}`,
     ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
     err.code = 'RESOURCE_CONFLICT';
     err.status = 409;

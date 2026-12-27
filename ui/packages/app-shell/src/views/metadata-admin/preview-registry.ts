@@ -57,6 +57,13 @@ export interface MetadataPreviewProps {
   /** The item's primary-key name. May be empty string in create mode. */
   name: string;
   /**
+   * Optional: the package whose item this is, as the host read it. Two
+   * packages may each hold a flow of one name (objectstack#42773), so the flow
+   * preview reads its run history by it. Absent: the host does not know, or
+   * the item belongs to no package.
+   */
+  packageId?: string;
+  /**
    * The live draft from the Form tab. Implementations should treat this
    * as immutable and untrusted (validation may be in progress).
    */

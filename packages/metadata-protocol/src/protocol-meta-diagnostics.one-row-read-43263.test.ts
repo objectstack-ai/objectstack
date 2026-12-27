@@ -74,6 +74,12 @@ function boot(rows: readonly Row[] = ROWS, onFind: (where: Record<string, unknow
             getArtifactItem: () => undefined,
             isPackageDisabled: () => false,
             applyNavContributions: (app: unknown) => app,
+            // [#44060] The unscoped sweep reads the live type set
+            // (`listLiveMetadataTypes` → `registry.getRegisteredTypes`) before
+            // its loop and unions it with the static registry; this double
+            // registers no live type, so the swept set is the static one, as
+            // before — the prime read stays `[{ state: 'active' }]`.
+            getRegisteredTypes: () => [],
         },
     };
     /** A `sys_metadata` write as the engine shows it: the middleware chain around the driver step. */

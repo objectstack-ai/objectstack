@@ -303,6 +303,17 @@ describe('FilePreviewDialog — previous, next, download, new tab (objectstack#3
     expect(onIndexChange).toHaveBeenLastCalledWith(1);
   });
 
+  it('in a right-to-left page the left arrow key is the next one (objectstack#44399)', () => {
+    const onIndexChange = vi.fn();
+    renderDialog({ files, index: 0, onIndexChange, resolveUrl: async (f) => `https://s/${f.id}` });
+    const dialog = screen.getByTestId('file-preview-dialog');
+    dialog.style.direction = 'rtl';
+    fireEvent.keyDown(dialog, { key: 'ArrowLeft' });
+    expect(onIndexChange).toHaveBeenLastCalledWith(1);
+    fireEvent.keyDown(dialog, { key: 'ArrowRight' });
+    expect(onIndexChange).toHaveBeenLastCalledWith(2);
+  });
+
   it('each file gets its own view and its own link as the index moves', async () => {
     const resolveUrl = vi.fn(async (f: FilePreviewItem) => `https://s/${f.id}`);
     const { rerender } = renderDialog({ files, index: 0, resolveUrl });

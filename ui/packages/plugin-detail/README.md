@@ -722,7 +722,7 @@ wiring exists to remove.
 
 On the record page, a related list opened as its own **tab** is the child
 object's full list (objectstack#35892). Its first row is the list's tile and
-name on the left and **+ Add** on the right; its second row is the list page's
+name on the left and its add button on the right (next paragraph); its second row is the list page's
 own condition row (`plugin-list`'s `ListConditionsBlock`, which the record page
 hands in through `RelatedListConditionsSlotContext`, since that package depends
 on this one; a host that supplies none gets no condition row): **Sort** and **Filter**, with no view switch, no
@@ -739,6 +739,15 @@ kept by the grid in the reader's browser, as on the list page. A header sort,
 column widths or order that an earlier version remembered in the reader's
 record-page preference no longer apply. A tab whose child object is grouped
 by status draws no footer row.
+
+The relationship decides that tab's add button when the page authored no `add`.
+A plain `lookup` child gets **New** as the button, and a **⋮** beside it holds
+**Link existing** (a picker of the child records with no parent yet, re-parented
+as one batch) and **Import**, each only where it is offered; with no New to
+offer, **Link existing** is the button (objectstack#45922). A `master_detail`
+child with a catalog keeps **Add**, which opens the catalog's picker, and one
+without keeps **New**; their Import stays a button of its own, as it does beside
+an authored `add`.
 
 The **Add** affordance renders only where every link in its chain is available:
 a spec-valid `add.picker.object` *and* a `dataSource`. The picker dialog and the
@@ -812,7 +821,8 @@ Two ways into an edit, one write path:
   nothing; a single select, a date, a record or a person opens its panel at
   once and saves on the pick; a check flips and saves on the click. A refused
   save keeps the editor open with the typed value and the server's reason
-  under the field. Offered where the record context can write the record the
+  under the field. An address opens in a layer up to 28rem wide, with the
+  parts its `requiredParts` lists marked. Offered where the record context can write the record the
   page shows; elsewhere the click enters the whole-record session below.
   A `markdown`, `html` or `richtext` value opens `LongContentEditorPanel`
   instead (objectstack#40011): a panel of its own size with Write | Preview
@@ -839,6 +849,18 @@ Two ways into an edit, one write path:
   edit starts and held until it ends, so typing or clearing a value moves
   nothing. With the empty fields shown, the section keeps the authored order.
   Each row draws its label above the input, as the record form does.
+  A field group's and a field's `visibleWhen` is judged on the values being
+  edited, as the record form judges it: `record` is the edited record with its
+  formulas computed over it, `previous` the saved one (objectstack#45513). Pick
+  the status that admits a section and the section is there to fill in before
+  Save; change it back and the section is gone. The save writes what
+  `draftToWrite` (exported here) keeps of the draft: a value typed into a field
+  its own rule has hidden again is left out, and so is a member of a hidden
+  group that changes nothing, so a required field that was never filled in and
+  is hidden again does not refuse the save. What the reader changed on the
+  record is still written: a stored value emptied before its field was hidden
+  (a required field refuses it), and a changed value in a hidden group. A host that saves the shared draft itself passes it through
+  `draftToWrite` first.
 
 The in-place editor saves through the same `<InlineEditSaveBar>`, in a session
 of the field's own: `face="field"` draws no bar and binds no window
@@ -963,7 +985,8 @@ overview and places one `fields:<key>` tab per entry right after it, before
 every related and built-in tab (`fieldTabPlacement`), and
 `buildDefaultPageColumns` hands them to `RecordPageColumns` as
 `columns.fieldTabs`. The laid-out page draws a tab whose groups are drawn on
-this record (a group's `visibleWhen` is judged where the tab row is built),
+this record (a group's `visibleWhen` is judged where the tab row is built, on the edited
+values while the record is edited),
 gives each tab its own empty-field row, draws a one-group tab without its
 group's heading, and offers no move or hide on it. They count as other tabs
 for the pin. `fieldTabIdOfField` names the tab a field sits in, which the host

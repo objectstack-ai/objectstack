@@ -147,7 +147,7 @@ function makeEngine() {
             getArtifactItem: (type: string, name: string) => artifacts.get(type)?.get(name),
             getObject: (name: string) => artifacts.get('object')?.get(name) ?? runtimeItems.get('object')?.get(name),
             // The type listing (`GET /meta/types`) reads the live types from here.
-            getRegisteredTypes: () => ['flow', 'object', 'permission', 'position', 'view', 'job', 'picklist'],
+            getRegisteredTypes: () => ['flow', 'object', 'permission', 'position', 'view', 'api', 'picklist'],
             // [#38174] installs {@link TEST_PKG}: a new item is saved into a writable package (ADR-0070 D1).
             getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
             isPackageDisabled: () => false,
@@ -325,12 +325,12 @@ describe('[ADR-0131 D6] the dispatcher /meta door: the hatch opens no write onto
  * spelling alone `GET /meta/types` advertised the hatch for a type and a create
  * of a new item of that type answered `403 NOT_CREATABLE`.
  *
- * `job` and `picklist` are both code-only (no create channel, no overlay), so
- * the hatch is the only thing that could admit a create of either: `job` is
+ * `api` and `picklist` are both code-only (no create channel, no overlay), so
+ * the hatch is the only thing that could admit a create of either: `api` is
  * the type the variable names, `picklist` the type it does not.
  */
 describe('[#22411] the dispatcher /meta door: the type listing and the save door agree on the hatch', () => {
-    const JOB = { name: 'hatch_probe_job', label: 'J', schedule: { type: 'cron', expression: '0 0 * * *' }, handler: 'nope' };
+    const API = { name: 'hatch_probe_api', path: '/api/v1/hatch-probe', method: 'GET', type: 'object_operation', target: 'x' };
     const PICKLIST = { name: 'hatch_probe_picklist', label: 'P', options: [{ label: 'One', value: 'one' }] };
 
     async function readBoth(environmentId: string | undefined) {
@@ -348,7 +348,7 @@ describe('[#22411] the dispatcher /meta door: the type listing and the save door
             return { status: res.status, code: res.body?.error?.code, row: activeRow(engine, type, body.name) !== undefined };
         };
         return {
-            job: { listed: listed('job'), saved: await save('job', JOB) },
+            api: { listed: listed('api'), saved: await save('api', API) },
             picklist: { listed: listed('picklist'), saved: await save('picklist', PICKLIST) },
         };
     }
@@ -359,23 +359,23 @@ describe('[#22411] the dispatcher /meta door: the type listing and the save door
     for (const environmentId of [undefined, 'env_1']) {
         const kernel = environmentId ? 'environment' : 'host-config';
 
-        it(`OBJECTSTACK_METADATA_WRITABLE=job alone: both doors refuse, for the named type and for one it does not name (${kernel})`, async () => {
-            process.env.OBJECTSTACK_METADATA_WRITABLE = 'job';
+        it(`OBJECTSTACK_METADATA_WRITABLE=api alone: both doors refuse, for the named type and for one it does not name (${kernel})`, async () => {
+            process.env.OBJECTSTACK_METADATA_WRITABLE = 'api';
             ObjectStackProtocolImplementation.resetEnvWritableCache();
             resetEnvWritableMetadataTypes();
             expect(await readBoth(environmentId)).toEqual({
-                job: { listed: SHUT, saved: REFUSED },
+                api: { listed: SHUT, saved: REFUSED },
                 picklist: { listed: SHUT, saved: REFUSED },
             });
         });
 
-        it(`control — OS_METADATA_WRITABLE=job: both doors admit the named type and refuse the other (${kernel})`, async () => {
-            process.env.OS_METADATA_WRITABLE = 'job';
+        it(`control — OS_METADATA_WRITABLE=api: both doors admit the named type and refuse the other (${kernel})`, async () => {
+            process.env.OS_METADATA_WRITABLE = 'api';
             ObjectStackProtocolImplementation.resetEnvWritableCache();
             resetEnvWritableMetadataTypes();
             const both = await readBoth(environmentId);
-            expect(both.job.listed).toEqual({ allowEnvironmentOverlay: true, overrideSource: 'env' });
-            expect({ status: both.job.saved.status, row: both.job.saved.row }).toEqual({ status: 200, row: true });
+            expect(both.api.listed).toEqual({ allowEnvironmentOverlay: true, overrideSource: 'env' });
+            expect({ status: both.api.saved.status, row: both.api.saved.row }).toEqual({ status: 200, row: true });
             expect(both.picklist).toEqual({ listed: SHUT, saved: REFUSED });
         });
     }

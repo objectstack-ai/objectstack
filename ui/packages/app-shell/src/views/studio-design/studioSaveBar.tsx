@@ -12,6 +12,9 @@
  * ({@link useStudioSaveCoordinator}) and draws {@link StudioSaveControls}.
  *
  * Invariants:
+ *  - A buffer's draft write can carry advisory findings. They are told only
+ *    once its publish has landed, never as "Saved" beside a refusal
+ *    (objectstack#43060).
  *  - The pair is drawn only while some registered buffer is dirty.
  *  - Save sends every dirty buffer of the page, in `order`, one after another,
  *    and each buffer's own `save` writes its item and makes it live (the
@@ -33,7 +36,8 @@
  *    margin past the debounce lost that race on a busy main thread and sent
  *    the unparsable text (objectstack#36619).
  *  - Cancel drops every dirty buffer's edits: each goes back to what the
- *    server holds.
+ *    server holds. The button asks first (objectstack#43645): it is drawn
+ *    only while there is something to lose.
  */
 
 import * as React from 'react';
@@ -42,8 +46,10 @@ import { Loader2 } from 'lucide-react';
 import { cn } from '@object-ui/components';
 import type { MetadataClient } from '@object-ui/data-objectstack';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
+import { useDiscardQuestion } from '../../chrome/DiscardQuestion.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import { LINT_DEBOUNCE_MS } from '../metadata-admin/celLintDebounce.js';
+import { settleHeldAdvisories, withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js';
 import {
   isDraftVersionConflict,
   isPublishDraftMoved,
@@ -226,7 +232,7 @@ export function useStudioSaveCoordinator(locale: string): StudioSaveCoordinator 
       for (const entry of entries) {
         let result: StudioSaveResult;
         try {
-          result = await entry.save();
+          result = await withAdvisoriesHeldPerItem(() => entry.save());
         } catch (e) {
           result = { kind: 'refused', reason: e instanceof Error ? e.message : String(e) };
         }
@@ -372,6 +378,11 @@ export const publishCreated: PinnedPublish = async (client, type, name, options 
  * Every discard of the Save's own draft is pinned to the same version
  * (`If-Match`), so the server removes only that draft, never one that moved.
  * Absent (a receipt without a version), both go unpinned, as before.
+ *
+ * objectstack#43060 — the advisory findings of the draft write are held by the
+ * caller's save (`withAdvisoriesHeldPerItem`, which the coordinator's Save
+ * runs in, or `withHeldSaveAdvisories`), since that write came first; this
+ * publish's answer tells or drops them.
  */
 export async function publishSavedItem(
   client: Pick<MetadataClient, 'publish' | 'reset'>,
@@ -438,6 +449,7 @@ export async function publishSavedItem(
         discardBeforeReload,
       );
       if (outcome === 'reloaded') {
+        settleHeldAdvisories(item, false);
         emitMetadataRefresh();
         return { ok: false, reloaded: true, draftDiscarded };
       }
@@ -447,9 +459,11 @@ export async function publishSavedItem(
   } catch (error) {
     // objectstack#37440 — another writer's change is in the draft now: kept.
     if (!draftMoved(error)) await discardSavedDraft();
+    settleHeldAdvisories(item, false);
     emitMetadataRefresh();
     return { ok: false, error, draftDiscarded };
   }
+  settleHeldAdvisories(item, true);
   emitMetadataRefresh();
   return { ok: true };
 }
@@ -463,13 +477,14 @@ export function StudioSaveControls({
   locale: string;
 }): React.ReactElement | null {
   const { dirty, saving, save, cancel } = coordinator;
+  const discard = useDiscardQuestion();
   if (!dirty && !saving) return null;
   return (
     <>
       <button
         type="button"
         data-testid="studio-cancel"
-        onClick={cancel}
+        onClick={() => discard.ask({ lost: [t('engine.studio.save.cancelLoses', locale)], onDiscard: cancel })}
         disabled={saving}
         title={t('engine.studio.save.cancelTitle', locale)}
         className="inline-flex h-8 items-center rounded-md border px-3 text-[13px] text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
@@ -490,6 +505,7 @@ export function StudioSaveControls({
         {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
         {saving ? t('engine.studio.save.saving', locale) : t('engine.studio.save.save', locale)}
       </button>
+      {discard.dialog}
     </>
   );
 }

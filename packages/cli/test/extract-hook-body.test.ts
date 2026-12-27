@@ -90,6 +90,34 @@ describe('extractHookBody', () => {
     expect(extractHookBody(fn, 'hook c4').capabilities).toEqual(['api.write']);
   });
 
+  it('infers api.write from a lone updateEach, directly and on a bound handle', () => {
+    const direct = async (ctx: any) => {
+      await ctx.api.object('crm_deal').updateEach([{ where: { id: ctx.recordId }, data: { stage: 'won' } }]);
+    };
+    const bound = async (ctx: any) => {
+      const deals = ctx.api.object('crm_deal');
+      await deals.updateEach([{ where: { id: ctx.recordId }, data: { stage: 'won' } }]);
+    };
+    expect(extractHookBody(direct, 'hook c5').capabilities).toEqual(['api.write']);
+    expect(extractHookBody(bound, 'hook c6').capabilities).toEqual(['api.write']);
+  });
+
+  it('infers api.write from a read that holds its records, however the option reaches it', () => {
+    const direct = async (ctx: any) => {
+      await ctx.api.object('crm_deal').findOne({ where: { id: ctx.recordId }, lockRows: true });
+    };
+    const apart = async (ctx: any) => {
+      const query = { where: { stage: 'won' }, ['lockRows']: true };
+      await ctx.api.object('crm_deal').find(query);
+    };
+    const without = async (ctx: any) => {
+      await ctx.api.object('crm_deal').find({ where: { stage: 'won' }, lockRows: false });
+    };
+    expect(extractHookBody(direct, 'hook held 1').capabilities).toEqual(['api.read', 'api.write']);
+    expect(extractHookBody(apart, 'hook held 2').capabilities).toEqual(['api.read', 'api.write']);
+    expect(extractHookBody(without, 'hook held 3').capabilities).toEqual(['api.read']);
+  });
+
   // [#35143] The shapes the publish check `action-body-write-capability-undeclared`
   // reads (`bodyApiWriteCalls`) beyond a direct chain. Each lowered without a
   // grant before, so `os build` lowered a handler and then refused it.
@@ -513,8 +541,7 @@ describe('extractHookBody', () => {
   // Same family as `sudo()` above, one layer over. The host `ObjectRepository`
   // aliases `create(data)` to `insert(data)` and the spec contract
   // `IScopedObjectRepository` declares `insert` only, while the VM installs
-  // `insert / update / updateById / delete / updateMany / deleteMany / upsert` and no
-  // `create` leaf — so a lowered body's `.create()` TypeErrors on its first
+  // no `create` leaf — so a lowered body's `.create()` TypeErrors on its first
   // run and, under a hook's default `onError: 'abort'`, aborts the triggering
   // write. What made it worse than an omission: the extractor ledger in
   // `@objectstack/lint` ADVERTISED `.create({…})` as legal syntax, so the one
@@ -530,7 +557,7 @@ describe('extractHookBody', () => {
 
   // The reason has to name the spelling the sandbox HAS — a refusal that only
   // says "no" leaves the author where the blind `TypeError` left them.
-  it('names `.insert()` as the remedy, and the leaves the VM installs (#16249)', () => {
+  it('names `.insert()` as the remedy, and the leaves a body writes with (#16249)', () => {
     const fn = async (ctx: any) => {
       await ctx.api.object('crm_account').create({ name: ctx.input.name });
     };
@@ -541,7 +568,9 @@ describe('extractHookBody', () => {
       message = (err as Error).message;
     }
     expect(message).toMatch(/`\.insert\(\{ \.\.\. \}\)`/);
-    expect(message).toMatch(/`insert` \/ `update` \/ `updateById` \/ `delete` \/ `updateMany` \/ `deleteMany` \/ `upsert`/);
+    expect(message).toMatch(/`insert` \/ `update` \/ `updateById` \/ `updateEach` \/ `delete`/);
+    // Installed names no body can run are not offered as a way to write.
+    expect(message).not.toMatch(/updateMany|deleteMany|upsert/);
     expect(message).toMatch(/no `create` leaf/);
     // The carve-out is stated in the refusal itself, so an author who hits it
     // over an `Object.create()` false positive is told it is not the subject.

@@ -1,13 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#42938] Three runtime-owned unique indexes, built where their tables' DDL is
- * performed: `sys_setting`'s and `sys_notification_preference`'s NULL-safe keys
- * and `sys_metadata_activation`'s package-less key.
+ * [#42938] Runtime-owned unique indexes, built where their tables' DDL is
+ * performed: `sys_setting`'s and `sys_notification_preference`'s NULL-safe keys,
+ * `sys_metadata_activation`'s package-less key and, since #44073,
+ * `sys_user_position`'s key of the assignments without a business unit.
  *
  * ## What was wrong
  *
- * They were built at `kernel:ready` alone, behind the assembly's
+ * The first three were built at `kernel:ready` alone, behind the assembly's
  * `runPlatformMigrations` gate, which every one-shot CLI boot declares off. So
  * `os migrate apply` created the three tables and left the indexes to the first
  * serving boot. The order the documentation recommends for production, an owner
@@ -26,7 +27,11 @@
  * pass (`skipSchemaSync`).
  *
  * A pass over a table an index already stands on reads the catalog and sends no
- * DDL (`readIndexStanding`, `readIndexPresence`). MySQL is the exception for the
+ * DDL (`readIndexStanding`, `readIndexPresence`). That is one statement on SQLite
+ * and PostgreSQL: the index is asked for first, and one that stands says its
+ * table does too. A boot runs several passes, and on a remote database each
+ * statement is a round trip its first visitor waits for (dogfood
+ * `boot-rebuild-round-trips`). MySQL is the exception for the
  * two NULL-safe keys, whose check builds a probe index, so one build per kernel
  * is enough there: only a SQLite table rebuild loses an index.
  *
@@ -34,7 +39,7 @@
  *
  * It never writes a row. Rows that collide under a key refuse that one index
  * (ADR-0120 D4), each migration names the key, the count and the query that
- * lists the rows, and the other two are still built. It never throws.
+ * lists the rows, and the others are still built. It never throws.
  */
 
 import { operatorFacingErrorText } from '@objectstack/types';
@@ -81,6 +86,11 @@ import {
     buildSysSettingIdentityIndexSql,
     ensureSysSettingIdentityIndex,
 } from './sys-setting-identity-index.js';
+import {
+    USER_POSITION_TABLE,
+    buildUserPositionUnitlessIndexPresenceSql,
+    ensureUserPositionUnitlessIndex,
+} from './user-position-unitless-index.js';
 
 interface RuntimeIndexMigration {
     table: string;
@@ -117,10 +127,10 @@ function tighterForm(
 }
 
 /**
- * The two NULL-safe keys are functional key parts on MySQL, a guard beside the
- * declared index on MariaDB 10.3 and later, and one plain statement elsewhere.
+ * Each of them is a functional key part on MySQL, a key over an INVISIBLE
+ * generated column on MariaDB 10.3 and later, and one plain statement elsewhere.
  */
-const nullSafeKeyObstacle: RuntimeIndexMigration['obstacle'] = async (exec, client) =>
+const mysqlFormObstacle: RuntimeIndexMigration['obstacle'] = async (exec, client) =>
     catalogFamilyOf(client) !== 'mysql' || (await takesMariaDbEmptyKeyGuard(exec, client))
         ? undefined
         : readFunctionalKeyObstacle(exec);
@@ -142,7 +152,7 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
         table: SYS_SETTING_TABLE,
         ensure: ensureSysSettingIdentityIndex,
         standing: tighterForm(SYS_SETTING_TABLE, SYS_SETTING_IDENTITY_INDEX_NAME, buildSysSettingIdentityIndexSql, SYS_SETTING_MARIADB_GUARD),
-        obstacle: nullSafeKeyObstacle,
+        obstacle: mysqlFormObstacle,
         mariaDbGuard: SYS_SETTING_MARIADB_GUARD,
         unenforced:
             'the NULL-safe index that enforces the declared row identity on tenant and global settings rows ' +
@@ -157,7 +167,7 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
             buildNotificationPreferenceIdentityIndexSql,
             NOTIFICATION_PREFERENCE_MARIADB_GUARD,
         ),
-        obstacle: nullSafeKeyObstacle,
+        obstacle: mysqlFormObstacle,
         mariaDbGuard: NOTIFICATION_PREFERENCE_MARIADB_GUARD,
         unenforced:
             'the NULL-safe index that allows one admin-global default (an empty User) per topic and channel in an ' +
@@ -167,7 +177,17 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
         table: ACTIVATION_LEDGER_TABLE,
         ensure: ensureActivationLedgerPackagelessIndex,
         standing: (exec, client) => ownNameStanding(exec, buildActivationLedgerPackagelessIndexPresenceSql(client)),
+        obstacle: mysqlFormObstacle,
         unenforced: 'the index that keeps one row per (metadata_type, name) among rows naming no package',
+    },
+    {
+        table: USER_POSITION_TABLE,
+        ensure: ensureUserPositionUnitlessIndex,
+        standing: (exec, client) => ownNameStanding(exec, buildUserPositionUnitlessIndexPresenceSql(client)),
+        obstacle: mysqlFormObstacle,
+        unenforced:
+            'the index that keeps one assignment per (user_id, position, organization_id) among assignments without a ' +
+            'business unit',
     },
 ];
 
@@ -175,7 +195,7 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
 export type RuntimeIndexStanding = IndexStanding | { verdict: 'table-absent'; detail?: undefined };
 
 /**
- * Does the runtime-owned index of one of these three tables already stand? What
+ * Does the runtime-owned index of one of these tables already stand? What
  * `os migrate plan` and `os migrate apply` ask before they list it. Reads the
  * catalog only, so a table this database does not have costs no refused
  * statement in the driver's log.
@@ -247,7 +267,7 @@ export type RuntimeIndexPassOutcome =
 const REFUSALS: ReadonlySet<string> = new Set(['conflict', 'unsupported', 'failed']);
 
 /**
- * One ensurer per kernel for the three indexes, run after each schema-sync pass
+ * One ensurer per kernel for these indexes, run after each schema-sync pass
  * and once more at `kernel:ready` (module doc). Answers each table's outcome.
  */
 export function createRuntimeIndexesAtSchemaSync(
@@ -255,16 +275,24 @@ export function createRuntimeIndexesAtSchemaSync(
     logger: IndexMigrationLogger,
 ): () => Promise<Record<string, RuntimeIndexPassOutcome>> {
     const settled = new Map<string, 'refused-earlier' | 'built-earlier'>();
+    /** Tables the last pass did not find: `ensure` asks for the table first, which is the one read they cost. */
+    const absent = new Set<string>();
 
-    const ensureOne = async ({ table, ensure, unenforced }: RuntimeIndexMigration): Promise<RuntimeIndexPassOutcome> => {
+    const ensureOne = async ({ table, ensure, standing, unenforced }: RuntimeIndexMigration): Promise<RuntimeIndexPassOutcome> => {
         const earlier = settled.get(table);
         if (earlier) return earlier;
         try {
             if (isSchemaDdlHeldBackForTable(engine, table)) return 'held-back';
             const seam = resolveIndexSeamForTable(engine, table);
+            const family = catalogFamilyOf(seam?.client);
+            if (seam?.exec && (family === 'sqlite' || family === 'postgres') && !absent.has(table)) {
+                if ((await standing(seam.exec, seam.client)).verdict === 'stands') return 'created';
+            }
             const { status } = await ensure(seam?.exec, logger, { client: seam?.client });
+            if (status === 'absent') absent.add(table);
+            else absent.delete(table);
             if (REFUSALS.has(status)) settled.set(table, 'refused-earlier');
-            else if (status === 'created' && catalogFamilyOf(seam?.client) === 'mysql') settled.set(table, 'built-earlier');
+            else if (status === 'created' && family === 'mysql') settled.set(table, 'built-earlier');
             return status;
         } catch (err: unknown) {
             settled.set(table, 'refused-earlier');
@@ -279,8 +307,8 @@ export function createRuntimeIndexesAtSchemaSync(
     };
 
     return async () => {
-        const outcomes: Record<string, RuntimeIndexPassOutcome> = {};
-        for (const migration of MIGRATIONS) outcomes[migration.table] = await ensureOne(migration);
-        return outcomes;
+        // Each asks about its own table and never throws, so none waits for another's answer.
+        const outcomes = await Promise.all(MIGRATIONS.map(async (migration) => [migration.table, await ensureOne(migration)] as const));
+        return Object.fromEntries(outcomes);
     };
 }

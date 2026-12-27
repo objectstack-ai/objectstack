@@ -9,6 +9,9 @@
  * pinned:
  *  - the request: the saved template's name, its locale member, the typed
  *    sample values at their dotted paths, and `previewDrafts`;
+ *  - the package of the item (Studio's open package, else the one the draft is
+ *    served under) as `package`, and none for an item of no package: two
+ *    packages may hold one template name, and the door refuses it unnamed;
  *  - the answer shown as the door worded it (subject, body), never re-rendered;
  *  - the sample inputs: the holes the mail grammar reads, not `${name}`;
  *  - the version label, and the publish verdict: clean, refused, and — a
@@ -23,6 +26,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { EmailTemplatePreview } from './EmailTemplatePreview';
 import { sampleData, sampleVariableNames, acceptedLocaleTag } from './email-template-render';
+import { MetadataAreaHostContext } from '../metadataAreaHost';
 
 afterEach(() => {
   cleanup();
@@ -76,6 +80,27 @@ describe('EmailTemplatePreview calls the server render door (objectstack#39571)'
     expect(srcDoc()).toContain(`<body>${html}</body>`);
     expect(screen.getByTestId('email-preview-version').textContent).toBe('Published');
     expect(screen.queryByTestId('email-preview-verdict')).toBeNull();
+  });
+
+  it('sends the item\'s package: the one Studio is open on, else the one the draft is served under; none for an item of no package', async () => {
+    const sentPackage = async (openPackageId: string | null | undefined, served?: string) => {
+      const { calls } = stubDoor(ok({ subject: 's', html: '<p>b</p>', text: 'b', version: 'published', locale: 'en-US' }));
+      const draft = served === undefined ? DRAFT : { ...DRAFT, _packageId: served };
+      const pane = <EmailTemplatePreview type="email_template" name="welcome" draft={draft} />;
+      render(openPackageId === undefined ? pane : (
+        <MetadataAreaHostContext.Provider value={{ packageId: openPackageId, readOnly: false, basePath: '/studio/x/metadata' }}>{pane}</MetadataAreaHostContext.Provider>
+      ));
+      await screen.findByTestId('email-preview-subject', undefined, WAIT);
+      expect(calls).toHaveLength(1);
+      cleanup();
+      return calls[0].body;
+    };
+    expect(await sentPackage('app.source')).toMatchObject({ package: 'app.source' });
+    expect(await sentPackage('app.source', 'app.source.custom')).toMatchObject({ package: 'app.source' });
+    expect(await sentPackage(null, 'app.copy')).toMatchObject({ package: 'app.copy' });
+    expect(await sentPackage(null)).not.toHaveProperty('package');
+    expect(await sentPackage(undefined)).not.toHaveProperty('package');
+    expect(await sentPackage('app.source', 'sys_metadata')).not.toHaveProperty('package');
   });
 
   it('offers the holes the mail grammar reads (and an uncovered declared variable), never `${name}`; typed samples travel at their dotted paths', async () => {

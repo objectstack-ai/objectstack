@@ -220,7 +220,7 @@ describe('[ADR-0139 D5] two classes keep the bounded probe, chosen before any le
   it('D5.1, as amended: a delegated caller gets the leaves any caller gets; only a D5.2 parent is probed, read with the delegated envelope', async () => {
     const onBehalfOf = { userId: 'u1' };
     const { mw, reads } = boot({ rows, middlewareGated: ['sys_comment'], visible: { att_case: ['k1'], sys_comment: ['c2'] } });
-    const where = await read(mw, { context: { userId: 'agent_1', onBehalfOf, __readScope: 'org' } as any });
+    const where = await read(mw, { context: { userId: 'agent_1', onBehalfOf, __readScope: { scope: 'org' } } as any });
     expect(leafBranches(where).map((b) => b.parent_object)).toEqual(['att_case', 'att_secret']);
     expect(literalBranches(where)).toEqual([{ parent_object: 'sys_comment', parent_id: { $in: ['c2'] } }]);
     // The same plan as a caller acting for no one.

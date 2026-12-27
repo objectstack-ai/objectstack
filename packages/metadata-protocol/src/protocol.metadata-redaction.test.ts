@@ -1994,7 +1994,7 @@ function savedConnector(pkg: string) {
 
 /** A webhook as a package ships it, its signing secret a withheld value. */
 function shippedWebhook(pkg: string) {
-    return { name: 'vendor_hook', label: `${tagOf(pkg)} webhook`, url: `https://${tagOf(pkg)}.example/hook`, secret: `${tagOf(pkg)}-webhook-secret` };
+    return { name: 'vendor_hook', label: `${tagOf(pkg)} webhook`, url: `https://${tagOf(pkg)}.example/hook`, triggers: ['create'], secret: `${tagOf(pkg)}-webhook-secret` };
 }
 
 /** What a package's author sends on a first save of the webhook: its own endpoint, no secret typed in. */

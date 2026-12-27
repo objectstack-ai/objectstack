@@ -90,6 +90,23 @@ describe('detectRecordWrite', () => {
     ]);
   });
 
+  it('lifts the labels the server sends beside the stored values and the dropped field (objectstack#44812)', () => {
+    const out = detectRecordWrite({
+      ...UPDATE,
+      recordWrite: {
+        ...UPDATE.recordWrite,
+        fields: [
+          { name: 'status', label: '状态', type: 'select', value: 'contacted', valueLabel: '已联系', current: 'new', currentLabel: '新建' },
+        ],
+        dropped: [{ field: 'owner_id', label: '负责人', reason: 'system_field' }],
+      },
+    });
+    expect(out?.fields).toEqual([
+      { name: 'status', label: '状态', type: 'select', value: 'contacted', valueLabel: '已联系', current: 'new', currentLabel: '新建' },
+    ]);
+    expect(out?.dropped).toEqual([{ field: 'owner_id', label: '负责人', reason: 'system_field' }]);
+  });
+
   it('lifts the persisted wrapper — { type:"text", value:"<json>" } — and a JSON string', () => {
     expect(detectRecordWrite({ type: 'text', value: JSON.stringify(CREATE) })?.label).toBe('张伟 · 某某制造');
     expect(detectRecordWrite(JSON.stringify(UPDATE))?.recordId).toBe('lead_zhangwei');

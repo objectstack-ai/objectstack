@@ -23,6 +23,7 @@ import type { DriverQuery } from '@objectstack/spec/contracts';
 import { SqlDriver } from './sql-driver.js';
 import { DIALECT_CELLS, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 import { LATEST_PER_DIRECTIVE, type LatestPerDirective } from './sql-driver-latest-per.js';
+import { OPTION_ORDER_DIRECTIVE } from './sql-driver-option-order.js';
 
 const TABLE = 'os_latest_per_deal';
 
@@ -126,6 +127,16 @@ function declareCell(cell: DialectCell): void {
       for (const row of page) expect(Object.keys(row).sort()).toEqual(['amount', 'id']);
       const full = await driver.find(TABLE, query(NEWEST_PER_ACCOUNT), { tenantId: 'org_a' });
       for (const row of full) expect(Object.keys(row).some((k) => k.startsWith('__os_latest_per'))).toBe(false);
+    });
+
+    it('[#43735] an option field picks the row in its declared order, an unlisted value after every listed one', async () => {
+      const furthest = async (order: 'asc' | 'desc') => ids(await driver.find(TABLE, {
+        ...query(latestBy(['account'], [{ field: 'stage', order }])),
+        [OPTION_ORDER_DIRECTIVE]: new Map([['stage', ['won', 'lost']]]),
+      } as DriverQuery, { tenantId: 'org_a' }));
+      // a1 holds won (d1), lost (d2) and hidden (d3), which no option lists: by the stored code d1 and d3 would answer.
+      expect(await furthest('desc')).toEqual(['d2', 'd6', 'd8']);
+      expect(await furthest('asc')).toEqual(['d1', 'd4', 'd7']);
     });
 
     it('control: the same read without the directive answers every row', async () => {

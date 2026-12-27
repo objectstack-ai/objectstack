@@ -87,7 +87,7 @@ import { DATE_RANGE_PRESETS, DATE_RANGE_PRESET_MACRO_WINDOWS, type DateRangePres
 import { resolveFilterTokens } from '@objectstack/core';
 import { evaluateDerivedMeasures } from '@objectstack/service-analytics';
 import { declaredCollection } from './artifact-collections.js';
-import { deriveCrudCases, fillRelationalRefs, fixtureBody, type CrudCase } from './derive.js';
+import { USER_OBJECT, deriveCrudCases, fillRelationalRefs, fixtureBody, requiredWhenNote, type CrudCase } from './derive.js';
 import type { VerifyStack } from './harness.js';
 
 /**
@@ -801,7 +801,9 @@ export async function runDashboardWindowProofs(
 
   // ── Base records for required relations, through the seed door ────────────
   let counter = 0;
-  const bases = new Map<string, { id?: string; reason?: string }>();
+  // A reference to a user names the principal, who owns the rows and asks for them.
+  const bases = new Map<string, { id?: string; reason?: string }>([[USER_OBJECT, { id: principal }]]);
+  const refusal = (object: string, e: unknown): string => requiredWhenNote(objectDefs.get(object), e) ?? clip((e as Error)?.message, 160);
   async function baseRecord(object: string): Promise<{ id?: string; reason?: string }> {
     const known = bases.get(object);
     if (known) return known;
@@ -830,7 +832,7 @@ export async function runDashboardWindowProofs(
           const [written] = await stack.seed(object, [fixtureBody(body, objectDefs.get(object), ++counter, FIXTURE_TAG)]);
           made = written?.id != null ? { id: String(written.id) } : { reason: `the seed of ${object} returned no id` };
         } catch (e) {
-          made = { reason: `the seed of ${object} was refused: ${clip((e as Error)?.message, 160)}` };
+          made = { reason: `the seed of ${object} was refused: ${refusal(object, e)}` };
         }
       }
     }
@@ -1083,7 +1085,7 @@ export async function runDashboardWindowProofs(
         written.push({ day, id });
       } catch (e) {
         r.days = days;
-        notRun(`the fixture row for ${day} was refused by the seed door: ${clip((e as Error)?.message, 160)}`);
+        notRun(`the fixture row for ${day} was refused by the seed door: ${refusal(c.object!, e)}`);
         return;
       }
     }

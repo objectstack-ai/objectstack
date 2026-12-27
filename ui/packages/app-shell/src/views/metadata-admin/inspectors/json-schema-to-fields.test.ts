@@ -122,6 +122,9 @@ describe('jsonSchemaToFlowFields', () => {
     expect(typeCol.options!.map((o) => o.value)).toEqual(['user', 'org_membership_level', 'position', 'team', 'department', 'manager', 'field']);
     expect(typeCol.options!.map((o) => o.value)).not.toContain('role');
     expect(typeCol.options!.map((o) => o.value)).not.toContain('queue');
+    // …and the column carries them, so a stored one reads as deprecated while a
+    // value the enum never held does not.
+    expect(typeCol.deprecated).toEqual(['role', 'queue']);
     const valueCol = approvers.columns!.find((c) => c.key === 'value')!;
     // Polymorphic reference: the picker follows the row's `type`. The
     // deprecated `role` discriminator survives and resolves to the SAME picker

@@ -13,6 +13,8 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createRuntimeMetadata, type RuntimeArtifactType } from './runtime-metadata-persistence';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
 
 const APP = 'com.example.crm';
 
@@ -24,7 +26,7 @@ afterEach(() => {
 describe('report, dashboard and page creates are saved into the app too (objectstack#38149)', () => {
   it.each<RuntimeArtifactType>(['report', 'dashboard', 'page'])('%s: saved as a draft naming the app package', async (type) => {
     const pageFetch = vi.fn(async (input: RequestInfo | URL) =>
-      String(input) === '/api/v1/packages'
+      String(input) === '/api/v1/packages/summary'
         ? new Response(
             JSON.stringify({ success: true, data: { packages: [{ manifest: { id: APP, scope: 'project' }, writable: true }] } }),
             { status: 200, headers: { 'content-type': 'application/json' } },
@@ -47,7 +49,7 @@ describe('report, dashboard and page creates are saved into the app too (objects
       ifNoneMatch: '*',
       createOnly: true,
     });
-    expect(pageFetch.mock.calls.map(([u]) => String(u))).toEqual(['/api/v1/packages']);
+    expect(pageFetch.mock.calls.map(([u]) => String(u))).toEqual(['/api/v1/packages/summary']);
     expect(askPackage).not.toHaveBeenCalled();
   });
 });

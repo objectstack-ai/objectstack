@@ -64,7 +64,8 @@ export interface NotificationResult {
 
 /**
  * Filters for {@link INotificationService.listInbox}. Mirrors
- * `ListNotificationsRequestSchema` — now EXACTLY, key for key.
+ * `ListNotificationsRequestSchema` — now EXACTLY, key for key, but for
+ * {@link InboxQuery.organizations}, which the door fills and no caller sends.
  *
  * It used to mirror it "minus `cursor`": #4127 dropped the key from this
  * internal contract because no implementation paginates by cursor, while the
@@ -85,6 +86,21 @@ export interface InboxQuery {
     type?: string;
     /** Maximum rows to return. Implementations may clamp. */
     limit?: number;
+    /**
+     * The organizations whose notices are served: a notice that names an
+     * organization is listed and counted only when it is one of these. A
+     * notice that names no organization is addressed to the person alone and
+     * is always served, so an empty list leaves those.
+     *
+     * Never a query parameter: the door that authenticated the caller fills it
+     * from the caller's current memberships (ADR-0093 D8.1). Omitted, nothing
+     * is narrowed by organization.
+     *
+     * An implementation of `listInbox` applies it, to the list and to the
+     * unread count alike: the door hands the rule over here and does not
+     * filter the answer again.
+     */
+    organizations?: readonly string[];
 }
 
 /**
@@ -137,6 +153,17 @@ export interface InboxListResult {
      * of an inbox is not a claim that nothing is unread.
      */
     unreadCount: number;
+}
+
+/** What bounds {@link INotificationService.markRead} / `markAllRead`, filled by the door. */
+export interface MarkReadOptions {
+    /**
+     * The organizations whose notices the caller may mark read, the same set
+     * and the same rule as {@link InboxQuery.organizations}: a notice of any
+     * other organization is ignored like an unknown id. Omitted, nothing is
+     * narrowed by organization.
+     */
+    organizations?: readonly string[];
 }
 
 /** Result of {@link INotificationService.markRead} / `markAllRead`. */
@@ -201,14 +228,16 @@ export interface INotificationService {
      * Mark specific notifications read for this user.
      * @param userId - Owner of the inbox
      * @param ids - Notification ids to mark; unknown ids are ignored
+     * @param options - The organizations whose notices may be marked
      */
-    markRead?(userId: string, ids: readonly string[]): Promise<MarkReadResult>;
+    markRead?(userId: string, ids: readonly string[], options?: MarkReadOptions): Promise<MarkReadResult>;
 
     /**
      * Mark every unread notification in this user's inbox read.
      * @param userId - Owner of the inbox
+     * @param options - The organizations whose notices may be marked
      */
-    markAllRead?(userId: string): Promise<MarkReadResult>;
+    markAllRead?(userId: string, options?: MarkReadOptions): Promise<MarkReadResult>;
 
     /* ------------------------------------------------------------------ */
     /*  Push devices — the device registry (ADR-0012 §6)                   */

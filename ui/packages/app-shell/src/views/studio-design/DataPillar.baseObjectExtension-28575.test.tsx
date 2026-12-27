@@ -35,7 +35,11 @@
  *    re-read on the assistant bus's pulse, and its field shows in the Form;
  *  - objectstack#39470: in a zh-CN console a base field's label is staged as
  *    the pair's zh-CN translation, written by the page's Save and dropped by
- *    its Cancel, and the extension's patch is left alone.
+ *    its Cancel, and the extension's patch is left alone;
+ *  - objectstack#44452: a platform object opened from the organization
+ *    customization package takes the extension alone: the header names no
+ *    base, the layout is read-only, and a shipped label is a patch of the
+ *    extension in a translated console too.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -43,7 +47,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Module scope as well as in the `vi.mock` factory below: the cold transform is paid
 // during collection, which no test or hook timeout clocks (AGENTS.md, flaky-test discipline).
 import '@object-ui/components';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -163,7 +167,10 @@ vi.mock('@object-ui/plugin-view', async (importOriginal) => {
 
 // The console's preview and authoring code loads `@objectstack/lint` lazily;
 // warmed here so its first load is paid at import, not inside a test's clock.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 import { DataPillar, type StudioBaseCustomization } from './StudioDesignSurface';
 import { ObjectExtensionSchema } from '@objectstack/spec/data';
@@ -172,6 +179,7 @@ import { I18nProvider, createI18n } from '@object-ui/i18n';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 await loadStudioCatalogue('zh');
 import { t, tFormat } from '../metadata-admin/i18n';
+import { fieldTypeName } from '../metadata-admin/previews/fieldTypeName';
 import { emitMetadataRefresh } from '../../assistant/assistantBus';
 import { registerMetadataInspector } from '../metadata-admin/inspector-registry';
 import { ObjectFieldInspector } from '../metadata-admin/inspectors/ObjectFieldInspector';
@@ -571,6 +579,29 @@ describe('the object header says where a base object’s extension is saved (obj
   });
 });
 
+describe('a platform object extended in the organization customization package (objectstack#44452)', () => {
+  const organization = { organization: true } as const;
+
+  it('Add field saves the extension, and the header says which package holds it, not a base’s customizations', async () => {
+    await renderBase(organization);
+    await openForm();
+    await addFromFormToolbar('Region');
+    await pressStudioSave();
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(extensionSaves()[0][2]).toStrictEqual({ extend: OBJECT, fields: { region__c: { type: 'text', label: 'Region' } } });
+    expect(extensionSaves()[0][3]).toMatchObject({ mode: 'draft', packageId: PAIR });
+    await waitFor(() => expect(screen.getByTestId('data-object-saved-to-environment')).toHaveTextContent(PAIR));
+    expect(screen.queryByTestId('data-object-saved-to')).toBeNull();
+  });
+
+  it('the layout is read-only: a shipped field is a read-only card, and nothing asks for a layout', async () => {
+    await renderBase(organization);
+    await openForm();
+    expect(screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAriaReadOnly', 'en', { label: 'Industry' }))).toHaveLength(1);
+    expect(screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'en', { label: 'Industry' }))).toEqual([]);
+  });
+});
+
 describe('a base object follows an extension draft the copilot writes (objectstack#32610)', () => {
   it('the pair\'s extension is re-read on the pulse, and its field shows in the Form', async () => {
     await renderBase();
@@ -670,6 +701,144 @@ describe('the Field layout tab arranges an installed object into its pair (objec
   });
 });
 
+/**
+ * A Save that removes or retypes a live field of the extension asks first, in
+ * the object's Save's words, and declined sends nothing; a Save that loses
+ * nothing asks nothing.
+ */
+describe('the extension\'s Save asks before a live field goes (objectstack#45312)', () => {
+  const region = { type: 'text', label: 'Region' };
+  let asked: string[] = [];
+  let agree = true;
+
+  beforeEach(() => {
+    asked = [];
+    agree = true;
+    vi.stubGlobal('confirm', (message?: string) => {
+      asked.push(String(message));
+      return agree;
+    });
+    srv.publishedExt = { extend: OBJECT, fields: { region__c: region }, _packageId: PAIR };
+    srv.served = mergedServed(srv.publishedExt);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** The question for these changes, exactly as the object's Save words it. */
+  const question = (...changes: string[]) =>
+    tFormat('engine.studio.save.confirmIrreversible', 'en', { changes: changes.join('\n') });
+  const removes = (field: string) => tFormat('engine.studio.save.confirmRemoveField', 'en', { field });
+
+  async function openField(label: string): Promise<HTMLElement> {
+    await waitFor(() => expect(cardOf(label)).toHaveLength(1), { timeout: 8000 });
+    await userEvent.click(cardOf(label)[0]!);
+    return screen.findByTestId('data-field-inspector');
+  }
+
+  async function removeField(label: string): Promise<void> {
+    await openField(label);
+    await userEvent.click(screen.getByTestId('field-more-menu'));
+    await userEvent.click(await screen.findByTestId('field-remove'));
+    await userEvent.click(await screen.findByTestId('field-remove-confirm-action'));
+    await waitFor(() => expect(cardOf(label)).toHaveLength(0), { timeout: 8000 });
+  }
+
+  it('a removed live field is named with its values; declined, nothing is sent and the edit stays; agreed, it is published', async () => {
+    agree = false;
+    await renderBase();
+    await openForm();
+    await removeField('Region');
+    await pressStudioSave();
+    expect(asked).toEqual([question(removes('Region'))]);
+    expect(ensure).not.toHaveBeenCalled();
+    expect(mockClient.save).not.toHaveBeenCalled();
+    expect(mockClient.publish).not.toHaveBeenCalled();
+    expect(cardOf('Region')).toHaveLength(0);
+    expect(screen.getByTestId('studio-save')).toBeInTheDocument();
+
+    agree = true;
+    await pressStudioSave();
+    await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(1), { timeout: 8000 });
+    expect(asked).toHaveLength(2);
+    expect(extensionSaves().map(([, , body]) => body.fields ?? {})).toEqual([{}]);
+    // objectstack#45355 — the door asks too: agreed to here, the save says so.
+    expect(extensionSaves()[0]![3]).toMatchObject({ packageId: PAIR, force: true });
+  });
+
+  it('a live field given another type is asked about by its old and new type', async () => {
+    agree = false;
+    await renderBase();
+    await openForm();
+    const inspector = await openField('Region');
+    await userEvent.click(within(inspector).getByRole('combobox', { name: t('designer.field.type', 'en') }));
+    await userEvent.click(document.querySelector('[role="option"][data-field-type="number"]') as HTMLElement);
+    await pressStudioSave();
+    expect(asked).toEqual([
+      question(
+        tFormat('engine.studio.save.confirmRetypeField', 'en', {
+          field: 'Region',
+          from: fieldTypeName('text', 'en'),
+          to: fieldTypeName('number', 'en'),
+        }),
+      ),
+    ]);
+    expect(mockClient.save).not.toHaveBeenCalled();
+
+    agree = true;
+    await pressStudioSave();
+    await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(1), { timeout: 8000 });
+    expect(extensionSaves().map(([, , , opts]) => opts)).toEqual([expect.objectContaining({ force: true })]);
+  });
+
+  it('an added field, a label edit and a base field\'s patch ask nothing', async () => {
+    await renderBase();
+    await openForm();
+    await addFromFormToolbar('Tier');
+    await userEvent.type(within(await openField('Region')).getByTestId('field-label-input'), ' code');
+    await userEvent.type(within(await openField('Account Name')).getByTestId('field-label-input'), ' (legal)');
+    await pressStudioSave();
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(extensionSaves()[0]![2]).toMatchObject({
+      fields: { region__c: { label: 'Region code' }, tier__c: { label: 'Tier' } },
+      fieldPatches: { name: { label: 'Account Name (legal)' } },
+    });
+    expect(asked).toEqual([]);
+    // objectstack#45355 — nothing was asked, so nothing is forced past the door.
+    expect(extensionSaves()[0]![3]).not.toHaveProperty('force');
+  });
+
+  it('a field added on this page and removed before any Save asks nothing; once saved, removing it asks', async () => {
+    await renderBase();
+    await openForm();
+    await addFromFormToolbar('Tier');
+    await removeField('Tier');
+    await userEvent.type(within(await openField('Region')).getByTestId('field-label-input'), ' code');
+    await pressStudioSave();
+    await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(1), { timeout: 8000 });
+    expect(asked).toEqual([]);
+
+    await addFromFormToolbar('Score');
+    await pressStudioSave();
+    await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(2), { timeout: 8000 });
+    await removeField('Score');
+    await pressStudioSave();
+    expect(asked).toEqual([question(removes('Score'))]);
+  });
+
+  it('a pending draft that already dropped the live field is asked about when a Save makes it live', async () => {
+    agree = false;
+    srv.draftExt = { extend: OBJECT, fields: {} };
+    await renderBase();
+    await openForm();
+    await addFromFormToolbar('Tier');
+    await pressStudioSave();
+    expect(asked).toEqual([question(removes('Region'))]);
+    expect(mockClient.save).not.toHaveBeenCalled();
+  });
+});
+
 describe('the Validations tab of an installed object writes the customer’s rules into its pair (objectstack#39471)', () => {
   const VALIDATIONS = t('engine.studio.data.tab.rules', 'en');
   const units = { type: 'number', label: 'Units' };
@@ -760,6 +929,74 @@ describe('the Validations tab of an installed object writes the customer’s rul
     expect(mockClient.get).toHaveBeenCalledWith('object', OBJECT, { packageId: BASE });
   });
 
+  /** objectstack#42818 — the refused half of the same Save. */
+  describe('a Save the server refuses over a customer rule (objectstack#42818)', () => {
+    const EDITED = "record.name == 'Acme Inc'";
+    const REASON = 'compares a field with an option label';
+    const guardRaw = () => screen.getAllByRole('combobox').find((el) => el.tagName === 'TEXTAREA') as HTMLTextAreaElement;
+
+    /** Types the guard in raw CEL, leaving the builder first when that is what shows. */
+    async function typeGuard(text: string) {
+      if (!guardRaw()) await userEvent.click(screen.getByText('Expression'));
+      fireEvent.change(guardRaw(), { target: { value: text } });
+    }
+
+    async function refuseOnce() {
+      srv.publishedExt = { extend: OBJECT, fields: { units__c: units }, validations: [CUSTOMER_RULE], _packageId: PAIR };
+      srv.served = {
+        ...(srv.served as Record<string, unknown>),
+        validations: [PACKAGE_RULE, CUSTOMER_RULE],
+        _validationRuleProvenance: [
+          { name: 'name_present', packageId: BASE, state: 'active' },
+          { name: 'tier_set', packageId: PAIR, state: 'active' },
+        ],
+      };
+      mockClient.reset.mockImplementationOnce(async () => {
+        srv.draftExt = null;
+        return {};
+      });
+      mockClient.publish.mockImplementationOnce(async () => {
+        throw Object.assign(new Error('refused'), {
+          status: 422, code: 'INVALID_METADATA',
+          issues: [{ rule: 'any', path: 'objectExtensions[0].validations.tier_set.condition', message: REASON }],
+        });
+      });
+      await renderBase();
+      await openValidations();
+      await userEvent.click(screen.getByText('tier_set'));
+      await typeGuard(EDITED);
+      await pressStudioSave();
+      expect(extensionSaves()).toHaveLength(1);
+      expect(await screen.findByTestId('cel-server-error', undefined, { timeout: 8000 })).toHaveTextContent(REASON);
+    }
+
+    it('shows the reason at the rule, in one strip, and holds the next Save until the text changes', async () => {
+      await refuseOnce();
+      expect(guardRaw().value).toBe(EDITED);
+      expect(screen.queryByText('Valid CEL')).toBeNull();
+      expect(screen.getAllByTestId('studio-refusal')).toHaveLength(1);
+      expect(screen.getByTestId('studio-refusal-message')).toHaveTextContent('tier_set');
+      expect(screen.queryByTestId('studio-held')).toBeNull();
+      await pressStudioSave();
+      expect(extensionSaves()).toHaveLength(1);
+
+      fireEvent.change(guardRaw(), { target: { value: 'record.units__c == 1' } });
+      await pressStudioSave();
+      await waitFor(() => expect(extensionSaves()).toHaveLength(2), { timeout: 8000 });
+      expect(extensionSaves()[1][2].validations).toEqual([{ ...CUSTOMER_RULE, condition: 'record.units__c == 1' }]);
+    });
+
+    it('Cancel drops the refusal with the edit', async () => {
+      await refuseOnce();
+      await pressStudioCancel();
+      await waitFor(() => expect(screen.queryByTestId('cel-server-error')).toBeNull(), { timeout: 8000 });
+      await userEvent.click(await screen.findByText('tier_set'));
+      await typeGuard(EDITED);
+      await pressStudioSave();
+      await waitFor(() => expect(extensionSaves()).toHaveLength(2), { timeout: 8000 });
+    });
+  });
+
   it('CONTROL: walled, every rule is read-only, no New is offered, and nothing is written', async () => {
     await renderBase({ walled: true });
     await openValidations();
@@ -772,7 +1009,7 @@ describe('the Validations tab of an installed object writes the customer’s rul
 
 describe('a base field renamed in a translated console is the pair translation, saved by the page Save (objectstack#39470)', () => {
   /** The base ships a zh-CN translation of `name`; the console reads zh-CN; the deployment authors in en. */
-  async function renderZh() {
+  async function renderZh(over: Partial<StudioBaseCustomization> = {}, shown = '客户名称') {
     srv.locales = { codes: ['en', 'zh-CN'], defaultLocale: 'en', sourceLocale: 'en' };
     const instance = createI18n({
       defaultLanguage: 'zh-CN',
@@ -782,7 +1019,7 @@ describe('a base field renamed in a translated console is the pair translation, 
     render(
       <I18nProvider instance={instance}>
         <StudioSaveHarness><MemoryRouter initialEntries={[`/studio/${BASE}/data`]}>
-          <DataPillar objectName={OBJECT} packageId={BASE} readOnly customization={customizationOf()} />
+          <DataPillar objectName={OBJECT} packageId={BASE} readOnly customization={customizationOf(over)} />
         </MemoryRouter></StudioSaveHarness>
       </I18nProvider>,
     );
@@ -793,11 +1030,13 @@ describe('a base field renamed in a translated console is the pair translation, 
     const cards = [
       ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'zh-CN', { label: '客户名称' })),
       ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'zh-CN', { label: 'Account Name' })),
+      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAriaReadOnly', 'zh-CN', { label: '客户名称' })),
+      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAriaReadOnly', 'zh-CN', { label: 'Account Name' })),
     ];
     await userEvent.click(cards[0]!);
     const inspector = await screen.findByTestId('data-field-inspector');
     const label = within(inspector).getByTestId('field-label-input');
-    await waitFor(() => expect(label).toHaveValue('客户名称'), { timeout: 8000 });
+    await waitFor(() => expect(label).toHaveValue(shown), { timeout: 8000 });
     return label;
   }
 
@@ -835,5 +1074,14 @@ describe('a base field renamed in a translated console is the pair translation, 
     await waitFor(() => expect(screen.queryByTestId('studio-save')).toBeNull(), { timeout: 8000 });
     expect(translationSaves()).toEqual([]);
     expect(extensionSaves()).toEqual([]);
+  });
+
+  it('objectstack#44452 — the organization customization package takes no translation: the label itself is patched', async () => {
+    const label = await renderZh({ organization: true }, 'Account Name');
+    await userEvent.type(label, ' 2');
+    await pressStudioSave();
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(extensionSaves()[0]![2]).toStrictEqual({ extend: OBJECT, fieldPatches: { name: { label: 'Account Name 2' } } });
+    expect(translationSaves()).toEqual([]);
   });
 });

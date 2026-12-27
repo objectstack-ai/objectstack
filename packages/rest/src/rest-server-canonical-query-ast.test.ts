@@ -104,6 +104,8 @@ const REGISTRAR_SOURCES = new Map<string, string>(REST_SERVER_REGISTRAR_FILES.ma
 const DATA_ACTION_ROUTES = REGISTRAR_SOURCES.get('data-action-routes.ts')!;
 // [#20919] The runner moved to `@objectstack/core`, beside `bulkWrite`.
 const IMPORT_RUNNER = readFileSync(resolve(HERE, '../../core/src/utils/import-runner.ts'), 'utf8');
+// [#44963] The import of documents with their lines, which reads through the runner's envelope.
+const IMPORT_DOCUMENTS = readFileSync(resolve(HERE, '../../core/src/utils/import-documents.ts'), 'utf8');
 
 interface CensusEntry {
     /** File name, relative to this test — the census reads package sources only. */
@@ -285,6 +287,7 @@ const CENSUS: CensusEntry[] = [
         file, source: REGISTRAR_SOURCES.get(file)!, minQuerySlots: REGISTRAR_QUERY_SLOT_FLOORS[file], noDoor: false,
     })),
     { file: 'import-runner.ts', source: IMPORT_RUNNER, minQuerySlots: 3, noDoor: true },
+    { file: 'import-documents.ts', source: IMPORT_DOCUMENTS, minQuerySlots: 2, noDoor: true },
 ];
 
 // ---------------------------------------------------------------------------
@@ -319,6 +322,24 @@ function querySlots(source: string): { line: number; text: string }[] {
  * #16066's spec half.
  */
 const CALLER_SUPPLIED_SLOT = 'query: req.query,';
+
+/**
+ * [#44286] The ONE wire spelling allowed INSIDE a server-built literal: the
+ * export's `filter` text that holds no filter (`null`, `0`, `""`). It is the
+ * caller's own text and not a condition the server built, handed on under the
+ * name the caller wrote so the list door's rule refuses it and says so. Matched
+ * as this whole expression, once: any other `filter:` key stays an offender.
+ */
+const CALLER_FILTER_TEXT = '? { filter: unusableFilterText }';
+
+/** The wire-dialect keys a server-built literal's body spells, {@link CALLER_FILTER_TEXT} aside. */
+function wireAliasesIn(body: string): string[] {
+    const serverBuilt = body.replace(CALLER_FILTER_TEXT, '?');
+    // Key POSITION only: `where: filter` names a local called `filter` and is
+    // not a `filter:` key. The escape covers `$`.
+    return WIRE_DIALECT_KEYS.filter((key) =>
+        new RegExp(`(^|[\\s{,])${key.replace('$', '\\$')}\\s*:`, 'm').test(serverBuilt));
+}
 
 /**
  * The body of a server-built `query:` object literal, from its opening brace to
@@ -409,13 +430,7 @@ for (const { file, source, minQuerySlots, noDoor } of CENSUS) {
             const found: string[] = [];
             for (const { line, text } of querySlots(source)) {
                 if (text.trim() === CALLER_SUPPLIED_SLOT) continue;
-                const body = slotBody(source, line);
-                for (const key of WIRE_DIALECT_KEYS) {
-                    // Key POSITION only: `where: filter` names a local called
-                    // `filter` and is not a `filter:` key. The escape covers `$`.
-                    const asKey = new RegExp(`(^|[\\s{,])${key.replace('$', '\\$')}\\s*:`, 'm');
-                    if (asKey.test(body)) found.push(`line ${line}: ${key}`);
-                }
+                for (const key of wireAliasesIn(slotBody(source, line))) found.push(`line ${line}: ${key}`);
             }
             expect(found, 'a server-built literal must speak the declared QueryAST, not the wire dialect').toEqual([]);
         });
@@ -440,6 +455,24 @@ describe('[#16638] §1 CONTROLS on the census instrument itself', () => {
         expect(wireKeysAnywhere('const a = { $filter: { id: 1 } };')).toEqual(['$filter']);
         expect(wireKeysAnywhere('const a = { where: 1,\n  $top: 2 };')).toEqual(['$top']);
         expect(wireKeysAnywhere('const a = { select: [] };')).toEqual(['select']);
+    });
+
+    it('[#44286] the caller-text exception covers that one expression, and the text is the caller\'s own', () => {
+        const slot = querySlots(DATA_ACTION_ROUTES)
+            .map(({ line }) => slotBody(DATA_ACTION_ROUTES, line))
+            .filter((body) => body.includes(CALLER_FILTER_TEXT));
+        expect(slot, 'the exception still has its one site').toHaveLength(1);
+        expect(wireAliasesIn(slot[0])).toEqual([]);
+
+        // Any other `filter:` stays red, beside the exception or in its place.
+        expect(wireAliasesIn(slot[0].replace('limit: take,', 'limit: take, filter: { a: 1 },'))).toEqual(['filter']);
+        expect(wireAliasesIn(slot[0].replace('limit: take,', `...(x ${CALLER_FILTER_TEXT} : {}),`))).toEqual(['filter']);
+        expect(wireAliasesIn('query: { object: o, ...(x ? { filter: built } : {}) },')).toEqual(['filter']);
+        expect(wireAliasesIn('query: { object: o, ...(x ? { filter: unusableFilterText, top: 1 } : {}) },')).toEqual(['filter', 'top']);
+
+        // Nothing but the caller's querystring value is ever put in it.
+        const assigned = [...DATA_ACTION_ROUTES.matchAll(/\bunusableFilterText(?:: any)? = ([^;]+);/g)].map(([, value]) => value);
+        expect(assigned).toEqual(['undefined', 'q.filter']);
     });
 
     it('the whole-file detector does NOT fire on a type annotation or a value reference', () => {
@@ -478,16 +511,17 @@ describe('[#16638] §1 CONTROLS on the census instrument itself', () => {
         // [#30237] The sum unchanged by the recycle-bin doors (no slot).
         // [#35402] The sum unchanged by the Change Owner doors (no slot).
         // [#42690] The sum unchanged by the loose-item counts read (no slot).
+        // [#44861] The sum 6 → 7: the import undo's existence read of an unconfirmed record.
         expect(Object.keys(REGISTRAR_QUERY_SLOT_FLOORS).sort()).toEqual([...REST_SERVER_REGISTRAR_FILES].sort());
         expect(CENSUS.filter(({ file }) => REGISTRAR_SOURCES.has(file)).map(({ file }) => file))
             .toEqual([...REST_SERVER_REGISTRAR_FILES]);
-        expect([...REGISTRAR_SOURCES.values()].reduce((n, source) => n + querySlots(source).length, 0)).toBe(6);
+        expect([...REGISTRAR_SOURCES.values()].reduce((n, source) => n + querySlots(source).length, 0)).toBe(7);
     });
 
     it('dropping comment lines leaves the code that is being censused', () => {
         // The stripper is the one step that could silently empty the input.
         const stripped = withoutCommentLines(IMPORT_RUNNER);
-        expect(stripped).toContain('const findArgsBase = (request: FindDataRequest) => ({');
+        expect(stripped).toContain('const findArgsBase = (request: FindDataRequest) => importReadRequest(request, ');
         expect(stripped.split('\n').length).toBeGreaterThan(400);
         // And it really does drop prose: the header of the helper names the
         // retired spellings, and that prose must not be censused.
@@ -524,7 +558,7 @@ describe('[#16638] §1 the three sites import-runner.ts names are canonical, and
         // what actually holds the ground — reverting this signature alone
         // changes no spelling — but naming it here says which line is load
         // bearing, and the second assertion closes the vector class-wide.
-        expect(IMPORT_RUNNER).toMatch(/const findArgsBase = \(request: FindDataRequest\) => \(\{/);
+        expect(IMPORT_RUNNER).toMatch(/export const importReadRequest = \(\s*request: FindDataRequest,/);
         const erased = withoutCommentLines(IMPORT_RUNNER).match(ERASED_PARAM) ?? [];
         expect(erased, 'a query-carrying parameter typed as any puts every literal handed to it back outside the compiler').toEqual([]);
     });

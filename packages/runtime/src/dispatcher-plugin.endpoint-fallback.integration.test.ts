@@ -409,8 +409,14 @@ function executionServicesPlugin(): Plugin {
                 },
             });
             ctx.registerService('objectql', {
+                // A registry, so the identity resolution reads THIS engine.
+                registry: { getObject: () => null, getRegisteredTypes: () => [] },
                 async find(object: string, options: any) {
                     engineFinds.push({ object, options });
+                    // A signed-in caller is a member of an organization, as who starts a flow by name is.
+                    if (object === 'sys_member' && options?.where?.user_id) {
+                        return [{ id: 'm_1', user_id: options.where.user_id, organization_id: 'org_1', role: 'member' }];
+                    }
                     if (object === 'sys_user_permission_set') {
                         return options?.where?.user_id === 'admin1'
                             ? [{ user_id: 'admin1', permission_set_id: 'ps-admin', permission_set: 'admin_full_access', organization_id: null }]
@@ -485,7 +491,9 @@ describe('the wired chain — policies, then the real pipeline (#5129)', () => {
         // fail-closed (#3760) or runs as somebody else (#1888).
         expect(flowRuns[0]!.context).toMatchObject({
             object: 'showcase_inquiry',
-            event: 'manual',
+            // [#43807, ruling A] An endpoint run carries the webhook's event,
+            // not the trigger route's 'manual': no person is behind it.
+            event: 'api',
             userId: 'admin1',
             params: { olderThanDays: 30, recordId: 'inq_1', showcaseInquiryId: 'inq_1' },
         });

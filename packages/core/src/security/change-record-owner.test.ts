@@ -496,7 +496,7 @@ describe('[#35402] notify', () => {
     const sent = (messaging.emit.mock.calls[0] as any[])[0];
     expect(sent.keyedText).toEqual({
       titleKey: 'messages.recordOwnerChangedTitle',
-      params: { object: { key: 'objects.lead.label', fallback: 'Lead' } },
+      params: { object: { object: 'lead', fallback: 'Lead' } },
     });
     expect(sent.payload.title).toBe('You are now the owner of this Lead record');
   });
@@ -511,7 +511,7 @@ describe('[#35402] notify', () => {
     expect(sent.payload.recordIds).toEqual(['l1', 'l3']);
     expect(sent.keyedText).toEqual({
       titleKey: 'messages.recordsOwnerChangedTitle',
-      params: { object: { key: 'objects.lead.label', fallback: 'Lead' }, count: '2' },
+      params: { object: { object: 'lead', fallback: 'Lead' }, count: '2' },
     });
     expect(sent.payload.title).toBe('You are now the owner of 2 Lead records');
 

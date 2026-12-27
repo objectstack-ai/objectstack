@@ -28,8 +28,20 @@ installBuiltInLocaleCatalogues();
 // `import()`ed now; this is the state `main.tsx` reaches by starting their load
 // at boot (read the setup module's header).
 await installSpecUiRenderSchemas();
-import { afterEach } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { afterEach, expect, TestRunner } from 'vitest';
+import { cleanup, configure, getConfig } from '@testing-library/react';
+import { installSlowWaitReport } from './vitest.setup.slow-wait-report';
+
+// objectstack#43497 — the library's own 1000 ms is shorter than one first load
+// of a lazy module on a busy runner. Every wait that passes 1000 ms still prints
+// a `[slow-wait]` line, so a slower suite stays visible. ⛔ One test does not
+// raise its own limit to hide a race (ui/AGENTS.md § 测试纪律).
+configure({ asyncUtilTimeout: 5000 });
+installSlowWaitReport({ configure, getConfig }, () => ({
+  file: expect.getState().testPath,
+  // ⛔ Not `expect.getState().currentTestName`: measured undefined inside a case.
+  name: TestRunner.getCurrentTest()?.fullTestName,
+}));
 
 // With `pool: 'threads'` + `isolate: false`, modules (including
 // @testing-library/react) are cached across test files in the same worker. RTL

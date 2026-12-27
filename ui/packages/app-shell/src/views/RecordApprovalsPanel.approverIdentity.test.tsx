@@ -129,7 +129,7 @@ afterEach(() => {
 });
 
 describe('RecordApprovalsPanel — pending approver identity (objectui#5414)', () => {
-  it('names the position and its people, and keeps the raw reference on hover', async () => {
+  it('names the position and its people, and shows the raw reference nowhere', async () => {
     renderPanel(
       request(),
       directory({
@@ -141,8 +141,8 @@ describe('RecordApprovalsPanel — pending approver identity (objectui#5414)', (
     expect(chipText()).toBe('Sales Manager· Zhang Wei, Li Na');
     expect(chipText()).not.toContain(REPORTED);
     expect(chipText()).not.toContain('position:sales_manager');
-    // Where the internal identifier DOES belong.
-    expect(chip()?.getAttribute('title')).toBe('position:sales_manager');
+    // Not on hover either: the name is on the screen (objectstack#45396).
+    expect(chip()?.getAttribute('title')).toBeNull();
   });
 
   it('renders the same seat in zh — the strings the card asks for', async () => {
@@ -278,13 +278,13 @@ describe('RecordApprovalsPanel — the queue or position each person came from',
     await waitFor(() => expect(chipTexts()).toEqual(['Zhang Wei· Billing Desk', 'Li Na· Billing Desk']));
   });
 
-  it('reads a legacy queue:NAME slot as the queue\'s label, keeping the reference on hover', async () => {
+  it('reads a legacy queue:NAME slot as the queue\'s label, the reference nowhere', async () => {
     renderPanel(
       request({ pending_approvers: ['queue:billing_desk'] }),
       originDirectory({ registry: { queue: [{ name: 'billing_desk', label: 'Billing Desk' }] } }),
     );
     await waitFor(() => expect(chipText()).toBe('Billing Desk'));
-    expect(chip()?.getAttribute('title')).toBe('queue:billing_desk');
+    expect(chip()?.getAttribute('title')).toBeNull();
   });
 
   // Two packages may each ship a queue named `support` (ADR-0150 D3). The

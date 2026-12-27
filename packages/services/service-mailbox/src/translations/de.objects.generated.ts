@@ -70,11 +70,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Der Message-ID-Header, ohne spitze Klammern"
       },
       in_reply_to: {
-        label: "In-Reply-To",
+        label: "Antwort auf",
         help: "Der In-Reply-To-Header: die Nachrichten-IDs, auf die diese Nachricht antwortet, durch Leerzeichen getrennt"
       },
       reference_ids: {
-        label: "References",
+        label: "Bezugsnachrichten",
         help: "Der References-Header: die Nachrichten-IDs des Threads, durch Leerzeichen getrennt"
       },
       from_address: {
@@ -86,11 +86,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Der Anzeigename der ersten From-Adresse"
       },
       sender_address: {
-        label: "Sender",
+        label: "Tatsächlicher Absender",
         help: "Der Sender-Header, sofern die Nachricht einen trägt"
       },
       reply_to: {
-        label: "Reply-To",
+        label: "Antwort an",
         help: "Durch Kommas getrennte Reply-To-Adressen"
       },
       to_addresses: {

@@ -15,7 +15,7 @@
  * tooltip, so a wrapper that dropped every tooltip would fail.
  */
 import { describe, it, expect, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { render, cleanup, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
@@ -64,11 +64,18 @@ function cellUnder(label: string, row: number): HTMLElement {
   return cell!;
 }
 
+/** The hint under the mouse: the cell is entered first, for the hint is read then (objectstack#44685). */
+function hintOf(cell: HTMLElement): string | null {
+  const shown = cell.querySelector('[data-slot="cell-display"]')!;
+  fireEvent.mouseEnter(shown);
+  return shown.getAttribute('title');
+}
+
 describe('data-table — a placeholder email draws no tooltip (ruling 7828495574)', () => {
   it('the placeholder cell has no `title`; a real address keeps its own', () => {
     renderTable();
     expect(
-      cellUnder('Email', 0).querySelector('[data-slot="cell-display"]')?.getAttribute('title'),
+      hintOf(cellUnder('Email', 0)),
       'CONTROL: a real address keeps its tooltip',
     ).toBe(REAL);
     expect(
@@ -76,9 +83,9 @@ describe('data-table — a placeholder email draws no tooltip (ruling 7828495574
       'CONTROL: the placeholder row drew its cell wrapper',
     ).not.toBeNull();
     expect(
-      cellUnder('Email', 1).querySelector('[data-slot="cell-display"]')?.hasAttribute('title'),
+      hintOf(cellUnder('Email', 1)),
       'the placeholder cell carries no tooltip',
-    ).toBe(false);
+    ).toBeNull();
     expect(document.body.innerHTML, 'the placeholder address is nowhere in the DOM').not.toContain(
       'placeholder.invalid',
     );

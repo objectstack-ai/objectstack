@@ -54,7 +54,7 @@ const CLS = {
   root: grab(/<div className=\{cn\('([^']+)', className\)\} \{\.\.\.designer\}>/, ['@container', 'w-full']),
   desktop: grab(/\{\/\* Desktop[^\n]*\*\/\}\s*<div\s+className="([^"]+)"/, ['hidden', 'sm:@sm:flex']),
   forwardGroup: grab(/<div className="([^"]+)" style=\{shareOf\(forwardStages\.length\)\}>/, ['flex', 'min-w-0']),
-  lostGroup: grab(/<div\s+className="([^"]+)"\s+style=\{shareOf\(lostStages\.length\)\}/, ['flex', 'border-l']),
+  lostGroup: grab(/<div\s+className="([^"]+)"\s+style=\{shareOf\(lostStages\.length\)\}/, ['flex', 'border-s']),
   stageItem: grab(/className=\{cn\('(flex flex-col gap-1\.5)', listLine/, ['flex-col']),
   stageShare: grab(/forwardStages\.map[\s\S]*?className: '([^']+)'/, ['flex-1', 'min-w-0']),
   ordinaryLabel: grab(/labelClassName: stageTerminals\[idx\] \? TERMINAL_LABEL_CLASS : '([^']+)'/, ['truncate']),
@@ -93,13 +93,13 @@ const fixture = (cls: { root: string; desktop: string; compact: string }) => {
     `<div id="compact" class="${cls.compact}">` +
     `<div id="rails" aria-hidden="true" class="${CLS.railRow}">` +
     Array.from({ length: total }, (_, i) =>
-      `<span class="${CLS.rail} bg-muted ${CLS.railSegment}${i === FORWARD.length ? ' ml-1' : ''}"></span>`,
+      `<span class="${CLS.rail} bg-muted ${CLS.railSegment}${i === FORWARD.length ? ' ms-1' : ''}"></span>`,
     ).join('') +
     '</div>' +
     `<button id="summary" type="button" class="${CLS.summary}">` +
     `<span class="shrink-0">Step 5 of ${FORWARD.length}</span><span aria-hidden="true">·</span>` +
     `<span id="current" class="${CLS.summaryStage}">${CURRENT}</span>` +
-    '<svg class="ml-auto h-4 w-4 shrink-0" width="16" height="16"></svg>' +
+    '<svg class="ms-auto h-4 w-4 shrink-0" width="16" height="16"></svg>' +
     '</button>' +
     '</div>' +
     '</div>'
@@ -125,7 +125,7 @@ test.beforeAll(async () => {
     },
   });
   css = compiler.build(
-    [...Object.values(CLS), ...Object.values(BEFORE), 'bg-muted font-normal ml-1 shrink-0 ml-auto h-4 w-4']
+    [...Object.values(CLS), ...Object.values(BEFORE), 'bg-muted font-normal ms-1 shrink-0 ms-auto h-4 w-4']
       .join(' ')
       .split(/\s+/)
       .filter(Boolean),

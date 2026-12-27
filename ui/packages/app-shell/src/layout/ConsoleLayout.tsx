@@ -12,7 +12,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AppShell } from '@object-ui/layout';
 import { cn } from '@object-ui/components';
+import { resolveAffordance } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
+import { usePermissions } from '@object-ui/permissions';
 
 // The drawer's chrome is eager; the chat graph (plugin-chatbot, shiki,
 // streamdown, mermaid, @ai-sdk) loads with its body, when it first opens.
@@ -21,6 +23,7 @@ import { ChatDockControlProvider } from './chatDockControl.js';
 import { consoleChatSurface } from './chatSurfaceContext.js';
 import { DraftPreviewBar } from '../preview/DraftPreviewBar.js';
 import { UnpublishedAppBar } from '../preview/UnpublishedAppBar.js';
+import { usePreviewDrafts } from '../preview/PreviewModeContext.js';
 import { ConsoleNotificationBanners } from './ConsoleNotificationBanners.js';
 import { UnifiedSidebar } from './UnifiedSidebar.js';
 import { PhoneAppNavBar, isPhoneTabRoute, phoneTabOf } from './PhoneAppNavBar.js';
@@ -30,7 +33,7 @@ import { SidebarDocsNavSlotProvider } from './sidebarDocsNavSlot.js';
 import { useLastApp } from '../context/LastAppProvider.js';
 import { rememberAppReturnPage } from '../utils/appReturnPage.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
-import { appAddressSegment } from '../utils/appRoute.js';
+import { appAddressSegment, studioPackageId } from '../utils/appRoute.js';
 import { ShellAssistantFallback, ShellPageActionsScope, ShellSidebarExpandFallback } from './ShellPageActions.js';
 import { ChromeBannerHost } from './chromeBannerHost.js';
 import { ConnectionBanner } from './ConnectionBanner.js';
@@ -68,6 +71,11 @@ interface ConsoleObject {
 
 interface ConsoleLayoutProps {
   children: React.ReactNode;
+  /**
+   * The open app's key (`appIdentityKey`): its name, or its address where
+   * another app shares that name. Read back with `matchAppBySegment`; never a
+   * text to show.
+   */
   activeAppName: string;
   activeApp: any;
   onAppChange: (name: string) => void;
@@ -135,7 +143,7 @@ function SkipToContentLink({ targetRef }: { targetRef: React.RefObject<HTMLDivEl
         event.preventDefault();
         target.focus();
       }}
-      className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:outline-none focus:ring-2 focus:ring-ring"
+      className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:outline-none focus:ring-2 focus:ring-ring"
     >
       {t('console.skipToContent')}
     </a>
@@ -144,6 +152,38 @@ function SkipToContentLink({ targetRef }: { targetRef: React.RefObject<HTMLDivEl
 
 // objectstack#35981 — shared with the boot frame, which draws the same shape.
 export { isAppDocsPath, isRecordPagePath } from './consoleRoutePaths.js';
+
+// objectstack#44221 — out of the shell's first download: only a caller who may
+// assign positions asks for it. A chunk that does not load costs the notice,
+// never the app under it.
+const UnheldPositionsNotice = React.lazy(() =>
+  import('./unheldPositions/UnheldPositionsNotice.js').then(
+    (m) => ({ default: m.UnheldPositionsNotice }),
+    () => ({ default: () => null }),
+  ),
+);
+
+/**
+ * objectstack#44221 — the notice that the open app ships positions nobody
+ * holds, for a caller whose grants admit writing an assignment row. An app
+ * still in preview, or not published yet, has its own bar and no members.
+ *
+ * The row is the one the position's Members tab reads for its Add. It is asked
+ * without the object's schema, which only the whole object registry carries:
+ * a page of the app must not load that for one line.
+ */
+function UnheldPositionsLine({ app, appLabel }: { app: any; appLabel: string }) {
+  const preview = usePreviewDrafts();
+  const perms = usePermissions();
+  const packageId = studioPackageId(app);
+  if (!packageId || preview || app?._unpublished === true) return null;
+  if (!resolveAffordance('relatedNew', { objectName: 'sys_user_position', perms }).allowed) return null;
+  return (
+    <React.Suspense fallback={null}>
+      <UnheldPositionsNotice packageId={packageId} appLabel={appLabel} />
+    </React.Suspense>
+  );
+}
 
 /** Inner component that can access SidebarProvider context */
 function ConsoleLayoutInner({ children }: { children: React.ReactNode }) {
@@ -163,7 +203,7 @@ export function ConsoleLayout({
   userId,
   hostRoutePaths,
 }: ConsoleLayoutProps) {
-  const appLabel = resolveKeyedI18nLabel(activeApp?.label) || activeAppName;
+  const appLabel = resolveKeyedI18nLabel(activeApp?.label) || activeApp?.name || activeAppName;
   // objectstack#28077 — once, before `AppShell`'s sidebar provider reads its
   // cookie: a narrow window's first frame is already the rail.
   useState(primeConsoleSidebarOpen);
@@ -202,8 +242,8 @@ export function ConsoleLayout({
   // in-flow content: a page taller than an `h-full` route slot overflows the
   // slot, and the scroll ends at the page's bottom, under the bar. So on the
   // bar's home and approvals pages the slot grows with its page (at least the
-  // inset's height, so a short page or an empty state still fills it) and the
-  // padding ends the scroll above the bar. The inbox list keeps the fixed slot:
+  // height the banners leave, so a short page or an empty state still fills it)
+  // and the padding ends the scroll above the bar. The inbox list keeps the fixed slot:
   // it is an object list page, which bounds itself and scrolls its rows in its
   // own box (objectui#12463), and a growing slot would unbound a long one.
   const phoneSlotGrows = phoneNavBar && phoneTabOf(location.pathname) !== 'notifications';
@@ -356,14 +396,12 @@ export function ConsoleLayout({
           />
         )
       }
-      // objectui#12463 — from `lg` up the inset is a flex column: the banners
-      // box (`shrink-0`, below) keeps its height and the route slot (below)
-      // gives up the rest. Before, the route content (the console's `h-full`
-      // route fader) was 100% of the inset ON TOP of any banner, so a page
-      // that bounds itself and scrolls in its own box (the object list page)
-      // overflowed the inset by the banner's height: a second scroller over
-      // the table's, the record-count footer below the fold. The phone keeps
-      // block layout.
+      // objectui#12463, objectstack#44972 — at every width the inset is a flex
+      // column: the banners box (`shrink-0`, below) keeps its height and the
+      // route slot (below) takes the rest. A slot that was 100% of the inset ON
+      // TOP of a banner would push the end of a page that bounds itself below
+      // the window by the banner's height: a list's record-count footer, or
+      // Cancel and Save of a record being edited on a phone.
       //
       // objectstack#34594 — while the phone bottom bar is drawn, the inset keeps
       // the bar's height (h-12, its 4 px padding each side, plus the safe
@@ -372,7 +410,7 @@ export function ConsoleLayout({
       // content box is that much shorter), and a taller page scrolls its last
       // row out from under the bar (a scroll container's end padding scrolls).
       className={cn(
-        '!p-0 overflow-y-auto overflow-x-hidden bg-muted/5 lg:flex lg:flex-col',
+        '!p-0 overflow-y-auto overflow-x-hidden bg-muted/5 flex flex-col',
         phoneNavBar && '!pb-[calc(3.5rem+env(safe-area-inset-bottom))]',
       )}
       rightRail={chatDock.rail}
@@ -397,17 +435,20 @@ export function ConsoleLayout({
         {/* ADR-0037: unmistakable watermark while rendering the draft overlay
             (?preview=draft) — with one-click exit and one-click Publish. */}
         {/* objectui#12463 — the banners sit in one non-shrinking box, so in
-            the `lg` flex column above only the route page gives up height. */}
+            the flex column above only the route page gives up height. */}
         <div data-testid="console-banners" className="shrink-0">
         {/* objectstack#36112 — from 768 px up the shell's standing banners
             (impersonation, read rate, storage) and the connection notice sit
             here, the content's width, since no top bar carries them. */}
         {!phone && <ChromeBannerHost />}
-        {!phone && <ConnectionBanner state={connectionState} />}
+        {/* objectstack#43217 — on a phone the header's chip names the lost
+            connection, and this banner only the starting environment. */}
+        <ConnectionBanner state={connectionState} startingOnly={phone} />
         <DraftPreviewBar />
         {/* ADR-0045: materialized-but-unlisted app — real and interactive,
             invisible to end users until the Publish visibility flip. */}
         <UnpublishedAppBar />
+        <UnheldPositionsLine app={activeApp} appLabel={appLabel} />
         {/* #3014: `displayType: 'banner'` notifications. In flow, above the
             route content and below the two preview bars — a banner states a
             standing condition, same as its neighbours here. */}
@@ -431,12 +472,13 @@ export function ConsoleLayout({
           tabIndex={-1}
           data-testid="console-route"
           className={cn(
-            'h-full lg:min-h-0 focus:outline-none',
-            // objectstack#36792 — a one-track grid: its row stretches to the
-            // `min-h-full` floor, so a page's `h-full` root still resolves
-            // against it, and grows past it with a taller page. The track's
-            // `minmax(0,1fr)` keeps a wide page from widening the slot.
-            phoneSlotGrows && 'grid h-auto min-h-full grid-cols-[minmax(0,1fr)]',
+            'h-full min-h-0 focus:outline-none',
+            // objectstack#36792 — a one-track grid that grows to the height the
+            // banners leave, so a page's `h-full` root still resolves against
+            // it, and past it with a taller page (`shrink-0`: the inset never
+            // squeezes it back). The track's `minmax(0,1fr)` keeps a wide page
+            // from widening the slot.
+            phoneSlotGrows && 'grid h-auto shrink-0 grow grid-cols-[minmax(0,1fr)]',
           )}
         >
         <ShellSidebarExpandFallback />

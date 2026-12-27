@@ -74,13 +74,14 @@ export function DraftPreviewBar() {
     appPackageId: packageId,
     enabled: Boolean(preview),
   });
-  // The changes panel lists the same drafts: the app's package and its
-  // customization pair (`appDraftPackages`), off the env-wide list.
+  // The changes panel lists the same drafts, off the env-wide list: those of
+  // the app's own packages (`appDraftPackages`) and of any package a counted
+  // draft is in (a system app's drafts are the organization's, `draftsOfApp`).
   const inApp = useMemo(() => {
     if (!packageId) return undefined;
-    const scope = appDraftPackages(packageId);
-    return (entry: { packageId: string | null }) => entry.packageId !== null && scope.includes(entry.packageId);
-  }, [packageId]);
+    const scope = new Set<string | null>([...appDraftPackages(packageId), ...pendingEntries.map((entry) => entry.packageId)]);
+    return (entry: { packageId: string | null }) => entry.packageId !== null && scope.has(entry.packageId);
+  }, [packageId, pendingEntries]);
   useEffect(() => {
     if (!preview) return;
     void refreshPending();
@@ -164,13 +165,13 @@ export function DraftPreviewBar() {
             onClick={() => setChangesOpen(true)}
             data-testid="draft-preview-changes"
           >
-            <GitCompareArrows className="mr-1 h-3.5 w-3.5" />
+            <GitCompareArrows className="me-1 h-3.5 w-3.5" />
             {t('preview.draftBar.changes', { defaultValue: 'Changes' })}
             {typeof pendingCount === 'number' ? ` (${pendingCount})` : ''}
           </Button>
         )}
         <Button size="sm" variant="outline" onClick={exit} data-testid="draft-preview-exit">
-          <X className="mr-1 h-3.5 w-3.5" />
+          <X className="me-1 h-3.5 w-3.5" />
           {t('preview.draftBar.exit', { defaultValue: 'Exit preview' })}
         </Button>
       </div>
@@ -208,9 +209,9 @@ export function DraftPreviewBar() {
               onClick={publish}
               disabled={publishing}
               data-testid="draft-preview-publish"
-              className="ml-auto shrink-0 shadow-sm"
+              className="ms-auto shrink-0 shadow-sm"
             >
-              <Rocket className="mr-1.5 h-4 w-4" />
+              <Rocket className="me-1.5 h-4 w-4" />
               {publishing
                 ? t('preview.draftBar.publishing', { defaultValue: 'Publishing…' })
                 : t('preview.draftBar.publishCta', { defaultValue: 'Publish to see it live' })}

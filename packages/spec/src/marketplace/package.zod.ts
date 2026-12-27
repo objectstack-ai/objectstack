@@ -34,6 +34,7 @@ import { lazySchema } from '../shared/lazy-schema';
 // are what let them drift apart in the first place.
 import { MANIFEST_ID_PATTERN, manifestIdRefusal } from '../kernel/manifest.zod';
 import { retiredKey } from '../shared/retired-key';
+import { PLATFORM_LOCALE_TAGS } from '../system/platform-locales';
 import {
   MarketplaceBusinessFunctionsSchema,
   MarketplaceIndustriesSchema,
@@ -75,16 +76,35 @@ export type PackagePublisher = z.input<typeof PackagePublisherSchema>;
 // ---------------------------------------------------------------------------
 
 /**
- * BCP-47 locale tag — `en`, `zh`, `en-US`, `zh-CN`, …
+ * The platform table's tags that carry a script (`zh-Hans`, `zh-Hant`): the
+ * ones the language / language-region form does not spell. Read off the table,
+ * so a language added there is a legal listing key without an edit here.
+ */
+const scriptTags = (): string[] =>
+  PLATFORM_LOCALE_TAGS.filter((tag) => !/^[a-z]{2,3}(-[A-Z]{2})?$/.test(tag));
+
+/**
+ * The locale a listing translation is written in. Three forms are accepted:
  *
- * Used as the key in {@link PackageTranslationsSchema}. We accept the short
- * (`zh`) and region-qualified (`zh-CN`) forms; resolvers should fall back
- * from `zh-CN` → `zh` → fallbackLocale → base field.
+ * - a language: `en`, `zh`, `ja`
+ * - a language and a two-letter region: `en-US`, `zh-CN`, `zh-TW`
+ * - a tag of the platform locale table that carries a script: `zh-Hans`,
+ *   `zh-Hant`
+ *
+ * So every tag of the platform locale table is accepted. A script is accepted
+ * only as the table spells it: `zh-Latn`, `en-Hans` and `zh-Hant-TW` are
+ * refused.
+ *
+ * Used as the key in {@link PackageTranslationsSchema}. Which key serves a
+ * requested locale is `resolvePackageL10nField`'s answer (`./package-l10n.ts`).
  */
 export const PackageLocaleSchema = lazySchema(() => z
   .string()
-  .regex(/^[a-z]{2,3}(-[A-Z]{2})?$/, 'must be a BCP-47 locale (e.g. en, zh, zh-CN)')
-  .describe('BCP-47 locale tag'));
+  .regex(
+    new RegExp(`^(?:${['[a-z]{2,3}(-[A-Z]{2})?', ...scriptTags()].join('|')})$`),
+    `must be a language (en, zh), a language and region (en-US, zh-CN), or one of: ${scriptTags().join(', ')}`,
+  )
+  .describe(`Locale tag: a language (en, zh), a language and region (en-US, zh-CN), or one of: ${scriptTags().join(', ')}`));
 
 export type PackageLocale = z.input<typeof PackageLocaleSchema>;
 
@@ -141,9 +161,10 @@ export type PackageTranslation = z.input<typeof PackageTranslationSchema>;
  *
  * Resolution order for a requested locale `req`:
  *   1. exact match (e.g. `zh-CN`)
- *   2. language-only fallback (e.g. `zh`)
- *   3. caller-supplied `fallbackLocale` (default `en`)
- *   4. the base column on the parent schema
+ *   2. a key that means the same platform language (`zh-TW` reads `zh-Hant`)
+ *   3. language-only fallback (e.g. `zh`), then the language's other keys
+ *   4. caller-supplied `fallbackLocale` (default `en`)
+ *   5. the base column on the parent schema
  */
 export const PackageTranslationsSchema = lazySchema(() => z
   .record(PackageLocaleSchema, PackageTranslationSchema)

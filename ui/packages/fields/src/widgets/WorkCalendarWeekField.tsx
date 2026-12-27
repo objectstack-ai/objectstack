@@ -57,7 +57,7 @@ export function WorkCalendarWeekField({ onAutofill, ...props }: FieldWidgetCompo
           data-testid="work-calendar-fill-standard-week"
           onClick={() => onAutofill(standardWeekPatch())}
         >
-          <CalendarClock className="mr-1.5 h-4 w-4" aria-hidden="true" />
+          <CalendarClock className="me-1.5 h-4 w-4" aria-hidden="true" />
           {t('fields.workCalendarWeek.fill')}
         </Button>
         <span className="text-xs text-muted-foreground">{t('fields.workCalendarWeek.standard')}</span>

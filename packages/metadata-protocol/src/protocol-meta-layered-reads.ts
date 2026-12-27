@@ -46,6 +46,7 @@ import {
     withItemLockFamily,
 } from './item-lock.js';
 import { type MetadataDiagnostics, computeMetadataDiagnostics, viewLintObjectLookup, withViewLintWarnings } from './metadata-diagnostics.js';
+import { withWebhookCompletenessFindings } from './webhook-completeness-diagnostics.js';
 import { redactMetadataItem } from './metadata-redaction.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import {
@@ -58,6 +59,7 @@ import {
     resolveBundleMemberSelector,
 } from './protocol-bundle-members.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { packagelessSaveBinding } from './protocol-lock-version-gates.js';
 import {
     admitExactQualifier,
     declinedCopyReplaced,
@@ -83,10 +85,11 @@ import {
 import { rowMatchesOverlayWhere } from './protocol-overlay-merge.js';
 import { boundPackageOf, withRowBinding } from './protocol-package-bindings.js';
 import type { RowlessExpandedView } from './protocol-stored-overlay-types.js';
+import { isPairAdjustmentType, isUnreadablePairRowItem, readStoredPairRowBody, unreadablePairRowItem } from './protocol-unreadable-pair-row.js';
 import { type ServedOverrideRow, isServedOverrideRowOf } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment, withheldByDisable } from './protocol-meta-item-face.js';
-import { servesEnvironmentRowBesideShippers } from './protocol-environment-row-beside-shippers.js';
+import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment, servedHolderAddressOf, withheldByDisable } from './protocol-meta-item-face.js';
+import { servesEnvironmentRow } from './protocol-environment-row-beside-shippers.js';
 import { packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
 import { withLayeredReadAdvisories } from './metadata-read-advisor.js';
 
@@ -110,7 +113,7 @@ export async function packagelessLayeredReadRefusal(host: Pick<ProtocolHost, 'de
     // [#34402 ruling A] …and a name a package ships beside another package's
     // own stored item of it is two holders, refused naming each, as the plain
     // read refuses it ({@link ownItemHoldersRefusal}).
-    if (!await servesEnvironmentRowBesideShippers(host, pluralToSingular(type), name, member)) {
+    if (!await servesEnvironmentRow(host, pluralToSingular(type), name, member)) {
         const ownItems = await ownItemHoldersRefusal(host, pluralToSingular(type), name, member);
         if (ownItems !== undefined) return ownItems as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
     }
@@ -203,6 +206,26 @@ export async function getMetaItemLayered(host: LayeredReadHost, request: Paramet
     return withOldShapeFormLayers(form.name, form, view, view.packageId ?? form.packageId ?? request.packageId);
 }
 
+/**
+ * The item a layer serves for a stored row: its body through the conversion
+ * chain, `undefined` where the stored seam yields none (ADR-0160 D7).
+ * [ADR-0168 D4.7] A pair adjustment row whose body cannot be read is served as
+ * unreadable ({@link unreadablePairRowItem}), as the item read serves it:
+ * never a failed read, and never the body it cannot read.
+ */
+function storedLayerItem(
+    host: Pick<ProtocolHost, 'convertStoredItem'>,
+    request: { type: string; name: string },
+    row: { type?: unknown; metadata?: unknown; package_id?: unknown },
+): unknown {
+    const rowType = String(row.type ?? request.type);
+    if (isPairAdjustmentType(rowType)) {
+        const reading = readStoredPairRowBody(rowType, row.metadata);
+        if (!reading.readable) return unreadablePairRowItem(rowType, request.name, boundPackageOf(row.package_id), reading.reason);
+    }
+    return host.convertStoredItem(rowType, storedRowDocument(row));
+}
+
 async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         type: string;
         name: string;
@@ -282,8 +305,12 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // {@link packagelessLayeredReadRefusal}, its step 1c.
     const judged = request.packageId
         ? undefined
-        : await servedAddressJudgment(host, request.type, request.name, resolveBundleMemberSelector(request.type, request.member));
-    const servedAddress = judged?.kind === 'served' ? judged.packageId : undefined;
+        : await servedAddressJudgment(host, request.type, request.name, resolveBundleMemberSelector(request.type, request.member), { layers: true });
+    // [#44158] The rows' refusal of a name the registry counts one enabled
+    // holder of leaves the read at that holder, where it was.
+    const servedAddress = judged?.kind === 'served'
+        ? judged.packageId
+        : judged?.kind === 'refused' ? servedHolderAddressOf(host.engine?.registry, request.type, request.name) : undefined;
     if (servedAddress !== undefined) request = { ...request, packageId: servedAddress };
     // [#32849, ADR-0150 D4, ADR-0146 D8 item 2] …and, judged neither way, a
     // member whose one shipper's declared override is stored is read at that
@@ -298,7 +325,9 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         ? undefined
         : await declaredMemberOverrideAddressOf(host, request.type, request.name, resolveBundleMemberSelector(request.type, request.member))
             ?? await rowHeldBaseAddressOf(host, request.type, request.name, resolveBundleMemberSelector(request.type, request.member));
-    const draftPackageId = request.packageId;
+    // [#43523] …nor does the environment's customization of the served holder's
+    // item (`kind: 'environment'`): the draft layer stays at that holder.
+    const draftPackageId = request.packageId ?? (judged?.kind === 'environment' ? judged.holder : undefined);
     const callerPackageId = servedAddress === undefined ? request.packageId : undefined;
     if (declaredOverrideAt !== undefined) request = { ...request, packageId: declaredOverrideAt };
     // [#26699] Ruling 6116165299 (Q2 i), extended to this read by the
@@ -362,11 +391,11 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // {@link packagelessLayeredReadRefusal}, its step 1c.
     // [#34348, ruling 6942981052 (b)] …except the environment's own
     // package-unbound row of a name two or more enabled packages ship, which
-    // the plain read serves ({@link servesEnvironmentRowBesideShippers}): it
+    // the plain read serves ({@link servesEnvironmentRow}): it
     // is no package's item, so it has no code layer, and the row is its
     // overlay and effective layer, read at no package's address.
     const environmentRow = !request.packageId
-        && await servesEnvironmentRowBesideShippers(host, request.type, request.name, member);
+        && await servesEnvironmentRow(host, request.type, request.name, member);
     if (!request.packageId && !environmentRow && host.engine?.registry?.readsByPackage?.(request.type) === true) {
         host.engine.registry.resolveItem(request.type, request.name, null, member);
     }
@@ -583,7 +612,11 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
                 name: request.name,
                 ...(request.packageId ? { packageId: request.packageId } : {}),
                 ...memberOption(member),
-            }, 'active');
+            }, 'active', request.packageId
+                ? undefined
+                // [#43523] …at the row a save naming no package writes, as the
+                // plain read's ({@link packagelessSaveBinding}).
+                : packagelessSaveBinding(host, request.type, request.name, member, await host.packagelessAddress(pluralToSingular(request.type), request.name, member)));
         } catch (error) {
             // [#5707] The overlay read's rule: an unprovisioned store holds
             // no active row (`null` is then the truth); any other failure is
@@ -652,7 +685,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         // ADR-0160 D7: a row the stored seam yields no item of (an action row
         // of the retired type) is no overlay: the read answers as with no row.
         const servedItem = served
-            ? host.convertStoredItem(String(served.row.type ?? request.type), storedRowDocument(served.row))
+            ? storedLayerItem(host, request, served.row)
             : undefined;
         if (served && servedItem !== undefined) {
             const rec = served.row;
@@ -718,6 +751,18 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
             overlayScope = null;
             overlayRow = undefined;
         }
+    }
+    // [#43523, #21059] …and the package's own stored item is the overlay layer
+    // alone. Hydrated into the registry (the tenant marker, as `runtimeOnly`
+    // above reads it), it answered the code step at this address in place of
+    // the shipper's artifact ({@link exactQualifierItem}), so `code` held it or
+    // nothing by the order of registration, under a contract that says `null`
+    // when no artifact ships the item. Only while that row is the effective
+    // layer: `effective` is the same document with or without this. A `flow`
+    // and an `action` keep their code layer, which their own arms above judge.
+    if (exactAddress && overlayRow !== undefined && request.type !== 'flow' && request.type !== 'action'
+        && isTenantAuthored(code) && !host.declinesStoredRow(request.type, request.name, overlayRow)) {
+        code = null;
     }
 
     // ── [#21442] A row-less name a stored view container expands ──
@@ -803,7 +848,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
                 return rank(a) - rank(b) || String(boundTo(a)).localeCompare(String(boundTo(b)));
             })[0];
         const orphanItem = orphan !== undefined
-            ? host.convertStoredItem(String((orphan as { type?: unknown }).type ?? request.type), storedRowDocument(orphan))
+            ? storedLayerItem(host, request, orphan)
             : undefined;
         if (orphanItem !== undefined) {
             overlay = orphanItem;
@@ -868,7 +913,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
             // ADR-0160 D7: a draft row the stored seam yields no item of (an
             // action row of the retired type) is no pending draft.
             const draftItem = draftRow
-                ? host.convertStoredItem(String(draftRow.type ?? request.type), storedRowDocument(draftRow))
+                ? storedLayerItem(host, request, draftRow)
                 : undefined;
             if (draftRow && draftItem !== undefined) {
                 draft = draftItem;
@@ -1008,9 +1053,12 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         itemLock,
     );
 
-    const schemaDiagnostics =
-        effective !== null && effective !== undefined
-            ? computeMetadataDiagnostics(request.type, effective)
+    // [ADR-0168 D4.7] An unreadable pair row's stand-in states its own verdict
+    // (no schema judges it), which is the response's, as the item read's.
+    const schemaDiagnostics = isUnreadablePairRowItem(effectiveBase)
+        ? (effectiveBase as { _diagnostics?: MetadataDiagnostics })._diagnostics
+        : effective !== null && effective !== undefined
+            ? withWebhookCompletenessFindings(request.type, effective, computeMetadataDiagnostics(request.type, effective))
             : undefined;
     // [#29435] …plus the form-layout warnings `getMetaItem` serves for the
     // same effective body ({@link withFormLayoutWarnings}: `form-field-unknown`

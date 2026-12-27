@@ -139,7 +139,7 @@ export function RecordPointerPicker({ label, dataSource, onPick }: RecordPointer
           className="min-h-[44px] w-full max-w-md justify-between px-3 font-normal text-muted-foreground sm:min-h-9"
         >
           <span className="truncate">{placeholder}</span>
-          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" aria-hidden="true" />
+          <ChevronsUpDown className="ms-2 h-4 w-4 shrink-0 opacity-50" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
       <PopoverContent

@@ -26,6 +26,11 @@
  *     and the hydration ask: a co-owner of the shipper's namespace, its pair,
  *     a dependent on an overridable type, a package with no namespace, an
  *     unlisted package and a row declaring `overrides` are not.
+ *
+ * [#42773, ADR-0150 D4] Where no holder ships the name, there is no shipper's
+ * item to be weighed against, and the third question does not arise: every
+ * package's stored flow of it is that package's own, unless the row declares
+ * `overrides`. So two writable packages' flows of one name each get a slot.
  */
 
 import type { PluginContext } from '@objectstack/core';
@@ -61,6 +66,9 @@ export function flowOwnItemReader(
         const holders = resolver(name, null, { includeDisabledPackages: true });
         if (holders?.status !== 'refused') return undefined;
         if (!holders.candidates.some((candidate) => candidate.kind === 'package' && candidate.packageId === packageId)) return undefined;
+        const shipped = holders.candidates.some((candidate) =>
+            candidate.kind === 'package' && loaderSlotOwner?.(name, candidate.packageId) === candidate.packageId);
+        if (!shipped) return (item as { overrides?: unknown }).overrides == null ? packageId : undefined;
         let objectql: unknown;
         try {
             objectql = ctx.getService('objectql');

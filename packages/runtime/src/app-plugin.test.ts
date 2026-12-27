@@ -331,6 +331,21 @@ describe('AppPlugin', () => {
             expect(mockI18n.setDefaultLocale).toHaveBeenCalledWith('zh-CN');
         });
 
+        // ── #43800: what THIS package declared, a missing block included ────
+        // Unlike the deployment's setters above, the answer is per package, so
+        // an app that declares none is recorded as such and undoes no sibling.
+
+        it('should record the source language each app declared, or that it declared none', async () => {
+            mockI18n.setPackageSourceLocale = vi.fn();
+            await new AppPlugin({ id: 'com.test.declared', i18n: { defaultLocale: 'zh-CN', sourceLocale: 'en' } }).start!(mockContext);
+            await new AppPlugin({ id: 'com.test.silent', translations: [{ en: { objects: { t: { label: 'T' } } } }] }).start!(mockContext);
+
+            expect(mockI18n.setPackageSourceLocale.mock.calls).toEqual([
+                ['com.test.declared', 'en'],
+                ['com.test.silent', undefined],
+            ]);
+        });
+
         it('should treat an empty supportedLocales declaration as no declaration', async () => {
             const bundle = {
                 id: 'com.test.emptylocales',

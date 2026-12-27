@@ -111,7 +111,7 @@ describe('BatchUpdateRequestSchema', () => {
   // [#3939] The count bounds moved OUT of the schema. They were a second source
   // of truth that never matched reality: the schema said 1..200 while the routes
   // enforced nothing, and the one route that did cap read the constructed
-  // `RestServerConfig.batch.maxBatchSize` (1..1000, default 200) instead. The
+  // `RestServerConfig.batch.maxBatchSize` (1..1000, default 501) instead. The
   // cap is now enforced at the route from that config, and the schema carries
   // shape only.
   //
@@ -460,5 +460,31 @@ describe('[#41614] BatchUpdateRequestSchema.matchFields', () => {
     });
     expect(parsed.success).toBe(true);
     if (parsed.success) expect(parsed.data).not.toHaveProperty('matchFields');
+  });
+});
+
+describe('[#43693] a row\'s expectedVersion on the per-object bulk doors', () => {
+  const token = '2026-01-02T03:04:05.678Z';
+  const batch = (operation: string, expectedVersion: unknown) =>
+    BatchUpdateRequestSchema.safeParse({ operation, records: [{ id: '1', data: {}, expectedVersion }] });
+  const updateMany = (expectedVersion: unknown) =>
+    UpdateManyRequestSchema.safeParse({ records: [{ id: '1', data: {}, expectedVersion }] });
+
+  it('reaches the door instead of being stripped, on every operation and on updateMany', () => {
+    for (const parsed of [...['create', 'update', 'upsert', 'delete'].map((op) => batch(op, token)), updateMany(token)]) {
+      expect(parsed.success).toBe(true);
+      if (parsed.success) expect(parsed.data.records[0].expectedVersion).toBe(token);
+    }
+  });
+
+  it('is optional, and a value that is not a string is refused naming the row', () => {
+    for (const door of [(v: unknown) => batch('update', v), (v: unknown) => batch('create', v), updateMany]) {
+      expect(door(undefined).success).toBe(true);
+      for (const value of [null, 7, { v: token }]) {
+        const parsed = door(value);
+        expect(parsed.success).toBe(false);
+        if (!parsed.success) expect(parsed.error.issues.map((i) => i.path)).toEqual([['records', 0, 'expectedVersion']]);
+      }
+    }
   });
 });

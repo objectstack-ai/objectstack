@@ -109,18 +109,20 @@ describe('the safe column entries name the remedy per object kind', () => {
     table: 't',
     fields: {
       at: { type: 'datetime' },
+      stars: { type: 'number' },
       name: { type: 'text', maxLength: 200 },
       owner: { type: 'lookup', reference: 'sys_user', defaultValue: 'current_user' },
     } as never,
     columns: [
       { name: 'at', type: 'date', nullable: true },
+      { name: 'stars', type: 'integer', nullable: true },
       { name: 'name', type: 'character varying', nullable: true, maxLength: 100 },
       { name: 'owner', type: 'character varying', nullable: true, maxLength: 255, defaultValue: "'current_user'::character varying" },
     ],
     dialect: 'postgres',
   });
 
-  it.each(['widen_date_to_datetime', 'widen_varchar', 'drop_column_default'])('%s', (op) => {
+  it.each(['widen_date_to_datetime', 'widen_integer_to_numeric', 'widen_varchar', 'drop_column_default'])('%s', (op) => {
     const entry = only(safeDrift, op);
     expect(entry.category).toBe('safe');
     expect(entry.message).toContain(

@@ -40,7 +40,8 @@ import {
   TooltipTrigger,
   cn,
 } from '@object-ui/components';
-import { useDisplayLocale, useSafeTranslate } from '@object-ui/i18n';
+import { formatDateTime, toDisplayDate } from '@object-ui/core';
+import { useDisplayLocale, useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 import { useSafeFieldLabel } from '@object-ui/react';
 import { getPersonInitials } from '@object-ui/fields';
 import { Bot, Cog } from 'lucide-react';
@@ -145,10 +146,11 @@ const ACTION_VARIANT: Record<string, 'default' | 'secondary' | 'destructive' | '
 
 function formatAbsolute(value: HistoryEntry['created_at'], locale: string): string {
   if (!value) return '';
-  const d = value instanceof Date ? value : new Date(value);
+  const d = toDisplayDate(value);
   if (Number.isNaN(d.getTime())) return String(value);
-  // The tag is DECLARED (objectui#9786) — a bare call reads the machine's locale.
-  return d.toLocaleString(locale);
+  // The face a `datetime` cell of the same record draws: the display zone, the
+  // DECLARED locale (objectui#9786).
+  return formatDateTime(d, { locale, style: 'compact' });
 }
 
 const RELATIVE_THRESHOLDS: Array<[number, Intl.RelativeTimeFormatUnit]> = [
@@ -218,6 +220,7 @@ export function HistoryTimeline({
   const displayLocale = useDisplayLocale();
   const resolvedLocale = locale ?? displayLocale;
   const tt = useSafeTranslate();
+  const { t } = useObjectTranslation();
   const systemActorText = tt('detail.systemActor', 'System');
   const detailsNotShownText = tt('common.detailsNotShown', 'Details not shown for now');
   const { fieldOptionLabel } = useSafeFieldLabel();
@@ -245,7 +248,7 @@ export function HistoryTimeline({
           className,
         )}
       >
-        {emptyText ?? 'No history yet'}
+        {emptyText ?? tt('detail.historyEmpty', 'No history yet')}
       </div>
     );
   }
@@ -333,14 +336,16 @@ export function HistoryTimeline({
                   action === 'create' ? (
                     <details className="mt-1 group">
                       <summary className="cursor-pointer list-none text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 select-none">
-                        <span className="transition-transform group-open:rotate-90">▸</span>
+                        <span className="transition-transform group-open:rotate-90 rtl:-scale-x-100 rtl:group-open:-rotate-90">▸</span>
                         <span>
-                          {entry.changes.length === 1
-                            ? '1 field populated'
-                            : `${entry.changes.length} fields populated`}
+                          {t('detail.historyPopulated', {
+                            count: entry.changes.length,
+                            defaultValue:
+                              entry.changes.length === 1 ? '{{count}} field populated' : '{{count}} fields populated',
+                          })}
                         </span>
                       </summary>
-                      <ul className="mt-1.5 space-y-0.5 text-xs text-muted-foreground pl-4">
+                      <ul className="mt-1.5 space-y-0.5 text-xs text-muted-foreground ps-4">
                         {entry.changes.map((c) => (
                           <li key={c.field} className="leading-relaxed">
                             <span className="font-medium text-foreground">{c.label || c.field}</span>
@@ -356,9 +361,9 @@ export function HistoryTimeline({
                         <li key={c.field} className="leading-relaxed">
                           <span className="font-medium text-foreground">{c.label || c.field}</span>
                           {': '}
-                          <span className="line-through opacity-70">{formatDiffValue(c.from)}</span>
-                          {' → '}
-                          <span className="text-foreground">{formatDiffValue(c.to)}</span>
+                          <span className="line-through [unicode-bidi:isolate] opacity-70">{formatDiffValue(c.from)}</span>
+                          {' '}<span className="rtl:inline-block rtl:-scale-x-100">→</span>{' '}
+                          <span className="text-foreground [unicode-bidi:isolate]">{formatDiffValue(c.to)}</span>
                         </li>
                       ))}
                     </ul>

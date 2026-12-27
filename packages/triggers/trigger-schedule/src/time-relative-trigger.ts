@@ -19,7 +19,7 @@ import {
     type ScheduledWorkTriggerOptions,
 } from './schedule-trigger.js';
 import type { ScheduledRunOwnership } from '@objectstack/types';
-import { isFederatedObject, wallClockToUtcMs } from '@objectstack/core';
+import { calendarPartsInTzOrUtc, isFederatedObject, wallClockToUtcMs } from '@objectstack/core';
 // [#18378] The ONE resolver for "which organization does this record BELONG
 // to" — the WALL question (`tenancy.enabled: false` ⇒ nothing, then a declared
 // `tenancy.tenantField`, then the kernel's `organization_id`), shared with the
@@ -29,7 +29,15 @@ import {
     createRecordWallOrganizationResolver,
     type RecordOrganizationResolver,
 } from '@objectstack/metadata-core';
-import type { FlowTrigger, FlowTriggerBinding, JobServiceSurface, TriggerLogger } from './schedule-trigger.js';
+import type {
+    FlowTrigger,
+    FlowTriggerBinding,
+    FlowTriggerRunFailure,
+    JobServiceSurface,
+    ScheduleDispatchOutcome,
+    TriggerLogger,
+} from './schedule-trigger.js';
+import { SweepClaims, leftBehindNote, nothingRunNote, type LeftBehind, type LocalClaim, type RecordKeys, type RecordOutcomes } from './time-relative-claims.js';
 
 /**
  * The slice of the ObjectQL data engine this trigger needs: run a filtered
@@ -64,9 +72,10 @@ export interface TimeRelativeDataEngine {
              * `ExecutionContext` keys the engine's `find` already accepts
              * (`EngineQueryOptions.context` is `ExecutionContextSchema.partial()`),
              * so naming `tenantId` here widens no contract; it declares the
-             * slice of one this trigger uses.
+             * slice of one this trigger uses. `timezone` is a third such member:
+             * the zone the engine reads the window's days in.
              */
-            context?: { isSystem?: boolean; tenantId?: string };
+            context?: { isSystem?: boolean; tenantId?: string; timezone?: string };
         },
     ): Promise<Array<Record<string, unknown>> | undefined>;
     /**
@@ -99,6 +108,17 @@ export interface FlowDispatchClaimSurface {
      * `flowName` is a slot key (`PACKAGE/NAME`): the key spells the name.
      */
     flowDispatchHolder?(flowName: string): { packageId: string | null; claimBare: boolean; name?: string };
+    /**
+     * Record how the dispatch claimed under `key` ended. Optional: with a
+     * surface that has none, a failed record cannot be told from a delivered
+     * one, so no replay runs it again.
+     */
+    settleDispatch?(key: string, outcome: ScheduleDispatchOutcome): Promise<void>;
+    /**
+     * The claims held for `keys`, each with its outcome; a key with no claim is
+     * left out. `null` when they cannot be read. Optional, as above.
+     */
+    readDispatches?(keys: readonly string[]): Promise<ReadonlyArray<{ key: string; outcome: ScheduleDispatchOutcome | null }> | null>;
 }
 
 /**
@@ -129,38 +149,35 @@ const MS_PER_DAY = 86_400_000;
  */
 const LOCAL_CLAIM_TTL_MS = 48 * 60 * 60 * 1000;
 
-/** A closed, inclusive instant window `[gte, lte]` as ISO-8601 strings. */
+/**
+ * A closed, inclusive window of calendar days, `[gte, lte]`, each a bare
+ * `YYYY-MM-DD`. The engine reads a bare day in the sweep's zone: on a
+ * `datetime` field the window runs from the first instant of `gte` to the last
+ * of `lte` there, and a `date` field is compared as the day itself.
+ */
 export interface DateWindow {
-    /** Lower bound (inclusive), ISO-8601. */
+    /** First day (inclusive), `YYYY-MM-DD`. */
     gte: string;
-    /** Upper bound (inclusive), ISO-8601. */
+    /** Last day (inclusive), `YYYY-MM-DD`. */
     lte: string;
 }
 
-// ─── Pure window math (day-granular, UTC) ───────────────────────────
+// ─── Pure window math (whole calendar days) ─────────────────────────
 
 /**
- * `d`'s UTC calendar day as parts. [#20599] Both bounds below are built from
- * them by core's `wallClockToUtcMs`, never `Date.UTC`, which reads a year from
- * 0 to 99 as 1900 + year: an offset that reaches 0001..0099 keeps its year.
+ * The calendar day `now` falls on in `timezone`, as the UTC midnight that
+ * spells it (ADR-0053 D1, the form `today()` returns). No zone is UTC.
+ * [#20599] Built by core's `wallClockToUtcMs`, never `Date.UTC`, which reads a
+ * year from 0 to 99 as 1900 + year: an offset that reaches 0001..0099 keeps
+ * its year.
  */
-function utcDayParts(d: Date): { year: number; month: number; day: number } {
-    return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+function calendarDay(now: Date, timezone?: string): Date {
+    return new Date(wallClockToUtcMs(calendarPartsInTzOrUtc(now, timezone)));
 }
 
-/** Start of `d`'s UTC calendar day (00:00:00.000Z). */
-function startOfUtcDay(d: Date): Date {
-    return new Date(wallClockToUtcMs(utcDayParts(d)));
-}
-
-/** End of `d`'s UTC calendar day (23:59:59.999Z) — inclusive upper bound. */
-function endOfUtcDay(d: Date): Date {
-    return new Date(wallClockToUtcMs({ ...utcDayParts(d), hour: 23, minute: 59, second: 59, millisecond: 999 }));
-}
-
-/** `d`'s UTC day shifted by `n` whole days (exact in UTC — no DST drift). */
-function addUtcDays(d: Date, n: number): Date {
-    return new Date(startOfUtcDay(d).getTime() + n * MS_PER_DAY);
+/** `day` shifted by `n` whole days, as `YYYY-MM-DD` (exact: a calendar day has no DST). */
+function dayText(day: Date, n = 0): string {
+    return new Date(day.getTime() + n * MS_PER_DAY).toISOString().slice(0, 10);
 }
 
 /**
@@ -171,9 +188,8 @@ function addUtcDays(d: Date, n: number): Date {
  * - `withinDays` → one range window: `[today, today + N]` when N ≥ 0 (upcoming),
  *   or `[today − |N|, today]` when N < 0 (overdue lookback). Always includes today.
  *
- * Day-granular and computed in UTC. The upper bound is the *end* of its day
- * (`23:59:59.999Z`), so a `datetime` field matches for the whole day and a
- * `date` field (compared as `YYYY-MM-DD` after the driver truncates) is inclusive.
+ * Whole calendar days, counted from `now`'s UTC day. A caller with a reference
+ * zone passes that zone's day as a UTC midnight, as the sweep does.
  */
 export function computeDateWindows(desc: TimeRelativeDescriptor, now: Date): DateWindow[] {
     return computeWindowClaimScopes(desc, now).map((s) => s.window);
@@ -206,24 +222,46 @@ export interface WindowClaimScope {
  * derivation for both so the matching rule and the dedup key can never drift.
  */
 export function computeWindowClaimScopes(desc: TimeRelativeDescriptor, now: Date): WindowClaimScope[] {
-    const today = startOfUtcDay(now);
+    const today = calendarDay(now);
 
     if (desc.offsetDays && desc.offsetDays.length > 0) {
         return desc.offsetDays.map((offset) => {
-            const day = addUtcDays(today, offset);
-            const window = { gte: startOfUtcDay(day).toISOString(), lte: endOfUtcDay(day).toISOString() };
-            return { window, scope: `${window.gte.slice(0, 10)}:offset${offset}` };
+            const day = dayText(today, offset);
+            return { window: { gte: day, lte: day }, scope: `${day}:offset${offset}` };
         });
     }
 
     const n = desc.withinDays ?? 0;
-    const sweepDay = today.toISOString().slice(0, 10);
+    const sweepDay = dayText(today);
     const window: DateWindow =
         n >= 0
-            ? { gte: startOfUtcDay(today).toISOString(), lte: endOfUtcDay(addUtcDays(today, n)).toISOString() }
+            ? { gte: sweepDay, lte: dayText(today, n) }
             // Negative: window extends into the past, still anchored to (and including) today.
-            : { gte: startOfUtcDay(addUtcDays(today, n)).toISOString(), lte: endOfUtcDay(today).toISOString() };
+            : { gte: dayText(today, n), lte: sweepDay };
     return [{ window, scope: `${sweepDay}:within${n}` }];
+}
+
+/**
+ * The slot `@objectstack/objectql`'s `context-timezone.ts` declares
+ * (`CONTEXT_TIMEZONE_SLOT`), named by its `Symbol.for` key: a runtime import of
+ * that package is not one this plugin has.
+ */
+const CONTEXT_TIMEZONE_SLOT = Symbol.for('objectstack.objectql.contextTimezone');
+
+/**
+ * The zone the engine gives system work in `context`'s organization (ADR-0053
+ * D-D1 item 16): the organization's own setting, else the deployment's default.
+ * Asked through the engine's own step, so a sweep's window and its `filter`
+ * name one day. `undefined` is UTC: that zone, or an engine without the step.
+ */
+async function engineTimezone(
+    engine: TimeRelativeDataEngine,
+    context: { isSystem: true; tenantId?: string },
+): Promise<string | undefined> {
+    const complete = (engine as unknown as Record<symbol, unknown>)[CONTEXT_TIMEZONE_SLOT];
+    if (typeof complete !== 'function') return undefined;
+    const completed = await (complete as (c: typeof context) => Promise<{ timezone?: string }>)(context);
+    return completed.timezone;
 }
 
 /**
@@ -311,12 +349,26 @@ export class TimeRelativeTrigger implements FlowTrigger {
     private readonly getClaimSurface: () => FlowDispatchClaimSurface | null;
     /**
      * In-process claim fallback when no claim surface resolves (#10220):
-     * key → claim time (epoch ms), TTL-pruned. Dedups re-scans within THIS
-     * process only — which is why falling to it is warned once, below.
+     * key → claim time (epoch ms) and outcome, TTL-pruned. Dedups re-scans
+     * within THIS process only — which is why falling to it is warned once,
+     * below.
      */
-    private readonly localClaims = new Map<string, number>();
+    private readonly localClaims = new Map<string, LocalClaim>();
+    /** How the swept records ended today: see `time-relative-claims.ts`. */
+    private readonly claims: SweepClaims;
+    /**
+     * flowName → the `replay()` its job service has announced and the handler
+     * has not begun. Only a manual run takes it, so a tick never repeats a
+     * failed record, not even one that starts in between. A replay that did not
+     * start gives it back (`abandon()`), or the next `trigger()` would take it.
+     */
+    private readonly replayPasses = new Map<string, { readonly force: boolean }>();
+    /** The claim keys whose runs are in flight here: a replay beside a running sweep skips them. */
+    private readonly inFlight = new Set<string>();
     /** Whether the in-process-only dedup degradation has been said (once). */
     private claimDegradationWarned = false;
+    /** Whether the missing replay announcement has been said (once). */
+    private replayGuardDegradationWarned = false;
     /**
      * [#18378] The record→organization resolver — the WALL face — paired with
      * the engine it was built over so a kernel rebuild cannot be answered from
@@ -340,9 +392,10 @@ export class TimeRelativeTrigger implements FlowTrigger {
         this.now = now;
         this.getClaimSurface = getClaimSurface;
         this.scheduledWorkPolicy = options.scheduledWorkPolicy;
+        this.claims = new SweepClaims(getClaimSurface, this.localClaims, logger);
     }
 
-    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void>): void {
+    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>): void {
         // [#17396] The DEPLOYMENT gate first, for the reason
         // `ScheduleTrigger.start` states: every other verdict in this method
         // describes the flow, and none of them is reached on a deployment that
@@ -487,20 +540,27 @@ export class TimeRelativeTrigger implements FlowTrigger {
         const jobName = `${JOB_PREFIX}:${binding.flowName}`;
         const maxRecords = desc.maxRecords ?? TIME_RELATIVE_DEFAULT_MAX_RECORDS;
 
-        const handler: JobHandler = async () => {
+        const handler: JobHandler = async ({ trigger }) => {
+            const pass = trigger === 'manual' ? this.replayPasses.get(binding.flowName) : undefined;
+            if (pass) this.replayPasses.delete(binding.flowName);
+            const replay = this.claims.keepsOutcomes() ? pass : undefined;
+            let failure: Error | undefined;
+            let undone: string | undefined;
             try {
-                await this.sweep(
+                const { failed, degraded } = await this.sweep(
                     binding.flowName,
                     desc,
                     maxRecords,
                     organization,
                     policy.runOwnership,
                     callback,
+                    replay,
                 );
+                undone = degraded;
+                // Each failed record has its own log line already.
+                if (failed !== undefined) failure = new Error(failed);
             } catch (err) {
-                // Error isolation: a sweep failure must not crash the job
-                // runner / ticker. Log and swallow.
-                //
+                failure = err instanceof Error ? err : new Error(String(err));
                 // [commit ecdfc9411] At `error` when the logger has one, for the reason
                 // {@link TriggerLogger.error} already states: the CLI's
                 // boot-quiet window swallows stdout, so a `warn` here can be
@@ -515,7 +575,35 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     `[time-relative] flow '${binding.flowName}' sweep failed: ${errMessage(err)}`,
                 );
             }
+            // A failed sweep is a failed job run, said the one way the
+            // `JobHandler` contract has: by rejecting. As `ScheduleTrigger`
+            // does, and for its reasons.
+            if (failure) throw failure;
+            // Not a failure, and no clean success either: the job service
+            // leaves its count of failures in a row as it was.
+            return undone === undefined ? undefined : { outcome: 'degraded', reason: undone };
         };
+
+        // Never a refusal, unlike a cron flow's guard: a sweep matches its
+        // records when it runs, so only the run knows whether one is left.
+        if (typeof jobService.setReplayGuard === 'function') {
+            jobService.setReplayGuard(jobName, async ({ force }) => {
+                const pass = { force };
+                this.replayPasses.set(binding.flowName, pass);
+                return {
+                    allow: true,
+                    abandon: () => {
+                        if (this.replayPasses.get(binding.flowName) === pass) this.replayPasses.delete(binding.flowName);
+                    },
+                };
+            });
+        } else if (!this.replayGuardDegradationWarned && this.getClaimSurface()?.settleDispatch) {
+            this.replayGuardDegradationWarned = true;
+            this.logger.warn(
+                `[time-relative] job service has no replay guard registration — a replay of a time-relative flow ` +
+                    `cannot be told from a sweep, so it will not run a failed record again. Sweeps are unaffected.`,
+            );
+        }
 
         this.bound.set(binding.flowName, jobName);
         // FlowTrigger.start is sync; the job service's schedule() is async.
@@ -559,6 +647,10 @@ export class TimeRelativeTrigger implements FlowTrigger {
      * Run one sweep: query each date window, union the matched records (deduped
      * by id, capped at `maxRecords`), and launch the flow once per record. A
      * per-record failure is isolated so one bad row never aborts the batch.
+     *
+     * `failed` says how many records failed and why the first one did, when any
+     * did. `degraded` says what was not done though nothing failed: records an
+     * earlier run today left behind, or a replay that found nothing to run.
      */
     private async sweep(
         flowName: string,
@@ -602,17 +694,26 @@ export class TimeRelativeTrigger implements FlowTrigger {
          * widening a flow the author scoped would be the defect commit ecdfc9411 fixed, again.
          */
         ownership: ScheduledRunOwnership,
-        callback: (ctx: AutomationContext) => Promise<void>,
-    ): Promise<void> {
+        callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>,
+        /** Set on a `replay()`: which claimed records run again is `time-relative-claims.ts`'s table. */
+        replay?: { readonly force: boolean },
+    ): Promise<{ failed?: string; degraded?: string }> {
         const engine = this.getDataEngine();
         if (!engine || typeof engine.find !== 'function') {
             this.logger.warn(
                 `[time-relative] data engine unavailable — flow '${flowName}' sweep skipped this tick`,
             );
-            return;
+            return {};
         }
 
-        const scopes = computeWindowClaimScopes(desc, this.now());
+        // The zone goes on every query too, so the engine reads the window's
+        // days, and any day the author's `filter` names, in the zone that named
+        // them.
+        const timezone = await engineTimezone(engine, {
+            isSystem: true,
+            ...(organization !== null ? { tenantId: organization } : {}),
+        });
+        const scopes = computeWindowClaimScopes(desc, calendarDay(this.now(), timezone));
         const seenIds = new Set<unknown>();
         const matched: Array<{ record: Record<string, unknown>; claimKey: string | null; legacyKey: string | null }> = [];
         const holder = this.dispatchHolder(flowName);
@@ -666,7 +767,11 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     // the ruling's words are that the sweep's own query carries
                     // no scope, and the spelling that cannot be misread as
                     // "scoped to nothing" is the one that omits the key.
-                    context: { isSystem: true, ...(organization !== null ? { tenantId: organization } : {}) },
+                    context: {
+                        isSystem: true,
+                        ...(organization !== null ? { tenantId: organization } : {}),
+                        ...(timezone ? { timezone } : {}),
+                    },
                 })) ?? [];
             for (const row of rows) {
                 const id = (row as { id?: unknown }).id;
@@ -697,16 +802,15 @@ export class TimeRelativeTrigger implements FlowTrigger {
 
         let launched = 0;
         let failed = 0;
+        let firstFailure = '';
         let deduped = 0;
+        const left: LeftBehind = { failed: [], unsettled: [], unread: [], unrecorded: [], unchecked: [] };
+        const delivered: Array<RecordKeys & { recordName: string }> = [];
+        const ended = await this.claims.read(
+            flowName,
+            matched.flatMap(({ claimKey, legacyKey }) => (claimKey != null ? [{ claimKey, legacyKey }] : [])),
+        );
         for (const { record, claimKey, legacyKey } of matched) {
-            // #10220 — idempotency gate: launch only if this (flow, record,
-            // window) key has not been dispatched before. A re-scan of the same
-            // window (denser schedule, kernel rebuild + persisted ledger,
-            // future catch-up sweep) skips instead of re-minting.
-            if (claimKey != null && !(await this.claimDispatch(flowName, claimKey, legacyKey))) {
-                deduped++;
-                continue;
-            }
             // [#18378] The acting organization for THIS record's run.
             //
             // Order is declaration → record → nothing, and it is the order
@@ -739,6 +843,32 @@ export class TimeRelativeTrigger implements FlowTrigger {
                 (ownership === 'per-record'
                     ? this.organizationOfRecord(engine, desc.object, record)
                     : null);
+            const recordName = String((record as { id?: unknown }).id ?? '?');
+            let outcome: ScheduleDispatchOutcome = 'succeeded';
+            const noteFailure = (error: string) => {
+                outcome = 'failed';
+                if (failed++ === 0) firstFailure = `record '${recordName}': ${error}`;
+            };
+            // #10220 — idempotency gate: launch only if this (flow, record,
+            // window) key has not been dispatched before. A re-scan of the same
+            // window (denser schedule, kernel rebuild + persisted ledger,
+            // future catch-up sweep) skips instead of re-minting; only a
+            // replay runs a claimed record, and never a delivered one.
+            if (claimKey != null) {
+                if (this.inFlight.has(claimKey)) {
+                    deduped++;
+                    if (replay) left.unsettled.push(recordName);
+                    continue;
+                }
+                this.inFlight.add(claimKey);
+                const admitted = await this.admit(flowName, { claimKey, legacyKey }, ended, replay);
+                if (admitted !== 'run') {
+                    this.inFlight.delete(claimKey);
+                    deduped++;
+                    if (admitted !== 'delivered') left[admitted].push(recordName);
+                    continue;
+                }
+            }
             try {
                 const ctx: AutomationContext = {
                     record,
@@ -783,17 +913,24 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     // the record-change trigger).
                     params: record,
                 };
-                await callback(ctx);
-                launched++;
+                const ran = await callback(ctx);
+                // The engine has logged this failure already.
+                if (ran && ran.outcome === 'failed') noteFailure(ran.error);
+                else launched++;
             } catch (err) {
-                failed++;
+                noteFailure(errMessage(err));
                 // Error isolation per record: one failing flow run must not stop
                 // the sweep. ERROR when available (stderr survives the CLI's
                 // boot-quiet stdout window), else warn.
                 const log = this.logger.error?.bind(this.logger) ?? this.logger.warn.bind(this.logger);
                 log(
-                    `[time-relative] flow '${flowName}' failed for record '${String((record as { id?: unknown }).id ?? '?')}': ${errMessage(err)}`,
+                    `[time-relative] flow '${flowName}' failed for record '${recordName}': ${errMessage(err)}`,
                 );
+            }
+            if (claimKey != null) {
+                await this.claims.settle(flowName, { claimKey, legacyKey }, outcome);
+                if (outcome === 'succeeded') delivered.push({ claimKey, legacyKey, recordName });
+                this.inFlight.delete(claimKey);
             }
         }
 
@@ -806,6 +943,56 @@ export class TimeRelativeTrigger implements FlowTrigger {
                       : 'with no acting organization') +
                 `: ${matched.length} matched, ${launched} launched, ${deduped} already dispatched, ${failed} failed`,
         );
+        // What was run must also be on record: the ledger answers a write that
+        // failed with a warning, and the record then reads as not delivered. A
+        // ledger whose claims could not be read before the runs either may be one
+        // that never gives them: nothing was repeated, and nothing is said.
+        if (delivered.length > 0 && ended && this.claims.keepsOutcomes()) {
+            const kept = await this.claims.read(flowName, delivered);
+            const unproven = delivered.filter((d) => kept?.get(d.claimKey) !== 'succeeded').map((d) => d.recordName);
+            (kept ? left.unrecorded : left.unchecked).push(...unproven);
+        }
+        const note = leftBehindNote(left);
+        if (failed > 0) {
+            const failure = `${failed} of ${launched + failed} records failed; the first was ${firstFailure}`;
+            return { failed: note ? `${failure}. ${note}` : failure };
+        }
+        return { degraded: note ?? (replay && launched === 0 ? nothingRunNote(matched.length) : undefined) };
+    }
+
+    /**
+     * Whether a matched record runs now, and if not, what its claim says: the
+     * table of `time-relative-claims.ts`. `ended` is this sweep's one read of
+     * the claims; a record about to be repeated is read again first, because
+     * another replay may have repaired it since.
+     *
+     * Not closed, and a cron flow's replay has the same limits: two processes
+     * that replay one failed record at the same moment both run it, because the
+     * ledger has no conditional write (see `ObjectStoreFlowDispatchStore.settle`);
+     * and a repaired record whose outcome could not be written still reads as
+     * failed, so a further replay runs it again. That job run is `degraded` and
+     * names the record.
+     */
+    private async admit(
+        flowName: string,
+        keys: { claimKey: string; legacyKey: string | null },
+        ended: RecordOutcomes | null,
+        replay: { readonly force: boolean } | undefined,
+    ): Promise<'run' | 'delivered' | 'failed' | 'unsettled' | 'unread'> {
+        const outcome = ended?.get(keys.claimKey);
+        if (outcome === undefined) {
+            if (await this.claimDispatch(flowName, keys.claimKey, keys.legacyKey)) return 'run';
+            // The claims could not be read, or it was claimed since the read. A
+            // tick says nothing, as before; a replay does not call it done.
+            if (!replay) return 'delivered';
+            return ended ? 'unsettled' : 'unread';
+        }
+        if (outcome === 'succeeded') return 'delivered';
+        const standing = outcome ?? 'unsettled';
+        if (!replay || (standing === 'unsettled' && !replay.force)) return standing;
+        const now = (await this.claims.read(flowName, [keys]))?.get(keys.claimKey);
+        if (now === 'succeeded') return 'delivered';
+        return now === undefined ? standing : 'run';
     }
 
     /**
@@ -930,19 +1117,28 @@ export class TimeRelativeTrigger implements FlowTrigger {
         const now = this.now().getTime();
         const cutoff = now - LOCAL_CLAIM_TTL_MS;
         for (const [k, t] of this.localClaims) {
-            if (t < cutoff) this.localClaims.delete(k);
+            if (t.at < cutoff) this.localClaims.delete(k);
         }
         if (this.localClaims.has(key)) return false;
-        this.localClaims.set(key, now);
+        this.localClaims.set(key, { at: now, outcome: null });
         return true;
+    }
+
+    /** Whether the sweep's job is scheduled, or on its way: as `ScheduleTrigger.isArmed`. */
+    isArmed(flowName: string): boolean {
+        return this.bound.has(flowName);
     }
 
     stop(flowName: string): void {
         const jobName = this.bound.get(flowName);
         if (!jobName) return;
         this.bound.delete(flowName);
+        this.replayPasses.delete(flowName);
         const jobService = this.getJobService();
         if (!jobService || typeof jobService.cancel !== 'function') return;
+        if (typeof jobService.setReplayGuard === 'function') {
+            try { jobService.setReplayGuard(jobName, null); } catch { /* the cancel below is what matters */ }
+        }
         void Promise.resolve(jobService.cancel(jobName))
             .then(() => this.logger.debug?.(`[time-relative] unbound flow '${flowName}'`))
             .catch((err) => {

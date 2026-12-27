@@ -34,6 +34,10 @@
  * are rather than as translations.
  */
 
+// The source loads these on demand; loading them here keeps that out of a test's time limit.
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
@@ -249,7 +253,7 @@ describe('DashboardDefaultInspector — an untitled widget in the list (objectui
       expect(screen.getAllByRole('button', { name: row(lang, 'engine.inspector.dashboard.removeWidget') })).toHaveLength(1);
       if (lang === 'zh') zhRow('engine.inspector.widget.untitledN');
       // The row's select button: the one beside the (lit) remove button.
-      const selectButton = screen.getAllByRole('button').find((b) => b.classList.contains('text-left'));
+      const selectButton = screen.getAllByRole('button').find((b) => b.classList.contains('text-start'));
       expect(selectButton?.textContent).toBe(tFormat('engine.inspector.widget.untitledN', LOCALE[lang], { n: 1 }));
     });
   }

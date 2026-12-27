@@ -35,12 +35,14 @@ import {
 import { fromDateTimeInputValue, toDateTimeInputValue, zonelessDateTimeAsUtc } from '@object-ui/core';
 import { getBadgeColorClasses, getBadgeHexAppearance } from '@object-ui/fields';
 import { ChevronLeft } from 'lucide-react';
-import { DATE_RANGE_PRESET_MACRO_WINDOWS } from '@objectstack/spec/browser-safe';
+import { DATE_RANGE_PRESET_MACRO_WINDOWS, isViewFilterFieldReference } from '@objectstack/spec/browser-safe';
 import type { DateRangePreset } from '@objectstack/spec/data';
 import {
+  comparedFieldLabel,
   isValuelessOperator,
+  leavesOutEmptyLookup,
   quickFilterFamily,
-  quickFilterOperators,
+  quickOperatorsForRow,
   seedValueFor,
   type ConditionField,
 } from './conditionModel';
@@ -50,8 +52,17 @@ import { quickDateWindowLabel, quickOperatorLabel, useListConditionTranslation }
 export const QUICK_DATE_WINDOWS = ['today', 'this_week', 'this_month', 'last_30_days'] as const satisfies readonly DateRangePreset[];
 type QuickDateWindow = (typeof QUICK_DATE_WINDOWS)[number];
 
+/**
+ * The panel's controls: 32 px, and 44 px below `sm` (WCAG 2.5.5), the height of
+ * the buttons around the panel on a phone (objectstack#43935).
+ */
+const INPUT_CLASS = 'h-8 text-sm max-sm:h-11';
+const CHOICE_CLASS = 'flex h-8 items-center rounded-sm px-2 text-start text-sm hover:bg-accent max-sm:h-11';
+
 export interface FilterValuePanelProps {
   field: ConditionField;
+  /** The list's fields, for the label of a second field the row compares with. */
+  fields?: ReadonlyArray<ConditionField>;
   row: FilterBuilderRow;
   onChange: (row: FilterBuilderRow) => void;
   /** Shown as a back arrow beside the field name: return to the field list. */
@@ -80,14 +91,21 @@ function useDebounced(callback: (value: string) => void, delay: number) {
   );
 }
 
-export function FilterValuePanel({ field, row, onChange, onBack, testId = 'filter-values' }: FilterValuePanelProps) {
+export function FilterValuePanel({ field, fields = [], row, onChange, onBack, testId = 'filter-values' }: FilterValuePanelProps) {
   const { t } = useListConditionTranslation();
   const family = quickFilterFamily(field);
-  const offered = quickFilterOperators(field);
-  // A row whose operator the field no longer offers (a saved `equals` on a
-  // multi-value field) still shows it, so the reader can see and change it.
-  const operators = offered.includes(row.operator) ? offered : [row.operator, ...offered];
+  const operators = quickOperatorsForRow(field, row);
   const operatorLabel = (op: string) => quickOperatorLabel(op, t);
+
+  // Nothing to edit in a condition no field answers for: it can only be removed.
+  if (field.related?.gone) {
+    return (
+      <div className="flex w-72 max-w-full flex-col gap-1 p-3" role="status" data-testid={testId} data-field={field.value}>
+        <p className="text-sm font-medium">{field.label}</p>
+        <p className="text-xs text-muted-foreground">{t('listConditions.related.goneHint')}</p>
+      </div>
+    );
+  }
 
   const setOperator = (operator: string) =>
     onChange({ ...row, operator: operator as FilterBuilderRow['operator'], value: seedValueFor(operator, row.value) });
@@ -101,7 +119,7 @@ export function FilterValuePanel({ field, row, onChange, onBack, testId = 'filte
             type="button"
             variant="ghost"
             size="sm"
-            className="h-6 w-6 shrink-0 p-0"
+            className="h-6 w-6 shrink-0 p-0 max-sm:h-11 max-sm:w-11"
             onClick={onBack}
             aria-label={t('listConditions.filter.back')}
             data-testid={`${testId}-back`}
@@ -112,7 +130,7 @@ export function FilterValuePanel({ field, row, onChange, onBack, testId = 'filte
         <span className="truncate text-sm font-medium">{field.label}</span>
         <Select value={row.operator} onValueChange={setOperator}>
           <SelectTrigger
-            className="ml-auto h-7 w-auto min-w-0 gap-1 border-0 px-2 text-sm text-muted-foreground shadow-none"
+            className="ms-auto h-7 w-auto min-w-0 gap-1 border-0 px-2 text-sm text-muted-foreground shadow-none max-sm:h-11"
             aria-label={t('listConditions.filter.operator')}
             data-testid={`${testId}-operator`}
           >
@@ -129,7 +147,39 @@ export function FilterValuePanel({ field, row, onChange, onBack, testId = 'filte
       </div>
       {!isValuelessOperator(row.operator) && (
         <div className="p-1.5">
-          <ValueBody family={family} field={field} row={row} setValue={setValue} testId={testId} />
+          {isViewFilterFieldReference(row.value) ? (
+            // Another field of the record is shown, or given up for a value: no control here can pick one (objectstack#45477).
+            <div className="space-y-1 px-2 py-1" data-testid={`${testId}-compared-field`}>
+              <p className="text-sm">{comparedFieldLabel(field, row.value.$field, fields)}</p>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto p-0 text-xs max-sm:min-h-11"
+                onClick={() => setValue(seedValueFor(row.operator, undefined))}
+                data-testid={`${testId}-compare-with-value`}
+              >
+                {t('filterBuilder.compareWithValue')}
+              </Button>
+            </div>
+          ) : (
+            <ValueBody family={family} field={field} row={row} setValue={setValue} testId={testId} />
+          )}
+        </div>
+      )}
+      {field.related && leavesOutEmptyLookup(row.operator) && (
+        <div className="space-y-1.5 border-t px-2 py-2 text-xs text-muted-foreground" data-testid={`${testId}-no-related`}>
+          <p>{t('listConditions.related.leavesOutEmpty', { lookup: field.related.lookupLabel })}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-auto min-h-7 w-full whitespace-normal px-2 py-1 text-xs max-sm:min-h-11"
+            onClick={() => onChange({ ...row, field: field.related!.lookup, operator: 'is_empty', value: undefined })}
+            data-testid={`${testId}-only-no-related`}
+          >
+            {t('listConditions.related.onlyEmpty', { lookup: field.related.lookupLabel })}
+          </Button>
         </div>
       )}
     </div>
@@ -174,7 +224,8 @@ function ValueBody({
 
 function asList(value: FilterBuilderRow['value']): Array<string | number> {
   if (Array.isArray(value)) return value;
-  if (value === undefined || value === null || value === '') return [];
+  // Another field of the record is no value to pick (objectstack#45477).
+  if (value === undefined || value === null || value === '' || isViewFilterFieldReference(value)) return [];
   return [typeof value === 'boolean' ? String(value) : value];
 }
 
@@ -220,7 +271,7 @@ function OptionValues({
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t('listConditions.filter.searchOptions')}
           aria-label={t('listConditions.filter.searchOptions')}
-          className="h-8 text-sm"
+          className={INPUT_CLASS}
           data-testid={`${testId}-option-search`}
         />
       )}
@@ -232,7 +283,7 @@ function OptionValues({
           return (
             <li key={key}>
               <label
-                className="flex h-8 cursor-pointer items-center gap-2 rounded-sm px-2 text-sm hover:bg-accent"
+                className={cn(CHOICE_CLASS, 'cursor-pointer gap-2')}
                 data-testid={`${testId}-option-${key}`}
                 data-checked={checked || undefined}
               >
@@ -284,7 +335,7 @@ function TextValue({
       }}
       placeholder={t('listConditions.filter.textPlaceholder')}
       aria-label={t('listConditions.filter.textPlaceholder')}
-      className="h-8 text-sm"
+      className={INPUT_CLASS}
       data-testid={`${testId}-text`}
     />
   );
@@ -321,7 +372,7 @@ function NumberValues({
           onChange={(e) => set(0, e.target.value)}
           aria-label={t('listConditions.filter.from')}
           placeholder={t('listConditions.filter.from')}
-          className="h-8 text-sm"
+          className={INPUT_CLASS}
           data-testid={`${testId}-number-from`}
         />
         <Input
@@ -330,7 +381,7 @@ function NumberValues({
           onChange={(e) => set(1, e.target.value)}
           aria-label={t('listConditions.filter.to')}
           placeholder={t('listConditions.filter.to')}
-          className="h-8 text-sm"
+          className={INPUT_CLASS}
           data-testid={`${testId}-number-to`}
         />
       </div>
@@ -344,7 +395,7 @@ function NumberValues({
       onChange={(e) => setValue(toNumber(e.target.value))}
       placeholder={t('listConditions.filter.numberPlaceholder')}
       aria-label={t('listConditions.filter.numberPlaceholder')}
-      className="h-8 text-sm"
+      className={INPUT_CLASS}
       data-testid={`${testId}-number`}
     />
   );
@@ -389,7 +440,7 @@ function DateValues({
         type={inputType}
         value={typeof row.value === 'string' ? toInput(row.value) : ''}
         onChange={(e) => setValue(fromInput(e.target.value))}
-        className="h-8 text-sm"
+        className={INPUT_CLASS}
         aria-label={field.label}
         data-testid={`${testId}-date`}
       />
@@ -398,9 +449,14 @@ function DateValues({
   const current = quickDateWindowOf(row.value);
   const pair = Array.isArray(row.value) && !current ? row.value : [];
   const custom = !current;
+  // A window is a span of days, and a time-of-day field holds none, so it is
+  // offered no window (objectstack#43615). One a saved filter already holds is
+  // still drawn, so the reader sees what filters the list.
+  const windows = field.type === 'time' ? QUICK_DATE_WINDOWS.filter((w) => w === current) : QUICK_DATE_WINDOWS;
+  const offersWindow = windows.length > 0;
   return (
-    <div className="flex flex-col gap-0.5" role="radiogroup" aria-label={field.label}>
-      {QUICK_DATE_WINDOWS.map((w) => (
+    <div className="flex flex-col gap-0.5" role={offersWindow ? 'radiogroup' : 'group'} aria-label={field.label}>
+      {windows.map((w) => (
         <button
           key={w}
           type="button"
@@ -408,7 +464,7 @@ function DateValues({
           aria-checked={current === w}
           onClick={() => setValue(quickDateWindowValue(w))}
           className={cn(
-            'flex h-8 items-center rounded-sm px-2 text-left text-sm hover:bg-accent',
+            CHOICE_CLASS,
             current === w && 'bg-accent font-medium',
           )}
           data-testid={`${testId}-window-${w}`}
@@ -416,8 +472,10 @@ function DateValues({
           {quickDateWindowLabel(w, t)}
         </button>
       ))}
-      <div className="mt-1 border-t pt-1.5" data-testid={`${testId}-custom`}>
-        <div className="px-2 pb-1 text-xs text-muted-foreground">{t('listConditions.filter.customRange')}</div>
+      <div className={cn(offersWindow && 'mt-1 border-t pt-1.5')} data-testid={`${testId}-custom`}>
+        {offersWindow && (
+          <div className="px-2 pb-1 text-xs text-muted-foreground">{t('listConditions.filter.customRange')}</div>
+        )}
         {/* A native date input does not shrink below the text it shows, so the
             two bounds share a line only when both fit; else each takes its own
             (objectstack#43465). */}
@@ -427,7 +485,7 @@ function DateValues({
             value={custom ? toInput(pair[0]) : ''}
             onChange={(e) => setValue([fromInput(e.target.value), String(pair[1] ?? '')])}
             aria-label={t('listConditions.filter.from')}
-            className="h-8 w-auto min-w-0 flex-auto text-sm"
+            className={cn(INPUT_CLASS, 'w-auto min-w-0 flex-auto')}
             data-testid={`${testId}-date-from`}
           />
           <Input
@@ -435,7 +493,7 @@ function DateValues({
             value={custom ? toInput(pair[1]) : ''}
             onChange={(e) => setValue([String(pair[0] ?? ''), fromInput(e.target.value)])}
             aria-label={t('listConditions.filter.to')}
-            className="h-8 w-auto min-w-0 flex-auto text-sm"
+            className={cn(INPUT_CLASS, 'w-auto min-w-0 flex-auto')}
             data-testid={`${testId}-date-to`}
           />
         </div>
@@ -468,7 +526,7 @@ function BooleanValues({
           aria-checked={row.value === choice.value}
           onClick={() => setValue(choice.value)}
           className={cn(
-            'flex h-8 items-center rounded-sm px-2 text-left text-sm hover:bg-accent',
+            CHOICE_CLASS,
             row.value === choice.value && 'bg-accent font-medium',
           )}
           data-testid={`${testId}-boolean-${choice.value}`}

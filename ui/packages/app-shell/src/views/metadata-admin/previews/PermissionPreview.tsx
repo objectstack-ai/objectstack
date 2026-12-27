@@ -66,6 +66,7 @@ const CAPS: Array<{ key: keyof ObjectPermission; short: string; long: string; da
   { key: 'allowRead', short: 'R', long: 'engine.permissionPreview.cap.read' },
   { key: 'allowEdit', short: 'U', long: 'engine.permissionPreview.cap.edit' },
   { key: 'allowDelete', short: 'D', long: 'engine.permissionPreview.cap.delete' },
+  { key: 'allowDeleteOwn', short: 'DO', long: 'engine.permissionPreview.cap.deleteOwn' },
   { key: 'allowExport', short: 'E', long: 'engine.permissionPreview.cap.export' },
   { key: 'allowTransfer', short: 'T', long: 'engine.permissionPreview.cap.transfer' },
   // Restore / Purge were removed with their authoring columns (objectui#6595):
@@ -128,7 +129,7 @@ function findWarnings(objects: Record<string, ObjectPermission>): Warning[] {
   const out: Warning[] = [];
   for (const [obj, p] of Object.entries(objects)) {
     if (p.allowEdit && !p.allowRead) out.push({ object: obj, messageKey: 'engine.permissionPreview.warn.editWithoutRead' });
-    if (p.allowDelete && !p.allowRead) out.push({ object: obj, messageKey: 'engine.permissionPreview.warn.deleteWithoutRead' });
+    if ((p.allowDelete || p.allowDeleteOwn) && !p.allowRead) out.push({ object: obj, messageKey: 'engine.permissionPreview.warn.deleteWithoutRead' });
     if (p.modifyAllRecords && !p.viewAllRecords) {
       out.push({ object: obj, messageKey: 'engine.permissionPreview.warn.modifyAllWithoutViewAll' });
     }
@@ -234,7 +235,7 @@ export function PermissionPreview({ name, draft, locale }: MetadataPreviewProps)
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="bg-muted/30 text-[10px] uppercase tracking-wider text-muted-foreground">
-                      <th className="px-2.5 py-1.5 text-left font-medium sticky left-0 bg-muted/30">
+                      <th className="px-2.5 py-1.5 text-start font-medium sticky start-0 bg-muted/30">
                         {tr('engine.permissionPreview.col.object', locale)}
                       </th>
                       {CAPS.map((c) => (
@@ -242,7 +243,7 @@ export function PermissionPreview({ name, draft, locale }: MetadataPreviewProps)
                           {c.short}
                         </th>
                       ))}
-                      <th className="px-2 py-1.5 text-left font-medium" title={tr('engine.permissionPreview.col.scopeTitle', locale)}>
+                      <th className="px-2 py-1.5 text-start font-medium" title={tr('engine.permissionPreview.col.scopeTitle', locale)}>
                         {tr('engine.permissionPreview.col.scope', locale)}
                       </th>
                     </tr>
@@ -252,7 +253,7 @@ export function PermissionPreview({ name, draft, locale }: MetadataPreviewProps)
                       const p = objects[obj] ?? {};
                       return (
                         <tr key={obj}>
-                          <td className="px-2.5 py-1 font-mono sticky left-0 bg-background">{obj}</td>
+                          <td className="px-2.5 py-1 font-mono sticky start-0 bg-background">{obj}</td>
                           {CAPS.map((c) => {
                             const granted = !!p[c.key];
                             return (
@@ -439,7 +440,7 @@ function Legend({ locale }: { locale?: string }) {
       <span className="inline-flex items-center gap-1">
         <Circle className="h-3 w-3 text-muted-foreground/40" /> {tr('engine.permissionPreview.notGranted', locale)}
       </span>
-      <span className="ml-auto font-mono">{tr('engine.permissionPreview.legend.key', locale)}</span>
+      <span className="ms-auto font-mono">{tr('engine.permissionPreview.legend.key', locale)}</span>
     </div>
   );
 }

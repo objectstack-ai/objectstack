@@ -73,8 +73,11 @@
  *     descriptor for the consumers that read it. The lists a declared
  *     `relatedLists` does not name but still keeps (body tables, another
  *     package's lists) follow its named ones in this same order.
- *     The primary flag places a list and no longer orders it; consumers that
- *     split body tables from side cards keep this order within each half.
+ *     The primary flag places a list and orders nothing HERE. The record page
+ *     (`RecordDetailView`, `orderedRelations`) then draws the primary lists
+ *     first and the rest after them, each part in this order, so an undeclared
+ *     page, and the lists drawn at `'*'`, show the lists a field group places
+ *     first. A list an entry names sits at its entry.
  *     A declared list holding the bare entry `'*'` (objectstack#41411, the
  *     spec's `RELATED_LISTS_REMAINDER`) draws every list no other entry names
  *     at that entry, in this same order: entries before `'*'` come first,

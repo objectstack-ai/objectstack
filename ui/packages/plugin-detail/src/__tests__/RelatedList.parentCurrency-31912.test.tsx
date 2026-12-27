@@ -63,7 +63,7 @@ function renderOnParent(parent: Record<string, unknown>, columns: Array<{ field:
             parentId={String(parent.id)}
             columns={columns}
             data={ROWS as any[]}
-            dataSource={{ find: vi.fn(async () => ROWS), aggregate: vi.fn(async () => [{ amount: 1334.5 }]), getObjectSchema: vi.fn(async () => ({ name: 'inv_line', fields: LINE_FIELDS })) } as any}
+            dataSource={{ find: vi.fn(async () => ROWS), aggregate: vi.fn(async () => { throw new Error('INVALID_FIELD: the engine refuses this sum'); }), getObjectSchema: vi.fn(async () => ({ name: 'inv_line', fields: LINE_FIELDS })) } as any}
           />
         </RecordBodyTablesContext.Provider>
       </RecordContextProvider>
@@ -73,7 +73,7 @@ function renderOnParent(parent: Record<string, unknown>, columns: Array<{ field:
 
 describe('related list: lines that follow the page record (ADR-0144 D2 as amended)', () => {
   it('draws each cell and the totals line in the parent\'s currency', async () => {
-    renderOnParent({ id: 'i1', currency_code: 'EUR' }, [{ field: 'name', label: 'Line' }, { field: 'amount', label: 'Amount' }]);
+    renderOnParent({ id: 'i1', currency_code: 'EUR', lines_total: 1334.5 }, [{ field: 'name', label: 'Line' }, { field: 'amount', label: 'Amount' }]);
     await waitFor(() => expect(screen.getByText('L1')).toBeInTheDocument());
     await waitFor(() => expect(text(document.querySelector('tbody'))).toContain('€1,234.50'));
     expect(text(document.querySelector('tbody'))).toContain('€100.00');

@@ -7,19 +7,30 @@
  */
 
 import { useState, useCallback, useContext, useRef, useEffect, useMemo } from 'react';
+import { announceActionWrite } from '@object-ui/core';
 import { SchemaRendererContext } from '@object-ui/react';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
 import { generateUniqueId } from './utils';
 import { emitAiUsageRefresh } from './aiUsageEvents';
-import { assignTurnIds, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
+import { assignTurnIds, questionTurnId, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
 import { resumeAddressesLastAnswer, resumeTurnRequest } from './resumeTurn';
 import { inFlightTurnOf, markStoppedTurns, requestTurnStop, turnStopUrl, type InFlightTurn } from './stopTurn';
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
 import { userTurnHasExtras, userTurnParts, userTurnPartsOf, type ChatFilePart, type ChatTurnExtras } from './chat/userTurn';
 import { withoutNarration } from './chat/roundNarration';
-import { useReportStoppedTurn, useStoppedTurn, type StoppedTurn } from './chat/stoppedTurn';
+import { useKeptThread } from './keptThread';
+import {
+  holdsTurnEnd,
+  markWindowStart,
+  resumeSentOf,
+  takeRowIds,
+  useStreamedWindow,
+  windowInForce,
+  type ConversationRead,
+} from './chat/conversationWindow';
+import { resumedAnswerOf, sentTurnOf, useReportStoppedTurn, useStoppedTurn, type StoppedTurn } from './chat/stoppedTurn';
 import type { SeamChatMessage, SeamToolInvocation } from './chatMessageAdapter';
 
 /**
@@ -138,6 +149,8 @@ export async function sendAwareFetch(
  * turnId — is identical across the original send and the retry. The server
  * dedups the inbound user message by (conversationId, turnId) and
  * short-circuits a completed turn instead of re-running tools / replanning.
+ * A restored question's id is its store row's, so `restoredTurnIds` gives the
+ * turn that row was stored under (`questionTurnId`).
  *
  * Used as `DefaultChatTransport.prepareSendMessagesRequest`. IMPORTANT: when
  * that hook returns a `body`, the SDK sends it VERBATIM — the default body
@@ -148,8 +161,7 @@ export async function sendAwareFetch(
  * A resume (`body.resume`, `AiChatRequestSchema.resume`) gets NO `turnId`: it
  * names its turn itself, and the top-level key is not read on a resume. Here
  * it would be wrong besides: live it is the id of the very turn being resumed,
- * which the D1 dedup answers from store instead of running, and after a reload
- * it is a store row id, not a turn id.
+ * which the D1 dedup answers from store instead of running.
  *
  * Exported for unit testing.
  */
@@ -159,6 +171,7 @@ export function withTurnId(req: {
   messages: Array<{ id: string; role: string }>;
   trigger?: unknown;
   messageId?: string;
+  restoredTurnIds?: ReadonlyMap<string, string | null>;
 }): { body: Record<string, unknown> } {
   const lastUser = [...req.messages].reverse().find((m) => m.role === 'user');
   const resuming = typeof req.body?.resume === 'object' && req.body.resume !== null;
@@ -171,7 +184,7 @@ export function withTurnId(req: {
       trigger: req.trigger,
       messageId: req.messageId,
       // …then add the per-turn idempotency key (never on a resume).
-      ...(lastUser && !resuming ? { turnId: lastUser.id } : {}),
+      ...(lastUser && !resuming ? { turnId: questionTurnId(lastUser.id, req.restoredTurnIds) } : {}),
     },
   };
 }
@@ -242,6 +255,16 @@ export interface UseObjectChatOptions {
    */
   conversationId?: string;
   /**
+   * API mode: the host's last read of the conversation
+   * (`GET /api/v1/ai/conversations/:id`), a new one after each read. It says
+   * from which message on the assistant sees the conversation
+   * (`AiConversationSchema.conversationWindow`), until a later turn's stream
+   * says it anew; what that turn said then stands until a read holds the turn's
+   * end. Without it the stream alone says it. The message is marked
+   * `windowStart`, and `<ChatbotEnhanced>` draws a line above it.
+   */
+  conversationRead?: ConversationRead;
+  /**
    * ADR-0057 P4 / cloud#817 — id of the source `ask` conversation handed off to
    * the Builder ("Open in Builder →"). Sent as `context.parentConversationId` on
    * the FIRST turn only (consumed once, then cleared), so the build agent starts
@@ -280,18 +303,29 @@ export interface UseObjectChatOptions {
    */
   body?: Record<string, unknown>;
   /**
-   * Error callback.
+   * Error callback. API mode also names the turn the failed request was sent
+   * for, as {@link UseObjectChatOptions.onStopped} does: after a Continue (or a
+   * Retry of one) whose stream broke off, a host takes a stored answer only when
+   * the turn's `resumedAnswerIn` says that it is the one the Continue gave.
    */
-  onError?: (error: Error) => void;
+  onError?: (error: Error, turn?: StoppedTurn) => void;
   /**
    * API mode: fired after the person's Stop ended a turn, naming that turn
    * (objectstack#40046), from the first render that shows the chat idle
    * (`isLoading` false), so a host reading its own loading state sees it so. The SDK's Stop never reaches `onError`, yet the
    * server may still store the stopped turn's answer, so a host reconciles
    * the thread with the store here too. Not fired by the stop the SDK makes
-   * itself when the chat unmounts.
+   * itself when the chat unmounts. After a Continue the turn carries
+   * `resumedAnswerIn`, which tells the answer it gave from the one before it.
    */
   onStopped?: (stopped: StoppedTurn) => void;
+  /**
+   * API mode: fired like {@link UseObjectChatOptions.onStopped} when a Retry or
+   * Regenerate of a turn that Continue carried on has been answered. The turn
+   * carries `carriedOn`, as it does in `onStopped` and `onError` when such a
+   * request is stopped or fails: draw the conversation as the store holds it.
+   */
+  onRerunEnd?: (turn: StoppedTurn) => void;
   /**
    * Show timestamps on messages.
    */
@@ -367,7 +401,11 @@ export interface UseObjectChatReturn {
    * the server is told to stop the turn first (objectstack#40047).
    */
   stop: () => void;
-  /** Reload / retry the last assistant message */
+  /**
+   * Retry or regenerate the last answer. The request ends on its question. Does
+   * nothing while a request runs. The server answers a turn that Continue
+   * carried on with its last answer alone: see `onRerunEnd`.
+   */
   reload: () => void;
   /**
    * Carry a stopped turn on (API mode only; undefined in local mode): sends
@@ -375,8 +413,9 @@ export interface UseObjectChatReturn {
    * streams into the same turn. Offered by the Continue control under an
    * answer whose turn end says it may be resumed. Also undefined while the
    * runtime's no-message send would write into another message than the last
-   * answer (an earlier answer still holding an answered approval), so no
-   * Continue is drawn then.
+   * answer (an earlier answer still holding an answered approval), and while
+   * the turn end on screen is older than the one the last read holds (the
+   * server took a resume whose stream broke off), so no Continue is drawn then.
    */
   resumeTurn?: (turnId: string) => void;
   /** Clear all messages */
@@ -749,6 +788,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     api,
     initialMessages,
     conversationId,
+    conversationRead,
     parentConversationId,
     turnStopApiBase,
     systemPrompt,
@@ -758,6 +798,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     body,
     onError,
     onStopped,
+    onRerunEnd,
     showTimestamp,
     autoResponse,
     autoResponseText,
@@ -863,15 +904,30 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
 
   // The turn each restored message was stored under, by the id it enters the
   // store with, read once on first render like `aiInitialMessages` (a state
-  // initializer, so a discarded memo can never re-read a later prop). A message
-  // with no `turnId` maps to null, never to its own id: a restored id is the
-  // store row's.
-  const [restoredTurnIds] = useState(
+  // initializer, so a discarded memo can never re-read a later prop), and again
+  // on every `setMessages`. A message with no `turnId` maps to null, never to
+  // its own id: a restored id is the store row's.
+  const [restoredTurnIds, setRestoredTurnIds] = useState<ReadonlyMap<string, string | null>>(
     () =>
       new Map<string, string | null>(
         (initialMessages ?? []).map((msg, idx) => [msg.id || `msg-${idx}`, msg.turnId ?? null]),
       ),
   );
+
+  // The stored rows each restored message was folded from (`rowIds`), by the id
+  // it enters the store with: read here once, and again on every `setMessages`.
+  const [rowIds, setRowIds] = useState<ReadonlyMap<string, readonly string[]>>(
+    () => new Map((initialMessages ?? []).flatMap((msg, idx) => (msg.rowIds ? [[msg.id || `msg-${idx}`, msg.rowIds] as const] : []))),
+  );
+  // From which message on the assistant sees the conversation, as the turns
+  // streamed here said it (see `chat/conversationWindow`).
+  const {
+    said: streamedWindow,
+    sent: sentTurn,
+    recordSent: recordSentTurn,
+    noteTurnEnds,
+    onData: onStreamedData,
+  } = useStreamedWindow();
 
   // ADR-0028: the AI SDK caches the transport from the first render, so a
   // mid-session model switch in the picker would never reach the static
@@ -879,6 +935,9 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // prepareSendMessagesRequest (the hook closes over this stable ref).
   const modelRef = useRef(model);
   modelRef.current = model;
+  // Read at send time for the same reason: a Retry names the turn its question was stored under.
+  const restoredTurnIdsRef = useRef(restoredTurnIds);
+  restoredTurnIdsRef.current = restoredTurnIds;
 
   // ADR-0057 P4 / cloud#817 — the handed-off `ask` conversation id, sent as
   // `context.parentConversationId` on the handoff turn: armed here, consumed once
@@ -928,7 +987,12 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   const chatRef = useRef<any>(null);
   // objectstack#40046 — which turn the person's Stop ended (see chat/stoppedTurn):
   // the transport records each request's turn, `onFinish` hears the abort.
-  const stoppedTurn = useStoppedTurn(chatRef, onStopped);
+  const stoppedTurn = useStoppedTurn(chatRef, onStopped, onRerunEnd);
+  // objectstack#44342 — the turns known here to have more than one answer. Kept
+  // for the chat's life: a Retry takes the answers off the screen.
+  const carriedOnTurnsRef = useRef(new Set<string>());
+  // What outlives the thread when a rerun or a redraw replaces it (see `keptThread.ts`).
+  const kept = useKeptThread<SdkChatMessage>();
 
   // Build a transport for API mode that posts to the configured endpoint and
   // forwards conversation/system/model metadata in the request body.
@@ -974,10 +1038,15 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
           messages: withoutNarration(messages),
           trigger,
           messageId,
+          restoredTurnIds: restoredTurnIdsRef.current,
         });
         // objectstack#40245 — this client can take a round's text back.
         (req.body as Record<string, unknown>).streamRounds = true;
-        stoppedTurn.recordSent(req.body);
+        const turnId = sentTurnOf(req.body);
+        const resumed = resumedAnswerOf(req.body, messages);
+        if (turnId && resumed) carriedOnTurnsRef.current.add(turnId);
+        const carriedOn = trigger === 'regenerate-message' && turnId !== null && carriedOnTurnsRef.current.has(turnId);
+        stoppedTurn.recordSent(recordSentTurn(turnId, resumed), carriedOn);
         // ADR-0028: always send the CURRENTLY selected model (see modelRef above)
         // so a mid-session picker switch routes, despite the cached transport.
         if (modelRef.current) (req.body as Record<string, unknown>).model = modelRef.current;
@@ -1016,34 +1085,35 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     // caused it is named.
     messages: isApiMode && aiInitialMessages.length > 0 ? aiInitialMessages : undefined,
     onFinish: isApiMode ? stoppedTurn.onFinish : undefined,
+    onData: isApiMode
+      ? (part) => {
+          onStreamedData(part);
+          kept.noteStreamedPart(part, stoppedTurn.sentTurnRef.current.turnId);
+        }
+      : undefined,
     onError: isApiMode
       ? (err: Error) => {
           // The POST was rejected before any reply streamed (see sendAwareFetch).
           // The AI SDK keeps the optimistic user message; drop it so a never-sent
           // turn isn't left looking "sent". The composer restores the text and
           // surfaces the error; reconcile-on-error leaves it unsuppressed.
+          // A refused Retry or Regenerate puts back the thread it was pressed on.
           if ((err as { notSent?: boolean }).notSent) {
             const chat = chatRef.current;
-            const cur = chat?.messages as Array<{ role?: string }> | undefined;
-            if (
-              chat?.setMessages &&
-              cur &&
-              cur.length > 0 &&
-              cur[cur.length - 1]?.role === 'user'
-            ) {
-              // The SDK's own `setMessages`, reached through `chatRef` — NOT
-              // the narrowed wrapper the hook returns (objectui#8342). The
-              // value is the SDK's own live `messages` minus its last element,
-              // so it is already `UIMessage[]`; re-checking it here would only
-              // pay for a guarantee the source already carries.
-              chat.setMessages(cur.slice(0, -1));
-            }
+            const cur = (chat?.messages ?? []) as SdkChatMessage[];
+            const thread = kept.afterRefusal(cur, stoppedTurn.sentTurnRef.current.carriedOn === true);
+            // The SDK's own `setMessages`, reached through `chatRef` — NOT
+            // the narrowed wrapper the hook returns (objectui#8342). The
+            // value is the SDK's own `messages`, now or before the rerun,
+            // so it is already `UIMessage[]`; re-checking it here would only
+            // pay for a guarantee the source already carries.
+            if (thread) chat?.setMessages?.(thread);
             // A rejected send (esp. a 429 quota block) means the usage picture
             // changed — refresh the indicator so it reflects the wall the user
             // just hit (ADR-0057 #8).
             emitAiUsageRefresh();
           }
-          onError?.(err);
+          onError?.(err, stoppedTurn.sentTurnRef.current);
         }
       : undefined,
   });
@@ -1062,7 +1132,16 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     if ((prev === 'streaming' || prev === 'submitted') && chatStatus === 'ready') {
       emitAiUsageRefresh();
     }
+    // objectstack#44165 — the assistant writes on the server, past the data
+    // source, so what a list holds is dropped when a running turn ends in any
+    // way (finished, failed, stopped) or its chat closes. Every turn drops it:
+    // nothing on a turn's parts says for certain that it only read.
+    if (prev === 'submitted' && chatStatus === 'streaming') announceActionWrite();
   }, [chatStatus]);
+  // objectstack#44385 — and what is on screen beside the chat reads again, once
+  // a turn: at its end, not when its answer starts.
+  const turnRunning = chatStatus === 'submitted' || chatStatus === 'streaming';
+  useEffect(() => (turnRunning ? () => announceActionWrite({ reread: true }) : undefined), [turnRunning]);
 
   // --- Local/legacy mode state ---
   const [localMessages, setLocalMessages] = useState<ObjectChatMessage[]>(
@@ -1122,19 +1201,32 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // with the turn id its history carried, a live one from the user message
   // that started its turn.
   // A turn the person stopped is marked on its last message (`stopTurn.ts`).
-  const apiMessages: ObjectChatMessage[] = markStoppedTurns(
-    assignTurnIds(
-      uiMessagesToChatMessages(aiMessages, {
-        isStreaming: isLoading,
-      }),
-      restoredTurnIds,
+  // The message the assistant's view starts at is marked too.
+  // The drafts a turn saved are listed under its answer, also once the stored
+  // thread has replaced the streamed one.
+  const apiMessages: ObjectChatMessage[] = markWindowStart(
+    markStoppedTurns(
+      kept.draw(
+        assignTurnIds(
+          uiMessagesToChatMessages(aiMessages, {
+            isStreaming: isLoading,
+          }),
+          restoredTurnIds,
+        ),
+      ),
+      stoppedTurnIds,
     ),
-    stoppedTurnIds,
+    windowInForce(streamedWindow, conversationRead),
+    rowIds,
   ).map((m, idx) => ({
     ...m,
     metadata: (aiMessages[idx] as any)?.metadata,
   }));
+  // The ends the thread and the last read show, before a Retry drops one.
+  useEffect(() => noteTurnEnds(apiMessages));
+  useEffect(() => noteTurnEnds(conversationRead?.messages), [conversationRead, noteTurnEnds]);
 
+  const { noteSend, noteRerun, noteReplaced } = kept;
   const sendMessage = useCallback(
     (content: string, _files?: File[], fileParts?: readonly ChatFilePart[], extras?: ChatTurnExtras) => {
       const trimmed = content.trim();
@@ -1146,23 +1238,46 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
         ...apiMessages,
         { id: generateUniqueId('msg'), role: 'user', content: trimmed },
       ];
+      noteSend();
       aiSendMessage({ parts });
       setApiInput('');
       onSend?.(trimmed, nextMessages);
     },
-    [aiSendMessage, onSend, apiMessages],
+    [aiSendMessage, noteSend, onSend, apiMessages],
   );
 
   // A resume adds no user message: the SDK sends the conversation as it
   // stands and streams into the message it addresses (see
   // `resumeTurnRequest`). Offered only while that is the last answer.
-  const resumeAvailable = resumeAddressesLastAnswer(aiMessages);
+  // Nor while the end on that answer is from before a resume whose stream gave
+  // none, and the store has a newer one: the server's word is not this end's.
+  const lastAnswer = apiMessages[apiMessages.length - 1];
+  const resumeSent = resumeSentOf(sentTurn);
+  const resumeOvertaken =
+    resumeSent !== undefined &&
+    holdsTurnEnd(conversationRead?.messages, resumeSent) &&
+    !holdsTurnEnd([{ turnId: resumeSent.turnId, turnEnd: lastAnswer?.turnEnd }], resumeSent);
+  const resumeAvailable = resumeAddressesLastAnswer(aiMessages) && !resumeOvertaken;
   const resumeTurn = useCallback(
     (turnId: string) => {
+      noteSend();
       void aiSendMessage(undefined, resumeTurnRequest(turnId));
     },
-    [aiSendMessage],
+    [aiSendMessage, noteSend],
   );
+
+  // Retry and Regenerate. The server knows the turn, and answers from its store
+  // only when the request ends on the question; the runtime alone would drop
+  // the last answer and send the earlier ones.
+  const rerunTurn = useCallback(() => {
+    if (isLoading) return;
+    const asked = aiMessages.map((message) => message.role).lastIndexOf('user');
+    const messageId = aiMessages[asked]?.id;
+    const turnId = messageId && questionTurnId(messageId, restoredTurnIds);
+    if (turnId && aiMessages.length > asked + 2) carriedOnTurnsRef.current.add(turnId);
+    noteRerun(aiMessages, turnId || null);
+    void regenerate(turnId && carriedOnTurnsRef.current.has(turnId) ? { messageId } : undefined);
+  }, [isLoading, aiMessages, restoredTurnIds, regenerate, noteRerun]);
 
   // objectui#8342 — the honest half of the deliberately-loose surface. The
   // published member takes `unknown[]`; the SDK's own `setMessages` takes only
@@ -1172,9 +1287,16 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // the implementation keeps.
   const setMessages = useCallback(
     (messages: unknown[]) => {
-      aiSetMessages(narrowToSdkChatMessages(messages));
+      const taken = takeRowIds(narrowToSdkChatMessages(messages));
+      if (taken.rowIds.size > 0) setRowIds((held) => new Map([...held, ...taken.rowIds]));
+      const turnIds = taken.messages.flatMap(({ id, turnId }: { id: string; turnId?: string | null }) =>
+        turnId === undefined ? [] : [[id, turnId] as const],
+      );
+      if (turnIds.length > 0) setRestoredTurnIds((held) => new Map([...held, ...turnIds]));
+      noteReplaced();
+      aiSetMessages(taken.messages);
     },
-    [aiSetMessages],
+    [aiSetMessages, noteReplaced],
   );
 
   const clear = useCallback(() => {
@@ -1270,7 +1392,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
       // The person's Stop: tells the server first (objectstack#40047), then
       // the SDK stop that reports the turn it ended (objectstack#40046).
       stop: stopTurn,
-      reload: regenerate,
+      reload: rerunTurn,
       resumeTurn: resumeAvailable ? resumeTurn : undefined,
       clear,
       // ADR-0013 D2: let the host re-hydrate the thread from the server after

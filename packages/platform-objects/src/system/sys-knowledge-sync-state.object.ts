@@ -72,8 +72,10 @@ export const SysKnowledgeSyncState = ObjectSchema.create({
   description:
     'One row per knowledge source: its last build and its record syncs that failed and were not yet repaired. ' +
     'Written by the knowledge service only.',
-  nameField: 'source', // [ADR-0079] canonical primary-title pointer
-  highlightFields: ['source', 'build_status', 'build_finished_at', 'failure_count', 'last_failed_at'],
+  // [ADR-0079] canonical primary-title pointer: the source by the label its
+  // author gave it. Its machine name stays on the record page (`source`).
+  nameField: 'source_label',
+  highlightFields: ['source_label', 'build_status', 'build_finished_at', 'failure_count', 'last_failed_at'],
 
   fields: {
     id: Field.text({
@@ -93,6 +95,16 @@ export const SysKnowledgeSyncState = ObjectSchema.create({
       searchable: true,
       group: 'Source',
       description: 'The source as callers name it: NAMESPACE-NAME for a package\'s source, the bare name otherwise.',
+    }),
+
+    source_label: Field.text({
+      label: 'Source Name',
+      required: false,
+      readonly: true,
+      maxLength: 255,
+      searchable: true,
+      group: 'Source',
+      description: 'The source\'s own label, as its author wrote it. Written again whenever the source is registered with another one.',
     }),
 
     package_id: Field.text({

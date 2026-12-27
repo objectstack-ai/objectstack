@@ -62,8 +62,13 @@ export class QueryPlanFacet {
   static async analyzeQuery(this: Pick<QueryPlanHost, 'config' | 'isMysql' | 'isPostgres' | 'isSqlite' | 'knex' | 'readHost'>, object: string, query: DriverQuery, options?: DriverOptions): Promise<any> {
     // The statement `find()` runs, from the builder `find()` uses: a plan is only
     // worth reading if it explains that one. Its tenant predicate, its order and
-    // its window change which index the planner picks.
-    const { builder } = await readStatement.call(this.readHost, object, query, options);
+    // its window change which index the planner picks. Without the row lock of
+    // `lockRows`: the plan runs on a connection of its own, so on PostgreSQL,
+    // where ANALYZE executes the statement, it would wait for the caller's own
+    // transaction once that holds the rows. [#39764] Only the lock is left out:
+    // the order `lockRows` asks for (the whole read, on a page sorted by an
+    // instant) is the order `find` runs, so the plan keeps it.
+    const { builder } = await readStatement.call(this.readHost, object, query, options, false, true);
 
     const sql = builder.toSQL();
     const client = (this.config as any).client;

@@ -174,6 +174,58 @@ describe('ChatbotEnhanced send-failure UX', () => {
     expect(screen.queryByTestId('chat-send-error')).not.toBeInTheDocument();
   });
 
+  describe('a request that sent no message, and was refused (objectstack#45716)', () => {
+    const thread = [
+      { id: 'q', role: 'user' as const, content: 'How many deals?' },
+      { id: 'a', role: 'assistant' as const, content: 'Twelve.' },
+    ];
+    const onSendMessage = vi.fn();
+    const onReload = vi.fn();
+    const chat = (props: Partial<Parameters<typeof ChatbotEnhanced>[0]> = {}) => (
+      <ChatbotEnhanced placeholder="Ask…" labels={LABELS} messages={thread} onSendMessage={onSendMessage} onReload={onReload} {...props} />
+    );
+    const box = () => screen.getByPlaceholderText('Ask…') as HTMLTextAreaElement;
+    const button = (name: RegExp) => screen.queryByRole('button', { name });
+    beforeEach(() => {
+      onSendMessage.mockClear();
+      onReload.mockClear();
+    });
+
+    it('a refused Retry gives nothing back to the composer, not even the text its host names', () => {
+      const question = thread.slice(0, 1);
+      const { rerender } = render(chat({ messages: question, error: new Error('dropped') }));
+      fireEvent.click(button(/^Retry/)!);
+      expect(onReload).toHaveBeenCalledTimes(1);
+      rerender(chat({ messages: question, isLoading: true }));
+      rerender(chat({ messages: question, error: notSentError(503), unsentText: 'How many deals?' }));
+      expect(screen.queryByTestId('chat-send-error')).toBeNull();
+      expect(button(/^Retry/)).toBeInTheDocument();
+      expect(box().value).toBe('');
+    });
+
+    it('a message the host sends itself after a Regenerate is no Regenerate: refused, it offers no Retry', () => {
+      const { rerender } = render(chat());
+      fireEvent.click(button(/^Regenerate/)!);
+      rerender(chat({ isLoading: true }));
+      rerender(chat());
+      rerender(chat({ isLoading: true }));
+      rerender(chat({ error: notSentError(503) }));
+      expect(screen.getByTestId('chat-send-error')).toBeInTheDocument();
+      expect(button(/^Retry/)).toBeNull();
+    });
+
+    it('a Regenerate pressed while a typed message runs sends nothing: that message, refused, is given back', async () => {
+      const { rerender } = render(chat());
+      await submit('And next month?', onSendMessage);
+      rerender(chat({ messages: [...thread, { id: 'q2', role: 'user', content: 'And next month?' }], isLoading: true }));
+      fireEvent.click(button(/^Regenerate/)!);
+      rerender(chat({ error: notSentError(503) }));
+      await waitFor(() => expect(box().value).toBe('And next month?'));
+      expect(screen.getByTestId('chat-send-error')).toBeInTheDocument();
+      expect(button(/^Retry/)).toBeNull();
+    });
+  });
+
   it('a clean submit (no error) leaves the box cleared — text is only kept on failure', async () => {
     const onSendMessage = vi.fn();
     render(<ChatbotEnhanced placeholder="Ask…" onSendMessage={onSendMessage} labels={LABELS} />);
@@ -263,7 +315,8 @@ describe('ChatbotEnhanced composer — a file over maxFileSize is named to the u
 });
 
 describe('ChatbotEnhanced composer — the accept list reads the HTML accept grammar, and a refused type is named to the user (objectstack#35276)', () => {
-  const DEFAULT_ACCEPT_SHOWN = 'image/*, .txt, .csv, .tsv, .xlsx, .xlsm';
+  // Pictures by the pack's word, never the pattern (objectstack#43653).
+  const DEFAULT_ACCEPT_SHOWN = `(${en.fields.file.acceptImages}, .txt, .csv, .tsv, .xlsx, .xlsm)`;
   const file = (name: string, type: string, bytes = 10) => new File([new Uint8Array(bytes)], name, { type });
 
   beforeEach(() => {
@@ -330,6 +383,8 @@ describe('ChatbotEnhanced composer — the accept list reads the HTML accept gra
     expect(notice).toHaveTextContent('clip.mp4');
     expect(notice).toHaveTextContent('scan.pdf');
     expect(notice).not.toHaveTextContent('photo.png');
+    // Only the picture wildcard has a word; the host's other tokens show as declared.
+    expect(notice).toHaveTextContent(`(${en.fields.file.acceptImages}, .CSV, application/pdf)`);
   });
 
   it('a refused type shows a notice naming the file and the accepted list, and is not attached', () => {
@@ -386,5 +441,7 @@ describe('ChatbotEnhanced composer — the accept list reads the HTML accept gra
     expect(notice).toHaveTextContent(zhLead.trim());
     expect(notice).toHaveTextContent('setup.exe');
     expect(notice).not.toHaveTextContent(enLead.trim());
+    expect(notice).toHaveTextContent(`${zh.fields.file.acceptImages}, .txt`);
+    expect(notice).not.toHaveTextContent('image/*');
   });
 });

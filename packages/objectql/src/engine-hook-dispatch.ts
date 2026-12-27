@@ -50,11 +50,13 @@ import { resolveBulkPerRowHookBudget } from '@objectstack/spec/data';
 import { SummaryRecomputeError } from './summary-errors.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { coerceBooleanFields } from './validation/record-validator.js';
+import { keepPredicateRow, keepPreImages } from './hook-stored-row.js';
 import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import {
   divergingHookPayloadKeys,
   MultiUpdateHookKeyDivergenceError,
 } from './multi-update-hook-key-divergence.js';
+import { markHookSavepoints, type OwnWriteUnit } from './hook-write-unit.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -69,6 +71,7 @@ export interface HookDispatchHost {
   readonly _registry: ObjectQL['_registry'];
   triggerHooks: ObjectQL['triggerHooks'];
   transaction: ObjectQL['transaction'];
+  readonly txStore: ObjectQL['txStore'];
 }
 
 /**
@@ -77,13 +80,19 @@ export interface HookDispatchHost {
  * the middleware chain (#35142, #35167) — so the chain, the authorization gate
  * included, runs before the unit opens and after it closes, and the `before*`
  * hooks' `ctx.api` writes, the row and the `after*` chain run inside it.
+ *
+ * [#44854] In a unit a hook asked for (`kind` is `'required'`) every hook body
+ * runs in a savepoint. Only a unit this call opened is marked so: one a
+ * middleware opened in between is joined and stays its own.
  */
 export async function inAfterAbortUnit<T>(
-  this: Pick<HookDispatchHost, 'transaction'>,
+  this: Pick<HookDispatchHost, 'transaction' | 'txStore'>,
   write: () => Promise<T>,
+  kind?: OwnWriteUnit,
 ): Promise<T> {
   let written: SummaryRecomputeError | undefined;
-  const result = await this.transaction(async () => {
+  const result = await this.transaction(async (_ctx, unit) => {
+    if (kind === 'required' && unit.owned) markHookSavepoints(this.txStore);
     try {
       return await write();
     } catch (e) {
@@ -91,7 +100,7 @@ export async function inAfterAbortUnit<T>(
       written = e;
       return undefined as T;
     }
-  });
+  }, undefined, kind === 'required' ? { require: true } : undefined);
   if (written) throw written;
   return result;
 }
@@ -137,6 +146,8 @@ export async function inAfterAbortUnit<T>(
  * set is read ONCE and reused for every per-row evaluation. Re-reading the
  * batch after the write to capture driver-side stamps would be a second
  * full-set query for fields the after-view has never carried on this path.
+ * [#44793] After an update that stores an expression, `rows` are the matched
+ * rows as they were read again just before the write.
  *
  * For a DELETE there is no post-state, so `result` is left unset and
  * `input` carries no `data`: consumers fall back to `previous` (the deleted
@@ -152,7 +163,7 @@ export function buildPerRowAfterContexts(
 ): HookContext[] {
   const schema = this._registry.getObject(object);
   const options = (batchCtx.input as { options?: unknown } | undefined)?.options;
-  return rows.map((row, index) => ({
+  const contexts = rows.map((row, index) => ({
     ...batchCtx,
     event,
     input: payload
@@ -167,6 +178,9 @@ export function buildPerRowAfterContexts(
       ? coerceBooleanFields(schema as any, { ...row, ...payload } as any)
       : undefined,
   }) as unknown as HookContext);
+  // [#44439] Every row as stored, before the first row's handlers run.
+  contexts.forEach((ctx, index) => keepPredicateRow(ctx, rows[index], schema, payload));
+  return contexts;
 }
 
 /**
@@ -277,6 +291,9 @@ export async function dispatchPerRowBeforeHooks(
       : undefined;
   if (hookWrites) (batchCtx.input as { data?: unknown }).data = hookWrites.payload;
   const perRowHookWrittenKeys: ReadonlySet<string>[] = [];
+  // [#44439] Every row's pre-image, before the first row's handlers run.
+  const previousRows = rows.map((row) => coerceBooleanFields(schema as any, row as any));
+  keepPreImages(rows, previousRows);
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index];
     const rowId = (row as { id?: unknown }).id;
@@ -295,7 +312,7 @@ export async function dispatchPerRowBeforeHooks(
       input: carriesPayload
         ? { id: rowId, data: (batchCtx.input as { data?: unknown }).data, options }
         : { id: rowId, options },
-      previous: coerceBooleanFields(schema as any, row as any),
+      previous: previousRows[index],
       // D2: no post-state in the before phase.
       result: undefined,
     } as unknown as HookContext;

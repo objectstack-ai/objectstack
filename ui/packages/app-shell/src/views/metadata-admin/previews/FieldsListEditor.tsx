@@ -21,6 +21,9 @@
 
 import * as React from 'react';
 import { Badge, Label } from '@object-ui/components';
+import { useRelatedColumns, useRelatedFieldChoices, type RelatedColumnResolver } from '@object-ui/plugin-grid';
+import type { RelatedFieldGroup } from '@object-ui/plugin-list';
+import type { DataSource } from '@object-ui/types';
 import { appendArray, moveArray, spliceArray } from '../inspectors/_shared.js';
 import { useObjectFields, type ObjectFieldInfo } from './useObjectFields.js';
 import { AddFieldPopover, FieldListRow } from './ViewColumnPanes.js';
@@ -33,10 +36,75 @@ import {
   usedFieldNames,
 } from './view-column-io.js';
 import { useMetadataLocale, t, tFormat } from '../i18n.js';
+import { useMetadataClient } from '../useMetadata.js';
+import { readFields } from './object-fields-io.js';
 
 /** A column's label, its positional fallback (`col N`) read in the designer locale (objectui#10862). */
 function labelOf(c: unknown, i: number, locale: string): string {
   return colLabel(c, i, (n) => tFormat('engine.fieldsListEditor.colN', locale, { n }));
+}
+
+/** An object's definition with its pending draft applied, the read `useObjectFields` makes. */
+function useDraftDefinitions(): Pick<DataSource, 'getObjectSchema'> {
+  const client = useMetadataClient();
+  return React.useMemo(() => ({
+    getObjectSchema: async (name: string) => {
+      const def = await client.withPreviewDrafts(true).get<Record<string, unknown>>('object', name);
+      return def && { ...def, fields: Object.fromEntries(readFields(def.fields).entries.map((e) => [e.name, e.def])) };
+    },
+  }), [client]);
+}
+
+/**
+ * objectstack#43833 — the related columns (`account.industry`) among a view's
+ * `columns`, and, once the author opens the field picker (`picking`), the
+ * fields of related records it can add. The rules are the list's own
+ * (`@object-ui/plugin-grid`).
+ *
+ * `definitions` are the bound object's fields as `useObjectFields` read them.
+ * `'unread'`: the host was handed a field list, which does not say what a
+ * lookup points at; the object is read here once one of the two needs it.
+ */
+export function useStudioRelatedColumns({ objectName, definitions, columns, picking = false }: {
+  objectName: string | undefined;
+  definitions: Record<string, unknown> | 'unread' | undefined;
+  columns: unknown[];
+  picking?: boolean;
+}): {
+  relatedColumn: RelatedColumnResolver;
+  /** The name the list heads the column with; `undefined` while, or where, it is not known. */
+  relatedLabel: (column: unknown) => string | undefined;
+  groups: RelatedFieldGroup[];
+} {
+  const dataSource = useDraftDefinitions();
+  const unread = definitions === 'unread' && (picking || columns.some((c) => colFieldName(c)?.includes('.')));
+  const [held, setHeld] = React.useState<{ objectName: string; fields: Record<string, unknown> } | null>(null);
+  React.useEffect(() => {
+    if (!unread || !objectName) return;
+    let cancelled = false;
+    dataSource.getObjectSchema(objectName).then(
+      (def) => { if (!cancelled && def?.fields) setHeld({ objectName, fields: def.fields }); },
+      () => {}, // The handed list is still offered; only the related fields are missing.
+    );
+    return () => { cancelled = true; };
+  }, [dataSource, unread, objectName]);
+  const readHere = held?.objectName === objectName ? held?.fields : undefined;
+  const fields = definitions === 'unread' ? readHere : definitions;
+
+  const { relatedColumn } = useRelatedColumns({ dataSource, objectName, fields, columns });
+  const choices = useRelatedFieldChoices({ dataSource, objectName, fields, enabled: picking });
+  return {
+    relatedColumn,
+    relatedLabel: (column) => {
+      const face = relatedColumn(column);
+      return face?.declared ? face.label : undefined;
+    },
+    groups: choices.map((c) => ({
+      lookup: c.lookup,
+      pending: c.status === 'pending',
+      fields: c.fields.map(({ name, ...face }) => ({ value: name, ...face })),
+    })),
+  };
 }
 
 export interface FieldsListEditorProps {
@@ -91,7 +159,7 @@ export function FieldsListEditor({
   // (`AddFieldPopover`) and rows (`FieldListRow`) read it (objectui#10862):
   // its hosts, the view and report inspectors, hold the same hook's value.
   const locale = useMetadataLocale();
-  const { fields, loading, error } = useObjectFields(
+  const { fields, loading, error, definitions } = useObjectFields(
     objectName || undefined,
     objectFieldsOverride,
   );
@@ -112,10 +180,19 @@ export function FieldsListEditor({
     for (const f of fields) if (f.label && f.label.trim()) m.set(f.name, f.label);
     return m;
   }, [fields]);
+  // Only a grid draws a related column; a board's or a chart's `columns` offer none.
+  const drawsRelated = (schema.type ?? 'grid') === 'grid';
+  const [pickingFor, setPickingFor] = React.useState<string | undefined>(undefined);
+  const { relatedColumn, relatedLabel, groups } = useStudioRelatedColumns({
+    objectName,
+    definitions: objectFieldsOverride ? 'unread' : definitions,
+    columns,
+    picking: canEdit && drawsRelated && !!objectName && pickingFor === objectName,
+  });
   const rowLabelOf = (c: unknown, i: number): string => {
     const own = c && typeof c === 'object' ? (c as Record<string, unknown>).label : undefined;
     if (own != null) return labelOf(c, i, locale);
-    return fieldLabelByName.get(colFieldName(c) ?? '') ?? labelOf(c, i, locale);
+    return relatedLabel(c) ?? fieldLabelByName.get(colFieldName(c) ?? '') ?? labelOf(c, i, locale);
   };
 
   const [dragIndex, setDragIndex] = React.useState<number | null>(null);
@@ -128,18 +205,17 @@ export function FieldsListEditor({
     [onPatch, variantKey, schema],
   );
 
-  const addField = React.useCallback(
-    (field: ObjectFieldInfo) => {
-      const col = makeColumn(allStrings, field.name, field.label);
+  const addColumn = React.useCallback(
+    (col: unknown, label: string) => {
       const next = appendArray(columns, col);
       writeColumns(next);
       onSelectionChange?.({
         kind: 'column',
         id: `${variantKey}.columns[${next.length - 1}]`,
-        label: field.label,
+        label,
       });
     },
-    [allStrings, columns, writeColumns, variantKey, onSelectionChange],
+    [columns, writeColumns, variantKey, onSelectionChange],
   );
 
   const removeColumn = React.useCallback(
@@ -212,7 +288,7 @@ export function FieldsListEditor({
               label={rowLabelOf(c, i)}
               fieldName={colFieldName(c)}
               copilotAdded={copilotAdded?.has(colFieldName(c) ?? '')}
-              fieldType={fieldTypeByName.get(colFieldName(c) ?? '') ?? 'text'}
+              fieldType={fieldTypeByName.get(colFieldName(c) ?? '') ?? relatedColumn(c)?.def.type ?? 'text'}
               selected={selectedIndex === i}
               canEdit={canEdit}
               dragging={dragIndex !== null}
@@ -241,7 +317,13 @@ export function FieldsListEditor({
           usedNames={usedNames}
           loading={loading}
           error={error}
-          onAdd={addField}
+          onAdd={(field) => addColumn(makeColumn(allStrings, field.name, field.label), field.label)}
+          related={drawsRelated ? {
+            groups,
+            onOpen: () => setPickingFor(objectName),
+            // No label is stored: the list names the column in each reader's language.
+            onAdd: (name, label) => addColumn(makeColumn(allStrings, name), label),
+          } : undefined}
         />
       )}
     </div>

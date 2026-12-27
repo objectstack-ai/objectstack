@@ -40,6 +40,8 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/core/egress';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { isEmailVerifiedUserRow } from '@objectstack/types';
@@ -238,13 +240,6 @@ describe('#12751 — shouldStampOwnerVerifiedAtCreation, the contract as a matri
     expect(
       shouldStampOwnerVerifiedAtCreation({ email: OWNER, creationClass: 'self-serve', isBootstrap: true }),
     ).toBe(false);
-  });
-
-  it('the whole walled FAMILY is covered — `group` too', () => {
-    walledWithOwner(OWNER, 'group');
-    expect(
-      shouldStampOwnerVerifiedAtCreation({ email: OWNER, creationClass: 'self-serve', isBootstrap: true }),
-    ).toBe(true);
   });
 
   it('owner UNDECLARED ⇒ never (that walled boot is refused elsewhere; off the boot path, no stamp)', () => {

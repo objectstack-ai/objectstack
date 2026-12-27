@@ -48,7 +48,7 @@
 
 import { REFERENCE_VALUE_TYPES, isMultiValueField, referenceTargetOf, valueSchemaFor } from '@objectstack/spec/data';
 import { declaredCollection } from './artifact-collections.js';
-import { deriveCrudCases, fillRelationalRefs, type CrudCase } from './derive.js';
+import { createdIdsFor, deriveCrudCases, fillRelationalRefs, fixtureUnitCodes, requiredWhenNote, type CrudCase } from './derive.js';
 import type { VerifyStack } from './harness.js';
 
 /** The kinds of wrong-shaped value written into a reference field. */
@@ -66,8 +66,8 @@ const OPERATIONS: readonly ReferenceShapeOperation[] = ['insert', 'update'];
 
 /**
  * The id an embedded-record probe carries when the field's target has no
- * record of its own on the stack (a `user` field, or a target the CRUD
- * derivation could not create). Shaped like a record id, so the probe differs
+ * record of its own on the stack (a target the CRUD derivation could not
+ * create). A `user` field's probe carries the signed-in caller's id. Shaped like a record id, so the probe differs
  * from a valid value in its SHAPE only.
  */
 export const REFERENCE_SHAPE_PROBE_ID = 'verify_reference_shape_probe';
@@ -220,14 +220,17 @@ const clip = (s: unknown, n = 200): string => String(s ?? '').slice(0, n);
  * A variant of the base body whose `unique: true` values differ from every
  * other variant's, so an admitted probe insert is not then refused by the
  * uniqueness index for colliding with the base record — a refusal that would
- * read as `unattributed` and hide the hole.
+ * read as `unattributed` and hide the hole. A unit code moves to another code
+ * for the same reason: the engine refuses a tagged one.
  */
 function distinctBody(body: Record<string, unknown>, objectDef: any, n: number): Record<string, unknown> {
   const out: Record<string, unknown> = { ...body };
   const fields: Record<string, any> = objectDef?.fields ?? {};
+  const unitCodes = fixtureUnitCodes(body, objectDef, n, true);
   for (const [name, value] of Object.entries(body)) {
     if (fields[name]?.unique !== true) continue;
-    if (typeof value === 'number') out[name] = value + n;
+    if (unitCodes.has(name)) out[name] = unitCodes.get(name);
+    else if (typeof value === 'number') out[name] = value + n;
     else if (typeof value === 'string') {
       const at = value.indexOf('@');
       out[name] = at > 0 ? `${value.slice(0, at)}-${n}${value.slice(at)}` : `${value}-${n}`;
@@ -241,6 +244,7 @@ async function buildBaseRecords(
   token: string,
   crudCases: CrudCase[],
   createdIds: Map<string, string>,
+  objectDefs: Map<string, any>,
 ): Promise<Map<string, BaseRecord>> {
   const bases = new Map<string, BaseRecord>();
   for (const c of crudCases) {
@@ -262,7 +266,7 @@ async function buildBaseRecords(
     }
     const text = await res.text();
     if (res.status >= 300) {
-      bases.set(c.object, { body, noRecord: `base record refused (${res.status}): ${clip(text)}` });
+      bases.set(c.object, { body, noRecord: `base record refused (${res.status}): ${requiredWhenNote(objectDefs.get(c.object), text) ?? clip(text)}` });
       continue;
     }
     let id: unknown;
@@ -352,10 +356,10 @@ export async function runReferenceShapeProofs(
   const objectDefs = new Map<string, any>();
   for (const o of declaredCollection(config, 'objects')) if (o?.name) objectDefs.set(o.name, o);
 
-  const createdIds = new Map<string, string>();
+  const createdIds = await createdIdsFor(stack, token);
   const probed = new Set(cases.filter((c) => !c.excluded).map((c) => c.object));
   const bases = probed.size > 0
-    ? await buildBaseRecords(stack, token, deriveCrudCases(config), createdIds)
+    ? await buildBaseRecords(stack, token, deriveCrudCases(config), createdIds, objectDefs)
     : new Map<string, BaseRecord>();
 
   let variant = 0;

@@ -59,6 +59,16 @@ describe('operation message catalog', () => {
       .not.toContain('必填');
   });
 
+  it('the clean-up refusal names the dependent object by its label, and its _opaque form fills without one', () => {
+    for (const locale of Object.keys(BUILTIN_OPERATION_MESSAGES)) {
+      const named = renderOperationMessage({ messageKey: 'delete_cleanup_refused', params: { dependentObject: 'LABEL' } }, { locale });
+      expect(named, locale).toContain('LABEL');
+      const opaque = renderOperationMessage({ messageKey: 'delete_cleanup_refused_opaque' }, { locale });
+      expect(opaque, locale).not.toBe('delete_cleanup_refused_opaque');
+      expect(named + opaque, locale).not.toContain('{{');
+    }
+  });
+
   it('a deployment translation override wins over the built-in', () => {
     const translate = (key: string) =>
       key === 'errors.delete_restricted' ? '不能删除:还有 {{count}} 条下级记录。' : key;
@@ -441,6 +451,48 @@ describe('operation message catalog — sharing write denial and approvals recal
 });
 
 /**
+ * The delegation write guard's sentence (plugin-approvals): someone other than
+ * the delegator changed an out-of-office delegation. The call site is pinned in
+ * `packages/plugins/plugin-approvals/src/sys-approval-delegation-inert-shapes.integration.test.ts`.
+ */
+describe('operation message catalog — an out-of-office delegation that belongs to someone else', () => {
+  const KEY = 'approval_delegation_not_delegator';
+
+  it('every locale words it, placeholder-free, its own, and naming no API name or wire vocabulary', () => {
+    const catalogs = Object.entries(BUILTIN_OPERATION_MESSAGES);
+    expect(catalogs.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(catalogs.map(([, catalog]) => catalog[KEY])).size).toBe(catalogs.length);
+    for (const [locale, catalog] of catalogs) {
+      expect(catalog[KEY], `${locale} defines ${KEY}`).toBeTypeOf('string');
+      expect(catalog[KEY], locale).not.toMatch(/[{}]|FORBIDDEN|sys_|_id\b|valid_until|delegator_id/);
+      expect(catalog[KEY], locale).not.toBe(catalog.record_write_denied);
+    }
+  });
+});
+
+/**
+ * A refused manual (ADR-0046 §6.7, #45077): the sign-in refusal and one
+ * sentence per kind of gate. The call sites are pinned in
+ * `packages/rest/src/meta-docs-audience-refusal-locale-45077.test.ts`.
+ */
+describe('operation message catalog — a manual the reader may not open', () => {
+  const KEYS = ['docs_sign_in_required', 'docs_permission_set_required', 'docs_capability_required', 'docs_permission_set_or_capability_required'];
+
+  it('every locale words all four, placeholder-free, each its own, translated outside en', () => {
+    const catalogs = Object.entries(BUILTIN_OPERATION_MESSAGES);
+    expect(catalogs.length).toBeGreaterThanOrEqual(4);
+    for (const [locale, catalog] of catalogs) {
+      expect(new Set(KEYS.map((key) => catalog[key])).size, locale).toBe(KEYS.length);
+      for (const key of KEYS) {
+        expect(catalog[key], `${locale} ${key}`).toBeTruthy();
+        expect(catalog[key], `${locale} ${key}`).not.toMatch(/[{}]/);
+        if (locale !== 'en') expect(catalog[key], `${locale} ${key}`).not.toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
+      }
+    }
+  });
+});
+
+/**
  * The queue refusal's two sentences: `record_queue_change_denied` for a change
  * of an existing record's queue, `record_queue_assign_denied` for a create into
  * a queue the caller does not belong to. The call sites are pinned in
@@ -567,6 +619,32 @@ describe('operation message catalog — the duplicate refusal', () => {
       expect(operationMessageTranslationKey(key)).toBe(`errors.${key}`);
       const translate = (k: string) => (k === `errors.${key}` ? '部署自定义文案。' : k);
       expect(renderOperationMessage({ messageKey: key }, { locale: 'zh-CN', translate })).toBe('部署自定义文案。');
+    }
+  });
+});
+
+/**
+ * A delete refused because the caller may not delete the records its cascade
+ * removes. The emitter is pinned over the real REST door in
+ * `packages/rest/src/data-delete-cascade-child-refusal.test.ts`.
+ */
+describe('operation message catalog — the cascaded child refusal', () => {
+  it('every locale defines both: the named form takes {{dependentObject}} only, the opaque form no placeholder', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      expect(new Set(catalog.cascade_delete_denied?.match(/\{\{\w+\}\}/g)), locale).toEqual(new Set(['{{dependentObject}}']));
+      expect(catalog.cascade_delete_denied_opaque, locale).toBeTypeOf('string');
+      expect(catalog.cascade_delete_denied_opaque, `${locale} placeholder-free`).not.toMatch(/[{}]/);
+    }
+  });
+
+  it('is translated, and is not the grant refusal or the row refusal restated', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const key of ['cascade_delete_denied', 'cascade_delete_denied_opaque'] as const) {
+        if (locale !== 'en') expect(catalog[key], `${locale}.${key}`).not.toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
+        for (const sibling of ['permission_denied', 'record_access_denied', 'record_write_denied']) {
+          expect(catalog[key], `${locale}.${key} vs ${sibling}`).not.toBe(catalog[sibling]);
+        }
+      }
     }
   });
 });
@@ -745,7 +823,7 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
     }
   });
 
-  it('is not the pending lock\'s sentence in any form or locale: a closed document has no approval to wait for', () => {
+  it('is not the pending lock\'s sentence in any form or locale: a document its status locks has no approval to wait for', () => {
     for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
       for (const [key, twin] of Object.entries(PENDING_TWIN)) {
         expect(catalog[key], `${locale}.${key}`).not.toBe(catalog[twin]);
@@ -753,6 +831,28 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
       for (const key of Object.keys(ALL)) {
         // The pending lock's own word for its cause, per locale.
         expect(catalog[key], `${locale}.${key}`).not.toMatch(/approval|审批|承認|aprobación/i);
+      }
+    }
+  });
+
+  /**
+   * [#44310] An app locks a document in states of its own naming, such as a
+   * confirmed order. "Closed" may be another status of that document, so the
+   * sentence gives the reason (the record's current status) and never the word.
+   */
+  it('says the current status locks the record and never calls it closed, in any form or locale', () => {
+    const WORDS: Record<string, { closed: RegExp; status: RegExp }> = {
+      en: { closed: /clos(e|ing)/i, status: /current status/ },
+      'zh-CN': { closed: /关闭|关单|结案/, status: /当前状态/ },
+      'ja-JP': { closed: /クローズ|閉じ|締め/, status: /現在のステータス/ },
+      'es-ES': { closed: /cerrad|cierr|cerrar/i, status: /estado actual/ },
+    };
+    // A locale the catalog gains owes its own two words here.
+    expect(Object.keys(WORDS).sort()).toEqual(Object.keys(BUILTIN_OPERATION_MESSAGES).sort());
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const key of Object.keys(ALL)) {
+        expect(catalog[key], `${locale}.${key}`).not.toMatch(WORDS[locale].closed);
+        expect(catalog[key], `${locale}.${key}`).toMatch(WORDS[locale].status);
       }
     }
   });
@@ -812,6 +912,25 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
   });
 });
 
+describe('operation message catalog — a write that is stored and could not be answered', () => {
+  const NAMED = ['record_saved_unanswered', 'record_deleted_unanswered'] as const;
+
+  it('every locale says it, the named form with {{object}} alone and the opaque form with nothing', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const key of NAMED) {
+        expect(catalog[key]?.match(/\{\{\w+\}\}/g), `${locale}.${key}`).toEqual(['{{object}}']);
+        const opaque = catalog[`${key}_opaque`];
+        expect(opaque, `${locale}.${key}_opaque`).toBeTypeOf('string');
+        expect(opaque, locale).not.toContain('{{');
+        if (locale !== 'en') expect(opaque, locale).not.toBe(BUILTIN_OPERATION_MESSAGES.en[`${key}_opaque`]);
+        // It is a hook's doing, which is nothing the reader can act on.
+        expect(catalog[key] + opaque, locale).not.toMatch(/hook|ctx\.|result\b.*cannot be carried/i);
+      }
+      expect(catalog.record_saved_unanswered, locale).not.toBe(catalog.record_deleted_unanswered);
+    }
+  });
+});
+
 /**
  * #34699 — the user's half of three platform refusals whose `message` stays the
  * developer sentence: the by-id not-found, the filter-oracle guard and the
@@ -819,7 +938,7 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
  */
 describe('operation message catalog — not found, unreadable query field, delegated scope', () => {
   // [#42105] …and the aggregate input gate's, beside the filter-oracle guard's.
-  const KEYS = ['record_not_found', 'query_field_not_readable', 'aggregate_field_not_readable', 'delegation_scope_violation'] as const;
+  const KEYS = ['record_not_found', 'query_field_not_readable', 'aggregate_field_not_readable', 'increment_field_not_readable', 'delegation_scope_violation'] as const;
 
   it('every locale defines each, placeholder-free', () => {
     for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
@@ -926,8 +1045,9 @@ describe('operation message catalog — the domain modules\' 501 sentences (#378
   // [#38150] `packages_move_in_unsupported` (the move-in door's 501) in,
   // `packages_orphan_adoption_unsupported` (the retired adopt-orphans door's) out.
   // [ADR-0164 point 4] `catalog_activation_noun_agent` in: the door switches a customer agent.
-  it('names the thirty-eight keys (thirty-one sentences, seven activation nouns)', () => {
-    expect(KEYS).toHaveLength(38);
+  // [ADR-0093 D8.1] `automation_run_reads_within_unsupported` in: a service that cannot serve a member the runs of a flow.
+  it('names the thirty-nine keys (thirty-two sentences, seven activation nouns)', () => {
+    expect(KEYS).toHaveLength(39);
   });
 
   it.each(KEYS)('%s: every locale translates it and keeps the English placeholders', (key) => {

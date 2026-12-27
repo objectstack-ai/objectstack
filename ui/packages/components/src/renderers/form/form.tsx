@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { ComponentRegistry, resolveFieldRuleState, evalFieldPredicate, resolveCascadingOptions, resolveDependsOnFields, CASCADE_OPTION_WIDGET_TYPES, EXPANDABLE_FIELD_TYPES, isValueStillOffered, isMissingForRequired, isServerOwnedValue, isActionSwitchedOff, declaresUnitCode, quantityUnitCodePointers, withUnitCodePointer, type FieldRulePredicate } from '@object-ui/core';
+import { ComponentRegistry, resolveFieldRuleState, evalFieldPredicate, resolveCascadingOptions, resolveDependsOnFields, CASCADE_OPTION_WIDGET_TYPES, EXPANDABLE_FIELD_TYPES, isValueStillOffered, isMissingForRequired, missingRequiredParts, isServerOwnedValue, isActionSwitchedOff, declaresUnitCode, quantityUnitCodePointers, withUnitCodePointer, type FieldRulePredicate } from '@object-ui/core';
 import type { FormSchema, FormField as FormFieldConfig, FormFieldTab, FormFieldPane, FieldCondition, SelectOption } from '@object-ui/types';
 import { useForm, type RefCallBack } from 'react-hook-form';
 import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage, FormDescription } from '../../ui/form';
@@ -40,16 +40,20 @@ import { FullscreenEditor } from '../../custom/fullscreen-editor';
 // the same direction, as `FullscreenEditor` above (objectui#3398 / PR #4193):
 // `fields` depends on `components`, never the reverse.
 import { CharacterCount } from '../../custom/character-count';
+import { textareaEndRoom } from './textareaEndRoom';
 import { cn } from '../../lib/utils';
 import React from 'react';
-import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, unmarkedRefusalLines } from '@object-ui/react';
+import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, saveOutcomeMessage, saveTooLargeMessage, unmarkedRefusalLines } from '@object-ui/react';
 import { createSafeTranslation } from '@object-ui/i18n';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
-import { currencyCodeFieldNames, useUsedCurrencyCodes, withUsedCurrencyCodes } from './usedCurrencyCodes';
+import { currencyCodeFieldNames, useUsedCurrencyCodes, withForeignCurrencyOnly, withUsedCurrencyCodes } from './usedCurrencyCodes';
 import { usePatchingUpdateActions } from './actionRequirements';
 import { declaresFieldRule, useObjectFormulaPlan, withoutUnservableVisibleWhen } from './objectFormulas';
 import { SuggestedFieldChangesContext, SuggestedFieldsContext } from './suggested-fields-context';
+import { hasOwn, isEmptyish, valuesEqualForDirty } from './formValueEquality';
+import { pickTargetsOf, useComputedDefaultLedger, useComputedDefaults } from './computedDefaults';
 import { FormSectionNavContext, type FormSectionNavItem, type FormSectionNavSink } from './section-nav-context';
+import { FormKeepsInputContext, FormLiveValuesContext, type FormLiveValuesSink } from './live-values-context';
 import { useSuggestFrom } from './suggestFrom';
 
 /**
@@ -59,11 +63,14 @@ import { useSuggestFrom } from './suggestFrom';
 function refusalContent(refusal: string | string[]): React.ReactNode {
   if (typeof refusal === 'string') return refusal;
   return (
-    <ul className="list-disc space-y-1 pl-4">
+    <ul className="list-disc space-y-1 ps-4">
       {refusal.map((line, i) => <li key={i}>{line}</li>)}
     </ul>
   );
 }
+
+/** The warning tone of a banner that asks to try again: nothing entered is wrong. */
+const NOTICE_TONE = 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground [&>svg]:text-warning-subtle-foreground';
 
 /**
  * Whether a `section-divider` row draws anything: a heading, a blurb, or both.
@@ -337,6 +344,22 @@ function SectionNavReporter({ sink, items }: { sink: FormSectionNavSink; items: 
 }
 
 /**
+ * Hands the form's values to the host's sink (objectstack#45389) when their
+ * content changes. A component of its own, like {@link SectionNavReporter}: the
+ * report is an effect after commit, and a form nobody listens to compares
+ * nothing.
+ */
+function LiveValuesReporter({ sink, values }: { sink: FormLiveValuesSink; values: Record<string, unknown> }) {
+  const signature = JSON.stringify(values);
+  React.useEffect(() => {
+    sink(values);
+    // `signature` stands for `values`, a new object on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sink, signature]);
+  return null;
+}
+
+/**
  * Pane sizes in the JSON protocol are percentages of the group (spec `splitSize`,
  * `FormFieldPane` in `@object-ui/types`). react-resizable-panels v4 reads a bare
  * NUMBER as pixels, so the number is handed over as an explicit `%` string —
@@ -560,6 +583,12 @@ const useSafeFormTranslation = createSafeTranslation(
     // English literal this replaced.
     'fields.options.empty': 'No options available',
     'validation.required': '{{field}} is required',
+    'validation.requiredParts': '{{field}} must include {{parts}}',
+    'fields.address.street': 'Street Address',
+    'fields.address.city': 'City',
+    'fields.address.state': 'State / Province',
+    'fields.address.postalCode': 'ZIP / Postal Code',
+    'fields.address.country': 'Country',
     'validation.minLength': '{{field}} must be at least {{min}} characters',
     'validation.maxLength': '{{field}} must be at most {{max}} characters',
     'validation.min': '{{field}} must be at least {{min}}',
@@ -621,24 +650,7 @@ const useSafeFormTranslation = createSafeTranslation(
 // compute dirtiness ourselves with a comparison that treats all empty-ish
 // values as equivalent, so only a genuine edit (empty <-> meaningful, or one
 // meaningful value -> another) counts.
-const isEmptyish = (v: unknown): boolean =>
-  v === undefined ||
-  v === null ||
-  v === '' ||
-  (Array.isArray(v) && v.length === 0);
-
-const valuesEqualForDirty = (a: unknown, b: unknown): boolean => {
-  if (isEmptyish(a) && isEmptyish(b)) return true;
-  try {
-    return JSON.stringify(a) === JSON.stringify(b);
-  } catch {
-    return a === b;
-  }
-};
-
-/** Own-property test — a field can legitimately be named `constructor`. */
-const hasOwn = (o: Record<string, unknown>, k: string): boolean =>
-  Object.prototype.hasOwnProperty.call(o ?? {}, k);
+// The comparison itself is in `formValueEquality.ts`.
 
 const computeDirty = (
   baseline: Record<string, unknown>,
@@ -673,6 +685,29 @@ const BOOLEAN_WIDGET_TYPES = new Set([
  */
 const resolveWidgetType = (f: any): string =>
   resolveRenderableWidget(f?.type, f?.widget, f?.field?.widget);
+
+/**
+ * What a field nobody answered reads as: `false` for a two-state control, which
+ * has no third state, unless the server fills it on insert; else nothing.
+ */
+const untouchedReading = (f: any, isCreateForm: boolean): false | null =>
+  BOOLEAN_WIDGET_TYPES.has(resolveWidgetType(f)) && !isServerOwnedValue(f, isCreateForm) ? false : null;
+
+/**
+ * The marker of a RULES-ONLY row (objectstack#44660): a field that another part
+ * of the host's form draws, such as another step of a wizard. This form's rules
+ * read it as untouched while the form holds no value for it. That reading is no
+ * form value: nothing submits it, and a lookup pick finds the field empty. The
+ * marker is the function that is told the reading, so the host can judge its
+ * own rules on the same one; metadata cannot carry it.
+ *
+ * The row's own `visibleWhen` / `visibleOn` is judged here for one thing: a
+ * value the form holds for it is cleared when a change made here hides it, as
+ * the one-page form clears it (objectstack#45181). A broken rule of the row is
+ * the host's to refuse, when it draws the row or judges the whole form.
+ */
+const rulesOnlyReader = (f: any): ((reading: false | null) => void) | undefined =>
+  typeof f?.readForRules === 'function' ? f.readForRules : undefined;
 
 /**
  * The first widget hint that can render, else `type` — objectui#12110 item 2.
@@ -1356,7 +1391,7 @@ function renderFieldDescription(
           for the serverDefaultHint's reason: it is announced with the field. */}
       {suggestedHint && (
         <span
-          className="mb-0.5 mr-1.5 inline-flex items-center rounded-sm bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary"
+          className="mb-0.5 me-1.5 inline-flex items-center rounded-sm bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary"
           data-ai-suggested="true"
         >
           {suggestedHint}
@@ -1365,7 +1400,7 @@ function renderFieldDescription(
       {/* objectstack#28106 — on an edit form, the stored value the suggestion
           replaces: the control shows the after, this line the before. */}
       {suggestedHint && suggestedBefore && (
-        <span className="mb-0.5 mr-1.5 inline-block text-xs" data-ai-before="true">
+        <span className="mb-0.5 me-1.5 inline-block text-xs" data-ai-before="true">
           {suggestedBefore}
         </span>
       )}
@@ -1629,11 +1664,11 @@ function FullscreenTextarea({
     <div className="relative">
       <Textarea
         placeholder={placeholder}
-        // The right padding reserves room for the expand button; with no button
-        // rendered there is nothing to reserve, and the control should look
-        // exactly like the plain read-only textarea the non-fullscreen exit
-        // renders.
-        className={cn(!readOnly && 'pr-10', className)}
+        // The end padding reserves room for the expand button and the counter;
+        // with neither rendered there is nothing to reserve, and the control
+        // should look exactly like the plain read-only textarea the
+        // non-fullscreen exit renders.
+        className={cn((!readOnly || maxLength) && textareaEndRoom(maxLength), className)}
         value={value ?? ''}
         onChange={(e) => safeOnChange(e.target.value)}
         {...rest}
@@ -1652,7 +1687,7 @@ function FullscreenTextarea({
           is threshold-gated and debounced inside the primitive.
 
           Positioned to clear the expand button when there is one: the button
-          occupies the top-right corner, the digits the bottom-right, which is
+          occupies the top end corner, the digits the bottom end, which is
           why this className is not simply the registered widget's.
         */
         <CharacterCount
@@ -1660,7 +1695,7 @@ function FullscreenTextarea({
           maxLength={maxLength}
           descriptionId={descriptionId}
           announceNearLimit
-          className="absolute bottom-2 right-2 text-xs text-gray-400"
+          className="absolute bottom-2 end-2 text-xs text-gray-400"
           testId="form-textarea-character-count"
         />
       ) : null}
@@ -1811,7 +1846,8 @@ function BuiltinTextarea({
   const control = (
     <Textarea
       placeholder={placeholder}
-      className={className}
+      // A full line stops before the counter; no counter, no room kept.
+      className={cn(maxLength && textareaEndRoom(maxLength), className)}
       {...rest}
       maxLength={maxLength}
       // After the spread so the composed value wins over the raw host one.
@@ -1837,7 +1873,7 @@ function BuiltinTextarea({
         maxLength={maxLength}
         descriptionId={descriptionId}
         announceNearLimit
-        className="absolute bottom-2 right-2 text-xs text-gray-400"
+        className="absolute bottom-2 end-2 text-xs text-gray-400"
         testId="form-textarea-character-count"
       />
     </div>
@@ -2065,14 +2101,46 @@ ComponentRegistry.register('form',
       let added = false;
       for (const f of fields as any[]) {
         if (typeof f?.name !== 'string') continue;
-        if (hasOwn(seeded, f.name)) continue;
-        if (!BOOLEAN_WIDGET_TYPES.has(resolveWidgetType(f))) continue;
-        if (isServerOwnedValue(f, isCreateForm)) continue;
+        if (hasOwn(seeded, f.name) || rulesOnlyReader(f)) continue;
+        if (untouchedReading(f, isCreateForm) !== false) continue;
         seeded[f.name] = false;
         added = true;
       }
       return added ? seeded : authoredDefaultValues;
     }, [authoredDefaultValues, fields, isCreateForm]);
+
+    // The rules-only rows (`rulesOnlyReader`) and what each reads as. The host
+    // is told once per set of rows, before anybody can submit.
+    const rulesOnlyReadings = React.useMemo(() => {
+      const out = new Map<string, false | null>();
+      for (const f of fields as any[]) {
+        if (typeof f?.name === 'string' && rulesOnlyReader(f)) out.set(f.name, untouchedReading(f, isCreateForm));
+      }
+      return out;
+    }, [fields, isCreateForm]);
+
+    // The two-state fields of a create form, drawn here or rules-only, whose
+    // empty state is `false`. A `null` in one is read as "no" by the rules
+    // (`ruleRecord`): CEL cannot negate `null`, so a right rule would count as
+    // broken and hold the save (objectstack#45181).
+    const twoStateFieldNames = React.useMemo(() => {
+      const out = new Set<string>();
+      if (!isCreateForm) return out;
+      for (const f of fields as any[]) {
+        if (typeof f?.name === 'string' && untouchedReading(f, isCreateForm) === false) out.add(f.name);
+      }
+      return out;
+    }, [fields, isCreateForm]);
+    // Those that were empty when a lookup pick answered them `false`, because its
+    // record says nothing (`onAutofill`). A later pick still finds them empty
+    // (`heldRecord`), until something else is answered.
+    const emptyPickFillsRef = React.useRef(new Set<string>());
+    React.useLayoutEffect(() => {
+      for (const f of fields as any[]) {
+        const reading = rulesOnlyReadings.get(f?.name);
+        if (reading !== undefined) rulesOnlyReader(f)?.(reading);
+      }
+    }, [fields, rulesOnlyReadings]);
 
     // Initialize react-hook-form. `shouldFocusError: false` because RHF's
     // native focus-on-error only works for fields whose registered ref is a
@@ -2090,8 +2158,24 @@ ComponentRegistry.register('form',
     const formRef = React.useRef<HTMLFormElement>(null);
 
     const [isSubmitting, setIsSubmitting] = React.useState(false);
+    // The server's reasons on fields that draw no input, as [name, message],
+    // held while client validation judges the next attempt (`handleSubmit`).
+    // Validation is asynchronous, so the section counts read these too: a count
+    // must not drop and come back while the attempt is being refused
+    // (objectstack#44660).
+    const [heldServerErrors, setHeldServerErrors] = React.useState<ReadonlyArray<readonly [string, string | undefined]>>([]);
+    // The invalid handler runs from a closure made before they were set.
+    const heldServerErrorsRef = React.useRef(heldServerErrors);
     /** One string, or one line per reason the refusal could not mark inline. */
     const [submitError, setSubmitError] = React.useState<string | string[] | null>(null);
+    /**
+     * The banner above says "try again" instead of a failure, and is drawn as a
+     * warning: the environment was starting and executed nothing
+     * (`notExecuted`, objectstack#43218), or what was entered is fine and the
+     * save itself did not come through (`outcome`, objectstack#44545). Read only
+     * beside `submitError`, set with it by `raiseRefusal`.
+     */
+    const [submitNotice, setSubmitNotice] = React.useState<'notExecuted' | 'outcome' | undefined>();
     /**
      * The sonner id every OUTCOME toast of THIS form is published under.
      *
@@ -2123,6 +2207,8 @@ ComponentRegistry.register('form',
     // navigation click always acts on the row as it now stands. A ref: nothing
     // renders off it.
     const sectionNavSink = React.useContext(FormSectionNavContext);
+    const liveValuesSink = React.useContext(FormLiveValuesContext);
+    const keepsInput = React.useContext(FormKeepsInputContext);
     const sectionRowsRef = React.useRef<Map<string, { collapsed: boolean; toggle?: () => void }> | undefined>(undefined);
     const sectionRows = (sectionRowsRef.current ??= new Map<string, { collapsed: boolean; toggle?: () => void }>());
     /**
@@ -2135,9 +2221,10 @@ ComponentRegistry.register('form',
      */
     const submitBannerRef = React.useRef<HTMLDivElement>(null);
     const [refusalRaised, setRefusalRaised] = React.useState(0);
-    const raiseRefusal = (message: string | string[]) => {
+    const raiseRefusal = (message: string | string[], notice?: 'notExecuted' | 'outcome') => {
       toast.dismiss(outcomeToastId);
       setSubmitError(message);
+      setSubmitNotice(notice);
       setRefusalRaised((n) => n + 1);
     };
     React.useEffect(() => {
@@ -2199,13 +2286,32 @@ ComponentRegistry.register('form',
         for (const k of Object.keys(previousRecord)) out[k] = previousRecord[k];
       }
       for (const k of Object.keys(watched)) if (watched[k] !== undefined) out[k] = watched[k];
+      for (const name of twoStateFieldNames) if (out[name] === null) out[name] = false;
       // The object's formulas over that record, each after the formulas it
       // reads (objectstack#35033): a rule reading one is judged on the value
       // the written record would serve, not the one last read. Rules only —
       // the submit payload is built from the form values, never from here.
       return formulaPlan ? formulaPlan.compute(out) : out;
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fields, previousRecord, formulaPlan, JSON.stringify(watched)]);
+    }, [fields, previousRecord, formulaPlan, twoStateFieldNames, JSON.stringify(watched)]);
+
+    // The record the WIDGETS read. A `false` that only the rules read is nobody's
+    // value, and neither is one a pick wrote for want of an answer, so a lookup
+    // pick, which fills only an empty field, must find the field empty.
+    const heldRecord = React.useMemo(() => {
+      const unheld = [...twoStateFieldNames].filter(
+        (name) => isEmptyish(watched[name]) || (watched[name] === false && emptyPickFillsRef.current.has(name)),
+      );
+      if (unheld.length === 0) return ruleRecord;
+      return { ...ruleRecord, ...Object.fromEntries(unheld.map((name) => [name, null])) };
+      // `watched` is a new object on every render; `ruleRecord` follows its content.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [ruleRecord, twoStateFieldNames]);
+    React.useEffect(() => {
+      for (const name of emptyPickFillsRef.current) {
+        if (!isEmptyish(watched[name]) && watched[name] !== false) emptyPickFillsRef.current.delete(name);
+      }
+    });
 
     // Fields this form has resolved to READ-ONLY for the record as it now
     // stands — the exact set an UPDATE must not carry (objectui#3484).
@@ -2313,7 +2419,9 @@ ComponentRegistry.register('form',
         const visibleWhen = (f as any).visibleWhen;
         const visibleOn = (f as any).visibleOn;
         const uiReadonlyWhen = isCreateForm ? undefined : (f as any).uiReadonlyWhen;
-        if (uiReadonlyWhen != null && visibleWhen == null && f.type !== 'section-divider') {
+        // A rules-only row's broken rule is the host's to refuse (`rulesOnlyReader`).
+        const rulesOnly = rulesOnlyReader(f) !== undefined;
+        if (uiReadonlyWhen != null && visibleWhen == null && f.type !== 'section-divider' && !rulesOnly) {
           // `readonlyWhen` rides along so the verdict short-circuits exactly as
           // on the `visibleWhen` path below: a field the server lock already
           // holds never has its hand lock judged, so it never blocks the save.
@@ -2350,8 +2458,8 @@ ComponentRegistry.register('form',
             // predicate is reported once, against the field.
             `field '${name}'`,
           );
-          if (st.faults.visibleWhen !== undefined && f.type !== 'section-divider') faulted.push(name);
-          if (st.faults.uiReadonlyWhen !== undefined && f.type !== 'section-divider') faultedHandLock.push(name);
+          if (st.faults.visibleWhen !== undefined && f.type !== 'section-divider' && !rulesOnly) faulted.push(name);
+          if (st.faults.uiReadonlyWhen !== undefined && f.type !== 'section-divider' && !rulesOnly) faultedHandLock.push(name);
           if (!st.visible || (gate && !sectionGateVisible(f, ruleRecord, previousRecord, predicateScope))) {
             hidden.add(name);
             continue;
@@ -2719,16 +2827,18 @@ ComponentRegistry.register('form',
      * config (not hidden, read-only or disabled), so the person sees every
      * change and can undo it. A proposal for any other field is left out.
      */
-    const { drawnFieldNames, changeableFieldNames } = React.useMemo(() => {
+    const { drawnFieldNames, shownFieldNames, changeableFieldNames } = React.useMemo(() => {
       const drawn = new Set<string>();
+      const shown = new Set<string>();
       const changeable = new Set<string>();
       for (const f of fields as FormFieldConfig[]) {
-        if (!f?.name || f.type === 'section-divider' || f.type === 'form-slot') continue;
+        if (!f?.name || f.type === 'section-divider' || f.type === 'form-slot' || rulesOnlyReader(f)) continue;
         drawn.add(f.name);
+        if (!f.hidden) shown.add(f.name);
         if (f.hidden || (f as any).readonly === true || f.disabled === true) continue;
         changeable.add(f.name);
       }
-      return { drawnFieldNames: drawn, changeableFieldNames: changeable };
+      return { drawnFieldNames: drawn, shownFieldNames: shown, changeableFieldNames: changeable };
     }, [fields]);
 
     /** Field name → the tab that owns it (first claim wins). */
@@ -2942,7 +3052,7 @@ ComponentRegistry.register('form',
         // runs on its own wherever no option widget prunes first — a field
         // `visibleWhen` keeps unmounted, the built-in `select` branch — so
         // `undefined` here saved the stale pair this effect exists to drop.
-        if (!isValueStillOffered(current, visible)) {
+        if (!isValueStillOffered(current, visible, opts)) {
           form.setValue(name, Array.isArray(current) ? [] : null, {
             shouldValidate: false,
             shouldDirty: true,
@@ -2951,6 +3061,9 @@ ComponentRegistry.register('form',
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [ruleRecord, predicateScope]);
+
+    // Whose value each computed default's field holds (`computedDefaults.ts`).
+    const computedDefaults = useComputedDefaultLedger();
 
     // Clear-on-hide (`6a449fc49`) — the field's own `visibleWhen` turning it
     // invisible clears its value.
@@ -2993,6 +3106,12 @@ ComponentRegistry.register('form',
     // explicit `null` and suppress the server-side default the author declared
     // (#4069).
     //
+    // The object's formulas are read after the first pass (`useObjectFormulaPlan`).
+    // Until they land, a rule reading one is a fault and shows its field. The
+    // pass in which they land turns such a field hidden with nobody having
+    // changed anything, so it records a baseline as the first pass does
+    // (objectstack#45181).
+    //
     // A cleared field that comes back into view comes back EMPTY: this is a
     // clear, not a stash. Re-hiding it then writes nothing (the value is
     // already empty), so the pair cannot oscillate.
@@ -3024,13 +3143,16 @@ ComponentRegistry.register('form',
     // the cascade, not a new user action) names its fields together with that
     // pass's. Any edit in between starts a fresh list.
     const previouslyHiddenFieldNames = React.useRef<Set<string> | undefined>(undefined);
+    const formulasLandedRef = React.useRef(formulaPlan !== undefined);
     const lastClearNotice = React.useRef<
       { names: string[]; values: Record<string, unknown> } | undefined
     >(undefined);
     React.useEffect(() => {
       const before = previouslyHiddenFieldNames.current;
       previouslyHiddenFieldNames.current = conditionallyHiddenFieldNames;
-      if (!before) return;
+      const formulasJustLanded = !formulasLandedRef.current && formulaPlan !== undefined;
+      if (formulasJustLanded) formulasLandedRef.current = true;
+      if (!before || formulasJustLanded) return;
       const prior = lastClearNotice.current;
       const chained =
         prior !== undefined &&
@@ -3039,6 +3161,9 @@ ComponentRegistry.register('form',
       const cleared: string[] = [];
       for (const name of conditionallyHiddenFieldNames) {
         if (before.has(name)) continue;
+        // A computed default the form shows is nobody's input: the insert would
+        // store the same value for the absent key (objectstack#44589).
+        if (computedDefaults.owns(name)) continue;
         const current = form.getValues(name);
         if (current === undefined || current === null || current === '') continue;
         form.setValue(name, Array.isArray(current) ? [] : null, {
@@ -3077,11 +3202,19 @@ ComponentRegistry.register('form',
     // value so a genuine change (e.g. an edit-mode record finishing loading)
     // still resets, while identity churn is ignored.
     const lastDefaultsKey = React.useRef<string | undefined>(undefined);
+    // The same for the caller's own values, without the `false` this renderer seeds.
+    const lastAuthoredKey = React.useRef<string | undefined>(undefined);
     // The pristine snapshot the dirty check compares against. Kept in sync with
     // whatever we last reset the form to (initial defaults, or a loaded record).
     const baselineRef = React.useRef<Record<string, unknown>>(
       (defaultValues ?? {}) as Record<string, unknown>,
     );
+    // The names of the last reset whose `false` this renderer seeded, and its
+    // rules-only rows: the carry below reads both.
+    const lastSeedsRef = React.useRef<{ seeded: ReadonlySet<string>; rulesOnly: ReadonlySet<string> }>({
+      seeded: new Set(),
+      rulesOnly: new Set(),
+    });
     // The window in which a `defaultValues` reset is running. The two
     // value-notification channels below — `onChange` and the `form_change`
     // `onAction` — read it, so that what they report across a reset is stated
@@ -3157,8 +3290,19 @@ ComponentRegistry.register('form',
     React.useLayoutEffect(() => {
       let key: string;
       try { key = JSON.stringify(defaultValues ?? {}); } catch { key = String(Date.now()); }
+      const authored = (authoredDefaultValues ?? {}) as Record<string, unknown>;
+      const last = lastSeedsRef.current;
+      const seeds = {
+        seeded: new Set(Object.keys(defaultValues ?? {}).filter((name) => !hasOwn(authored, name))),
+        rulesOnly: new Set(rulesOnlyReadings.keys()),
+      };
+      lastSeedsRef.current = seeds;
       if (lastDefaultsKey.current === key) return;
       lastDefaultsKey.current = key;
+      let authoredKey: string | undefined;
+      try { authoredKey = JSON.stringify(authored); } catch { authoredKey = undefined; }
+      const callerSpoke = authoredKey === undefined || lastAuthoredKey.current !== authoredKey;
+      lastAuthoredKey.current = authoredKey;
       const incoming = (defaultValues ?? {}) as Record<string, unknown>;
       const outgoing = baselineRef.current;
       // `reset()` replaces the WHOLE record, so it also blanks fields the
@@ -3184,12 +3328,32 @@ ComponentRegistry.register('form',
           // without re-entering their loading branch, so record B lands in the
           // still-mounted form and must not inherit an abandoned edit to A);
           // and a field the caller withdraws stops being the user's.
-          !hasOwn(incoming, name) &&
-          !hasOwn(outgoing, name) &&
+          // A baseline key only a computed default put there is no opinion of
+          // the caller's: a value typed over that default is carried.
+          // Nor is a `false` this renderer seeded, where the field moves between
+          // a drawn row and a rules-only one (a wizard's step boundary): a tick
+          // is carried as typed text is (objectstack#44660).
+          //
+          // And where the caller's values did not change at all, only which
+          // fields this renderer seeds did (a wizard's step opened from the step
+          // list), the caller said nothing new about any field: every change
+          // made here is carried, a cleared field among them
+          // (objectstack#45181).
+          //
+          // A host whose form stays on one record says so
+          // (`FormKeepsInputContext`): there every change made here is carried
+          // too, whatever the caller now says about the field.
+          (!callerSpoke || keepsInput ||
+            ((!hasOwn(incoming, name) || (seeds.seeded.has(name) && last.rulesOnly.has(name))) &&
+              (!hasOwn(outgoing, name) ||
+                computedDefaults.joinedBaseline(name) ||
+                (last.seeded.has(name) && seeds.rulesOnly.has(name))))) &&
           // The same empty-ish comparison the dirty check uses, so a widget
           // normalizing its own empty value on mount ('' -> null, undefined ->
           // '') is not mistaken for input and does not keep a field alive.
-          !valuesEqualForDirty(outgoing[name], value),
+          !valuesEqualForDirty(outgoing[name], value) &&
+          // The caller now says what was typed: no change any more.
+          !(keepsInput && valuesEqualForDirty(incoming[name], value)),
       );
       // Set the baseline before resetting: `reset`/`setValue` notify the watcher
       // below synchronously, and it reads this to compute dirtiness.
@@ -3233,6 +3397,20 @@ ComponentRegistry.register('form',
       applySuggestedChanges(baselineRef.current);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [drawnFieldNames, suggestedChanges]);
+
+    // Below the reset, whose values it fills over; above the dirty watcher,
+    // which reads the baseline it keeps (objectstack#44589).
+    useComputedDefaults({
+      form,
+      ledger: computedDefaults,
+      watched,
+      shownFieldNames,
+      hiddenFieldNames: conditionallyHiddenFieldNames,
+      defaultValues: defaultValues as Record<string, unknown> | undefined,
+      baselineRef,
+      resetInFlightRef,
+      openingFillInFlightRef,
+    });
 
     // Watch for form changes - only track changes when onAction is available.
     // LAYOUT effect to stay in the same phase as the `defaultValues` reset
@@ -3399,6 +3577,8 @@ ComponentRegistry.register('form',
         try {
           for (const [name, parents] of lookups) {
             if (name === origin) continue;
+            // A computed default follows its inputs by itself.
+            if (computedDefaults.owns(name)) continue;
             if (parents.every((parent) => valuesEqualForDirty(before[parent], now[parent]))) continue;
             const current = form.getValues(name);
             if (isEmptyish(current)) continue;
@@ -3445,7 +3625,13 @@ ComponentRegistry.register('form',
       const target = fieldWrapper(name);
       if (target) {
         target.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-        const focusable = target.querySelector<HTMLElement>(
+        // An address is one field with five inputs: go to the first required
+        // part left blank. Read from the inputs, because the errors under them
+        // are not drawn yet when a refused submit asks.
+        const blankPart = target.querySelector('[data-slot="address-parts"]')
+          ? [...target.querySelectorAll<HTMLInputElement>('input[aria-required="true"]')].find((el) => el.value.trim() === '')
+          : undefined;
+        const focusable = blankPart ?? target.querySelector<HTMLElement>(
           'input:not([type="hidden"]), select, textarea, button, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]',
         );
         focusable?.focus?.({ preventScroll: true });
@@ -3513,11 +3699,17 @@ ComponentRegistry.register('form',
       return undrawn;
     };
 
+    const holdServerErrors = (errors: ReadonlyArray<readonly [string, string | undefined]>) => {
+      heldServerErrorsRef.current = errors;
+      setHeldServerErrors(errors);
+    };
+
     // Handle form submission — react-hook-form's validation, then the write.
     // Reached only through `handleSubmit` below, which refuses first on a
     // faulted `visibleWhen`.
     const submitThroughValidation = form.handleSubmit(async (data) => {
       setIsSubmitting(true);
+      holdServerErrors([]);
       setSubmitError(null);
       // …and the toast twin of that banner (objectui#7252). Both belong to the
       // previous attempt and both are stale now; the toast outliving it is what
@@ -3584,6 +3776,32 @@ ComponentRegistry.register('form',
           form.reset();
         }
       } catch (error) {
+        // The environment was still starting and executed nothing
+        // (objectstack#43218): every value stays, Save is offered again, and
+        // the banner says the save was not submitted. Nothing is sent again by
+        // itself. Read first: the answer names no field and denies nothing.
+        // A host that draws its own submit and hands no label leaves it unknown.
+        const notExecuted = notExecutedSaveMessage(error, t, {
+          button: submitLabel ?? (showSubmit ? t('common.submit') : null),
+        });
+        if (notExecuted) {
+          raiseRefusal(notExecuted, 'notExecuted');
+          return;
+        }
+        // The record and its lines are more changes than one save takes, so
+        // none was written (objectstack#45358). It names no field either.
+        const tooLarge = saveTooLargeMessage(error, t);
+        if (tooLarge) {
+          raiseRefusal(tooLarge);
+          return;
+        }
+        // Not known yet, stored by an earlier attempt, others are saving, or too
+        // much for one save (objectstack#44545): nothing entered here is wrong.
+        const outcome = saveOutcomeMessage(error, t, { inForm: true });
+        if (outcome) {
+          raiseRefusal(outcome, 'outcome');
+          return;
+        }
         // The server can reject field-by-field: `@objectstack/objectql`'s
         // validators throw `VALIDATION_FAILED` with `fields[]`, and both the
         // REST layer and the runtime dispatcher serve it as a 400 with those
@@ -3677,9 +3895,9 @@ ComponentRegistry.register('form',
       // per-field errors render inline, but in long forms the offending field
       // is often scrolled out of view — the user clicks 创建 and sees nothing
       // happen. Move focus to the first offender so the feedback is visible
-      // regardless of scroll position. Every name here has a drawn input:
-      // react-hook-form validates only mounted controls, and an undrawn field
-      // is unmounted, so the returned list is always empty on this path.
+      // regardless of scroll position. Every name react-hook-form reports has a
+      // drawn input: it validates only mounted controls, and an undrawn field
+      // is unmounted.
       //
       // This attempt's outcome is those inline messages, so whatever outcome
       // the form showed before it — the previous attempt's banner and its toast
@@ -3688,7 +3906,15 @@ ComponentRegistry.register('form',
       // toast used to do that by superseding the same id.
       setSubmitError(null);
       toast.dismiss(outcomeToastId);
-      announceFieldErrors(Object.keys(validationErrors || {}));
+      // Nothing was sent, so the server's reason on a field that draws no input
+      // still stands: put it back, and its section or tab stays marked. A drawn
+      // field was just judged anew.
+      const standing = heldServerErrorsRef.current.filter(([name]) => !hasOwn(validationErrors, name));
+      for (const [name, message] of standing) form.setError(name, { type: 'server', message });
+      holdServerErrors([]);
+      announceFieldErrors([
+        ...new Set([...Object.keys(validationErrors || {}), ...standing.map(([name]) => name)]),
+      ]);
     });
 
     /**
@@ -3748,6 +3974,21 @@ ComponentRegistry.register('form',
         setRejectedFieldNames(faultedUiReadonlyWhenFieldNames);
         return Promise.resolve();
       }
+      // The server's verdict on the previous attempt is not this one's.
+      // react-hook-form re-judges only mounted controls, so on a row that draws
+      // no input (a `hidden` one, a collapsed section's) the error would stay
+      // and hold every later submit (objectstack#44660). Held, not dropped: the
+      // section counts keep reading it, and an attempt that client validation
+      // blocks puts it back (above).
+      // A second press while the first is still being judged keeps what it held.
+      const held = heldServerErrorsRef.current.filter(([name]) => !fieldWrapper(name));
+      for (const f of fields as FormFieldConfig[]) {
+        const error = f?.name ? form.getFieldState(f.name).error : undefined;
+        if (error?.type !== 'server') continue;
+        if (!fieldWrapper(f.name)) held.push([f.name, error.message]);
+        form.clearErrors(f.name);
+      }
+      holdServerErrors(held);
       return submitThroughValidation(event);
     };
 
@@ -3816,6 +4057,11 @@ ComponentRegistry.register('form',
     // reasons `requiredMessages` gives: read by a validator at call time.
     const invalidInputMessagesRef = React.useRef<Map<string, string> | undefined>(undefined);
     const invalidInputMessages = (invalidInputMessagesRef.current ??= new Map<string, string>());
+    // Per field name, the refusal of an address that lacks parts its
+    // `requiredParts` lists, or `null` for one that lacks none. Republished on
+    // every render like `requiredMessages`, and read at call time likewise.
+    const requiredPartsChecksRef = React.useRef<Map<string, (value: unknown) => string | null> | undefined>(undefined);
+    const requiredPartsChecks = (requiredPartsChecksRef.current ??= new Map<string, (value: unknown) => string | null>());
 
     // --- Field rendering ---------------------------------------------------
     // Renders ONE field row (or a virtual section divider). Hoisted out of the
@@ -4043,6 +4289,31 @@ ComponentRegistry.register('form',
       } else {
         requiredMessages.delete(name);
       }
+      // An address judged part by part, whether or not the field is required.
+      // On an edit form the stored address rests under the rule until it is
+      // changed: the save leaves an unchanged field out, and the server does
+      // not judge a field a write leaves out (ADR-0113).
+      const requiredParts = (fieldProps.field as { requiredParts?: readonly string[] } | undefined)?.requiredParts;
+      if (requiredParts?.length && !readonly) {
+        requiredPartsChecks.set(name, (value) => {
+          if (previousRecord && valuesEqualForDirty(previousRecord[name], value)) return null;
+          const missing = missingRequiredParts(requiredParts, value);
+          if (missing.length === 0) return null;
+          const partNames: Record<string, string> = {
+            street: t('fields.address.street'),
+            city: t('fields.address.city'),
+            state: t('fields.address.state'),
+            postalCode: t('fields.address.postalCode'),
+            country: t('fields.address.country'),
+          };
+          return t('validation.requiredParts', {
+            field: label || name,
+            parts: missing.map((part) => partNames[part] ?? part).join(t('validation.formInvalidJoiner')),
+          });
+        });
+      } else {
+        requiredPartsChecks.delete(name);
+      }
       const authoredValidate = rules.validate;
       rules.validate = {
         // Text the widget could not parse was never written, so the value
@@ -4062,6 +4333,7 @@ ComponentRegistry.register('form',
           if (requiredMessage === undefined) return true;
           return !isMissingForRequired(value) || requiredMessage;
         },
+        requiredParts: (value: unknown) => requiredPartsChecks.get(name)?.(value) ?? true,
       };
 
       // Localize the standard validation messages emitted by
@@ -4367,7 +4639,7 @@ ComponentRegistry.register('form',
                     // a11y attributes must not double as test hooks, which is
                     // how this one survived as long as it did.
                     <span
-                      className="text-destructive ml-1"
+                      className="text-destructive ms-1"
                       data-required-marker="true"
                       aria-hidden="true"
                     >
@@ -4388,9 +4660,13 @@ ComponentRegistry.register('form',
                   // string); fall back to the field config itself when no
                   // metadata was stashed (standalone forms).
                   // A record-currency code field also carries the codes its
-                  // object's records already hold (`usedCurrencyCodes`).
+                  // object's records already hold (`usedCurrencyCodes`), and on
+                  // the exchange-rate form a mark that leaves the home currency out.
                   // A unit code field a quantity points at carries that pointer.
-                  field: withUnitCodePointer(withUsedCurrencyCodes(field.field || field, usedCurrencyCodes[name]), unitCodePointers.get(name)),
+                  field: withUnitCodePointer(
+                    withForeignCurrencyOnly(withUsedCurrencyCodes(field.field || field, usedCurrencyCodes[name]), schema.objectName),
+                    unitCodePointers.get(name),
+                  ),
                   ...formField,
                   inputType: fieldProps.inputType,
                   // The field's label, forwarded explicitly because the
@@ -4421,7 +4697,11 @@ ComponentRegistry.register('form',
                   // re-scope as the user picks the parent field in THIS
                   // form, not read a stale record snapshot. Forwarded to
                   // data-source widgets only (see stripRegisteredFieldProps).
-                  dependentValues: ruleRecord,
+                  //
+                  // A computed default in a target of this lookup's own
+                  // `lookupAutofill` reads as empty, so a pick fills over it:
+                  // the pick is the more specific answer (objectstack#44589).
+                  dependentValues: computedDefaults.withoutOwn(heldRecord, pickTargetsOf(field.field as Parameters<typeof pickTargetsOf>[0])),
                   // Field name → label for the SAME sibling fields
                   // `dependentValues` carries the values of, so a gated lookup
                   // can say "Select Account first" instead of naming the raw
@@ -4437,7 +4717,8 @@ ComponentRegistry.register('form',
                   // third-party / AI-authored widgets are written against.
                   //
                   // A widget consumes it for `aria-invalid` ONLY; the message
-                  // TEXT belongs to `<FormMessage/>` below. Both halves matter:
+                  // TEXT belongs to `<FormMessage/>` below (`AddressField` alone
+                  // also names the parts it lacks, under their inputs). Both halves matter:
                   // `aria-invalid` has to sit on the input element, which only
                   // the widget renders, and `<FormControl>`'s Slot does hand a
                   // correct `aria-invalid` down — but a widget that computes
@@ -4477,11 +4758,26 @@ ComponentRegistry.register('form',
                     !isCreateForm && CREATE_AUTOFILL_WIDGET_TYPES.has(normalizeFieldType(resolvedType))
                       ? undefined
                       : (patch: Record<string, unknown>, options?: { opening?: boolean }) => {
-                          if (options?.opening) baselineRef.current = { ...baselineRef.current, ...patch };
+                          // A pick owns what it fills, also when that equals the
+                          // computed default it replaces; one with nothing to
+                          // fill leaves that default shown (objectstack#44589).
+                          // A record that says nothing answers a yes/no field
+                          // with its empty state, the `false` this form opens
+                          // it at, never `null` (objectstack#45181).
+                          const writes: Array<[string, unknown]> = [];
+                          for (const [target, filled] of Object.entries(patch)) {
+                            if (isEmptyish(filled) && computedDefaults.owns(target)) continue;
+                            const saysNothing = isEmptyish(filled) && twoStateFieldNames.has(target);
+                            if (!saysNothing) emptyPickFillsRef.current.delete(target);
+                            else if (isEmptyish(heldRecord[target])) emptyPickFillsRef.current.add(target);
+                            writes.push([target, saysNothing ? false : filled]);
+                          }
+                          if (options?.opening) baselineRef.current = { ...baselineRef.current, ...Object.fromEntries(writes) };
                           const outerFill = openingFillInFlightRef.current;
                           openingFillInFlightRef.current = outerFill || !!options?.opening;
                           try {
-                            for (const [target, filled] of Object.entries(patch)) {
+                            for (const [target, filled] of writes) {
+                              computedDefaults.hold(target);
                               form.setValue(target, filled, {
                                 shouldDirty: !options?.opening,
                                 shouldValidate: !!form.getFieldState(target).error,
@@ -4620,7 +4916,18 @@ ComponentRegistry.register('form',
                   {t('form.aiRevert')}
                 </button>
               )}
-              <FormMessage />
+              {/* `AddressField` writes these two refusals under the inputs they
+                  name, so the line here is kept for screen readers alone: the
+                  control's `aria-describedby` points at it. */}
+              <FormMessage
+                className={
+                  requiredParts?.length &&
+                  normalizeFieldType(resolvedType) === 'address' &&
+                  (fieldState.error?.type === 'required' || fieldState.error?.type === 'requiredParts')
+                    ? 'sr-only'
+                    : undefined
+                }
+              />
             </FormItem>
           )}
         />
@@ -4680,7 +4987,7 @@ ComponentRegistry.register('form',
       // a fixed field drops out of its section's count as it revalidates.
       const errors = (form.formState.errors ?? {}) as Record<string, unknown>;
       const counts = new Map<string, number>();
-      for (const fieldName of Object.keys(errors)) {
+      for (const fieldName of new Set([...Object.keys(errors), ...heldServerErrors.map(([name]) => name)])) {
         const key = sectionKeyByField.get(fieldName);
         if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
       }
@@ -4767,8 +5074,12 @@ ComponentRegistry.register('form',
 
     return (
       // A form nested inside this one (a sub-form widget) reports into no
-      // sink: the host's navigation belongs to the outermost form.
+      // sink: the host's navigation belongs to the outermost form, and so do
+      // the values the host reads.
+      <FormLiveValuesContext.Provider value={null}>
+      <FormKeepsInputContext.Provider value={false}>
       <FormSectionNavContext.Provider value={null}>
+      {liveValuesSink && <LiveValuesReporter sink={liveValuesSink} values={watched} />}
       {sectionNavSink && <SectionNavReporter sink={sectionNavSink} items={sectionNavItems} />}
       <Form {...form}>
         <form
@@ -4784,7 +5095,12 @@ ComponentRegistry.register('form',
         >
           {/* Form Error Alert */}
           {submitError && (
-            <Alert ref={submitBannerRef} variant="destructive" className="mb-4">
+            <Alert
+              ref={submitBannerRef}
+              variant={submitNotice ? 'default' : 'destructive'}
+              className={cn('mb-4', submitNotice && NOTICE_TONE)}
+              data-form-not-executed={submitNotice === 'notExecuted' ? '' : undefined}
+            >
               <AlertCircle className="h-4 w-4" />
               <AlertDescription>{refusalContent(submitError)}</AlertDescription>
             </Alert>
@@ -4875,7 +5191,7 @@ ComponentRegistry.register('form',
                       {erroredFieldTabs.has(group.key) && (
                         <span
                           aria-hidden="true"
-                          className="ml-1.5 size-1.5 rounded-full bg-destructive"
+                          className="ms-1.5 size-1.5 rounded-full bg-destructive"
                         />
                       )}
                     </TabsTrigger>
@@ -4987,7 +5303,7 @@ ComponentRegistry.register('form',
                 disabled={isSubmitting || disabled}
                 className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
               >
-                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                 {submitLabel ?? t('common.submit')}
               </Button>
               )}
@@ -4996,6 +5312,8 @@ ComponentRegistry.register('form',
         </form>
       </Form>
       </FormSectionNavContext.Provider>
+      </FormKeepsInputContext.Provider>
+      </FormLiveValuesContext.Provider>
     );
   },
   {

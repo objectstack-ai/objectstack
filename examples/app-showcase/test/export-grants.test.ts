@@ -57,6 +57,8 @@ describe('showcase export grants', () => {
       showcase_guest_portal: [],
       showcase_field_ops_delegate: [],
       showcase_client_liaison: [],
+      showcase_employee_number_lock: [],
+      showcase_people_admin: [],
     });
   });
 });

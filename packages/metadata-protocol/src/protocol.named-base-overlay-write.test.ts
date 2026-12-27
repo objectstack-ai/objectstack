@@ -45,6 +45,7 @@ import { ObjectStackProtocolImplementation } from './protocol.js';
 import { NO_PACKAGE_SCOPED_READS } from './no-package-scoped-reads.testkit.js';
 import { namedBaseOverlayWriteRefusal } from './protocol-packaged-base-refusal.js';
 import { resetEnvWritableMetadataTypes } from './sys-metadata-repository.js';
+import { sortAsAsked, type EngineOrder } from './engine-order.testkit.js';
 
 /** A booted code package: read-only, with the namespace and version its pair is ensured from. */
 const BASE = 'com.acme.crm';
@@ -128,8 +129,9 @@ function makeProtocol({ pairInstalled = true }: { pairInstalled?: boolean } = {}
     const engine: any = {
         // A booted code package is read-only (`isWritablePackage` reads `manifests` first).
         manifests: new Map([[BASE, {}], [NO_PAIR_BASE, {}], [NO_PAIR_ID_BASE, {}], [NO_VERSION_BASE, {}]]),
-        async find(t: string, q?: { where?: Record<string, unknown>; limit?: number }) {
+        async find(t: string, q?: { where?: Record<string, unknown>; orderBy?: EngineOrder; limit?: number }) {
             const rows = table(t).filter((r) => matches(r, q?.where));
+            sortAsAsked(rows, q?.orderBy);
             return typeof q?.limit === 'number' ? rows.slice(0, q.limit) : rows;
         },
         async findOne(t: string, q: { where: Record<string, unknown> }) {
@@ -480,7 +482,12 @@ describe('a fresh install, the pair not yet ensured: an email template at a loca
 
         expect(resolveThrownHttpError(packageless)).toMatchObject({ status: 403, code: 'NOT_OVERRIDABLE' });
         expect(String(packageless.message)).toContain(`'${PAIR}' (?package=${PAIR})`);
-        expectClosed(namedBase, email.type, email.name, 'save');
+        expect(resolveThrownHttpError(namedBase)).toMatchObject({ status: 403, code: 'NOT_OVERRIDABLE' });
+        // The sentence names the step that creates the pair, in the room of the longer rule.
+        expect(String(namedBase.message)).toBe(`'${email.type}/${email.name}' ships in '${BASE}': save it into '${PAIR}' (?package=${PAIR}) `
+            + `(create that package first, with POST /api/v1/packages/${BASE}/ensure-customization), `
+            + `declaring overrides: { package: '${BASE}', basedOn }. The base takes none (ADR-0146 D1, D11); `
+            + '`os migrate packageless-overlays` moves a row bound to it.');
         expect(rows(email.type, email.name)).toEqual([]);
     });
 });
@@ -634,7 +641,7 @@ describe('the commit doors: restoring a row bound to the base is closed, removin
         expect(rows(VIEW.type, VIEW.name)).toEqual([]);
 
         tick();
-        const result = await protocol.revertCommit({ commitId: edit, packageId: BASE, actor: 'admin' });
+        const result = await protocol.revertCommit({ commitId: edit, packageId: BASE, actor: 'admin', laterEdits: 'replace' });
 
         expect(result).toMatchObject({ success: false, revertedCount: 0, failedCount: 1, reverted: [] });
         expect(result.failed).toEqual([expect.objectContaining({ type: VIEW.type, name: VIEW.name, code: 'NOT_OVERRIDABLE' })]);
@@ -680,7 +687,7 @@ describe('the commit doors: restoring a row bound to the base is closed, removin
         expect(rows(VIEW.type, VIEW.name)).toEqual([]);
 
         tick();
-        const result = await protocol.revertCommit({ commitId: edit, packageId: PAIR, actor: 'admin' });
+        const result = await protocol.revertCommit({ commitId: edit, packageId: PAIR, actor: 'admin', laterEdits: 'replace' });
 
         expect(result).toMatchObject({ success: true, revertedCount: 1, failed: [], reverted: [{ type: VIEW.type, name: VIEW.name, action: 'restored' }] });
         expect(rows(VIEW.type, VIEW.name)).toEqual([{ package_id: PAIR, state: 'active', label: 'PairFirst' }]);
@@ -694,7 +701,7 @@ describe('the commit doors: restoring a row bound to the base is closed, removin
         expect(await protocol.deleteMetaItem({ type: VIEW.type, name: VIEW.name, packageId: WRITABLE })).toMatchObject({ success: true });
 
         tick();
-        const result = await protocol.revertCommit({ commitId: edit, packageId: WRITABLE, actor: 'admin' });
+        const result = await protocol.revertCommit({ commitId: edit, packageId: WRITABLE, actor: 'admin', laterEdits: 'replace' });
 
         expect(result).toMatchObject({ success: true, revertedCount: 1, failed: [], reverted: [{ type: VIEW.type, name: VIEW.name, action: 'restored' }] });
         expect(rows(VIEW.type, VIEW.name)).toEqual([{ package_id: WRITABLE, state: 'active', label: 'First' }]);

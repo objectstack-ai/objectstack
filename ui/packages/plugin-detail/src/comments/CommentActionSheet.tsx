@@ -7,7 +7,7 @@
  */
 
 import * as React from 'react';
-import { Drawer, DrawerContent, DrawerDescription, DrawerTitle, cn } from '@object-ui/components';
+import { Drawer, DrawerDescription, DrawerTitle, FocusedDrawerContent, cn } from '@object-ui/components';
 import { Check, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { useDetailTranslation } from '../useDetailTranslation';
 import { DEFAULT_EMOJI_OPTIONS } from '../ReactionPicker';
@@ -20,7 +20,7 @@ export interface CommentActionSheetProps {
 }
 
 const ROW =
-  'flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-base text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-muted';
+  'flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-start text-base text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-muted';
 
 /**
  * The phone's comment actions (objectstack#36076 item 5): a sheet up from the
@@ -45,7 +45,7 @@ export const CommentActionSheet: React.FC<CommentActionSheetProps> = ({ actions,
   const title = t('detail.commentActions');
   return (
     <Drawer open={open} onOpenChange={(next) => !next && onClose()} shouldScaleBackground={false}>
-      <DrawerContent className="outline-none" data-comment-action-sheet="">
+      <FocusedDrawerContent data-comment-action-sheet="">
         <DrawerTitle className="sr-only">{title}</DrawerTitle>
         <DrawerDescription className="sr-only">{title}</DrawerDescription>
         <div className="px-3 pb-[max(env(safe-area-inset-bottom),1rem)] pt-2">
@@ -107,7 +107,7 @@ export const CommentActionSheet: React.FC<CommentActionSheetProps> = ({ actions,
             </button>
           )}
         </div>
-      </DrawerContent>
+      </FocusedDrawerContent>
     </Drawer>
   );
 };

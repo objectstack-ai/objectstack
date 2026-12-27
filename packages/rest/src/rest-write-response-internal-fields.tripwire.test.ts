@@ -335,6 +335,17 @@ const DISPOSITIONS: Record<string, Disposition> = {
       return call(b, 'POST', `${D}/:object/query`, { params: { object: 'vault' }, body: {} });
     },
   },
+  // [#44103] A READ over POST too. The rows leave on the stream, not through
+  // `res.json`, so what was written is what is scanned.
+  [`POST ${D}/:object/export`]: {
+    kind: 'driven', expectRecord: true,
+    invoke: async (b) => {
+      await seed(b);
+      const res = await call(b, 'POST', `${D}/:object/export`, { params: { object: 'vault' }, body: { format: 'json' } });
+      const { write } = res as unknown as { write: ReturnType<typeof vi.fn> };
+      return { body: [res.body, ...write.mock.calls.map(([chunk]) => chunk)] };
+    },
+  },
   // [#27627] A READ over POST as well: the record page payload's `record` is
   // `getData`'s answer, so the same read-path strip is asserted here.
   [`POST ${D}/:object/:id/page`]: {

@@ -50,8 +50,9 @@
  * - After a save that stopped, every item it held is listed with its outcome
  *   ({@link DesignModeItemResult}: saved, failed with the reason, or not
  *   sent), under the bar, until the next save, 「Cancel」 or a dismissal.
- * - 「Cancel」 drops every staged change and leaves the mode. Nothing staged
- *   was written, so there is nothing to undo.
+ * - 「Cancel」 drops every staged change and leaves the mode; the bar asks
+ *   first while anything is staged (objectstack#43645). Nothing staged was
+ *   written, so there is nothing to undo.
  * - With nothing staged, 「Save」 is off.
  * - A surface may also stage a change and save at once (`saveWith`): the
  *   change is committed with the rest, in the place its key holds, as if it
@@ -153,6 +154,13 @@ export interface DesignModeChangeOptions {
    * saved this change is not sent. A key nothing stages is ignored.
    */
   readonly references?: readonly string[];
+  /**
+   * objectstack#45521 — one sentence the bar says while this change is staged,
+   * in place of its general one: what is not saved, and whom it is for.
+   */
+  readonly note?: string;
+  /** What is said once a save has landed this change with everything else staged. */
+  readonly savedNote?: string;
 }
 
 /**
@@ -318,6 +326,8 @@ export interface DesignModeValue {
   readonly available: boolean;
   /** At least one change is staged. */
   readonly dirty: boolean;
+  /** What the staged changes say of themselves on the bar ({@link DesignModeChangeOptions.note}), in staged order. */
+  readonly notes: readonly string[];
   /**
    * The Studio list the mode was entered from, while it is on: the entry's
    * opening named it (objectstack#39375), and the bar draws a × back to it.
@@ -376,9 +386,11 @@ interface HeldMode {
   readonly results: readonly DesignModeItemResult[] | null;
   /** The Studio list the mode was entered from, kept while it is on. */
   readonly studioReturn: string | null;
+  /** `savedNote`s of what a save that stopped had landed: said once the rest is saved too. */
+  readonly landed: readonly string[];
 }
 
-const OFF: HeldMode = { app: null, changes: NO_CHANGES, opening: null, results: null, studioReturn: null };
+const OFF: HeldMode = { app: null, changes: NO_CHANGES, opening: null, results: null, studioReturn: null, landed: [] };
 
 /**
  * Whether `url` is a page of the app at `appBasePath` (`/apps/SEGMENT`), read
@@ -423,6 +435,13 @@ export function useDesignModeController({
   const results = on ? held.results : null;
   const studioReturn = active ? held.studioReturn : null;
   const dirty = changes.size > 0;
+  const notes = React.useMemo(() => {
+    const said = [...changes.values()].flatMap((change) => (change.note ? [change.note] : []));
+    // A change that says nothing of itself is still lost on a reload.
+    return said.length > 0 && said.length < changes.size
+      ? [...said, t('designMode.notKept', { defaultValue: 'Unsaved changes are not kept if the page reloads.' })]
+      : said;
+  }, [changes, t]);
 
   const heldRef = React.useRef(held);
   React.useLayoutEffect(() => {
@@ -550,11 +569,16 @@ export function useDesignModeController({
           return { ...prev, changes: next };
         });
       }
+      const landed = [
+        ...start.landed,
+        ...results.flatMap(({ key, outcome }) => (outcome === 'saved' ? changes.get(key)?.savedNote ?? [] : [])),
+      ];
       if (failed !== null || heldKeys.size > 0) {
-        setHeld((prev) => (prev.app === start.app ? { ...prev, results } : prev));
+        setHeld((prev) => (prev.app === start.app ? { ...prev, results, landed } : prev));
         return false;
       }
-      setHeld((prev) => (prev.changes.size === 0 ? OFF : prev));
+      setHeld((prev) => (prev.changes.size === 0 ? OFF : { ...prev, landed: [] }));
+      if (landed.length > 0) toast.success(landed.join(' '));
       return true;
     } finally {
       savingRef.current = false;
@@ -586,6 +610,7 @@ export function useDesignModeController({
       active,
       available: enabled,
       dirty,
+      notes,
       studioReturn,
       saving,
       enter,
@@ -602,7 +627,7 @@ export function useDesignModeController({
       saveWith,
       holdOut,
     }),
-    [active, enabled, dirty, studioReturn, saving, enter, enterOpening, cancel, save, results, dismissResults, changes, opening, takeOpening, stage, unstage, saveWith, holdOut],
+    [active, enabled, dirty, notes, studioReturn, saving, enter, enterOpening, cancel, save, results, dismissResults, changes, opening, takeOpening, stage, unstage, saveWith, holdOut],
   );
 }
 

@@ -9,11 +9,12 @@
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, within, act } from '@testing-library/react';
+import { render, renderHook, screen, fireEvent, cleanup, waitFor, within, act } from '@testing-library/react';
 import {
   AiAgentBackgroundErrorSchema,
   AiAgentBackgroundSchema,
   AiAgentBackgroundUpdateRequestSchema,
+  AiAgentRunQuerySchema,
   type AiAgentBackground,
 } from '@objectstack/spec/api';
 import {
@@ -42,6 +43,7 @@ import {
 import { I18nProvider, createI18n } from '@object-ui/i18n';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import type * as WriteBackLabelsModule from './write-back-labels';
+import type * as UseMetadataModule from '../useMetadata';
 
 // The label read is settled, and found no label, for every suite but #43142's: those suites pin the panel's
 // states, each on its first render. #43142 turns the real read on.
@@ -54,6 +56,19 @@ vi.mock('./write-back-labels.js', async (importOriginal) => {
       labelRead.real
         ? actual.useWriteBackLabels(writeBack)
         : { loading: false, object: writeBack?.object ?? '', fields: (writeBack?.fields ?? [writeBack?.field ?? '']).filter(Boolean) },
+  };
+});
+
+/** The environment's agents, for a panel that asks: two packages hold the name, as after a copy of an app (#44788). */
+vi.mock('../useMetadata.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof UseMetadataModule>();
+  return {
+    ...actual,
+    useMetadataClient: (...args: Parameters<typeof actual.useMetadataClient>) => {
+      const client = actual.useMetadataClient(...args);
+      client.list = (async () => ['app.support', 'app.sales'].map((_packageId) => ({ name: 'ticket_summarizer', _packageId }))) as typeof client.list;
+      return client;
+    },
   };
 });
 
@@ -1084,5 +1099,131 @@ describe('#43142 AgentBackgroundPanel — the object and fields are named by the
     rerender(panel(ready(background())));
     await act(async () => answer(json(SERVED)));
     expect((await screen.findByTestId('agent-background-running')).textContent).toContain('When a Ticket record');
+  });
+});
+
+// #44788 — an agent's account and switch belong to its own package (the maintainer's ruling 「每个应用各管各的」), so a
+// second package holding the name changes nothing on this tab and is not mentioned.
+describe('#44788 AgentBackgroundPanel — a name two packages hold', () => {
+  const ACCOUNTS: AgentAccountOption[] = [{ id: 'usr_ai', name: 'Ticket AI', permissionSetCount: 1, suspended: false }];
+  /** Any sentence about another package, the kind of box that said one, and the name itself, which only that one named. */
+  const ABOUT_ANOTHER = /another package|applies to both|另一个应用包|两边|ticket_summarizer/;
+
+  /** The tab of one of the two, once whatever it reads has answered. */
+  async function open(over: Partial<AiAgentBackground>, locale: string) {
+    renderPanel(ready(background(over)), { packageId: 'app.sales', listAccounts: async () => ACCOUNTS, locale });
+    await act(async () => {});
+  }
+
+  const UNBOUND = { account: null, switch: { enabled: false }, notRunningReason: 'no_account' } as const;
+  const STATES: Array<[string, Partial<AiAgentBackground>]> = [
+    ['bound, switch on', {}],
+    ['bound, switch off', { switch: { enabled: false }, notRunningReason: 'paused' }],
+    ['not bound, as a copied app starts', UNBOUND],
+    ['read-only viewer, not bound', { ...UNBOUND, canChange: false }],
+  ];
+
+  it.each(STATES.flatMap(([what, over]) => (['en', 'zh-CN'] as const).map((locale) => [what, locale, over] as const)))(
+    '%s, %s: says nothing of the other package',
+    async (_what, locale, over) => {
+      await open(over, locale);
+      const panel = screen.getByTestId('agent-background-panel');
+      expect(within(panel).queryByRole('note')).toBeNull();
+      expect(panel.textContent).not.toMatch(ABOUT_ANOTHER);
+    },
+  );
+
+  it.each([
+    ['en', /^In the background, Ticket Summarizer reads/],
+    ['zh-CN', /^后台运行时，Ticket Summarizer/],
+  ] as const)('%s: neither does the bind dialog, on screen or in its description', async (locale, description) => {
+    await open(UNBOUND, locale);
+    fireEvent.click(screen.getByTestId('agent-background-bind'));
+    const dialog = await screen.findByTestId('agent-background-bind-dialog');
+    await within(dialog).findAllByRole('radio');
+    expect(within(dialog).queryByRole('note')).toBeNull();
+    expect(dialog.textContent).not.toMatch(ABOUT_ANOTHER);
+    // What a screen reader reads as the dialog's description: one element, its own sentence.
+    expect(document.getElementById(dialog.getAttribute('aria-describedby') ?? '')?.textContent).toMatch(description);
+  });
+});
+
+// #44632 — the host refuses a name two packages hold unless the call names one of them.
+describe('#44632 the background calls name the package holding the agent', () => {
+  const SHARED =
+    'The agent "ticket_summarizer" is held by 2 packages in this environment and the caller names no package: package "app.support"; package "app.sales". Nothing picks one of them: address it by its package.';
+  /** The two routes, faked as the host answers a name `app.support` and `app.sales` both hold. */
+  function stubHost() {
+    const calls: Array<{ method: string; package?: string }> = [];
+    const runs: Record<string, number> = { 'app.support': 5, 'app.sales': 0 };
+    let enabled = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        const query = AiAgentRunQuerySchema.parse(Object.fromEntries(new URL(String(input), 'http://x').searchParams));
+        calls.push({ method, ...query });
+        if (!query.package) {
+          return new Response(JSON.stringify(refusal({ code: 'RESOURCE_CONFLICT', httpStatus: 409, message: SHARED })), { status: 409 });
+        }
+        if (method === 'PUT') enabled = AiAgentBackgroundUpdateRequestSchema.parse(JSON.parse(String(init?.body))).enabled ?? enabled;
+        const data = background({
+          switch: { enabled },
+          runsLast24Hours: runs[query.package],
+          ...(enabled ? {} : { notRunningReason: 'paused' as const }),
+        });
+        return new Response(JSON.stringify(ok(data)), { status: 200 });
+      }),
+    );
+    return calls;
+  }
+
+  /** The hook and the panel wired as the agent's page wires them. */
+  function Tab({ packageId }: { packageId?: string }) {
+    const { state, replace } = useAgentBackground('ticket_summarizer', true, 0, packageId);
+    return (
+      <AgentBackgroundPanel agentName="ticket_summarizer" agentLabel="T" packageId={packageId} writeBack={WRITE_BACK} state={state} onChanged={replace} />
+    );
+  }
+
+  it('reads and switches the agent of the package the page shows', async () => {
+    const calls = stubHost();
+    render(<Tab packageId="app.sales" />);
+    await waitFor(() => expect(screen.getByTestId('agent-background-running-meta').textContent).toContain('0 in the last 24 hours'));
+    fireEvent.click(switchEl());
+    expect(await screen.findByTestId('agent-background-reason-paused')).toBeTruthy();
+    expect(calls).toEqual([
+      { method: 'GET', package: 'app.sales' },
+      { method: 'PUT', package: 'app.sales' },
+    ]);
+  });
+
+  it('names no package for an agent that none holds, and says why when the host refuses the shared name', async () => {
+    const calls = stubHost();
+    render(<Tab />);
+    await waitFor(() =>
+      expect(screen.getByTestId('agent-background-unreadable').textContent).toBe(`The background status could not be read: ${SHARED}`),
+    );
+    expect(calls).toEqual([{ method: 'GET' }]);
+  });
+
+  it('a refused write says so in the host’s words', async () => {
+    stubHost();
+    renderPanel(ready(background()));
+    fireEvent.click(switchEl());
+    await waitFor(() => expect(screen.getByTestId('agent-background-write-error').textContent).toBe(SHARED));
+  });
+
+  it('never shows one package’s state for the other: the state is dropped, and a late write answer is not installed', async () => {
+    stubHost();
+    const { result, rerender } = renderHook(({ pkg }) => useAgentBackground('ticket_summarizer', true, 0, pkg), {
+      initialProps: { pkg: 'app.support' },
+    });
+    await waitFor(() => expect(result.current.state).toMatchObject({ status: 'ready', data: { runsLast24Hours: 5 } }));
+    const replaceSupport = result.current.replace;
+    rerender({ pkg: 'app.sales' });
+    expect(result.current.state).toEqual({ status: 'loading' });
+    act(() => replaceSupport(background({ runsLast24Hours: 5 })));
+    await waitFor(() => expect(result.current.state).toMatchObject({ status: 'ready', data: { runsLast24Hours: 0 } }));
   });
 });

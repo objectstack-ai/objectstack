@@ -37,6 +37,7 @@ let prefilled: Partial<AppWizardDraft> | undefined;
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ editAppName: 'acme_crm' }),
   useNavigate: () => vi.fn(),
+  useSearchParams: () => [new URLSearchParams()],
 }));
 
 vi.mock('@object-ui/react', async (importOriginal) => {

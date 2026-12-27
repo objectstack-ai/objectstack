@@ -8,7 +8,7 @@
  * type's list in the area, and the area's pages mark their type current.
  *
  * The surface and the area are real here, and so is the one package-list read
- * both make (`GET /api/v1/packages`). The metadata-admin pages are stubs that
+ * both make (`GET /api/v1/packages/summary`). The metadata-admin pages are stubs that
  * print which page they are and the host the area handed them: what the pages
  * do with the host is pinned beside them (`metadataAreaHost.*-28561.test.tsx`).
  */
@@ -235,7 +235,7 @@ describe('Studio: the "All metadata" area in the builder (objectstack#28561)', (
     expect(menu().getByTestId('studio-menu-group-data')).toBeInTheDocument();
     expect(screen.queryByTestId('studio-pillar-not-found')).toBeNull();
     // The surface and the area share the one package-list read.
-    expect(fetchMock.mock.calls.filter(([input]) => String(input) === '/api/v1/packages')).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([input]) => String(input) === '/api/v1/packages/summary')).toHaveLength(1);
   });
 
   it('the pages below the area\'s root are the area\'s too', async () => {
@@ -417,7 +417,7 @@ describe('⌘K and the header ask before they drop edits the item page holds (ob
     expect(confirmSpy).not.toHaveBeenCalled();
   });
 
-  // objectstack#36905 — a permission set opens full-screen at its metadata address and the
+  // A permission set's metadata address opens its Access page (objectstack#45242) and the
   // overview has its own route, so the pick leaves the set's page for the overview's.
   it("Default sharing picked on a permission set's page opens the overview at its own route", async () => {
     itemPage.dirty = false;
@@ -427,7 +427,7 @@ describe('⌘K and the header ask before they drop edits the item page holds (ob
     try {
       servePackages();
       renderAt(`/studio/${PACKAGE_ID}/metadata/permission/sales_rep?package=${PACKAGE_ID}`);
-      await screen.findByTestId('studio-permission-set-page');
+      await screen.findByTestId('studio-access-set-page');
       expect(screen.queryByTestId('owd-overview')).toBeNull();
 
       fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
@@ -436,7 +436,7 @@ describe('⌘K and the header ask before they drop edits the item page holds (ob
 
       expect(await screen.findByTestId('owd-overview')).toBeInTheDocument();
       expect(where()).toBe(`/studio/${PACKAGE_ID}/owd`);
-      expect(screen.queryByTestId('studio-permission-set-page')).toBeNull();
+      expect(screen.queryByTestId('studio-access-set-page')).toBeNull();
       expect(overlay()).toBeNull();
       expect(confirmSpy).not.toHaveBeenCalled();
     } finally {

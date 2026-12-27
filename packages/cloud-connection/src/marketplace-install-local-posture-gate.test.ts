@@ -321,7 +321,7 @@ describe("ADR-0120 D5e — install into an 'isolated' environment", () => {
 });
 
 describe('ADR-0120 D5e — the gate is posture-scoped', () => {
-    for (const p of ['single', 'group'] as const) {
+    for (const p of ['single'] as const) {
         it(`installs the SAME manifest with no ceremony under '${p}'`, async () => {
             // Posture portability: one app package, every posture. Under
             // `single` there is one customer; under `group` the installation IS

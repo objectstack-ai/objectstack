@@ -369,7 +369,7 @@ export const SysUserDetailPage: Page = {
                     properties: {
                       objectName: 'sys_business_unit_member',
                       relationshipField: 'user_id',
-                      columns: ['business_unit_id', 'function_in_business_unit', 'is_primary', 'created_at'],
+                      columns: ['business_unit_id', 'function_in_business_unit', 'is_primary', 'effective_from', 'effective_to', 'created_at'],
                       sort: [{ field: 'created_at', order: 'desc' }],
                       limit: 25,
                       showViewAll: true,

@@ -18,6 +18,11 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { FlowObjectListField } from './FlowObjectListField';
 import type { FlowConfigColumn } from './flow-node-config';
+// Pays these lazy first loads at collection, never inside a clocked case.
+import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 afterEach(cleanup);
 
@@ -36,11 +41,11 @@ const COLUMNS: FlowConfigColumn[] = [
   { key: 'value', label: 'Value', kind: 'text' },
 ];
 
-function renderList(rows: Array<Record<string, unknown>>) {
+function renderList(rows: Array<Record<string, unknown>>, columns: FlowConfigColumn[] = COLUMNS) {
   return render(
     <FlowObjectListField
       label="Approvers"
-      columns={COLUMNS}
+      columns={columns}
       value={rows}
       onCommit={vi.fn()}
       addLabel="Add"
@@ -71,5 +76,25 @@ describe('FlowObjectListField — select column', () => {
     // it stored. It must remain visible (and marked) rather than vanish.
     renderList([{ type: 'role', value: 'admin' }]);
     expect(screen.getByText('role (deprecated)')).toBeInTheDocument();
+  });
+
+  it('a value the contract never held is flagged as not found, once the column knows its deprecated values', () => {
+    // A word typed into the source view: the save refuses it, so calling it
+    // deprecated would say it still works.
+    const known = COLUMNS.map((c) => (c.key === 'type' ? { ...c, deprecated: ['role'] } : c));
+    renderList([{ type: '文本', value: 'x' }, { type: 'role', value: 'admin' }], known);
+    expect(screen.getByText('文本 (not found)')).toBeInTheDocument();
+    expect(screen.getByText('role (deprecated)')).toBeInTheDocument();
+  });
+});
+
+describe('a reference column has a line of its own (objectstack#45028)', () => {
+  it('the value is on the line under its label, every other column beside its label', () => {
+    renderList([{ type: 'department', value: 'bu_acme' }], [COLUMNS[0], { ...COLUMNS[1], kind: 'reference', ref: { kind: 'department' } }]);
+    // jsdom lays nothing out: these are the classes the layout rests on.
+    const line = (label: string) => screen.getByText(label).parentElement!;
+    expect(line('Type')).toHaveClass('flex');
+    expect(line('Value')).not.toHaveClass('flex');
+    expect(line('Value')).toContainElement(screen.getByDisplayValue('bu_acme'));
   });
 });

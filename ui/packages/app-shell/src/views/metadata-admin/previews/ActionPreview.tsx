@@ -371,7 +371,7 @@ export function ActionPreview({ name, draft, locale }: MetadataPreviewProps) {
               title={tFormat('engine.actionPreview.section.scriptBody', locale, { language: body.language ?? 'expression' })}
               icon={Code2}
             >
-              <pre className="m-0 rounded border bg-background p-2.5 text-xs font-mono whitespace-pre-wrap max-h-[200px] overflow-auto">
+              <pre dir="ltr" className="m-0 rounded border bg-background p-2.5 text-xs font-mono whitespace-pre-wrap max-h-[200px] overflow-auto">
                 {body.source}
               </pre>
             </Section>
@@ -460,7 +460,7 @@ function DialogMock({
               <label className="text-xs flex items-center gap-1">
                 {fieldLabel}
                 {p.required && <span className="text-red-600 text-[10px]">*</span>}
-                <span className="ml-1 font-mono text-[9px] text-muted-foreground">{fieldName}</span>
+                <span className="ms-1 font-mono text-[9px] text-muted-foreground">{fieldName}</span>
                 {p.type && <span className="font-mono text-[9px] text-muted-foreground">{p.type}</span>}
               </label>
               {renderFieldMock(p, fieldLabel, locale)}
@@ -683,8 +683,8 @@ function renderFieldMock(p: ActionParam, fieldLabel: string, locale?: string): R
       // a text box with a calendar button, not the browser's native input.
       return (
         <div className="relative" data-slot="date-picker">
-          <input type="text" className={`${cls} pr-6`} placeholder={placeholder} value={value} readOnly />
-          <CalendarDays className="absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <input type="text" className={`${cls} pe-6`} placeholder={placeholder} value={value} readOnly />
+          <CalendarDays className="absolute end-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" aria-hidden />
         </div>
       );
     case 'lookup':
@@ -698,7 +698,7 @@ function renderFieldMock(p: ActionParam, fieldLabel: string, locale?: string): R
           role="combobox"
           aria-expanded={false}
           aria-haspopup="dialog"
-          className={`${cls} flex items-center gap-1.5 text-left text-muted-foreground`}
+          className={`${cls} flex items-center gap-1.5 text-start text-muted-foreground`}
         >
           <Search className="h-3 w-3 shrink-0" aria-hidden />
           <span className="truncate">
@@ -721,7 +721,7 @@ function renderFieldMock(p: ActionParam, fieldLabel: string, locale?: string): R
           role="combobox"
           aria-expanded={false}
           aria-haspopup="listbox"
-          className={`${cls} flex items-center gap-1.5 text-left text-muted-foreground`}
+          className={`${cls} flex items-center gap-1.5 text-start text-muted-foreground`}
           data-testid="action-preview-permission-ref"
         >
           <Search className="h-3 w-3 shrink-0" aria-hidden />
@@ -758,7 +758,7 @@ function ResultDialogMock({ dialog, locale }: { dialog: ResultDialogSpec; locale
                 <div className="flex items-baseline gap-2">
                   <span className="font-medium">{localize(f.label) || f.path}</span>
                   <span className="font-mono text-[9px] text-muted-foreground">{f.path}</span>
-                  <span className="ml-auto font-mono text-[9px] uppercase text-muted-foreground">
+                  <span className="ms-auto font-mono text-[9px] uppercase text-muted-foreground">
                     {f.format ?? dialog.format ?? 'json'}
                   </span>
                 </div>
@@ -998,7 +998,7 @@ function ApiTestPanel({ target, method, bodyExtra, params, locale }: {
         <span className="font-semibold">{m}</span> {target}
       </div>
       {Object.keys(reqBody).length > 0 && (
-        <pre className="m-0 rounded border bg-muted/30 p-2 text-[10px] font-mono whitespace-pre-wrap">{JSON.stringify(reqBody, null, 2)}</pre>
+        <pre dir="ltr" className="m-0 rounded border bg-muted/30 p-2 text-[10px] font-mono whitespace-pre-wrap">{JSON.stringify(reqBody, null, 2)}</pre>
       )}
       {params.length > 0 && (
         <div className="text-[10px] text-muted-foreground">
@@ -1023,7 +1023,7 @@ function ApiTestPanel({ target, method, bodyExtra, params, locale }: {
           <div className="mb-1 text-[11px] font-medium">
             {resp.error ? tr('engine.actionPreview.api.networkError', locale) : 'HTTP ' + resp.status + (resp.ok ? ' OK' : '')}
           </div>
-          <pre className="m-0 max-h-[200px] overflow-auto text-[10px] font-mono whitespace-pre-wrap">{resp.error ?? (typeof resp.body === 'string' ? resp.body : JSON.stringify(resp.body, null, 2))}</pre>
+          <pre dir="auto" className="m-0 max-h-[200px] overflow-auto text-[10px] font-mono whitespace-pre-wrap">{resp.error ?? (typeof resp.body === 'string' ? resp.body : JSON.stringify(resp.body, null, 2))}</pre>
         </div>
       )}
     </div>

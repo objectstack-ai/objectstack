@@ -23,6 +23,8 @@ import { I18nProvider } from '@object-ui/i18n';
 // Module scope, not a hook: the cold transform is billed to the import phase,
 // which has no test/hook timeout (AGENTS.md, objectui#3010).
 import '../../../renderers';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@object-ui/react-runtime';
 
 function renderText(content: unknown, language?: string) {
   const node = <SchemaRenderer schema={{ type: 'element:text', properties: { content } } as never} />;
@@ -121,5 +123,18 @@ describe('CONTROL — plain text renders exactly as before', () => {
     const root = renderText(text);
     expect(root.children).toHaveLength(0);
     expect(root.textContent).toBe(text);
+  });
+
+  // objectstack#42846 — jsdom lays out no lines, so this reads the two halves:
+  // the typed break is still in the text, and the tag's class keeps it.
+  it.each(['body', 'h2'])('keeps the line breaks an author typed (%s)', (variant) => {
+    const { container } = render(
+      <SchemaRenderer
+        schema={{ type: 'element:text', properties: { content: 'Open **today**\nClosed Sunday', variant } } as never}
+      />,
+    );
+    const root = container.querySelector('p, h2') as HTMLElement;
+    expect(root.textContent).toBe('Open today\nClosed Sunday');
+    expect(root.classList.contains('whitespace-pre-line')).toBe(true);
   });
 });

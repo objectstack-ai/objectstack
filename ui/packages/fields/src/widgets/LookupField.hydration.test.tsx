@@ -17,7 +17,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, waitFor, screen } from '@testing-library/react';
+import { render, cleanup, fireEvent, waitFor, screen, within } from '@testing-library/react';
 import { LookupField } from './LookupField';
 
 afterEach(cleanup);
@@ -132,5 +132,122 @@ describe('LookupField — multi-value hydration batches and shows loading (#3108
       />,
     );
     await waitFor(() => expect(findOne).toHaveBeenCalledWith('sys_user', 'u1'));
+  });
+});
+
+/**
+ * objectstack#42936 — a held id whose read settles without a record (the user
+ * may not read it, it is gone, or the read failed) resolved to nothing, so the
+ * field drew "Select…" and offered no clear control while the id was still in
+ * the form. It is drawn as a held value the user can clear or replace, in words
+ * that never carry the id.
+ */
+describe('LookupField — a held value with no readable record (objectstack#42936)', () => {
+  const HIDDEN = 'usr_hidden_9f3a';
+  const forbidden = () => Object.assign(new Error('refused'), { status: 403, code: 'PERMISSION_DENIED' });
+
+  function draw(props: Record<string, unknown>, dataSource: Record<string, unknown>) {
+    const onChange = vi.fn();
+    const view = render(
+      <LookupField
+        onChange={onChange}
+        dataSource={{ find: vi.fn(async () => ({ data: [] })), ...dataSource } as never}
+        field={{ name: 'owner', reference: 'sys_user' } as never}
+        {...(props as any)}
+      />,
+    );
+    return { ...view, onChange };
+  }
+
+  it.each([
+    ['answers no record', async () => null],
+    ['is refused', async () => { throw forbidden(); }],
+  ])('one value: the read %s, so the trigger says "Restricted record" and never the id', async (_how, findOne) => {
+    const { container, onChange } = draw({ value: HIDDEN }, { findOne: vi.fn(findOne) });
+    const trigger = screen.getByTestId('lookup-trigger-owner');
+
+    await waitFor(() => expect(trigger).toHaveTextContent('Restricted record'));
+    expect(within(trigger).getByTestId('lookup-held-unavailable')).toBeInTheDocument();
+    expect(trigger).not.toHaveTextContent('Select…');
+    expect(container.innerHTML).not.toContain(HIDDEN);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Restricted record' }));
+    expect(onChange).toHaveBeenCalledWith(null);
+  });
+
+  it('a read that failed claims nothing about access: the object is named as unavailable', async () => {
+    const { container } = draw(
+      { value: HIDDEN },
+      {
+        findOne: vi.fn(async () => { throw new Error('network down'); }),
+        getObjectSchema: async () => ({ name: 'sys_user', label: 'User', fields: { name: { type: 'text' } } }),
+      },
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('lookup-trigger-owner')).toHaveTextContent('User · record unavailable'));
+    expect(container.innerHTML).not.toContain(HIDDEN);
+    expect(screen.getByTestId('lookup-clear')).toBeInTheDocument();
+  });
+
+  it('several values: the unreadable one is a chip of its own, counted and removable', async () => {
+    const { container, onChange } = draw(
+      { value: ['u1', HIDDEN], field: { name: 'owner', reference: 'sys_user', multiple: true } },
+      { find: vi.fn(async () => ({ data: [USERS[0]] })) },
+    );
+    await waitFor(() => expect(screen.getByText('Restricted record')).toBeInTheDocument());
+    expect(screen.getByText('Ada Lovelace')).toBeInTheDocument();
+    expect(screen.getByTestId('lookup-trigger-owner')).toHaveTextContent('2 selected');
+    expect(container.innerHTML).not.toContain(HIDDEN);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Restricted record' }));
+    expect(onChange).toHaveBeenCalledWith(['u1']);
+  });
+
+  it('the open list never offers it as a candidate', async () => {
+    draw(
+      { value: HIDDEN },
+      { find: vi.fn(async () => ({ data: USERS, total: USERS.length })), findOne: vi.fn(async () => null) },
+    );
+    const trigger = screen.getByTestId('lookup-trigger-owner');
+    await waitFor(() => expect(trigger).toHaveTextContent('Restricted record'));
+    fireEvent.click(trigger);
+    const list = await screen.findByTestId('lookup-popover');
+    await waitFor(() => expect(within(list).getByText('Ada Lovelace')).toBeInTheDocument());
+    expect(within(list).queryByText('Restricted record')).toBeNull();
+    expect(within(list).getByTestId('lookup-footer-clear')).toBeInTheDocument();
+  });
+
+  it('read-only: the held value is said, not drawn as an empty one', async () => {
+    const { container } = draw({ value: HIDDEN, readonly: true }, { findOne: vi.fn(async () => null) });
+    await waitFor(() => expect(container).toHaveTextContent('Restricted record'));
+    expect(container.innerHTML).not.toContain(HIDDEN);
+  });
+
+  it('a disabled field says it too, with no clear control', async () => {
+    draw({ value: HIDDEN, disabled: true }, { findOne: vi.fn(async () => null) });
+    await waitFor(() => expect(screen.getByTestId('lookup-trigger-owner')).toHaveTextContent('Restricted record'));
+    expect(screen.queryByTestId('lookup-clear')).toBeNull();
+  });
+
+  it('CONTROL — a value still loading looks as before', async () => {
+    draw({ value: HIDDEN }, { findOne: vi.fn(() => new Promise(() => {})) });
+    const trigger = screen.getByTestId('lookup-trigger-owner');
+    await waitFor(() => expect(within(trigger).getByTestId('lookup-hydrating')).toBeInTheDocument());
+    expect(trigger).toHaveTextContent('Loading…');
+    expect(screen.queryByTestId('lookup-held-unavailable')).toBeNull();
+  });
+
+  it('CONTROL — an empty value looks as before, also after an unreadable one was cleared', async () => {
+    const dataSource = { find: vi.fn(async () => ({ data: [] })), findOne: vi.fn(async () => null) } as never;
+    const field = { name: 'owner', reference: 'sys_user' } as never;
+    const { rerender } = render(
+      <LookupField value={HIDDEN} onChange={() => {}} dataSource={dataSource} field={field} />,
+    );
+    const trigger = screen.getByTestId('lookup-trigger-owner');
+    await waitFor(() => expect(trigger).toHaveTextContent('Restricted record'));
+    rerender(<LookupField value={null} onChange={() => {}} dataSource={dataSource} field={field} />);
+    expect(trigger).toHaveTextContent('Select…');
+    expect(screen.queryByTestId('lookup-held-unavailable')).toBeNull();
+    expect(screen.queryByTestId('lookup-clear')).toBeNull();
   });
 });

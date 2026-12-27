@@ -110,6 +110,7 @@ export type {
   WithheldAcceptance,
   DeploymentAcceptance,
 } from './suggested-audience-bindings.js';
+export type { AcceptanceNotInForce } from './suggested-audience-binding-standing.js';
 // [ADR-0015 §10] Under a walled tenancy posture every external object states
 // its organization scope: the one reading of the declaration, the boot refusal
 // and the three ways out, as every door spells them.
@@ -179,3 +180,19 @@ export type {
   AccessUpgradeCheckResult,
   AccessUpgradeCheckSources,
 } from './access-upgrade-check.js';
+export { buildRecordReachReport, EMPTY_RECORD_REACH_REPORT } from './record-reach-report.js';
+export type {
+  RecordReach,
+  RecordReachChange,
+  RecordReachInput,
+  RecordReachMixedDepths,
+  RecordReachPerson,
+  RecordReachRepair,
+  RecordReachReport,
+  RecordReachSource,
+  RecordReachUnit,
+  RecordReachUnitlessAssignment,
+  RecordReachUser,
+  RecordReachWho,
+} from './record-reach-report.js';
+export type { RecordReachOwner } from './record-reach-owners.js';

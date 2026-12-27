@@ -3,6 +3,7 @@
 import { isServiceNotRegisteredError, type Plugin, type PluginContext } from '@objectstack/core';
 import {
   effectiveTenancyPosture,
+  memoisedDefaultOrganizationId,
   resolveLocalizationContext,
   type TenancyPostureSource,
   type TenancyServiceResolver,
@@ -54,6 +55,7 @@ import { installRestoreAudit } from './restore-audit.js';
 import { createAuthEventAuditSink } from './auth-event-audit.js';
 import { createActionInvocationAuditWriter } from './action-invocation-audit.js';
 import { createDataExportAuditWriter } from './data-export-audit.js';
+import { createSyncPurgeAuditWriter } from './sync-purge-audit.js';
 import { createDatasetQueryAuditWriter, type DatasetQueryAuditWriter } from './dataset-query-audit.js';
 import { createPackageLifecycleAuditWriter } from './package-lifecycle-audit.js';
 import {
@@ -254,6 +256,63 @@ function createHostLocaleReader(
   };
 }
 
+/** The engine members {@link createDefaultOrganizationReader} uses: the memo's key, and its two hook doors. */
+type DefaultOrganizationEngine = object & {
+  registerHook?(event: string, handler: () => void, options: { object: string; packageId: string }): void;
+  unregisterHooksByPackage?(packageId: string): number;
+};
+
+/**
+ * The organization an activity row takes when neither its record nor its
+ * session names one: `tenancy.defaultOrgId()`'s answer, without that door's
+ * read of `sys_organization` per row, which on a remote store is one network
+ * round for every audited write of an org-less record (three in a metadata
+ * draft save, four in a publish).
+ *
+ * `tenancy.defaultOrgId()` decides; this reader only repeats its last answer,
+ * and only while the memo the grants resolver keeps
+ * (`memoisedDefaultOrganizationId`, retired by every `sys_organization` write
+ * through this engine) names that same organization as the default one. That is
+ * the fact the door's read asks: does the organization it answered still
+ * exist. Whatever the memo cannot vouch for goes to the door as before: the
+ * first row, no organization, a wall (both `null`, which is never kept), an
+ * organization that is not the default one by the present rows (a second
+ * organization joined it, or one slugged `default`), and an outage.
+ *
+ * A deleted organization is dropped by a hook, not by the memo: the delete's
+ * own audit row is written inside the delete, before the memo is retired. The
+ * hook is registered before the writers' hooks, so it runs first.
+ *
+ * What stays is the memo's bound for a write this engine cannot see: for at
+ * most 30 seconds a row can name an organization another process deleted.
+ */
+function createDefaultOrganizationReader(
+  ctx: PluginContext,
+  engine: DefaultOrganizationEngine,
+  packageId: string,
+): () => Promise<string | null | undefined> {
+  let answered: string | null | undefined;
+  const drop = (): void => { answered = undefined; };
+  engine.unregisterHooksByPackage?.(packageId);
+  engine.registerHook?.('afterDelete', drop, { object: 'sys_organization', packageId });
+  return async () => {
+    let tenancy: { defaultOrgId?: () => Promise<string | null> } | undefined;
+    try {
+      tenancy = ctx.getService<{ defaultOrgId?: () => Promise<string | null> }>('tenancy');
+    } catch {
+      return undefined;
+    }
+    if (typeof tenancy?.defaultOrgId !== 'function') return undefined;
+    const held = answered;
+    if (held) {
+      const current = await memoisedDefaultOrganizationId(engine).catch(() => undefined);
+      if (current === held && answered === held) return held;
+    }
+    answered = await tenancy.defaultOrgId();
+    return answered;
+  };
+}
+
 /**
  * [#22913] What is lost when one of this plugin's objects has no storage — the
  * CONSEQUENCE half of {@link provisionFailureLine}, said concretely per object.
@@ -307,6 +366,19 @@ function provisionFailureLine(objectName: string): string {
  */
 function bootSchemaSyncSkipped(engine: IDataEngine): boolean {
   return (engine as unknown as { skipSchemaSync?: unknown }).skipSchemaSync === true;
+}
+
+/**
+ * Whether the engine's boot schema sync already covered `objectName`, so
+ * asking the driver again would only repeat its reads. `ObjectQLPlugin.init()`
+ * publishes the answer on the engine instance beside `skipSchemaSync`
+ * (`schemaSyncCovers`; `@objectstack/objectql`'s `schema-sync-coverage.ts`
+ * says when it is yes), read with the same optional-probe posture: an engine
+ * nothing published it on covers nothing.
+ */
+function bootSchemaSyncCovered(engine: IDataEngine, objectName: string): boolean {
+  const { schemaSyncCovers } = engine as unknown as { schemaSyncCovers?: (name: string) => unknown };
+  return typeof schemaSyncCovers === 'function' && schemaSyncCovers(objectName) === true;
 }
 
 /**
@@ -538,6 +610,8 @@ export class AuditPlugin implements Plugin {
       ...createAuthEventAuditSink({ getEngine: getLedgerEngine, logger: ctx.logger }),
       ...createActionInvocationAuditWriter({ getEngine: getLedgerEngine, logger: ctx.logger }),
       ...createDataExportAuditWriter({ getEngine: getLedgerEngine, logger: ctx.logger }),
+      // [ADR-0153 D4] One run-level row per synced-row purge the automation door started.
+      ...createSyncPurgeAuditWriter({ getEngine: getLedgerEngine, logger: ctx.logger }),
       ...createPackageLifecycleAuditWriter({ getEngine: getLedgerEngine, logger: ctx.logger }),
       ...this.credentialUseWriter,
       ...createScimRefusalAuditWriter({ getEngine: getLedgerEngine, logger: ctx.logger }),
@@ -643,16 +717,12 @@ export class AuditPlugin implements Plugin {
       // [ADR-0131 D9] The organization an activity row about an org-less record
       // derives: the `tenancy` service's Default Organization under `single`,
       // none under a wall. Resolved at write time — AuthPlugin registers the
-      // service, and the answer is memoized there.
-      const getDefaultOrganizationId = async (): Promise<string | null | undefined> => {
-        let tenancy: { defaultOrgId?: () => Promise<string | null> } | undefined;
-        try {
-          tenancy = ctx.getService<{ defaultOrgId?: () => Promise<string | null> }>('tenancy');
-        } catch {
-          return undefined;
-        }
-        return typeof tenancy?.defaultOrgId === 'function' ? tenancy.defaultOrgId() : undefined;
-      };
+      // service.
+      const getDefaultOrganizationId = createDefaultOrganizationReader(
+        ctx,
+        engine as unknown as DefaultOrganizationEngine,
+        `${this.name}/default-organization`,
+      );
       // A mention notification previews its comment and links its record, so
       // it reaches only a mentioned user who can READ both — judged in that
       // user's own envelope, their organization claim vetted under the
@@ -1026,6 +1096,16 @@ export class AuditPlugin implements Plugin {
    * and a no-op for objects whose table already exists. Per-object failures are
    * isolated so one bad object can't block the rest.
    *
+   * ## What is not asked again
+   *
+   * A no-op is not free: on a remote driver it is three sequential round trips
+   * per object. An object the engine's own boot sync covered in this boot
+   * (`bootSchemaSyncCovered`) is therefore not synced again. What this loop is
+   * left with is what that sync missed: an object registered or extended after
+   * it, one a later datasource took over, and one whose DDL was refused, which
+   * is tried once more and reported below if it is refused again. A covered
+   * object is still in the placement report: its table exists in that store.
+   *
    * ## Why a failed provision is an `error` (#22913)
    *
    * When an object's DDL throws here, the boot still completes and the
@@ -1123,7 +1203,7 @@ export class AuditPlugin implements Plugin {
     const offDefault: string[] = [];
     for (const obj of objects) {
       try {
-        await sync.call(engine, obj.name);
+        if (!bootSchemaSyncCovered(engine, obj.name)) await sync.call(engine, obj.name);
       } catch (err) {
         // A DURABILITY degradation, so `error` (AGENTS.md "Degradation log
         // levels"; see "Why a failed provision is an `error`" above). Once per

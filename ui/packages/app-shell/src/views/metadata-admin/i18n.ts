@@ -66,6 +66,7 @@ import { resolveBuiltInLanguage, useObjectTranslation } from '@object-ui/i18n';
 // imports it: drop the import and the gates stop reading them.
 import { studioString, useStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { isZhLocale } from './schema-field-label.js';
+import { celRefusalText, type CelRefusalRow } from './celRefusalWords.js';
 // Type-only (erased at build): the overlay-scope and lock-state label tables
 // below are keyed by their producer's own union rather than by hand — see
 // `LAYER_SCOPE_ZH` and `LOCK_STATE_ZH`.
@@ -241,6 +242,15 @@ const DOMAIN_LABELS_ZH: Record<string, string> = {
 // `./schema-field-label.ts`; re-exported here so every existing import keeps working.
 export { isZhLocale, translateSchemaFieldLabel, translateSchemaFieldHelp } from './schema-field-label.js';
 
+/** zh-CN overrides for one objectList column: label, help, prose placeholder, option labels, and a nested list's own columns. */
+export interface FlowColumnZh {
+  label?: string;
+  help?: string;
+  placeholder?: string;
+  opts?: Record<string, string>;
+  cols?: Record<string, FlowColumnZh>;
+}
+
 /** zh-CN overrides for one flow-node config field. English is the fallback. */
 interface FlowFieldZh {
   label?: string;
@@ -252,7 +262,7 @@ interface FlowFieldZh {
   /** select option value → zh label. */
   opts?: Record<string, string>;
   /** objectList column key → zh label (+ help, prose placeholder, nested option labels). */
-  cols?: Record<string, { label?: string; help?: string; placeholder?: string; opts?: Record<string, string> }>;
+  cols?: Record<string, FlowColumnZh>;
 }
 
 /**
@@ -427,8 +437,17 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
   },
   create_record: {
     objectName: { label: '对象' },
-    fields: { label: '字段值', help: '写入新记录的字段值。' },
-    outputVariable: { label: '输出变量' },
+    collection: {
+      label: '按列表逐项创建',
+      help: '留空则只创建一条记录。填写列表后,每一项创建一条记录,最多 10,000 条:求值为列表的公式(如 people),或以 JSON 数组写出的各项。',
+    },
+    iteratorVariable: { label: '当前项变量', help: '填写列表后:在下方字段值中引用当前项的名称(留空为 item)。' },
+    indexVariable: { label: '索引变量', help: '填写列表后:在下方字段值中引用当前位置(从 0 开始)的可选名称。' },
+    fields: { label: '字段值', help: '写入新记录的字段值。填写列表后,每一项各计算一次。' },
+    outputVariable: {
+      label: '输出变量',
+      help: '存放创建的记录。填写列表后,存放 total(总数)、created(已创建)、refused(被拒绝)、ids 和 refusals(拒绝原因)。',
+    },
   },
   update_record: {
     objectName: { label: '对象' },
@@ -446,6 +465,14 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
   get_record: {
     objectName: { label: '对象' },
     filter: { label: '筛选', help: '待匹配的字段 / 值对(如 status → active)。每个值是字面量,或公式。像 {"$ne": null} 这样的运算符值会被保留。' },
+    sort: {
+      label: '排序',
+      help: '读取记录的顺序,先排序再按数量上限截取;后面的行只在前面的行相同时起作用。留空则没有固定顺序。',
+      cols: {
+        field: { label: '字段' },
+        order: { label: '方向', help: '留空则为升序。', opts: { asc: '升序', desc: '降序' } },
+      },
+    },
     limit: { label: '数量上限' },
     outputVariable: { label: '输出变量' },
   },
@@ -487,14 +514,49 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
       cols: {
         name: { label: '名称' },
         label: { label: '标签' },
-        type: { label: '类型' },
+        type: {
+          label: '类型',
+          help: '用户填写什么。留空则为单行文本框。',
+          // The words the object designer uses for the same field types.
+          opts: {
+            text: '单行文本',
+            textarea: '多行文本',
+            email: '邮箱',
+            url: '网址',
+            phone: '电话',
+            number: '数字',
+            currency: '货币',
+            percent: '百分比',
+            date: '日期',
+            datetime: '日期时间',
+            boolean: '复选框',
+            select: '下拉选择',
+            lookup: '查找关系',
+            file: '文件',
+            record_link: '记录链接(只读)',
+          },
+        },
         required: { label: '必填' },
+        options: {
+          label: '选项',
+          help: '「下拉选择」字段的可选项。',
+          cols: {
+            value: { label: '值', help: '保存的值。' },
+            label: { label: '显示名' },
+          },
+        },
+        defaultValue: { label: '默认值', help: '预填的值:字面量,或显示页面时求值的公式。' },
+        placeholder: { label: '占位符' },
+        min: { label: '最小值', help: '允许的最小值(数字类字段)。提交时检查。' },
+        max: { label: '最大值', help: '允许的最大值(数字类字段)。提交时检查。' },
+        inlineHelpText: { label: '帮助文本', help: '显示在输入框下方。与占位符不同,用户输入后仍然可见。' },
+        reference: { label: '目标对象', help: '「查找关系」从这个对象的记录里选;「记录链接」指向这个对象的记录。两种类型都必填。' },
         visibleWhen: { label: '显示条件' },
       },
     },
     waitForInput: {
-      label: '等待输入',
-      help: '即使没有字段也暂停以展示此页面(消息 / 确认)。无字段且关闭此项则为服务端直通。',
+      label: '停下来等用户确认',
+      help: '默认开启。关闭后，只有文字的页面会直接跳过，用户看不到。',
     },
     objectName: { label: '对象表单', help: '渲染该对象完整的新建 / 编辑表单(含主从),而非扁平字段列表。' },
     idVariable: { label: '保存记录变量', help: '仅对象表单:绑定到已保存记录 id 的变量,供后续步骤使用。' },
@@ -522,6 +584,18 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
     restorePriorValues: {
       label: '恢复提交前的值',
       help: '此步骤的请求被驳回、撤回或被放弃时,把记录恢复为触发审批的那次保存之前的值。只有由修改记录触发的审批才有可恢复的值。',
+    },
+    outcomeNotice: {
+      label: '由谁通知提交人审批结果',
+      help:
+        '默认由平台通知,站内信和邮件都会发。如果这个流程自己会通知提交人,请选择由流程通知,避免同一个结果收到两次。' +
+        '选了以后,平台不再发这个结果的通知,也不会检查流程是否真的发出了通知。以最后作出决定的那个审批步骤的设置为准。',
+      opts: {
+        platform: '平台(默认)',
+        flow: '此流程',
+        flow_on_approve: '通过时由此流程,驳回时由平台',
+        flow_on_reject: '驳回时由此流程,通过时由平台',
+      },
     },
     approvalStatusField: {
       label: '状态字段',
@@ -628,6 +702,10 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
     // objectui#11968 — keyed `actionUrl`, the key the contract declares and both
     // forms now write; the `url` spelling is the converted alias.
     actionUrl: { label: '链接 URL', help: '显式的点击跳转 URL;覆盖默认值。会渲染 {{ }} 占位。' },
+    dedupKey: {
+      label: '防重复标识',
+      help: '避免这一步重复发送同一条通知：以后运行时，这里得出的内容相同就不再发送，收件人变了也一样。请写上能区分新通知的内容，例如日期或状态。不填则每次运行都发送。',
+    },
     payload: { label: '附加数据', help: '随通知一起保存的额外数据，供模板使用。一般不用填写。' },
     // The engine-published descriptor's `template` / `templateData` carry no
     // title and a developer-length description; these rows say what the author
@@ -777,7 +855,7 @@ const FLOW_META_ZH: Record<string, Record<string, string>> = {
   },
   status: { active: '启用', draft: '草稿', inactive: '停用' },
   runAs: { user: '用户', system: '系统', owner: '记录所有者' },
-  onError: { stop: '停止', continue: '继续', rollback: '回滚', retry: '重试', fail: '失败' },
+  onError: { stop: '停止', continue_on_error: '继续', rollback: '回滚', retry: '重试', fail: '失败' },
 };
 
 /** Localized display for a flow-level meta value (header pills). English = raw. */
@@ -902,18 +980,72 @@ const ENUM_FIELD_TO_META: Record<string, keyof typeof FLOW_META_ZH> = {
 };
 
 /**
+ * The chart types, by the names the dashboard widget's Type select shows. A form
+ * option's value cannot carry the hyphen of `horizontal-bar` and `solid-gauge`,
+ * so a form's chart type row declares no options and reads these.
+ */
+export const CHART_TYPE_NAME_KEY: Readonly<Record<string, string>> = {
+  bar: 'engine.inspector.widget.type.bar',
+  'horizontal-bar': 'engine.inspector.widget.type.horizontalBar',
+  column: 'engine.inspector.widget.type.column',
+  line: 'engine.inspector.widget.type.line',
+  area: 'engine.inspector.widget.type.area',
+  pie: 'engine.inspector.widget.type.pie',
+  donut: 'engine.inspector.widget.type.donut',
+  funnel: 'engine.inspector.widget.type.funnel',
+  scatter: 'engine.inspector.widget.type.scatter',
+  treemap: 'engine.inspector.widget.type.treemap',
+  sankey: 'engine.inspector.widget.type.sankey',
+  combo: 'engine.inspector.widget.type.combo',
+  gauge: 'engine.inspector.widget.type.gauge',
+  'solid-gauge': 'engine.inspector.widget.type.solidGauge',
+  metric: 'engine.inspector.widget.type.metric',
+  kpi: 'engine.inspector.widget.type.kpi',
+  bullet: 'engine.inspector.widget.type.bullet',
+  radar: 'engine.inspector.widget.type.radar',
+  table: 'engine.inspector.widget.type.table',
+  pivot: 'engine.inspector.widget.type.pivot',
+};
+
+/**
+ * Enum values the strings table names in every language it carries, English
+ * included: field name -> value -> key. For a value whose name the form cannot
+ * hold, because a form option's value has to start with a lower-case letter
+ * and cannot carry a hyphen (`_self`, `_blank`, `horizontal-bar`). The menu
+ * link's `target` reads the words the app navigation inspector shows for the
+ * same setting. A chart's `type` is not here: other fields are called `type`
+ * too, so {@link translateEnumOption} tells a chart's by its whole list.
+ */
+const ENUM_VALUE_NAME_KEY: Record<string, Record<string, string>> = {
+  target: {
+    _self: 'engine.inspector.appNav.urlTargetSelf',
+    _blank: 'engine.inspector.appNav.urlTargetBlank',
+  },
+};
+
+/**
  * Localized label for a raw JSON-Schema enum option in the metadata SchemaForm
  * (e.g. the flow `type` picker: `autolaunched` → 自动启动). Keyed by field name
  * so it's unambiguous; English (and any value not translated) shows the raw
- * value, so unknown enums across the metadata types are never hidden. Reuses
- * {@link FLOW_META_ZH} for type/status/runAs, plus an `engine.enum.<field>.<value>`
+ * value, so unknown enums across the metadata types are never hidden, except a
+ * value {@link ENUM_VALUE_NAME_KEY} names, which reads its name in every
+ * language. Reuses {@link FLOW_META_ZH} for type/status/runAs, plus an `engine.enum.<field>.<value>`
  * strings-table extension point for anything else.
+ *
+ * `values` is the field's whole list. When every one of them is a chart type,
+ * the value reads its chart name in every language; a list that only shares a
+ * word with the charts (a chart annotation's `line` or `region`) keeps its own.
  */
 export function translateEnumOption(
   fieldName: string,
   value: string,
   locale?: SupportedLocale | string,
+  values?: readonly unknown[],
 ): string {
+  const isChartType =
+    fieldName === 'type' && !!values?.length && values.every((v) => CHART_TYPE_NAME_KEY[String(v)] !== undefined);
+  const nameKey = isChartType ? CHART_TYPE_NAME_KEY[value] : ENUM_VALUE_NAME_KEY[fieldName]?.[value];
+  if (nameKey) return lookupString(nameKey, locale) ?? value;
   if (!isZhLocale(locale)) return value;
   const kind = ENUM_FIELD_TO_META[fieldName];
   if (kind && FLOW_META_ZH[kind]?.[value]) return FLOW_META_ZH[kind][value];
@@ -993,6 +1125,8 @@ export function translateValidationMessage(
     if (expected === 'string' && received === 'undefined') {
       return t('engine.validation.expectedStringUndefined', locale);
     }
+    // objectstack#45235 — nothing was given: that it is required, not a type mismatch.
+    if (received === 'undefined') return t('engine.validation.fieldRequired', locale);
     return tFormat('engine.validation.expectedType', locale, { expected, received });
   }
   const optionMatch = raw.match(/^Invalid option: expected one of (.+)$/);
@@ -1026,6 +1160,12 @@ export interface SchemaIssueDetail {
   format?: string;
   /** `invalid_format` with `format: 'regex'`: the pattern, as Zod reports it. */
   pattern?: string;
+  /**
+   * The draft holds no value where the issue points, and the message is Zod's
+   * own. A choice, a fixed value or a union reports the same words for a
+   * missing value as for a wrong one, so only the draft can tell them apart.
+   */
+  missing?: true;
 }
 
 /**
@@ -1038,6 +1178,8 @@ export interface SchemaIssueDetail {
 const SPEC_PATTERN_ROWS: Readonly<Record<string, string>> = Object.freeze({
   '^[a-z][a-z0-9_]*$': 'engine.validation.spec.snakeCaseIdentifier',
   '^[a-z][a-z0-9_.]*$': 'engine.validation.spec.systemIdentifier',
+  // `METADATA_ITEM_NAME_PATTERN`, the server's rule for every item's name.
+  '^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$': 'engine.validation.spec.systemIdentifier',
 });
 
 /** `/source/flags` or a bare `source` → `source`. */
@@ -1052,15 +1194,17 @@ function patternSource(pattern: string): string {
  * The spec's message is the contract's voice, and English is its language.
  * The `engine.validation.spec.*` family has zh rows only, read through
  * {@link tOptional}: an en console finds nothing and shows the spec's own
- * sentence, never a copy of it kept in this repo. An issue with no `detail`
- * (a server diagnostic, a CEL lint finding) takes
- * {@link translateValidationMessage} unchanged.
+ * sentence, never a copy of it kept in this repo. A CEL refusal carries the
+ * rows that say it (`celRefusalWords.ts`), read the same way. An issue with
+ * neither (a server diagnostic) takes {@link translateValidationMessage}
+ * unchanged.
  */
 export function translateSchemaIssue(
-  issue: { message: string; detail?: SchemaIssueDetail },
+  issue: { message: string; detail?: SchemaIssueDetail; refusal?: readonly CelRefusalRow[] },
   locale?: SupportedLocale | string,
 ): string {
   const d = issue.detail;
+  if (d?.missing) return t('engine.validation.fieldRequired', locale);
   if (d?.code === 'too_small' && d.origin === 'string' && typeof d.minimum === 'number' && d.inclusive !== false) {
     const row = tOptional('engine.validation.spec.stringTooShort', locale);
     if (row) return row.replace('{minimum}', String(d.minimum));
@@ -1070,6 +1214,8 @@ export function translateSchemaIssue(
     const row = key ? tOptional(key, locale) : undefined;
     if (row) return row;
   }
+  const refusal = celRefusalText(issue.refusal, (key) => tOptional(key, locale));
+  if (refusal !== undefined) return refusal;
   return translateValidationMessage(issue.message, locale);
 }
 

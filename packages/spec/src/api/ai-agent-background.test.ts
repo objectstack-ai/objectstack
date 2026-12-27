@@ -169,6 +169,16 @@ describe('AiAgentBackgroundErrorSchema', () => {
     }
   });
 
+  it('parses the refusal of a name two packages hold, which names no reason (#44632)', () => {
+    const shared = {
+      code: 'RESOURCE_CONFLICT',
+      httpStatus: 409,
+      message: 'The agent "ticket_summarizer" is held by 2 packages in this environment and the caller names no package.',
+    };
+    expect(AiAgentBackgroundErrorSchema.parse(shared)).toEqual(shared);
+    expect(AiAgentBackgroundErrorSchema.safeParse({ ...shared, details: {} }).success).toBe(false);
+  });
+
   it('refuses a code outside the route vocabulary and an unnamed reason', () => {
     expect(AiAgentBackgroundErrorSchema.safeParse({ code: 'DATABASE_ERROR', message: 'x' }).success).toBe(false);
     expect(AiAgentBackgroundErrorSchema.safeParse({ code: 'RESOURCE_CONFLICT', message: 'x', details: { reason: 'account_busy' } }).success).toBe(false);

@@ -23,6 +23,7 @@ import { exportGallery } from '../../src/export/exporter.js';
 import { parseIndex, serializeIndex, type GalleryApp } from '../../src/export/manifest.js';
 import type { CaptureScreenshots } from '../../src/export/screenshots.js';
 import { CARD_ID, runCrm, tempDir, writeRecord } from './fixture.js';
+import { SCREENS_PASS } from './screens-double.js';
 
 const PUBLISHED = ['18.2.0', '18.3.0'] as const;
 /** A PNG's first bytes: the eight-byte signature carries no NUL, the IHDR length that follows does. */
@@ -39,7 +40,7 @@ beforeAll(async () => {
   const shoot: CaptureScreenshots = async (input) => {
     mkdirSync(join(input.dir, 'screenshots'), { recursive: true });
     writeFileSync(join(input.dir, 'screenshots', 'list.png'), PNG);
-    return { shots: [{ kind: 'list', file: 'screenshots/list.png', path: '/_console/apps/democrm_crm/democrm_account', object: 'democrm_account' }], skipped: [] };
+    return { shots: [{ kind: 'list', file: 'screenshots/list.png', path: '/_console/apps/democrm_crm/democrm_account', object: 'democrm_account' }], skipped: [], screens: SCREENS_PASS };
   };
   // Every card through: the crm card is a `control` card the real guard refuses (as in exporter.test.ts).
   const s = await exportGallery({ runsDir: runs, outDir: clean, cards: [fx.scenario], recordings: [fx.recording], guard: () => ({ eligible: true, reasons: [] }), screenshots: shoot });

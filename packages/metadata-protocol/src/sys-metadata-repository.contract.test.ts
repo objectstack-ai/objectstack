@@ -60,6 +60,7 @@ import {
 import { runRepositoryContractTests } from '@objectstack/metadata-core/testing';
 import type { MetadataEvent, WatchFilter } from '@objectstack/metadata-core';
 import { SysMetadataRepository } from './sys-metadata-repository.js';
+import { sortAsAsked, type EngineOrder } from './engine-order.testkit.js';
 
 interface Row {
   [k: string]: unknown;
@@ -103,9 +104,10 @@ function makeFakeEngine() {
 
     async find(
       table: string,
-      opts: { where: Record<string, unknown>; limit?: number },
+      opts: { where: Record<string, unknown>; orderBy?: EngineOrder; limit?: number },
     ): Promise<Row[]> {
       const hits = tableOf(table).filter((r) => matches(r, opts.where));
+      sortAsAsked(hits, opts.orderBy);
       return typeof opts.limit === 'number' ? hits.slice(0, opts.limit) : hits;
     },
     async findOne(table: string, opts: { where: Record<string, unknown> }): Promise<Row | null> {
@@ -636,9 +638,9 @@ describe('SysMetadataRepository — a declared ordered map: object `fields` (#21
     expect(published.version).toBe(hashSpec(body(MOVED), 'object'));
     expect(storedOrder(engine)).toEqual(MOVED);
     expect(Object.keys((await repo.get(ref))!.body.fields as object)).toEqual(MOVED);
-    // The active create, the draft's own row, and the publish — the write the
-    // order-blind hash used to skip.
-    expect(engine.historyRows().map((r) => r.operation_type)).toEqual(['create', 'create', 'publish']);
+    // The active create, the draft's edit of it (#43648), and the publish — the
+    // write the order-blind hash used to skip.
+    expect(engine.historyRows().map((r) => r.operation_type)).toEqual(['create', 'update', 'publish']);
   });
 
   it('…while an identical re-save is still the no-op it was', async () => {
@@ -718,8 +720,8 @@ describe('SysMetadataRepository — a declared ordered map: object `fields` (#21
       await repo.promoteDraft(ref, { actor: 't', intent });
 
       expect(storedOrder(engine)).toEqual(SORTED);
-      // The draft's own row, then the publish the stale stamp would have skipped.
-      expect(engine.historyRows().map((r) => r.operation_type)).toEqual(['create', 'publish']);
+      // The draft's edit (#43648), then the publish the stale stamp would have skipped.
+      expect(engine.historyRows().map((r) => r.operation_type)).toEqual(['update', 'publish']);
     });
   });
 });

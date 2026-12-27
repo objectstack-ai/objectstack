@@ -274,7 +274,8 @@ describe('objectui#12291 — an object with no unfillable required field keeps t
     expect(ds.create.mock.calls[0][0]).toBe('crm_activity');
     expect(ds.create.mock.calls[0][1]).toEqual({
       subject: 'Call Ada',
-      due_date: OCT_20.toISOString(),
+      // A day clicked on a date-time field starts at 09:00 (objectstack#44737).
+      due_date: new Date(2026, 9, 20, 9).toISOString(),
       type: 'call',
       status: 'planned',
     });

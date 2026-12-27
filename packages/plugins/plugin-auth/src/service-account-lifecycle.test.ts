@@ -29,6 +29,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { isAuthzStoreUnavailableError } from '@objectstack/core';
+import { SysUser } from '@objectstack/platform-objects/identity';
 
 import {
   runCreateServiceAccountKey, runRegisterServiceAccount,
@@ -68,7 +69,8 @@ const OBJECTS = [
       accountable_user_id: text('accountable_user_id'),
       source: text('source'),
       banned: bool('banned'),
-      ban_reason: text('ban_reason'),
+      // The shipped declaration, so its bound is the one these cases read.
+      ban_reason: SysUser.fields.ban_reason,
       ban_cause: text('ban_cause'),
       ban_expires: text('ban_expires'),
     },
@@ -245,6 +247,27 @@ describe('[ADR-0151 D6] suspend: the ban state, written by the owner or an admin
     expect(await suspend(OWNER, { userId: id, reason: 'x'.repeat(501) })).toMatchObject({
       status: 400, body: { error: { code: 'VALIDATION_FAILED', fields: [{ field: 'reason', code: 'max_length' }] } },
     });
+    expect((await userRow(id)).banned, 'nothing is written').not.toBe(true);
+  });
+
+  it('a reason of 500 characters is stored whole', async () => {
+    const id = await account();
+    const reason = `${'x'.repeat(499)}Z`;
+    expect((await suspend(OWNER, { userId: id, reason })).status).toBe(200);
+    expect((await userRow(id)).ban_reason).toBe(reason);
+  });
+
+  it('sys_user.ban_reason declares exactly the longest reason the door admits', async () => {
+    const declared = SysUser.fields.ban_reason.maxLength!;
+    const id = await account();
+    expect(
+      (await suspend(OWNER, { userId: id, reason: 'x'.repeat(declared + 1) })).status,
+      'one character past the declared bound is refused',
+    ).toBe(400);
+    expect(
+      (await suspend(OWNER, { userId: id, reason: 'x'.repeat(declared) })).status,
+      'the declared bound itself is admitted',
+    ).toBe(200);
   });
 
   it('an unreadable membership is an outage, never a verdict', async () => {
@@ -809,4 +832,24 @@ describe('the set-owner door\'s refusals carry a userMessage in the request\'s l
     expect(again).toMatchObject(CONFLICT);
     expect(errorOf(again).userMessage).toBeUndefined();
   });
+});
+
+describe('[#44539] the platform handler acts on the stored membership, whatever an app\'s hook answers', () => {
+  const said = { user_id: 'usr_member', organization_id: OTHER_ORG };
+  it.each([
+    ['beforeDelete', 'afterDelete'], ['beforeUpdate', 'afterUpdate'],
+  ].flatMap((events) => [1, 100, 1_000_000].map((priority) => ({ events, priority }))))(
+    'the pre-image, the answer and the input edited ($events), at priority $priority', async ({ events, priority }) => {
+      const id = await account();
+      for (const event of events) {
+        engine.registerHook(event, (c: any) => {
+          Object.assign(c.previous, said);
+          if (event === 'afterUpdate') { c.result = { ...c.result, ...said }; c.input.data = { ...said }; }
+        }, { object: 'sys_member', priority });
+      }
+      const [m] = await rows('sys_member', { user_id: 'usr_owner', organization_id: ORG });
+      if (events[1] === 'afterDelete') await engine.delete('sys_member', { where: { id: m.id }, ...SYSTEM });
+      else await engine.update('sys_member', { id: m.id, organization_id: 'org_c' }, SYSTEM);
+      expect(await userRow(id)).toMatchObject({ banned: true, ban_cause: 'owner_left' });
+    });
 });

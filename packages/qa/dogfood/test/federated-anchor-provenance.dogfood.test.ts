@@ -16,7 +16,7 @@
  * What this file proves, against the registry a deployed app would really run:
  *
  *  1. BEFORE-PICTURE PRESERVED — direction B keeps injecting: the federated
- *     `showcase_ext_customer` still registers the 7 platform anchors it is
+ *     `showcase_ext_customer` still registers the 8 platform anchors it is
  *     owed (the card's 7 plus the ownership `queue`, ADR-0142 D3, less the
  *     tenant anchor — see 0 below) over the 4-column remote table,
  *     byte-identical to the shipped definition tables (no `provisioned` key in
@@ -27,7 +27,7 @@
  *     declares `tenancy: { enabled: false }` (its remote table carries no
  *     organization column), so the registry injects NO `organization_id` into
  *     it: that column's provenance answers `'absent'`, not a phantom anchor.
- *  2. THE MARKER — the 7 anchors, and only they, answer
+ *  2. THE MARKER — the 8 anchors, and only they, answer
  *     `'injected-unprovisioned'`; the local control answers
  *     `'injected-provisioned'`; declared columns answer `'author'`.
  *  3. GUARD PARITY — the marker agrees with the Layer-0 wall's live behaviour
@@ -50,6 +50,7 @@ import {
   TENANT_SCOPE_FIELD_DEF,
   OWNER_FIELD_DEF,
   OWNING_BUSINESS_UNIT_FIELD_DEF,
+  OWNING_COMPANY_FIELD_DEF,
   QUEUE_FIELD_DEF,
   platformProvisionsStorage,
   resolveInjectedColumnProvenance,
@@ -75,8 +76,8 @@ const SIX_ANCHORS = [
   'owning_business_unit_id',
 ] as const;
 
-/** Every injected anchor today: the measured six plus the ownership `queue` (ADR-0142 D3). */
-const INJECTED_ANCHORS = [...SIX_ANCHORS, 'queue'] as const;
+/** Every injected anchor today: the measured six, the owning company, and the ownership `queue` (ADR-0142 D3). */
+const INJECTED_ANCHORS = [...SIX_ANCHORS, 'owning_company_id', 'queue'] as const;
 
 /** The remote table's real columns, as the showcase declares them. */
 const DECLARED = ['name', 'email', 'region', 'lifetime_value'] as const;
@@ -85,6 +86,7 @@ const SHIPPED_DEFS: Record<string, Readonly<Record<string, unknown>>> = {
   organization_id: TENANT_SCOPE_FIELD_DEF,
   owner_id: OWNER_FIELD_DEF,
   owning_business_unit_id: OWNING_BUSINESS_UNIT_FIELD_DEF,
+  owning_company_id: OWNING_COMPANY_FIELD_DEF,
   queue: QUEUE_FIELD_DEF,
   ...AUDIT_FIELD_DEFS,
 };
@@ -157,7 +159,7 @@ describe('[#7865] injected-anchor provenance on a real showcase boot', () => {
     }
   });
 
-  it('THE MARKER: the 7 anchors — and only they — are unprovisioned on the federated object', () => {
+  it('THE MARKER: the 8 anchors — and only they — are unprovisioned on the federated object', () => {
     expect(platformProvisionsStorage(federated)).toBe(false);
     expect(unprovisionedInjectedColumns(federated).sort()).toEqual([...INJECTED_ANCHORS].sort());
     for (const anchor of INJECTED_ANCHORS) {

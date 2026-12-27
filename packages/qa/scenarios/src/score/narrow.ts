@@ -22,5 +22,6 @@ export * from './scenario-graph.js';
 export * from './scenario-guardrail-grade.js';
 export * from './scenario-naming.js';
 export * from './scenario-operation-grade.js';
+export type { BuildLabels } from './build-labels.js';
 export * from './scenario-run-grade.js';
 export * from './scenario-score.js';

@@ -1,6 +1,6 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalDependencies": ["tsconfig.json", "tsconfig.base.json", "tsconfig.test.base.json", "tsup.config.ts"],
+  "globalDependencies": [".nvmrc", "tsconfig.json", "tsconfig.base.json", "tsconfig.test.base.json", "tsup.config.ts"],
   "globalEnv": ["OS_SKIP_DTS"],
   "globalPassThroughEnv": ["VITEST_MAX_WORKERS"],
   "agentGuidance": false,
@@ -365,7 +365,8 @@
         "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/objectql-echo-bucket-enumeration.test.ts",
         "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/objectql-echo-column-twice.test.ts",
         "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/objectql-echo-non-date-bucket.test.ts",
-        "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/native-sql-mysql-identifier-quote.test.ts"
+        "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/native-sql-mysql-identifier-quote.test.ts",
+        "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/native-sql-rating-fraction-43343.test.ts"
       ]
     },
     "@objectstack/lint#test": {
@@ -382,6 +383,12 @@
         "$TURBO_ROOT$/packages/metadata-protocol/src/**",
         "$TURBO_ROOT$/packages/objectql/src/validation/**",
         "$TURBO_ROOT$/packages/services/service-automation/src/**",
+        "$TURBO_ROOT$/packages/cloud-connection/src/**/*.object.ts",
+        "$TURBO_ROOT$/packages/metadata-core/src/**/*.object.ts",
+        "$TURBO_ROOT$/packages/platform-objects/src/**/*.object.ts",
+        "$TURBO_ROOT$/packages/platform-objects/src/identity/*-action.ts",
+        "$TURBO_ROOT$/packages/plugins/*/src/**/*.object.ts",
+        "$TURBO_ROOT$/packages/services/*/src/**/*.object.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/data/objects/contact.object.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/system/translations/index.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/ui/views/contact.view.ts",
@@ -393,7 +400,7 @@
         "$TURBO_ROOT$/examples/app-showcase/src/ui/views/task.view.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/data/objects/index.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/data/objects/external/index.ts",
-        "$TURBO_ROOT$/examples/app-showcase/src/data/extensions/account.extension.ts",
+        "$TURBO_ROOT$/examples/app-showcase/src/data/extensions/**",
         "$TURBO_ROOT$/examples/app-showcase/src/security/permission-sets.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/ui/apps/index.ts",
         "$TURBO_ROOT$/sdui.manifest.json",
@@ -435,7 +442,7 @@
       ]
     },
     "@objectstack/platform-objects#test": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["build"],
       "outputs": [],
       "env": ["OS_TEST_TIERS"],
       "inputs": [
@@ -644,6 +651,12 @@
         "$TURBO_ROOT$/packages/services/service-print/src/**",
         "$TURBO_ROOT$/packages/console/dist/index.html",
         "$TURBO_ROOT$/packages/services/service-realtime/src/**",
+        "$TURBO_ROOT$/packages/services/service-cache/src/**",
+        "$TURBO_ROOT$/packages/services/service-i18n/src/**",
+        "$TURBO_ROOT$/packages/services/service-job/src/**",
+        "$TURBO_ROOT$/packages/services/service-package/src/**",
+        "$TURBO_ROOT$/packages/services/service-queue/src/**",
+        "$TURBO_ROOT$/packages/services/service-settings/src/**",
         "$TURBO_ROOT$/packages/services/service-storage/src/storage-route-ledger.ts",
         "$TURBO_ROOT$/packages/services/service-i18n/src/i18n-route-ledger.ts",
         "$TURBO_ROOT$/packages/services/service-settings/src/settings-route-ledger.ts",
@@ -910,6 +923,7 @@
         "$TURBO_ROOT$/content/docs/protocol/objectql/state-machine.mdx",
         "$TURBO_ROOT$/skills/objectstack-automation/SKILL.md",
         "$TURBO_ROOT$/packages/types/src/data-error-classification.ts",
+        "$TURBO_ROOT$/packages/core/src/utils/import-documents.ts",
         "$TURBO_ROOT$/packages/core/src/utils/import-runner.ts",
         "$TURBO_ROOT$/examples/app-crm/src/objects/index.ts",
         "$TURBO_ROOT$/examples/app-crm/src/forms/lead.form.ts",

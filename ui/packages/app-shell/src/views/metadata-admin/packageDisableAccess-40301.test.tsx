@@ -18,7 +18,11 @@
  *       anchor lists says every member; a truncated read is a lower bound;
  *   (4) a package holding no access metadata draws no access block;
  *   (5) an export that cannot be read says so, rather than nothing;
- *   (6) reading writes nothing, and Confirm still sends the one disable.
+ *   (6) reading writes nothing, and Confirm still sends the one disable;
+ *   (7) objectstack#44017 — a person who holds a set of the package through a
+ *       position the organization ADJUSTED to add it (the served
+ *       `_adjustment.addedSets`) is counted; an added entry naming another
+ *       package is not.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -30,7 +34,9 @@ import { MemoryRouter } from 'react-router-dom';
 // The sheet reaches both through a dynamic `import()`; loaded here so the first
 // load is paid at collection, never inside a clocked case.
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 let adapter: { find: ReturnType<typeof vi.fn> } | null = null;
 let registry: Record<string, unknown[]>;
@@ -291,5 +297,36 @@ describe('the readers on their own (objectstack#40301)', () => {
       await readPackageAccessHolderCount(untouched, metadataStore, PKG_ID, { positions: [], permissionSets: [] }),
     ).toEqual({ count: 0, truncated: false, everyone: false });
     expect(untouched.find).not.toHaveBeenCalled();
+  });
+
+  it('(7) [#44017] counts a position adjusted to add the set; skips one whose added entry names another package', async () => {
+    const contents = { positions: [], permissionSets: [{ name: 'xiaoshou_quanxian', label: 'Sales access' }] };
+    const adjusted = (addedSets: unknown[]) => ({ status: 'adjusted', adjusted: true, addedSets, removedSets: [], appPermissionSets: ['crm_user'] });
+    const store = {
+      ensureType: async (type: string) =>
+        type === 'position'
+          ? [
+              // An app's position whose own list does not name the set: the organization added it.
+              { name: 'sales_manager', _packageId: 'crm', permissionSets: ['crm_user'], _adjustment: adjusted([{ name: 'xiaoshou_quanxian', package: PKG_ID }]) },
+              // Added unbound: the environment's reference, which only this package holds.
+              { name: 'buyer', _packageId: 'crm', permissionSets: ['crm_user'], _adjustment: adjusted([{ name: 'xiaoshou_quanxian' }]) },
+              // Added from another package that holds the same name: not this package's access.
+              { name: 'auditor', _packageId: 'crm', permissionSets: ['crm_user'], _adjustment: adjusted([{ name: 'xiaoshou_quanxian', package: 'other_app' }]) },
+              { name: 'clerk', _packageId: 'crm', permissionSets: ['crm_user'], _adjustment: adjusted([]) },
+            ]
+          : [{ name: 'xiaoshou_quanxian', _packageId: PKG_ID }],
+    };
+    const source = adapterOver({
+      sys_user_position: [
+        { id: 'p1', user_id: 'm1', position: 'sales_manager' },
+        { id: 'p2', user_id: 'b1', position: 'buyer' },
+        { id: 'p3', user_id: 'x1', position: 'auditor' },
+        { id: 'p4', user_id: 'c1', position: 'clerk' },
+      ],
+      sys_user_permission_set: [],
+    });
+    expect(await readPackageAccessHolderCount(source, store, PKG_ID, contents)).toEqual({ count: 2, truncated: false, everyone: false });
+    const positionsAsked = source.find.mock.calls.find(([name]) => name === 'sys_user_position')![1] as { $filter: { position: { $in: string[] } } };
+    expect(positionsAsked.$filter.position.$in.sort()).toEqual(['buyer', 'sales_manager']);
   });
 });

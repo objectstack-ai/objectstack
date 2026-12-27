@@ -3,7 +3,7 @@
 /**
  * Dimension display-label resolution (ADR-0021).
  *
- * Analytics groups by the raw stored value of a dimension field. In two cases
+ * Analytics groups by the raw stored value of a dimension field. In three cases
  * that value is NOT human-readable:
  *
  *  - **a field that declares a non-empty `options` list** — grouped by the
@@ -21,6 +21,10 @@
  *    display field (its name/title). All four store an id and all four resolve
  *    the same way (#16390); a `user` dimension's target is `sys_user`, whether
  *    the field spells `reference` out or leaves it to the type.
+ *  - **a unit code field** (ADR-0158) — grouped by the stored unit code (e.g.
+ *    `H87`), but the user-facing text is the unit's label, by the one rule the
+ *    grid, the form and the record page show it by: see
+ *    {@link unitCodeLabels}.
  *
  * `resolveDimensionLabels` post-processes the result rows IN PLACE, replacing the
  * raw value at `row[dimension.name]` with its display label when one is found.
@@ -28,8 +32,9 @@
  * rather than blanking out. Date / number / plain-string dimensions are no-ops.
  *
  * The resolution LOGIC lives here (and is unit-tested); the low-level capabilities
- * — reading an object's field map, fetching id→label pairs, and translating a
- * select option's label (#16773) — are injected via {@link DimensionLabelDeps}
+ * — reading an object's field map, fetching id→label pairs, translating a
+ * select option's label (#16773), reading an organization's unit labels and
+ * translating a standard unit's name — are injected via {@link DimensionLabelDeps}
  * so this module stays free of any engine OR i18n dependency: a select option's
  * label is looked up in a translation bundle by the SAME translator the
  * object-metadata REST endpoint uses (`translateObject`, `@objectstack/spec/system`),
@@ -37,9 +42,17 @@
  * there stays exactly ONE copy of "translate a select option label".
  */
 
+import type { NotAnOption } from '@objectstack/spec/ai';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { referenceTargetOf, resolveDisplayField, type DisplayNameObjectMeta } from '@objectstack/spec/data';
-import { bucketDateKey, bucketKeyToCalendarRange, isBucketGranularity } from '@objectstack/core';
+import {
+  isMultiValueField,
+  referenceTargetOf,
+  resolveDisplayField,
+  STANDARD_UNIT_NAMES,
+  type DisplayNameObjectMeta,
+} from '@objectstack/spec/data';
+import { bucketDateKey, bucketKeyToCalendarRange, filterValuesNotAnOption, isBucketGranularity } from '@objectstack/core';
+import type { MayTellOfField } from './field-read-admission.js';
 
 /** The minimal field shape this resolver needs. */
 export interface FieldMetaLite {
@@ -53,7 +66,14 @@ export interface FieldMetaLite {
   reference?: string;
   /** Select options — the value→label source. */
   options?: Array<{ value: unknown; label?: string }>;
+  /** Whether a type that may hold several values does ({@link isMultiValueField}). */
+  multiple?: boolean;
+  /** The unit declaration (ADR-0158 U4) of a quantity or of a unit code field. */
+  unitConfig?: unknown;
 }
+
+/** The object an organization's own units of measure are rows of (ADR-0158 U3). */
+export const ORGANIZATION_UNIT_OBJECT = 'sys_unit';
 
 /** Capabilities the resolver needs from the runtime (injected by the plugin). */
 export interface DimensionLabelDeps {
@@ -118,6 +138,27 @@ export interface DimensionLabelDeps {
     options: Array<{ value: unknown; label?: string }>,
     locale: string | undefined,
   ): Array<{ value: unknown; label?: string }> | undefined;
+  /**
+   * The platform's name of a standard unit code in `locale` (ADR-0158 L2), or
+   * `undefined` when no translation is served; the caller then names the unit
+   * in English from the standard unit table.
+   */
+  translateStandardUnit?(code: string, locale: string | undefined): string | undefined;
+  /**
+   * `code → label` of every unit of the organization's own
+   * ({@link ORGANIZATION_UNIT_OBJECT}) the caller may read: `scope` and
+   * `context` are {@link fetchRecordLabels}' two belts, on this object. All of
+   * them, not only the codes an answer holds, because whether a label names
+   * one unit is a fact about the units ({@link unitCodeLabels}). A code is
+   * left out when its unit is retired (ADR-0158 L1), and when the rows read
+   * for it do not agree on one label (a member of several organizations reads
+   * one row per organization, and a grouped row does not say whose code it
+   * holds).
+   */
+  fetchOrganizationUnitLabels?(
+    scope?: Record<string, unknown>,
+    context?: ExecutionContext,
+  ): Promise<Map<unknown, string>>;
 }
 
 /**
@@ -190,9 +231,229 @@ function dimensionFieldMeta(
   baseObject: string,
   dim: LabelDimension,
   deps: DimensionLabelDeps,
-): { object: string; column: string; meta: FieldMetaLite | undefined } {
+): { object: string; column: string; meta: FieldMetaLite | undefined; holdsUnitCode: boolean } {
   const { object, column } = dimensionColumn(baseObject, dim);
-  return { object, column, meta: deps.getObjectFields(object)?.[column] };
+  const fields = deps.getObjectFields(object);
+  return { object, column, meta: fields?.[column], holdsUnitCode: holdsUnitCode(fields, column) };
+}
+
+/**
+ * The label of each stored value of a column that declares select options, or
+ * `undefined` for one that declares none. The options are the ones
+ * `translateSelectOptions` answers for `locale` (#16773), else the authored
+ * ones, read under the object and column that declare them: the hop object's,
+ * for a relationship path. The one reading every pass that names a select value
+ * makes: the rows, the sort keys and a filter's values ({@link answerFilterOptionLabels}).
+ */
+function optionLabelsOf(
+  col: ReturnType<typeof dimensionFieldMeta>,
+  deps: DimensionLabelDeps,
+  locale: string | undefined,
+): Map<unknown, string> | undefined {
+  const options = col.meta?.options;
+  if (!Array.isArray(options) || options.length === 0) return undefined;
+  const labelByValue = new Map<unknown, string>();
+  for (const opt of deps.translateSelectOptions?.(col.object, col.column, options, locale) ?? options) {
+    if (opt && opt.label != null) labelByValue.set(opt.value, String(opt.label));
+  }
+  return labelByValue;
+}
+
+/**
+ * [#45042] What `query_dataset` hands `AnalyticsService.queryDataset` to name
+ * the select values of the caller's filter by, and the slot the answer is
+ * written to: for each of `fields` that declares select options, its option
+ * labels by stored value, in `locale`. A field is spelled as the filter spells
+ * it, a column of the dataset's object or a relationship path.
+ *
+ * [#45369] `multiValue` is the second slot: those of `labels`' fields that store
+ * a list of options, by the spec's one definition ({@link isMultiValueField}).
+ * There a `$contains` names one member of the list, a whole option value, where
+ * on any other field it looks for a piece of text.
+ *
+ * [#45539] `steps` is the third: each of `fields` as the fields it walks, one
+ * for a column of the dataset's object and one a hop for a relationship path,
+ * by the object that declares each. It says where a field's own label is read.
+ *
+ * No slot holds a field this caller may not be told of. Every slot stays unset
+ * where no query ran against the live source, or no label could be read.
+ */
+export interface FilterOptionLabelRequest {
+  readonly fields: readonly string[];
+  readonly locale: string | undefined;
+  labels?: ReadonlyMap<string, ReadonlyMap<unknown, string>>;
+  multiValue?: ReadonlySet<string>;
+  steps?: ReadonlyMap<string, ReadonlyArray<{ readonly object: string; readonly field: string }>>;
+}
+
+/**
+ * Answer `request`. A field is read as a dimension over it is
+ * ({@link LabelDimension}), so a value in the filter and the same value in a row
+ * are named alike. A field is answered for only where `mayTell` lets this caller
+ * be told of it. No record is read. A label is decoration: a fault leaves the
+ * slots unset and is logged, and the answer stands.
+ */
+export async function answerFilterOptionLabels(
+  request: FilterOptionLabelRequest,
+  baseObject: string,
+  columnObjectOfField: (field: string) => string,
+  deps: DimensionLabelDeps,
+  mayTell: MayTellOfField,
+  logger?: { warn?(message: string): void },
+): Promise<void> {
+  try {
+    const told: string[] = [];
+    for (const field of request.fields) if (await mayTell(field)) told.push(field);
+    const multiValue = new Set<string>();
+    request.labels = new Map(told.flatMap((field) => {
+      const col = dimensionFieldMeta(baseObject, { name: field, field, columnObject: columnObjectOfField(field) }, deps);
+      const labels = optionLabelsOf(col, deps, request.locale);
+      if (!labels) return [];
+      const { type, multiple } = col.meta ?? {};
+      if (type !== undefined && isMultiValueField({ type, multiple })) multiValue.add(field);
+      return [[field, labels] as const];
+    }));
+    request.multiValue = multiValue;
+    request.steps = new Map(told.map((field) => [field, field.split('.').map((_, hop, names) => {
+      const path = names.slice(0, hop + 1).join('.');
+      const { object, column } = dimensionColumn(baseObject, { name: path, field: path, columnObject: columnObjectOfField(path) });
+      return { object, field: column };
+    })]));
+  } catch (e) {
+    logger?.warn?.(`[Analytics] the option labels of a filter on "${baseObject}" could not be read: ${String((e as Error)?.message ?? e)}`);
+  }
+}
+
+/**
+ * [#45413] The caller's filter as sent, and the slot for the values in it that
+ * are none of their field's options (`filterValuesNotAnOption`,
+ * `@objectstack/core`), the options in `locale`. The slot stays unset where no
+ * query ran against the live source, or the options could not be read.
+ */
+export interface NotAnOptionRequest {
+  readonly filter: unknown;
+  readonly locale: string | undefined;
+  entries?: readonly NotAnOption[];
+}
+
+/**
+ * Answer `request`, once the query ran. A field is read off the registry's own
+ * declaration, as {@link answerFilterOptionLabels} reads it, so each one is put
+ * to `mayTell` before it is named: the slot holds only fields this caller may
+ * read and query on. No record is read, and a fault is logged and leaves the
+ * answer as it was.
+ */
+export async function answerNotAnOption(
+  request: NotAnOptionRequest,
+  baseObject: string,
+  columnObjectOfField: (field: string) => string,
+  deps: DimensionLabelDeps,
+  mayTell: MayTellOfField,
+  logger?: { warn?(message: string): void },
+): Promise<void> {
+  try {
+    const found = filterValuesNotAnOption([request.filter], (field) => {
+      const { object, column, meta } = dimensionFieldMeta(baseObject, { name: field, field, columnObject: columnObjectOfField(field) }, deps);
+      if (!Array.isArray(meta?.options)) return undefined;
+      return { ...meta, options: deps.translateSelectOptions?.(object, column, meta.options, request.locale) ?? meta.options };
+    });
+    const told: NotAnOption[] = [];
+    for (const entry of found) if (await mayTell(entry.field)) told.push(entry);
+    request.entries = told;
+  } catch (e) {
+    logger?.warn?.(`[Analytics] the options a filter on "${baseObject}" is judged by could not be read: ${String((e as Error)?.message ?? e)}`);
+  }
+}
+
+/**
+ * {@link DimensionLabelDeps.fetchOrganizationUnitLabels}'s answer from the
+ * units grouped by {@link ORGANIZATION_UNIT_GROUPS}.
+ */
+export function organizationUnitLabelsOf(rows: Record<string, unknown>[]): Map<unknown, string> {
+  const labels = new Map<unknown, string>();
+  const bare = new Set<unknown>();
+  for (const { code, label, retired } of rows) {
+    const text = label == null ? '' : String(label);
+    // A second group for a code is another organization's unit, one that shows
+    // something else.
+    if (retired === true || retired === 1 || text.trim() === '' || labels.has(code)) bare.add(code);
+    else labels.set(code, text);
+  }
+  for (const code of bare) labels.delete(code);
+  return labels;
+}
+
+/** The columns of {@link ORGANIZATION_UNIT_OBJECT} a unit's label is decided by. */
+export const ORGANIZATION_UNIT_GROUPS = ['code', 'label', 'retired'];
+
+/**
+ * Whether `column` holds unit codes (ADR-0158 U4): a `text` field that declares
+ * `unitMode: 'code'`, or one that declares no `unitConfig` and that a
+ * `record`-mode quantity of the same object names as its `unitField`, which is
+ * a unit code field by that pointer.
+ */
+function holdsUnitCode(fields: Record<string, FieldMetaLite> | undefined, column: string): boolean {
+  const meta = fields?.[column];
+  if (!fields || meta?.type !== 'text') return false;
+  type UnitConfig = { unitMode?: unknown; unitField?: unknown } | null | undefined;
+  if (meta.unitConfig != null) return (meta.unitConfig as UnitConfig)?.unitMode === 'code';
+  return Object.values(fields).some((field) => {
+    const config = field?.unitConfig as UnitConfig;
+    return field?.type === 'number' && config?.unitMode === 'record' && config.unitField === column;
+  });
+}
+
+/**
+ * The label of each unit code among `values` (ADR-0158), by the rule every
+ * other screen shows a unit by (`resolveQuantityUnit`,
+ * `ui/packages/core/src/utils/unit-display.ts`): a standard code takes the
+ * platform's name in the reader's locale, an organization's code takes the
+ * label of its {@link ORGANIZATION_UNIT_OBJECT} row, and anything else is left
+ * out, so the bare code renders.
+ *
+ * A label two units share names neither, and a renderer that groups by the
+ * shown text would merge them, so such a label carries its code: `Box (BOX_12)`.
+ * That is decided over every unit the caller can read and every standard one,
+ * never over the codes of one answer, so rows, totals and two reports agree.
+ *
+ * The organization's units are read inside that object's own read scope. A
+ * scope that cannot be resolved, or a read that is refused, leaves their codes
+ * bare and never fails the query: a reader without access to the units still
+ * reads the report.
+ */
+async function unitCodeLabels(
+  values: Iterable<unknown>,
+  deps: DimensionLabelDeps,
+  resolveScope?: LabelScopeResolver,
+  context?: ExecutionContext,
+): Promise<Map<unknown, string>> {
+  const codes = [...values].filter((v) => typeof v === 'string' && v.trim() !== '');
+  if (codes.length === 0) return new Map();
+
+  let units = new Map<unknown, string>();
+  if (deps.fetchOrganizationUnitLabels) {
+    try {
+      const scope = await resolveScope?.(ORGANIZATION_UNIT_OBJECT);
+      units = new Map(await deps.fetchOrganizationUnitLabels(scope ?? undefined, context));
+    } catch {
+      // Withheld, as a reference's label is when its scope cannot be resolved.
+    }
+  }
+  for (const [code, name] of Object.entries(STANDARD_UNIT_NAMES)) {
+    units.set(code, deps.translateStandardUnit?.(code, context?.locale) ?? name);
+  }
+
+  // Compared as a reader sees them: without case or outer spaces.
+  const shown = (label: string) => label.trim().toLowerCase();
+  const bearers = new Map<string, number>();
+  for (const label of units.values()) bearers.set(shown(label), (bearers.get(shown(label)) ?? 0) + 1);
+
+  const labels = new Map<unknown, string>();
+  for (const code of codes) {
+    const label = units.get(code);
+    if (label !== undefined) labels.set(code, bearers.get(shown(label))! > 1 ? `${label.trim()} (${code})` : label);
+  }
+  return labels;
 }
 
 /**
@@ -229,7 +490,8 @@ export interface OrderLabelResolver {
  * Build the executor's {@link OrderLabelResolver} from the dataset's dimension
  * list and the injected label capabilities. Mirrors the classification in
  * {@link resolveDimensionLabels}: a dimension is label-bearing when its field
- * carries select `options` or belongs to the reference class and names a target.
+ * carries select `options`, belongs to the reference class and names a target,
+ * or holds unit codes.
  *
  * - `select` resolves from field metadata — no query at all.
  * - a reference dimension costs ONE batched id→name read over the distinct
@@ -237,6 +499,7 @@ export interface OrderLabelResolver {
  *   closed: an unresolvable scope degrades to sorting by the stored id rather
  *   than fetching unscoped — consistent with the display pass, which renders
  *   the raw id in that case too.
+ * - a unit code dimension sorts by the unit's label ({@link unitCodeLabels}).
  */
 export function createOrderLabelResolver(
   baseObject: string,
@@ -255,30 +518,21 @@ export function createOrderLabelResolver(
   };
   return {
     isLabelBearing(dimension) {
-      const meta = columnFor(dimension)?.meta;
+      const col = columnFor(dimension);
+      const meta = col?.meta;
       if (!meta) return false;
       if (Array.isArray(meta.options) && meta.options.length > 0) return true;
-      return !!referenceLabelTarget(meta);
+      return !!referenceLabelTarget(meta) || col.holdsUnitCode;
     },
     async resolveLabels(dimension, values) {
       const col = columnFor(dimension);
       const meta = col?.meta;
       if (!col || !meta) return undefined;
-      if (Array.isArray(meta.options) && meta.options.length > 0) {
-        // [#22178] Sort by the label the display pass renders: the options
-        // `translateSelectOptions` answers for this request's locale, else the
-        // authored ones, exactly as `resolveDimensionLabels` reads them below.
-        // Sorting by the authored label while rendering the translated one
-        // ordered a localized grid, and windowed its `limit`, by text the user
-        // never sees. Translated under the object and column that declare the
-        // options — the hop object's, for a relationship path.
-        const translated = deps.translateSelectOptions?.(col.object, col.column, meta.options, context?.locale);
-        const labelByValue = new Map<unknown, string>();
-        for (const opt of translated ?? meta.options) {
-          if (opt && opt.label != null) labelByValue.set(opt.value, String(opt.label));
-        }
-        return labelByValue;
-      }
+      // [#22178] Sort by the label the display pass renders. Sorting by the
+      // authored label while rendering the translated one ordered a localized
+      // grid, and windowed its `limit`, by text the user never sees.
+      const optionLabels = optionLabelsOf(col, deps, context?.locale);
+      if (optionLabels) return optionLabels;
       const target = referenceLabelTarget(meta);
       if (target) {
         let scope: Record<string, unknown> | null | undefined;
@@ -291,6 +545,7 @@ export function createOrderLabelResolver(
         }
         return deps.fetchRecordLabels(target, values, scope ?? undefined, context);
       }
+      if (col.holdsUnitCode) return unitCodeLabels(values, deps, resolveScope, context);
       return undefined;
     },
   };
@@ -311,6 +566,8 @@ export function withLabelFetchCache(deps: DimensionLabelDeps): DimensionLabelDep
   // Per target object: id → label, with `null` marking "fetched, no label"
   // (RLS-hidden or orphaned) so unresolvable ids are not re-fetched every call.
   const cache = new Map<string, Map<unknown, string | null>>();
+  // Every pass that labels unit codes asks for the same whole set, once.
+  let unitLabels: Promise<Map<unknown, string>> | undefined;
   return {
     getObjectFields: (objectName) => deps.getObjectFields(objectName),
     async fetchRecordLabels(targetObject, ids, scope, context) {
@@ -331,6 +588,12 @@ export function withLabelFetchCache(deps: DimensionLabelDeps): DimensionLabelDep
       }
       return out;
     },
+    fetchOrganizationUnitLabels: deps.fetchOrganizationUnitLabels
+      ? (scope, context) => (unitLabels ??= deps.fetchOrganizationUnitLabels!(scope, context))
+      : undefined,
+    translateStandardUnit: deps.translateStandardUnit
+      ? (code, locale) => deps.translateStandardUnit!(code, locale)
+      : undefined,
     // #16773 — passed straight through: nothing here is id-keyed request
     // state to cache, and dropping the capability at this wrapper (as an
     // earlier version of this fix did) silently disabled it for every real
@@ -369,6 +632,16 @@ export function withServedLabelTargets(
       if (!serves(targetObject)) return new Map();
       return deps.fetchRecordLabels(targetObject, ids, scope, context);
     },
+    // The organization's units are a second object too, so they ask the same
+    // decision; a standard unit's name reads no record.
+    fetchOrganizationUnitLabels: deps.fetchOrganizationUnitLabels
+      ? async (scope, context) => (serves(ORGANIZATION_UNIT_OBJECT)
+          ? deps.fetchOrganizationUnitLabels!(scope, context)
+          : new Map())
+      : undefined,
+    translateStandardUnit: deps.translateStandardUnit
+      ? (code, locale) => deps.translateStandardUnit!(code, locale)
+      : undefined,
     // A select option's label is the BASE object's own metadata, not a read of
     // a second object, so it passes straight through (and, as in
     // `withLabelFetchCache`, is never dropped by the wrapper).
@@ -481,7 +754,8 @@ export async function resolveDimensionLabels(
     // for a base field, the hop object (`columnObject`) for a relationship
     // path. Reading a path on the base object's field map found nothing, and
     // the stored FK id was served in place of the name.
-    const { object: columnObject, column, meta } = dimensionFieldMeta(baseObject, dim, deps);
+    const col = dimensionFieldMeta(baseObject, dim, deps);
+    const { meta, holdsUnitCode: unitCodes } = col;
 
     // ── date: epoch / ISO → human bucket label ────────────────────────
     // A date dimension's grouped value is a raw timestamp (or a bucket start);
@@ -497,19 +771,14 @@ export async function resolveDimensionLabels(
     if (!meta) continue;
 
     // ── select: value → option label ──────────────────────────────────
-    if (Array.isArray(meta.options) && meta.options.length > 0) {
-      // #16773 — the field's own `options[].label` is the AUTHORED (usually
-      // English) text; consult the i18n translation bundle for this request's
-      // locale first, via the SAME translator `GET /meta/object/:name` uses,
-      // and fall back to the authored label when no translation is available
-      // (no i18n service configured, nothing for this locale, or the option's
-      // value carries no bundle entry at all).
-      const translated = deps.translateSelectOptions?.(columnObject, column, meta.options, context?.locale);
-      const options = translated ?? meta.options;
-      const labelByValue = new Map<unknown, string>();
-      for (const opt of options) {
-        if (opt && opt.label != null) labelByValue.set(opt.value, String(opt.label));
-      }
+    // #16773 — the field's own `options[].label` is the AUTHORED (usually
+    // English) text; the i18n translation bundle for this request's locale
+    // comes first, via the SAME translator `GET /meta/object/:name` uses, and
+    // the authored label when no translation is available (no i18n service
+    // configured, nothing for this locale, or the option's value carries no
+    // bundle entry at all).
+    const labelByValue = optionLabelsOf(col, deps, context?.locale);
+    if (labelByValue) {
       if (labelByValue.size === 0) continue;
       for (const row of rows) {
         const raw = row[dim.name];
@@ -548,6 +817,16 @@ export async function resolveDimensionLabels(
       if (!labelById || labelById.size === 0) continue;
       for (const row of rows) {
         const label = labelById.get(row[dim.name]);
+        if (label != null) row[dim.name] = label;
+      }
+      continue;
+    }
+
+    // ── unit code: code → the unit's label ────────────────────────────
+    if (unitCodes) {
+      const labelByCode = await unitCodeLabels(new Set(rows.map((r) => r[dim.name])), deps, resolveScope, context);
+      for (const row of rows) {
+        const label = labelByCode.get(row[dim.name]);
         if (label != null) row[dim.name] = label;
       }
     }

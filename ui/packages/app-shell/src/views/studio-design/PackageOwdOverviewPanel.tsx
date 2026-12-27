@@ -73,6 +73,7 @@ import { useMetadata } from '@object-ui/react';
 import type { I18nLabel } from '@objectstack/spec/ui';
 import { findByName } from '../../hooks/useNavTargetLabel.js';
 import { readObjectsByName } from '../../hooks/useObjectPresence.js';
+import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js';
 import { navItemLabelText } from '../metadata-admin/previews/navItemLabel.js';
 import { readFields } from '../metadata-admin/previews/object-fields-io.js';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
@@ -827,7 +828,7 @@ export function PackageOwdOverviewPanel({
   // The prerequisite's confirm saves again, forced on the rows that carry one;
   // it is the author's answer to the top bar's Save, so it reports as Save does.
   const confirmPrereq = React.useCallback(async () => {
-    const result = await doSave(true);
+    const result = await withAdvisoriesHeldPerItem(() => doSave(true));
     if (result.kind === 'saved') {
       toast.success(tFormat('engine.studio.save.done', locale, { items: t('engine.studio.owd.title', locale) }), {
         id: STUDIO_SAVE_TOAST_ID,
@@ -869,7 +870,7 @@ export function PackageOwdOverviewPanel({
           {prereq && prereq.issues.length > 0 && (
             <ul className="max-h-48 space-y-1 overflow-auto text-xs text-muted-foreground">
               {prereq.issues.map((m, i) => (
-                <li key={i} className="border-l-2 border-amber-500 pl-2">{m}</li>
+                <li key={i} className="border-s-2 border-amber-500 ps-2">{m}</li>
               ))}
             </ul>
           )}
@@ -896,9 +897,9 @@ export function PackageOwdOverviewPanel({
         ) : (
           <table className="w-full border-collapse text-[12px]">
             <thead>
-              <tr className="border-b text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-                <th className="px-2 py-1.5 font-medium">{t('engine.studio.owd.colObject', locale)}</th>
-                <th className="px-2 py-1.5 font-medium">{t('engine.studio.owd.colInternal', locale)}</th>
+              <tr className="border-b text-[11px] uppercase tracking-wide text-muted-foreground">
+                <th className="px-2 py-1.5 text-start font-medium">{t('engine.studio.owd.colObject', locale)}</th>
+                <th className="px-2 py-1.5 text-start font-medium">{t('engine.studio.owd.colInternal', locale)}</th>
               </tr>
             </thead>
             <tbody>

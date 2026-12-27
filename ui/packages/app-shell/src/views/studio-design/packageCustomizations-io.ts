@@ -28,11 +28,15 @@
 import type { GetPackageCustomizationsResponseParsed } from '@objectstack/spec/api';
 import { isCustomizationPackage } from '@objectstack/spec/browser-safe';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../metadata-admin/metadataClientFactory.js';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/**
+ * The console's one authenticated fetch: the stored bearer token beside the
+ * session cookie. The read waits there for a system that is still starting, as
+ * every metadata read does (objectstack#44401).
+ */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 /** What the landing draws for one base: two served numbers, and which switched-off items are actions. */

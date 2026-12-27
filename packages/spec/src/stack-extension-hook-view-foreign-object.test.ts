@@ -86,6 +86,14 @@ describe('defineStack and a top-level view whose data source is an object outsid
   });
 });
 
+describe('a stack that defines no object is not checked', () => {
+  it('accepts a hook and a list view on an object it only extends', () => {
+    const stack = { manifest, objectExtensions: extendsForeign };
+    expect(() => defineStack({ ...stack, hooks: [hook(FOREIGN)] } as never)).not.toThrow();
+    expect(() => defineStack({ ...stack, views: [listView(FOREIGN)] } as never)).not.toThrow();
+  });
+});
+
 describe('the extension refusal says what defineStack does', () => {
   const guidanceFor = (key: 'hooks' | 'listViews') => {
     const parsed = ObjectExtensionSchema.safeParse({ extend: FOREIGN, [key]: key === 'hooks' ? [] : {} });
@@ -96,12 +104,14 @@ describe('the extension refusal says what defineStack does', () => {
   it('`hooks` names the owning stack and the refusal of an extended target', () => {
     const text = guidanceFor('hooks');
     expect(text).toContain('declare it as a top-level hook in the stack that defines the object');
-    expect(text).toContain('refuses a top-level hook bound to an object the stack does not define, an extended one included');
+    expect(text).toContain('refuses a top-level hook bound to an object the stack does not define, an extended one and a `sys_` one included');
+    expect(text).toContain('does not check a stack that defines no object of its own');
   });
 
   it('`listViews` names the owning stack and the refusal of an extended target', () => {
     const text = guidanceFor('listViews');
     expect(text).toContain('top-level `view` in the stack that defines the target object');
-    expect(text).toContain('data source is an object the stack does not define, an extended one included');
+    expect(text).toContain('whose `list` reads an object the stack does not define, an extended one and a `sys_` one included');
+    expect(text).toContain('does not check a stack that defines no object of its own');
   });
 });

@@ -58,6 +58,11 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// Paid at collection, never inside a case's clocked window (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -117,6 +122,12 @@ const mockClient = {
   reset: vi.fn(async () => ({ success: true })),
   references: vi.fn(async () => []),
 };
+
+// The read-only notice of a packaged item asks the package list (objectstack#42831): none listed here.
+vi.mock('../studio-design/packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchListedPackageSummaries: async () => new Map(),
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./useMetadata')>();

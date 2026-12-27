@@ -13,6 +13,8 @@ import { describe, it, expect } from 'vitest';
 import {
   DiscardPackageDraftsResponseSchema,
   ListPackageCommitsResponseSchema,
+  RevertPackageCommitRequestSchema,
+  CommitRevertConfirmationDetailsSchema,
   RevertPackageCommitResponseSchema,
   RollbackToPackageCommitResponseSchema,
   PackageExportManifestSchema,
@@ -170,6 +172,56 @@ describe('RevertPackageCommitResponseSchema declares the revert body', () => {
     const bad = { ...realResponse, reverted: [{ type: 'view', name: 'v', action: 'skipped' }] };
     expect(RevertPackageCommitResponseSchema.safeParse(bad).success).toBe(false);
   });
+
+  it('carries `kept` and `replaced`, each naming the item and how it was changed since', () => {
+    const changed = { type: 'view', name: 'account_pipeline', change: 'edited' as const };
+    const answer = { ...realResponse, kept: [changed], replaced: [{ ...changed, member: 'default', change: 'unknown' as const }] };
+    const result = RevertPackageCommitResponseSchema.safeParse(answer);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data).toEqual(answer);
+    expect(RevertPackageCommitResponseSchema.safeParse({ ...realResponse, kept: [{ ...changed, change: 'moved' }] }).success).toBe(false);
+  });
+});
+
+describe('the per-commit revert asks before it replaces an item changed since (ADR-0067 D3)', () => {
+  it('the request takes the choice and the token, both optional, and refuses another choice', () => {
+    expect(RevertPackageCommitRequestSchema.safeParse({}).success).toBe(true);
+    expect(RevertPackageCommitRequestSchema.safeParse({ laterEdits: 'keep', findingSet: 'commit-revert:1' }).success).toBe(true);
+    expect(RevertPackageCommitRequestSchema.safeParse({ laterEdits: 'replace' }).success).toBe(true);
+    expect(RevertPackageCommitRequestSchema.safeParse({ laterEdits: 'overwrite' }).success).toBe(false);
+  });
+
+  it('the refusal names at least one finding with what, who and when, the token, and the member that answers it', () => {
+    const details = {
+      commitId: 'cmt_02',
+      findings: [{
+        type: 'view', name: 'account_pipeline', change: 'edited' as const,
+        by: 'usr_1', at: '2026-07-01T10:00:00.000Z', describe: "view 'account_pipeline' was changed after this commit.",
+      }],
+      findingSet: 'commit-revert:1',
+      confirmWith: 'laterEdits' as const,
+    };
+    const result = CommitRevertConfirmationDetailsSchema.safeParse(details);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data).toEqual(details);
+    expect(CommitRevertConfirmationDetailsSchema.safeParse({ ...details, findings: [] }).success).toBe(false);
+    expect(CommitRevertConfirmationDetailsSchema.safeParse({ ...details, findings: [{ ...details.findings[0], by: null, at: null }] }).success).toBe(true);
+  });
+
+  it('a commit item records the version the commit wrote: a number, null, or nothing', () => {
+    const commits = (item: Record<string, unknown>) => ({
+      commits: [{
+        id: 'cmt_01', operation: 'apply' as const, itemCount: 1,
+        items: [{ type: 'view', name: 'account_pipeline', existedBefore: true, prevVersion: 2, ...item }],
+      }],
+    });
+    for (const item of [{ writtenVersion: 3 }, { writtenVersion: null }, {}]) {
+      const result = ListPackageCommitsResponseSchema.safeParse(commits(item));
+      expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+      if (result.success) expect(result.data).toEqual(commits(item));
+    }
+    expect(ListPackageCommitsResponseSchema.safeParse(commits({ writtenVersion: 'three' })).success).toBe(false);
+  });
 });
 
 describe('RollbackToPackageCommitResponseSchema declares the COMMIT-rollback body (ruled: authored once the wrong-operation schema was retired)', () => {
@@ -284,6 +336,69 @@ describe('PackageExportManifestSchema.withheldMaps names each map the export wit
     ['an entry with no item name', { type: 'connector', path: 'providerConfig.headers' }],
   ])('refuses %s', (_label, entry) => {
     expect(PackageExportManifestSchema.safeParse({ ...identity, withheldMaps: [entry] }).success).toBe(false);
+  });
+});
+
+describe('PackageExportManifestSchema.leftOut names what the package holds and the export does not carry (#43792)', () => {
+  const identity = { id: 'com.example.crm', name: 'example-crm', version: '2.1.0' };
+
+  it('parses an export that lists left-out items and PRESERVES the list, beside the seeds and translations it carries', () => {
+    const manifest = {
+      ...identity,
+      data: [{ object: 'crm_stage', externalId: 'code', records: [{ code: 'won' }] }],
+      translations: [{ 'zh-CN': { objects: { crm_stage: { label: '阶段' } } } }],
+      leftOut: [
+        { type: 'datasource', count: 2, names: ['crm_dw', 'crm_erp'], reason: 'connection_details' },
+        { type: 'external_catalog', count: 1, reason: 'database_snapshot' },
+        { type: 'functions', count: 1, names: ['syncDeals'], reason: 'code' },
+        { type: 'email', count: 1, reason: 'deployment_settings' },
+      ],
+    };
+    const result = PackageExportManifestSchema.safeParse(manifest);
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+    if (result.success) expect(result.data).toEqual(manifest);
+  });
+
+  it('[#43950] declares the manifest keys an install reads, and adds none the package did not declare', () => {
+    const manifest = {
+      ...identity,
+      type: 'app',
+      scope: 'project',
+      description: 'Deals',
+      defaultDatasource: 'crm_store',
+      engines: { protocol: '^18' },
+      engine: { objectstack: '>=3.0.0' },
+      installModes: ['managed', 'unmanaged'],
+      i18n: { defaultLocale: 'en', supportedLocales: ['en'] },
+      contributes: { kinds: [{ id: 'crm.kind' }] },
+      navigationContributions: [{ app: 'sales', priority: 200, items: [] }],
+    };
+    const result = PackageExportManifestSchema.safeParse(manifest);
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+    // The manifest's own defaults (`scope`, `defaultDatasource`) are not stamped onto an answer.
+    if (result.success) expect(result.data).toEqual(manifest);
+    expect(PackageExportManifestSchema.parse(identity)).toEqual(identity);
+  });
+
+  it('is optional: an export that left nothing out, or one from before the key, still parses', () => {
+    expect(PackageExportManifestSchema.safeParse(identity).success).toBe(true);
+  });
+
+  it('describes every reason, and what absence means, and names no tracker id', () => {
+    const list = PackageExportManifestSchema.shape.leftOut;
+    const reason = list.unwrap().element.shape.reason;
+    for (const option of reason.options) expect(reason.description, option).toContain(`\`${option}\``);
+    expect(list.description).toContain('when the exporter predates this key');
+    expect(`${list.description} ${reason.description}`).not.toMatch(/#\d{3,}/);
+  });
+
+  it.each([
+    ['a reason outside the vocabulary', { type: 'datasource', count: 1, reason: 'because' }],
+    ['a count of none: an entry names something', { type: 'datasource', count: 0, reason: 'connection_details' }],
+    ['an entry with no type', { count: 1, reason: 'connection_details' }],
+    ['a setting of what was left out', { type: 'datasource', count: 1, reason: 'connection_details', config: { host: 'db.internal' } }],
+  ])('refuses %s', (_label, entry) => {
+    expect(PackageExportManifestSchema.safeParse({ ...identity, leftOut: [entry] }).success).toBe(false);
   });
 });
 
@@ -499,6 +614,26 @@ describe('DuplicatePackageResponseSchema declares the duplicate body', () => {
     const result = DuplicatePackageResponseSchema.safeParse(realResponse);
     expect(result.success).toBe(true);
     if (result.success) expect((result.data as { success: boolean }).success).toBe(false);
+  });
+
+  it('carries what the copy changed in an item it did copy, beside a `success` it does not turn false (#43598)', () => {
+    const noted = {
+      ...realResponse,
+      success: true,
+      failedCount: 0,
+      failed: [],
+      copied: [{ type: 'form', name: 'crm_copy_lead.contact' }],
+      notes: [
+        { type: 'form', name: 'crm_copy_lead.contact', label: { en: 'Contact us', 'zh-CN': '联系我们' }, code: 'form_public_link_removed', publicLink: '/forms/contact' },
+        { type: 'webhook', name: 'crm_copy_notify', label: 'Notify', code: 'webhook_switched_off' },
+        { type: 'flow', name: 'crm_copy_remind', label: 'Remind', code: 'flow_switched_off' },
+        { type: 'job', name: 'crm_copy_orders', label: 'Orders', code: 'job_switched_off' },
+      ],
+    };
+    expect(DuplicatePackageResponseSchema.parse(noted)).toEqual(noted);
+    // The code is what a client composes its sentence from: one it does not declare is refused.
+    const unknownCode = DuplicatePackageResponseSchema.safeParse({ ...noted, notes: [{ ...noted.notes[0], code: 'something_else' }] });
+    expect(unknownCode.success).toBe(false);
   });
 });
 

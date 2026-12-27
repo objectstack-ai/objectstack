@@ -34,6 +34,7 @@
     "@objectstack/service-analytics": "workspace:*",
     "@objectstack/service-automation": "workspace:*",
     "@objectstack/service-datasource": "workspace:*",
+    "@objectstack/service-job": "workspace:*",
     "@objectstack/service-messaging": "workspace:*",
     "@objectstack/service-storage": "workspace:*",
     "@objectstack/spec": "workspace:*",
@@ -56,6 +57,7 @@
     "@objectstack/trigger-api": "workspace:*",
     "@objectstack/workbench": "workspace:*",
     "@types/node": "^26.6.5",
+    "esbuild": "^0.28.2",
     "playwright-core": "1.63.0",
     "typescript": "^6.0.3",
     "vitest": "^4.1.11"

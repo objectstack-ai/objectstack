@@ -40,7 +40,7 @@ import {
 // publishes rather than restated here (objectui#5692). Imported from its home
 // package, the way the other converged consumers do, so the identity pin has a
 // single object to spy on.
-import { EXPANDABLE_FIELD_TYPES } from '@object-ui/core';
+import { EXPANDABLE_FIELD_TYPES, declaresQuantityUnit, withObjectUnitCode } from '@object-ui/core';
 // The one currency precedence every field / measure / cell face shares
 // (objectui#10463), read from its home package as `ObjectGrid` and
 // `ObjectMetricWidget` read it.
@@ -289,6 +289,19 @@ export interface FieldMeta {
    */
   currencyConfig?: FieldCurrencyConfig;
   /**
+   * What makes a `number` a quantity and a `text` a unit code (ADR-0158),
+   * copied from the SCHEMA field def by {@link buildFieldMeta}. The cell reads
+   * the row's unit through it. Never an authored column override.
+   */
+  unitConfig?: unknown;
+  /**
+   * A quantity's declared decimal places, copied beside {@link unitConfig}
+   * and only with it: they cap the places its unit is drawn at.
+   */
+  scale?: number;
+  /** A quantity's declared digit grouping, copied beside {@link unitConfig} and only with it. */
+  useGrouping?: boolean;
+  /**
    * The field def's declared upper bound, which on a `percent` field is its
    * STORAGE statement: the spec's `percentScaleOf` reads a fraction unless
    * `max` is above 1 (objectui#11475). Copied from the SCHEMA field def by
@@ -320,15 +333,19 @@ export interface FieldMeta {
  * Normalize an object schema's `fields` into a `{ name → def }` map. Accepts
  * both the array form (`[{ name, type, ... }]`) and the keyed map form
  * (`{ name: { type, ... } }`). Returns an empty object when no schema.
+ *
+ * A field that a quantity of the same object points at with `unitField` comes
+ * back as the unit code field it is, so its value reads by the unit's name
+ * (`withObjectUnitCode`, ADR-0158).
  */
 export function indexObjectFields(objectSchema: any): Record<string, any> {
   const out: Record<string, any> = {};
   const fields = objectSchema?.fields;
   if (!fields) return out;
   if (Array.isArray(fields)) {
-    for (const def of fields) if (def?.name) out[def.name] = def;
+    for (const def of fields) if (def?.name) out[def.name] = withObjectUnitCode(def, def.name, fields);
   } else {
-    for (const [name, def] of Object.entries(fields)) out[name] = { name, ...(def as any) };
+    for (const [name, def] of Object.entries(fields)) out[name] = withObjectUnitCode({ name, ...(def as any) }, name, fields);
   }
   return out;
 }
@@ -404,6 +421,11 @@ export function buildFieldMeta(params: BuildFieldMetaParams): FieldMeta {
     format: overrides.format ?? meta?.format,
     currency: overrides.currency ?? resolveFieldCurrency(meta),
     ...(recordCurrencyField(meta) !== undefined && { currencyConfig: meta.currencyConfig }),
+    ...(declaresQuantityUnit(meta) && {
+      unitConfig: meta.unitConfig,
+      scale: meta.scale,
+      useGrouping: meta.useGrouping,
+    }),
     // The storage statement of a `percent` field (objectui#11475), from the
     // schema def only — see `FieldMeta.max`.
     ...(typeof meta?.max === 'number' && { max: meta.max }),
@@ -454,7 +476,8 @@ export function renderFieldValue(
   displayLocale?: string,
   // The record the value sits in. A `record`-mode amount (ADR-0144 D2) reads
   // its currency from the record's code field; without the record it shows a
-  // plain number, never the tenant default.
+  // plain number, never the tenant default. A quantity reads its unit from the
+  // record the same way (ADR-0158).
   record?: Readonly<Record<string, unknown>> | null,
 ): React.ReactNode {
   if (value == null || value === '') return '';
@@ -534,7 +557,13 @@ export function renderFieldValue(
     return formatDate(value, fmt, { locale: displayLocale });
   }
   const Renderer = getCellRenderer(resolveCellRendererType(fieldMeta as any));
-  return <Renderer value={value} field={fieldMeta as any} />;
+  return (
+    <Renderer
+      value={value}
+      field={fieldMeta as any}
+      {...(record && declaresQuantityUnit(fieldMeta) ? { dependentValues: record } : {})}
+    />
+  );
 }
 
 /**

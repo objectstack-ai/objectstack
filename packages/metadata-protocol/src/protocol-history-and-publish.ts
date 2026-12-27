@@ -27,8 +27,9 @@ import { organizationCustomizationTypeRefusal } from './protocol-organization-cu
 import { applyOldShapeFormRowRemovals, formTypeWriteRefusal, healOldShapeFormRowRemovals, oldShapeFormRowNames, restoreOldShapeFormRowRemovals, type AppliedOldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { stampHtmlPageRequires } from './runtime-authoring-gate.js';
 import type { RuntimeAuthoringIssue, RuntimePendingDeclarations } from './runtime-authoring-gate.js';
+import { holdItemRows } from './stored-item-rows.js';
 import { DraftConflictError, packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
-import { ConflictError } from '@objectstack/metadata-core';
+import { ConflictError, hashSpec } from '@objectstack/metadata-core';
 import type { MetadataItem } from '@objectstack/metadata-core';
 import { savedItemNameRefusal } from '@objectstack/metadata/view-container-name';
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -48,8 +49,9 @@ import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import { PREFLIGHT_AUDIT_CODE, withPendingAudit } from './protocol-audit-entry.js';
 import type { PublishMetaItemRequest } from './protocol-door-requests.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
-import { besideOwnItemHoldersRefusal, disabledRowHoldersRefusal, environmentActionPublishSlotRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
+import { besideOwnItemHoldersRefusal, disabledDraftAddressRefusal, disabledRowHoldersRefusal, environmentActionPublishSlotRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { soleEnabledRowHolder } from './protocol-enabled-holders.js';
+import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { readPublishBackfillRequest } from './protocol-publish-backfill-request.js';
@@ -61,6 +63,7 @@ import type { PreflightViolationCode } from './protocol-audit-entry.js';
 import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import { heldNameCreateRefusal } from './protocol-held-name.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { withWrittenVersions } from './protocol-commit-changed-since.js';
 import type { SeedAppliedLandedParsed } from '@objectstack/spec/api';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
@@ -71,7 +74,9 @@ import type { SysMetadataRepository } from './sys-metadata-repository.js';
 import type { HistoryVersionOwner } from './sys-metadata-repository.js';
 import { historySlotOf, refusePackageSelectorOutsideSlottedTypes } from './protocol-history-slots.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange, type StoredExpressionFillCapture } from './protocol-stored-expression-fill.js';
+import { captureSharedSyncs } from './protocol-shared-sync-notice.js';
 import { OBJECT_REGISTRY_REFUSED, reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
+import { jobScheduleAdvisory } from './protocol-job-schedule-advisory.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
 import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
@@ -228,9 +233,51 @@ async function undoLandedPromotions(host: Pick<ProtocolHost, 'engine' | 'isArtif
     return notUndone;
 }
 
+/**
+ * [#43328, ADR-0150 D3] The refusal of a per-item publish naming no package
+ * whose draft would go live in a DISABLED package (`address.into`), which the
+ * next enable would serve unseen; `undefined` for any other address. The
+ * draft save's judgment of the same address decides it
+ * ({@link disabledDraftAddressRefusal}, a `package` item exempt), so the
+ * doors cannot drift apart; the sentence is the publish's own.
+ *
+ * Three remedies, none naming the package. The package's own draft is
+ * published by naming the package. A package-unbound draft (`address.key`
+ * null), which the publish adopts into that package's published row, is not
+ * reached by a request naming it (`NO_DRAFT`):
+ *
+ *  - its remedy is the enable, after which the same publish promotes it;
+ *  - but where an enabled package holds the name too, the enable leaves two
+ *    holders and the same publish is refused naming both, so the content is
+ *    saved as a draft of the package it is for and published naming it.
+ */
+function disabledPublishAddressRefusal(
+    host: Pick<ProtocolHost, 'engine'>,
+    shownType: string,
+    name: string,
+    address: { readonly key: string | null; readonly into: string | null },
+): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
+    const err = disabledDraftAddressRefusal(host, 'save', shownType, name, address.into);
+    if (err === undefined) return undefined;
+    const registry = host.engine?.registry as { packageScopedHoldersOf?(type: string, name: string): readonly string[] | undefined } | undefined;
+    const enabledHolder = (registry?.packageScopedHoldersOf?.(pluralToSingular(shownType), name) ?? []).length > 0;
+    err.message = address.key !== null
+        ? `Name the package this publish is for, then send it again: on the REST door add ?package= with the package id, `
+            + `in process pass packageId. Nothing was published. The draft of ${shownType} '${name}' that a publish naming `
+            + `no package reaches belongs to a disabled package, and no read shows it until that package is enabled.`
+        : enabledHolder ? `Save this content as a draft of the package it is for, then publish it naming that package: on the REST door `
+            + `add ?package= with the package id to both requests, in process pass packageId. Nothing was published. The draft `
+            + `of ${shownType} '${name}' is stored under no package, and publishing it would write a disabled package's row.`
+        : `Enable the package that holds the published ${shownType} '${name}' first, then send this publish again `
+            + `(GET /api/v1/packages shows which packages are disabled; PATCH /api/v1/packages/:id/enable enables one). `
+            + `Nothing was published. The draft is stored under no package, and publishing it would write a disabled `
+            + `package's row. Naming the package (?package=) does not reach that draft.`;
+    return err;
+}
+
 export class ProtocolHistoryAndPublishFacet {
     /** The body of `ObjectStackProtocolImplementation#historyMetaItem`; the method's docblock there is its contract. */
-    static async historyMetaItem(host: Pick<ProtocolHost, 'declinesStoredRow' | 'engine' | 'findServedOverlayRow' | 'getOverlayRepo' | 'historyMetaItem' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'packagelessAddress' | 'readItemActiveRows' | 'resolveRowlessExpandedView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf' | 'storedHashDigest'>, request: {
+    static async historyMetaItem(host: Pick<ProtocolHost, 'declinesStoredRow' | 'engine' | 'findServedOverlayRow' | 'getOverlayRepo' | 'historyMetaItem' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'packagelessAddress' | 'packagelessReadAddress' | 'readItemActiveRows' | 'resolveRowlessExpandedView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf' | 'storedHashDigest'>, request: {
             type: string;
             name: string;
             sinceSeq?: number;
@@ -634,6 +681,8 @@ export class ProtocolHistoryAndPublishFacet {
         // [#32527] The object's stored computed fields as served BEFORE the
         // side effects make this promotion live: what the fill below diffs against.
         const storedExpressions = captureStoredExpressionChange(host.engine, singularType, request.name);
+        // [ADR-0153 D3] Which pull jobs write the same records, as served before this promotion.
+        const sharedSyncs = captureSharedSyncs(host.engine, singularType);
         const effects = await host.runPublishSideEffects({
             singularType,
             name: request.name,
@@ -672,6 +721,10 @@ export class ProtocolHistoryAndPublishFacet {
         // are written; before the answer, which reports the counts.
         const filled = await fillStoredExpressionChange(storedExpressions, { storageRefused: effects.storageRefused !== undefined });
         if (filled.length > 0) response.advisories = [...(response.advisories ?? []), ...filled];
+        // [ADR-0153 D3] A job this promotion switched on beside another that
+        // writes the same records, or off, is told so.
+        const shared = sharedSyncs.notices(request.userTextLocales ?? []);
+        if (shared.length > 0) response.advisories = [...(response.advisories ?? []), ...shared.map(({ issue }) => issue)];
         return response;
     }
 
@@ -709,7 +762,7 @@ export class ProtocolHistoryAndPublishFacet {
      * `recordPendingDenialAudit`, rethrow. Skip it and the refusal is silent
      * again — the pre-#7748 state, not merely a worse one.
      */
-    static async promoteDraftForPublish(host: Pick<ProtocolHost, 'authoringChannel' | 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'expandStoredViewContainers' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'restoreArtifactRegistryView' | 'storedOverlayEntries' | 'assertRuntimeAuthoringRules' | 'classifyObjectContribution' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'engine' | 'ensureOverlayIndex' | 'expandRuntimeViewContainer' | 'externalBindingSaveRefusal' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isSealedManagedItem' | 'isWritablePackage' | 'lockWriteRefusal' | 'metadataConflictRefusal' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'optimisticConflictAuditEntry' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'resolveSduiManifest' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'seedExternalIdSaveRefusal' | 'shippedArtifactsOf' | 'storedParentForToken' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal'>, request: {
+    static async promoteDraftForPublish(host: Pick<ProtocolHost, 'authoringChannel' | 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'expandStoredViewContainers' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'restoreArtifactRegistryView' | 'storedOverlayEntries' | 'assertRuntimeAuthoringRules' | 'classifyObjectContribution' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'engine' | 'ensureOverlayIndex' | 'expandRuntimeViewContainer' | 'externalBindingSaveRefusal' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isSealedManagedItem' | 'isWritablePackage' | 'lockWriteRefusal' | 'metadataConflictRefusal' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'optimisticConflictAuditEntry' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'resolveSduiManifest' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'seedExternalIdSaveRefusal' | 'summaryReadSaveRefusal' | 'shippedArtifactsOf' | 'storedParentForToken' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'facade' | 'overlayLockLayerAt' | 'findEnvironmentRows'>, request: {
             type: string; name: string; actor?: string; message?: string;
             /**
              * [#8907] ADR-0048 — the package binding of the draft being promoted,
@@ -887,6 +940,9 @@ export class ProtocolHistoryAndPublishFacet {
         // Answered below the `_lock` gate, which judges the item rather than
         // its row, as the save and the delete order their address refusals.
         let addressRefusal: Error | undefined;
+        // [#43328] Thrown only when the draft is an admitted override (below).
+        let disabledOverrideRefusal: Error | undefined;
+        let hiddenPairRefusal: Error | undefined;
         if ('packageId' in request) {
             draftKey = request.packageId ?? null;
             promoteInto = draftKey;
@@ -990,15 +1046,51 @@ export class ProtocolHistoryAndPublishFacet {
                             unbound: !ownDraft,
                         }, 'disabled-holders');
                     }
+                    // [#43328] …and, of every type, a promotion that would
+                    // still write a disabled package's active row, as the
+                    // draft save and discard are refused at that address. The
+                    // store refuses a promotion over an item a managed package
+                    // ships under any request, so that one keeps its
+                    // `403` (`ITEM_LOCKED` where the address is the read-only
+                    // package, else `NOT_OVERRIDABLE`); a declared override, which the store
+                    // admits, is refused below, where the draft is judged one.
+                    if (addressRefusal === undefined) {
+                        const intoDisabled = disabledPublishAddressRefusal(host, request.type, request.name, address);
+                        // [#43855] …or a row no read shows while every holder
+                        // of the name is disabled
+                        // ({@link hiddenWithDisabledHoldersRefusal}). For a
+                        // pair's draft, below the override write gate, whose
+                        // refusal comes first, as with the package enabled.
+                        const disabled = intoDisabled
+                            ?? hiddenWithDisabledHoldersRefusal(host, 'publish', request.type, singularType, request.name, {
+                                target: address.key,
+                                candidates: [...new Set([...active.candidates, ...address.drafts.candidates])],
+                                unbound: address.key === null,
+                            });
+                        if (host.isSealedManagedItem(singularType, request.name)
+                            && !isOwnPackageItem(host.engine, singularType, request.name, address.into)) {
+                            disabledOverrideRefusal = disabled;
+                        } else if (intoDisabled === undefined && address.key !== null) {
+                            hiddenPairRefusal = disabled;
+                        } else {
+                            addressRefusal = disabled;
+                        }
+                    }
                 }
             }
         }
+        // [#44844] The item's stored rows, read once here and held for this
+        // publish: the `_lock` gate, the draft every rule below judges and the
+        // published row the caller's pin names are picked from the one answer.
+        // `repo.promoteDraft` reads them again inside its transaction and judges
+        // both rows there ({@link holdItemRows}).
+        const held = holdItemRows(host, singularType, request.name);
         // ADR-0010 L3 — lock blocks publish too (publishing is a write).
         //
         // [#8594] `lockWriteRefusal`, not `assertLockAllowsWrite`: the row rides
         // OUT on the error and each caller records it on its own side of its own
         // transaction. See this method's header for why it cannot be written here.
-        const _publishLockRefusal = await host.lockWriteRefusal({
+        const _publishLockRefusal = await held.host.lockWriteRefusal({
             type: request.type,
             name: request.name,
             // [#21761] The promotion's address carries its package, as the read's does.
@@ -1073,7 +1165,7 @@ export class ProtocolHistoryAndPublishFacet {
                 }),
             );
         };
-        const draftForGate = await repo.get(
+        const draftForGate = await held.repo.get(
             { type: singularType, name: request.name, org: 'env' } as Parameters<typeof repo.get>[0],
             { state: 'draft', packageId: draftKey, ...memberOption(request.member) },
         );
@@ -1442,6 +1534,9 @@ export class ProtocolHistoryAndPublishFacet {
             })
             : { verdict: 'not_concerned' };
         const declaredOverride = overrideVerdict.verdict === 'admit';
+        // [#43328] …and an admitted override of a disabled package never goes
+        // live by a publish naming no package.
+        if (declaredOverride && disabledOverrideRefusal) throw disabledOverrideRefusal;
         // [#23015] …and one default record page per object per deployment: a
         // draft saved while no other page held its object's default can meet
         // one by the time it is published, since the save door judged only the
@@ -1499,6 +1594,20 @@ export class ProtocolHistoryAndPublishFacet {
         if (draftForGate) {
             const picklistRefusal = await host.unknownPicklistBindingSaveRefusal(singularType, draftForGate.body, request.name);
             if (picklistRefusal) throw picklistRefusal;
+        }
+        // …and an object (or object-extension) draft with a roll-up that names
+        // a column the platform never returns: a draft stored before this
+        // refusal, or one over an object that was itself a draft at its save.
+        // Judged on the draft body, before `repo.promoteDraft` writes, so a
+        // batch publish aborts on it too; an object or object-extension draft
+        // of the same batch is judged as it will be published. See
+        // {@link summaryReadSaveRefusal}.
+        if (draftForGate) {
+            const summaryRefusal = await host.summaryReadSaveRefusal(
+                singularType, draftForGate.body, request.name,
+                [...(request.pending?.objects ?? []), ...(request.pending?.objectExtensions ?? [])],
+            );
+            if (summaryRefusal) throw summaryRefusal;
         }
         // [#28952] …and a seed draft whose `externalId` names no field of its
         // object by the time it is published: a draft saved before this
@@ -1570,6 +1679,9 @@ export class ProtocolHistoryAndPublishFacet {
                 // fires while looking like it does. Filed rather than widened
                 // here, because `MetadataItem` is a `packages/spec` contract.
                 ...(request.packageId !== undefined ? { packageId: request.packageId } : {}),
+                // [#43823] The active row this promotion replaces: the address
+                // resolved above, which a publish naming no package does not state.
+                replacesPackageId: promoteInto,
                 // [#10377] The batch's own pending drafts, when this promotion
                 // is part of one. The package closure above says WHICH packages
                 // this write may resolve against; this says which of its own
@@ -1600,6 +1712,7 @@ export class ProtocolHistoryAndPublishFacet {
 
         // [ADR-0146 D2] The override write gate's refusal, the last before the store.
         if (overrideVerdict.verdict === 'refuse') throw overrideWriteRefusalError(overrideVerdict);
+        if (hiddenPairRefusal) throw hiddenPairRefusal;
         // [#32396] Every refusal above has had its turn; a judge-only call stops
         // here, before the one write this method makes.
         if (request.judgeOnly) {
@@ -1631,25 +1744,26 @@ export class ProtocolHistoryAndPublishFacet {
         // with no manifest promotes the draft as written, as it saves it.
         const sduiManifest = host.resolveSduiManifest();
         try {
-            // [#36601] The caller's pin on the PUBLISHED layer, judged on the
-            // active row at the address this promotion writes (`promoteInto`,
-            // the binding `repo.promoteDraft` writes the active row under):
-            // a token is matched in keyed form ({@link storedParentForToken},
-            // the save door's comparison) and handed to the store as the
-            // stored hash its `put` locks against, so a row published between
-            // this read and the write is refused there too; `null` asserts no
-            // active row. The draft's own pin is `expectedDraftHash` below:
-            // the two judge different rows. Without it the promotion replaces
-            // whatever is live, as before.
-            let expectedActiveHash: string | null | undefined;
-            if (request.parentVersion !== undefined) {
-                const activeHead = await repo.headAt(ref, {
-                    state: 'active',
-                    packageId: promoteInto,
-                    ...memberOption(request.member),
-                });
-                expectedActiveHash = await host.storedParentForToken(ref, request.parentVersion, activeHead.head?.hash ?? null);
-            }
+            // The published row this promotion replaces, at the address it
+            // writes (`promoteInto`, the binding `repo.promoteDraft` writes the
+            // active row under). [#44844] Picked from the held rows, the ones
+            // this publish was judged beside, and handed to the store as the
+            // hash its `put` locks against: a row published since is refused
+            // there, inside the transaction, whether or not the caller pinned
+            // one.
+            //
+            // [#36601] The caller's pin on it is matched in keyed form
+            // ({@link storedParentForToken}, the save door's comparison);
+            // `null` asserts no active row. The draft's own pin is
+            // `expectedDraftHash` below: the two judge different rows.
+            const activeHash = (await held.repo.get(ref, {
+                state: 'active',
+                packageId: promoteInto,
+                ...memberOption(request.member),
+            }))?.hash ?? null;
+            const expectedActiveHash = request.parentVersion === undefined
+                ? activeHash
+                : await host.storedParentForToken(ref, request.parentVersion, activeHash);
             // [ADR-0159 D5, card ② item 5] A `form` made active here removes
             // the promoted-into package's old-shape row of the name in the
             // same transaction, as the published save does
@@ -1698,8 +1812,8 @@ export class ProtocolHistoryAndPublishFacet {
                 // none), so a draft saved after the gate's read is refused as a
                 // conflict instead of being promoted unjudged.
                 expectedDraftHash: draftForGate ? draftForGate.hash : null,
-                // [#36601] …over the active row the caller pinned, when it pinned one.
-                ...(expectedActiveHash !== undefined ? { expectedActiveHash } : {}),
+                // [#36601] …over the active row the caller pinned, else the one held.
+                expectedActiveHash,
                 // [#22877] …of the member that was judged.
                 ...memberOption(request.member),
             }));
@@ -2641,21 +2755,32 @@ export class ProtocolHistoryAndPublishFacet {
                     // publish (the first removal of it; a row the batch also
                     // promotes keeps its own pre-publish capture), so the
                     // commit's revert restores it as it restores any edited row.
+                    // [ADR-0067 D3] What each of those writes answered: the
+                    // version it left the row at, `null` for a row removed.
+                    const wrote = new Map<string, string | null>();
                     for (const p of promoted) {
                         for (const removal of p.removedOldShapeRows ?? []) {
                             const item: CommitPlanItem = {
                                 type: 'view', name: removal.row.name, existedBefore: true, prevVersion: removal.replacedVersion,
                             };
                             if (!committedItems.some((it) => commitPlanKey(it) === commitPlanKey(item))) committedItems.push(item);
+                            wrote.set(commitPlanKey(item), removal.kind === 'delete' ? null : hashSpec(removal.body, 'view'));
                         }
                     }
+                    for (const p of promoted) wrote.set(commitPlanKey(p.d), p.version);
                     commit = await this.recordPackageCommit({
                         packageId: request.packageId,
                         operation: 'apply',
                         ...(request.message ? { message: request.message } : {}),
                         ...(request.actor ? { actor: request.actor } : {}),
                         ...(request.aiModel ? { aiModel: request.aiModel } : {}),
-                        items: committedItems,
+                        // [ADR-0067 D3] Each item with the version its row
+                        // stands at now, read back inside this transaction:
+                        // what a revert of this commit compares with. On a
+                        // runtime that cannot roll back there is none, and a
+                        // row that is no longer the version this publish
+                        // wrote records none.
+                        items: await withWrittenVersions(this, request.packageId, committedItems, canRollBack ? undefined : { versions: wrote }),
                         ...(publishedSeqs.length
                             ? { eventSeqStart: Math.min(...publishedSeqs), eventSeqEnd: Math.max(...publishedSeqs) }
                             : {}),
@@ -2933,6 +3058,10 @@ export class ProtocolHistoryAndPublishFacet {
             const capture = captureStoredExpressionChange(this.engine, p.singularType, p.d.name);
             if (capture && !storedExpressions.has(capture.object)) storedExpressions.set(capture.object, { capture, at });
         });
+        // [ADR-0153 D3] Which pull jobs write the same records, as served
+        // before the batch: one capture, so a pair the batch switches on is told once.
+        const firstSync = promoted.findIndex((p) => p.singularType === 'job' || p.singularType === 'mapping');
+        const sharedSyncs = firstSync >= 0 ? captureSharedSyncs(this.engine, 'job') : undefined;
         const storageRefusedObjects = new Set<string>();
         // [#33277] The promoted objects the registry refused at their own
         // write-through below, in publish order: what turns the answer into
@@ -2984,6 +3113,9 @@ export class ProtocolHistoryAndPublishFacet {
                     element.advisories = [...(element.advisories ?? []), eff.storageRefused];
                     storageRefusedObjects.add(p.d.name);
                 }
+                // [ADR-0153 D11] What became of a published job's schedule rides its element too.
+                const schedule = jobScheduleAdvisory(p.singularType, p.d.name, eff.projectionApplied);
+                if (schedule) element.advisories = [...(element.advisories ?? []), schedule];
                 if (eff.materializeApplied) {
                     materialize.any = true;
                     materialize.inserted += eff.materializeApplied.inserted;
@@ -3034,6 +3166,16 @@ export class ProtocolHistoryAndPublishFacet {
         for (const { capture, at } of storedExpressions.values()) {
             const filled = await fillStoredExpressionChange(capture, { storageRefused: storageRefusedObjects.has(capture.object) });
             if (filled.length > 0) published[at].advisories = [...(published[at].advisories ?? []), ...filled];
+        }
+
+        // [ADR-0153 D3] A job the batch switched on beside another that writes
+        // the same records, or off, is told so on the element of the job, else
+        // of its mapping, else of the first sync item the batch published.
+        for (const notice of sharedSyncs?.notices(request.userTextLocales ?? []) ?? []) {
+            const at = [['job', notice.job, notice.jobPackage], ['mapping', notice.mapping, notice.mappingPackage]]
+                .map(([type, name, packageId]) => promoted.findIndex((p) => p.singularType === type && p.d.name === name && (p.packageId ?? undefined) === packageId))
+                .find((index) => index >= 0) ?? firstSync;
+            published[at].advisories = [...(published[at].advisories ?? []), notice.issue];
         }
 
         // [#42086] Every draft of this publish is bound to `request.packageId`: it names the seeds' package.

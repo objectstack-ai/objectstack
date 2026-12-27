@@ -112,8 +112,9 @@ describe('the EXTERNAL OWD floor — reads', () => {
     });
   });
 
-  it('an object with no owner column is not under OWD: the sharing layer abstains, for an external as for a member', async () => {
-    expect(await svc.buildReadFilter('ownerless', { ...EXTERNAL } as any)).toBeNull();
+  it('an object with no owner column is under no OWD for a member, and closed to an external no row rule speaks for', async () => {
+    expect(await svc.buildReadFilter('ownerless', { ...MEMBER } as any)).toBeNull();
+    expect(await svc.buildReadFilter('ownerless', { ...EXTERNAL } as any)).toEqual({ id: '__deny_all__' });
   });
 
   it('CONTROL: a member reads every public model unfiltered', async () => {
@@ -155,5 +156,52 @@ describe('the EXTERNAL OWD floor — writes', () => {
     const stamped = { ...EXTERNAL, [EXTERNAL_WRITE_GRANT_KEY]: 'board' } as any;
     expect(await svc.checkEdit('board', 'b_other', stamped)).toBe('abstain');
     expect(await svc.buildWriteFilter('board', stamped, 'update')).toBeNull();
+  });
+});
+
+// [ADR-0090 D11] On an object without an owner there is no own row and no
+// share: a row rule is the only way in, on every sharing model.
+describe('a record without an owner is open to an external member only by a row rule', () => {
+  const unowned = Object.fromEntries((['private', 'public_read', 'public_read_write'] as const).map((sharingModel) =>
+    [`u_${sharingModel}`, { name: `u_${sharingModel}`, sharingModel, ownership: 'none', fields: { id: {}, name: {} } }]));
+  const DENY = { id: '__deny_all__' };
+  const service = (bypassObjects?: string[]) => new SharingService({
+    engine: makeEngine({ ...SCHEMAS, ...unowned, sys_session_like: { name: 'sys_session_like', fields: { id: {} } } }, TABLES()) as any,
+    bypassObjects,
+  });
+
+  for (const object of Object.keys(unowned)) {
+    it(`${object}: closed without a rule, and the object's own model with one`, async () => {
+      const svc = service();
+      expect(await svc.buildReadFilter(object, { ...EXTERNAL } as any)).toEqual(DENY);
+      expect(await svc.buildWriteFilter(object, { ...EXTERNAL } as any, 'update')).toEqual(DENY);
+      expect(await svc.checkEdit(object, 'r1', { ...EXTERNAL } as any)).toBe('deny');
+      expect(await svc.checkDelete(object, 'r1', { ...EXTERNAL } as any)).toBe('deny');
+      expect(await svc.canEdit(object, 'r1', { ...EXTERNAL } as any)).toBe(false);
+
+      const ruled = { ...EXTERNAL, [EXTERNAL_READ_GRANT_KEY]: object, [EXTERNAL_WRITE_GRANT_KEY]: object } as any;
+      expect(await svc.buildReadFilter(object, ruled)).toBeNull();
+      expect(await svc.buildWriteFilter(object, ruled, 'update')).toBeNull();
+      expect(await svc.checkEdit(object, 'r1', ruled)).toBe('abstain');
+      expect(await svc.checkDelete(object, 'r1', ruled)).toBe('abstain');
+    });
+
+    it(`${object}: a member of the organization is not scoped`, async () => {
+      const svc = service();
+      expect(await svc.buildReadFilter(object, { ...MEMBER } as any)).toBeNull();
+      expect(await svc.buildWriteFilter(object, { ...MEMBER } as any, 'update')).toBeNull();
+      expect(await svc.checkEdit(object, 'r1', { ...MEMBER } as any)).toBe('abstain');
+    });
+  }
+
+  it('a platform object without an owner is not judged here', async () => {
+    expect(await service().buildReadFilter('sys_session_like', { ...EXTERNAL } as any)).toBeNull();
+  });
+
+  it('a bypassObjects entry opens the object to an external member too', async () => {
+    const svc = service(['u_public_read']);
+    expect(await svc.buildReadFilter('u_public_read', { ...EXTERNAL } as any)).toBeNull();
+    expect(await svc.checkEdit('u_public_read', 'r1', { ...EXTERNAL } as any)).toBe('abstain');
+    expect(await svc.buildReadFilter('u_private', { ...EXTERNAL } as any)).toEqual(DENY);
   });
 });

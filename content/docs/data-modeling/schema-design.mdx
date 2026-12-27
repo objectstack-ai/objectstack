@@ -27,7 +27,7 @@ export const MyObject = ObjectSchema.create({
   description: 'Description...',   // Help text
   
   // Display configuration
-  nameField: 'field1',            // Canonical title field (ADR-0079)
+  nameField: 'field1',            // Canonical title field
   highlightFields: ['field1', 'field2', 'field3'],
   
   // Fields definition
@@ -55,9 +55,9 @@ export const MyObject = ObjectSchema.create({
 | `pluralLabel` | string | Plural display name | `'Accounts'` |
 | `icon` | string | Icon identifier | `'building'` |
 | `description` | string | Help text | `'Companies...'` |
-| `nameField` | string | Canonical primary title field — the stored field used as the record display name (ADR-0079); the deprecated alias `displayNameField` is still accepted | `'name'` |
-| `titleFormat` | string | Deprecated (ADR-0079 → `nameField`). Render-only title template (`{{record.field}}` interpolation); an explicit `nameField` now takes precedence. Refused at save and by `os validate`; a stored object that carries it still loads | `'{{record.name}} - {{record.id}}'` |
-| `highlightFields` | string[] | Most-important fields, in priority order (default columns, cards, previews; ADR-0085 — formerly `compactLayout`; the old spelling was retired and is now rejected) | `['name', 'status']` |
+| `nameField` | string | Canonical primary title field — the stored field used as the record display name; the deprecated alias `displayNameField` is still accepted | `'name'` |
+| `titleFormat` | string | Deprecated (use `nameField`). Render-only title template (`{{record.field}}` interpolation); an explicit `nameField` now takes precedence. Refused at save and by `os validate`; a stored object that carries it still loads | `'{{record.name}} - {{record.id}}'` |
+| `highlightFields` | string[] | Most-important fields, in priority order (default columns, cards, previews; formerly `compactLayout`; the old spelling was retired and is now rejected) | `['name', 'status']` |
 
 ### Enable Features
 
@@ -89,8 +89,7 @@ enable: {
 `searchable: true` includes an object's records in global search and the record
 picker. By default the search matches the name/title field plus short-text fields, and
 every field marked `searchable: true` (any type but `secret` / `password` / `vector`).
-To control exactly which fields are matched, set `searchableFields` on the object
-(ADR-0061):
+To control exactly which fields are matched, set `searchableFields` on the object:
 
 ```typescript
 {
@@ -112,9 +111,10 @@ object; mirror the title onto a stored text field, as below.
 #### Searching by a related record's title — mirror the value
 
 `$search` scans **the queried object's own columns**. A dotted path such as
-`project_id.name` is not a search target: unlike `$select` / `$orderby` /
-`$filter`, the search axis does not resolve traversal, and a dotted entry is
-refused rather than silently dropped (#4254). That refusal is deliberate, not a
+`project_id.name` is not a search target, nor an entry of `$select` or `$orderby`: a
+dotted entry is refused rather than silently dropped. Only a filter reaches
+a related record, in its nested form (`{ "project_id": { "name": "Apollo" } }`).
+Refusing a dotted search target is deliberate, not a
 missing feature — cross-object search paths are rejected by design.
 
 The declarative answer is a **mirror field**: copy the related record's title
@@ -148,7 +148,7 @@ a `WHERE` over a column that does not exist). A CEL formula also only reads this
 record's own fields (`record.<field>`), so it cannot fetch the related title in
 the first place.
 
-Since #6674 the mistake is **refused rather than silent**: a `formula` entry in
+The mistake is **refused rather than silent**: a `formula` entry in
 any `searchableFields` — the object's own set included — is an `os validate`
 error (`searchable-field-unsearchable`), and a request naming one is `400
 INVALID_FIELD`. It used to clear both and then match nothing, which read as
@@ -317,22 +317,21 @@ export const Account = ObjectSchema.create({
 | `label` | `string` | Human-readable group header |
 | `icon` | `string?` | Lucide/Material icon name for the group header |
 | `description` | `string?` | Optional description under the header |
-| `collapse` | `'none' \| 'expanded' \| 'collapsed'` (default `'none'`) | Collapse behaviour: `'none'` = always open (no toggle), `'expanded'` = collapsible and starts open, `'collapsed'` = collapsible and starts closed. Forms and the designer preview follow it as written; the synthesized (default) record page lets the reader fold every titled group, so there only `'collapsed'` starts closed (ADR-0085; replaces the deprecated `defaultExpanded` flag, which is still accepted as an alias) |
-| `visibleWhen` | `Expression?` (CEL) | Section visibility predicate — the whole group, header included, is shown only when it evaluates TRUE, else hidden (fail-closed). Same spelling and CEL vocabulary as field and action predicates (ADR-0089); write a bare string (`visibleWhen: "record.type == 'invoice'"`) or the full expression envelope (ADR-0085 §5) |
+| `collapse` | `'none' \| 'expanded' \| 'collapsed'` (default `'none'`) | Collapse behaviour: `'none'` = always open (no toggle), `'expanded'` = collapsible and starts open, `'collapsed'` = collapsible and starts closed. Forms and the designer preview follow it as written; the synthesized (default) record page lets the reader fold every titled group, so there only `'collapsed'` starts closed (replaces the deprecated `defaultExpanded` flag, which is still accepted as an alias) |
+| `visibleWhen` | `Expression?` (CEL) | Section visibility predicate — the whole group, header included, is shown only when it evaluates TRUE, else hidden (fail-closed). Same spelling and CEL vocabulary as field and action predicates; write a bare string (`visibleWhen: "record.type == 'invoice'"`) or the full expression envelope |
 
 ### Supported Migrations (MVP)
 
 ✅ Add / rename / delete / reorder groups — edit the `fieldGroups` array.
 ✅ Assign an existing field to a group — set `Field.group`.
 
-✅ Show or hide a whole group conditionally — set `visibleWhen` on the group
-(ADR-0085 §5).
+✅ Show or hide a whole group conditionally — set `visibleWhen` on the group.
 
 ⏳ Deferred (future iterations): explicit per-field in-group ordering, nested
 groups. Groups use the same members, order and visibility on forms, modals, and
 detail pages (the default record page also lets the reader fold every titled
 group, see `collapse` above); when a single page needs a bespoke layout beyond groups, assign it a custom Page
-schema instead of adding per-surface hints here (ADR-0085).
+schema instead of adding per-surface hints here.
 
 ---
 

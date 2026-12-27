@@ -48,7 +48,7 @@ function makeDispatcher(opts: { withPreview?: boolean; readable?: boolean; answe
     return { dispatcher: new HttpDispatcher(kernel), listRecordUpdateStarts, getData };
 }
 
-const MEMBER = () => ({ request: {}, executionContext: { userId: 'u_member', tenantId: 'org_1', systemPermissions: [] } }) as any;
+const MEMBER = () => ({ request: {}, executionContext: { userId: 'u_member', tenantId: 'org_1', timezone: 'Asia/Shanghai', systemPermissions: [] } }) as any;
 const ANONYMOUS = () => ({ request: {}, executionContext: {} }) as any;
 const BODY = { object: 'project', recordId: 'p1', changes: { status: 'completed' } };
 
@@ -69,6 +69,7 @@ describe('POST /automation/_record-starts (#35928)', () => {
             record: { ...STORED, status: 'completed' },
             userId: 'u_member',
             tenantId: 'org_1',
+            timezone: 'Asia/Shanghai',
         });
     });
 

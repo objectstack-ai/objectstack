@@ -148,6 +148,22 @@ describe('approval decisions across a process restart (#4420)', () => {
     expect((await data.find('sys_approval_request', { where: { id: request.id } }))[0].status).toBe('approved');
   });
 
+  it('a caller\'s own resume is refused after the restart too, and the decision then continues the run', async () => {
+    const store = new InMemorySuspendedRunStore();
+    const paused = await boot(store).execute('deal_approval', {
+      object: 'crm_deal', record: { id: 'd1', amount: 100 }, userId: 'submitter',
+    });
+    const request = await pendingRequest();
+
+    const processB = boot(store);
+    expect(await processB.resume(paused.runId!, { variables: { decision: 'approve' }, branchLabel: 'approve' }))
+      .toMatchObject({ success: false, code: 'PERMISSION_DENIED' });
+    expect(marks).toEqual([]);
+
+    expect(await service.decide(request.id, { decision: 'approve', actorId: 'u1' }, SYSTEM_CTX)).toMatchObject({ resumed: true });
+    expect(marks).toEqual(['on_approved']);
+  });
+
   it('refuses the decision, writing nothing, when the run did not survive the restart', async () => {
     // Process A keeps its pauses in memory only — the 17.0.0-rc.1 deployment.
     const processA = boot();

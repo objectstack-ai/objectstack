@@ -22,6 +22,9 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
+// Paid at collection, never inside a case's clocked window (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MetadataAreaHostContext, type MetadataAreaHost } from './metadataAreaHost';
@@ -114,6 +117,7 @@ import { t } from './i18n';
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  window.history.replaceState(null, '', '/');
 });
 
 const READ_ONLY_HOST: MetadataAreaHost = { packageId: 'com.vendor.hr', readOnly: true, basePath: '/studio/com.vendor.hr/metadata' };
@@ -127,6 +131,8 @@ function underHost(host: MetadataAreaHost | null, url: string, node: React.React
 async function openTranslation(host: MetadataAreaHost | null) {
   const pkg = host?.packageId ?? 'com.vendor.hr';
   const base = host?.basePath ?? '/apps/setup/metadata';
+  // The page's writes read their package off the window's address.
+  window.history.replaceState(null, '', `${base}/translation/ui_en?package=${pkg}`);
   underHost(host, `${base}/translation/ui_en?package=${pkg}`, <MetadataResourceEditPage type="translation" name="ui_en" />);
   await waitFor(() => expect(client.layered).toHaveBeenCalled());
 }

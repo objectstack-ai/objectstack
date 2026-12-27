@@ -483,7 +483,11 @@ describe('explainAccess — fls reports partial masking (#9127)', () => {
 });
 
 describe('explainAccess — record-grained (C2 / ADR-0095)', () => {
-  const REC_CTX = { userId: 'u1', tenantId: 'org1', positions: ['sales_rep', 'everyone'], permissions: [] };
+  // The address states where its set is held, as the request prelude's do.
+  const REC_CTX = {
+    userId: 'u1', tenantId: 'org1', positions: ['sales_rep', 'everyone'], permissions: [],
+    permissionSetAddresses: [{ packageId: null, name: 'member_default', posts: [{ position: null, unit: null }] }],
+  };
 
   function recDeps(opts: {
     layered?: { layer0: any; layer1: any };
@@ -586,6 +590,63 @@ describe('explainAccess — record-grained (C2 / ADR-0095)', () => {
     expect(sharing.record!.outcome).toBe('admitted');
     expect(sharing.record!.rules?.[0]).toMatchObject({ kind: 'record_share', effect: 'admits', grants: 'read' });
     expect(d.record).toMatchObject({ visible: true, decidedBy: 'sharing' });
+  });
+
+  describe('[ADR-0170 D4] a grant row that names a business unit', () => {
+    const NOT_MINE = { id: 'r1', organization_id: 'org1', owner_id: 'u_other' };
+    const unitRow = (unit: string, access_level: string) =>
+      ({ id: `shr_${unit}`, recipient_type: 'business_unit', recipient_id: unit, access_level, source: 'rule', source_id: `rule_${unit}`, rule_name: `to_${unit}` });
+    /** The sharing layer of one record, every unit row of which reaches the person unless `unitShares` says otherwise. */
+    const sharingOf = async (
+      operation: 'read' | 'update' | 'delete',
+      opts: Parameters<typeof recDeps>[0],
+      unitShares: ExplainEngineDeps['unitShares'] = async (_object, shares) => shares.map(({ recipient_id }) => ({ outcome: 'reaches', unitName: recipient_id! })),
+    ) => {
+      const d = await explainAccess({ ...recDeps({ record: NOT_MINE, ...opts }), unitShares }, { object: 'leave_request', operation, context: REC_CTX, recordId: 'r1' });
+      return d.layers.find((l) => l.layer === 'sharing')!.record!;
+    };
+
+    it('names as the reason for an update only the rows that open one, and for a delete none', async () => {
+      const shares = [unitRow('east', 'edit'), unitRow('west', 'read')];
+      const update = await sharingOf('update', { shares, canEdit: true });
+      expect(update.outcome).toBe('admitted');
+      expect(update.detail).toContain('Sharing rule "to_east" shares it');
+      expect(update.detail).not.toContain('to_west');
+      const remove = await sharingOf('delete', { shares, canEdit: true });
+      expect(remove.outcome).toBe('admitted');
+      expect(remove.detail).not.toContain('Sharing rule');
+    });
+
+    it('gives no row as a reason where the gate refuses the record', async () => {
+      const refused = await sharingOf('update', { shares: [unitRow('east', 'edit')], canEdit: false });
+      expect(refused.outcome).toBe('excluded');
+      expect(refused.detail).not.toContain('Sharing rule');
+    });
+
+    it('says nothing of the rows where the layer did not judge the record', async () => {
+      const open = await sharingOf('read', { shares: [unitRow('east', 'read')], schema: { sharingModel: 'public_read_write' } },
+        async (_object, shares) => shares.map(() => ({ outcome: 'outside', unitName: 'East' })));
+      expect(open.outcome).toBe('not_evaluated');
+      expect(open.detail).not.toContain('East');
+    });
+
+    it('asks of no unit where share grants do not count on the object: the row is neutral, and no reason', async () => {
+      const deps = { ...recDeps({ record: { ...NOT_MINE, owner_id: 'u1' }, shares: [unitRow('east', 'read')] }), shareGrantsInertReason: () => 'its driver evaluates no share grant' };
+      const d = await explainAccess(
+        { ...deps, unitShares: async () => [{ outcome: 'reaches', unitName: 'East' }] },
+        { object: 'leave_request', operation: 'read', context: REC_CTX, recordId: 'r1' },
+      );
+      const { outcome, rules, detail } = d.layers.find((l) => l.layer === 'sharing')!.record!;
+      expect({ outcome, effects: rules!.map(({ effect }) => effect) }).toEqual({ outcome: 'admitted', effects: ['neutral'] });
+      expect(detail).toContain('its driver evaluates no share grant');
+      expect(detail).not.toContain('East');
+    });
+
+    it('a service that fails leaves the row evaluated and neutral, and the explanation whole', async () => {
+      const failed = await sharingOf('read', { shares: [unitRow('east', 'read')], sharingFilter: { owner_id: 'u1' } },
+        async () => { throw new Error('the database did not answer'); });
+      expect(failed).toMatchObject({ outcome: 'excluded', rules: [{ name: 'to_east', effect: 'neutral', via: 'business_unit:east' }] });
+    });
   });
 
   // [#26180] A pending approval step the principal is on grants READ of the
@@ -1211,7 +1272,7 @@ describe('buildContextForUser', () => {
     const ctx = await buildContextForUser(ql, 'u2', NOW, ORG);
     expect(ctx).toEqual({
       // [ADR-0150 D3] The address of the set the grant conferred; the catalog here serves it from no package.
-      permissionSetAddresses: [{ packageId: null, name: 'payroll_reader' }],
+      permissionSetAddresses: [{ packageId: null, name: 'payroll_reader', posts: [{ position: null, unit: null }] }],
       userId: 'u2',
       positions: ['hr_specialist', 'everyone'],
       permissions: ['payroll_reader'],
@@ -1966,7 +2027,11 @@ describe('explainAccess — fail-closed RLS denial (#13639)', () => {
   // (green with and without the repair), the `detail` assertions are the ones
   // the repair moves.
   describe('record-grained attribution (the isDenyAll call sites)', () => {
-    const REC_CTX = { userId: 'u1', tenantId: 'org1', positions: ['sales_rep', 'everyone'], permissions: [] };
+    // The address states where its set is held, as the request prelude's do.
+  const REC_CTX = {
+    userId: 'u1', tenantId: 'org1', positions: ['sales_rep', 'everyone'], permissions: [],
+    permissionSetAddresses: [{ packageId: null, name: 'member_default', posts: [{ position: null, unit: null }] }],
+  };
     const recOf = async (layered: { layer0: any; layer1: any }) =>
       explainAccess(
         {
@@ -2223,7 +2288,11 @@ describe('explainAccess — a transfer is reported only where the record could b
     },
     'read and the transfer grant': { sets: [grantSet('read_transfer', { allowRead: true, allowTransfer: true })], transfers: false },
   } as const;
-  const REC_CTX = { userId: 'u1', tenantId: 'org1', positions: ['sales_rep', 'everyone'], permissions: [] };
+  // The address states where its set is held, as the request prelude's do.
+  const REC_CTX = {
+    userId: 'u1', tenantId: 'org1', positions: ['sales_rep', 'everyone'], permissions: [],
+    permissionSetAddresses: [{ packageId: null, name: 'member_default', posts: [{ position: null, unit: null }] }],
+  };
   /** The record write gate admits the row: the record verdict is the object grant's to decide. */
   const recordDeps = (sets: any[]): ExplainEngineDeps => ({
     ...makeDeps({ sets }),

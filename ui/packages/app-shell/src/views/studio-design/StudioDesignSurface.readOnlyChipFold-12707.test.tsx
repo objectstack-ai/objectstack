@@ -96,6 +96,10 @@ import { t } from '../metadata-admin/i18n';
 // is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
 import '@object-ui/plugin-detail';
+// The components load these on demand. Load them while the file is collected, not inside a timed case.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 const dataSource = createEmptyDataSource();
 failOnAbsorbedFetchError();
@@ -154,7 +158,9 @@ beforeEach(() => {
     const parent = this.parentElement;
     if (parent && isTabRow(parent) && this.tagName === 'BUTTON') {
       const index = Array.from(parent.children).indexOf(this);
-      return rect(index * TAB_WIDTH, TAB_WIDTH);
+      // A right-to-left row lays its tabs from its right edge (#44164).
+      const rtl = getComputedStyle(parent).direction === 'rtl';
+      return rect(rtl ? layout.row - (index + 1) * TAB_WIDTH : index * TAB_WIDTH, TAB_WIDTH);
     }
     if (this.dataset.testid === 'studio-readonly-link' || this.dataset.testid === 'probe-chip') {
       return rect(0, this.hasAttribute('data-folded') ? LINK_FOLDED : LINK_FULL);
@@ -275,7 +281,7 @@ describe('the fold belongs to the tab row alone (objectui#12707)', () => {
         tabs={
           <>
             <StudioTab active>One</StudioTab>
-            <span className="ml-auto flex items-center self-center pl-3">
+            <span className="ms-auto flex items-center self-center ps-3">
               <Probe />
             </span>
           </>
@@ -283,6 +289,34 @@ describe('the fold belongs to the tab row alone (objectui#12707)', () => {
       />,
     );
     expect(screen.getByTestId('probe-chip')).toHaveAttribute('data-folded', 'true');
+  });
+
+  it('in a right-to-left page the tabs are measured from the row’s right edge: the chip folds in the same room (#44164)', () => {
+    const ui = () => (
+      <div style={{ direction: 'rtl' }}>
+        <StudioItemHeader
+          icon={Workflow}
+          title="Item"
+          tabs={
+            <>
+              <StudioTab active>One</StudioTab>
+              <span className="ms-auto flex items-center self-center ps-3">
+                <Probe />
+              </span>
+            </>
+          }
+        />
+      </div>
+    );
+    // One tab of 80 and the whole chip of 250.
+    layout.row = 400;
+    render(ui());
+    expect(getComputedStyle(screen.getByTestId('probe-chip').closest('nav') as HTMLElement).direction).toBe('rtl');
+    expect(screen.getByTestId('probe-chip')).not.toHaveAttribute('data-folded');
+    resizeRow(320);
+    expect(screen.getByTestId('probe-chip')).toHaveAttribute('data-folded', 'true');
+    resizeRow(400);
+    expect(screen.getByTestId('probe-chip')).not.toHaveAttribute('data-folded');
   });
 
   it('CONTROL — the Unpublished draft chip already folds its text by objectui#12611: whole-word only, never cut', () => {

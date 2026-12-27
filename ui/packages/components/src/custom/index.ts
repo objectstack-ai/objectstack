@@ -10,6 +10,7 @@ export * from './config-panel-renderer';
 export * from './date-picker';
 export * from './empty';
 export * from './field';
+export { FocusedDrawerContent } from './focused-drawer-content';
 export * from './currency-code-picker';
 export {
   normalizeFilterBuilderOperator,
@@ -36,6 +37,7 @@ export {
   syncRecordCurrencyRows,
   type RecordCurrencyFilterField,
 } from './filterRecordCurrency';
+export { FileTypeIcon, fileTypeKind, type FileTypeIconProps, type FileTypeKind } from './file-type-icon';
 export * from './fullscreen-editor';
 export * from './input-group';
 export * from './item';
@@ -79,6 +81,8 @@ export {
 export * from './empty-state-link';
 export { MobileDialogContent } from './mobile-dialog-content';
 export * from './dialog-viewport-gutter';
+export { PopoverAnchor } from './popover-anchor';
+export { PAGE_BAR_HEIGHT } from './page-bar-height';
 export { HorizontalOverflowBox, type HorizontalOverflowBoxProps } from './horizontal-overflow';
 export { PINNED_RIGHT_SEAM_SHADOW_CLASSES } from './use-horizontal-overflow';
 export { WithheldFieldsNotice, type WithheldFieldsNoticeProps } from './withheld-fields-notice';

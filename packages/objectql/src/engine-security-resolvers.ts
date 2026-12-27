@@ -54,6 +54,16 @@ import type {
 import type { ObjectQL } from './engine.js';
 
 /**
+ * Answers a caller's effective object permissions, object name to entry.
+ * `grantsOnly` asks for what the caller's permission sets grant, before an
+ * object's own `requiredPermissions` are applied; a resolver may ignore it.
+ */
+export type EffectiveObjectPermissionsResolver = (
+  context: unknown,
+  options?: { readonly grantsOnly?: boolean },
+) => Promise<unknown>;
+
+/**
  * The `ObjectQL` members the bodies of {@link SecurityResolversFacet} read — every one of
  * them, and no other. Each is typed AS the class member (an indexed access on
  * the class), so a change to a member's signature on the class is a change
@@ -121,7 +131,7 @@ export class SecurityResolversFacet {
   }
 
   /** The body of `ObjectQL#registerEffectiveObjectPermissionsResolver`; the method's docblock there is its contract. */
-  static registerEffectiveObjectPermissionsResolver(this: Pick<SecurityResolversHost, '_effectiveObjectPermissionsResolver' | 'logger'>, fn: (context: unknown) => Promise<unknown>): void {
+  static registerEffectiveObjectPermissionsResolver(this: Pick<SecurityResolversHost, '_effectiveObjectPermissionsResolver' | 'logger'>, fn: EffectiveObjectPermissionsResolver): void {
     this._effectiveObjectPermissionsResolver = fn;
     this.logger.debug('Registered effective object-permission resolver for current_user.can()');
   }
@@ -235,10 +245,14 @@ export class SecurityResolversFacet {
       });
     }
     const sites = collectComposableReadableIds(object, operation, ast.where, 'where');
+    // [#44239] Inside a roll-up batch scope, what is pending may have to run
+    // before the driver reads this final filter.
+    const batch = this.facade['summaryBatchStore'].getStore();
     // [ADR-0155 D4] The fixed-read leaves pass through: nothing to compose, every
     // check on the final where, the composed scopes included (below).
     if (sites.length === 0) {
       passFixedReadLeaves(this, object, operation, ast.where, context);
+      await batch?.beforeDriverRead({ object, operation, ast });
       return ast;
     }
 
@@ -259,7 +273,9 @@ export class SecurityResolversFacet {
     const chain: ReadableIdsChain = { object, operation, security, context, answers: new Map(), driverOptions };
     const where = await this.composeReadableIdsChain(chain, ast.where, sites, []);
     passFixedReadLeaves(this, object, operation, where, context);
-    return { ...ast, where };
+    const composed = { ...ast, where };
+    await batch?.beforeDriverRead({ object, operation, ast: composed });
+    return composed;
   }
 
   /**
@@ -418,8 +434,8 @@ export class SecurityResolversFacet {
    * serves the object to the same reader — see {@link readerOptionLabels}.
    * `undefined` when no formula of `plan` calls `label()`.
    */
-  static formulaOptionLabels(this: Pick<SecurityResolversHost, 'i18nService'>, schema: unknown, plan: FormulaPlanEntry[], context: { locale?: string } | undefined): EvalOptionLabels | undefined {
-    return readerOptionLabels(schema, plan, context?.locale, this.i18nService);
+  static formulaOptionLabels(this: Pick<SecurityResolversHost, 'i18nService' | '_registry'>, schema: unknown, plan: FormulaPlanEntry[], context: { locale?: string } | undefined): EvalOptionLabels | undefined {
+    return readerOptionLabels(schema, plan, context?.locale, this.i18nService, this._registry);
   }
 
   /**

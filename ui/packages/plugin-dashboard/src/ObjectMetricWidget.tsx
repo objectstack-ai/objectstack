@@ -8,7 +8,8 @@
 
 import React, { useState, useEffect, useContext, useCallback, useMemo } from 'react';
 import { SchemaRendererContext, useFilterScope, useDataInvalidation } from '@object-ui/react';
-import { isDrillEnabled, resolveDrillTitle, isStructuredGroupBy, objectAggregateSpecQuery, toFilterNode } from '@object-ui/core';
+import { isDrillEnabled, resolveDrillTitle, isStructuredGroupBy, objectAggregateSpecQuery, toFilterNode, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, withheldNamesLeftOut } from '@object-ui/core';
+import { WithheldFieldsNotice } from '@object-ui/components';
 import type { I18nLabel, ObjectChartSchema, ObjectMetricDrillDownConfig } from '@object-ui/types';
 import type { ObjectMetricProps } from '@objectstack/spec/ui';
 import {
@@ -26,6 +27,7 @@ import {
   resolveFilterPlaceholders,
   shiftFilterByCompareTo,
   compareToTrendLabelKey,
+  COMPARE_PERIOD_LABELS,
   computeMetricDelta,
   type CompareToConfig,
 } from './utils';
@@ -277,16 +279,18 @@ export interface ObjectMetricWidgetProps {
    * Period-over-period comparison configuration — the executor's own
    * `{ kind, dimension? }` contract since objectstack#5011. When set, the
    * widget issues a parallel aggregate for the comparison window and derives a
-   * trend (% delta + direction + i18n label like "vs last quarter").
+   * trend (% delta + direction + i18n label like "vs previous quarter").
    *
-   * - `{ kind: 'previousPeriod' }`: same window length immediately before the current.
-   * - `{ kind: 'previousYear' }`: same window shifted back one year.
+   * - `{ kind: 'previousPeriod' }`: the window just before the current one. A
+   *   window of whole calendar months (a month, a quarter, a year) steps back
+   *   by that many months, any other window by its number of days.
+   * - `{ kind: 'previousYear' }`: same window shifted back one year, whether
+   *   it is written with date words or with dates.
    *
    * `dimension` is not read on this inline path — it names the dataset time
    * dimension the EXECUTOR shifts, and this path shifts the widget's own
-   * `filter` instead. Has no effect when no `filter` (or no date filter) is
-   * provided — the shift uses the filter's date range to compute the
-   * comparison window.
+   * `filter` instead. A `previousPeriod` draws no trend when the filter closes
+   * no date window on both ends: there is nothing to step back from.
    */
   compareTo?: CompareToConfig;
   /**
@@ -336,18 +340,28 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   const [fetchedValue, setFetchedValue] = useState<string | number | null>(null);
   const [previousValue, setPreviousValue] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  // The read's own message; `''` when it threw something that carries none.
   const [error, setError] = useState<string | null>(null);
   const [objectSchema, setObjectSchema] = useState<any>(null);
+  // objectstack#44330 — whether the object schema read has settled (resolved,
+  // failed, or no `getObjectSchema` to call). The aggregate waits for it, so a
+  // withheld aggregate field or filter clause is known BEFORE the first read
+  // and is never named on the wire — the standalone views gate the same way.
+  const [schemaReady, setSchemaReady] = useState(false);
 
   // Fetch object schema so we can derive currency/precision from the
   // aggregated field's metadata. This lets dashboard configs omit the
   // redundant `format: '$0,0'` / `prefix: '$'` for `Field.currency()` fields.
   useEffect(() => {
     let mounted = true;
-    if (!dataSource || !objectName || typeof dataSource.getObjectSchema !== 'function') return;
+    if (!dataSource || !objectName || typeof dataSource.getObjectSchema !== 'function') {
+      setSchemaReady(true);
+      return;
+    }
+    setSchemaReady(false);
     dataSource.getObjectSchema(objectName)
-      .then((s: any) => { if (mounted) setObjectSchema(s); })
-      .catch(() => { /* metadata lookup is best-effort */ });
+      .then((s: any) => { if (mounted) { setObjectSchema(s); setSchemaReady(true); } })
+      .catch(() => { if (mounted) setSchemaReady(true); /* metadata lookup is best-effort */ });
     return () => { mounted = false; };
   }, [dataSource, objectName]);
 
@@ -359,6 +373,18 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     if (Array.isArray(fields)) return fields.find((f: any) => f?.name === fieldName) || null;
     return fields[fieldName] || null;
   }, [objectSchema, aggregate?.field]);
+
+  // objectstack#44330 — the fields a DISABLED package withholds from this
+  // object (`readWithheldFieldNames`, the marker the standalone views read).
+  // Memoised on the settled schema, so its identity is stable across renders
+  // and the fetch below re-reads only on a real schema change (AGENTS.md §5 #10).
+  const withheld = useMemo(() => readWithheldFieldNames(objectSchema), [objectSchema]);
+  const withheldKey = useMemo(() => [...withheld].join('\u0000'), [withheld]);
+  // A metric paints ONE number, and that number IS the aggregated field, so a
+  // withheld aggregate field leaves nothing to draw: the notice sentence
+  // stands in for the tile, never a raw read error.
+  const aggregateFieldWithheld = refersToWithheldField(aggregate?.field, withheld);
+  const aggregateFieldRoot = aggregate?.field ? aggregate.field.split('.')[0] : undefined;
 
   // The field's unit applies only to an aggregate that answers in it
   // (objectui#10356, `answersInFieldUnit` above). A primitive, so the memos
@@ -421,7 +447,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   // The UI language — what label TEXT follows (distinct from the tenant's
   // number/currency locale above). Same source `MetricWidget` resolves its own
   // heading against, so the drill-down drawer cannot disagree with the tile.
-  const { language } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
   // The NUMBER locale — the same hook `MetricWidget` formats every other tile
   // value with, so a currency amount formatted here reads under one convention
   // with the rest of the dashboard.
@@ -453,6 +479,12 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     () => (resolvedFilter ? JSON.stringify(resolvedFilter) : ''),
     [resolvedFilter],
   );
+  // objectstack#44330 — withheld names this tile's own read leaves out of its
+  // filter, so the notice can say what is no longer narrowing the aggregate.
+  const withheldLeftOut = useMemo(
+    () => withheldNamesLeftOut(withheld, { filter: resolvedFilter }),
+    [withheld, resolvedFilter],
+  );
 
   const compareToKey = useMemo(
     () => (compareTo ? JSON.stringify(compareTo) : ''),
@@ -460,8 +492,10 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   );
 
   // Compute the single-bucket aggregate value for a given filter. Shared
-  // between the current-period and comparison-period queries.
-  const computeOne = useCallback(async (ds: any, filterForRun: any): Promise<number | string | null> => {
+  // between the current-period and comparison-period queries. `null` is an
+  // aggregate with no value (an average over no rows), `undefined` a data
+  // source that can compute none.
+  const computeOne = useCallback(async (ds: any, filterForRun: any): Promise<number | string | null | undefined> => {
     if (aggregate && typeof ds.aggregate === 'function') {
       const groupBy = aggregate.groupBy;
       // Two authored `groupBy` shapes, two wires — the SAME routing the chart
@@ -494,7 +528,10 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
             filter: filterForRun,
           });
       const data = Array.isArray(results) ? results : [];
-      if (data.length === 0) return 0;
+      // A count or a sum over no rows is 0; an average, a minimum or a maximum
+      // has no value, and as a comparison baseline 0 would read as a rise.
+      const noValue = ['avg', 'min', 'max'].includes(aggregate.function) ? null : 0;
+      if (data.length === 0) return noValue;
       if (aggregate.function === 'count') {
         const suffixedKey = `${aggregate.field}_count`;
         return data.reduce((sum: number, r: any) => sum + (
@@ -506,14 +543,14 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
       }
       const row = data[0] as Record<string, any>;
       const suffixedKey = `${aggregate.field}_${aggregate.function}`;
-      return row[suffixedKey] ?? row[aggregate.field] ?? row.value ?? 0;
+      return row[suffixedKey] ?? row[aggregate.field] ?? row.value ?? noValue;
     }
     if (typeof ds.find === 'function') {
       const results = await ds.find(objectName, { $filter: filterForRun });
       const records = Array.isArray(results) ? results : results?.data || results?.records || [];
       return records.length;
     }
-    return null;
+    return undefined;
   }, [objectName, aggregateKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fetchMetric = useCallback(async (ds: any, mounted: { current: boolean }) => {
@@ -526,36 +563,41 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     try {
       // Run current and (optional) comparison aggregates in parallel so
       // a slow backend doesn't double the perceived load time.
-      // Pass the RAW (unresolved) filter so `shiftFilterByCompareTo` can
-      // substitute `{current_*}` tokens with their `{last_*}` counterparts
-      // (`kind: 'previousPeriod'`) or re-resolve macros against a shifted `now`
-      // (`kind: 'previousYear'`). Passing the already-resolved filter would
-      // produce an identical query with no period shift.
+      // Pass the RAW (unresolved) filter: `previousYear` re-resolves its date
+      // macros against a shifted `now`, and both kinds tell the period written
+      // with date words from a plain date condition beside it. No comparison
+      // runs when there is no window to step back.
       const comparisonFilter = compareTo
         ? shiftFilterByCompareTo(filter, compareTo)
         : null;
 
+      // objectstack#44330 — a withheld field named only in the filter is left
+      // out of the read (the data door 400s on it, taking the whole tile with
+      // it); the notice above says so, so the number is never silently
+      // computed over a wider set.
       const [current, previous] = await Promise.all([
-        computeOne(ds, resolvedFilter),
-        comparisonFilter ? computeOne(ds, comparisonFilter) : Promise.resolve(null),
+        computeOne(ds, withoutWithheldFilterFields(resolvedFilter, withheld)),
+        comparisonFilter
+          ? computeOne(ds, withoutWithheldFilterFields(comparisonFilter, withheld))
+          : Promise.resolve(null),
       ]);
 
-      if (current === null) return;
+      if (current === undefined) return;
 
       if (mounted.current) {
-        setFetchedValue(current);
+        setFetchedValue(current ?? 0);
         setPreviousValue(typeof previous === 'number' && Number.isFinite(previous) ? previous : null);
       }
     } catch (e) {
       console.error('[ObjectMetricWidget] Fetch error:', e);
       if (mounted.current) {
-        setError(e instanceof Error ? e.message : 'Failed to load metric');
+        setError(e instanceof Error ? e.message : '');
       }
     } finally {
       if (mounted.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [objectName, aggregateKey, resolvedFilterKey, compareToKey, computeOne]);
+  }, [objectName, aggregateKey, resolvedFilterKey, compareToKey, computeOne, withheldKey]);
 
   // objectui#10572 — the data-invalidation bus (`notifyDataChanged` from
   // `@object-ui/react`), read the objectui#10494 way: the nonce moves when a
@@ -567,7 +609,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   useEffect(() => {
     const mounted = { current: true };
 
-    if (dataSource && objectName) {
+    if (dataSource && objectName && schemaReady && !aggregateFieldWithheld) {
       fetchMetric(dataSource, mounted);
     } else {
       // Reset state when dataSource becomes unavailable so we fall back
@@ -577,7 +619,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     }
 
     return () => { mounted.current = false; };
-  }, [dataSource, objectName, fetchMetric, invalidationNonce]);
+  }, [dataSource, objectName, fetchMetric, invalidationNonce, aggregateFieldWithheld, schemaReady]);
 
   // Determine the display value:
   // - If we fetched a value from the server, use it
@@ -677,7 +719,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   // `compareTo` is set and both values are finite numbers, this synthesizes
   // a `{ value, direction, label }` trend that overrides any static `trend`
   // prop passed in. The label uses the i18n key derived from `compareTo`
-  // (e.g. `dashboard.trend.vsLastQuarter`). It reaches `MetricWidget` as the
+  // (e.g. `dashboard.trend.vsPreviousQuarter`). It reaches `MetricWidget` as the
   // host-only `derivedTrend`, never as `trend`: from a zero baseline its
   // `value` is `null` — no percentage is defined (objectui#12677) — which the
   // authored `trend.value` number does not admit.
@@ -688,18 +730,8 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     const delta = computeMetricDelta(fetchedValue, previousValue);
     if (!delta) return undefined;
     const labelKey = compareToTrendLabelKey(compareTo, filter);
-    const fullKey = `dashboard.trend.${labelKey}`;
-    const defaults: Record<string, string> = {
-      vsPreviousPeriod: 'vs previous period',
-      vsLastWeek: 'vs last week',
-      vsLastMonth: 'vs last month',
-      vsLastQuarter: 'vs last quarter',
-      vsLastYear: 'vs last year',
-      vsYesterday: 'vs yesterday',
-      vsThisMonth: 'vs this month',
-      vsThisQuarter: 'vs this quarter',
-    };
-    const labelText = tProp ? tProp(fullKey, defaults[labelKey] || labelKey) : (defaults[labelKey] || labelKey);
+    const words = COMPARE_PERIOD_LABELS[labelKey];
+    const labelText = tProp ? tProp(`dashboard.trend.${labelKey}`, words) : words;
     return { value: delta.value, direction: delta.direction, label: labelText };
   }, [compareTo, fetchedValue, previousValue, filter, tProp]);
 
@@ -717,11 +749,12 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   // RETIRED key-reference form: an inline per-locale map has no such limb, so
   // an authored `title` resolved to `''` and the drawer silently fell back to
   // the literal word "Details" (objectui#5264).
+  const detailsTitle = t('dashboard.details', { defaultValue: 'Details' });
   const drawerTitle = useMemo(() => {
     const labelText = pickLocalized(label, language);
     const titleText = pickLocalized(title, language);
-    return resolveDrillTitle(drillDown, {}, titleText || labelText || 'Details');
-  }, [drillDown, label, title, language]);
+    return resolveDrillTitle(drillDown, {}, titleText || labelText || detailsTitle);
+  }, [drillDown, label, title, language, detailsTitle]);
 
   // Routed through the shared `DrillDownDrawer` — the component every other
   // widget in this package drills through (objectui#8970). This block used to
@@ -759,8 +792,17 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     />
   ) : null;
 
+  // objectstack#44330 — the aggregated field is withheld by a disabled
+  // package, so the tile has no value to draw: the notice sentence stands in
+  // for the whole tile, in the user's own words, with no developer text.
+  if (aggregateFieldWithheld && aggregateFieldRoot) {
+    return <WithheldFieldsNotice fields={[aggregateFieldRoot]} className={className} />;
+  }
+
   return (
     <>
+      {/* objectstack#44330 — withheld names left out of this tile's filter. */}
+      <WithheldFieldsNotice fields={withheldLeftOut} />
       <MetricWidget
         label={label}
         value={tileValue}
@@ -771,7 +813,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
         className={className}
         description={description}
         loading={loading}
-        error={error}
+        error={error === '' ? t('dashboard.metricLoadFailed', { defaultValue: 'Failed to load metric' }) : error}
         colorVariant={colorVariant}
         format={tileFormat}
         currency={inferredCurrency}

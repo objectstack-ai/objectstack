@@ -78,7 +78,6 @@ export function MetadataQuickFind({ appSlug }: MetadataQuickFindProps = {}) {
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState('');
   const [items, setItems] = React.useState<ItemResult[] | null>(null);
-  const [itemsLoading, setItemsLoading] = React.useState(false);
   const [activeIdx, setActiveIdx] = React.useState(0);
   const locale = useMetadataLocale();
 
@@ -95,50 +94,49 @@ export function MetadataQuickFind({ appSlug }: MetadataQuickFindProps = {}) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Lazy-fetch item index when palette first opens.
+  // Lazy-fetch item index when palette first opens. Loading is derived, never
+  // state the effect sets: a dependency the effect changes itself would run its
+  // cleanup and cancel the fetch it just started. Closing mid-fetch cancels it,
+  // and the next opening starts it again.
+  const itemsLoading = open && items == null && typeEntries.length > 0;
   React.useEffect(() => {
-    if (!open || items != null || itemsLoading || typeEntries.length === 0) return;
-    setItemsLoading(true);
+    if (!itemsLoading) return;
     let cancelled = false;
     (async () => {
-      try {
-        // Index *all* types (read-only ones are fine — we just won't
-        // offer create/edit for them; users may still want to find code
-        // artifacts to inspect).
-        const all: ItemResult[] = [];
-        await Promise.all(
-          typeEntries.map(async (t) => {
-            try {
-              const list = await client.list<any>(t.type);
-              for (const raw of list ?? []) {
-                const item = (raw && typeof raw === 'object' && 'item' in raw ? raw.item : raw) ?? {};
-                const name = item?.name;
-                if (!name) continue;
-                all.push({
-                  kind: 'item',
-                  type: t.type,
-                  name: String(name),
-                  label: item?.label,
-                  description: item?.description,
-                  lock: typeof item?._lock === 'string' ? item._lock : undefined,
-                  lockReason: typeof item?._lockReason === 'string' ? item._lockReason : undefined,
-                  packageId: typeof item?._packageId === 'string' ? item._packageId : undefined,
-                });
-              }
-            } catch {
-              /* skip types that error */
+      // Index *all* types (read-only ones are fine — we just won't
+      // offer create/edit for them; users may still want to find code
+      // artifacts to inspect).
+      const all: ItemResult[] = [];
+      await Promise.all(
+        typeEntries.map(async (t) => {
+          try {
+            const list = await client.list<any>(t.type);
+            for (const raw of list ?? []) {
+              const item = (raw && typeof raw === 'object' && 'item' in raw ? raw.item : raw) ?? {};
+              const name = item?.name;
+              if (!name) continue;
+              all.push({
+                kind: 'item',
+                type: t.type,
+                name: String(name),
+                label: item?.label,
+                description: item?.description,
+                lock: typeof item?._lock === 'string' ? item._lock : undefined,
+                lockReason: typeof item?._lockReason === 'string' ? item._lockReason : undefined,
+                packageId: typeof item?._packageId === 'string' ? item._packageId : undefined,
+              });
             }
-          }),
-        );
-        if (!cancelled) setItems(all);
-      } finally {
-        if (!cancelled) setItemsLoading(false);
-      }
+          } catch {
+            /* skip types that error */
+          }
+        }),
+      );
+      if (!cancelled) setItems(all);
     })();
     return () => {
       cancelled = true;
     };
-  }, [open, items, itemsLoading, typeEntries, client]);
+  }, [itemsLoading, typeEntries, client]);
 
   // Compose results: typed matches first, then item matches.
   const results: Result[] = React.useMemo(() => {
@@ -245,7 +243,7 @@ export function MetadataQuickFind({ appSlug }: MetadataQuickFindProps = {}) {
                   onClick={() => navigateTo(r)}
                   onMouseEnter={() => setActiveIdx(i)}
                   className={
-                    'w-full text-left px-3 py-2 flex items-center gap-3 hover:bg-accent ' +
+                    'w-full text-start px-3 py-2 flex items-center gap-3 hover:bg-accent ' +
                     (i === activeIdx ? 'bg-accent' : '')
                   }
                 >
@@ -274,14 +272,14 @@ export function MetadataQuickFind({ appSlug }: MetadataQuickFindProps = {}) {
                             <span
                               className="text-amber-600 dark:text-amber-400 shrink-0"
                               title={r.lockReason ?? `_lock=${r.lock}`}
-                              aria-label="locked"
+                              aria-label={tr('engine.quickfind.locked', locale)}
                             >
                               <Lock className="h-3 w-3" />
                             </span>
                           )}
                           {r.name}
                           {r.label && (
-                            <span className="text-muted-foreground font-sans ml-2">
+                            <span className="text-muted-foreground font-sans ms-2">
                               {r.label}
                             </span>
                           )}
@@ -301,15 +299,15 @@ export function MetadataQuickFind({ appSlug }: MetadataQuickFindProps = {}) {
         </div>
         <div className="border-t px-3 py-1.5 flex items-center gap-3 text-[10px] text-muted-foreground">
           <span>
-            <Kbd>↑</Kbd> <Kbd>↓</Kbd> navigate
+            <Kbd>↑</Kbd> <Kbd>↓</Kbd> {tr('engine.quickfind.navigate', locale)}
           </span>
           <span>
-            <Kbd>↵</Kbd> open
+            <Kbd>↵</Kbd> {tr('engine.quickfind.open', locale)}
           </span>
-          <span className="ml-auto">
+          <span className="ms-auto">
             <Kbd>⌘</Kbd>
             <Kbd>⇧</Kbd>
-            <Kbd>M</Kbd> toggle
+            <Kbd>M</Kbd> {tr('engine.quickfind.toggle', locale)}
           </span>
         </div>
       </DialogContent>

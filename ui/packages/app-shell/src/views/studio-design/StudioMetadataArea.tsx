@@ -18,9 +18,8 @@
  *                              form editor of an email template or a
  *                              translation (`StudioBundleItemEditor`, #28569),
  *                              and of a read-only package's dataset (#30064),
- *                              or a designer full-screen: a permission set's
- *                              matrix (`StudioPermissionSetPage`, #36905), an
- *                              object's designer (`DataPillar`, #36904)
+ *                              or an object's designer full-screen
+ *                              (`DataPillar`, #36904)
  *   <root>/:type/:name/history the item's history: its History tab
  *                              (`?tab=history`), the old address redirected;
  *                              the history page for a type with an editor of
@@ -31,6 +30,11 @@
  * {@link MetadataAreaHostContext}: the package, its read-only state and the
  * root. "No new write path": a writable package's pages save exactly as Setup's
  * do with `?package=`, through the same components and doors.
+ *
+ * A permission set and a position of a package have no page here: their item,
+ * create and history addresses open the Access group's pages, where a save is
+ * a draft (`studioAccessAreaAddress`, #45242). On the cross-package leg the
+ * item's holder decides (`StudioAccessAreaItem`).
  *
  * Assignments are Setup's (D7): the pages read the host and link the Setup
  * assignment pages instead of drawing them. The datasource is Setup's runtime
@@ -43,12 +47,12 @@ import { Badge } from '@object-ui/components';
 import { StudioAreaAppGate, StudioAreaAppOpen } from './StudioAreaAppOpen.js';
 import {
   MetadataAreaHostContext,
-  SETUP_DATASOURCES_PATH,
+  setupDatasourcesPath,
   useMetadataAreaHost,
   type MetadataAreaHost,
 } from '../metadata-admin/metadataAreaHost.js';
 import { t, useMetadataLocale } from '../metadata-admin/i18n.js';
-import { fetchListedPackageManifests } from './packages-io.js';
+import { fetchListedPackageSummaries } from './packageSummaryRead.js';
 import {
   STUDIO_ALL_PACKAGES_SEGMENT,
   areaItemAsksGenericPage,
@@ -62,9 +66,13 @@ import { useStudioEntryPermissions } from './studioEntryPermissions.js';
 import { isStudioSetupWrittenType, studioSetupWrittenTypePath } from './studioMenuData.js';
 import { StudioBundleItemEditor } from './StudioBundleItemEditor.js';
 import { AiServiceTypeGate } from '../metadata-admin/AiServiceTypeGate.js';
+import { isMadeOnExtendedItem } from '../metadata-admin/extensionDoor.js';
 import { AutomationsPillar } from './AutomationsPillar.js';
 import { DataPillar } from './DataPillar.js';
-import { StudioPermissionSetPage } from './StudioPermissionSetPage.js';
+import { usePlatformObjectCustomization } from './platformObjectCustomization.js';
+import { isPlatformObjectOfPackage } from './platformObjects.js';
+import { StudioAccessAreaCreate, StudioAccessAreaItem } from './access/StudioAccessAreaItem.js';
+import { isStudioAccessItemType, studioAccessAreaAddress } from './access/studioAccessAddress.js';
 import { FormItemPage } from './publicForm/PublicFormsDesigner.js';
 import { BUNDLE_MEMBER_PARAM, getMetadataResource } from '../metadata-admin/registry.js';
 import { ITEM_TOOL_TAB_PARAM } from '../item-tools/ItemToolTabs.js';
@@ -95,16 +103,16 @@ const MetadataResourceHistoryPage = React.lazy(() =>
 );
 
 /**
- * Is this package writable, as `GET /api/v1/packages` says? `undefined` while
+ * Is this package writable, as the package list says? `undefined` while
  * asking, `null` when the list could not say (the read failed, or it lists no
  * such id).
  *
- * Read from the listed manifests, which keep the kernel packages the
+ * Read from the listed summaries, which keep the kernel packages the
  * switcher's entries hide: the surface's own courtesy gate reads the switcher's
  * entries, so a kernel package reads as "unknown" there, and the generic item
  * page would then offer its overlay save on a package nobody may write. The
  * verdict rule is the one `parsePackages` applies. One request either way: the
- * readers of that endpoint share it (`packages-io.ts`).
+ * readers of that list share it (`packageSummaryRead.ts`).
  */
 function useListedPackageWritable(packageId: string | null): {
   writable: boolean | null | undefined;
@@ -116,7 +124,7 @@ function useListedPackageWritable(packageId: string | null): {
   React.useEffect(() => {
     if (packageId === null) return;
     let cancelled = false;
-    fetchListedPackageManifests().then(
+    fetchListedPackageSummaries().then(
       (manifests) => {
         if (cancelled) return;
         const listed = manifests.get(packageId);
@@ -166,10 +174,10 @@ interface AreaEditorProps {
 }
 
 /**
- * `<root>/:type/:name`: an object, a flow or a permission set opens its
- * designer full-screen (`areaItemOpensDesignerPage`), an email template or a
- * translation the form editor (`areaItemOpensFormEditor`), every other type
- * the generic item page.
+ * `<root>/:type/:name`: an object or a flow opens its designer full-screen
+ * (`areaItemOpensDesignerPage`), an email template or a translation the form
+ * editor (`areaItemOpensFormEditor`), a permission set or a position its
+ * Access page, every other type the generic item page.
  *
  * Decided once per item, when it opens (the item is the key below): the item
  * page itself rewrites the query it opened with (it drops `?review=1` once the
@@ -179,6 +187,16 @@ interface AreaEditorProps {
 function AreaItem({ editor }: { editor: AreaEditorProps }): React.ReactElement {
   const { type = '', name = '' } = useParams<{ type: string; name: string }>();
   const [search] = useSearchParams();
+  const { state } = useLocation();
+  const host = useMetadataAreaHost();
+  if (isStudioAccessItemType(type)) {
+    if (host?.packageId) return <Navigate to={studioAccessAreaAddress(host.packageId, type, name, search)} replace state={state} />;
+    return (
+      <StudioAccessAreaItem key={`${type}/${name}`} type={type} name={name}>
+        <MetadataResourceEditPage />
+      </StudioAccessAreaItem>
+    );
+  }
   // One editor buffer per member: two locales of one template are two items.
   const member = search.get(BUNDLE_MEMBER_PARAM) ?? '';
   // A type never holds a `/`, so this names one item. objectstack#36906 — a
@@ -187,6 +205,42 @@ function AreaItem({ editor }: { editor: AreaEditorProps }): React.ReactElement {
     <StudioAreaAppGate key={`${type}/${name}/${member}`} type={type} name={name}>
       <AreaItemOpen type={type} name={name} editor={editor} />
     </StudioAreaAppGate>
+  );
+}
+
+/** objectstack#44452 — a platform object opened from the organization customization package. */
+function PlatformObjectDesigner({
+  name,
+  organizationPackageId,
+  editor,
+}: {
+  name: string;
+  organizationPackageId: string;
+  editor: AreaEditorProps;
+}): React.ReactElement {
+  const locale = useMetadataLocale();
+  const platform = usePlatformObjectCustomization(name, organizationPackageId);
+  if (platform.status === 'loading') return <AreaLoading locale={locale} />;
+  if (platform.status === 'failed') {
+    return (
+      <div role="alert" className="p-6 text-sm text-destructive">
+        {platform.message}
+      </div>
+    );
+  }
+  return (
+    <div className="h-full min-h-0" data-testid="studio-object-designer">
+      <DataPillar
+        packageId={platform.owner}
+        objectName={name}
+        readOnly
+        customization={platform.customization}
+        publishNonce={editor.publishNonce}
+        onDraftSaved={editor.onDraftSaved}
+        onHeldEditChange={editor.onHeldEditChange}
+        onReviewChanges={editor.onReviewChanges}
+      />
+    </div>
   );
 }
 
@@ -205,11 +259,8 @@ function AreaItemOpen({
     const at = { packageId: host?.packageId ?? null, type, search };
     // A review link (or the environment scope) asks the generic page, whose
     // draft review it opens (objectstack#36904: the object's, as a pillar's
-    // did). A type whose item page is its own editor (`registerMetadataResource`'s
-    // `EditPage`: the permission set's matrix, objectstack#36905) has no such
-    // review there, so it keeps its designer page on any query.
-    const genericPage = areaItemAsksGenericPage(search) && !getMetadataResource(type)?.EditPage;
-    const designer = areaItemOpensDesignerPage(at) && !genericPage;
+    // did).
+    const designer = areaItemOpensDesignerPage(at) && !areaItemAsksGenericPage(search);
     if (designer) return { designer: true, formEditor: false };
     if (areaItemOpensFormEditor({ ...at, readOnly: host?.readOnly === true })) return { designer: false, formEditor: true };
     return { designer: false, formEditor: false };
@@ -225,6 +276,9 @@ function AreaItemOpen({
     },
     [reportDraftSaved, name],
   );
+  if (opens.designer && host?.packageId && isPlatformObjectOfPackage(host.packageId, type, name)) {
+    return <PlatformObjectDesigner name={name} organizationPackageId={host.packageId} editor={editor} />;
+  }
   if (opens.designer && host?.packageId && type === 'object') {
     // objectstack#36904 — the object designer, full-screen on the object's address.
     return (
@@ -256,18 +310,6 @@ function AreaItemOpen({
           onHeldEditChange={editor.onHeldEditChange}
         />
       </div>
-    );
-  }
-  // objectstack#36905 — a permission set opens its matrix full-screen here.
-  if (opens.designer && host?.packageId) {
-    return (
-      <StudioPermissionSetPage
-        packageId={host.packageId}
-        name={name}
-        readOnly={host.readOnly}
-        publishNonce={editor.publishNonce}
-        onDraftSaved={editor.onDraftSaved ? () => editor.onDraftSaved?.({ type, name }) : undefined}
-      />
     );
   }
   if (opens.formEditor && host?.packageId) {
@@ -312,17 +354,19 @@ function AreaItemOpen({
  * `EditPage`: the permission set's matrix) has no tabs on the cross-package
  * leg, and its History button opens this address there: it keeps the
  * standalone history page. On a package's leg every designer page has the
- * tabs: the permission set's (objectstack#36905), the object's
- * (objectstack#36904) and the flow's (objectstack#36903), so their
- * `/history` opens that tab like every item's. No pillar designs an item any
- * more, so the exemption that kept a pillar item's history on the standalone
- * page is gone with the last of them (objectstack#36903).
+ * tabs: the object's (objectstack#36904) and the flow's (objectstack#36903),
+ * and so has a permission set's or a position's Access page, so their
+ * `/history` opens that tab like every item's.
  */
 function AreaHistoryRedirect(): React.ReactElement {
-  const { type = '' } = useParams<{ type: string }>();
+  const { type = '', name = '' } = useParams<{ type: string; name: string }>();
   const { pathname, search } = useLocation();
   const host = useMetadataAreaHost();
   const params = new URLSearchParams(search);
+  if (host?.packageId && isStudioAccessItemType(type)) {
+    params.set(ITEM_TOOL_TAB_PARAM, 'history');
+    return <Navigate to={studioAccessAreaAddress(host.packageId, type, name, params)} replace />;
+  }
   const designerPage = areaItemOpensDesignerPage({ packageId: host?.packageId ?? null, type });
   const ownEditor = !designerPage && !!getMetadataResource(type)?.EditPage;
   if (ownEditor) return <MetadataResourceHistoryPage />;
@@ -370,10 +414,18 @@ function AreaOwnCreate({ customization }: { customization: StudioBaseCustomizati
   const { search } = useLocation();
   const host = useMetadataAreaHost();
   if (host?.readOnly) {
-    if (customization && host.pairCreate) {
+    // objectstack#43585 — a type made on the item it extends has no create, so no pair is asked for one.
+    if (customization && host.pairCreate && !isMadeOnExtendedItem(type)) {
       return <AreaPairedCreate type={type} search={search} customization={customization} />;
     }
     return <Navigate to={`${host.basePath}/${encodeURIComponent(type)}${search}`} replace />;
+  }
+  // objectstack#45242 — a permission set or a position is made in the Access
+  // group's create dialog, which saves a draft: the package's, or on the
+  // cross-package leg the one the person picks.
+  if (isStudioAccessItemType(type)) {
+    if (host?.packageId) return <Navigate to={studioAccessAreaAddress(host.packageId, type, null, search)} replace />;
+    return <StudioAccessAreaCreate type={type} listPath={`${host?.basePath ?? studioMetadataAreaPath(STUDIO_ALL_PACKAGES_SEGMENT)}/${type}${search}`} />;
   }
   // Keyed by type: the create page holds its draft for its own life, and one
   // type's half-filled create must never open as another's (objectstack#43258).
@@ -574,7 +626,7 @@ export function StudioMetadataArea({
             <Routes>
               <Route index element={<MetadataDirectoryPage />} />
               <Route path="_diagnostics" element={<MetadataDiagnosticsPage />} />
-              <Route path="datasource/*" element={<Navigate to={SETUP_DATASOURCES_PATH} replace />} />
+              <Route path="datasource/*" element={<Navigate to={setupDatasourcesPath(packageId)} replace />} />
               <Route path=":type" element={<MetadataResourceListPage />} />
               <Route path=":type/new" element={<AreaCreate customization={customization} />} />
               <Route path=":type/:name" element={<AreaItem editor={editor} />} />

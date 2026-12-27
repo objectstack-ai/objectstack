@@ -12,6 +12,7 @@ import {
   filterRevokedSessionRows,
   hideRevokedSessionRow,
   reconcileSessionDelete,
+  withoutRevokedSessions,
 } from './session-tombstone.js';
 import {
   injectClientSecretOnRead,
@@ -27,12 +28,14 @@ import {
 import { applyStandardSamlClaimsOnRead } from './sso-saml-standard-claims.js';
 import { samlAccountKeyOnCreate, samlAccountKeyWhere } from './sso-saml-account-key.js';
 import {
+  idChunks,
   reattachInternalFieldsOnRead,
   type InternalFieldResolvingEngine,
 } from './internal-field-readback.js';
 import { decodeOrganizationMetadataOnRead } from './organization-metadata-decode.js';
 import { endResetTokensOnCredentialWrite, type ResetTokenCache } from './credential-change-ends-reset-tokens.js';
 import { insertOrVetoResetLink } from './reset-request-duplicate-refusal.js';
+import { insertUnlessRecorded, type PendingInvitationReader } from './create-recorded-first.js';
 import { createSessionUserPrefetch } from './session-user-prefetch.js';
 import { sessionUserJoinOf, type SessionUserJoin } from './session-user-join.js';
 import { inCacheableSessionRead, type SessionReadCache } from './session-read-cache.js';
@@ -1094,7 +1097,7 @@ export function createObjectQLAdapterFactory(
         return engineWithTx.transaction(async () => cb(wrappedAdapter as never));
       },
     },
-    adapter: () => withValidationErrorMapping({
+    adapter: ({ getFieldName }) => withValidationErrorMapping({
       create: async <T extends Record<string, any>>(
         { model, data, select: _select }: { model: string; data: T; select?: string[] },
       ): Promise<T> => {
@@ -1127,7 +1130,10 @@ export function createObjectQLAdapterFactory(
         const adopted = await adoptExistingMembership(dataEngine as any, objectName, row);
         // A reset link's row refused as a duplicate is a veto, not a 500
         // (`reset-request-duplicate-refusal.ts`).
-        const result = adopted ?? (await insertOrVetoResetLink(objectName, row, () => dataEngine.insert(objectName, row)));
+        // An organization or invitation recorded since the vendor looked for one
+        // is the vendor's own refusal (`create-recorded-first.ts`).
+        const result = adopted ?? (await insertOrVetoResetLink(objectName, row, () =>
+          insertUnlessRecorded(dataEngine as unknown as PendingInvitationReader, objectName, row, () => dataEngine.insert(objectName, row))));
         if (result === null) return null as unknown as T;
         if (factoryOptions.onRecordCreated && result && typeof result === 'object') {
           try {
@@ -1162,10 +1168,27 @@ export function createObjectQLAdapterFactory(
         const bridged = objectName !== model;
         // Same as `findOne`: the vendor's `findAccountOwnerByKey` reads here.
         const where = asked ? samlAccountKeyWhere(objectName, asked) : asked;
-        const filter = where ? convertWhere(model, bridged ? remapWhere(where) : where) : {};
+        // A read of sessions is asked for the ones still held (`session-tombstone.ts`).
+        const filter = await withoutRevokedSessions(
+          objectName,
+          where ? convertWhere(model, bridged ? remapWhere(where) : where) : {},
+        );
 
+        // better-auth's factory maps the names in `where`, `data` and `select`
+        // to the object's declared columns before this adapter runs, and hands
+        // the model name already mapped — but it leaves the sort name for the
+        // adapter to name, so it arrives as the vendor's own field key (e.g.
+        // `createdAt`). Name the sort column as the object declares it through
+        // the vendor's `getFieldName`, so `find` is asked to order by a column
+        // the object holds; the bridge below still applies where the model
+        // name itself was not mapped.
         const orderBy = sortBy
-          ? [{ field: bridged ? camelToSnake(sortBy.field) : sortBy.field, order: sortBy.direction as 'asc' | 'desc' }]
+          ? [{
+              field: bridged
+                ? camelToSnake(getFieldName({ model, field: sortBy.field }))
+                : getFieldName({ model, field: sortBy.field }),
+              order: sortBy.direction as 'asc' | 'desc',
+            }]
           : undefined;
 
         // [#42399] Every declared column but the formula fields, which
@@ -1287,7 +1310,7 @@ export function createObjectQLAdapterFactory(
         const filter = convertWhere(model, bridged ? remapWhere(where) : where);
 
         // Sequential updates: ObjectQL requires an ID per update
-        const records = await dataEngine.find(objectName, { where: filter });
+        const records = await findEveryNamed(dataEngine, objectName, filter);
         const normalised = normaliseIdentifierWrite(model, update);
         const patch = bridged ? remapKeys(normalised, camelToSnake) : normalised;
         // [#8009] Write door #3. Same column, same rule — a bulk edit must not
@@ -1336,7 +1359,7 @@ export function createObjectQLAdapterFactory(
       ): Promise<number> => {
         const objectName = resolveProtocolName(model);
         const bridged = objectName !== model;
-        const filter = convertWhere(model, bridged ? remapWhere(where) : where);
+        const filter = await withoutRevokedSessions(objectName, convertWhere(model, bridged ? remapWhere(where) : where));
 
         // A door that ends every session an account holds also ends the ones
         // it opened as others — see `user-session-sweep-ends-opened-as.ts`.
@@ -1528,6 +1551,14 @@ async function removedByThisDelete(deletion: Promise<unknown>, objectName: strin
  *    last-team rule and the team memberships a removed member leaves with
  *    (`team`), a role's holders and grants where dynamic access control is on
  *    (`member`, `organizationRole`), and the lists of each.
+ *  - `session`: the sessions a person ends or lists, and the ones a sweep of
+ *    an account runs the delete hooks for, asked for without the ended ones
+ *    (`withoutRevokedSessions`, `session-tombstone.ts`).
+ *  - `oauthAccessToken`, `oauthRefreshToken` and `oauthClient`, read by
+ *    `@better-auth/oauth-provider` (1.7.29) when a session ends: the tokens
+ *    issued in the session, which it revokes, and the applications holding
+ *    them, which it tells. `oauthClient` is also the list of the applications
+ *    a person or an organization registered.
  */
 const WHOLE_SET_MODELS: ReadonlySet<string> = new Set([
   'ssoProvider',
@@ -1536,7 +1567,26 @@ const WHOLE_SET_MODELS: ReadonlySet<string> = new Set([
   'team',
   'teamMember',
   'organizationRole',
+  'session',
+  'oauthAccessToken',
+  'oauthRefreshToken',
+  'oauthClient',
 ]);
+
+/**
+ * Every row `filter` selects. A filter naming its rows by a long list of ids is
+ * read a chunk of them at a time (`idChunks`): when a session ends,
+ * `@better-auth/oauth-provider` names every token issued in it in one list.
+ */
+async function findEveryNamed(engine: IDataEngine, objectName: string, filter: Record<string, any>): Promise<any[]> {
+  const chunks = Array.isArray(filter.id?.$in) ? idChunks([...new Set(filter.id.$in)]) : [];
+  if (chunks.length < 2) return engine.find(objectName, { where: filter });
+  const records: any[] = [];
+  for (const ids of chunks) {
+    for (const record of await engine.find(objectName, { where: { ...filter, id: { $in: ids } } })) records.push(record);
+  }
+  return records;
+}
 
 /** A limit no set of rows reaches: the largest 32-bit signed integer, which every driver takes as a limit. */
 const WHOLE_SET_LIMIT = 2_147_483_647;

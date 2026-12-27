@@ -38,6 +38,10 @@
  * - Keys compare as `driver-memory`'s reference reading does: a value with no
  *   value (`null` / absent) sorts LAST in either direction, `Date`s as
  *   instants, everything else by `<` / `>`.
+ * - [#43735] A field whose declared option codes ride on the query
+ *   ({@link OPTION_ORDER_DIRECTIVE}) is ordered by their positions, reversed
+ *   for `desc`; a value no option lists comes after them in either direction,
+ *   before the rows with no value (ruling 7986059903).
  * - A PAGED read (`limit` or `offset` present) is a partition of the result
  *   set (`IDataDriver.find`'s contract, `PAGINATION_CASES`): `id` is appended
  *   as the tie-breaker in the last key's direction (`asc` when there is none),
@@ -54,6 +58,9 @@
 import type { FilterCondition } from '@objectstack/spec/data';
 import { findMisplacedReadableIds, readableIdsDriverRefusal } from '@objectstack/core';
 import { assertFilterNodeShapes, matchesDriverWhere, type AggregatedColumnClass } from './having-filter.js';
+
+/** The query key a sorted option field's declared codes ride on; the built-in drivers read the same one. */
+const OPTION_ORDER_DIRECTIVE: unique symbol = Symbol.for('objectstack.driver.find.optionOrder');
 
 /** The query keys this helper applies. */
 export interface DriverQueryInMemory {
@@ -159,7 +166,8 @@ export function applyDriverQueryInMemory(
   const keys = paged && !orderBy.some((key) => key.field === 'id')
     ? [...orderBy, { field: 'id', order: orderBy.length > 0 ? orderBy[orderBy.length - 1]!.order : 'asc' as const }]
     : orderBy;
-  if (keys.length > 0) result = [...result].sort((a, b) => compareRows(a, b, keys));
+  const codes = (query as Record<symbol, unknown>)[OPTION_ORDER_DIRECTIVE] as OptionCodes | undefined;
+  if (keys.length > 0) result = [...result].sort((a, b) => compareRows(a, b, keys, codes));
 
   if (offset !== undefined) result = result.slice(offset);
   if (limit !== undefined) result = result.slice(0, limit);
@@ -170,6 +178,9 @@ export function applyDriverQueryInMemory(
 }
 
 type SortKey = { field: string; order: 'asc' | 'desc' };
+
+/** Each option-ordered field's codes, in the order they are declared. */
+type OptionCodes = ReadonlyMap<string, readonly string[]>;
 
 function readOrderBy(orderBy: unknown): SortKey[] {
   if (orderBy === undefined) return [];
@@ -193,7 +204,7 @@ function readCount(key: 'limit' | 'offset', value: unknown): number | undefined 
   return value;
 }
 
-function compareRows(a: Record<string, unknown>, b: Record<string, unknown>, keys: readonly SortKey[]): number {
+function compareRows(a: Record<string, unknown>, b: Record<string, unknown>, keys: readonly SortKey[], codes?: OptionCodes): number {
   for (const { field, order } of keys) {
     const x = a[field];
     const y = b[field];
@@ -203,6 +214,11 @@ function compareRows(a: Record<string, unknown>, b: Record<string, unknown>, key
       if (xMissing && yMissing) continue;
       // No value sorts last in either direction.
       return xMissing ? 1 : -1;
+    }
+    const declared = codes?.get(field);
+    if (declared !== undefined) {
+      const byOption = optionRank(x, declared, order) - optionRank(y, declared, order);
+      if (byOption !== 0) return byOption;
     }
     // A remote may answer one column in both forms (a `Date` on some rows, an
     // ISO string on others): when either side is a `Date`, both compare as
@@ -214,6 +230,13 @@ function compareRows(a: Record<string, unknown>, b: Record<string, unknown>, key
     if ((left as any) > (right as any)) return order === 'desc' ? -1 : 1;
   }
   return 0;
+}
+
+/** A listed code's position, reversed for `desc`; a value no option lists ranks after them all. */
+function optionRank(value: unknown, codes: readonly string[], order: 'asc' | 'desc'): number {
+  const at = codes.indexOf(String(value));
+  if (at === -1) return codes.length;
+  return order === 'desc' ? codes.length - 1 - at : at;
 }
 
 /** A value as epoch ms for a temporal comparison; a string that is not a date stays as written. */

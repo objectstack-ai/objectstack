@@ -42,7 +42,7 @@ import { useDesignModeObjectChange, withoutGroupMarks, type ObjectChangeSaveDoor
 import { authoredPublished, type AuthoredLayers } from '../views/metadata-admin/authoredObjectBuffer.js';
 import { groupArrangement, readFields, readGroups } from '../views/metadata-admin/previews/object-fields-io.js';
 import { useMetadataLocale } from '../views/metadata-admin/i18n.js';
-import { fetchListedPackageManifests } from '../views/studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from '../views/studio-design/packageSummaryRead.js';
 import { useCustomizeDoorWalled } from '../views/studio-design/customizeOverride.js';
 import { STUDIO_SYSTEM_FIELD_NAMES } from '../views/studio-design/DataPillarHelpers.js';
 import { ObjectFormDesigner } from '../views/studio-design/ObjectFormDesigner.js';
@@ -126,7 +126,7 @@ export default function RecordFieldLayoutPanel(props: RecordFieldLayoutPanelProp
             defaultValue: "This app's customization package cannot be written, so its field layout cannot be changed here.",
           }),
         },
-        { listPackages: fetchListedPackageManifests, client: client as unknown as ObjectPinsSelectionDoors['client'] },
+        { listPackages: fetchListedPackageSummaries, client: client as unknown as ObjectPinsSelectionDoors['client'] },
       ),
     [objectName, packageId, walled, t, client],
   );

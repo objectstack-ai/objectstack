@@ -48,7 +48,9 @@
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { MetadataLockSchema } from '../kernel/metadata-protection.zod';
+import { I18nLabelSchema } from '../ui/i18n.zod';
 import { ManifestSchema } from '../kernel/manifest.zod';
+import { TranslationConfigSchema } from '../system/translation.zod';
 import { RuntimeAuthoringIssueSchema } from './protocol.zod';
 import { CUSTOM_ARRANGEMENT_KEYS } from '../data/field-customization';
 import {
@@ -126,10 +128,67 @@ export const ListPackageCommitsResponseSchema = lazySchema(() => z.object({
       prevVersion: z.number().nullable().describe(
         'The item\'s history version before the commit, `null` when it had none.',
       ),
+      writtenVersion: z.number().nullable().optional().describe(
+        'The item\'s history version once the commit was made, `null` when the commit left no row. Absent on a '
+        + 'commit recorded before the field, and for an item saved again while the commit was written: a revert '
+        + 'works the version out from the commit\'s event range where that gives one answer, and otherwise '
+        + 'reports the item as `unknown`.',
+      ),
     })).describe('The items the commit touched.'),
     createdAt: z.string().optional().describe('When the commit was made (ISO-8601 string), when recorded.'),
   })).describe('The commit timeline, newest first.'),
 }));
+
+/** How an item of a commit was changed since the commit (ADR-0067 D3). */
+const commitItemChange = () => z.enum(['edited', 'deleted', 'recreated', 'unknown']).describe(
+  'What happened to the item since the commit: `edited` (its content is no longer what the commit wrote), '
+  + '`deleted`, `recreated` (deleted and created again, with the same content or another), or `unknown` (the '
+  + 'commit does not record the version it wrote, so the revert cannot tell).',
+);
+
+/** An item of a commit that was changed since, as `kept[]` and `replaced[]` name it. */
+const commitChangedItem = () => ({
+  type: z.string().describe('Metadata type of the item.'),
+  name: z.string().describe('Name of the item.'),
+  member: z.string().optional().describe('The bundle member the item is, for a bundled type; absent otherwise.'),
+  change: commitItemChange(),
+});
+
+/**
+ * Body of `POST /packages/:id/commits/:commitId/revert` (ADR-0067 D3). Both
+ * members are optional: a commit none of whose items was changed since is
+ * reverted by a call that sends neither.
+ */
+export const RevertPackageCommitRequestSchema = lazySchema(() => z.object({
+  laterEdits: z.enum(['keep', 'replace']).optional().describe(
+    'What to do with the items of the commit that were changed since it was made, for the whole revert: `keep` '
+    + 'leaves them as they are and reverts the rest, `replace` reverts them too. Omitted, a commit with such an '
+    + 'item is refused `409 COMMIT_REVERT_CONFIRMATION_REQUIRED` with nothing written; a commit without one is '
+    + 'reverted whatever this says.',
+  ),
+  findingSet: z.string().optional().describe(
+    'The `findingSet` of the refusal this call answers. When another set of findings stands now (an item was '
+    + 'changed once more), the revert is refused again with the new set. Omitted, the choice applies to '
+    + 'whatever stands now.',
+  ),
+}).describe('Body of the per-commit revert: the caller\'s choice for items changed since the commit.'));
+
+/**
+ * `error.details` of `409 COMMIT_REVERT_CONFIRMATION_REQUIRED`: the revert
+ * wrote nothing, because items of the commit were changed since it was made
+ * and the request made no choice for them (ADR-0067 D3).
+ */
+export const CommitRevertConfirmationDetailsSchema = lazySchema(() => z.object({
+  commitId: z.string().describe('The commit the revert named.'),
+  findings: z.array(z.object({
+    ...commitChangedItem(),
+    by: z.string().nullable().describe('User id of whoever made the newest change to the item, `null` when none is recorded.'),
+    at: z.string().nullable().describe('When that change was made (ISO-8601 string), `null` when none is recorded.'),
+    describe: z.string().describe('The finding as one sentence.'),
+  })).min(1).describe('Every item of the commit that was changed since: what, who and when.'),
+  findingSet: z.string().describe('The token of this set of findings; send it back as `findingSet` with the choice.'),
+  confirmWith: z.literal('laterEdits').describe('The request member that answers the refusal.'),
+}).describe('What a refused per-commit revert names: the items changed since, and how to answer.'));
 
 /**
  * `POST /packages/:id/commits/:commitId/revert` — revert ONE commit; the
@@ -138,7 +197,10 @@ export const ListPackageCommitsResponseSchema = lazySchema(() => z.object({
  * Transcribed from `revertCommit`'s declared return.
  */
 export const RevertPackageCommitResponseSchema = lazySchema(() => z.object({
-  success: z.boolean().describe('True exactly when nothing failed.'),
+  success: z.boolean().describe(
+    'True exactly when nothing failed and the revert did what was asked: at least one item was reverted, or '
+    + 'every item changed since was kept.',
+  ),
   revertedCount: z.number().describe('How many items were reverted.'),
   failedCount: z.number().describe('How many items could not be reverted.'),
   reverted: z.array(z.object({
@@ -155,8 +217,17 @@ export const RevertPackageCommitResponseSchema = lazySchema(() => z.object({
     error: z.string().describe('Why the revert failed for this item.'),
     code: z.string().optional().describe('Machine-readable failure code, when one was recorded.'),
   })).describe('Every item the revert could not touch.'),
+  kept: z.array(z.object(commitChangedItem())).optional().describe(
+    'The items changed since the commit that `laterEdits: "keep"` left as they are. Nothing was written for '
+    + 'them. Omitted when there is none.',
+  ),
+  replaced: z.array(z.object(commitChangedItem())).optional().describe(
+    'The items changed since the commit that `laterEdits: "replace"` reverted with the rest: their later change '
+    + 'is in the item\'s version history. Omitted when there is none.',
+  ),
   revertCommitId: z.string().optional().describe(
-    'Id of the commit the revert itself created, when one was written.',
+    'Id of the commit the revert itself created, when one was written. A revert that kept items and changed '
+    + 'no row writes none.',
   ),
   advisories: z.array(RuntimeAuthoringIssueSchema).optional().describe(
     'What the revert did beyond restoring its items, for each object an item '
@@ -195,6 +266,13 @@ export const RollbackToPackageCommitResponseSchema = lazySchema(() => z.object({
     commitId: z.string().describe('The commit that could not be reverted.'),
     error: z.string().describe('Why reverting it failed.'),
   })).describe('Every commit the rollback could not revert.'),
+  replaced: z.array(z.object({
+    commitId: z.string().describe('The reverted commit the item belongs to.'),
+    ...commitChangedItem(),
+  })).optional().describe(
+    'Every item that was changed after a reverted commit and that the rollback took back with it; a rollback '
+    + 'always replaces later edits. Omitted when there is none.',
+  ),
   advisories: z.array(RuntimeAuthoringIssueSchema).optional().describe(
     'Every reverted commit\'s own `advisories` '
     + '(`RevertPackageCommitResponseSchema.advisories`: a refused storage sync, '
@@ -219,11 +297,19 @@ export const RollbackToPackageCommitResponseSchema = lazySchema(() => z.object({
  * admits its overrides (ADR-0146 D2). Each is written when the row declares it
  * and absent when it does not.
  *
+ * So are the other manifest keys an install reads (#43950): `type`, `scope`,
+ * `description`, `defaultDatasource`, `engines`, `engine`, `installModes`
+ * and `contributes`, each `ManifestSchema`'s own declaration, `i18n`, the
+ * stack's, and `navigationContributions`, whose entries are content and as open
+ * here as the items of a collection. A key the package holds and the export
+ * does not write is named in `leftOut`: code cannot travel, and the settings
+ * of a deployment stay with it, credentials included.
+ *
  * HONESTLY OPEN (#12038 ruling 4A). `assemblePackageManifest`
  * (`runtime/src/domains/packages.ts`) builds the key set DYNAMICALLY from the
  * metadata type registry — one plural key per type present
  * (`manifest[plural] = items.map(clean)`), partitioning `views` per #5320 —
- * plus the seven fixed keys below. Only the fixed keys are pinnable;
+ * plus the fixed keys below. Only the fixed keys are pinnable;
  * enumerating the registry here would freeze this contract against future
  * metadata types, so everything else deliberately falls to the open
  * catch-all. Freezes nothing.
@@ -245,6 +331,13 @@ export const RollbackToPackageCommitResponseSchema = lazySchema(() => z.object({
  * the package and name each incomplete map in their answer. Its `door` row in
  * `UNMANAGED_INSTALL_KEY_DISPOSITIONS` keeps the unmanaged import from
  * refusing an export that carries the key.
+ *
+ * `leftOut` (#43792) names what the package holds and the export does not
+ * carry, one entry per metadata type or manifest key and reason: every item
+ * and every key of a package is either in the export or named here. Seeds travel as `data` and translations
+ * as `translations`, the keys a built package uses. An entry never carries a
+ * value of what it names: no connection setting, credential or record. The
+ * install door sets the key aside in both modes (its own `door` row).
  */
 export const PackageExportManifestSchema = lazySchema(() => z.object({
   id: z.string().describe('The exported package\'s id.'),
@@ -261,6 +354,36 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
     + '(ADR-0141 D5), and a `.custom` pair keeps the edge to its base that admits its overrides (ADR-0146 D2).',
   ),
   label: z.string().optional().describe('Display label, when the package declares one.'),
+  type: ManifestSchema.shape.type.optional().describe(
+    'The type of the package, as its manifest declares it. An installed package of type `app` is the App that the '
+    + 'customizations of its modules belong to.',
+  ),
+  scope: ManifestSchema.shape.scope.unwrap().optional().describe('The deployment scope the manifest declares.'),
+  description: ManifestSchema.shape.description.describe('The package\'s description, when it has one.'),
+  defaultDatasource: ManifestSchema.shape.defaultDatasource.unwrap().optional().describe(
+    'The name of the datasource the package\'s objects use when they name none, as the manifest declares it. A name '
+    + 'only: the datasource itself is never exported. Where no datasource of that name is connected, the objects use '
+    + 'the default one.',
+  ),
+  engines: ManifestSchema.shape.engines.describe(
+    'The protocol and platform versions the package supports, as its manifest declares them. An install checks them '
+    + 'before it loads the package.',
+  ),
+  engine: ManifestSchema.shape.engine.describe('The older spelling of `engines`, when the manifest declares it.'),
+  installModes: ManifestSchema.shape.installModes.describe(
+    'The install modes the package permits, as its manifest declares them. Absent means `managed` only.',
+  ),
+  i18n: TranslationConfigSchema.optional().describe(
+    'The languages of the package: the default one, by which a managed install picks the starting data, and the one '
+    + 'its labels are written in.',
+  ),
+  contributes: ManifestSchema.shape.contributes.describe('The metadata kinds the package registers.'),
+  navigationContributions: z.array(z.unknown()).optional().describe(
+    'The menu entries the package adds to apps of other packages, as its manifest declares them, pruned to the '
+    + 'entries the reading account is served, as an app\'s own menu is. A managed install '
+    + 'adds them to the same apps; an entry for an app that is not installed is kept and does not show. An unmanaged '
+    + 'install refuses a package that has them.',
+  ),
   withheldMaps: z.array(z.object({
     type: z.literal('connector').describe('Metadata type of the item whose map was withheld.'),
     name: z.string().describe('Name of the item whose map was withheld.'),
@@ -277,6 +400,51 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
     + 'to re-enter. Positions only: no header or '
     + 'variable name is listed. Absence says nothing about what was withheld when the exporter predates '
     + 'this key; from an exporter that writes it, absence means nothing was withheld.',
+  ),
+  leftOut: z.array(z.object({
+    type: z.string().min(1).describe(
+      'What was left out: the metadata type of the items, singular (e.g. `datasource`), or the manifest key itself '
+      + '(e.g. `functions`).',
+    ),
+    count: z.number().int().positive().describe(
+      'How many items of the type, or entries of the key, were left out for this reason. A key that is no list counts as one.',
+    ),
+    names: z.array(z.string()).optional().describe(
+      'The names of those items. Absent when the reader may not read items of the type, and when no item has a '
+      + 'name; an item with no name is counted and not listed. `count` always says how many. For a manifest key, only '
+      + 'the names of functions and of platform capabilities are given.',
+    ),
+    reason: z.enum([
+      'connection_details',
+      'database_snapshot',
+      'customization_package',
+      'no_language',
+      'code',
+      'deployment_settings',
+      'not_readable',
+      'not_supported',
+    ]).describe(
+      'Why they were left out. `connection_details`: a datasource holds the connection details of this '
+      + 'environment, so it is set up again in the target environment. `database_snapshot`: a catalog read from a '
+      + 'connected database, read again from the database in the target environment. `customization_package`: an '
+      + 'install of a customization package does not accept items of this type, so they are made again in the '
+      + 'target environment. `no_language`: a translation that does not say which language it is for. '
+      + '`code`: code, or the description of a file of code; it travels in the build of the package, never in this '
+      + 'file. `deployment_settings`: a setting of the server that the package\'s own project starts, which no install '
+      + 'applies; set it on the target server. '
+      + '`not_readable`: the reader may not open these items; an export made by a reader who may carries them. '
+      + 'A `seed` listed so is in `data` without its records. '
+      + '`not_supported`: this version of the export cannot carry the type or '
+      + 'key, or the value does not match its declaration.',
+    ),
+  }).strict()).optional().describe(
+    'What the package holds and this export does not carry, one entry per metadata type or manifest key and reason. '
+    + 'Every other item and key of the package is in the export. An entry never holds a value: no setting, credential, '
+    + 'code or record. '
+    + 'Business records, users and position assignments are not part of a package and are not listed. An install '
+    + 'accepts the key and does not act on it. Absence says nothing about what was left out when the exporter '
+    + 'predates this key; from an exporter that writes it, absence means no item was left out. An older exporter names items '
+    + 'only, and no manifest key.',
   ),
 }).catchall(z.unknown().describe(
   'One key per metadata type present in the package (plural spelling, e.g. '
@@ -486,6 +654,47 @@ export const MoveIntoPackageResponseSchema = lazySchema(() => z.object({
 ));
 
 /**
+ * One thing a copy changed in an item it did copy, because the copy stands
+ * in a deployment beside other items: the element of both
+ * `DuplicatePackageResponseSchema.notes` and `ImportUnmanagedPackageResponseSchema.notes`,
+ * declared once so the two answers name a change the same way.
+ */
+const PackageCopyNoteSchema = lazySchema(() => z.object({
+    type: z.string().describe('Metadata type of the copied item.'),
+    name: z.string().describe('Name of the copied item, as `copied` lists it.'),
+    label: I18nLabelSchema.optional().describe(
+      'The item\'s own title as authored, to show in place of its name. Absent when it has none.',
+    ),
+    code: z.enum(['form_public_link_removed', 'webhook_switched_off', 'flow_switched_off', 'job_switched_off']).describe(
+      'What the copy changed. `form_public_link_removed`: the source form names a public address, '
+      + 'which one form of a deployment holds, so the copied form has none and is open to no visitor until its '
+      + 'author gives it one. A duplicate removes it from every copied form, and the source form keeps its address; '
+      + 'an unmanaged install removes it only where another form of the deployment, or an earlier form of the same '
+      + 'package, holds the address, and keeps it where the address is free. `webhook_switched_off`: the stored source webhook '
+      + 'does not say `isActive: false` and the copy names the same receiver, so the copied webhook is stored with '
+      + '`isActive: false`. Only the stored definitions are judged: where the activation switch holds a choice for a '
+      + 'webhook, that choice decides whether it sends, the source and the copy each by its own. The source webhook '
+      + 'is unchanged. `flow_switched_off`: the stored source flow starts by itself, on a record or on a schedule, '
+      + 'and its `status` does not say off, so the copied flow is stored with `status: \'obsolete\'` and does not run, '
+      + 'also when another flow or an action calls it, until its author sets it to `active`. What the flow does is '
+      + 'not judged. A flow that starts only when it is called is copied as it is. The source flow is unchanged. '
+      + '`job_switched_off`: the stored source job does not say `enabled: false`, so the copied job is stored with '
+      + '`enabled: false` and does not run until its author switches it on, whatever it runs. The source job is unchanged.',
+    ),
+    publicLink: z.string().optional().describe(
+      'For `form_public_link_removed`: the link the source form names, which the copied form does not carry.',
+    ),
+    sharedObject: z.object({
+      name: z.string().describe('Name of the object.'),
+      label: I18nLabelSchema.optional().describe('The object\'s own label as authored. Absent when it has none.'),
+    }).optional().describe(
+      'For `job_switched_off`: the object the copied job writes the same records of as the source job, because the '
+      + 'copy did not copy the object. Switched on, both jobs write them. Absent when the copied job writes other '
+      + 'records, or none.',
+    ),
+  }));
+
+/**
  * `POST /packages/:id/duplicate` — clone this base into a NEW writable
  * package, re-namespacing objects and rewriting references (ADR-0070 D4).
  *
@@ -512,6 +721,11 @@ export const DuplicatePackageResponseSchema = lazySchema(() => z.object({
     name: z.string().describe('Name of the failing item.'),
     error: z.string().describe('Why copying it failed.'),
   })).describe('Every item the clone could not copy.'),
+  notes: z.array(PackageCopyNoteSchema).optional().describe(
+    'What the copy changed in an item it did copy, one entry per item and change, in the order the items were '
+    + 'written. Every item named here is in `copied`, and a note never makes `success` false. Absent when there '
+    + 'is nothing to say.',
+  ),
 }));
 
 /**
@@ -554,8 +768,15 @@ export const ImportUnmanagedPackageRequestSchema = lazySchema(() => z.object({
  * Transcribed from the producer's declared return. The import is
  * all-or-nothing: every judgeable refusal is raised before the base exists,
  * and a write that fails deletes the base, so a returned answer always means
- * every item was copied. There is no `failed[]` and no `success` verdict to
- * read — a failure is a thrown ADR-0112 error, never a partial answer.
+ * every item was copied — some of them changed on the way, each change named
+ * in `notes` or `strippedLocks`. There is no `failed[]` and no `success`
+ * verdict to read — a failure is a thrown ADR-0112 error, never a partial answer.
+ *
+ * `notes` names a copied form written without its public link: one form of a
+ * deployment holds an address (ADR-0159, ruled question 3), so a form whose
+ * address another form already holds — open or switched off, of another
+ * package or an earlier form of this one — is copied without the link rather
+ * than refusing the whole install. A form whose address is free keeps it.
  *
  * `strippedLocks` is the copy's one loss, stated rather than silent (ADR-0131
  * D6 and ADR-0010 §3.3 / Phase 4.3; the ruling on the D6 lock fork, record
@@ -598,6 +819,11 @@ export const ImportUnmanagedPackageResponseSchema = lazySchema(() => z.object({
   })).describe(
     'Every protection lock the package shipped on a copied item and the copy does not keep, in the order the '
     + 'items were written. Empty when the package locked nothing.',
+  ),
+  notes: z.array(PackageCopyNoteSchema).optional().describe(
+    'What the install changed in an item it copied, one entry per item and change, in the order the items were '
+    + 'written: today a form written without its public link (`form_public_link_removed`), because another form '
+    + 'already holds that address. Every item named here is in `copied`. Absent when there is nothing to say.',
   ),
 }));
 
@@ -870,13 +1096,13 @@ export const EnsureCustomizationPackageResponseSchema = lazySchema(() => z.objec
  * package records none, as every package install does.
  *
  * Everything the package is made of is a FIXED CONSTANT of the spec, never
- * requested: its id, its namespace, its name and the two types it takes
+ * requested: its id, its namespace, its name and the types it takes
  * (`@objectstack/spec/kernel` `ORGANIZATION_CUSTOMIZATION_*`). A request that
  * could name them would be a second spelling of the package.
  */
 export const EnsureOrganizationCustomizationPackageRequestSchema = lazySchema(() => z.object({}).strict().describe(
   'Request of the organization customization package\'s ensure door. It takes no input: the package\'s id, '
-  + 'namespace, name and the two types it takes are fixed constants of the spec, never requested. Any key is '
+  + 'namespace, name and the types it takes are fixed constants of the spec, never requested. Any key is '
   + 'refused.',
 ));
 
@@ -919,6 +1145,12 @@ export type DiscardPackageDraftsResponseParsed = z.infer<typeof DiscardPackageDr
 export type ListPackageCommitsResponse = z.input<typeof ListPackageCommitsResponseSchema>;
 /** Post-parse shape of {@link ListPackageCommitsResponse} — defaults applied, transforms run (ADR-0122). */
 export type ListPackageCommitsResponseParsed = z.infer<typeof ListPackageCommitsResponseSchema>;
+export type RevertPackageCommitRequest = z.input<typeof RevertPackageCommitRequestSchema>;
+/** Post-parse shape of {@link RevertPackageCommitRequest} — defaults applied, transforms run (ADR-0122). */
+export type RevertPackageCommitRequestParsed = z.infer<typeof RevertPackageCommitRequestSchema>;
+export type CommitRevertConfirmationDetails = z.input<typeof CommitRevertConfirmationDetailsSchema>;
+/** Post-parse shape of {@link CommitRevertConfirmationDetails} — defaults applied, transforms run (ADR-0122). */
+export type CommitRevertConfirmationDetailsParsed = z.infer<typeof CommitRevertConfirmationDetailsSchema>;
 export type RevertPackageCommitResponse = z.input<typeof RevertPackageCommitResponseSchema>;
 /** Post-parse shape of {@link RevertPackageCommitResponse} — defaults applied, transforms run (ADR-0122). */
 export type RevertPackageCommitResponseParsed = z.infer<typeof RevertPackageCommitResponseSchema>;

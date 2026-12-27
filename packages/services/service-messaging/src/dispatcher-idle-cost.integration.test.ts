@@ -250,8 +250,9 @@ describe('#17610 #28383 NotificationDispatcher — idle tick cost', () => {
         expect(sent).toEqual(['u1']);
         const [row] = await outbox.list();
         expect(row).toMatchObject({ status: 'success', attempts: 1 });
-        // The reap's read found the expired claim, so its UPDATE ran — once.
-        const reapWrites = statements.filter((sql) => /^update .* where `status` = \? and `claimed_at` < \?$/i.test(sql));
+        // The reap's read found the expired claim, so its UPDATE ran — once, and
+        // named that one row beside its condition.
+        const reapWrites = statements.filter((sql) => /^update .* where \(\(`status` = \? and `claimed_at` < \?\) and \(`id` = \?\)\)$/i.test(sql));
         expect(reapWrites).toHaveLength(1);
     });
 

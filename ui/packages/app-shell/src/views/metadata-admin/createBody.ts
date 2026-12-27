@@ -146,3 +146,26 @@ export function unsetSeedPlaceholders(
     (key) => key !== identityField && required.includes(key) && isBlank(body[key]),
   );
 }
+
+/**
+ * The body a create sends: `builtBody` under the name the author gave, except
+ * for a type whose served schema refuses that key.
+ *
+ * A closed schema that does not declare the identity field (`SeedSchema`: a
+ * seed is stored under its address, its body states no name) refuses a body
+ * that carries it, so there the name travels as the address alone. Read from
+ * the LIVE server schema, never a list of types.
+ */
+export function namedCreateBody(
+  builtBody: Record<string, unknown>,
+  identityField: string,
+  savedName: string,
+  servedSchema: unknown,
+): Record<string, unknown> {
+  const schema = servedSchema as { properties?: Record<string, unknown>; additionalProperties?: unknown } | undefined;
+  if (schema?.additionalProperties === false && schema.properties && !(identityField in schema.properties)) {
+    const { [identityField]: _address, ...body } = builtBody;
+    return body;
+  }
+  return { ...builtBody, [identityField]: savedName };
+}

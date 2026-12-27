@@ -253,6 +253,10 @@ export class HttpDispatcher {
         return claimed;
     }
 
+    private clock(): number {
+        return this.opts.now?.() ?? Date.now();
+    }
+
     /**
      * Claim and POST within one partition's lock. Resolves to the number of rows
      * claimed — 0 when another node holds the lock. `skipReap` is true when this
@@ -267,6 +271,10 @@ export class HttpDispatcher {
         if (!handle) return 0;
 
         try {
+            // [#45146] Once the claim has ended another server may send these
+            // rows, so none is begun past it. Taken before the claim, so it is
+            // never later than the claim's own end.
+            const claimEndsAt = this.clock() + this.opts.claimTtlMs;
             const claimed = await this.opts.outbox.claim({
                 nodeId: this.opts.nodeId,
                 limit: this.opts.batchSize,
@@ -280,7 +288,7 @@ export class HttpDispatcher {
             if (claimed.length === 0) return 0;
             await handle.renew?.(this.opts.lockTtlMs);
             for (const row of claimed) {
-                if (handle.isHeld && !handle.isHeld()) break;
+                if ((handle.isHeld && !handle.isHeld()) || this.clock() > claimEndsAt) break;
                 // Inside the row's own record-change chain: the call and the ack count on from it.
                 await runInRecordChangeChain(row.recordChangeChain, () => this.processRow(row));
             }
@@ -297,7 +305,7 @@ export class HttpDispatcher {
             this.opts.fetchImpl
             ?? ((url, init) => this.egress.fetch(url, init, { source: row.source, organizationId: row.organizationId }));
         const outcome = await sendOnce(row, fetchImpl);
-        const result = classifyAttempt(outcome, row.attempts, this.opts.now?.() ?? Date.now(), this.opts.rng);
+        const result = classifyAttempt(outcome, row.attempts, this.clock(), this.opts.rng);
         await this.ackAttempt(row, result);
         this.opts.onAttempt?.(row, result.success);
     }

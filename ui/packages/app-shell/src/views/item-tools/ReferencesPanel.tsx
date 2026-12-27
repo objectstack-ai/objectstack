@@ -192,9 +192,9 @@ export function ReferencesPanel({
         <table className="w-full text-sm">
           <thead className="bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
             <tr>
-              <th className="px-3 py-2 text-left">{t('engine.edit.refsColFromType', locale)}</th>
-              <th className="px-3 py-2 text-left">{t('engine.edit.refsColFromName', locale)}</th>
-              <th className="px-3 py-2 text-left">{t('engine.edit.refsColPath', locale)}</th>
+              <th className="px-3 py-2 text-start">{t('engine.edit.refsColFromType', locale)}</th>
+              <th className="px-3 py-2 text-start">{t('engine.edit.refsColFromName', locale)}</th>
+              <th className="px-3 py-2 text-start">{t('engine.edit.refsColPath', locale)}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -222,7 +222,7 @@ export function ReferencesPanel({
 function HoldersList({ holders, locale }: { holders: HolderReading; locale?: string }) {
   const count = holders.capped ? `${holders.people}+` : String(holders.people);
   return (
-    <section data-testid="refs-holders" className="mt-3 w-full max-w-xl rounded-lg border bg-muted/30 p-3 text-left text-sm">
+    <section data-testid="refs-holders" className="mt-3 w-full max-w-xl rounded-lg border bg-muted/30 p-3 text-start text-sm">
       <h4 className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
         {t('engine.edit.refsHeldTitle', locale)}
       </h4>

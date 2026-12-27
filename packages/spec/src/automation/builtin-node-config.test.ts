@@ -36,6 +36,7 @@ import {
   UpdateRecordConfigSchema,
   VALUE_ENVELOPE_REFUSAL,
 } from './builtin-node-config.zod.js';
+import { FlowSchema } from './flow.zod.js';
 import { EVALUATED_EXPRESSION_SOURCE_REQUIRED, ExpressionSchema } from '../shared/expression.zod.js';
 import {
   LEDGER_DECLARED_NODE_CONFIG_SCHEMAS,
@@ -57,8 +58,10 @@ function unknownKeyMessage(schema: Parseable, value: unknown): string | undefine
 describe('CRUD config contracts — an unknown key is refused, not stripped', () => {
   it('accepts every declared key on each of the four', () => {
     expect(GetRecordConfigSchema.parse({
-      objectName: 'lead', filter: { status: 'new' }, fields: ['id'], limit: 5, outputVariable: 'leads',
-    })).toEqual({ objectName: 'lead', filter: { status: 'new' }, fields: ['id'], limit: 5, outputVariable: 'leads' });
+      objectName: 'lead', filter: { status: 'new' }, fields: ['id'], sort: [{ field: 'name', order: 'desc' }], limit: 5, outputVariable: 'leads',
+    })).toEqual({
+      objectName: 'lead', filter: { status: 'new' }, fields: ['id'], sort: [{ field: 'name', order: 'desc' }], limit: 5, outputVariable: 'leads',
+    });
     expect(CreateRecordConfigSchema.parse({ objectName: 'task', fields: { subject: 'hi' }, outputVariable: 'task' }).objectName).toBe('task');
     expect(UpdateRecordConfigSchema.parse({ objectName: 'lead', filter: { id: '1' }, fields: { status: 'won' } }).objectName).toBe('lead');
     expect(DeleteRecordConfigSchema.parse({ objectName: 'lead', filter: { status: 'stale' } }).objectName).toBe('lead');
@@ -209,6 +212,113 @@ describe('CRUD config contracts — an unknown key is refused, not stripped', ()
   });
 });
 
+describe('GetRecordConfigSchema — `sort` is the query\'s own order', () => {
+  const parse = (sort: unknown) => GetRecordConfigSchema.safeParse({ objectName: 'line', sort });
+  const pathsOf = (sort: unknown) => parse(sort).error?.issues.map((i) => i.path.join('.'));
+
+  it('takes one or more `{ field, order }` entries, and `order` defaults to `asc`', () => {
+    expect(parse([{ field: 'line_no' }, { field: 'name', order: 'desc' }]).data?.sort).toEqual([
+      { field: 'line_no', order: 'asc' },
+      { field: 'name', order: 'desc' },
+    ]);
+  });
+
+  it('is absent when it is not authored — no order is invented', () => {
+    expect(GetRecordConfigSchema.parse({ objectName: 'line' })).toEqual({ objectName: 'line' });
+  });
+
+  it('refuses an empty list, an entry with no field, and a direction that is not one', () => {
+    expect(pathsOf([])).toEqual(['sort']);
+    expect(pathsOf([{ order: 'asc' }])).toEqual(['sort.0.field']);
+    expect(pathsOf([{ field: 'line_no', order: 'up' }])).toEqual(['sort.0.order']);
+    expect(pathsOf('line_no')).toEqual(['sort']);
+  });
+
+  it('takes one field name per entry, a platform column included', () => {
+    for (const field of ['line_no', 'id', 'created_at', '_sync_pulled_at']) {
+      expect(parse([{ field }]).success, field).toBe(true);
+    }
+  });
+
+  it('refuses any string that is not one field name, at the entry', () => {
+    for (const field of ['', ' ', 'account.name', 'line.line_no', ' line_no', 'line_no ', 'Line_No', '-line_no', 'line_no desc']) {
+      const { error } = parse([{ field: 'name' }, { field }]);
+      expect(error?.issues.map((i) => i.path.join('.')), JSON.stringify(field)).toEqual(['sort.1.field']);
+      expect(error?.issues[0]!.message, 'the field-name rule states itself').toContain('must match pattern');
+    }
+  });
+
+  it('names `order` for the `direction` spelling, inside the entry', () => {
+    const issue = parse([{ field: 'line_no', direction: 'desc' }]).error!.issues.find((i) => i.code === 'unrecognized_keys')!;
+    expect(issue.path).toEqual(['sort', 0]);
+    expect(issue.message).toContain('`order`');
+  });
+
+  it.each(['orderBy', 'sortBy'])('names `sort` for the `%s` spelling', (key) => {
+    const message = unknownKeyMessage(GetRecordConfigSchema, { objectName: 'line', [key]: [{ field: 'line_no', order: 'asc' }] })!;
+    expect(message).toContain('orders its records with `sort`');
+    expect(message, 'a prescription names no tracker id').not.toMatch(/#\d{3,5}/);
+  });
+
+  it('only the reading node declares it', () => {
+    const sort = [{ field: 'line_no', order: 'asc' }];
+    expect(CreateRecordConfigSchema.safeParse({ objectName: 'line', sort }).success).toBe(false);
+    expect(UpdateRecordConfigSchema.safeParse({ objectName: 'line', sort }).success).toBe(false);
+    expect(DeleteRecordConfigSchema.safeParse({ objectName: 'line', sort }).success).toBe(false);
+  });
+});
+
+describe('CreateRecordConfigSchema — `collection` creates one record per item', () => {
+  const base = { objectName: 'crm_member', fields: { person: { dialect: 'cel', source: 'person.id' } } };
+  const issuesOf = (config: unknown) => {
+    const parsed = CreateRecordConfigSchema.safeParse(config);
+    return parsed.success ? [] : parsed.error.issues;
+  };
+
+  it('takes a CEL envelope or an inline list, with the item and index names', () => {
+    const list = { ...base, collection: { dialect: 'cel', source: 'people' }, iteratorVariable: 'person', indexVariable: 'i' };
+    expect(CreateRecordConfigSchema.parse(list)).toEqual(list);
+    expect(issuesOf({ ...base, collection: [{ id: 'a' }, 'b', 3] })).toEqual([]);
+    expect(issuesOf({ ...base, collection: [] })).toEqual([]);
+  });
+
+  it('adds no key to a config that creates one record', () => {
+    expect(CreateRecordConfigSchema.parse(base)).toEqual(base);
+  });
+
+  it('refuses a list slot that is neither, as `loop` and `map` do', () => {
+    for (const collection of ['people', '{{ people }}', '{people}', { rows: [] }, 5]) {
+      expect(issuesOf({ ...base, collection }).map((issue) => issue.path[0]), JSON.stringify(collection)).toContain('collection');
+    }
+  });
+
+  it('refuses an item or index name without a list, and says what to do', () => {
+    for (const key of ['iteratorVariable', 'indexVariable']) {
+      const issues = issuesOf({ ...base, [key]: 'person' });
+      expect(issues.map((issue) => issue.path), key).toEqual([[key]]);
+      expect(issues[0].message, key).toContain('declares no `collection`, so nothing would be bound');
+    }
+  });
+
+  // The save doors read a config's refusals by path: one without a path would
+  // let the flow through, to fail at every run.
+  it.each(['iteratorVariable', 'indexVariable'])('refuses a FLOW whose `create_record` has `%s` and no list, at that key', (key) => {
+    const flow = (config: Record<string, unknown>) => FlowSchema.safeParse({
+      name: 'enroll', label: 'Enroll', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'enroll', type: 'create_record', label: 'Enroll', config: { ...base, ...config } },
+      ],
+      edges: [{ id: 'e1', source: 'start', target: 'enroll' }],
+    });
+    const refused = flow({ [key]: 'person' });
+    expect(refused.success).toBe(false);
+    expect(refused.error!.issues.map((issue) => issue.path.join('.'))).toEqual([`nodes.1.config.${key}`]);
+    expect(refused.error!.issues[0].message).toContain('declares no `collection`, so nothing would be bound');
+    expect(flow({ [key]: 'person', collection: { dialect: 'cel', source: 'people' } }).success).toBe(true);
+  });
+});
+
 describe('ScreenConfigSchema / ScreenFieldConfigSchema — an unknown key is refused, not stripped', () => {
   it('accepts the flat and object-form shapes in full', () => {
     expect(ScreenConfigSchema.safeParse({
@@ -306,8 +416,8 @@ describe('ScreenFieldConfigSchema — the bound pair, help text and lookup targe
     }
   });
 
-  it('requires it on `lookup` ONLY — every other widget hint is untouched', () => {
-    // The requirement reads one member of an open `type` vocabulary. A field
+  it('requires it on `lookup` ONLY — every other type is untouched', () => {
+    // The requirement reads one member of `type`. A field
     // with no `type`, or any other one, still parses with no `reference`.
     for (const type of [undefined, 'text', 'number', 'select']) {
       expect(ScreenFieldConfigSchema.safeParse({ name: 'article', ...(type ? { type } : {}) }).success,
@@ -343,9 +453,8 @@ describe('ScreenFieldConfigSchema — the bound pair, help text and lookup targe
   });
 
   it('refuses a bound that is not a number', () => {
-    // The bound is a closed constraint even though the `type` beside it is an
-    // open widget hint — a string ceiling is the shape that would otherwise
-    // reach the client and compare as text.
+    // A string ceiling is the shape that would otherwise reach the client and
+    // compare as text.
     const r = ScreenFieldConfigSchema.safeParse({ ...BASE, max: '20' });
     expect(r.success).toBe(false);
     expect(r.error?.issues.some((i) => i.code === 'invalid_type')).toBe(true);

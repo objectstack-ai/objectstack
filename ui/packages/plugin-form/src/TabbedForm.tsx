@@ -15,13 +15,14 @@
 
 import React, { useState, useCallback, useRef, useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { FormField, FormSchema, DataSource, ObjectFormSchema, ObjectFormSection } from '@object-ui/types';
-import { cn, toast } from '@object-ui/components';
+import { cn, toast, ComputedDefaultsContext } from '@object-ui/components';
 import { useLocalization } from '@object-ui/i18n';
 import { SchemaRenderer, useSafeFieldLabel } from '@object-ui/react';
 import { buildSectionFields as buildSectionFieldsShared } from './sectionFields';
 import { seedCreateValues } from './schemaDefaults';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
+import { useComputedDefaultsSource } from './useComputedDefaultsSource';
 import { closedFormAffordance, fieldWriteGate, gateFormFields } from './fieldWriteGate';
 import { ClosedAffordanceNotice } from './closedAffordanceNotice';
 import { snapshotLoadedRecord, advanceLoadedRecord, type LoadedRecordSnapshot } from './sanitize';
@@ -42,6 +43,7 @@ import { useRecordInvalidation } from './recordInvalidation';
 import { useReportedDirtyChange } from './formDirtyReport';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { useFormChromeTranslation } from './formChrome';
+import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
 import { formSlotGroup, formSlotGroupIndex, formSlotRow, placeFormSlots, type FormSlotHandoff } from './formSlots';
 
 export interface FormSectionConfig {
@@ -253,6 +255,18 @@ export interface TabbedFormSchema {
   submitHandler?: ObjectFormSchema['submitHandler'];
 
   /**
+   * Toast shown once a create form that sits in a page has saved, beside the
+   * line that names the new record (objectstack#43891).
+   */
+  successMessage?: string;
+
+  /**
+   * `false` keeps the saved values in a create form that sits in a page. Left
+   * out, the form is empty again on its first tab (objectstack#43891).
+   */
+  resetOnSuccess?: ObjectFormSchema['resetOnSuccess'];
+
+  /**
    * Callbacks
    */
   onSuccess?: (data: any) => void | Promise<void>;
@@ -312,6 +326,8 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
   // field opens on in create mode.
   const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
   const [objectSchema, setObjectSchema] = useState<any>(null);
+  // The expression defaults a create shows while it is open (objectstack#44589).
+  const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
   // Upload-in-flight gate (objectui#10166): a `file`/`image` value is only its
   // fileId once the presigned upload settles, so a save during that window
   // stored the record WITHOUT the attachment and reported success.
@@ -383,7 +399,28 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
   const { refetch: recordRefetch, onDirtyChange: onBusDirtyChange, saved: recordSaved } =
     useRecordInvalidation(schema.objectName, schema.recordId, !!schema.recordId && schema.mode !== 'create');
   // Also reported to a hosting master-detail form (`formDirtyReport.ts`).
-  const handleDirtyChange = useReportedDirtyChange(onBusDirtyChange);
+  const reportDirtyChange = useReportedDirtyChange(onBusDirtyChange);
+  // objectstack#43891 — a create form that sits in a page is empty again after
+  // a save, on its first tab, and says what it created. This layout reads
+  // neither `submitBehavior` nor `navigateOnSuccess`, so a form that declares
+  // one is still a form to clear; only `resetOnSuccess: false` keeps the values.
+  const pageCreate = sitsInPage(
+    {
+      mode: schema.mode,
+      onSuccess: schema.onSuccess,
+      submitHandler: schema.submitHandler,
+      resetOnSuccess: schema.resetOnSuccess === false ? false : undefined,
+    },
+    dataSource,
+  );
+  const { created, recordCreated, nextEntryStarted, userActs, once } = usePageCreate();
+  // Remounts the form node for the next entry: its values and its live tab are
+  // the node's own state. Moved only by a save that landed.
+  const [entry, setEntry] = useState(0);
+  const handleDirtyChange = useCallback((dirty: boolean) => {
+    nextEntryStarted(dirty);
+    reportDirtyChange(dirty);
+  }, [nextEntryStarted, reportDirtyChange]);
 
   // Fetch initial data for edit/view modes
   React.useEffect(() => {
@@ -576,6 +613,10 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
 
       if (schema.onSuccess) {
         await schema.onSuccess(result);
+      } else if (pageCreate) {
+        if (schema.successMessage) toast.success(schema.successMessage);
+        setEntry((n) => n + 1);
+        recordCreated(result ?? {});
       }
 
       return result;
@@ -585,7 +626,14 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
       }
       throw err;
     }
-  }, [schema, dataSource, objectSchema, perms, saveWithOcc, formData, uploadGate.uploading, uploadGate.reason, recordSaved]);
+  }, [schema, dataSource, objectSchema, perms, saveWithOcc, formData, uploadGate.uploading, uploadGate.reason, recordSaved, pageCreate, recordCreated]);
+
+  // On a page's create form, one write per entry however often the button is
+  // pressed (`usePageCreate`).
+  const submitEntry = useCallback(
+    (data: Record<string, unknown>) => (pageCreate ? once(() => handleSubmit(data)) : handleSubmit(data)),
+    [pageCreate, once, handleSubmit],
+  );
 
   // Handle cancel
   const handleCancel = useCallback(() => {
@@ -797,7 +845,7 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
     showSubmit: schema.showSubmit !== false && schema.mode !== 'view',
     showCancel: schema.showCancel !== false,
     showReset: schema.showReset === true && schema.mode !== 'view',
-    onSubmit: handleSubmit,
+    onSubmit: submitEntry,
     onCancel: handleCancel,
     // The renderer's dirtiness feeds the bus gate above (objectui#10715).
     onDirtyChange: handleDirtyChange,
@@ -824,7 +872,7 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
 
   return (
     <UploadGateProvider gate={uploadGate}>
-    <div className={cn('w-full @container', className, schema.className)}>
+    <div className={cn('w-full @container', className, schema.className)} {...(pageCreate ? userActs : undefined)}>
       {/* Why every field below is locked, when the lock is the form-wide one
           (objectui#11000). */}
       <ClosedAffordanceNotice
@@ -837,7 +885,12 @@ export const TabbedForm: React.FC<TabbedFormProps> = ({
         objectName={schema.objectName}
         objectSchema={objectSchema}
       />
-      <SchemaRenderer schema={tabbedFormSchema} />
+      {created != null && (
+        <CreatedRecordLine objectName={schema.objectName} objectSchema={objectSchema} record={created} />
+      )}
+      <ComputedDefaultsContext.Provider key={entry} value={computedDefaults}>
+        <SchemaRenderer schema={tabbedFormSchema} />
+      </ComputedDefaultsContext.Provider>
       <UploadInFlightNotice gate={uploadGate} />
       {conflictDialog}
     </div>

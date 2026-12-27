@@ -24,6 +24,7 @@ const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(
 vi.mock('react-router-dom', () => ({
   useParams: () => routeParams,
   useNavigate: () => navigate,
+  useSearchParams: () => [new URLSearchParams()],
 }));
 
 const OBJECTS = [{ name: 'account', label: 'Account', pluralLabel: 'Accounts', icon: 'Building' }];

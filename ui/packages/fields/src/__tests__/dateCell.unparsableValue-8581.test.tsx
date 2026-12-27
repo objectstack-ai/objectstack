@@ -42,8 +42,8 @@
  * snapshots, e2e specs, export paths — with lit controls on the same command
  * shapes (`getAttribute('title')`: 33 hits elsewhere; `getAttribute('data-slot')`:
  * 10). Zero read THIS `title`; `isoString` occurred only at its assignment and
- * its one use. A PARSEABLE value keeps its `title`, and the POPULATED block
- * below pins exactly that, so the half arm 1 does not touch stays measured.
+ * its one use. A PARSEABLE value kept its `title` then; objectstack#44685 took
+ * it away too, and the POPULATED block below pins that.
  *
  * ── Why `DateTimeCellRenderer` runs here as a LIVE CONTROL ────────────────
  * The claim of this card is "the two siblings now agree". Asserting it about
@@ -209,16 +209,14 @@ describe('objectui#8581 — an unparsable date string is not a formatted value, 
   });
 
   describe('POPULATED — these refuse an EMPTY-for-everything implementation', () => {
-    it('POPULATED — a real ISO date still renders in its value span, and KEEPS its `title`', () => {
-      // The half arm 1 does not touch. The hover hint is discarded only on the
-      // branch whose span is gone; a parseable value keeps the ISO instant.
+    it('POPULATED — a real ISO date still renders in its value span, and has no `title` with the stored instant', () => {
+      // The half arm 1 does not touch. No hint: the stored instant is not a
+      // text the reader has seen (objectstack#44685).
       const { container } = renderCell('date', '2024-01-15T00:00:00.000Z', { format: 'short' });
       const span = container.querySelector('span.tabular-nums');
       expect(span, 'date: a real date must still draw its value span').not.toBeNull();
       expect(span?.textContent, 'date: a real date must render a formatted value').toMatch(/24/);
-      expect(span?.getAttribute('title'), 'date: a real date keeps its ISO hover hint').toBe(
-        '2024-01-15T00:00:00.000Z',
-      );
+      expect(span?.hasAttribute('title'), 'date: a real date hints no stored instant').toBe(false);
       expect(handRolledDashes(container).length, 'date: a real date draws no dash').toBe(0);
       expect(affordance(container), 'date: a real date must NOT render the affordance').toBeNull();
     });
@@ -252,9 +250,7 @@ describe('objectui#8581 — an unparsable date string is not a formatted value, 
       const { container } = renderCell('date', new Date('2024-01-15T00:00:00.000Z'), { format: 'short' });
       const span = container.querySelector('span.tabular-nums');
       expect(span, 'date: a Date instance must still draw its value span').not.toBeNull();
-      expect(span?.getAttribute('title'), 'date: a Date instance keeps its ISO hover hint').toBe(
-        '2024-01-15T00:00:00.000Z',
-      );
+      expect(span?.hasAttribute('title'), 'date: a Date instance hints no stored instant').toBe(false);
       expect(affordance(container), 'date: a Date instance must NOT render the affordance').toBeNull();
     });
 

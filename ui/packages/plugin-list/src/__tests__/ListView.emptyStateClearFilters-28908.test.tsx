@@ -24,12 +24,14 @@
  * - a list emptied by the view's DECLARED filter alone shows no clear action:
  *   that filter is not the reader's, and the action never removes it;
  * - user-filter chips are the reader's filter too since objectstack#29052:
- *   `ListView.clearFiltersChips-29052.test.tsx` pins them.
+ *   `ListView.clearFiltersChips-29052.test.tsx` pins them;
+ * - either button goes with what it clears, so keyboard focus moves on to the
+ *   toolbar's filter control, wide and on a phone (objectstack#44064).
  */
 
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, waitFor, cleanup, fireEvent } from '@testing-library/react';
+import { act, render, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import { ListView } from '../ListView';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { MePermissionsProvider, type MePermissionsResponse } from '@object-ui/permissions';
@@ -210,5 +212,31 @@ describe('ListView empty state — clear the reader\'s filters (objectstack#2890
     const lastQuery = JSON.stringify(ds.find.mock.calls.at(-1));
     expect(lastQuery).not.toContain(MISS);
     expect(lastQuery).toContain('closed');
+  });
+});
+
+describe('ListView empty state — keyboard focus after a clear button (objectstack#44064)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ['Clear filters, desktop', 'empty-state-clear-filters', { initialFilters: PANEL_MISS }, 1280, 'condition-add-filter'],
+    ['Clear filters, phone', 'empty-state-clear-filters', { initialFilters: PANEL_MISS }, 390, 'phone-filter-chip'],
+    ['Clear search, desktop', 'empty-state-clear-search', { initialSearchTerm: MISS }, 1280, 'condition-add-filter'],
+    ['Clear search, phone', 'empty-state-clear-search', { initialSearchTerm: MISS }, 390, 'phone-filter-chip'],
+  ] as const)('%s: focus goes to the toolbar\'s Filter', async (_name, button, props, width, target) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: width < 640 && query === '(max-width: 639.98px)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const { container } = mount(authored(), props);
+    const clear = q(await emptyPanel(container), button)!;
+    act(() => clear.focus());
+    fireEvent.click(clear);
+
+    await waitFor(() => expect(q(container, 'empty-state')).toBeNull());
+    expect(clear.isConnected).toBe(false);
+    expect(q(container, target)).toHaveFocus();
   });
 });

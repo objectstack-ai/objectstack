@@ -26,11 +26,9 @@ import {
   Button, Input, Label,
   Select, SelectTrigger, SelectContent, SelectItem, SelectValue,
 } from '@object-ui/components';
-import { AlertCircle, AlertTriangle, Plus, X, Code2, ListFilter } from 'lucide-react';
+import { AlertCircle, Plus, X, Code2, ListFilter } from 'lucide-react';
 import {
   BOOLEAN_VALUE_TYPES,
-  MULTI_OPTION_TYPES,
-  SINGLE_OPTION_TYPES,
   expandEmptyOperator,
 } from '@objectstack/spec/browser-safe';
 import type { EmptyOperatorArm } from '@objectstack/spec/data';
@@ -39,6 +37,7 @@ import { CelPredicateField } from '../CelPredicateField.js';
 import type { CelLintIssue } from '../celAuthoring.js';
 import { useServerHoldAt } from '../draftVerdict.js';
 import { t, tFormat, useMetadataLocale } from '../i18n.js';
+import { OptionLiteralNotice, OptionValueSelect, choiceOptionsOf, optionLiteralVerdict, type ChoiceOption, type OptionLiteralVerdict } from './OptionValueField.js';
 import { listMembershipCel, listSubjectOperators, readListMembership } from './cel-list-membership.js';
 
 type Op = '==' | '!=' | '>' | '<' | '>=' | '<=' | 'truthy' | 'falsy' | 'contains' | 'notContains';
@@ -181,36 +180,9 @@ interface CatalogField {
  * `selectOptionsOf`): a label that is also some option's value is never
  * reported, and a label two options share names the first. */
 
-/** One declared choice, in the spec's `SelectOption` shape. */
-interface ChoiceOption { value: string; label: string }
-
 /** A subject's declared choices, keyed like {@link declaredSubjectValues}. */
 type ChoiceOptionsOf = (subject: string) => readonly ChoiceOption[] | undefined;
 const NO_CHOICE_SUBJECTS: ChoiceOptionsOf = () => undefined;
-
-/**
- * Whether a type stores codes picked from a closed list: the spec's single-
- * and multi-choice option types, less `tags`, whose values are free-form (a
- * literal outside its option list is a legitimate tag).
- */
-function isChoiceFieldType(type: string | undefined): boolean {
-  return typeof type === 'string' && type !== 'tags' && (SINGLE_OPTION_TYPES.has(type) || MULTI_OPTION_TYPES.has(type));
-}
-
-/**
- * The options a choice field's value cell offers, or `undefined` when the cell
- * stays a text box: not a choice type, or a catalog row carrying no option
- * with a string value and label (a shared `picklist` the catalog does not
- * expand, a mount whose catalog does not read options).
- */
-function choiceOptionsOf(field: CatalogField): readonly ChoiceOption[] | undefined {
-  if (!isChoiceFieldType(field.type) || !Array.isArray(field.options)) return undefined;
-  const out: ChoiceOption[] = [];
-  for (const o of field.options) {
-    if (o && typeof o.value === 'string' && o.value !== '' && typeof o.label === 'string') out.push({ value: o.value, label: o.label });
-  }
-  return out.length > 0 ? out : undefined;
-}
 
 /** Every choice subject's options, keyed like {@link declaredSubjectValues}. */
 function choiceSubjectOptions(
@@ -233,19 +205,20 @@ const OPTION_COMPARE_OPS: ReadonlySet<Op> = new Set<Op>(['==', '!=', 'contains',
 
 /**
  * What a row's literal is against its choice subject's options: `undefined`
- * for an option value (or nothing to judge: an empty cell, `null`, a
- * reference to another field, an ordering operator), `label` for an option's
- * label where the row holds its value, `unknown` for anything else.
+ * when there is nothing to judge (`null`, a reference to another field, an
+ * ordering operator), else {@link optionLiteralVerdict}'s answer.
  */
-type OptionLiteralVerdict = { kind: 'label'; label: string; value: string } | { kind: 'unknown' } | undefined;
-
-function optionLiteralVerdict(r: Row, options: readonly ChoiceOption[] | undefined): OptionLiteralVerdict {
+function rowLiteralVerdict(r: Row, options: readonly ChoiceOption[] | undefined): OptionLiteralVerdict {
   const literal = r.value.trim();
-  if (!options || !OPTION_COMPARE_OPS.has(r.op) || literal === '' || literal === 'null' || REFERENCE_RE.test(literal)) return undefined;
-  if (options.some((o) => o.value === literal)) return undefined;
-  const byLabel = options.find((o) => o.label === literal);
-  return byLabel ? { kind: 'label', label: byLabel.label, value: byLabel.value } : { kind: 'unknown' };
+  if (!options || !OPTION_COMPARE_OPS.has(r.op) || literal === 'null' || REFERENCE_RE.test(literal)) return undefined;
+  return optionLiteralVerdict(literal, options);
 }
+
+/**
+ * The publish rule that refuses a validation condition comparing an option's
+ * label: the finding a row's own label notice already states.
+ */
+const OPTION_LABEL_REFUSAL = 'validation-condition-option-label';
 
 /**
  * What one catalog field declares about its value (objectui#11894).
@@ -1341,6 +1314,15 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     onBlockingIssuesChangeRef.current?.(blockingIssues);
   }, [blockingIssues]);
 
+  // objectstack#44267 — a compared label the server refuses is the one its row
+  // already states, in the reader's language and with the fix beside it. When
+  // the rows account for every such refusal, they carry it, marked as a
+  // refusal, and the served sentence is not drawn a second time.
+  const labelRefusals = held.filter((e) => e.code === OPTION_LABEL_REFUSAL).length;
+  const labelRows = rows.filter((r) => rowLiteralVerdict(r, choiceOptions.get(r.subject))?.kind === 'label').length;
+  const rowsStateRefusal = labelRefusals > 0 && labelRefusals === labelRows;
+  const heldBelow = rowsStateRefusal ? held.filter((e) => e.code !== OPTION_LABEL_REFUSAL) : held;
+
   const compiled = compile(rows, join, valueOf, optionsOf);
 
   if (raw) {
@@ -1412,7 +1394,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
           {rows.map((r, i) => {
             const setValue = (v: string) => update(rows.map((x, j) => j === i ? { ...x, value: v } : x));
             const options = choiceOptions.get(r.subject);
-            const verdict = optionLiteralVerdict(r, options);
+            const verdict = rowLiteralVerdict(r, options);
             return (
             <div key={i} className="space-y-1 rounded-md border border-border p-1.5">
               {i > 0 && (
@@ -1434,7 +1416,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
                       {subjectOptions.map((o) => (
                         <SelectItem key={o.value} value={o.value}>
                           {o.label}
-                          {o.hint && <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">{o.hint}</span>}
+                          {o.hint && <span className="ms-1.5 [unicode-bidi:isolate] font-mono text-[10px] text-muted-foreground">{o.hint}</span>}
                         </SelectItem>
                       ))}
                       {r.subject && !subjectOptions.some((o) => o.value === r.subject) && (
@@ -1464,22 +1446,15 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
                   // (Radix shows only a value an item carries), the shared
                   // `FilterBuilder`'s shape for the same case.
                   <div className="min-w-0 flex-1">
-                    <Select value={r.value} onValueChange={setValue} disabled={disabled}>
-                      <SelectTrigger className="h-7 text-xs" data-testid="condition-option-value">
-                        <SelectValue placeholder={tLocal('engine.inspector.condition.optionPlaceholder')} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {r.value !== '' && !options.some((o) => o.value === r.value) && (
-                          <SelectItem value={r.value} data-testid="condition-value-outside-options">{r.value}</SelectItem>
-                        )}
-                        {options.map((o) => (
-                          <SelectItem key={o.value} value={o.value}>
-                            {o.label}
-                            {o.label !== o.value && <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">{o.value}</span>}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <OptionValueSelect
+                      value={r.value}
+                      options={options}
+                      onChange={setValue}
+                      disabled={disabled}
+                      className="h-7 text-xs"
+                      testId="condition-option-value"
+                      outsideTestId="condition-value-outside-options"
+                    />
                   </div>
                 ) : (
                   <Input className="h-7 flex-1 text-xs" value={r.value} placeholder={tLocal('engine.inspector.condition.valuePlaceholder')} disabled={disabled}
@@ -1488,21 +1463,19 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
               </div>
               {/* objectstack#39405 — advisory, never a hold on the save: a
                   condition still matching rows written before an option
-                  change is something an author may mean. */}
+                  change is something an author may mean. Where the publish
+                  refuses the label, the served verdict holds the save. */}
               {verdict && (
-                <div className="flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-400" role="status" data-testid="condition-option-literal-warning">
-                  <AlertTriangle className="mt-[1px] h-3 w-3 shrink-0" />
-                  <span className="min-w-0 flex-1">
-                    {verdict.kind === 'label'
-                      ? tFormat('engine.inspector.condition.optionLabelLiteral', locale, { label: verdict.label, value: verdict.value })
-                      : tFormat('engine.inspector.condition.optionUnknownLiteral', locale, { value: r.value.trim() })}
-                  </span>
-                  {verdict.kind === 'label' && !disabled && (
-                    <button type="button" className="shrink-0 underline underline-offset-2 hover:no-underline" onClick={() => setValue(verdict.value)}>
-                      {tFormat('engine.inspector.condition.optionUseValue', locale, { value: verdict.value })}
-                    </button>
-                  )}
-                </div>
+                <OptionLiteralNotice
+                  verdict={verdict}
+                  message={verdict.kind === 'label'
+                    ? tFormat('engine.inspector.condition.optionLabelLiteral', locale, { label: verdict.label, value: verdict.value })
+                    : tFormat('engine.inspector.condition.optionUnknownLiteral', locale, { value: r.value.trim() })}
+                  onUseValue={setValue}
+                  disabled={disabled}
+                  refused={rowsStateRefusal && verdict.kind === 'label'}
+                  testId={rowsStateRefusal && verdict.kind === 'label' ? 'condition-option-literal-refused' : 'condition-option-literal-warning'}
+                />
               )}
             </div>
             );
@@ -1517,7 +1490,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
           or lookup field. */}
       {!disabled && (
         <Button type="button" variant="outline" size="sm" onClick={() => update([...rows, { subject: '', op: '==', value: '' }])}>
-          <Plus className="mr-1 h-3.5 w-3.5" /> {tLocal('engine.inspector.condition.add')}
+          <Plus className="me-1 h-3.5 w-3.5" /> {tLocal('engine.inspector.condition.add')}
         </Button>
       )}
 
@@ -1526,9 +1499,9 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
       )}
 
       {/* objectstack#27644 — what the publish refuses in this condition, as served. */}
-      {held.length > 0 && (
+      {heldBelow.length > 0 && (
         <ul className="space-y-1" aria-live="polite">
-          {held.map((e, i) => (
+          {heldBelow.map((e, i) => (
             <li key={i} className="flex items-start gap-1.5 text-[11px] text-destructive" data-testid="cel-server-error">
               <AlertCircle className="mt-[1px] h-3 w-3 shrink-0" />
               <span>{e.message}</span>

@@ -172,6 +172,7 @@ const SKIP_KEY: Record<AiAgentRunSkipReason, string> = {
   free_plan: 'engine.agentRun.skip.freePlan',
   no_seat: 'engine.agentRun.skip.noSeat',
   budget_exhausted: 'engine.agentRun.skip.budgetExhausted',
+  agent_credit_limit: 'engine.agentRun.skip.agentCreditLimit',
   agent_run_cap: 'engine.agentRun.skip.agentRunCap',
   web_search_unavailable: 'engine.agentRun.skip.webSearchUnavailable',
   check_unavailable: 'engine.agentRun.skip.checkUnavailable',
@@ -370,7 +371,7 @@ export function AgentRunsPanel({
         {state.nextCursor && (
           <div>
             <Button type="button" variant="outline" size="sm" onClick={onLoadMore} disabled={state.loadingMore}>
-              {state.loadingMore && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+              {state.loadingMore && <Loader2 className="me-1 h-3 w-3 animate-spin" />}
               {tr('engine.agentRun.runs.loadMore', locale)}
             </Button>
           </div>
@@ -420,7 +421,7 @@ export function AgentRunsPanel({
           })}
           {selection.chainRootRunId && (
             <span
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-foreground bg-foreground pl-3 pr-1.5 text-xs text-background"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-foreground bg-foreground ps-3 pe-1.5 text-xs text-background"
               data-testid="agent-runs-chain-filter"
             >
               <Link2 aria-hidden className="h-3 w-3" />
@@ -488,7 +489,7 @@ function RunsTable({
   locale?: string;
 }) {
   const displayLocale = useDisplayLocale();
-  const th = 'px-3 py-2.5 text-left text-xs font-medium text-muted-foreground';
+  const th = 'px-3 py-2.5 text-start text-xs font-medium text-muted-foreground';
   return (
     <div className="overflow-x-auto rounded-xl border bg-card">
       <table className="w-full min-w-[820px] border-separate border-spacing-0 text-[13px]" data-testid="agent-runs-table">

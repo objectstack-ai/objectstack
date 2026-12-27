@@ -122,7 +122,7 @@ function makeService(overrides: Partial<ISecurityService> = {}): ISecurityServic
     explain: async () => ({}) as any,
     // [ADR-0090 D12 / ADR-0105 D8] Fails CLOSED, and "no delegated authority"
     // is a REAL answer rather than a missing one: `isTenantAdmin: false` plus
-    // three empty lists — byte-for-byte the literal plugin-security returns
+    // four empty lists — byte-for-byte the literal plugin-security returns
     // when no delegated-admin gate is wired, so a consumer renders an empty
     // picker instead of a permissive one.
     describeDelegableScope: async () => ({
@@ -130,6 +130,7 @@ function makeService(overrides: Partial<ISecurityService> = {}): ISecurityServic
       scopes: [],
       placeableBusinessUnitIds: [],
       assignablePositions: [],
+      removableAssignments: [],
     }),
     listAudienceBindingSuggestions: async () => ({
       suggestions: [],

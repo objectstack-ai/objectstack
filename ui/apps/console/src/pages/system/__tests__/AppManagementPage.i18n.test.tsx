@@ -36,7 +36,7 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -129,7 +129,9 @@ describe('page chrome resolves through the console i18n path', () => {
 
     // Headings and the create control.
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('«appManagement.title»');
-    expect(screen.getByText('«appManagement.subtitle»')).toBeInTheDocument();
+    // Behind the info icon beside the title (objectstack#43766).
+    fireEvent.click(screen.getByTestId('page-header-info'));
+    expect(screen.getByTestId('page-header-description')).toHaveTextContent('«appManagement.subtitle»');
     expect(screen.getByTestId('create-app-btn')).toHaveTextContent('«appManagement.newApp»');
 
     // Search: the sr-only label AND the placeholder, which are two strings.

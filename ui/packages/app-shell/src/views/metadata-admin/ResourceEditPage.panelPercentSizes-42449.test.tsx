@@ -19,6 +19,9 @@
  *    stored `'45%'`;
  *  - CONTROL: an out-of-range stored value is ignored and the 38 % default
  *    stands.
+ *
+ * objectstack#43171 — below the phone breakpoint the split stacks, and crossing
+ * the breakpoint moves nothing but the orientation: see the second `describe`.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -29,7 +32,7 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 const PKG = 'com.example.showcase';
@@ -87,6 +90,16 @@ vi.mock('../studio-design/CustomizationMark', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   usePackageCustomizations: () => ({ status: 'off' }),
 }));
+
+const realInnerWidth = window.innerWidth;
+const realMatchMedia = window.matchMedia;
+const mediaListeners = new Set<() => void>();
+
+/** Sets the window's width and tells every `matchMedia` listener, as a resize does. */
+function setWidth(px: number) {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: px });
+  act(() => mediaListeners.forEach((notify) => notify()));
+}
 
 /** Every props object the page handed a `ResizablePanel`, in render order. */
 const panelProps: Array<Record<string, unknown>> = [];
@@ -198,5 +211,68 @@ describe('the item editor sizes its canvas / inspector split in percent (objects
     fireEvent.click(screen.getByTitle(new RegExp(`^${t('engine.edit.showInspector', 'en-US')}`)));
     await waitFor(() => expect(resizeCalls.at(-1)).toBe('45%'));
     expect(resizeCalls.every((size) => typeof size === 'string')).toBe(true);
+  });
+});
+
+describe('the item editor stacks its canvas over its inspector on a phone (objectstack#43171)', () => {
+  beforeEach(() => {
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: (_: string, fn: () => void) => mediaListeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => mediaListeners.delete(fn),
+      addListener: () => {},
+      removeListener: () => {},
+    })) as never;
+  });
+  afterEach(() => {
+    cleanup();
+    mediaListeners.clear();
+    window.matchMedia = realMatchMedia;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: realInnerWidth });
+  });
+
+  /** The split's own direction: the library writes it as an inline style off `orientation`. */
+  const direction = () => document.getElementById('metadata-edit-page')!.style.flexDirection;
+
+  it.each([
+    [390, 'column'],
+    [767, 'column'],
+    [768, 'row'],
+    [1280, 'row'],
+  ])('opens at %i px as a %s', async (width, expected) => {
+    setWidth(width);
+    openItem();
+    await screen.findByTestId('stub-canvas');
+    expect(direction()).toBe(expected);
+  });
+
+  it('crossing the breakpoint keeps the unsaved edit, the focus and the selected tab', async () => {
+    // An item authored in this environment, so the page may write it.
+    client.layered.mockResolvedValue({
+      code: null, overlay: ITEM, overlayScope: 'env', effective: ITEM, editable: true, deletable: true,
+    } as never);
+    setWidth(1280);
+    openItem();
+    const canvas = await screen.findByTestId('stub-canvas');
+    const label = await screen.findByDisplayValue('Home');
+    fireEvent.change(label, { target: { value: 'Home, edited' } });
+    label.focus();
+
+    for (const [width, expected] of [[390, 'column'], [1280, 'row']] as const) {
+      setWidth(width);
+      expect(direction()).toBe(expected);
+      // The same elements, not equal ones: nothing was mounted again.
+      expect(screen.getByTestId('stub-canvas')).toBe(canvas);
+      expect(screen.getByDisplayValue('Home, edited')).toBe(label);
+      expect(label).toHaveFocus();
+    }
+
+    const source = screen.getAllByRole('tab', { name: t('engine.edit.inspector.source', 'en-US') }).at(-1)!;
+    fireEvent.click(source);
+    setWidth(390);
+    expect(direction()).toBe('column');
+    expect(source).toBeInTheDocument();
+    expect(source).toHaveAttribute('aria-selected', 'true');
   });
 });

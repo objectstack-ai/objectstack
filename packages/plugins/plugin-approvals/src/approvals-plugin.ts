@@ -20,6 +20,7 @@ import { APPROVALS_INBOX_PATH, renderConfirmPage, renderResultPage } from './act
 import {
   ApprovalService,
   actionRedemptionPage,
+  confirmPageApproverNameOf,
   requestVisibilitySourceOf,
   slotLabelSourceOf,
   ESCALATION_JOB_NAME,
@@ -75,8 +76,8 @@ export interface ApprovalsPluginOptions {
    */
   escalationScanIntervalMs?: number;
   /**
-   * Absolute origin for links in outbound notifications — the approval
-   * e-mail's link to the request, and ADR-0043's action link — e.g.
+   * Absolute origin for the approval e-mail's link to the request, and for
+   * the inbox link on ADR-0043's action pages — e.g.
    * `https://app.example.com`.
    *
    * It is registered as the DEPLOYMENT's public origin (`publicOriginService`,
@@ -519,7 +520,8 @@ export class ApprovalsServicePlugin implements Plugin {
     // wants no engine-level approval wiring wants neither half; leaving the
     // lock off and the cancel on would be a shape nobody asked for).
     // Delegation write-guard: a self-service OOO delegation may only name the
-    // acting user as delegator (#1322 follow-up). All bind under the same
+    // acting user as delegator, and someone else's may only be ended early
+    // (#1322 follow-up). All bind under the same
     // package id, so unbindAllHooks clears them together.
     if (!this.options.disableAutoHooks) {
       try {
@@ -544,7 +546,7 @@ export class ApprovalsServicePlugin implements Plugin {
         // approval its delete cancelled, through the engine's internal judge
         // slot: bound beside the delete-cancel hook whose cancels it judges.
         bindRestoreJudge(engine);
-        bindDelegationWriteGuard(engine, ctx.logger);
+        bindDelegationWriteGuard(engine, ctx.logger, i18nService);
         // [#10749] Generic-door snapshot redaction. Registered here so the
         // service door and the generic data door narrow together — see
         // `payload-redaction-middleware.ts` on why one door covered alone is
@@ -721,7 +723,8 @@ export class ApprovalsServicePlugin implements Plugin {
           const peek = await svc.peekActionToken(token);
           if (!peek.ok) return html(c, renderResultPage(peek.reason, peek.request, inboxHref()), 200);
           return html(c, renderConfirmPage({
-            request: peek.request, action: peek.action, approverId: peek.approverId,
+            request: peek.request, action: peek.action,
+            approverName: await confirmPageApproverNameOf(svc)(peek.approverId),
             token, actPath: ACT_PATH,
           }));
         });
@@ -736,7 +739,9 @@ export class ApprovalsServicePlugin implements Plugin {
           // [#35722] One page builder for both doors: a reject with no reason
           // is answered the confirm page again, as `handleActionPage` answers it.
           const out = await svc.redeemActionToken(token, { comment });
-          const page = actionRedemptionPage(out, { token, actPath: ACT_PATH, inboxHref: inboxHref() });
+          const page = await actionRedemptionPage(out, {
+            token, actPath: ACT_PATH, inboxHref: inboxHref(), approverName: confirmPageApproverNameOf(svc),
+          });
           return html(c, page.html, page.status);
         });
         ctx.logger.info(`ApprovalsServicePlugin: actionable-link pages mounted at ${ACT_PATH}`);

@@ -98,8 +98,8 @@ function expectWraps(card: HTMLElement) {
   expect(subtitle).toContainElement(line as HTMLElement);
   // A separator that would start a wrapped line is clipped: every part leads
   // with a one-separator-wide (w-3) slot, the line is shifted left by that
-  // width (-ml-3) and the subtitle clips what falls outside (overflow-hidden).
-  expect(line).toHaveClass('-ml-3');
+  // width (-ms-3) and the subtitle clips what falls outside (overflow-hidden).
+  expect(line).toHaveClass('-ms-3');
   expect(subtitle).toHaveClass('overflow-hidden');
   for (const part of partsOf(card)) {
     const slot = part.parentElement?.firstElementChild as HTMLElement;
@@ -139,7 +139,7 @@ function renderListPage(cardTitleField?: string, schemaPatch: Record<string, unk
       <ActionProvider>
         <SchemaRendererProvider dataSource={dataSource}>
           <ObjectGrid
-            schema={{ type: 'object-grid', objectName: DEAL_OBJECT, columns: ['name', 'amount'], pagination: { pageSize: 50 } } as never}
+            schema={{ type: 'object-grid', objectName: DEAL_OBJECT, columns: ['account', 'quantity', 'probability', 'amount'], pagination: { pageSize: 50 } } as never}
             dataSource={dataSource}
             {...(cardTitleField ? { cardTitleField } : {})}
           />
@@ -357,6 +357,8 @@ const ORDER_LINES = [
   { id: 'l2', product_title: 'AI Agent Seat (Annual)', sku: 'SEAT-AI', quantity: 10, unit_price: 1000, discount: 0, margin: 0.4, total_price: 10000 },
 ];
 const ORDER_LINE_HIGHLIGHTS = ['total_price', 'quantity', 'unit_price', 'discount'];
+/** A table that leads with the same fields: its card reads its own columns (objectstack#45792). */
+const ORDER_LINE_COLUMNS = ['product_title', ...ORDER_LINE_HIGHLIGHTS];
 
 async function orderLineCards(columns: string[], highlightFields?: string[], rows: Array<Record<string, unknown>> = ORDER_LINES) {
   setWidth(390);
@@ -397,7 +399,7 @@ const partByLabel = (card: HTMLElement, label: string) =>
 
 describe('a card\'s percent part is plain text, and a highlight card spreads when wide (objectstack#39024)', () => {
   it('draws the percent part as its percentage alone: no progress bar on the card', async () => {
-    const { first } = await orderLineCards(['product_title', 'quantity', 'unit_price', 'discount', 'total_price'], ORDER_LINE_HIGHLIGHTS);
+    const { first } = await orderLineCards(ORDER_LINE_COLUMNS, ORDER_LINE_HIGHLIGHTS);
     expect(partByLabel(first, 'Discount %').textContent).toMatch(/^Discount % 10\.00\s?%$/);
     expect(within(first).queryByRole('progressbar')).toBeNull();
   });
@@ -415,7 +417,7 @@ describe('a card\'s percent part is plain text, and a highlight card spreads whe
   });
 
   it('spreads by the card\'s own width: columns with the label above the value, the amount last under its label', async () => {
-    const { first } = await orderLineCards(['product_title', 'quantity', 'unit_price', 'discount', 'total_price'], ORDER_LINE_HIGHLIGHTS);
+    const { first } = await orderLineCards(ORDER_LINE_COLUMNS, ORDER_LINE_HIGHLIGHTS);
     const subtitle = within(first).getByTestId('grid-card-subtitle');
     const figures = within(first).getByTestId('grid-card-figures');
     // The container is the card itself, so the spread reads the card's
@@ -426,14 +428,14 @@ describe('a card\'s percent part is plain text, and a highlight card spreads whe
     expect(figures).toContainElement(within(first).getByTestId('grid-card-amount-line'));
     // The parts become equal columns and lose their separators.
     const line = partsOf(first)[0].parentElement?.parentElement as HTMLElement;
-    expect(line).toHaveClass('@xl:grid', '@xl:grid-flow-col', '@xl:auto-cols-fr', '@xl:ml-0');
+    expect(line).toHaveClass('@xl:grid', '@xl:grid-flow-col', '@xl:auto-cols-fr', '@xl:ms-0');
     for (const part of partsOf(first)) {
       expect(part.parentElement?.firstElementChild).toHaveClass('@xl:hidden');
       expect(within(part).getByTestId('grid-card-subtitle-label')).toHaveClass('@xl:block');
     }
     // The amount: right-aligned, bold, under the field label shown only wide.
     const column = within(first).getByTestId('grid-card-amount-column');
-    expect(column).toHaveClass('ml-auto', 'items-end');
+    expect(column).toHaveClass('ms-auto', 'items-end');
     expect(within(column).getByTestId('grid-card-amount-label')).toHaveTextContent('Total');
     expect(within(column).getByTestId('grid-card-amount-label')).toHaveClass('hidden', '@xl:block');
     // Bold through the cell's own weight: a currency cell draws medium.
@@ -444,7 +446,7 @@ describe('a card\'s percent part is plain text, and a highlight card spreads whe
   });
 
   it('a zero percent is left out of the narrow line and drawn as a grey dash in its wide column', async () => {
-    const { second } = await orderLineCards(['product_title', 'quantity', 'unit_price', 'discount', 'total_price'], ORDER_LINE_HIGHLIGHTS);
+    const { second } = await orderLineCards(ORDER_LINE_COLUMNS, ORDER_LINE_HIGHLIGHTS);
     const discount = partByLabel(second, 'Discount %');
     const slot = discount.parentElement as HTMLElement;
     expect(slot).toHaveAttribute('data-zero-percent', 'true');
@@ -479,7 +481,7 @@ describe('a card\'s percent part is plain text, and a highlight card spreads whe
       { id: 'l3', product_title: 'Implementation Days', sku: 'IMP-D', quantity: null, unit_price: 1200, discount: 0.05, margin: 0.1, total_price: null },
     ];
     const { first, second, byTitle } = await orderLineCards(
-      ['product_title', 'quantity', 'unit_price', 'discount', 'total_price'],
+      ORDER_LINE_COLUMNS,
       ORDER_LINE_HIGHLIGHTS,
       rows,
     );

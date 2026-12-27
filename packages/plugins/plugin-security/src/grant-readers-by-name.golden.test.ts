@@ -88,7 +88,7 @@ afterEach(async () => {
   }
 });
 
-type Posture = 'single' | 'group' | 'isolated';
+type Posture = 'single' | 'isolated';
 
 const sortDeep = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(sortDeep).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
@@ -293,7 +293,7 @@ async function readersByPrincipal(posture: Posture): Promise<Record<string, unkn
 }
 
 describe('[ADR-0131 D4] grant readers by name — every principal answers the recorded golden', () => {
-  for (const posture of ['single', 'group', 'isolated'] as const) {
+  for (const posture of ['single', 'isolated'] as const) {
     it(`${posture}: explain, platform standing and organization-administrator standing per principal`, async () => {
       const actual = await readersByPrincipal(posture);
       expect(actual).toEqual(GOLDEN[posture]);
@@ -501,4 +501,4 @@ const WALLED: unknown = {
   },
 };
 
-const GOLDEN: Record<Posture, unknown> = { single: SINGLE, group: WALLED, isolated: WALLED };
+const GOLDEN: Record<Posture, unknown> = { single: SINGLE, isolated: WALLED };

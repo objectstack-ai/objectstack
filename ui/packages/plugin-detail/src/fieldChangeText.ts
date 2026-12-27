@@ -8,7 +8,7 @@
 
 import * as React from 'react';
 import { formatDate, formatDateTime, toDisplayDate } from '@object-ui/core';
-import { useDisplayLocale } from '@object-ui/i18n';
+import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { useSafeFieldLabel } from '@object-ui/react';
 import type { FieldChangeEntry } from '@object-ui/types';
 import type { ActivityFieldChange } from './renderers/recordActivityFeed';
@@ -28,6 +28,9 @@ interface ObjectSchemaFields {
   fields?: Record<string, { label?: unknown; type?: unknown; options?: Array<{ value?: unknown; label?: unknown }> }>;
 }
 
+/** Right to left, a side keeps its place beside the arrow whatever script it is written in (U+2068, U+2069). */
+const isolated = (text: string): string => `\u2068${text}\u2069`;
+
 /**
  * How the record page words one changed field (objectstack#36290): its label,
  * and each side of the change as this reader reads it. One reading for every
@@ -46,7 +49,7 @@ interface ObjectSchemaFields {
  *   a stored ISO value, {@link STORED_DATE_SHAPE}, stays as served), anything
  *   else by its served text.
  * - A whole line, `Label: old → new` with an empty side as the pack's word for
- *   empty: the record page's stream entry and the workbench home feed draw a
+ *   empty (`←` in a right-to-left language): the record page's stream entry and the workbench home feed draw a
  *   change with this one composition. `fitSide` cuts a non-empty side for a
  *   surface with less room (the home feed); absent, each side is whole.
  */
@@ -54,6 +57,7 @@ export function useFieldChangeWording(objectName: string | undefined, objectSche
   const { t } = useDetailTranslation();
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
   const locale = useDisplayLocale();
+  const { direction } = useObjectTranslation();
   const fields = (objectSchema as ObjectSchemaFields | undefined)?.fields;
 
   const labelOfField = React.useCallback(
@@ -110,9 +114,10 @@ export function useFieldChangeWording(objectName: string | undefined, objectSche
         const text = changeSideText(change, which);
         return text === null ? empty : fitSide(text);
       };
+      if (direction === 'rtl') return `${label} ${isolated(side('old'))} ← ${isolated(side('new'))}`;
       return `${label} ${side('old')} → ${side('new')}`;
     },
-    [labelOfField, changeSideText, t],
+    [labelOfField, changeSideText, direction, t],
   );
 
   return { labelOfField, changeSideText, changeLineText };

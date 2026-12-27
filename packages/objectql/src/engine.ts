@@ -1,6 +1,5 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { QueryAST, QueryInput, HookContext, ServiceObject, type FixedReadLeaf } from '@objectstack/spec/data';
 // [commit 74155c735] The defaulting node schema `fillQueryAstDefaults` runs author input
 // through — the declared `.default()` stays in `packages/spec`, the engine
@@ -14,7 +13,7 @@ import {
   EngineCountOptions,
   type DroppedFieldsEvent,
 } from '@objectstack/spec/data';
-import type { DeletePreconditionOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
+import type { DeletePreconditionOptions, EngineUpdateEachEntry, EngineUpdateEachResult, InsertRowListenersOptions, UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 // The validate-only result IS the protocol's response shape (commit 18189983d): the
 // engine is what `metadata-protocol.validateData` returns, so letting the two
 // drift would put a translation layer between a verdict and its contract.
@@ -106,7 +105,8 @@ import { buildEvalUser, buildProvenance, buildSession, buildUser } from './engin
 // [#25522 cut 10] The write path's reference check and the caller's read of a
 // master-detail header; the methods of the same names below hand each body the
 // members it reads (`ReferentialIntegrityHost`).
-import { assertReferencesResolve, masterDetailHeadersCallerReads, type StoredReferenceRows } from './engine-referential-integrity.js';
+import { masterDetailHeadersCallerReads, type StoredReferenceRows } from './engine-referential-integrity.js';
+import { resolveReferencesAnswered, type BatchReferenceAnswers } from './reference-check-batch.js';
 // [#25522 cut 11] File-field hydration on read; the methods of the same names
 // below hand each body the members it reads (`FileReferenceHydrationHost`).
 import { callerMayReadSysFile, readParentDerivedFiles, resolveFileReferences, servableFileRows, serveRefusedFileHydration } from './engine-file-reference-hydration.js';
@@ -131,12 +131,13 @@ import type { IPubSub, IScopedContext, IScopedObjectRepository, IntrospectedSche
 // [#20157] The judge-only filter-admission member's verdict and options.
 import type { EngineFilterJudgement, EngineFilterJudgementOptions, EngineFixedReadLeafClass, IObjectQLEngine, InternalFieldEvaluationOptions, InternalFieldEvaluationQuery } from '@objectstack/spec/contracts';
 import {
-  IDataDriver,
+  type AppAutomationOwner, IDataDriver,
   IDataEngine,
   type EngineTransactionInfo,
   type EngineTransactionOptions,
   Logger,
   type PackageScopedHolderSource,
+  ReleasableAsyncLocalStorage,
   RUNTIME_COMPATIBILITY_PACKAGE_ID,
   type RetryOptions,
 } from '@objectstack/core';
@@ -148,6 +149,7 @@ import {
 } from './summary-aggregate.js';
 import { refreshSummariesExtendedBy, summaryRefreshesSettled, type SummaryEnableRefreshReport } from './summary-enable-refresh.js';
 import { materialiseSummariesAddedSinceBoot, sealSummariesMaterialisedAtBoot, type SummaryMaterialiseOutcome } from './summary-install-materialise.js';
+import { repairStaleSummaries, type SummaryRepairOutcome, type SummaryRepairRequest } from './summary-seed-repair.js';
 import {
   DriverConnectError,
   DatasourceUnavailableError,
@@ -246,8 +248,10 @@ import { stripReadonlyFields, staticReadonlyInsertSubject } from './validation/r
 // key that pass withheld, this names the key, says the platform withheld it,
 // and points at `ctx.previous` — the module owns the measurement and the
 // reason the explanation cannot be composed any further downstream.
+import type { OwnWriteUnit } from './hook-write-unit.js';
 import { UnscopedHookApi, SEED_USER_GRANTS, APP_AUTHORED_HOOK_API, type HookRunAs, type HookRunAsRef, type RunAsDerivableApi } from './hook-run-as.js';
 import { PLATFORM_SYSTEM_API } from './platform-system-api.js';
+import { BODY_OWNER_API } from './body-owner-api.js';
 import { DETACHED_HOOK_RUN, runAfterOpenUnitsCommit, runAwaitedAfterOpenUnitsCommit, runOutsideOpenUnits, runWhenOpenUnitSettles, type UNIT_ROLLED_BACK, type UnitCommitQueue, type UnitSettlement } from './unit-detach.js';
 // [#6457] The master-detail header a `parent`-scoped predicate reads is made
 // total over the MASTER's declared fields before it leaves this engine — the
@@ -295,14 +299,14 @@ import {
 } from './integrity/dangling-reference-audit.js';
 // [#29986 codemod] The top-level declarations that moved whole to `engine-top-level.ts`, as this file still reads them.
 import {
-  DISPATCHABLE_HOOK_EVENTS, SECURITY_SERVICE_SOURCE_SLOT, assertDispatchableHookEvent, assertValidHookExcludeObjects,
+  DISPATCHABLE_HOOK_EVENTS, SECURITY_SERVICE_SOURCE_SLOT, assertDispatchableHookEvent,
   planStoredExpressions,
 } from './engine-top-level.js';
 import type {
   AdmittedValueShapeViolationTally, AutonumberReaders, CascadeDeleteSet, CascadeIssuedDelete, DatasourceDef, DriverTenantScopeCheck,
   EngineMiddleware, EngineMiddlewareEntry, EngineMiddlewareOptions, EngineReadOptions, FieldOwnedFileReadAuthorizer,
   FormulaFaultSink, FormulaPlanEntry,
-  FormulaRelated, FunctionEntry, FunctionRegistrationOptions, HeldFileResolver, HookEntry, HookHandler,
+  FormulaRelated, FunctionEntry, FunctionRegistrationOptions, HeldFileResolver, HookEntry, HookHandler, HookRegistrationOptions,
   IssuedAutonumber, MigrationFlagRead, OperationContext, PermissionResolution, ReadableIdsChain, ReadableIdsSecurity,
   ReadableIdsSecurityResolution, TransactionScope, UnservableControlledByParentMaster, WriteWallVerdict,
 } from './engine-top-level.js';
@@ -311,7 +315,7 @@ export {
   type AdmittedValueShapeViolationTally, type CascadeDeleteSet, type DatasourceDef, ENGINE_COUNT_OPTION_KEYS,
   ENGINE_OPTION_KEY_SETS, ENGINE_WHERE_SLOTS, type EngineMiddleware, type EngineReadOptions,
   type FieldOwnedFileReadAuthorizer, type FormulaPlanEntry, type FunctionEntry, type FunctionRegistrationOptions,
-  HOOK_EVENT_DISPATCH_VOCABULARY, type HeldFileResolver, type HookEntry, type HookHandler, type MigrationFlagRead,
+  HOOK_EVENT_DISPATCH_VOCABULARY, type HeldFileResolver, type HookEntry, type HookHandler, type HookRegistrationOptions, type MigrationFlagRead,
   type OperationContext, type PermissionResolution, type PostHookWriteImageCheck, type DriverTenantScopeCheck, type ReadableIdsChain,
   type ReadableIdsSecurity, SECURITY_SERVICE_SOURCE_SLOT, type UnservableControlledByParentMaster,
   type WriteWallRowVerdict, type WriteWallVerdict, assembledViewItemRefusal, cascadeMemberKey, cascadeSetAdd,
@@ -329,7 +333,7 @@ import { HooksAndFunctionsFacet } from './engine-hooks-and-functions.js';
 // [#29986 codemod] Action system and packaged-action activation: the methods of the same names below hand the bodies what they read (`ActionsHost`).
 import { ActionsFacet, type ActionHandlerEntry, type ExecuteActionOptions } from './engine-actions.js';
 // [#29986 codemod] Registration seams, readable-ids security, formula and default permissions: the methods of the same names below hand the bodies what they read (`SecurityResolversHost`).
-import { SecurityResolversFacet } from './engine-security-resolvers.js';
+import { SecurityResolversFacet, type EffectiveObjectPermissionsResolver } from './engine-security-resolvers.js';
 // [#29986 codemod] Authz invalidation, middleware, session, driver options, posture, organization probe: the methods of the same names below hand the bodies what they read (`MiddlewareAndContextHost`).
 import { MiddlewareAndContextFacet } from './engine-middleware-and-context.js';
 // [#29986 codemod] Field defaults and autonumbers: the methods of the same names below hand the bodies what they read (`DefaultsAndAutonumbersHost`).
@@ -350,8 +354,9 @@ import { FindFacet } from './engine-find.js';
 import { InsertFacet } from './engine-insert.js';
 // [#29986 codemod] Update: the methods of the same names below hand the bodies what they read (`UpdateHost`).
 import { UpdateFacet } from './engine-update.js';
+import { updateEach } from './engine-update-each.js';
 // [#29986 codemod] Cascade and referential delete planning: the methods of the same names below hand the bodies what they read (`CascadePlanningHost`).
-import { CascadePlanningFacet } from './engine-cascade-planning.js';
+import { CascadePlanningFacet, type SyncedRowKind } from './engine-cascade-planning.js';
 // [#29986 codemod] Delete, count, aggregate and execute: the methods of the same names below hand the bodies what they read (`DeleteAndAggregateHost`).
 import { DeleteAndAggregateFacet } from './engine-delete-and-aggregate.js';
 // [#29986 codemod] Transactions: the methods of the same names below hand the bodies what they read (`TransactionsSectionHost`).
@@ -372,6 +377,7 @@ import { ScopedContextFacet } from './engine-scoped-context.js';
 // [#30052 codemod] The scoped facets' hosts, one per instance, which each class's static block builds.
 import { objectRepositoryHost, scopedContextHost } from './engine-scoped-hosts.js';
 import { captureStoredExpressions, type StoredExpressionCapture } from './stored-expression-backfill.js';
+import { registeredSummaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 
 // [#29986 codemod] The statics of `ObjectQL` its facet modules read, private ones included, as
 // the class declares them (an indexed access on the class). The static block at the end of
@@ -404,7 +410,7 @@ export class ObjectQL implements IObjectQLEngine {
    * instead of asking the pool for another one and deadlocking on the
    * single-connection SQLite pool.
    */
-  private readonly txStore = new AsyncLocalStorage<{
+  private readonly txStore = new ReleasableAsyncLocalStorage<{
     transaction: unknown;
     /**
      * Which driver actually owns this transaction, when the engine opened it
@@ -445,14 +451,13 @@ export class ObjectQL implements IObjectQLEngine {
    * [#22305] The {@link CascadeDeleteSet} of the by-id cascade delete in
    * progress, ambient for the same reason as {@link txStore}: the cascade
    * recurses through the public `delete()`, and each level must judge its
-   * refusals against the set its root collected. A context key would be the
-   * other carrier, and it is not used: it would turn a caller's absent context
-   * into a present one on every nested delete.
+   * refusals against the set its root collected. A context key would turn a
+   * caller's absent context into a present one on every nested delete.
    */
-  private readonly cascadeDeleteSets = new AsyncLocalStorage<CascadeDeleteSet>();
+  private readonly cascadeDeleteSets = new ReleasableAsyncLocalStorage<CascadeDeleteSet>();
 
   /** [#33795] The open roll-up batch scope (`SummaryBatchScope` says why it is ambient). */
-  private readonly summaryBatchStore = new AsyncLocalStorage<SummaryBatchScope>();
+  private readonly summaryBatchStore = new ReleasableAsyncLocalStorage<SummaryBatchScope>();
 
   /**
    * [#23221] The child delete {@link walkReferencingRelations} is issuing right
@@ -474,7 +479,7 @@ export class ObjectQL implements IObjectQLEngine {
    * claimed once, the marker reaches that one delete's dispatches and no other.
    * Engine-private: nothing a request carries can name a record into it.
    */
-  private readonly cascadeIssuedDeletes = new AsyncLocalStorage<CascadeIssuedDelete>();
+  private readonly cascadeIssuedDeletes = new ReleasableAsyncLocalStorage<CascadeIssuedDelete>();
 
   private drivers = new Map<string, IDataDriver>();
   private defaultDriver: string | null = null;
@@ -712,31 +717,9 @@ export class ObjectQL implements IObjectQLEngine {
    *
    * @param event The event name (e.g. 'beforeFind', 'afterInsert')
    * @param handler The handler function
-   * @param options Optional: target object(s), objects to exclude, and priority
+   * @param options Optional: target object(s), objects to exclude, priority; each member is described on {@link HookEntry}
    */
-  registerHook(event: string, handler: HookHandler, options?: {
-    object?: string | string[];
-    /**
-     * [#5928] Object name(s) subtracted from what `object` admits — the way to
-     * say "global, except these". See {@link HookEntry.excludeObjects} for why
-     * an allow list cannot express it, and
-     * {@link assertValidHookExcludeObjects} for the two refused shapes.
-     */
-    excludeObjects?: string | string[];
-    priority?: number;
-    packageId?: string;
-    /**
-     * [#9719, widened by #9974] Opt-in whole-operation dispatch for an
-     * UNSCOPED predicate write (`multi: true`, no `where`) — see
-     * {@link HookEntry.dispatchUnscopedMultiWrite}. Valid on `beforeUpdate` /
-     * `beforeDelete` registrations only.
-     */
-    dispatchUnscopedMultiWrite?: boolean;
-    /** Original metadata Hook definition (set by `bindHooksToEngine`). */
-    meta?: any;
-    /** Stable name from metadata (set by `bindHooksToEngine`). */
-    hookName?: string;
-  }): void {
+  registerHook(event: string, handler: HookHandler, options?: HookRegistrationOptions): void {
     // [#29986 codemod] The body moved to `engine-hooks-and-functions.ts` (see `HooksAndFunctionsHost`).
     return HooksAndFunctionsFacet.registerHook.call(hooksAndFunctionsHost.of(this), event, handler, options);
   }
@@ -967,17 +950,23 @@ export class ObjectQL implements IObjectQLEngine {
     return HooksAndFunctionsFacet.hasHooksFor.call(hooksAndFunctionsHost.of(this), event, object);
   }
 
-  private opensAfterAbortUnit(event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined): boolean {
+  private opensAfterAbortUnit(event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined): OwnWriteUnit {
     // [#29986 codemod] The body moved to `engine-hooks-and-functions.ts`, its docblock with it (see `HooksAndFunctionsHost`).
     return HooksAndFunctionsFacet.opensAfterAbortUnit.call(hooksAndFunctionsHost.of(this), event, object, context);
   }
 
-  private async inAfterAbortUnit<T>(write: () => Promise<T>): Promise<T> {
+  /** Whether a hook on `objectName` may ask for a transaction (`requireTransaction`); the contract is `IObjectQLEngine`'s. */
+  canRequireTransaction(objectName: string): boolean {
+    return HooksAndFunctionsFacet.canRequireTransaction.call(hooksAndFunctionsHost.of(this), objectName);
+  }
+
+  private async inAfterAbortUnit<T>(write: () => Promise<T>, kind?: OwnWriteUnit): Promise<T> {
     // [#25522 cut 6] The body moved to `engine-hook-dispatch.ts`, its docblock with it (see `HookDispatchHost`).
     const host: ThisParameterType<typeof inAfterAbortUnit> = {
       transaction: (...a) => this.transaction(...a),
+      txStore: this.txStore,
     };
-    return (inAfterAbortUnit<T>).call(host, write);
+    return (inAfterAbortUnit<T>).call(host, write, kind);
   }
 
   private buildPerRowAfterContexts(
@@ -1507,10 +1496,10 @@ export class ObjectQL implements IObjectQLEngine {
    * ({@link resolveOptionPermissions}, {@link resolveDefaultPermissions},
    * {@link resolveFormulaPermissions}) for when it asks and what a throw does.
    */
-  private _effectiveObjectPermissionsResolver?: (context: unknown) => Promise<unknown>;
+  private _effectiveObjectPermissionsResolver?: EffectiveObjectPermissionsResolver;
 
   /** Wire the effective object-permission source (#18783). Last registration wins. */
-  registerEffectiveObjectPermissionsResolver(fn: (context: unknown) => Promise<unknown>): void {
+  registerEffectiveObjectPermissionsResolver(fn: EffectiveObjectPermissionsResolver): void {
     // [#29986 codemod] The body moved to `engine-security-resolvers.ts` (see `SecurityResolversHost`).
     return SecurityResolversFacet.registerEffectiveObjectPermissionsResolver.call(securityResolversHost.of(this), fn);
   }
@@ -2647,7 +2636,7 @@ export class ObjectQL implements IObjectQLEngine {
     context: ExecutionContext | undefined,
     recordId: unknown,
     serving?: HomeAmountServing,
-  ): Promise<void> {
+  ): Promise<Record<string, unknown>> {
     // [#29986 codemod] The body moved to `engine-references-and-master-detail.ts`, its docblock with it (see `ReferencesAndMasterDetailHost`).
     return ReferencesAndMasterDetailFacet.projectHomeAmountsOntoPatch.call(referencesAndMasterDetailHost.of(this), object, plan, prior, patch, context, recordId, serving);
   }
@@ -2703,12 +2692,12 @@ export class ObjectQL implements IObjectQLEngine {
     supplied: Record<string, unknown> | null | undefined,
     context: any,
     msgCtx?: { locale?: string; translate?: any; objectName?: string },
-    storedRows?: StoredReferenceRows, wallJudgesOrganization?: boolean,
+    storedRows?: StoredReferenceRows, wallJudgesOrganization?: boolean, answers?: BatchReferenceAnswers, // [#45182]
   ): Promise<void> {
     // [#25522 cut 10] The body moved to `engine-referential-integrity.ts`, its docblock with it (see `ReferentialIntegrityHost`).
     // [#30205] `referenceRow` answers a referenced user's ban state from the existence probe's own read.
     const readLogger = () => this.logger;
-    const host: ThisParameterType<typeof assertReferencesResolve> = {
+    const host: ThisParameterType<typeof resolveReferencesAnswered> = {
       get logger() { return readLogger(); },
       // [#29029] The stored rows a refused value is forgiven against are read through the caller's own door.
       find: (...a) => this.find(...a),
@@ -2717,7 +2706,7 @@ export class ObjectQL implements IObjectQLEngine {
       referenceExists: (...a) => this.referenceExists(...a),
       referenceRow: (...a) => this.referenceRow(...a),
     };
-    return assertReferencesResolve.call(host, schema, data, supplied, context, msgCtx, storedRows, wallJudgesOrganization);
+    return resolveReferencesAnswered.call(host, answers, schema, data, supplied, context, msgCtx, storedRows, wallJudgesOrganization);
   }
 
   private referenceRow(target: string, id: unknown, context: ExecutionContext | undefined, extraFields: readonly string[]): Promise<Record<string, unknown> | false | null> {
@@ -2835,18 +2824,19 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   private async resolvePredicateRelated(
-    schema: any,
-    rows: ReadonlyArray<Record<string, unknown> | undefined | null>,
-    context: unknown,
+    ...args: Parameters<typeof resolvePredicateRelated>
   ): Promise<((row: Record<string, unknown> | undefined | null) => RelatedRecordBinding | undefined)> {
     // [#25522 cut 14] The body moved to `engine-master-detail-related.ts`, its docblock with it (see `MasterDetailRelatedHost`).
     const readRegistry = () => this._registry;
+    const readLogger = () => this.logger;
     const host: ThisParameterType<typeof resolvePredicateRelated> = {
       buildReferentialFieldClear: (...a) => this.buildReferentialFieldClear(...a),
       get _registry() { return readRegistry(); },
       resolveOneHopRelated: (...a) => this.resolveOneHopRelated(...a),
+      find: (...a) => this.find(...a),
+      get logger() { return readLogger(); },
     };
-    return resolvePredicateRelated.call(host, schema, rows, context);
+    return resolvePredicateRelated.call(host, ...args);
   }
 
   private async resolveOneHopRelated(
@@ -4008,6 +3998,11 @@ export class ObjectQL implements IObjectQLEngine {
     return MigrationStateFacet.destroy.call(migrationStateHost.of(this));
   }
 
+  /** Give this engine's ambient stores back to the process at teardown; contract: `releaseAmbientStores`, `engine-migration-state.ts`. */
+  releaseAmbientStores(): void {
+    return MigrationStateFacet.releaseAmbientStores.call(migrationStateHost.of(this));
+  }
+
   // ============================================
   // Helper: Expand Related Records
   // ============================================
@@ -4118,12 +4113,8 @@ export class ObjectQL implements IObjectQLEngine {
   /**
    * [#30377] Recompute, on every parent row, the roll-up `summary` fields
    * `packageId` adds to other packages' objects by extension, writing a row
-   * only where its stored value differs. An enable of a disabled package runs
-   * this by itself ({@link SchemaRegistry.onPackageEnabled}): while the
-   * package was disabled those fields were withheld from the roll-up index, so
-   * the child writes made then recomputed nothing. Public so an operator can
-   * re-run it after a failure the enable logged. Never throws on a row: each
-   * failure is in the report, and logged at `error`.
+   * only where it differs. An enable runs it (`summary-enable-refresh.ts`); an
+   * operator can re-run it. Never throws on a row: failures are reported and logged at `error`.
    */
   refreshSummariesEnabledBy(packageId: string): Promise<SummaryEnableRefreshReport> {
     return refreshSummariesExtendedBy(this, this.logger, packageId);
@@ -4143,13 +4134,16 @@ export class ObjectQL implements IObjectQLEngine {
    * [#34096] Compute, on every stored row still `NULL` there, the roll-up
    * `summary` fields served now that the boot did not record — the ones a
    * package install or upgrade added — through the child-write recompute's own
-   * aggregate and system-context `update`, then record them. {@link syncSchemas}
-   * runs it, so every install door's sync does. Never throws: an incomplete
-   * walk is logged at `error`, left unrecorded, and walked again by the next
-   * call (`summary-install-materialise.ts`).
+   * aggregate, then record them. {@link syncSchemas} runs it. Never throws
+   * (`summary-install-materialise.ts` has what an incomplete walk does).
    */
   materialiseAddedSummaries(): Promise<SummaryMaterialiseOutcome> {
     return materialiseSummariesAddedSinceBoot(this, this.logger);
+  }
+
+  /** [#44314] Internal, probed by the seed loader: write the roll-ups of the parents these child rows name, where they differ. */
+  protected repairStaleSummaries(request: SummaryRepairRequest): Promise<SummaryRepairOutcome> {
+    return repairStaleSummaries(this, request);
   }
 
   /** [#30377] Resolves once the summary recomputes the enables so far started ({@link refreshSummariesEnabledBy}) have settled, so a door can answer after them. */
@@ -4158,9 +4152,12 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   /** [#33795] `IObjectQLEngine.deferSummaryRecompute`: the body and its docblock are in `engine-summaries-and-expansion.ts`. */
-  deferSummaryRecompute<T>(callback: () => Promise<T>): Promise<T> {
-    return SummariesAndExpansionFacet.deferSummaryRecompute.call(summariesAndExpansionHost.of(this), callback) as Promise<T>;
+  deferSummaryRecompute<T>(callback: () => Promise<T>, options?: { readsCurrent?: boolean }): Promise<T> {
+    return SummariesAndExpansionFacet.deferSummaryRecompute.call(summariesAndExpansionHost.of(this), callback, options) as Promise<T>;
   }
+
+  /** `IObjectQLEngine.rowsSavedTogether`: the judgement is `insert-rows-together.ts`. */
+  rowsSavedTogether(...asked: Parameters<NonNullable<IObjectQLEngine['rowsSavedTogether']>>): readonly string[] | undefined { return SummariesAndExpansionFacet.rowsSavedTogether.call(summariesAndExpansionHost.of(this), ...asked); }
 
   private initializeSummaryFields(object: string, record: any): any {
     // [#29986 codemod] The body moved to `engine-summaries-and-expansion.ts`, its docblock with it (see `SummariesAndExpansionHost`).
@@ -4294,7 +4291,7 @@ export class ObjectQL implements IObjectQLEngine {
     // [#25522 cut 20] The body moved to `engine-query-lowering.ts`, its docblock with it (see `QueryLoweringHost`).
     const readRegistry = () => this._registry;
     const host: ThisParameterType<typeof resolveWhereTokens> = {
-      get _registry() { return readRegistry(); },
+      get _registry() { return readRegistry(); }, facade: this,
       resolveRelateThenLowerWhere: (...a) => this.resolveRelateThenLowerWhere(...a),
     };
     return resolveWhereTokens.call(host, ast, execCtx, lowering, position, operation);
@@ -4562,9 +4559,9 @@ export class ObjectQL implements IObjectQLEngine {
    * quietly executes. So the gap is documented rather than closed: audit and
    * ownership stamps are `system`/`readonly`, so validation never requires
    * them, and (#21663) the only thing it asks of a readonly value is its
-   * shape, which a platform stamp always has — so what remains is the narrow
-   * case of a hook deriving a *business* field that its object also
-   * validates.
+   * shape, which a platform stamp always has. What remains is a hook deriving
+   * a *business* field its object validates: where the app declares a hook for
+   * the write, a BLANK field is a warning, no refusal ([#44465], `appMayFillBlanks`).
    *
    * ## An `update`-mode preview judges the stored row (#22445)
    *
@@ -4681,7 +4678,7 @@ export class ObjectQL implements IObjectQLEngine {
       homeAmountServing: (...a) => this.homeAmountServing(...a),
       find: (...a) => this.find(...a),
       getDriver: (...a) => this.getDriver(...a),
-      buildDriverOptions: (...a) => this.buildDriverOptions(...a),
+      buildDriverOptions: (...a) => this.buildDriverOptions(...a), hooks: this.hooks, // [#44465]
     };
     return validate.call(host, object, data, options);
   }
@@ -4792,7 +4789,7 @@ export class ObjectQL implements IObjectQLEngine {
    * says something `DUPLICATE_RECORD` cannot ("re-seeded, re-issued, still
    * refused"). It carries the driver error as `cause` exactly as before.
    */
-  insert(object: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any> {
+  insert(object: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions & InsertRowListenersOptions): Promise<any> {
     // [#29986 codemod] The body moved to `engine-insert.ts` (see `InsertHost`).
     return InsertFacet.insert.call(insertHost.of(this), object, data, options);
   }
@@ -4862,10 +4859,13 @@ export class ObjectQL implements IObjectQLEngine {
    * `catch` also sees the `afterUpdate` dispatch and the roll-up recompute, and
    * a violation raised by a nested driver call in there is not this object's.
    */
-  update(object: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions): Promise<Record<string, any> | number | null> {
+  update(object: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null> {
     // [#29986 codemod] The body moved to `engine-update.ts` (see `UpdateHost`).
     return UpdateFacet.update.call(updateHost.of(this), object, data, options);
   }
+
+  /** Change many rows, each with its own values and condition: see `IDataEngine.updateEach` and `engine-update-each.ts`. */
+  updateEach(object: string, entries: readonly EngineUpdateEachEntry[], options?: { context?: ExecutionContext }): Promise<EngineUpdateEachResult> { return updateEach(updateHost.of(this), hooksAndFunctionsHost.of(this), summariesAndExpansionHost.of(this), this, object, entries, options); }
 
   private planCascadeAtomicity(object: string): 'none' | 'split' | 'atomic' {
     // [#29986 codemod] The body moved to `engine-cascade-planning.ts`, its docblock with it (see `CascadePlanningHost`).
@@ -5026,16 +5026,15 @@ export class ObjectQL implements IObjectQLEngine {
    * what came back, or `null` when no entry with that id is visible to the
    * caller's organization, or the composition registers no bin.
    *
-   * The entry is the unit: a restore that would write what it should not is
-   * refused `409` with one of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` and writes
-   * nothing; each reason is named in `recycle-bin/restore.ts`.
+   * The entry is the unit: a restore that would write what it should not is refused
+   * before it writes, with one of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` (409) or, for a
+   * parent loop, `400 VALIDATION_FAILED`; each reason is named in `recycle-bin/restore.ts`.
    *
    * Authorized as the `restore` operation on the object of the entry's master
    * row (`@objectstack/plugin-security` maps it to `allowRestoreOwnDeleted`);
    * a caller then restores only an entry it deleted unless it holds
    * `manageRecycleBin` on the object, asked of the registered
-   * effective-permission resolver and refused when none answers. The body
-   * lives in `recycle-bin/restore.ts`, its docblock with it.
+   * effective-permission resolver and refused when none answers. Body: `recycle-bin/restore.ts`.
    */
   restore(entryId: string | number, options?: RecycleBinRestoreOptions): Promise<RecycleBinRestoreResult | null> {
     const readRegistry = () => this._registry;
@@ -5052,6 +5051,7 @@ export class ObjectQL implements IObjectQLEngine {
       executeWithMiddleware: (...a) => this.executeWithMiddleware(...a),
       engineLayer0Verdict: (...a) => this.engineLayer0Verdict(...a),
       transaction: (...a) => this.transaction(...a),
+      find: (...a) => this.find(...a),
       update: (...a) => this.update(...a),
       recomputeSummaries: (...a) => this.recomputeSummaries(...a),
       publishDataEvent: (...a) => this.publishDataEvent(...a),
@@ -5288,12 +5288,12 @@ export class ObjectQL implements IObjectQLEngine {
    * `exclude` names the objects the caller removes as part of the delete itself. An append-only or
    * engine-owned object is never counted ({@link outlivesOrganization}), the same set the engine's own
    * refusal leaves out, and neither is `sys_unit`: the engine's cascade removes the organization's units
-   * with it [ruling 7035627429, option B].
+   * with it [ruling 7035627429, option B]. `synced`: which purges a synced object's rows need (ADR-0153 D4).
    */
   organizationOwnedRowCounts(
     organizationId: string,
     options?: { exclude?: Iterable<string>; context?: ExecutionContext },
-  ): Promise<Array<{ object: string; count: number }>> {
+  ): Promise<Array<{ object: string; count: number; synced?: SyncedRowKind[] }>> {
     // [#29986 codemod] The body moved to `engine-cascade-planning.ts` (see `CascadePlanningHost`).
     return CascadePlanningFacet.organizationOwnedRowCounts.call(cascadePlanningHost.of(this), organizationId, options);
   }
@@ -5323,13 +5323,12 @@ export class ObjectQL implements IObjectQLEngine {
     return count.call(host, object, query, options);
   }
 
-  /**
-   * The `internal: true` evaluate refusal for EVERY caller — the
-   * `QueryEvaluationGate` member of the `objectql` slot contract. The body is
-   * `internal-field-evaluation-guard.ts`, the one definition, which this
-   * engine's own read path also applies to every non-system caller; a door
-   * asks this method and never restates it.
-   */
+  /** Why a roll-up may not be computed, with `declared` in place of what is registered: `summary-read-guard.ts`. */
+  summaryReadRefusal(parent: string, field: string, operations: unknown, declared?: ReadonlyMap<string, unknown>): SummaryReadRefusal | undefined {
+    return registeredSummaryReadRefusal(this._registry, parent, field, operations, declared);
+  }
+
+  /** The `internal: true` evaluate refusal for EVERY caller (`QueryEvaluationGate`); the one definition is `internal-field-evaluation-guard.ts`. */
   assertNoInternalFieldEvaluated(
     object: string,
     query: InternalFieldEvaluationQuery,
@@ -5362,8 +5361,7 @@ export class ObjectQL implements IObjectQLEngine {
    * tenant filter themselves, or restrict raw execution to genuinely global
    * statements (schema migrations, sys_* / control-plane tables).
    *
-   * Prefer the typed entry points (`find`, `update`, `delete`, `count`, …)
-   * whenever feasible — they auto-apply tenancy + soft-delete + audit warnings.
+   * Prefer the typed entry points (`find`, `update`, …): they auto-apply tenancy, soft-delete and audit warnings.
    */
   async execute(command: any, options?: Record<string, any>): Promise<any> {
       // [#25522 cut 7] The body moved to `engine-execute-transactions.ts` (see `ExecuteTransactionsHost`).
@@ -5373,6 +5371,7 @@ export class ObjectQL implements IObjectQLEngine {
         getDriver: (...a) => this.getDriver(...a),
         get drivers() { return readDrivers(); },
         get defaultDriver() { return readDefaultDriver(); },
+        summaryBatchStore: this.summaryBatchStore,
       };
       return execute.call(host, command, options);
   }
@@ -5950,6 +5949,7 @@ export class ObjectQL implements IObjectQLEngine {
       get manifests() { return engine.manifests; },
       registerMiddleware: (...a) => engine.registerMiddleware(...a),
       get residualOwnerSources() { return engine.residualOwnerSources; },
+      transactionCoversDriverFor: (...a) => engine.transactionCoversDriverFor(...a),
       get txStore() { return engine.txStore; },
     }));
     insertHost.install((engine) => ({
@@ -6017,7 +6017,7 @@ export class ObjectQL implements IObjectQLEngine {
       warnAutonumberReadersUnserved: (...a) => engine.warnAutonumberReadersUnserved(...a), masterDetailHeadersCallerReads: (...a) => engine.masterDetailHeadersCallerReads(...a), resolveEnginePosture: () => engine.resolveEnginePosture(), // [ADR-0162 D10]
     }));
     middlewareAndContextHost.install((engine) => ({
-      get _registry() { return engine._registry; },
+      get _registry() { return engine._registry; }, facade: engine,
       get authzInvalidationBinding() { return engine.authzInvalidationBinding; },
       set authzInvalidationBinding(v) { engine.authzInvalidationBinding = v; },
       get authzInvalidationDetach() { return engine.authzInvalidationDetach; },
@@ -6032,12 +6032,15 @@ export class ObjectQL implements IObjectQLEngine {
       set organizationProbeMemo(v) { engine.organizationProbeMemo = v; },
       probeInstallOrganizations: (...a) => engine.probeInstallOrganizations(...a),
       resolveEnginePosture: (...a) => engine.resolveEnginePosture(...a),
+      get summaryBatchStore() { return engine.summaryBatchStore; },
       get txStore() { return engine.txStore; },
       get writeEpoch() { return engine.writeEpoch; },
     }));
     migrationStateHost.install((engine) => ({
       get _registry() { return engine._registry; },
       get admittedValueShapeViolations() { return engine.admittedValueShapeViolations; },
+      get cascadeDeleteSets() { return engine.cascadeDeleteSets; },
+      get cascadeIssuedDeletes() { return engine.cascadeIssuedDeletes; },
       get creationAttestationRetraction() { return engine.creationAttestationRetraction; },
       set creationAttestationRetraction(v) { engine.creationAttestationRetraction = v; },
       get deviationRecording() { return engine.deviationRecording; },
@@ -6059,7 +6062,10 @@ export class ObjectQL implements IObjectQLEngine {
       readMigrationFlagRowMemoized: (...a) => engine.readMigrationFlagRowMemoized(...a),
       readMigrationFlagVerified: (...a) => engine.readMigrationFlagVerified(...a),
       get recordedDeviations() { return engine.recordedDeviations; },
+      releaseAmbientStores: () => engine.releaseAmbientStores(),
       get retractedCreationAttestations() { return engine.retractedCreationAttestations; },
+      get summaryBatchStore() { return engine.summaryBatchStore; },
+      get txStore() { return engine.txStore; },
       unregisterDriver: (...a) => engine.unregisterDriver(...a),
       update: (...a) => engine.update(...a),
       get valueShapesMigrationVerified() { return engine.valueShapesMigrationVerified; },
@@ -6214,7 +6220,6 @@ export class ObjectQL implements IObjectQLEngine {
       buildHookApi: (...a) => engine.buildHookApi(...a),
       buildPerRowAfterContexts: (...a) => engine.buildPerRowAfterContexts(...a),
       buildProvenance: (...a) => engine.buildProvenance(...a),
-      buildReferentialFieldClear: (...a) => engine.buildReferentialFieldClear(...a),
       buildSession: (...a) => engine.buildSession(...a),
       buildUser: (...a) => engine.buildUser(...a),
       dispatchPerRowBeforeHooks: (...a) => engine.dispatchPerRowBeforeHooks(...a),
@@ -6332,20 +6337,16 @@ export class ObjectRepository implements IScopedObjectRepository {
   }
 
   /**
-   * [commit 5c8f5af50] Declared `Promise<Record<string, any> | number | null>`, the same
-   * re-widening as {@link findOne} and repaired the same way: the record for
-   * the single-record form, the affected-row count for the predicate form
-   * (`{ where, multi: true }`), `null` when the write matched nothing.
-   *
-   * ⛔ `updateById` is deliberately NOT touched here. Its `Promise<any>` is
-   * what `IScopedObjectRepository.updateById` itself declares, so the class
-   * matches its contract and there is no drift to repair on this side; that
-   * member is `packages/spec`'s to narrow (its spec half: commit 6059b29c0).
+   * [commit 5c8f5af50] The record for the single-record form, the affected-row count for the predicate form
+   * (`{ where, multi: true }`), `null` when the write matched nothing; declared so, as {@link findOne} is.
    */
   update(data: any, options: any = {}): Promise<Record<string, any> | number | null> {
     // [#30052 codemod] The body moved to `engine-object-repository.ts` (see `ObjectRepositoryHost`).
     return ObjectRepositoryFacet.update.call(objectRepositoryHost.of(this), data, options);
   }
+
+  /** Update many records, each with its own values and condition: see `IDataEngine.updateEach`. */
+  updateEach(entries: readonly EngineUpdateEachEntry[]): Promise<EngineUpdateEachResult> { return ObjectRepositoryFacet.updateEach.call(objectRepositoryHost.of(this), entries); }
 
   /** Update a single record by ID */
   updateById(id: string | number, data: any): Promise<any> {
@@ -6525,16 +6526,15 @@ export class ScopedContext implements IScopedContext, RunAsDerivableApi {
    * {@link APP_AUTHORED_HOOK_API} (`hook-run-as.ts`), where the line between
    * app-authored and platform hooks is drawn. Derived by `wrapDeclarativeHook`
    * for a hook the binder bound, before its `runAs` is applied.
-   *
-   * An inherited system context with no `flowRunId` and no mark gets the
-   * `'hook'` mark: the hook runs with that elevation, so its writes to the four
-   * identity-assignment objects are refused as a `runAs: 'system'` hook's are.
-   * A run's context (`flowRunId`) is already judged as the run's; a marked one
-   * keeps its mark; a user's context is not elevated and needs none.
    */
-  [APP_AUTHORED_HOOK_API](): ScopedContext {
+  [APP_AUTHORED_HOOK_API](owner?: AppAutomationOwner): ScopedContext {
     // [#30975] The body moved to `engine-scoped-context.ts` (see `ScopedContextHost`).
-    return ScopedContextFacet.appAuthoredHookApi.call(scopedContextHost.of(this));
+    return ScopedContextFacet.appAuthoredHookApi.call(scopedContextHost.of(this), owner);
+  }
+
+  /** The api of an action body of `owner`; its contract is `body-owner-api.ts`. */
+  [BODY_OWNER_API](owner: AppAutomationOwner | undefined): ScopedContext {
+    return ScopedContextFacet.bodyOwnerApi.call(scopedContextHost.of(this), owner);
   }
 
   /**
@@ -6809,10 +6809,10 @@ export class ScopedContext implements IScopedContext, RunAsDerivableApi {
    * Roll back a handle obtained from {@link beginTransaction}.
    *
    * ABSTAINS for a JOINED handle (#6406), mirroring the callback faces: their
-   * joined branch issues no rollback either, and a throw inside it propagates
-   * to the outer owner, which rolls back the whole unit of work. Rolling the
-   * outer transaction back from here would be the mirror-image error — an inner
-   * failure silently discarding writes the outer caller has not finished with.
+   * joined branch issues no rollback either, and a throw inside it propagates to
+   * the outer owner, which rolls back the whole unit of work. From here it would
+   * silently discard writes the outer caller has not finished with. Throws when a
+   * short transaction ended by itself, with the reason; then nothing was stored.
    */
   rollbackTransaction(handle: unknown): Promise<void> {
     // [#30052 codemod] The body moved to `engine-scoped-context.ts` (see `ScopedContextHost`).

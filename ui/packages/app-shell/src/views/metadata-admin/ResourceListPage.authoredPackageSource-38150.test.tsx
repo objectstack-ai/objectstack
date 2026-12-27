@@ -30,6 +30,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import '@objectstack/spec/identity';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { MetadataAreaHostContext, type MetadataAreaHost } from './metadataAreaHost';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 // The Chinese catalogue is read at collection: the mocked locale hook starts no fetch of it.
 await loadStudioCatalogue('zh');
@@ -52,7 +56,7 @@ const ITEMS: Item[] = [
 
 const fixture = vi.hoisted(() => ({
   locale: 'en-US',
-  /** The `/api/v1/packages` answer's status: 200 serves the two packages. */
+  /** The `/api/v1/packages/summary` answer's status: 200 serves the two packages. */
   packagesStatus: 200,
   /** How many times the package list was asked for. */
   packagesReads: 0,
@@ -104,7 +108,7 @@ const json = (status: number, body: unknown) =>
 
 const fetchMock = vi.fn(async (url: string) => {
   const u = String(url);
-  if (u === '/api/v1/packages') {
+  if (u === '/api/v1/packages/summary') {
     fixture.packagesReads += 1;
     if (fixture.packagesHang) {
       return new Promise<Response>((resolve) => fixture.heldPackages.push(() => resolve(json(503, { success: false }))));

@@ -14,6 +14,7 @@ export * from './env.js';
 // this package, so adopting the rule adds no edge.
 export * from './in-process-session-read.js';
 export * from './error-leak.js';
+export * from './flow-run-fault.js';
 // [#17681] The SIBLING question, kept deliberately separate: `error-leak.js`
 // asks "is this message a driver dump?", this asks "did the JS RUNTIME raise
 // it?" — the crash-vs-refusal half of what a door does with a sandboxed body's
@@ -44,6 +45,9 @@ export * from './thrown-http-error.js';
 // [#37828] An error answer carrying a `userMessage` varies by `Accept-Language`:
 // the one predicate every exit that renders a refusal body asks.
 export * from './localized-answer-vary.js';
+// A thrown "environment is still starting" 503: the retry fields its answer
+// carries, and the `Retry-After` header every exit sends beside them.
+export * from './not-ready-answer.js';
 // [#14310] The sibling rule to the one above, for the same two doors: "is this
 // answer worth an operator's attention?". `resolveThrownHttpError` decides what
 // the CLIENT is told; this decides what the LOG says — 5xx always, 4xx never.
@@ -135,6 +139,8 @@ export * from './share-password-header.js';
 // the display projection of exactly the fields that record carries — built once
 // for the same two mounts, from this home for the same reason.
 export * from './share-link-resolve-answer.js';
+// The unit of each quantity in that answer (ADR-0158).
+export type { ShareLinkFieldUnit, ShareLinkUnitEngine, ShareLinkUnitLabels } from './share-link-units.js';
 // The public share-link answer's field shape (capped to the link owner, shaped
 // for a reader who holds nothing), read and applied once for the same two
 // mounts, and the masking rule's value transform the security plugin's result
@@ -153,11 +159,15 @@ export * from './connector-credential-source.js';
 // `/data` domain. `rest` has the protocol as a dev dependency only; all three
 // already depend on this package, so the seam adds no edge.
 export * from './summary-recompute-answer.js';
+// A write's refusal that says the write is stored, read by the actions door above
+// and by the import runner in `@objectstack/core`.
+export * from './stored-write-refusal.js';
 // [#27966] The one sentence a refused switched-off packaged item reads as,
 // action or flow. Its producers (objectql, service-automation) cannot import
 // each other; both already depend on this package.
 export * from './packaged-item-turned-off.js';
 export * from './flow-runtime-state.js';
+export * from './self-triggered-flow.js';
 // [#36895] The Studio addresses a server hands out for a saved draft's review.
 // Its producers (cli's `os meta register`, runtime's MCP authoring tools)
 // cannot depend on the Console; both already depend on this package.

@@ -87,7 +87,7 @@ describe('ConditionalAuthWrapper while the environment wakes (objectstack#42717)
     await advance(64_500);
     expect(errorBlock()).toBeNull();
     await advance(500);
-    expect(screen.getByText('Waited 65 seconds, and the environment is still not answering.')).toBeTruthy();
+    expect(screen.getByText('Waited 65 seconds, and the system is still not answering.')).toBeTruthy();
     expect(reads).toBe(5);
 
     await act(async () => { screen.getByRole('button', { name: 'Retry' }).click(); });
@@ -117,7 +117,7 @@ describe('ConditionalAuthWrapper while the environment wakes (objectstack#42717)
     );
     await advance(55_000);
     expect(screen.getByText(zh.console.error.connectionFailed)).toBeTruthy();
-    expect(screen.getByText('已等待 55 秒，环境仍没有响应（HTTP 502）。')).toBeTruthy();
+    expect(screen.getByText('已等待 55 秒，系统仍没有响应（HTTP 502）。')).toBeTruthy();
   });
 
   it('an answer with no document in it: the error says the answer could not be read', async () => {

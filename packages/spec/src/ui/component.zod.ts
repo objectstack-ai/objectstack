@@ -69,6 +69,8 @@ import { AggregationFunction } from '../data/query.zod';
 // outside the `ui` barrel so the two carriers share it without publishing it.
 import { ListViewExportOptionsSchema } from './list-view-export-options';
 import { ActionSchema, ActionType, InlineActionSchema, PageComponentActionLocationSchema, RecordQuickActionsLocationSchema } from './action.zod';
+import { SECTION_GROUPS_REMAINDER, isSectionGroupsRemainder } from './section-groups-remainder';
+import { SECTION_HEADING_COUNT_HOLE } from './section-heading-count-hole';
 import { AlertSeveritySchema } from './alert-severity';
 import { ASK_AI_RETIRED } from './action-ask-ai-retired';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
@@ -431,17 +433,51 @@ const COMPONENT_NODE_KEYS_GUIDANCE: KeySetGuidance =
      * What is left is node-only in both directions: nothing in this file
      * declares any of them, and the page runtime reads each off the node.
      */
-    keys: ['id', 'events', 'style', 'className', 'responsiveStyles', 'dataSource', 'responsive'],
+    keys: ['id', 'style', 'className', 'responsiveStyles', 'dataSource'],
     prescription:
       'This key belongs on the component NODE, not inside `properties` — write it as a sibling '
       + 'of `type`. `SchemaRenderer` skips `id` when it hoists `properties`, and `dataSource` / '
-      + '`responsive` / `events` / `style` / `className` / `responsiveStyles` are read off the '
+      + '`style` / `className` / `responsiveStyles` are read off the '
       + 'node by the page runtime, so the inner spelling is parsed by nothing.',
   };
 
+/**
+ * `events` and `responsive` are not in the set above: the node refuses them too
+ * (a `retiredKey()` tombstone each on `PageComponentSchema`; #44412, #45094), so
+ * "move it to the node" would send the author from one refusal to the next.
+ * Each is answered with what its retirement says to write instead.
+ */
+const COMPONENT_EVENTS_GUIDANCE: KeySetGuidance =
+  {
+    name: 'COMPONENT_EVENTS_KEYS',
+    keys: ['events'],
+    prescription:
+      'No block the platform ships runs `events`, here or on the component node, where it was retired. Delete it and '
+      + 'write what the click should do on a block that has one: `drillDown` on a chart, an object\'s '
+      + 'action named in `actionNames` of a `record:quick_actions` block, a link in an `element:text`, '
+      + 'or the inline `action` of an `element:button`.',
+  };
+
+const COMPONENT_RESPONSIVE_GUIDANCE: KeySetGuidance =
+  {
+    name: 'COMPONENT_RESPONSIVE_KEYS',
+    keys: ['responsive'],
+    prescription:
+      'No renderer ever read `responsive`, here or on the component node, where it was retired. Delete it and '
+      + 'write the breakpoint behaviour in `responsiveStyles` on the component node, beside `type`: '
+      + "`responsiveStyles: { xsmall: { display: 'none' } }` hides the component on the narrowest screens.",
+  };
+
+/** The node keys and the two retired ones: what every props row refuses the same way. */
+const COMPONENT_NODE_GUIDANCE: readonly KeySetGuidance[] = [
+  COMPONENT_NODE_KEYS_GUIDANCE,
+  COMPONENT_EVENTS_GUIDANCE,
+  COMPONENT_RESPONSIVE_GUIDANCE,
+];
+
 const COMPONENT_LEVEL_GUIDANCE: readonly KeySetGuidance[] = [
   COMPONENT_NODE_VISIBILITY_GUIDANCE,
-  COMPONENT_NODE_KEYS_GUIDANCE,
+  ...COMPONENT_NODE_GUIDANCE,
 ];
 
 /**
@@ -1183,21 +1219,9 @@ const BOUND_RECORD_BLOCK_EMPTY_STATE_DESCRIPTION =
   + 'Drawn then and only then — never on a block with no `dataSource` (it reads the record page\'s record instead), never while the bound read is loading, and never in place of the error a failed read shows. '
   + 'Omitted, a binding with no row keeps the block\'s own placeholder.';
 
-/**
- * [#23013] The ONE hole a `record:details` section heading binds: `{{ count }}`
- * — the number of values the field named by the section's `count.field` holds
- * on the current record. Inner whitespace is free (`{{count}}` is the same
- * hole), exactly as i18next and the formula template engine both trim a hole's
- * content.
- *
- * Non-global on purpose: a `g` RegExp carries `lastIndex` between calls, so a
- * shared one is a footgun. A renderer filling the hole builds its own global
- * copy from `.source`. Exported so the renderer that fills the hole and the
- * judge below that refuses a heading without one read ONE grammar — two
- * readings of a hole is how a heading parses clean and still renders the hole
- * as literal text.
- */
-export const SECTION_HEADING_COUNT_HOLE = /\{\{\s*count\s*\}\}/;
+// [#42813] Declared in the zod-free `./section-heading-count-hole`, so the renderer that
+// fills the hole reads it without this schema.
+export { SECTION_HEADING_COUNT_HOLE } from './section-heading-count-hole';
 
 /** Every double-brace hole, whatever it names — a heading binds only `count`. */
 const SECTION_HEADING_ANY_HOLE = /\{\{([^{}]*)\}\}/g;
@@ -1311,25 +1335,9 @@ function sectionHeadingCountRefinement(
   }
 }
 
-/**
- * [#43131] The `group` of a `record:details` section that draws THE REST: every
- * declared field group no other section of the block names, each under its own
- * heading, then the ungrouped fields. A field another section lists by name is
- * not drawn again. It is what lets an authored page show the fields another
- * package adds to the object, without the page naming them.
- *
- * The spelling and the rules are `relatedLists`' (`RELATED_LISTS_REMAINDER`,
- * #41411): written bare (`{ group: '*' }`, no other key), at most once, at any
- * position, and drawn where it stands. Only `record:details` takes it: a form
- * section's `group` stays {@link SectionGroupKeySchema}.
- */
-export const SECTION_GROUPS_REMAINDER = '*' as const;
-
-/** Is this `record:details` section the remainder section `{ group: '*' }` ({@link SECTION_GROUPS_REMAINDER})? */
-export function isSectionGroupsRemainder(section: unknown): boolean {
-  return typeof section === 'object' && section !== null
-    && (section as { group?: unknown }).group === SECTION_GROUPS_REMAINDER;
-}
+// [#42813] Declared in the zod-free `./section-groups-remainder`, so the renderer that draws
+// the remainder reads them without this schema.
+export { SECTION_GROUPS_REMAINDER, isSectionGroupsRemainder } from './section-groups-remainder';
 
 /**
  * {@link SectionGroupKeySchema}'s grammar, or the remainder `'*'`. One pattern
@@ -1357,7 +1365,7 @@ function refuseKeysBesideRemainder(section: Record<string, unknown>, ctx: z.Refi
       path: [key],
       message:
         `\`${key}\` cannot be written beside \`group: '${SECTION_GROUPS_REMAINDER}'\`. '${SECTION_GROUPS_REMAINDER}' draws every field no other `
-        + 'section of this block draws, each group under its own heading, so it is written alone: '
+        + 'section draws, each group under its own heading, so it is written alone: '
         + `\`{ group: '${SECTION_GROUPS_REMAINDER}' }\`. `
         + (key === 'fields'
           ? 'To place these fields yourself, list them in a section of their own.'
@@ -1391,8 +1399,8 @@ const recordDetailsSectionGroupReference = sectionGroupReferenceRefinement({
   // (`objects.<object>._sections.<key>.label`) — a second name would give the
   // same section two lookup identities.
   //
-  // NOT in the list, deliberately: `columns`, `hideEmpty`, `showBorder`,
-  // `headerColor`. Those are how THIS page lays the section out and the group
+  // NOT in the list, deliberately: `columns`, `hideEmpty`, `imageSize`,
+  // `showBorder`, `headerColor`. Those are how THIS page lays the section out and the group
   // declares nothing about them, so there is no second source to create.
   derivedKeys: ['name', 'label', 'icon', 'description', 'collapsible', 'defaultCollapsed'],
 });
@@ -1470,10 +1478,10 @@ export const RecordDetailsProps = strictObject({
      * reports one that resolves to no declared group.
      *
      * [#43131] `'*'` is the one value that names no group: the rest
-     * ({@link SECTION_GROUPS_REMAINDER}).
+     * ({@link SECTION_GROUPS_REMAINDER}), counted over the page (#45872).
      */
     group: RecordDetailsSectionGroupSchema.optional().describe(
-      'Field group key (snake_case) whose members and presentation this section inherits, from the object\'s `fieldGroups` (ADR-0085 §5 `deriveFieldGroupLayout`). Mutually exclusive with `fields`, and with every key the group itself declares (`name`, `label`, `icon`, `description`, `collapsible`, `defaultCollapsed`). Must name a declared group — checked by reference diagnostics. The one other value is `\'*\'`, the rest: `{ group: \'*\' }`, with no other key, draws at its place every declared group no other section names, each under its own heading, then the ungrouped fields. A field another section lists by name is not drawn again, and `hideFields` and field permissions apply. Written at most once. A block that holds it and has no field left to draw takes no space on the page, unless `showHeader` is on or the record has an approval status to show.',
+      'Field group key (snake_case) whose members and presentation this section inherits, from the object\'s `fieldGroups` (ADR-0085 §5 `deriveFieldGroupLayout`). Mutually exclusive with `fields`, and with every key the group itself declares (`name`, `label`, `icon`, `description`, `collapsible`, `defaultCollapsed`). Must name a declared group — checked by reference diagnostics. The one other value is `\'*\'`, the rest: `{ group: \'*\' }`, with no other key, draws at its place every declared group no other section names, each under its own heading, then the ungrouped fields. A field another section lists by name is not drawn again, and `hideFields` and field permissions apply. The other sections are those of this block and of every other `record:details` block on the page that shows the same record: the page\'s record, or the same `dataSource`. Every such block counts, in a closed tab or a container too, and so does a block or a group hidden on this record: what a block names or would draw stays its own, also where its `hideFields` drops it. A block with no `sections` counts with the `fields` (or the object\'s `highlightFields`) it draws. Written at most once in a block; when several blocks of the page hold it, the first one in page order (the order in which the metadata lists the blocks, regions included) draws the rest, also from a closed tab; one hidden on this record or from this reader leaves it to the next. A `visibleWhen` in front of an earlier such block, its own or a container\'s, is read where the later block stands, so write it with what both places have (`current_user`, `page`, and `record` on blocks of the page\'s record): one that needs what only its own place gives (`data` of a container with an API binding, a tab\'s own row fields, or the page\'s `record` before a block bound to another record) reads as not met there, and both draw the rest; if the later block stands inside a `data` of its own, that one is read, and neither may draw it. A block that holds it and has no field left to draw takes no space on the page, unless `showHeader` is on or the record has an approval status to show.',
     ),
     /**
      * Field names shown in this section, in order.
@@ -1524,6 +1532,13 @@ export const RecordDetailsProps = strictObject({
      * The accept set is unchanged; only the read-mode meaning moved.
      */
     hideEmpty: z.boolean().optional().describe('Whether this section disappears when ALL its fields are empty (renderer default: on — it then renders nothing at all: no heading, no skeleton). It is hidden while the reader hides empty fields: its empty fields are counted by the empty-fields toggle that ends the record page\'s field list, and showing empty fields there, or a remembered per-object choice to show them elsewhere, draws the section in its place (outside the field list with no remembered choice it stays hidden), the same for an authored `true` and the default; a print page keeps it hidden. Set `false` to keep it on an all-empty record (e.g. a brand-new one): in read-only mode the details body names it in the one line that closes the body, beside every other all-empty section kept this way, and expanding that line renders each in its place as its heading plus one fold row that counts the empty fields and reveals them on request — the same fold a partly-filled section uses; in edit mode it renders every field as an editable row.'),
+    /**
+     * [#45681] How large this section draws the pictures of its image and
+     * signature fields. The words are the gallery's `cardSize` ones; only the
+     * two this block draws are declared. No schema default, for the
+     * `maxVisible` reason given above: the fallback is the renderer's.
+     */
+    imageSize: z.enum(['small', 'large']).optional().describe('How large this section draws the pictures of its `image` and `signature` fields (renderer default: `small`). `small` draws a thumbnail, cropped to a square, and for a field with several pictures the first three and "+N". `large` draws every picture, whole and not cropped, two beside each other across the full width of the section, on the screen and on a printed page alike. An `avatar` field is not affected.'),
     /** Collapsible card. Initial state is expanded; the toggle is the heading. */
     collapsible: z.boolean().optional().describe('Render this section as a collapsible card — the heading becomes a chevron toggle, initially expanded (renderer default: off).'),
     /** Card chrome; the renderer derives it from the presence of a title. */
@@ -1654,7 +1669,7 @@ export const RecordDetailsProps = strictObject({
     }
     recordDetailsSectionGroupReference(section, ctx);
     sectionHeadingCountRefinement(section, ctx);
-  })).superRefine(refuseRepeatedSectionGroupsRemainder).optional().describe('Field groups rendered as the detail body, in order. Object form: `{ name?, label?, columns?, fields, hideEmpty?, collapsible?, showBorder?, defaultCollapsed?, icon?, description?, headerColor?, count? }` — or the group-reference form `{ group, columns?, hideEmpty?, showBorder?, headerColor? }`, which inherits members and presentation from the object\'s `fieldGroups` entry (ADR-0085 §5) — or `{ group: \'*\' }`, written once and alone, which draws every declared group no other section names, then the ungrouped fields, a field another package adds included. `count: { field }` shows how many values a multi-value field holds in the heading, through its `{{ count }}` hole.'),
+  })).superRefine(refuseRepeatedSectionGroupsRemainder).optional().describe('Field groups rendered as the detail body, in order. Object form: `{ name?, label?, columns?, fields, hideEmpty?, imageSize?, collapsible?, showBorder?, defaultCollapsed?, icon?, description?, headerColor?, count? }` — or the group-reference form `{ group, columns?, hideEmpty?, imageSize?, showBorder?, headerColor? }`, which inherits members and presentation from the object\'s `fieldGroups` entry (ADR-0085 §5) — or `{ group: \'*\' }`, written once and alone, which draws every declared group no other section names, then the ungrouped fields, a field another package adds included. `count: { field }` shows how many values a multi-value field holds in the heading, through its `{{ count }}` hole.'),
   fields: z.array(z.string()).optional().describe('Explicit field list to display (optional, overrides highlightFields)'),
   /**
    * Field names to omit from the body, applied to both `fields` and every
@@ -2492,7 +2507,7 @@ export type RecordAlertAction = z.input<typeof RecordAlertActionSchema>;
  *
  * Two deliberate departures from this file's own defaults:
  *
- * - `guidanceSets` carries only `COMPONENT_NODE_KEYS_GUIDANCE`, because this
+ * - `guidanceSets` carries only `COMPONENT_NODE_GUIDANCE`, because this
  *   is the one record component whose PROPS carry a real visibility predicate:
  *   the renderer evaluates `properties.visible` (via `toPredicateInput` +
  *   `useCondition` — the same pipeline as every action button), so `visible`
@@ -2514,7 +2529,7 @@ export type RecordAlertAction = z.input<typeof RecordAlertActionSchema>;
 export const RecordAlertProps = strictObject({
   surface: 'this `record:alert`',
   history: PROPS_HISTORY,
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: {
     // ADR-0089 made `visibleWhen` canonical for the component-NODE predicate,
     // and `visibility` is the pre-ADR-0089 page spelling — an author bringing
@@ -2665,6 +2680,15 @@ const AMOUNT_FIELD_EMPTY =
   + 'which needs it) to draw no total.';
 
 /**
+ * [#45681] `hideEmpty` on a `record:line_items` that takes input: the hidden
+ * block would take the Add button of the first line with it.
+ */
+const HIDE_EMPTY_WITHOUT_READONLY =
+  '`hideEmpty: true` needs `readonly: true` beside it. In a table that takes input the block holds the Add '
+  + 'button for the first line, so leaving the empty block out would leave no way to add one. Add '
+  + '`readonly: true`, or delete `hideEmpty`.';
+
+/**
  * [#41466] A child-collection entry that saves a sum to the parent names the
  * child column it sums. `totalField` is the PARENT field the sum is written
  * to on save; `amountField` is the CHILD column summed. Both
@@ -2755,8 +2779,9 @@ function totalFieldWithoutAmountFieldRefusal(surface: string, keptColumn: string
  * nothing derives them (the entry auto-detects the FK and derives the
  * columns; this panel queries `{ [relationshipField]: parentId }` and draws
  * only the authored `columns`), and `childObject` is optional because the
- * component-level `dataSource` binding can supply it instead. `title` is a
- * plain string because the panel draws it as a React child.
+ * component-level `dataSource` binding can supply it instead. `title` is an
+ * {@link I18nLabelSchema}, as `record:related_list.title` is (#44946): the
+ * panel resolves it with `pickLocalized` against the session language.
  */
 export const RecordLineItemsProps = lazySchema(() => strictObject({
   surface: 'this `record:line_items`',
@@ -2812,10 +2837,17 @@ export const RecordLineItemsProps = lazySchema(() => strictObject({
     .describe("Numeric child column summed for the running total and for the `totalField` rollup; an empty string is refused. Required with `totalField`: no column is summed for its name, so a panel with no `amountField` draws no running total and saves no parent total"),
   totalField: z.string().optional()
     .describe('Parent field to receive the rolled-up sum on save. Requires `amountField`, the child column summed: `totalField` alone is refused'),
-  title: z.string().optional()
-    .describe('Panel title. A literal string rendered as-is in every locale (no inline locale map — the panel renders it as a React child); renderer default: the localized "Line Items"'),
+  title: I18nLabelSchema.optional()
+    .describe('Panel title — a string or an inline locale map ({ en, "zh-CN", … }), resolved to the current language at render (pickLocalized); renderer default: the localized "Line Items"'),
   readonly: z.boolean().optional()
     .describe('Render the grid read-only: cells locked, no Save button, and no adding or removing lines (renderer default: editable)'),
+  /**
+   * [#45681] The word a `record:details` section and `record:reference_rail`
+   * use. Refused without `readonly: true`: in a grid that takes input, its Add
+   * button is the way to the first line.
+   */
+  hideEmpty: z.boolean().optional()
+    .describe('Leave the whole block out, its title included, when it has no line to show (renderer default: off, the title, the column headings and "No items" are drawn). It is left out only after the lines were read and there is none: while they load, and when they could not be read, the block is drawn. Requires `readonly: true`'),
   minRows: z.number().optional().describe('Minimum number of rows'),
   maxRows: z.number().optional().describe('Maximum number of rows'),
   filter: z.array(ViewFilterElementSchema).optional()
@@ -2827,7 +2859,10 @@ export const RecordLineItemsProps = lazySchema(() => strictObject({
 }).refine(dependentRequired({ totalField: ['amountField'] }), totalFieldWithoutAmountFieldRefusal(
   'this `record:line_items`',
   '`amountField: \'amount\'` keeps the column a `totalField` alone used to sum',
-)));
+)).refine((props) => props.hideEmpty !== true || props.readonly === true, {
+  path: ['hideEmpty'],
+  error: () => HIDE_EMPTY_WITHOUT_READONLY,
+}));
 /** Author state (ADR-0122: the bare name is the author state). */
 export type RecordLineItemsProps = z.input<typeof RecordLineItemsProps>;
 /**
@@ -3090,7 +3125,7 @@ export const ElementTextPropsSchema = lazySchema(() => strictObject({
   )
     .optional().default('body').describe('Text style variant'),
   align: z.enum(['left', 'center', 'right'])
-    .optional().default('left').describe('Text alignment'),
+    .optional().describe('Text alignment. A written side is kept in every language; omitted, the text starts on the side the language is read from'),
   /** ARIA accessibility */
   aria: AriaPropsSchema.optional().describe('ARIA accessibility attributes'),
 }));
@@ -3793,7 +3828,8 @@ function refuseActionBlockDestructiveVariant(subject: string): string {
   return `${subject} \`variant: 'destructive'\` was renamed \`'danger'\` in @objectstack/spec 18: an action has one `
     + 'spelling for a destructive variant, the one `ActionSchema.variant` and the action runner use. Write '
     + "`variant: 'danger'`: it draws the same destructive button, and the confirm question asks through the "
-    + 'destructive confirm button. Run `os migrate meta --from 17 --write` to rewrite existing sources.';
+    + 'destructive confirm button. Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; '
+    + '`--write` applies the ones it can prove, and you apply the rest by hand.';
 }
 
 /**
@@ -4294,7 +4330,7 @@ const ACTION_NODE_GUIDANCE = {
 export const ActionButtonPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:button`',
   history: actionBlockHistory('action:button'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: ACTION_NODE_ALIASES,
   guidance: ACTION_NODE_GUIDANCE,
 }, {
@@ -4403,7 +4439,7 @@ export type ActionButtonPropsParsed = z.infer<typeof ActionButtonPropsSchema>;
 export const ActionIconPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:icon`',
   history: actionBlockHistory('action:icon'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: ACTION_NODE_ALIASES,
   guidance: {
     ...ACTION_NODE_GUIDANCE,
@@ -4802,7 +4838,7 @@ const actionMenuMember = () => (actionMenuMemberOnce ??= buildActionMenuMember()
 export const ActionGroupPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:group`',
   history: actionBlockHistory('action:group'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: { visibleWhen: 'visible', visibility: 'visible' },
   guidance: {
     name: '`action:group` reads no group-level `name` — nothing renders, forwards or keys on it. '
@@ -4865,7 +4901,7 @@ export type ActionGroupPropsParsed = z.infer<typeof ActionGroupPropsSchema>;
 export const ActionMenuPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:menu`',
   history: actionBlockHistory('action:menu'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: { visibleWhen: 'visible', visibility: 'visible' },
 }, {
   actions: z.array(actionMenuMember()).optional()
@@ -6030,16 +6066,17 @@ const ObjectMetricDrillDownSchema = lazySchema(() => strictObject({
  * labels the derived trend with `compareToTrendLabelKey(compareTo, filter)`;
  * both dispatch on `compareTo.kind === 'previousYear'` and treat every other
  * value as `previousPeriod`. The same module's header records `dimension` as
- * "deliberately never read on this path": this inline tile shifts
- * the date macros in its own `filter`, while a dashboard widget's dataset path
- * hands `dimension` to the analytics executor, which shifts that time
- * dimension's window.
+ * "deliberately never read on this path": this inline tile compares the window
+ * its own `filter` resolves to with the one before it (`previousWindow`,
+ * `shared/previous-window.ts`: the rule the executor reads too), while a
+ * dashboard widget's dataset path hands `dimension` to the analytics executor,
+ * which moves that time dimension's window.
  *
  * So `kind` is the dashboard widget comparison's own member, by reference
  * (`DashboardWidgetSchema.shape.compareTo` — the executor's two kinds, the same
  * def), and `dimension` is REFUSED BY NAME with that prescription, rather than
  * accepted and ignored: an author who writes `dimension: 'close_date'`
- * expecting that column's window to shift would get the filter's macro window
+ * expecting that column's window to move would get the filter's own window
  * instead, with no report.
  */
 const ObjectMetricCompareToSchema = lazySchema(() => strictObject({
@@ -6056,10 +6093,10 @@ const ObjectMetricCompareToSchema = lazySchema(() => strictObject({
   guidance: {
     dimension:
       '`dimension` is not read on a metric tile: it names the dataset time dimension the analytics executor '
-      + 'shifts on a dashboard widget\'s dataset path, while this tile runs its own aggregate and shifts the date '
-      + 'macros in its own `filter` (`{current_quarter_start}` becomes `{last_quarter_start}` for '
-      + '`previousPeriod`; the same window one year back for `previousYear`). Delete the key — the comparison '
-      + 'window is the one the tile\'s `filter` resolves to, so state that window there with date macros.',
+      + 'shifts on a dashboard widget\'s dataset path, while this tile runs its own aggregate and compares the '
+      + 'window its own `filter` resolves to: `previousPeriod` steps a window of whole calendar months back by that '
+      + 'many months and any other window by its number of days, and `previousYear` reads the same window one '
+      + 'calendar year back. Delete the key and state the window in the tile\'s `filter`, with a start and an end.',
   },
 }, {
   kind: DashboardWidgetSchema.shape.compareTo.unwrap().shape.kind,
@@ -6198,7 +6235,7 @@ export const ObjectMetricPropsSchema = lazySchema(() => strictObject({
    * comparison's by reference; `dimension` is refused by name.
    */
   compareTo: ObjectMetricCompareToSchema.optional()
-    .describe("Period-over-period comparison `{ kind }` — `previousPeriod` or `previousYear`, shifting the date macros in the tile's own `filter`. `dimension` is refused: this tile never reads a dataset time dimension"),
+    .describe("Period-over-period comparison `{ kind }` — `previousPeriod` (the window just before the one the tile's own `filter` states: whole calendar months step back by that many months, any other window by its number of days) or `previousYear` (the same window one calendar year back, written with date macros or with dates; beside a window of dates, a macro that closes no window is a condition and stays). Windows of dates on two fields, with no window of macros, draw no comparison. Without a window with a start and an end `previousPeriod` draws none, and neither does `previousYear` unless the filter holds a date macro, which then moves one year back. `dimension` is refused: this tile never reads a dataset time dimension"),
   /**
    * [#27347] Which direction of change is good news for the tile's number —
    * the dataset measure's {@link DatasetMeasurePolarity}, BY REFERENCE: one
@@ -6757,7 +6794,7 @@ const OBJECT_FORM_LAYOUT_RETIRED: ReadonlyMap<string, string> = new Map([
 // `form-view-presentation-types-removed` conversion (ADR-0087 D2) deletes the
 // member and strips the keys from every `object-form` page component.
 const OBJECT_FORM_SPLIT_FIX =
-  'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const OBJECT_FORM_TYPE_RETIRED = {
   split:
@@ -7538,7 +7575,7 @@ export const ObjectFormPropsSchema = lazySchema(() => strictObject({
   submitBehavior: FormViewSchema.shape.submitBehavior
     .describe("What happens after a successful submit — the same block a form view's `submitBehavior` declares: `{ kind: 'thank-you', title?, message? }`, `{ kind: 'redirect', url, delayMs? }` (a relative `url`, interpolating declared record fields as `{{record.field_name}}`), `{ kind: 'continue' }` or `{ kind: 'next-record' }`. Takes precedence over `navigateOnSuccess` and `resetOnSuccess`"),
   successMessage: I18nLabelSchema.optional().describe('Toast message on successful submit'),
-  resetOnSuccess: z.boolean().optional().describe('Reset the form after a successful submit'),
+  resetOnSuccess: z.boolean().optional().describe("`true` clears a create form after a save, for another entry, when it declares no `submitBehavior`. Left out, a `mode: 'create'` form placed in a page clears as well and shows a line naming the new record, unless it declares `submitBehavior` or `navigateOnSuccess`; a tabbed form reads neither, so it clears then too. `false` keeps the saved values. A `formType` 'drawer' or 'modal' form does not read this key"),
   /**
    * [#21464] Typed to the read: `resolveSuccessNavigate` (called from both
    * form renderers' submit paths; read points recorded in
@@ -8252,8 +8289,9 @@ const OBJECT_TREE_FLAT_CONFIG_GUIDANCE: readonly KeySetGuidance[] = [
  * parent-field detection), `filter` (read once through `useResolvedFilter`,
  * which resolves its context tokens — objectui#10666 — and holds the result:
  * it is sent to `$filter` on the object fetch and on the inline `value`
- * provider's `ValueDataSource` query, objectui#9136's), `tree` (the nested
- * config block `getTreeConfig` reads, and the registration's declared
+ * provider's `ValueDataSource` query, objectui#9136's), `sort` (through
+ * `convertSortToQueryParams` to `$orderby`, on the same two queries), `tree`
+ * (the nested config block `getTreeConfig` reads, and the registration's declared
  * `{ name: 'tree', type: 'object' }` input) and `navigation` (handed to
  * `useNavigationOverlay`, typed since objectui#11168 slice 3).
  *
@@ -8283,10 +8321,7 @@ const OBJECT_TREE_FLAT_CONFIG_GUIDANCE: readonly KeySetGuidance[] = [
  * which `ViewData` cannot publish (a discriminated union over OBJECT variants),
  * for which `staticData` is this block's declared door, and which the renderer
  * itself no longer accepts from an authored node (see the host-prop read
- * above); `sort` — this renderer's fetch carries `$filter`, `$top` and
- * `$expand` and NO `$orderby`, the inline query carries `$filter` and `$top`
- * only, and nothing else reads an order, so declaring one would publish a key
- * with no read site; a row cap, for the same reason `object-gantt` declares
+ * above); a row cap, for the same reason `object-gantt` declares
  * none (the `$top` is the platform ceiling, spread in as core's
  * `nonGridRowCeilingQuery()` on both queries, marked "⛔ Not authorable"); and
  * `filter.tree`, the legacy stash — ⚠️ no longer read: objectui#9549 deleted
@@ -8353,6 +8388,9 @@ export const ObjectTreePropsSchema = lazySchema(() => strictObject({
     }),
   }).optional()
     .describe('Base query filter — the ViewFilterRule array form `[{ field, operator, value }, ...]`, the one filter orthography every `filter` door in this map shares; lowered to the wire `$filter`. The MongoDB-style record form is refused — see migration `element-data-source-and-object-block-filter-rule-array`'),
+  /** Row order — the platform's one `SortItem` array orthography, as on `object-gantt`. */
+  sort: z.array(SortItemSchema).optional()
+    .describe('Row order for the fetched and the inline rows — the SortItem array form `[{ field, order }, ...]`, the one sort orthography every declared `sort` door on this platform shares; lowered to the wire `$orderby`. A child stays under its parent: the records under one parent, and the roots, are each drawn in this order'),
   tree: TreeConfigSchema.optional()
     .describe('Tree/hierarchy configuration, the author face — the same block `ListViewSchema.tree` declares: { parentField?, labelField?, fields?, defaultExpandedDepth? }. `parentField` auto-detects from the object schema when omitted'),
   /**

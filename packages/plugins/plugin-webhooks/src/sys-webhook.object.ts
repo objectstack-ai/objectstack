@@ -1,6 +1,14 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { ObjectSchema, Field } from '@objectstack/spec/data';
+import { P } from '@objectstack/spec';
+
+/**
+ * Stored `triggers` text that names no trigger: empty or blank, a JSON list of
+ * nothing (`[]`, `[""]`), or commas alone. The auto-enqueuer reads text by the
+ * same rules (`AutoEnqueuer.parseRow`) and finds no trigger in any of them.
+ */
+const NO_TRIGGER_TEXT = '^[\\s,\\[\\]"]*$';
 
 /**
  * sys_webhook — Outbound HTTP integration configuration (runtime).
@@ -423,6 +431,47 @@ export const SysWebhook = ObjectSchema.create({
 
     updated_at: Field.datetime({ label: 'Updated At', required: false, group: 'System' }),
   },
+
+  // An active webhook with no trigger never sends anything: the auto-enqueuer
+  // drops such a row with a warning only the server log shows (rule
+  // `webhook/without-triggers`), while Setup lists it as active. Refused at the
+  // record door, as the metadata door (`webhook/without-triggers` in
+  // `validateFunctionalCompleteness`) refuses it at save and publish.
+  //
+  // Declared, not a hook: the engine evaluates validation rules on every write
+  // path, the form and the data API alike, and a `cross_field` error attaches to
+  // its first listed field, so the form shows it on Triggers.
+  //
+  // ⛔ The `previous` clause is what keeps old rows writable. A row stored
+  // before this rule existed, active with no trigger, can still be read,
+  // repaired, switched off, deleted and edited on another key; the boot's
+  // secret migration updates such rows too, and must not start to fail. The
+  // rule judges only the writes that MAKE the shape: an insert (`previous` is
+  // null there), switching a webhook on, or clearing the triggers of an active
+  // one. The same answer the metadata door gives a webhook already live.
+  //
+  // "No trigger" covers every stored form the auto-enqueuer reads: absent,
+  // an empty list, and the older text forms when they name nothing (empty or
+  // blank text, `[]`, a bare comma list). Text naming a trigger
+  // (`create,update`, `["create"]`) counts as having one. The test is spelled
+  // so it cannot fault on any of those forms: a rule that faults refuses the
+  // write.
+  validations: [
+    {
+      type: 'cross_field',
+      name: 'active_webhook_has_trigger',
+      label: 'An active webhook has at least one trigger',
+      description:
+        'An active webhook with no trigger never sends anything. Judged on insert, on switching a webhook on, '
+        + 'and on clearing the triggers of an active one.',
+      fields: ['triggers', 'active'],
+      condition: P`record.active == true && (isBlank(record.triggers) || (type(record.triggers) == string && matches(record.triggers, ${NO_TRIGGER_TEXT}))) && (previous == null || previous.active != true || !(isBlank(previous.triggers) || (type(previous.triggers) == string && matches(previous.triggers, ${NO_TRIGGER_TEXT}))))`,
+      severity: 'error',
+      message:
+        'Choose at least one trigger. An active webhook with no trigger never sends anything. '
+        + 'To keep it without triggers, switch Active off.',
+    },
+  ],
 
   indexes: [
     // [#8554] Scope spelled EXPLICITLY (ADR-0120 D1). On a DECLARED index bare

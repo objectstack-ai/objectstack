@@ -30,6 +30,8 @@ const FAMILIES = [
   'home',
   'connectAgent',
   'aiModelStatus',
+  // objectstack#43981 — Setup → Users, the line above the list.
+  'console.objectView.managedUsers',
 ] as const;
 
 /** "This / the said environment", the phrasing the ruling retires here. */

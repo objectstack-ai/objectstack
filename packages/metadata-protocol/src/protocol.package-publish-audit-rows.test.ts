@@ -172,13 +172,12 @@ type Harness = {
      *
      * [#8594] `advanceActiveOnRead` arms an OPTIMISTIC-LOCK race instead of a
      * driver fault: a rival author advancing the active row in the window
-     * between the two reads `promoteDraft` makes (`get` for the parent version,
-     * then `put`'s own read inside its transaction), which is exactly the
-     * 409 `METADATA_CONFLICT` the repository raises. Scoped to package-scoped
-     * active reads, and armed on the SECOND one of the name: [#29414] the
-     * pre-flight `commitItems` scan reads the publishing package's active row
-     * too (it read any package's before), and it runs before the promotion,
-     * so it must not consume the one-shot.
+     * between the two reads a publish makes of the item's rows (the one the
+     * promotion is judged beside, whose active row is the parent, then the
+     * write's own inside its transaction), which is exactly the
+     * 409 `METADATA_CONFLICT` the repository raises. Consumed by the first
+     * read of ALL the item's rows ([#44844]): the pre-flight `commitItems`
+     * scan reads the active row alone, so it cannot take the one-shot.
      */
     faults: { failMetadataWriteFor?: string; advanceActiveOnRead?: string };
     /** Audit rows that LANDED and were not rolled back. */
@@ -193,8 +192,6 @@ type Harness = {
 
 function makeStubEngine(opts: { failAudit?: boolean } = {}): Harness {
     const faults: { failMetadataWriteFor?: string; advanceActiveOnRead?: string } = {};
-    /** [#29414] The names whose pre-flight plan read has passed (see `advanceActiveOnRead`). */
-    const planReadPassed = new Set<string>();
     const rows = new Map<string, Row>();
     const historyRows: HistoryRow[] = [];
     const commitRows: any[] = [];
@@ -239,24 +236,6 @@ function makeStubEngine(opts: { failAudit?: boolean } = {}): Harness {
             if (table === 'sys_metadata_commit') return null;
             const hit = findRow(opts2.where);
             if (!hit) return null;
-            // [#8594] The rival author lands BETWEEN the two reads. THIS read is
-            // answered with the row as it stood (the snapshot below), and the
-            // stored row is advanced immediately after — so the next read, the
-            // one `put` makes inside its own transaction, sees a different
-            // checksum, the parent-version check fails, and the repository
-            // raises the ConflictError that really produces `metadata_conflict`.
-            if (faults.advanceActiveOnRead === hit.row.name
-                && opts2.where?.state === 'active'
-                && 'package_id' in (opts2.where ?? {})) {
-                if (!planReadPassed.has(hit.row.name)) {
-                    planReadPassed.add(hit.row.name);
-                    return hit.row;
-                }
-                delete faults.advanceActiveOnRead;
-                const asItStood = { ...hit.row };
-                hit.row.checksum = 'sha256:advanced_by_a_rival';
-                return asItStood;
-            }
             return hit.row;
         },
         async find(table: string, opts2: { where: Record<string, unknown>; orderBy?: any; limit?: number }) {
@@ -273,7 +252,22 @@ function makeStubEngine(opts: { failAudit?: boolean } = {}): Harness {
                 return historyRows.filter((h) => matchesHistory(h, opts2.where));
             }
             if (table === 'sys_metadata_commit') return [];
-            return Array.from(rows.values()).filter((r) => matchesMetadataWhere(r, opts2.where));
+            const hits = Array.from(rows.values()).filter((r) => matchesMetadataWhere(r, opts2.where));
+            // [#8594] The rival author lands BETWEEN the two reads. THIS read is
+            // answered with the rows as they stood (the snapshot below), and the
+            // stored active row is advanced immediately after — so the next read,
+            // the one the write makes inside its own transaction, sees a different
+            // checksum, the parent-version check fails, and the repository
+            // raises the ConflictError that really produces `metadata_conflict`.
+            if (faults.advanceActiveOnRead !== undefined
+                && faults.advanceActiveOnRead === opts2.where?.name
+                && opts2.where?.state === undefined) {
+                delete faults.advanceActiveOnRead;
+                const asTheyStood = hits.map((r) => ({ ...r }));
+                for (const r of hits) if (r.state === 'active') r.checksum = 'sha256:advanced_by_a_rival';
+                return asTheyStood;
+            }
+            return hits;
         },
         async insert(table: string, data: Record<string, unknown>) {
             if (table === 'sys_metadata_audit') {
@@ -890,7 +884,7 @@ describe('[#8594] a refused publish leaves the INNER verdict, in its own vocabul
     // The card's other inner verdict. `recordOptimisticConflictAudit` sat in the
     // same place with the same fate, and no case anywhere measured it on the
     // batch route: the 409 is raised by the repository's parent-version check,
-    // which needs a real rival write between `promoteDraft`'s two reads (see
+    // which needs a real rival write between the publish's two reads (see
     // `advanceActiveOnRead`), not an injected error.
     it('a batch refused by a 409 CONFLICT leaves a `metadata_conflict` row — and still promotes nothing', async () => {
         const h = makeStubEngine();

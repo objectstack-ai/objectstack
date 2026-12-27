@@ -38,7 +38,9 @@ vi.mock('../../context/RecentItemsProvider.js', () => ({
   useRecentItems: () => ({ recentItems: recent.items }),
 }));
 vi.mock('./packages-io.js', () => ({
-  fetchListedPackageIds: () => listed.read(),
+}));
+vi.mock('./packageSummaryRead.js', () => ({
+  fetchListedPackageSummaries: () => listed.read(),
 }));
 
 import { StudioEntryRedirect } from './StudioEntryRedirect';

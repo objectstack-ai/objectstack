@@ -180,4 +180,18 @@ describe('RecordTabRow (objectstack#27524, Target 8)', () => {
     expect(document.activeElement).toBe(tab('task.lead_id'));
     expect(screen.getByRole('tablist').getAttribute('aria-label')).toBe('Record tabs');
   });
+
+  it('in a right-to-left page ← goes to the next tab and → back (objectstack#44399)', () => {
+    render(
+      <div style={{ direction: 'rtl' }}>
+        <RecordTabRow tabs={TABS.slice(0, 3)} activeId="overview" onSelect={vi.fn()} />
+      </div>,
+    );
+    const tab = (id: string) => document.querySelector(`[data-record-tab="${id}"]`) as HTMLButtonElement;
+    act(() => tab('overview').focus());
+    fireEvent.keyDown(tab('overview'), { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(tab('timeline'));
+    fireEvent.keyDown(tab('timeline'), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(tab('overview'));
+  });
 });

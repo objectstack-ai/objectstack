@@ -8,6 +8,7 @@
 // above `ObjectStackProtocolImplementation`; only the imports and the export list at the foot
 // are new. `protocol.ts` re-exports what it exported.
 import { judgePermissionSetOwnerBinding } from '@objectstack/spec/security';
+import { isPullOnlyJob } from '@objectstack/spec/system';
 import { overlaySchemaDeclaredKey } from './protocol-meta-type-schema.js';
 import type { MetadataIssueEntry } from './protocol-metadata-issues.js';
 
@@ -156,6 +157,54 @@ export function runtimeHookWithoutBodyRefusal(
     ) as Error & { code: 'VALIDATION_ERROR'; status: 400 };
     err.code = 'VALIDATION_ERROR';
     err.status = 400;
+    return err;
+}
+
+/**
+ * [ADR-0153 D11, #32063] The refusal of a `job` this door cannot make run.
+ *
+ * Two shapes, asked in this order, in draft and in publish mode, and again of a
+ * version a restore is about to make active:
+ *
+ *  - **A job that runs code** (`body` or `handler`, alone or beside a `pull`):
+ *    `VALIDATION_ERROR` / 400, the envelope of the hook refusal above. A code
+ *    job ships in a package, where it is reviewed with the package; the runtime
+ *    door takes the declarative run form alone ({@link isPullOnlyJob}).
+ *  - **Any job, on a deployment that schedules no stored job**:
+ *    `NOT_IMPLEMENTED` / 501. `scheduled` says whether the host composed the
+ *    bridge that schedules a stored job, which is the `job` mutation projector.
+ *    Without it the row would parse, save and never run, and nothing would say
+ *    so. `refusal: true` keeps the sentence on a 5xx answer.
+ *
+ * A managed package install never reaches this door, so a package keeps the
+ * `body` and `handler` jobs it ships.
+ */
+export function runtimeJobRefusal(
+    singularType: string,
+    item: unknown,
+    saveName: string,
+    scheduled: boolean,
+): (Error & { code: 'VALIDATION_ERROR' | 'NOT_IMPLEMENTED'; status: 400 | 501; refusal?: true }) | undefined {
+    if (singularType !== 'job') return undefined;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined;
+    if (!isPullOnlyJob(item)) {
+        const err = new Error(
+            `Invalid job: '${saveName}' must run a \`pull\` and nothing else. Give it \`pull: { mapping: '<mapping name>' }\` `
+            + 'and remove `body` and `handler`. A job that runs code is authored in a package (`defineStack({ jobs })`), '
+            + 'never through the metadata API.',
+        ) as Error & { code: 'VALIDATION_ERROR'; status: 400 };
+        err.code = 'VALIDATION_ERROR';
+        err.status = 400;
+        return err;
+    }
+    if (scheduled) return undefined;
+    const err = new Error(
+        `Job '${saveName}' is not saved: this deployment does not schedule jobs saved through the metadata API, so it would `
+        + 'never run. Ship the job in a package, or have the host compose `StoredPullJobsPlugin` (`@objectstack/runtime`).',
+    ) as Error & { code: 'NOT_IMPLEMENTED'; status: 501; refusal: true };
+    err.code = 'NOT_IMPLEMENTED';
+    err.status = 501;
+    err.refusal = true;
     return err;
 }
 

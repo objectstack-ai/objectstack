@@ -97,6 +97,7 @@ function arriveAt(url: string, signedIn: boolean): void {
 beforeEach(() => {
   vi.clearAllMocks();
   socialProps.current = null;
+  auth.getInvitation.mockImplementation(async () => INVITATION);
   auth.getInvitationPreview.mockImplementation(async () => PREVIEW);
   auth.acceptInvitationOneStep.mockImplementation(async () => ({ outcome: 'accepted', organizationId: 'org-42' }));
   served = {};
@@ -204,6 +205,33 @@ describe('AcceptInvitationPage — one-step acceptance (objectstack#34257)', () 
 
     expect(await screen.findByTestId('accept-invitation-verify-email')).toHaveTextContent(en.verifyEmailTitle);
     expect(screen.queryByTestId('accept-invitation-joined')).toBeNull();
+  });
+
+  it('back from a provider sign-in to an invitation revoked or expired meanwhile, the page says so (objectstack#43301)', async () => {
+    // What the server's two doors answer for either, by code and status.
+    auth.acceptInvitationOneStep.mockImplementation(async () => {
+      throw Object.assign(new Error('refused'), { code: 'INVALID_TOKEN', status: 400 });
+    });
+    auth.getInvitation.mockImplementation(async () => {
+      throw Object.assign(new Error('Invitation not found'), { code: 'INVITATION_NOT_FOUND', status: 400 });
+    });
+    arriveAt('/accept-invitation/inv-1?via=provider', true);
+
+    expect(await screen.findByText(builtInLocales.en.organization.errors.invitationNotFound)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.goToOrgs })).toBeInTheDocument();
+    expect(screen.queryByText(en.loading)).toBeNull();
+    expect(auth.acceptInvitationOneStep).toHaveBeenCalledTimes(1);
+  });
+
+  it('a redemption that fails while the invitation is still pending leaves the Accept button (objectstack#43301)', async () => {
+    auth.acceptInvitationOneStep.mockImplementation(async () => {
+      throw Object.assign(new Error('unavailable'), { status: 503 });
+    });
+    arriveAt('/accept-invitation/inv-1?via=provider', true);
+
+    expect(await screen.findByRole('button', { name: en.accept })).toBeInTheDocument();
+    expect(auth.acceptInvitationOneStep).toHaveBeenCalledTimes(1);
+    expect(auth.acceptInvitation).not.toHaveBeenCalled();
   });
 
   it('a signed-in visitor without the provider return keeps the Accept button path', async () => {

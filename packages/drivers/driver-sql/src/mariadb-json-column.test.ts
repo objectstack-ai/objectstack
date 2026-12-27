@@ -30,6 +30,13 @@ describe('[#43128] mariadbJsonColumns', () => {
     expect(asked[1]!.bindings).toEqual([null, 'orders']);
   });
 
+  it('[#43198] takes the check in either quote style, so a session under ANSI_QUOTES reads the same columns', async () => {
+    const { knex, asked } = connection(MARIADB, () => []);
+    await mariadbJsonColumns(knex, 'orders');
+    expect(asked[1]!.sql).toContain("CONCAT('json_valid(`', REPLACE(c.COLUMN_NAME, '`', '``'), '`)')");
+    expect(asked[1]!.sql).toContain(`CONCAT('json_valid("', REPLACE(c.COLUMN_NAME, '"', '""'), '")')`);
+  });
+
   it('reads the named database when one is given', async () => {
     const { knex, asked } = connection(MARIADB, () => []);
     await mariadbJsonColumns(knex, 'orders', 'legacy');

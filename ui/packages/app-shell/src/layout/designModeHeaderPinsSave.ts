@@ -38,18 +38,18 @@ import { useDesignModeRefusal, type DesignModeRefusal } from './designMode.js';
 import { type AuthoredLayers } from '../views/metadata-admin/authoredObjectBuffer.js';
 import {
   ensureCustomizationPackage,
-  fetchListedPackageManifests,
   listedCustomizationPairOf,
   type EnsuredCustomizationPackage,
-  type ListedPackageManifest,
+  type ListedPackageSummary,
 } from '../views/studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from '../views/studio-design/packageSummaryRead.js';
 import type { ObjectPins } from './designModeHeaderPinsModel.js';
 import { objectChangeKey } from './designModeObjectChange.js';
 import { saveObjectChange } from './designModeObjectSave.js';
 
 /** The doors the save goes through; the defaults are the console's own. */
 export interface ObjectPinsSaveDoors {
-  readonly listPackages: () => Promise<ReadonlyMap<string, ListedPackageManifest>>;
+  readonly listPackages: () => Promise<ReadonlyMap<string, ListedPackageSummary>>;
   readonly ensureCustomization: (basePackageId: string) => Promise<EnsuredCustomizationPackage>;
   readonly client: {
     layered: (type: string, name: string, options: { packageId?: string }) => Promise<unknown>;
@@ -99,7 +99,7 @@ export async function saveObjectPins(
 
 /** The console's doors, around `client` (`useMetadataClient()`). */
 export function consoleObjectPinsDoors(client: ObjectPinsSaveDoors['client']): ObjectPinsSaveDoors {
-  return { listPackages: fetchListedPackageManifests, ensureCustomization: ensureCustomizationPackage, client };
+  return { listPackages: fetchListedPackageSummaries, ensureCustomization: ensureCustomizationPackage, client };
 }
 
 /** The sentences an object refused at selection is said with, in the viewer's language. */
@@ -187,7 +187,7 @@ export function useObjectPinsRefusal(objectDef: { readonly name?: unknown; reado
             defaultValue: "This app's customization package cannot be written, so its header buttons cannot be changed here.",
           }),
         },
-        { listPackages: fetchListedPackageManifests, client: client as unknown as ObjectPinsSelectionDoors['client'] },
+        { listPackages: fetchListedPackageSummaries, client: client as unknown as ObjectPinsSelectionDoors['client'] },
       ),
     [objectName, packageId, walled, t, client],
   );

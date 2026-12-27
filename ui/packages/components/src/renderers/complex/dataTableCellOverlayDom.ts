@@ -41,16 +41,16 @@ function scrollBoxOf(td: HTMLElement): HTMLElement | null {
 }
 
 /**
- * The part of the table's box a cell can be seen in: inside the scroll box,
- * right of the frozen columns, left of the right-pinned ones, below the
- * sticky header.
+ * The part of the table's box a cell can be seen in: inside the scroll box
+ * and clear of its scrollbar (drawn on the left in a right-to-left page),
+ * between the frozen columns and the pinned ones, below the sticky header.
  */
 function visibleBoxOf(td: HTMLElement): { left: number; right: number; top: number; bottom: number } | null {
   const box = scrollBoxOf(td);
   if (!box) return null;
   const b = box.getBoundingClientRect();
-  let left = b.left;
-  let right = b.left + box.clientWidth;
+  let left = b.left + box.clientLeft;
+  let right = left + box.clientWidth;
   let top = b.top;
   const bottom = b.top + box.clientHeight;
   const row = td.parentElement;

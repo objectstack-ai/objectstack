@@ -68,6 +68,7 @@ import type { FilterCondition } from '../data/filter.zod.js';
 import type { ExecutionContext } from '../kernel/execution-context.zod.js';
 import type { EXPLAIN_BATCH_MAX_RECORD_IDS, ExplainDecision, ExplainOperation, ExplainRequest } from '../security/explain.zod.js';
 import type { EffectiveObjectPermission, ObjectAccessScope, PermissionSet } from '../security/permission.zod.js';
+import type { RecordDepth } from './sharing-service.js';
 
 /**
  * The context shape these methods accept.
@@ -99,8 +100,28 @@ export interface DelegableAdminScope {
   manageAssignments: boolean;
   /** Permission-set names the delegate may hand out. */
   assignablePermissionSets: string[];
-  /** Resolved subtree — root plus descendants when `includeSubtree`. */
+  /**
+   * Resolved subtree — root plus descendants when `includeSubtree` — of the
+   * units the scope gives in: a switched-off unit, and one reached only through
+   * it, is left out. Empty when the root is switched off or its name is not one
+   * unit of the organization.
+   */
   businessUnitIds: string[];
+}
+
+/**
+ * [ADR-0090 D12] Assignments the caller may take away, one entry of
+ * {@link DelegableScope.removableAssignments}: a `sys_user_position` row whose
+ * position is in `positions` and whose unit is in `businessUnitIds`.
+ */
+export interface DelegableRemoval {
+  /**
+   * The units the removed row may name, switched-off ones included. `null`: every
+   * assignment of the active organization, one that names no unit included.
+   */
+  businessUnitIds: string[] | null;
+  /** The positions the removed row may assign. */
+  positions: string[];
 }
 
 /** Return shape of {@link ISecurityService.describeDelegableScope}. */
@@ -113,10 +134,33 @@ export interface DelegableScope {
   isTenantAdmin: boolean;
   /** Every held `adminScope`, resolved. Empty for a tenant admin (nothing narrows them). */
   scopes: DelegableAdminScope[];
-  /** Union of subtrees where the caller may PLACE people (`manageAssignments`). */
+  /**
+   * Units where the caller may PLACE people. For a delegate, the union of the
+   * `businessUnitIds` of the scopes that carry `manageAssignments`, so a
+   * switched-off unit, and one reached only through it, is left out; where a
+   * removal is still admitted is {@link removableAssignments}. For a
+   * tenant or organization administrator, every unit of the organization.
+   */
   placeableBusinessUnitIds: string[];
   /** Positions the caller may assign — every set they distribute is allowlisted. */
   assignablePositions: string[];
+  /**
+   * Which `sys_user_position` rows the caller may take away: those that match
+   * one entry on both its unit and its position. One entry for each held scope
+   * that carries `manageAssignments`, since the write gate asks one scope to
+   * cover both (a scope that resolves no unit, or passes no position, has
+   * none); and one, naming no unit, for an administrator of the whole
+   * organization. A removal is judged on every recorded unit of the subtree, so
+   * this may name units and positions the lists above leave out. It is the
+   * delegated-administration gate's answer alone, and no more than that gate
+   * admits: the caller's object permission and record access are judged on the
+   * write besides.
+   *
+   * Absent where the runtime does not say, which is not "nothing": a consumer
+   * then has the lists above alone. A tenant admin is unconstrained whatever
+   * this lists ({@link isTenantAdmin}).
+   */
+  removableAssignments?: DelegableRemoval[];
 }
 
 /**
@@ -297,6 +341,8 @@ export interface PositionObjectAccessEntry {
   allowCreate: boolean;
   allowEdit: boolean;
   allowDelete: boolean;
+  /** Delete of a record the holder owns, by its id. `true` wherever `allowDelete` is, which covers it. */
+  allowDeleteOwn: boolean;
   allowExport: boolean;
   allowTransfer: boolean;
   /**
@@ -306,7 +352,12 @@ export interface PositionObjectAccessEntry {
    * own default record visibility decides.
    */
   readScope: ObjectAccessScope | null;
-  /** The same for writing (`org` on `modifyAllRecords`); `null` with no edit or delete. */
+  /**
+   * The same for writing (`org` on `modifyAllRecords`); `null` with no edit or
+   * delete. A write depth counts beside a write grant of its own post, of the
+   * `everyone` anchor or of the member baseline: the position's own sets are
+   * one post, the anchor's and the baseline's each another.
+   */
   writeScope: ObjectAccessScope | null;
   /**
    * The sets in {@link PositionObjectAccess.permissionSets} that, each on its
@@ -468,6 +519,8 @@ export interface ObjectAccessVerbs {
   allowCreate: boolean;
   allowEdit: boolean;
   allowDelete: boolean;
+  /** As {@link PositionObjectAccessEntry.allowDeleteOwn}. */
+  allowDeleteOwn: boolean;
   allowExport: boolean;
   allowTransfer: boolean;
   /** As {@link PositionObjectAccessEntry.readScope}: `null` reads "the object's default record visibility decides". */
@@ -480,6 +533,13 @@ export interface ObjectAccessVerbs {
 export interface ObjectAccessPermissionSet extends ObjectAccessVerbs {
   /** The permission set's machine name. */
   permissionSet: string;
+  /**
+   * The set's name as Setup shows it to the caller: its label, translated into
+   * the context's `locale` as `GET /meta/permission` translates it (as authored
+   * with no locale), and the machine name where the set carries no label. Text
+   * for a person to read, never an address: two sets may share one label.
+   */
+  label: string;
   /** The package that holds this definition of the set; `null` for the environment's own. */
   packageId: string | null;
   /**
@@ -518,6 +578,8 @@ export interface ObjectAccessPermissionSet extends ObjectAccessVerbs {
 export interface ObjectAccessPosition extends ObjectAccessVerbs {
   /** The position's machine name. */
   position: string;
+  /** The position's name as Setup shows it to the caller, as {@link ObjectAccessPermissionSet.label} is a set's. */
+  label: string;
   /** As {@link AccessOverviewPosition.holderCount}: `null` when no count is a fact here. */
   holderCount: number | null;
   /**
@@ -1622,6 +1684,29 @@ export interface ISecurityService {
    * {@link getReadFilter}'s, and it is still mandatory. Nothing here may be used
    * to widen — `true` is "not refused at this layer", never "unrestricted".
    *
+   * **Which question to ask.** A `true` may come from a read the platform admits
+   * for particular records only, where no grant holds: a pending approver reads
+   * the record under review and its details, a delegated administrator the
+   * business units their scope covers. {@link getReadFilter} carries that
+   * confinement, so:
+   *
+   *   - a caller that applies `getReadFilter`, or reads the rows as the caller
+   *     through the engine middleware, asks as written: `canReadObject(o, ctx)`;
+   *   - a caller that serves the object's DEFINITION asks as written too: whoever
+   *     may read one record of it needs its definition, and no record is served;
+   *   - a caller that applies NO row scope to what it then serves (a count over
+   *     every row, a title or a value held elsewhere, a verdict about which of the
+   *     object's fields to serve) passes
+   *     `{ byGrant: true }`: may this principal read the object by a grant? A
+   *     read admitted for particular records only is `false` there. Whoever
+   *     holds the grant gets the same answer either way, a grant that row-level
+   *     rules narrow included.
+   *
+   * **What a caller may rely on.** `byGrant` can only turn a `true` into a
+   * `false`. An implementation that predates it ignores it and answers the first
+   * question, so it is a narrowing a caller asks for, ⛔ never proof that the
+   * principal reads every row: whoever serves rows still asks `getReadFilter`.
+   *
    * **Fails CLOSED.** This is an access-narrowing answer: implementations return
    * `false` (and callers must treat a throw as `false`) rather than degrading to
    * "allowed". A system context bypasses and returns `true`. A caller that
@@ -1639,10 +1724,72 @@ export interface ISecurityService {
    * for an absent method is NOT "admit": the caller composes the same verdict
    * from {@link explain}, which is NOT optional and whose `allowed` is the same
    * bottom line ("would the middleware allow this operation?") computed by the
-   * same enforcement walk. Declaring it optional is what keeps a partial
+   * same enforcement walk. `explain` answers the first question above and has no
+   * `byGrant`: a caller that asks that one ⛔ never reads an `explain` yes as a
+   * yes to it. Declaring it optional is what keeps a partial
    * implementation legal without making its absence a hole.
    */
-  canReadObject?(object: string, context?: SecurityContext): Promise<boolean>;
+  canReadObject?(object: string, context?: SecurityContext, question?: { readonly byGrant?: boolean }): Promise<boolean>;
+
+  /**
+   * Whether `context` may CREATE (`'insert'`) or UPDATE (`'update'`) records
+   * of `object` AT ALL: the write twin of {@link canReadObject}, for a door
+   * that must know the answer without making the write. There is no delete
+   * arm.
+   *
+   * **`true` means "none of the refusals named here applies", never "the
+   * write will succeed".** Each is a refusal the engine middleware makes too;
+   * the list is not the order it makes them in: the ADR-0103 engine-owned
+   * write guard, the ADR-0090 D12 delegated-administration gate, the ADR-0096
+   * D5 refusal of a context that carries no principal, the refusal on an
+   * unresolvable object posture, the ADR-0066 D3 `requiredPermissions`
+   * capability AND-gate, and the `allowCreate` / `allowEdit` grant for the
+   * operation asked (a caller that resolves no permission set holds none, the
+   * ADR-0056 D2 deny baseline). For an on-behalf-of caller, ADR-0090 D10 also
+   * asks the delegator: they must resolve, hold the same capabilities and
+   * grant, and, when the write runs in an organization, be a member of it.
+   * With `data` (the caller's raw payload, one row or an array) it also asks
+   * the field-level write gate over the keys that payload names and, when the
+   * context names a user, the ADR-0123 D2 organization wall; without `data`
+   * neither is asked. A bare day in a field permission's `when` is the day the
+   * write itself reads: in the time zone `context` carries, else in the
+   * organization's zone, or the deployment's default when `context` names no
+   * organization or its organization set none, by the step that completes the
+   * write's own context (ADR-0053 D-D1 item 16). A context that names no user
+   * stays on UTC, as its write does.
+   *
+   * It is handed no stored row, so it says nothing about which records the
+   * caller may change: row-level and post-image rules, controlled-by-parent,
+   * the tenant post-image, provenance gates, the `owner_id` forge, validation
+   * rules and constraints are all still to be judged by the write itself.
+   * Nothing here may be used to widen.
+   *
+   * **`false` means refused, or not resolvable.** It fails CLOSED:
+   * implementations return `false` when they cannot resolve the answer, and
+   * callers must treat a throw as `false`. An update whose answer depends on
+   * the stored row is answered on its refusing side, so `false` can refuse an
+   * update the middleware would admit for a particular row. An empty object
+   * name is `false` for every caller.
+   *
+   * **A system context returns `true` for any named object**, with none of
+   * the above asked. The write itself still refuses a few system writes, so
+   * this `true` is no promise either.
+   *
+   * **OPTIONAL, and absence means "nobody judged this", never "allowed".** A
+   * service that omits the member is still a legal implementation, and a
+   * consumer feature-detects (`typeof svc.canWriteObject === 'function'`) and
+   * states what it does then. The flow dry run reports the write as
+   * `'not_judged'` (`FlowDryRunWritePermission`). The comment-thread
+   * resolution door in `@objectstack/plugin-audit` skips its posting check and
+   * admits, which is why `@objectstack/plugin-security` must always serve this
+   * member.
+   */
+  canWriteObject?(
+    object: string,
+    operation: 'insert' | 'update',
+    context?: SecurityContext,
+    data?: unknown,
+  ): Promise<boolean>;
 
   /**
    * [ADR-0111 D2] Whether `context` holds the super-user WRITE bypass
@@ -1667,7 +1814,10 @@ export interface ISecurityService {
    * [ADR-0111 D1 DEPTH] The caller's effective WRITE scope on `object` —
    * `own` / `own_and_reports` / `unit` / `unit_and_below` / `org` — resolved
    * from their permission sets exactly as the CRUD middleware's write path
-   * resolves it (`getEffectiveScope('write', …)`).
+   * resolves it: the scope of {@link resolveWriteDepth}, which reads the depth
+   * post by post and counts a post's write depth when the post's sets, together
+   * with the direct grants and the `everyone` baseline, grant a write on the
+   * object.
    *
    * The sharing layer's management gate (`ISharingService.canManageShares`)
    * uses this to let a HIERARCHY MANAGER manage shares on records within their
@@ -1686,6 +1836,24 @@ export interface ISecurityService {
   ): Promise<ObjectAccessScope>;
 
   /**
+   * [ADR-0111 D1 DEPTH, ADR-0057 D1] The whole write depth
+   * {@link resolveWriteScope} names the scope of: the same scope, plus the
+   * legs of a `unit` / `unit_and_below` depth ({@link RecordDepth.legs}), as
+   * the CRUD write path carries them. A caller that turns the depth into an
+   * owner set asks this one, so the set is the one the write path uses.
+   *
+   * **Fails CLOSED** to `{ scope: 'own' }` where `resolveWriteScope` answers
+   * `own`. A caller reads `org` here with the same care as there.
+   *
+   * **OPTIONAL**, for a security service that predates it: a caller asks
+   * `resolveWriteScope` where this is absent.
+   */
+  resolveWriteDepth?(
+    object: string,
+    context?: SecurityContext,
+  ): Promise<RecordDepth>;
+
+  /**
    * [ADR-0090 D10 — maintainer ruling 2026-09-08] Did the D10 intersection
    * NARROW what this delegated context can read on `object`, and if so, what
    * should the caller be told?
@@ -1701,8 +1869,8 @@ export interface ISecurityService {
    *
    * `narrowed: true` iff the delegated principal's OWN sets declare a record
    * DEPTH narrower than the delegator's for a read on `object` — the axis the
-   * ruling widened and the only axis this reports. It is resolved from the same
-   * evaluator calls the CRUD middleware stashes as `__readScope`, so it cannot
+   * ruling widened and the only axis this reports. It is resolved as the CRUD
+   * middleware resolves the depths it stashes for a read, so it cannot
    * claim a narrowing the query did not have, nor miss one it did.
    *
    * ⛔ What it deliberately does NOT report, because these are refusals rather
@@ -1980,7 +2148,8 @@ export interface ISecurityService {
    * offering the whole tree and letting the user discover the boundary by
    * being refused. Computed by the same helpers the write gate enforces with,
    * so an option this reports is one the gate accepts — it NARROWS, it does
-   * not decide.
+   * not decide. What the caller may take away is reported beside it
+   * ({@link DelegableScope.removableAssignments}), by the same helpers.
    *
    * Strictly self-scoped: there is no target-user parameter, so it discloses
    * nothing beyond the authority the caller already holds. Fail-closed —

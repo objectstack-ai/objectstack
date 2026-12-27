@@ -53,7 +53,11 @@ const PASSWORD = 'OrgReach!Pass123';
 type Grade = 'owner' | 'admin' | 'member';
 type ServedAction = { name: string; type?: string; target?: string; visible?: unknown };
 
-/** Every grade may switch to, leave, or create an organisation: no grade term. */
+/**
+ * Every grade may switch to, leave, or create an organisation: no grade term.
+ * Set Active is judged on an organisation that is not the active one; on the
+ * active one it is offered to no grade (its own case below).
+ */
 const EVERY_GRADE = ['create_organization', 'set_active_organization', 'leave_organization'] as const;
 /** `organization/invite-member`: owner, admin and delegated_admin. */
 const INVITE = ['invite_user'] as const;
@@ -85,7 +89,10 @@ describe('sys_organization admin actions follow the membership grade, and every 
   const sessionUser = {} as Record<Grade, Record<string, unknown>>;
   const served = {} as Record<Grade, Map<string, ServedAction>>;
   /** The organisation the grades are measured in, and a second one the delete probes may destroy. */
-  const org = { main: { id: '', row: {} as Record<string, unknown> }, doomed: { id: '' } };
+  const org = {
+    main: { id: '', row: {} as Record<string, unknown> },
+    doomed: { id: '', row: {} as Record<string, unknown> },
+  };
 
   const createOrg = async (token: string, name: string, slug: string): Promise<string> => {
     const res = await stack.apiAs(token, 'POST', '/auth/organization/create', { name, slug });
@@ -120,7 +127,7 @@ describe('sys_organization admin actions follow the membership grade, and every 
       const res = await stack.apiAs(tokens[grade], 'POST', '/auth/organization/set-active', { organizationId: org.main.id });
       expect(res.status, `${grade} activates the organisation: ${await res.clone().text()}`).toBe(200);
     }
-    [org.main.row] = await findRows(ql, 'sys_organization', { id: org.main.id }, 1);
+    for (const o of [org.main, org.doomed]) [o.row] = await findRows(ql, 'sys_organization', { id: o.id }, 1);
 
     const config = await stack.apiAs(tokens.member, 'GET', '/auth/config');
     expect(config.status).toBe(200);
@@ -129,7 +136,10 @@ describe('sys_organization admin actions follow the membership grade, and every 
     for (const grade of Object.keys(PROJECTED) as Grade[]) {
       const session = await stack.apiAs(tokens[grade], 'GET', '/auth/get-session');
       expect(session.status).toBe(200);
-      sessionUser[grade] = ((await session.json()) as { user: Record<string, unknown> }).user;
+      // The console binds the session's active organisation beside the user, as
+      // `current_user.organizationId` (`buildExpressionUser`).
+      const face = (await session.json()) as { user: Record<string, unknown>; session: { activeOrganizationId?: string | null } };
+      sessionUser[grade] = { ...face.user, organizationId: face.session.activeOrganizationId || null };
       const meta = await stack.apiAs(tokens[grade], 'GET', '/meta/object/sys_organization');
       expect(meta.status, `${grade} reads /meta/object/sys_organization`).toBe(200);
       const body = (await meta.json()) as { item?: { actions?: ServedAction[] } };
@@ -141,16 +151,15 @@ describe('sys_organization admin actions follow the membership grade, and every 
     await stack?.stop?.();
   });
 
-  /** What the console offers: the action served to THAT principal, its predicate admitting it. */
-  const offered = (grade: Grade, name: string): boolean => {
+  /** What the console offers on `record`: the action served to THAT principal, its predicate admitting it. */
+  const offered = (grade: Grade, name: string, record: Record<string, unknown>): boolean => {
     const action = served[grade].get(name);
     if (!action) return false;
     expect(action.visible, `${name} serves one predicate to every grade`).toEqual(served.owner.get(name)?.visible);
     if (action.visible === undefined) return true;
     const result = celEngine.evaluate(action.visible as never, {
-      record: org.main.row,
-      user: sessionUser[grade] as never,
-      extra: { features },
+      record,
+      extra: { features, current_user: sessionUser[grade] },
     });
     if (!result.ok) throw new Error(`${name} faulted for ${grade}: ${JSON.stringify(result)}`);
     return result.value === true;
@@ -177,7 +186,15 @@ describe('sys_organization admin actions follow the membership grade, and every 
   });
 
   it.each(Object.keys(EXPECTED) as Grade[])('%s is offered exactly the organisation actions its grade reaches', (grade) => {
-    expect(ALL.filter((name) => offered(grade, name))).toEqual(ALL.filter((name) => EXPECTED[grade].includes(name)));
+    // On an organisation the caller belongs to that is not the active one.
+    expect(ALL.filter((name) => offered(grade, name, org.doomed.row))).toEqual(ALL.filter((name) => EXPECTED[grade].includes(name)));
+  });
+
+  it.each(Object.keys(EXPECTED) as Grade[])('%s is not offered Set Active on the active organisation, every other verdict unchanged', (grade) => {
+    expect(sessionUser[grade].organizationId, 'PREMISE: the main organisation is active').toBe(org.main.id);
+    expect(ALL.filter((name) => offered(grade, name, org.main.row))).toEqual(
+      ALL.filter((name) => EXPECTED[grade].includes(name) && name !== 'set_active_organization'),
+    );
   });
 
   it('each verdict matches the door: hidden means refused, shown means admitted', async () => {

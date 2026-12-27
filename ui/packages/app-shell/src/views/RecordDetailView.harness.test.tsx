@@ -45,28 +45,35 @@
  */
 
 import * as React from 'react';
-import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll, onTestFinished } from 'vitest';
 import { render, waitFor, cleanup, screen, act, fireEvent, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, BrowserRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, BrowserRouter, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 // The view loads these lazily: the first load is paid while the file is
 // collected, never inside a case's timeout (`check:test-source-alias`).
 import '@objectstack/formula/eval-permissions';
+// The enlarged related list draws its rows with `object-grid`, which registers
+// on this load. Loaded inside one block, the block's restore would take the
+// registration off for every block after it.
+import '@object-ui/plugin-grid';
 import { RelatedCountStore } from '@object-ui/components';
-import { ComponentRegistry } from '@object-ui/core';
+import { ComponentRegistry, SaveNotConfirmedError, announceActionWrite } from '@object-ui/core';
+import { UploadProvider, type UploadAdapter } from '@object-ui/fields';
 import { I18nProvider, LocalizationProvider, createI18n } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { PermissionProvider, MePermissionsProvider, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
-import { AdapterCtx, MetadataCtx } from '@object-ui/react';
+import { AdapterCtx, MetadataCtx, SchemaRendererProvider, notifyDataChanged, subscribeDataChanges, useMutationInvalidationBridge } from '@object-ui/react';
+import type { BatchTransactionOptions } from '@object-ui/types';
 import { PageSchema as SpecPageSchema } from '@objectstack/spec/ui';
 import { appSegmentOf } from '../console/home/appLastOpened';
 import { recentItemObject } from '../console/home/recentItemTypeLabel';
 import { NavigationProvider, useNavigationContext } from '../context/NavigationContext';
 import { RecentItemsProvider, useRecentItems, type RecentItem } from '../context/RecentItemsProvider';
 import { RecordDetailView } from './RecordDetailView';
-import { usePageCommands, type PublishedPageCommand } from '../chrome/paletteCommands';
+import { useDrawnActions, useTopRecordScope } from '../chrome/recordScopes';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
+import { sendRepeatableSave } from '../../../data-objectstack/src/repeatableSave';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -93,7 +100,11 @@ vi.mock('sonner', () => ({
 }));
 
 vi.mock('./ActionConfirmDialog', () => ({ ActionConfirmDialog: () => null }));
-vi.mock('./ActionParamDialog', () => ({ ActionParamDialog: () => null }));
+/** The param dialog's live state, for a block that answers it (`paramDialog.state.run`). */
+const paramDialog = vi.hoisted(() => ({ state: null as any }));
+vi.mock('./ActionParamDialog', () => ({
+  ActionParamDialog: ({ state }: { state: unknown }) => { paramDialog.state = state; return null; },
+}));
 vi.mock('./ActionResultDialog', () => ({ ActionResultDialog: () => null }));
 vi.mock('./FlowRunner', () => ({ FlowRunner: () => null }));
 vi.mock('./MetadataInspector', () => ({
@@ -3131,16 +3142,29 @@ describe('RecordDetailView.recordEditState-35599', () => {
   const RECORD_ID = 'q-1';
   const fk = { type: 'master_detail', reference: PARENT, label: 'Quote' };
 
-  /** `closedStates`: the quote declares a `status` select and closes on the values listed (ADR-0162 D1). */
-  const objectsWith = ({ lineEnable, closedStates }: { lineEnable?: Record<string, unknown>; closedStates?: Record<string, string[]> } = {}) => [
+  /**
+   * `closedStates`: the quote declares a `status` select and closes on the values listed (ADR-0162 D1).
+   * `files`: the quote and its line each carry a file field.
+   * `submit`: the quote declares an action of the app in its header.
+   * `sentSection`: a section only a quote with the status Sent shows, with a required field, beside a field with that rule of its own.
+   */
+  const objectsWith = ({ lineEnable, closedStates, files, submit, sentSection }: { sentSection?: boolean; lineEnable?: Record<string, unknown>; closedStates?: Record<string, string[]>; files?: boolean; submit?: boolean } = {}) => [
     {
       name: PARENT,
       label: 'Quote',
+      ...(submit ? { actions: [{ name: 'submit_quote', label: 'Submit', type: 'api', target: '/api/v1/quotes/submit', locations: ['record_page'] }] } : {}),
       pluralLabel: 'Quotes',
       fields: {
         id: { type: 'text', label: 'Id', group: 'basic' },
         name: { type: 'text', label: 'Name', group: 'basic' },
         summary: { type: 'text', label: 'Summary', group: 'basic' },
+        ...(files ? { signed_copy: { type: 'file', label: 'Signed copy', group: 'basic' } } : {}),
+        ...(sentSection
+          ? {
+              sent_note: { type: 'text', label: 'Sent note', group: 'basic', visibleWhen: "record.status == 'sent'" },
+              carrier: { type: 'text', label: 'Carrier', group: 'sending', required: true },
+            }
+          : {}),
         ...(closedStates
           ? {
               status: {
@@ -3161,6 +3185,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
       // field group of the parent names it.
       fieldGroups: [
         { key: 'basic', label: 'Basic' },
+        ...(sentSection ? [{ key: 'sending', label: 'Sending', visibleWhen: "record.status == 'sent'" }] : []),
         { key: 'lines', label: 'Lines', relatedList: 'showcase_line' },
         { key: 'tasks', label: 'Tasks', relatedList: 'showcase_task' },
       ],
@@ -3170,7 +3195,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
       label: 'Line',
       pluralLabel: 'Lines',
       ...(lineEnable ? { enable: lineEnable } : {}),
-      fields: { id: { type: 'text', label: 'Id' }, product: { type: 'text', label: 'Product' }, quantity: { type: 'number', label: 'Quantity' }, quote: fk },
+      fields: { id: { type: 'text', label: 'Id' }, product: { type: 'text', label: 'Product' }, quantity: { type: 'number', label: 'Quantity' }, ...(files ? { receipt: { type: 'file', label: 'Receipt' } } : {}), quote: fk },
     },
     {
       name: 'showcase_task',
@@ -3194,8 +3219,14 @@ describe('RecordDetailView.recordEditState-35599', () => {
     showcase_task: [{ id: 't1', subject: 'Call', quote: RECORD_ID }],
   };
 
-  /** `i18n`: under the real English provider, so a notice reads as the pack writes it. */
-  function renderPage(objects: ReturnType<typeof objectsWith>, opts: { emptyTables?: boolean; i18n?: boolean } = {}) {
+  /**
+   * `i18n`: under the real provider, so a notice reads as the pack of `language` (English) writes it.
+   * `record`: more values on the record as it is read. `upload`: the adapter a picked file goes through.
+   * `versions`: the record and every line are served with this `updated_at`, read at each answer.
+   */
+  function renderPage(objects: ReturnType<typeof objectsWith>, opts: { emptyTables?: boolean; i18n?: boolean; language?: string; versions?: { record: string; line: string }; upload?: UploadAdapter; record?: Record<string, unknown> } = {}) {
+    const lineVersion = () => (opts.versions ? { updated_at: opts.versions.line } : {});
+    const recordVersion = () => (opts.versions ? { updated_at: opts.versions.record } : {});
     const metadata = {
       objects, pages: [], loading: false, error: null,
       refresh: async () => {}, invalidate: () => {},
@@ -3203,11 +3234,11 @@ describe('RecordDetailView.recordEditState-35599', () => {
     } as never;
     const dataSource = {
       find: vi.fn(async (o: string) => {
-        const data = opts.emptyTables ? [] : (ROWS[o] ?? []).map((r) => ({ ...r }));
+        const data = opts.emptyTables ? [] : (ROWS[o] ?? []).map((r) => ({ ...r, ...lineVersion() }));
         return { data, total: data.length };
       }),
       create: vi.fn(async (_o: string, row: unknown) => row),
-      findOne: vi.fn(async (_o: string, recordId: string) => ({ id: recordId, name: `Quote ${recordId}`, summary: 'First', status: 'draft' })),
+      findOne: vi.fn(async (_o: string, recordId: string) => ({ id: recordId, name: `Quote ${recordId}`, summary: 'First', status: 'draft', ...opts.record, ...recordVersion() })),
       update: vi.fn(async () => ({})),
       delete: vi.fn(async () => ({})),
       getObjectSchema: vi.fn(async (o: string) => objects.find((d) => d.name === o) ?? null),
@@ -3231,8 +3262,10 @@ describe('RecordDetailView.recordEditState-35599', () => {
     );
     const view = render(
       opts.i18n
-        ? <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>{page}</I18nProvider>
-        : page,
+        ? <I18nProvider config={{ defaultLanguage: opts.language ?? 'en', detectBrowserLanguage: false }} persistLanguage={false}>{page}</I18nProvider>
+        : opts.upload
+          ? <UploadProvider adapter={opts.upload}>{page}</UploadProvider>
+          : page,
     );
     return { ...view, dataSource, onEdit };
   }
@@ -3282,10 +3315,10 @@ describe('RecordDetailView.recordEditState-35599', () => {
   const summaryInput = (container: HTMLElement) =>
     (Array.from(container.querySelectorAll('[data-record-column="details"] input')) as HTMLInputElement[]).find((i) => i.value === 'First') ?? null;
 
-  async function enterEditState(view: ReturnType<typeof renderPage>) {
-    await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+  async function enterEditState(view: ReturnType<typeof renderPage>, edit = 'Edit') {
+    await waitFor(() => expect(headerButton(edit)).not.toBeNull(), { timeout: 5000 });
     await waitFor(() => expect(view.container.querySelector('[data-record-column="details"]')?.textContent).toContain('Tasks'), { timeout: 5000 });
-    fireEvent.click(headerButton('Edit')!);
+    fireEvent.click(headerButton(edit)!);
     await waitFor(() => expect(editor(view.container, 'showcase_line.quote')).not.toBeNull(), { timeout: 5000 });
     await waitFor(() => expect(cells(editor(view.container, 'showcase_line.quote')!, 'Product').length).toBeGreaterThanOrEqual(2), { timeout: 5000 });
     await waitFor(() => expect(cells(editor(view.container, 'showcase_task.quote')!, 'Subject').length).toBeGreaterThanOrEqual(1), { timeout: 5000 });
@@ -3455,6 +3488,80 @@ describe('RecordDetailView.recordEditState-35599', () => {
     expect(ops[0]).toEqual({ object: PARENT, action: 'update', id: RECORD_ID, data: { summary: 'Second', status: 'sent' } });
   });
 
+  it('the edited status shows its section at once, filled in and saved with it; changed back, nothing hidden is saved (objectstack#45513)', async () => {
+    const view = renderPage(objectsWith({ closedStates: { status: ['accepted'] }, sentSection: true }));
+    await enterEditState(view);
+    const details = () => view.container.querySelector('[data-record-column="details"]') as HTMLElement;
+    const input = (label: string) => within(details()).queryByRole('textbox', { name: label }) as HTMLInputElement | null;
+    expect(details().textContent).not.toContain('Sending');
+    await pickStatus(view.container, 'Sent');
+    await waitFor(() => expect(details().textContent).toContain('Sending'), { timeout: 5000 });
+    fireEvent.change(input('Carrier')!, { target: { value: 'Post' } });
+    fireEvent.change(input('Sent note')!, { target: { value: 'By hand' } });
+
+    // Changed back: the section and the field are gone, and what was typed is not a change to save.
+    fireEvent.change(input('Carrier')!, { target: { value: '' } });
+    await pickStatus(view.container, 'Draft');
+    await waitFor(() => expect(details().textContent).not.toContain('Sending'), { timeout: 5000 });
+    expect(input('Sent note')).toBeNull();
+    fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+    view.dataSource.batchTransaction.mockRejectedValueOnce(new Error('Not now'));
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    const dataOf = (call: number) => (view.dataSource.batchTransaction.mock.calls[call][0] as Array<Record<string, any>>).find((o) => o.object === PARENT)?.data;
+    expect(dataOf(0)).toEqual({ status: 'draft', summary: 'Second' });
+
+    // Sent again, and filled in: one save carries all of it.
+    await waitFor(() => expect(headerButton('Save')).not.toBeNull(), { timeout: 5000 });
+    await pickStatus(view.container, 'Sent');
+    await waitFor(() => expect(input('Carrier')).not.toBeNull(), { timeout: 5000 });
+    fireEvent.change(input('Carrier')!, { target: { value: 'Courier' } });
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(2), { timeout: 5000 });
+    expect(dataOf(1)).toEqual({ status: 'sent', summary: 'Second', carrier: 'Courier', sent_note: 'By hand' });
+  });
+
+  it('a save the starting environment did not execute keeps every edit and says it was not submitted (#43218)', async () => {
+    const view = renderPage(objectsWith());
+    await enterEditState(view);
+    const starting = { httpStatus: 503, retryable: true, retryAfterSeconds: 15 };
+    view.dataSource.batchTransaction
+      .mockRejectedValueOnce(Object.assign(new Error('The environment is starting.'), starting))
+      .mockRejectedValueOnce(Object.assign(new Error('Service Unavailable'), { httpStatus: 503 }));
+    editEverything(view.container);
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    const line = () => view.container.querySelector('[data-record-edit-error]');
+    await waitFor(() => expect(line()).not.toBeNull(), { timeout: 5000 });
+    expect(line()!.textContent).toContain('this save was not submitted');
+    expect(line()!.className).toContain('bg-warning-subtle');
+    expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+    const lines = editor(view.container, 'showcase_line.quote')!;
+    expect(cells(lines, 'Quantity')[0].value).toBe('5');
+    expect(cells(lines, 'Product').map((i) => i.value)).toContain('Crate');
+
+    // CONTROL: the same Save met by a bare 503 is a failure, in its own words.
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(line()?.textContent).toBe('Service Unavailable'), { timeout: 5000 });
+    expect(line()!.className).toContain('text-destructive');
+  });
+
+  it('more changes than one save takes: the edit bar says so and keeps every edit (#45358)', async () => {
+    const view = renderPage(objectsWith());
+    await enterEditState(view);
+    const body = { error: 'Batch too large: 202 records (max 200)', code: 'BATCH_TOO_LARGE', count: 202, max: 200 };
+    view.dataSource.batchTransaction.mockRejectedValueOnce(
+      Object.assign(new Error(body.error), { httpStatus: 400, code: body.code, details: body }),
+    );
+    editEverything(view.container);
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    const line = () => view.container.querySelector('[data-record-edit-error]');
+    await waitFor(() => expect(line()).not.toBeNull(), { timeout: 5000 });
+    expect(line()!.textContent).toContain('This save holds 202 changes, and one save takes at most 200.');
+    expect(line()!.textContent).not.toContain('Batch too large');
+    expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+    expect(cells(editor(view.container, 'showcase_line.quote')!, 'Quantity')[0].value).toBe('5');
+  });
+
   it('a refused batch keeps every edit and places the reason on its line; Cancel then restores', async () => {
     const view = renderPage(objectsWith());
     await enterEditState(view);
@@ -3492,6 +3599,35 @@ describe('RecordDetailView.recordEditState-35599', () => {
     expect(cells(again, 'Product').map((i) => i.value)).toEqual(expect.arrayContaining(['Anvil', 'Bolt']));
     expect(cells(again, 'Product').map((i) => i.value)).not.toContain('Crate');
     expect(summaryInput(view.container)).not.toBeNull();
+  });
+
+  it.each([
+    ['with body tables, the batch', undefined, 'batchTransaction' as const],
+    ['with none to edit, the plain update', { apiMethods: ['get', 'list', 'create', 'update', 'delete'] }, 'update' as const],
+  ])('a refused save reads the sentence the server marked for the person, %s (objectstack#45163)', async (_name, lineEnable, door) => {
+    const view = renderPage(objectsWith({ lineEnable }));
+    if (door === 'batchTransaction') {
+      await enterEditState(view);
+    } else {
+      await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+      await waitFor(() => expect(view.container.querySelector('[data-record-column="details"]')?.textContent).toContain('Tasks'), { timeout: 5000 });
+      fireEvent.click(headerButton('Edit')!);
+    }
+    await waitFor(() => expect(summaryInput(view.container)).not.toBeNull(), { timeout: 5000 });
+    const developer = 'Field write denied: not permitted to edit [summary] on showcase_quote';
+    const marked = '您无权编辑“摘要”，请撤销这些修改后重试，或联系管理员。';
+    const denied = (carried: object) =>
+      Object.assign(new Error(developer), { httpStatus: 403, code: 'PERMISSION_DENIED', details: { error: developer } }, carried);
+    view.dataSource[door].mockRejectedValueOnce(denied({ userMessage: marked })).mockRejectedValueOnce(denied({}));
+    fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+    const line = () => view.container.querySelector('[data-record-edit-error]')?.textContent;
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(line()).toBe(marked), { timeout: 5000 });
+    expect(view.dataSource[door]).toHaveBeenCalledTimes(1);
+
+    // CONTROL: the same refusal without the marking reads as before.
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(line()).toBe(developer), { timeout: 5000 });
   });
 
   it('objectstack#35940 (ruling 7056413638): a line Add started and nobody edited is not written, and the save says so', async () => {
@@ -3536,8 +3672,638 @@ describe('RecordDetailView.recordEditState-35599', () => {
     fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
     await act(async () => { fireEvent.click(headerButton('Save')!); });
     await waitFor(() => expect(view.dataSource.update).toHaveBeenCalledTimes(1), { timeout: 5000 });
-    expect(view.dataSource.update.mock.calls[0]).toEqual([PARENT, RECORD_ID, { summary: 'Second' }]);
+    // The record was served without a version, so the update carries none.
+    expect(view.dataSource.update.mock.calls[0]).toEqual([PARENT, RECORD_ID, { summary: 'Second' }, undefined]);
     expect(view.dataSource.batchTransaction).not.toHaveBeenCalled();
+  });
+
+  /**
+   * objectstack#44729 — a file still uploading is in neither the draft nor the
+   * table, so a Save then wrote without it, or found nothing to write and
+   * closed the edit state. Only the upload transport is faked.
+   */
+  describe('a Save while a file is uploading (objectstack#44729)', () => {
+    function deferredUpload() {
+      let settle!: () => void;
+      const gate = new Promise<void>((r) => { settle = r; });
+      const adapter: UploadAdapter = {
+        name: 'deferred',
+        upload: async (f) => {
+          await gate;
+          return { url: 'https://cdn.example/x', name: (f as File).name, size: f.size, mimeType: f.type, meta: { fileId: 'file_123' } };
+        },
+      };
+      return { adapter, settle: () => act(async () => settle()) };
+    }
+    const pickInto = (input: Element) => act(async () => {
+      fireEvent.change(input, { target: { files: [new File(['x'], 'signed.pdf', { type: 'application/pdf' })] } });
+    });
+    const recordFile = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('[data-detail-field="signed_copy"] input[type="file"]'))[0] ?? null;
+    const lineFile = (container: HTMLElement) =>
+      editor(container, 'showcase_line.quote')?.querySelector('input[type="file"]') ?? null;
+    const headerSaves = () => Array.from(document.querySelectorAll('button'))
+      .filter((b) => ['Save', 'Uploading…'].includes((b.textContent ?? '').trim()));
+
+    const uploadNotices = () => screen.queryAllByTestId('upload-in-flight-notice');
+
+    async function heldThenSaved(view: ReturnType<typeof renderPage>, settle: () => Promise<void>) {
+      const { batchTransaction, update } = view.dataSource;
+      const held = headerSaves();
+      expect(held).toHaveLength(1);
+      fireEvent.click(held[0]);
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing was written
+      await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+      expect(batchTransaction).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      // Still in the edit state, its Save off, and the reason readable on the page.
+      expect(editor(view.container, 'showcase_line.quote')).not.toBeNull();
+      expect(held[0]).toBeDisabled();
+      expect(held[0]).toHaveTextContent('Uploading…');
+      expect(held[0].querySelector('.animate-spin')).not.toBeNull();
+      const notices = uploadNotices();
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toHaveTextContent('Wait for the upload to finish before saving.');
+      // It reads beside that Save, before the group's buttons, and no panel covers the page.
+      const group = held[0].closest('[role="toolbar"]')!;
+      expect(group.firstElementChild).toContainElement(notices[0]);
+      expect(document.querySelector('[data-record-edit-state]')).toBeNull();
+      await settle();
+      await waitFor(() => expect(headerButton('Save')).toBeEnabled());
+      expect(uploadNotices()).toHaveLength(0);
+      await act(async () => { fireEvent.click(headerButton('Save')!); });
+      await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
+      return batchTransaction.mock.calls[0][0] as Array<Record<string, any>>;
+    }
+
+    it('waits for the record\'s file, then writes its id', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      await enterEditState(view);
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      const ops = await heldThenSaved(view, settle);
+      expect(ops).toEqual([{ object: PARENT, action: 'update', id: RECORD_ID, data: { signed_copy: 'file_123' } }]);
+    });
+
+    it('waits for the file of a line, then writes its id on that line', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      await enterEditState(view);
+      await pickInto(lineFile(view.container)!);
+      const ops = await heldThenSaved(view, settle);
+      expect(ops).toEqual([{ object: 'showcase_line', action: 'update', id: 'l1', data: { receipt: 'file_123' } }]);
+    });
+
+    it('on a phone, the reason is a line of the bottom bar, above its two buttons', async () => {
+      vi.stubGlobal('innerWidth', 390);
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      const more = () => document.querySelector('[data-record-phone-more] button[aria-label="More actions"]');
+      await waitFor(() => expect(more()).not.toBeNull(), { timeout: 5000 });
+      fireEvent.keyDown(more()!, { key: 'Enter' });
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      const bar = document.querySelector('[data-record-action-bar]')!;
+      const notices = uploadNotices();
+      expect(notices).toHaveLength(1);
+      const line = Array.from(bar.children).find((el) => el.contains(notices[0]))!;
+      expect(line).toHaveClass('order-first');
+      expect(within(bar.querySelector('[role="toolbar"]') as HTMLElement).getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Uploading…']);
+      expect(document.querySelector('[data-record-edit-state]')).toBeNull();
+      await settle();
+      await waitFor(() => expect(headerButton('Save')).toBeEnabled());
+      expect(uploadNotices()).toHaveLength(0);
+    });
+
+    it('Edit pressed over a field whose file is uploading in place keeps that editor and its file', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter, record: { signed_copy: 'file_old' } });
+      const pencil = () => view.container.querySelector('[data-detail-field="signed_copy"] button[aria-label="Click to edit"]') as HTMLElement | null;
+      await waitFor(() => expect(pencil()).not.toBeNull(), { timeout: 5000 });
+      fireEvent.click(pencil()!);
+      const inPlace = () => document.querySelector('[data-field-in-place-editor="signed_copy"]') as HTMLElement | null;
+      await waitFor(() => expect(inPlace()?.querySelector('input[type="file"]')).toBeTruthy(), { timeout: 5000 });
+      await pickInto(inPlace()!.querySelector('input[type="file"]')!);
+      await act(async () => { pressHeader('Edit'); });
+      expect(inPlace()).toHaveTextContent('Wait for the upload to finish before saving.');
+      // That editor's notice is the only one; Edit gives its own reason on itself.
+      expect(uploadNotices()).toHaveLength(1);
+      expect(headerButton('Edit')).toBeDisabled();
+      expect(headerButton('Edit')).toHaveAccessibleDescription('A file is still uploading. You can edit when it finishes.');
+      expect(editor(view.container, 'showcase_line.quote')).toBeNull();
+      await settle();
+      await act(async () => { pressHeader('Edit'); });
+      await waitFor(() => expect(view.dataSource.update).toHaveBeenCalledTimes(1), { timeout: 5000 });
+      expect(view.dataSource.update.mock.calls[0].slice(0, 3)).toEqual([PARENT, RECORD_ID, { signed_copy: 'file_123' }]);
+    });
+
+    const EDIT_WAITS = 'A file is still uploading. You can edit when it finishes.';
+
+    it('after Cancel, Edit is off and the header says why until that upload ends', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      await enterEditState(view);
+      fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+
+      const edit = headerButton('Edit')!;
+      expect(edit).toBeDisabled();
+      expect(edit).toHaveAccessibleDescription(EDIT_WAITS);
+      const notices = uploadNotices();
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toHaveTextContent(EDIT_WAITS);
+      expect(edit.closest('[role="toolbar"]')!.firstElementChild).toContainElement(notices[0]);
+      await act(async () => { pressHeader('Edit'); });
+      expect(editor(view.container, 'showcase_line.quote')).toBeNull();
+
+      await settle();
+      await waitFor(() => expect(headerButton('Edit')).toBeEnabled());
+      expect(uploadNotices()).toHaveLength(0);
+      await enterEditState(view);
+      // What was typed before Cancel is gone: the input reads the stored value.
+      expect(summaryInput(view.container)).not.toBeNull();
+      expect(view.dataSource.batchTransaction).not.toHaveBeenCalled();
+      expect(view.dataSource.update).not.toHaveBeenCalled();
+    });
+
+    it('after Cancel on a phone, Edit in the menu is off and carries the reason', async () => {
+      vi.stubGlobal('innerWidth', 390);
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      const more = () => document.querySelector('[data-record-phone-more] button[aria-label="More actions"]');
+      const openMenu = async () => {
+        await waitFor(() => expect(more()).not.toBeNull(), { timeout: 5000 });
+        fireEvent.keyDown(more()!, { key: 'Enter' });
+        return screen.findByRole('menuitem', { name: 'Edit' });
+      };
+      fireEvent.click(await openMenu());
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+
+      const held = await openMenu();
+      expect(held).toHaveAttribute('aria-disabled', 'true');
+      expect(within(held).getByText(EDIT_WAITS)).toBeVisible();
+      fireEvent.click(held);
+      expect(editor(view.container, 'showcase_line.quote')).toBeNull();
+
+      await settle();
+      await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Edit' })).not.toHaveAttribute('aria-disabled'));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      await waitFor(() => expect(editor(view.container, 'showcase_line.quote')).not.toBeNull(), { timeout: 5000 });
+    });
+
+    // The app's own actions wait for unsaved changes and for a save (objectstack#44855),
+    // Save and Edit for the upload: each held button gives its own reason, and the page
+    // says one sentence beside the group.
+    describe('beside an action of the app (objectstack#44855)', () => {
+      const SAVE_WAITS = 'Wait for the upload to finish before saving.';
+      const submitted = () =>
+        vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(`/actions/${PARENT}/submit_quote`)).length;
+
+      /** In the edit state with one field changed and the record's file uploading. */
+      async function changedAndUploading(view: ReturnType<typeof renderPage>) {
+        await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+        fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+        await pickInto(recordFile(view.container)!);
+      }
+
+      it('changes and an upload hold the action and Save, each for its own reason; the save then holds both as saving', async () => {
+        const { adapter, settle } = deferredUpload();
+        const view = renderPage(objectsWith({ files: true, submit: true }), { upload: adapter });
+        await enterEditState(view);
+        await changedAndUploading(view);
+
+        expect(headerButton('Uploading…')).toBeDisabled();
+        expect(headerButton('Submit')).toBeDisabled();
+        expect(headerButton('Submit')).toHaveAccessibleDescription('Unsaved changes');
+        expect(uploadNotices().map((n) => n.textContent)).toEqual([SAVE_WAITS]);
+
+        await settle();
+        await waitFor(() => expect(headerButton('Save')).toBeEnabled());
+        expect(headerButton('Submit')).toHaveAccessibleDescription('Unsaved changes');
+
+        let land = () => {};
+        view.dataSource.batchTransaction.mockImplementationOnce((ops: unknown[]) => new Promise((resolve) => {
+          land = () => resolve({ results: ops.map(() => ({})) });
+        }) as never);
+        await act(async () => { fireEvent.click(headerButton('Save')!); });
+        await waitFor(() => expect(headerButton('Submit')).toHaveAccessibleDescription('Saving…'));
+        expect(headerButton('Saving…')).toBeDisabled();
+        expect(uploadNotices()).toHaveLength(0);
+        await act(async () => { land(); });
+        await waitFor(() => expect(headerButton('Submit')).toBeEnabled(), { timeout: 5000 });
+        expect(headerButton('Edit')).toBeEnabled();
+      });
+
+      it('after Cancel the action runs again while the upload still holds Edit', async () => {
+        const { adapter } = deferredUpload();
+        const view = renderPage(objectsWith({ files: true, submit: true }), { upload: adapter });
+        await enterEditState(view);
+        await changedAndUploading(view);
+        await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+
+        expect(headerButton('Edit')).toBeDisabled();
+        expect(uploadNotices().map((n) => n.textContent)).toEqual([EDIT_WAITS]);
+        expect(headerButton('Submit')).toBeEnabled();
+        await act(async () => { fireEvent.click(headerButton('Submit')!); });
+        await waitFor(() => expect(submitted()).toBe(1));
+      });
+
+      it('on a phone, the menu gives the action its reason and the bar gives Save its own', async () => {
+        vi.stubGlobal('innerWidth', 390);
+        const { adapter } = deferredUpload();
+        const view = renderPage(objectsWith({ files: true, submit: true }), { upload: adapter });
+        const more = () => document.querySelector('[data-record-phone-more] button[aria-label="More actions"]');
+        const bar = () => document.querySelector('[data-record-action-bar]') as HTMLElement;
+        const openMenu = async (name: string) => {
+          await waitFor(() => expect(more()).not.toBeNull(), { timeout: 5000 });
+          fireEvent.keyDown(more()!, { key: 'Enter' });
+          return screen.findByRole('menuitem', { name });
+        };
+        fireEvent.click(await openMenu('Edit'));
+        await changedAndUploading(view);
+
+        expect(uploadNotices().map((n) => n.textContent)).toEqual([SAVE_WAITS]);
+        expect(bar()).toContainElement(uploadNotices()[0]);
+        const submit = await openMenu('Submit');
+        expect(submit).toHaveAttribute('aria-disabled', 'true');
+        expect(submit).toHaveAccessibleDescription('Unsaved changes');
+        fireEvent.keyDown(submit, { key: 'Escape' });
+
+        await waitFor(() => expect(headerButton('Cancel')).not.toBeNull());
+        await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+        // Out of the edit state the bar is the action's again, and Edit's reason stays in the menu.
+        expect(within(bar()).getByRole('button', { name: 'Submit', hidden: true })).toBeEnabled();
+        expect(uploadNotices()).toHaveLength(0);
+      });
+    });
+  });
+
+  // objectstack#43692 — the edit state's save carries the versions it read, and
+  // a stale one opens the record form's "Save conflict" dialog (`useOccSave`).
+  describe('a save over a version that moved (objectstack#43692)', () => {
+    const READ = '2026-12-23T08:00:00.000Z';
+    const NEWER = '2026-12-23T08:05:00.000Z';
+    type Op = { object: string; action: string; id?: string; data?: Record<string, unknown>; expectedVersion?: string };
+    /** The client's error for a refused batch: the 409 body, in `details`. */
+    const staleBatch = (index: number) =>
+      Object.assign(new Error('Record was modified by another user'), {
+        code: 'CONCURRENT_UPDATE',
+        status: 409,
+        details: { code: 'CONCURRENT_UPDATE', currentVersion: NEWER, failedOperation: { index } },
+      });
+    const opsOf = (view: ReturnType<typeof renderPage>, call: number) =>
+      view.dataSource.batchTransaction.mock.calls[call][0] as Op[];
+    const versionsOf = (ops: Op[]) => Object.fromEntries(ops.map((o) => [`${o.object}:${o.action}:${o.id ?? 'new'}`, o.expectedVersion]));
+    const conflict = () => screen.findByRole('alertdialog', { name: /Save conflict/ }, { timeout: 5000 });
+    const save = () => act(async () => { fireEvent.click(headerButton('Save')!); });
+    const answer = (dialog: HTMLElement, name: string) =>
+      act(async () => { fireEvent.click(within(dialog).getByRole('button', { name })); });
+
+    it('an unchanged version saves as before: the record and each changed or removed line carry the version read, a new line none', async () => {
+      const view = renderPage(objectsWith(), { versions: { record: READ, line: READ } });
+      await enterEditState(view);
+      editEverything(view.container);
+      await save();
+      await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+      expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+      expect(versionsOf(opsOf(view, 0))).toEqual({
+        [`${PARENT}:update:${RECORD_ID}`]: READ,
+        'showcase_line:create:new': undefined,
+        'showcase_line:update:l1': READ,
+        'showcase_line:delete:l2': READ,
+        'showcase_task:update:t1': READ,
+      });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('a stale record: the dialog opens, Keep editing writes nothing and keeps every edit, and Cancel then reads the record again', async () => {
+      const versions = { record: READ, line: READ };
+      const view = renderPage(objectsWith(), { versions });
+      await enterEditState(view);
+      view.dataSource.batchTransaction.mockRejectedValueOnce(staleBatch(0));
+      editEverything(view.container);
+      await save();
+      await answer(await conflict(), 'Keep editing');
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull(), { timeout: 5000 });
+      expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+      expect(view.dataSource.update).not.toHaveBeenCalled();
+      // Still in the edit state, with the edits and no refusal text.
+      expect(headerButton('Save')).not.toBeNull();
+      expect(headerButton('Save')!.disabled).toBe(false);
+      expect(view.container.querySelector('[data-record-edit-error]')).toBeNull();
+      const typed = (scope: string) => (Array.from(view.container.querySelectorAll(`${scope} input`)) as HTMLInputElement[]).map((i) => i.value);
+      expect(typed('[data-record-column="details"]')).toContain('Second');
+      expect(typed('[data-body-table-editor="showcase_line.quote"]')).toEqual(expect.arrayContaining(['5', 'Crate']));
+      expect(typed('[data-body-table-editor="showcase_task.quote"]')).toContain('Visit');
+
+      versions.record = NEWER;
+      const reads = view.dataSource.findOne.mock.calls.length;
+      await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+      await waitFor(() => expect(view.dataSource.findOne.mock.calls.length).toBeGreaterThan(reads), { timeout: 5000 });
+      // The next edit starts from what is stored now, so it meets no conflict.
+      await enterEditState(view);
+      fireEvent.change(summaryInput(view.container)!, { target: { value: 'Third' } });
+      await save();
+      await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(2), { timeout: 5000 });
+      expect(versionsOf(opsOf(view, 1))).toEqual({ [`${PARENT}:update:${RECORD_ID}`]: NEWER });
+    });
+
+    it('a stale line: Overwrite sends the batch again with that line on the version the refusal named', async () => {
+      const view = renderPage(objectsWith(), { versions: { record: READ, line: READ } });
+      await enterEditState(view);
+      editEverything(view.container);
+      view.dataSource.batchTransaction.mockImplementationOnce(async (ops: unknown[]) => {
+        throw staleBatch((ops as Op[]).findIndex((o) => o.id === 'l1'));
+      });
+      await save();
+      const dialog = await conflict();
+      expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+      await answer(dialog, 'Overwrite');
+      await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+      expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(2);
+      expect(versionsOf(opsOf(view, 1))).toEqual({ ...versionsOf(opsOf(view, 0)), 'showcase_line:update:l1': NEWER });
+    });
+
+    it('two stale rows: Overwrite asks about the second in turn, and nothing is stored until a batch is accepted whole', async () => {
+      const view = renderPage(objectsWith(), { versions: { record: READ, line: READ } });
+      await enterEditState(view);
+      editEverything(view.container);
+      // A store that answers as `/api/v1/batch` does: every version is judged
+      // before the first write, so a refused batch stores nothing.
+      const stored: Record<string, string> = { [RECORD_ID]: READ, l1: NEWER, l2: READ, t1: NEWER };
+      const written: Op[] = [];
+      view.dataSource.batchTransaction.mockImplementation(async (sent: unknown[]) => {
+        const ops = sent as Op[];
+        const stale = ops.findIndex((o) => o.expectedVersion !== undefined && stored[o.id!] !== o.expectedVersion);
+        if (stale >= 0) throw staleBatch(stale);
+        written.push(...ops);
+        return { results: ops.map(() => ({})) };
+      });
+      await save();
+      await answer(await conflict(), 'Overwrite');
+      await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(2), { timeout: 5000 });
+      const second = await conflict();
+      expect(written).toEqual([]);
+      await answer(second, 'Overwrite');
+      await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+      expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(3);
+      // Every edit is written once, by the one accepted batch.
+      expect(written).toHaveLength(5);
+      expect(versionsOf(written)).toMatchObject({
+        [`${PARENT}:update:${RECORD_ID}`]: READ,
+        'showcase_line:update:l1': NEWER,
+        'showcase_line:delete:l2': READ,
+        'showcase_task:update:t1': NEWER,
+      });
+      expect(view.dataSource.update).not.toHaveBeenCalled();
+      expect(view.dataSource.delete).not.toHaveBeenCalled();
+    });
+
+    it('the record alone (its tables cannot be saved with it): the update carries the version read, and a stale one asks', async () => {
+      const view = renderPage(
+        objectsWith({ lineEnable: { apiMethods: ['get', 'list', 'create', 'update', 'delete'] } }),
+        { versions: { record: READ, line: READ } },
+      );
+      await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+      await waitFor(() => expect(view.container.querySelector('[data-record-column="details"]')?.textContent).toContain('Tasks'), { timeout: 5000 });
+      fireEvent.click(headerButton('Edit')!);
+      await waitFor(() => expect(summaryInput(view.container)).not.toBeNull(), { timeout: 5000 });
+      fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+      view.dataSource.update.mockRejectedValueOnce(
+        Object.assign(new Error('Record was modified by another user'), { code: 'CONCURRENT_UPDATE', currentVersion: NEWER }),
+      );
+      await save();
+      const dialog = await conflict();
+      expect(view.dataSource.update.mock.calls).toEqual([[PARENT, RECORD_ID, { summary: 'Second' }, { ifMatch: READ }]]);
+      await answer(dialog, 'Overwrite');
+      await waitFor(() => expect(view.dataSource.update).toHaveBeenCalledTimes(2), { timeout: 5000 });
+      expect(view.dataSource.update.mock.calls[1]).toEqual([PARENT, RECORD_ID, { summary: 'Second' }, { ifMatch: NEWER }]);
+      expect(view.dataSource.batchTransaction).not.toHaveBeenCalled();
+    });
+
+    it('the page reading the record again after a field was changed does not move the version the save sends', async () => {
+      const versions = { record: READ, line: READ };
+      const view = renderPage(objectsWith(), { versions });
+      await enterEditState(view);
+      fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+      versions.record = NEWER;
+      const reads = view.dataSource.findOne.mock.calls.length;
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('objectui:record-changed', { detail: { objectName: PARENT, recordId: RECORD_ID } }));
+      });
+      await waitFor(() => expect(view.dataSource.findOne.mock.calls.length).toBeGreaterThan(reads), { timeout: 5000 });
+      await save();
+      await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
+      expect(versionsOf(opsOf(view, 0))).toEqual({ [`${PARENT}:update:${RECORD_ID}`]: READ });
+    });
+  });
+
+  // objectstack#45565 — one save per edit state until it is confirmed.
+  describe('a save whose answer was lost (objectstack#45565)', () => {
+    type Op = { object: string; action: string; id?: string; data?: Record<string, unknown> };
+    type Send = (ops: Op[], options: BatchTransactionOptions) => Promise<{ results: unknown[] }>;
+    const answers = (view: ReturnType<typeof renderPage>, send: Send) =>
+      view.dataSource.batchTransaction.mockImplementation(send as never);
+    /** As the adapter leaves it: nobody answered for these operations, twice. */
+    const unanswered: Send = async (ops, { save }) => {
+      save!.unconfirmed.push(ops as never);
+      throw new SaveNotConfirmedError();
+    };
+    const inTurn = (...sends: Send[]): Send => {
+      let call = 0;
+      return (ops, options) => sends[call++](ops, options);
+    };
+    const accepted: Send = async (ops) => ({ results: ops.map((op, i) => ({ id: op.id ?? `new${i}` })) });
+    const keysOf = (view: ReturnType<typeof renderPage>) => {
+      const keys: string[] = [];
+      const send = view.dataSource.batchTransaction.getMockImplementation() as unknown as Send;
+      answers(view, (ops, options) => { keys.push(options.save!.key); return send(ops, options); });
+      return keys;
+    };
+    const press = (label: string) => act(async () => { fireEvent.click(headerButton(label)!); });
+    const bar = () => document.querySelector('[data-record-edit-state]');
+    const line = () => document.querySelector('[data-record-edit-error]');
+    const lines = (view: ReturnType<typeof renderPage>) => editor(view.container, 'showcase_line.quote')!;
+    function addLine(view: ReturnType<typeof renderPage>, product: string) {
+      fireEvent.click(lines(view).querySelector('[data-testid="line-items-add"]') as HTMLElement);
+      const products = cells(lines(view), 'Product');
+      fireEvent.change(products[products.length - 1], { target: { value: product } });
+    }
+    const until = (check: () => void) => waitFor(check, { timeout: 5000 });
+    const readsOf = (view: ReturnType<typeof renderPage>, object: string) =>
+      view.dataSource.find.mock.calls.filter(([o]) => o === object).length;
+
+    /** The adapter's real repeat, over a server that stores one save per key and answers while `online`. */
+    function keyedServer() {
+      const server = { online: true, stored: new Map<string, { content: string; ops: Op[] }>() };
+      const send: Send = (ops, { save, onConfirming }) => sendRepeatableSave(ops as never, save!, async (sent, key) => {
+        const content = JSON.stringify(sent);
+        const before = server.stored.get(key);
+        if (before && before.content !== content) {
+          throw Object.assign(new Error('Key reused'), { httpStatus: 422, code: 'ERR_IDEMPOTENCY_KEY_REUSED' });
+        }
+        if (!before) server.stored.set(key, { content, ops: sent as Op[] });
+        if (!server.online) throw new TypeError('Failed to fetch');
+        return { results: sent.map((op, i) => ({ id: op.id ?? `new${i}` })) };
+      }, onConfirming);
+      const created = () => [...server.stored.values()].flatMap((s) => s.ops).filter((op) => op.action === 'create').map((op) => op.data?.product);
+      return { server, send, created };
+    }
+
+    it('an answer lost after the server stored the lines, and a second press, store each line once', async () => {
+      const view = renderPage(objectsWith());
+      const { server, send, created } = keyedServer();
+      answers(view, send);
+      await enterEditState(view);
+      addLine(view, 'Crate');
+      server.online = false;
+      await press('Save');
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      server.online = true;
+      await press('Check again');
+      await until(() => expect(headerButton('Edit')).not.toBeNull());
+      expect(created()).toEqual(['Crate']);
+    });
+
+    it('edited in between: still each line once; the bar says what is stored, and "Open saved version" reads it without a save', async () => {
+      const view = renderPage(objectsWith());
+      const { server, send, created } = keyedServer();
+      answers(view, send);
+      await enterEditState(view);
+      addLine(view, 'Crate');
+      server.online = false;
+      await press('Save');
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      server.online = true;
+      addLine(view, 'Drum');
+      await press('Check again');
+      await until(() => expect(headerButton('Open saved version')).not.toBeNull());
+      expect(line()!.textContent).toContain('already saved, without your latest changes');
+      expect(line()!.className).toContain('bg-warning-subtle');
+      expect(cells(lines(view), 'Product').map((i) => i.value)).toContain('Drum');
+
+      const { batchTransaction, findOne } = view.dataSource;
+      const before = { saves: batchTransaction.mock.calls.length, record: findOne.mock.calls.length, lines: readsOf(view, 'showcase_line') };
+      await press('Open saved version');
+      await until(() => expect(headerButton('Edit')).not.toBeNull());
+      await until(() => expect(findOne.mock.calls.length).toBeGreaterThan(before.record));
+      await until(() => expect(readsOf(view, 'showcase_line')).toBeGreaterThan(before.lines));
+      expect(batchTransaction.mock.calls.length).toBe(before.saves);
+      expect(created()).toEqual(['Crate']);
+    });
+
+    it('asks, then says in a notice that it is not known yet; the next press is the same save', async () => {
+      const view = renderPage(objectsWith());
+      let giveUp!: () => void;
+      answers(view, inTurn(
+        (ops, options) => {
+          options.onConfirming!();
+          return new Promise((_, reject) => { giveUp = () => unanswered(ops, options).catch(reject); });
+        },
+        accepted,
+      ));
+      const keys = keysOf(view);
+      await enterEditState(view);
+      editEverything(view.container);
+      expect(bar()).toBeNull();
+      // A live region is read out only when it was there before its text.
+      const region = document.querySelector('[data-testid="save-confirming"]');
+      expect(region!.getAttribute('role')).toBe('status');
+      expect(region!.textContent).toBe('');
+      expect(region!.className).not.toMatch(/(^|[\s:])hidden(\s|$)/);
+      await press('Save');
+      expect(bar()!.textContent).toBe('Confirming whether it was saved');
+      expect(region!.textContent).toBe('Confirming whether it was saved');
+      expect(headerButton('Saving…')!.disabled).toBe(true);
+      await act(async () => { giveUp(); });
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      expect(headerButton('Save')).toBeNull();
+      expect(line()!.textContent).toContain('Press "Check again": if it was not saved, it will be saved now');
+      expect(line()!.className).toContain('bg-warning-subtle');
+      expect(line()!.className).not.toContain('text-destructive');
+      expect(cells(lines(view), 'Quantity')[0].value).toBe('5');
+      await press('Check again');
+      await until(() => expect(headerButton('Edit')).not.toBeNull());
+      expect(new Set(keys).size).toBe(1);
+      expect(keys).toHaveLength(2);
+    });
+
+    it('says it in the language of the page', async () => {
+      const page = renderPage(objectsWith(), { i18n: true, language: 'zh' });
+      answers(page, unanswered);
+      await enterEditState(page, '编辑');
+      addLine(page, 'Crate');
+      await press('保存');
+      await until(() => expect(headerButton('再确认一次')).not.toBeNull());
+      expect(line()!.textContent).toContain('暂时无法确定是否已保存');
+      expect(line()!.textContent).toContain('「再确认一次」');
+    });
+
+    it('a refusal after it keeps the note that the earlier attempt may be stored', async () => {
+      const view = renderPage(objectsWith());
+      answers(view, inTurn(unanswered, async () => { throw Object.assign(new Error('Validation failed'), { httpStatus: 400 }); }));
+      await enterEditState(view);
+      addLine(view, 'Crate');
+      await press('Save');
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      await press('Check again');
+      await until(() => expect(line()!.textContent).toBe('Validation failed'));
+      expect(line()!.className).toContain('text-destructive');
+      expect(bar()!.textContent).toContain('An earlier attempt may already have been saved.');
+      expect(headerButton('Check again')).not.toBeNull();
+    });
+
+    it.each([
+      ['Cancel', 'Cancel', false],
+      ['every edit taken back, then "Check again"', 'Check again', true],
+    ])('%s reads the record and its lists again and saves nothing; the next edit is another save', async (_what, button, takeBack) => {
+      const view = renderPage(objectsWith());
+      answers(view, inTurn(unanswered, accepted));
+      const keys = keysOf(view);
+      await enterEditState(view);
+      const quantity = () => cells(lines(view), 'Quantity')[0];
+      fireEvent.change(quantity(), { target: { value: '5' } });
+      await press('Save');
+      await until(() => expect(headerButton('Check again')).not.toBeNull());
+      if (takeBack) fireEvent.change(quantity(), { target: { value: '1' } });
+      const reads = view.dataSource.findOne.mock.calls.length;
+      // Not a table of the edit state: those read their lines whenever it closes.
+      const readNotes = readsOf(view, 'showcase_note');
+      await press(button);
+      await until(() => expect(headerButton('Edit')).not.toBeNull());
+      await until(() => expect(view.dataSource.findOne.mock.calls.length).toBeGreaterThan(reads));
+      await until(() => expect(readsOf(view, 'showcase_note')).toBeGreaterThan(readNotes));
+      expect(keys).toHaveLength(1);
+
+      await enterEditState(view);
+      expect(headerButton('Save')).not.toBeNull();
+      expect(bar()).toBeNull();
+      addLine(view, 'Drum');
+      await press('Save');
+      await until(() => expect(keys).toHaveLength(2));
+      expect(keys[1]).not.toBe(keys[0]);
+    });
+
+    it('CONTROL — a server that does not store one save per key: nothing is asked again, and Save stays Save', async () => {
+      const view = renderPage(objectsWith());
+      answers(view, async () => { throw new TypeError('Failed to fetch'); });
+      await enterEditState(view);
+      addLine(view, 'Crate');
+      await press('Save');
+      // Never the browser's own "Failed to fetch" (objectstack#42846).
+      await until(() => expect(line()?.textContent).toBe(
+        'The connection was lost, so it is not known whether this was saved. Check the list before you try again.',
+      ));
+      expect(line()!.className).not.toContain('text-destructive');
+      expect(headerButton('Save')).not.toBeNull();
+      expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('ruling A client half: a locked record\'s body table draws no New; the same page unlocked does (CONTROL)', async () => {
@@ -3888,12 +4654,12 @@ describe('RecordDetailView.paletteEdit-36286', () => {
     ...extra,
   });
 
-  /** What the ⌘K palette reads: the commands the page publishes. */
-  let published: readonly PublishedPageCommand[] = [];
+  /** What the ⌘K palette reads: the entries the page's header reports (objectstack#43809). */
+  let published: ReturnType<typeof useDrawnActions> = [];
   function CommandsProbe() {
-    const commands = usePageCommands();
+    const actions = useDrawnActions(useTopRecordScope(true)?.actions);
     React.useEffect(() => {
-      published = commands;
+      published = actions;
     });
     return null;
   }
@@ -3948,7 +4714,7 @@ describe('RecordDetailView.paletteEdit-36286', () => {
       { timeout: 5000 },
     );
   }
-  const editCommand = () => published.find((command) => command.id === 'edit-record');
+  const editCommand = () => published.find((action) => action.key === 'sys_edit');
 
   beforeAll(() => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
@@ -3999,12 +4765,18 @@ describe('RecordDetailView.paletteEdit-36286', () => {
     expect(editCommand()?.disabled).toBe(false);
   });
 
-  it('CONTROL: a record in a drawer or pane publishes nothing (the page behind it is the list)', async () => {
-    const { ds } = renderDeal({ embedded: true });
-    await waitFor(() => expect(ds.findOne).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getAllByText('Wayne deal').length).toBeGreaterThan(0), { timeout: 5000 });
-    await act(async () => {});
-    expect(editCommand()).toBeUndefined();
+  it('E on the page runs the header\'s Edit', async () => {
+    const { onEdit } = renderDeal();
+    await headerEdit();
+    await waitFor(() => expect(editCommand()).toBeTruthy());
+    fireEvent.keyDown(document.body, { key: 'e' });
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenLastCalledWith({ id: ID }, OBJECT);
+  });
+
+  it('a record in a drawer or pane publishes its own header\'s entries', async () => {
+    renderDeal({ embedded: true });
+    await waitFor(() => expect(editCommand()).toBeTruthy(), { timeout: 5000 });
   });
 });
 
@@ -4287,7 +5059,7 @@ describe('RecordDetailView.closedLock-37773', () => {
 
   const OBJECT_NAME = 'os_37773_invoice';
   const RECORD_ID = 'INV-1';
-  const CLOSED_SENTENCE = "This record is closed, so it can't be changed.";
+  const CLOSED_SENTENCE = "This record can't be changed or deleted in its current status.";
   // No `status` field: the reader may not see the state field.
   const OBJECTS = [{
     name: OBJECT_NAME,
@@ -4341,17 +5113,21 @@ describe('RecordDetailView.closedLock-37773', () => {
     return `${described} ${button.getAttribute('title') ?? ''} ${button.parentElement?.getAttribute('title') ?? ''}`;
   }
 
-  async function mountPage(dataLock: Record<string, unknown>, requests: unknown[] = []) {
+  async function mountPage(
+    dataLock: Record<string, unknown>,
+    requests: unknown[] = [],
+    { objects = OBJECTS, values = {} }: { objects?: any[]; values?: Record<string, unknown> } = {},
+  ) {
     stubWire(dataLock, requests);
     const dataSource = {
       find: vi.fn(async () => ({ data: [] })),
-      findOne: vi.fn(async () => ({ id: RECORD_ID, name: 'Invoice one' })),
+      findOne: vi.fn(async () => ({ id: RECORD_ID, name: 'Invoice one', ...values })),
       create: vi.fn(async () => ({})),
       update: vi.fn(async () => ({})),
       delete: vi.fn(async () => ({})),
     } as any;
     const metadata = {
-      objects: OBJECTS, pages: [], loading: false, error: null,
+      objects, pages: [], loading: false, error: null,
       refresh: async () => {}, invalidate: () => {}, ensureType: async () => [],
       getItem: async () => null, getItemsByType: () => [],
     } as any;
@@ -4362,7 +5138,7 @@ describe('RecordDetailView.closedLock-37773', () => {
           <MetadataCtx.Provider value={metadata}>
             <RecordDetailView
               dataSource={dataSource}
-              objects={OBJECTS}
+              objects={objects}
               onEdit={() => {}}
               objectNameOverride={OBJECT_NAME}
               recordIdOverride={RECORD_ID}
@@ -4396,18 +5172,19 @@ describe('RecordDetailView.closedLock-37773', () => {
     __resetRecordApprovalsStore();
   });
 
-  it('a closed record: Edit greyed with the closed sentence, the Closed chip, no Delete — and no state field or value', async () => {
+  it('a closed record: Edit greyed with the closed sentence, the Locked chip, no Delete — and no state field or value', async () => {
     await mountPage({ locked: true, lockSource: 'record', lockReason: 'closed_state' });
     await waitFor(() => expect(headerEdit()).toBeDisabled());
     expect(editReason(headerEdit()!)).toContain(CLOSED_SENTENCE);
     const chip = await screen.findByTestId('record-closed-lock');
-    expect(chip).toHaveTextContent('Closed');
+    expect(chip).toHaveTextContent('Locked');
     expect(chip).toHaveAttribute('title', CLOSED_SENTENCE);
     // Not worded as an approval.
     expect(screen.queryByTestId('record-approval-tag')).toBeNull();
     expect(document.body.textContent).not.toMatch(/in approval/i);
-    // The page shows neither the state field nor its value.
-    expect(document.body.textContent).not.toMatch(/\bstatus\b|\bpaid\b/i);
+    // The page shows neither the state field nor its value. The sentence itself
+    // says "status", of any record, so it is read apart.
+    expect(document.body.textContent?.replaceAll(CLOSED_SENTENCE, '')).not.toMatch(/\bstatus\b|\bpaid\b/i);
     expect(await overflowItems()).not.toContain('Delete');
   });
 
@@ -4445,6 +5222,35 @@ describe('RecordDetailView.closedLock-37773', () => {
     expect(headerEdit()).not.toBeDisabled();
     expect(screen.queryByTestId('record-closed-lock')).toBeNull();
     expect(await overflowItems()).toContain('Delete');
+  });
+
+  /**
+   * objectstack#45520 — 「已驳回」 / 「已退回修改」 name how the latest request
+   * ended, until the record itself ends another way. The rule's own cases are in
+   * `endedApprovalOutcome.test.ts`; these pin that the page asks it of the
+   * record and the object definition it holds.
+   */
+  it.each([
+    ['rejected, then cancelled', 'rejected', 'cancelled', null],
+    ['returned, then cancelled', 'returned', 'cancelled', null],
+    ['rejected and still open', 'rejected', 'draft', 'Rejected'],
+    ['closed because it was rejected', 'rejected', 'rejected', 'Rejected'],
+  ])('the approval tag of a record %s', async (_label, requestStatus, status, tag) => {
+    const objects = [{
+      ...OBJECTS[0],
+      fields: { ...OBJECTS[0]!.fields, status: { type: 'select', label: 'Status', options: ['draft', 'rejected', 'cancelled'] } },
+      closedStates: { status: ['rejected', 'cancelled'] },
+    }];
+    const closed = status !== 'draft';
+    await mountPage(
+      closed ? { locked: true, lockSource: 'record', lockReason: 'closed_state' } : { locked: false },
+      [{ ...PENDING, status: requestStatus, pending_approvers: [] }],
+      { objects, values: { status } },
+    );
+    // The scene: the page has the request, which its approvals tab lists.
+    await screen.findByRole('tab', { name: /approvals/i });
+    if (tag) await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toHaveTextContent(tag));
+    else expect(screen.queryByTestId('record-approval-tag')).toBeNull();
   });
 });
 
@@ -4758,5 +5564,2004 @@ describe('RecordDetailView.adminRescueTag-39801', () => {
       'In approval · Sales Manager Review',
     ));
     expect(screen.getByTestId('record-approval-tag')).not.toHaveTextContent(/administrators/);
+  });
+});
+
+// ── RecordDetailView.actionTargetWhileLoading-44417 ─────────────────────────
+
+/**
+ * A record page's link action pressed while the record's own read is in flight
+ * (objectstack#44417). The header draws its buttons before that read answers,
+ * so each case holds the read back and presses the real button.
+ *
+ *  - `${ctx.recordId}` is the page's own id, known from its address: the right
+ *    page opens at once.
+ *  - `${ctx.record.FIELD}` needs the loaded record: nothing opens and the
+ *    toast says why. Stepping to another record keeps the record left behind
+ *    in place until the new one answers, so there the hole would otherwise be
+ *    filled from the WRONG record.
+ *  - A related row's action reads its own row, so the page's read plays no
+ *    part in it.
+ *  - Once the record is loaded, both targets open; a field that is empty on
+ *    the loaded record still becomes an empty text.
+ */
+describe('RecordDetailView.actionTargetWhileLoading-44417', () => {
+  restoreAfterBlock();
+
+  const OBJECT = 'delivery_44417';
+  const CHILD = 'delivery_line_44417';
+  const STILL_LOADING = 'This record is still loading. Try again in a moment.';
+
+  const url = (name: string, label: string, target: string, extra: Record<string, unknown> = {}) => ({
+    name, label, type: 'url', target, locations: ['record_page'], ...extra,
+  });
+  const OPEN_SLIP = url('open_slip', 'Open slip', '/apps/a/slip/${ctx.recordId}');
+  const OPEN_CODE = url('open_code', 'Open by code', '/apps/a/code?c=${ctx.record.code}&n=${ctx.record.note}');
+  const SLIP_TAB = url('slip_tab', 'Slip in a tab', '/apps/a/slip/${ctx.recordId}', { openIn: 'new-tab' });
+  const CODE_TAB = url('code_tab', 'Code in a tab', '/apps/a/code?c=${ctx.record.code}', { openIn: 'new-tab' });
+  const OPEN_LINE = url('open_line', 'Open line', '/apps/a/line/${ctx.recordId}?s=${ctx.record.sku}', { locations: ['record_row'] });
+
+  const OBJECTS = (actions: unknown[]) => [
+    {
+      name: OBJECT,
+      label: 'Delivery',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        name: { type: 'text', label: 'Name' },
+        code: { type: 'text', label: 'Code' },
+        note: { type: 'text', label: 'Note' },
+      },
+      actions,
+    },
+    {
+      name: CHILD,
+      label: 'Line',
+      pluralLabel: 'Lines',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        name: { type: 'text', label: 'Name' },
+        sku: { type: 'text', label: 'SKU' },
+        delivery: { type: 'master_detail', reference: OBJECT, label: 'Delivery' },
+      },
+      actions: [OPEN_LINE],
+    },
+  ];
+
+  let open: ReturnType<typeof vi.fn>;
+  const at = { current: '' };
+  const goTo: { current: (to: string) => void } = { current: () => {} };
+  function AddressProbe() {
+    const location = useLocation();
+    const navigate = useNavigate();
+    at.current = location.pathname + location.search;
+    goTo.current = (to) => void navigate(to);
+    return null;
+  }
+
+  /** Mounts `D-1`'s page; every record read waits until `answer(ID)` lets it go. */
+  function mount(actions: unknown[]) {
+    const waiting = new Map<string, Array<() => void>>();
+    const answered = new Set<string>();
+    const row = (id: string) => ({ id, name: `Delivery ${id}`, code: `C-${id}`, note: '' });
+    const page = { name: 'delivery_help', type: 'utility', label: 'Delivery help', regions: [] };
+    const dataSource = {
+      find: vi.fn(async (object: string) =>
+        object === CHILD ? { data: [{ id: 'L-7', name: 'Line seven', sku: 'S 7', delivery: 'D-1' }], total: 1 } : { data: [], total: 0 }),
+      findOne: vi.fn((_object: string, id: string) => new Promise((resolve) => {
+        if (answered.has(id)) resolve(row(id));
+        else waiting.set(id, [...(waiting.get(id) ?? []), () => resolve(row(id))]);
+      })),
+      create: vi.fn(async (_o: string, saved: unknown) => saved),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+    };
+    const objects = OBJECTS(actions);
+    const metadata = {
+      objects, pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async () => [], getItemsByType: () => [],
+      getItem: async (type: string, name: string) => (type === 'page' && name === page.name ? page : null),
+    } as never;
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MemoryRouter initialEntries={[`/apps/a/${OBJECT}/record/D-1`]}>
+          <AddressProbe />
+          <MetadataCtx.Provider value={metadata}>
+            <Routes>
+              <Route
+                path="/apps/:appName/:objectName/record/:recordId"
+                element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={() => {}} />}
+              />
+              <Route path="*" element={null} />
+            </Routes>
+          </MetadataCtx.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    return {
+      dataSource,
+      async answer(id: string) {
+        answered.add(id);
+        await act(async () => { (waiting.get(id) ?? []).forEach((release) => release()); });
+        // The title is the loaded record's, so the page now holds it.
+        await waitFor(() => expect(screen.getAllByText(`Delivery ${id}`).length).toBeGreaterThan(0));
+      },
+    };
+  }
+
+  const press = async (name: string) => {
+    const button = await screen.findByRole('button', { name });
+    await act(async () => { fireEvent.click(button); });
+  };
+  const recordAddress = (id: string) => `/apps/a/${OBJECT}/record/${id}`;
+
+  beforeAll(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+  });
+  beforeEach(() => {
+    vi.mocked(toast.error).mockClear();
+    RelatedCountStore._reset();
+    open = vi.fn();
+    vi.stubGlobal('open', open);
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('a `${ctx.recordId}` target opens this record before it has loaded, and the same address after', async () => {
+    const page = mount([OPEN_SLIP, SLIP_TAB]);
+    await press('Slip in a tab');
+    expect(page.dataSource.findOne).toHaveBeenCalled();
+    expect(open).toHaveBeenLastCalledWith('/apps/a/slip/D-1', '_blank', 'noopener,noreferrer');
+    await page.answer('D-1');
+    await press('Slip in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/slip/D-1', '_blank', 'noopener,noreferrer');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('the same target opens in place too', async () => {
+    mount([OPEN_SLIP]);
+    await press('Open slip');
+    expect(at.current).toBe('/apps/a/slip/D-1');
+  });
+
+  it('a `${ctx.record.FIELD}` target opens nothing and says why until the record has loaded', async () => {
+    const page = mount([OPEN_CODE, CODE_TAB]);
+    await press('Open by code');
+    await press('Code in a tab');
+    expect(at.current).toBe(recordAddress('D-1'));
+    expect(open).not.toHaveBeenCalled();
+    expect(vi.mocked(toast.error).mock.calls.map(([message]) => message)).toEqual([STILL_LOADING, STILL_LOADING]);
+
+    await page.answer('D-1');
+    await press('Code in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/code?c=C-D-1', '_blank', 'noopener,noreferrer');
+    // `note` is empty on the loaded record: an empty text, as before.
+    await press('Open by code');
+    expect(at.current).toBe('/apps/a/code?c=C-D-1&n=');
+    expect(toast.error).toHaveBeenCalledTimes(2);
+  });
+
+  it('a step to another record: its own id at once, never a field of the record left behind', async () => {
+    const page = mount([SLIP_TAB, CODE_TAB]);
+    await page.answer('D-1');
+    await act(async () => { goTo.current(recordAddress('D-2')); });
+    await press('Code in a tab');
+    expect(open).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenLastCalledWith(STILL_LOADING, { duration: Infinity });
+    await press('Slip in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/slip/D-2', '_blank', 'noopener,noreferrer');
+    await page.answer('D-2');
+    await press('Code in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/code?c=C-D-2', '_blank', 'noopener,noreferrer');
+  });
+
+  it("a related row's action opens the row's address while the page's record loads", async () => {
+    mount([]);
+    // Counted: the tab row has settled, so the press is on the tab that stays.
+    fireEvent.click(await screen.findByRole('tab', { name: /^Lines\s*1/ }));
+    const line = (await screen.findByText('Line seven')).closest('tr')!;
+    fireEvent.pointerDown(within(line).getByRole('button', { name: 'Open menu' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: 'Open line' })); });
+    expect(at.current).toBe('/apps/a/line/L-7?s=S%207');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  // objectstack#44494 — the same rule for every other kind of header action: it
+  // reaches the record in the address, or nothing with that sentence.
+  describe('every other kind of action (objectstack#44494)', () => {
+    const HEADER = { locations: ['record_page'] };
+    const APPROVE = { name: 'approve', label: 'Approve', type: 'api', target: '/api/v1/approve', ...HEADER };
+    const SEND_OUT = { name: 'send_out', label: 'Send out', type: 'api', target: 'https://out.example/d/{id}', recordIdParam: 'ref', ...HEADER };
+    const SET_NOTE = { name: 'set_note', label: 'Set note', type: 'api', target: 'set_note', bodyExtra: { note: 'x' }, ...HEADER };
+    const EDIT_FORM = { name: 'edit_form', label: 'Edit form', type: 'form', target: `${OBJECT}.edit`, ...HEADER };
+    const START = { name: 'start', label: 'Start', type: 'flow', target: 'start_flow', ...HEADER };
+    const RUN = { name: 'run', label: 'Run', type: 'script', ...HEADER };
+    const HELP = { name: 'help', label: 'Help', type: 'modal', target: 'delivery_help', ...HEADER };
+    const CLOSE = { name: 'close_it', label: 'Close it', type: 'script', operation: 'update', patch: { note: 'closed' }, ...HEADER };
+    const RENAME = { name: 'rename', label: 'Rename', type: 'script', params: [{ field: 'code', defaultFromRow: true }], ...HEADER };
+    const ASK = { name: 'ask', label: 'Ask', type: 'script', confirmText: 'Release {{ record.code }}?', ...HEADER };
+    const SEND_CODE = { name: 'send_code', label: 'Send code', type: 'api', target: 'https://out.example/c/{code}', ...HEADER };
+    const IF_CODE = { name: 'if_code', label: 'If code', type: 'script', visible: "record.code == 'C-D-1'", ...HEADER };
+
+    /** What the presses sent, each as `ADDRESS -> RECORD`. */
+    const sent = (page: ReturnType<typeof mount>) => [
+      ...vi.mocked(fetch).mock.calls
+        .filter(([url, init]) => init?.method === 'POST' && /\/actions\/|\/automation\/|out\.example/.test(String(url)))
+        .map(([url, init]) => {
+          const body = JSON.parse(String(init!.body));
+          return `${String(url).replace(/^.*\/api\/v1/, '')} -> ${body.recordId ?? body.ref ?? '-'}`;
+        }),
+      ...page.dataSource.update.mock.calls.map((call: unknown[]) => `update ${String(call[0])} -> ${String(call[1])}`),
+    ];
+    const door = (action: string, id: string) => `/actions/${OBJECT}/${action} -> ${id}`;
+
+    /** `loading` = the first load of D-1; `step` = D-1 loaded, D-2 on its way; `loaded` = D-1 there. */
+    async function open_(state: 'loading' | 'step' | 'loaded', actions: unknown[]) {
+      const page = mount(actions);
+      if (state !== 'loading') await page.answer('D-1');
+      if (state === 'step') await act(async () => { goTo.current(recordAddress('D-2')); });
+      return { page, id: state === 'step' ? 'D-2' : 'D-1' };
+    }
+
+    describe.each(['loading', 'step', 'loaded'] as const)('%s', (state) => {
+      it.each([
+        ['api', 'Approve', APPROVE, (id: string) => door('approve', id)],
+        ['api, a request the browser sends', 'Send out', SEND_OUT, (id: string) => `https://out.example/d/${id} -> ${id}`],
+        ['api, a plain update', 'Set note', SET_NOTE, (id: string) => `update ${OBJECT} -> ${id}`],
+        ['flow', 'Start', START, (id: string) => door('start', id)],
+        ['script', 'Run', RUN, (id: string) => door('run', id)],
+      ] as const)('%s reaches the record in the address', async (_kind, label, action, expected) => {
+        const { page, id } = await open_(state, [action]);
+        await press(label);
+        await waitFor(() => expect(sent(page)).toEqual([expected(id)]));
+        expect(vi.mocked(toast.error).mock.calls.flat()).not.toContain(STILL_LOADING);
+      });
+
+      it('form opens the form of the record in the address', async () => {
+        const { id } = await open_(state, [EDIT_FORM]);
+        await press('Edit form');
+        const [path, query] = at.current.split('?');
+        expect(path).toBe(`/apps/a/forms/${OBJECT}.edit`);
+        expect(new URLSearchParams(query).get('recordId')).toBe(id);
+      });
+    });
+
+    it.each(['loading', 'step'] as const)('%s: an action that needs a value of the record sends nothing and says why', async (state) => {
+      const actions = [HELP, CLOSE, RENAME, ASK, SEND_CODE];
+      const { page } = await open_(state, actions);
+      paramDialog.state = null;
+      await screen.findByRole('button', { name: actions[0].label });
+      for (const { label } of actions) {
+        if (!screen.queryByRole('button', { name: label })) await openMore();
+        await pressAny(label);
+      }
+      expect(sent(page)).toEqual([]);
+      expect(paramDialog.state?.open ?? false).toBe(false);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(vi.mocked(toast.error).mock.calls.map(([message]) => message)).toEqual(actions.map(() => STILL_LOADING));
+    });
+
+    it('step: an action offered on a condition of the record left behind does nothing and says why', async () => {
+      const { page } = await open_('step', [IF_CODE]);
+      await press('If code');
+      expect(sent(page)).toEqual([]);
+      expect(toast.error).toHaveBeenLastCalledWith(STILL_LOADING, { duration: Infinity });
+    });
+
+    it('loaded: each of them runs as before', async () => {
+      const { page } = await open_('loaded', [CLOSE, SEND_CODE, IF_CODE]);
+      for (const label of ['Close it', 'Send code', 'If code']) await press(label);
+      await waitFor(() => expect(sent(page)).toEqual([
+        door('close_it', 'D-1'), 'https://out.example/c/C-D-1 -> -', door('if_code', 'D-1'),
+      ]));
+      cleanup();
+      await open_('loaded', [HELP, RENAME]);
+      await press('Rename');
+      await waitFor(() => expect(paramDialog.state?.params?.[0]?.defaultValue).toBe('C-D-1'));
+      await press('Help');
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('a dialog opened during a step submits to the record in the address, before that record lands and after', async () => {
+      for (const landed of [false, true]) {
+        const { page } = await open_('step', [{ ...APPROVE, params: [{ name: 'reason', label: 'Reason', type: 'text' }] }]);
+        await press('Approve');
+        await waitFor(() => expect(paramDialog.state?.open).toBe(true));
+        if (landed) await page.answer('D-2');
+        let result: any;
+        await act(async () => { result = await paramDialog.state.run({ reason: 'ok' }); });
+        expect(result).toMatchObject({ success: true });
+        expect(sent(page)).toEqual([door('approve', 'D-2')]);
+        cleanup();
+        vi.mocked(fetch).mockClear();
+      }
+    });
+
+    it('step: the built-in Delete asks nothing about the record left behind', async () => {
+      const { page } = await open_('step', []);
+      await openMore();
+      const item = await screen.findByRole('menuitem', { name: 'Delete' });
+      await waitFor(() => expect(item).not.toHaveAttribute('aria-disabled', 'true'));
+      await act(async () => { fireEvent.click(item); });
+      expect(toast.error).toHaveBeenLastCalledWith(STILL_LOADING);
+      expect(page.dataSource.delete).not.toHaveBeenCalled();
+    });
+
+    async function openMore() {
+      fireEvent.pointerDown(await screen.findByRole('button', { name: /more actions/i }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+      await screen.findByRole('menu');
+    }
+    /** Presses a header action wherever it is drawn: an inline button or the ⋯ menu. */
+    async function pressAny(name: string) {
+      const target = screen.queryByRole('button', { name }) ?? await screen.findByRole('menuitem', { name });
+      await act(async () => { fireEvent.click(target); });
+    }
+  });
+});
+
+// ── RecordDetailView.unsavedActions-44855 ───────────────────────────────────
+
+/**
+ * objectstack#44855 — an app's action on the record waits while the page holds
+ * unsaved changes or a save is under way: it would run on the record as it was.
+ *
+ * Pinned over the real page: the edit state's lines and fields (held once
+ * changed, back after Cancel and after Save, still held after a refused save,
+ * never held by a session with nothing changed), a `record:line_items` with
+ * typed lines (held; leaving asks; Edit asks), and what the hold leaves alone
+ * (an action that only opens an address, the host's own Edit).
+ */
+describe('RecordDetailView.unsavedActions-44855', () => {
+  restoreAfterBlock();
+
+  const PARENT = 'order_44855';
+  const CHILD = 'order_line_44855';
+  const RECORD_ID = 'o-1';
+  const HELD = 'Unsaved changes';
+
+  const objects = [
+    {
+      name: PARENT,
+      label: 'Order',
+      pluralLabel: 'Orders',
+      fields: {
+        id: { type: 'text', label: 'Id', group: 'basic' },
+        name: { type: 'text', label: 'Name', group: 'basic' },
+        summary: { type: 'text', label: 'Summary', group: 'basic' },
+      },
+      fieldGroups: [
+        { key: 'basic', label: 'Basic' },
+        { key: 'lines', label: 'Lines', relatedList: CHILD },
+      ],
+      actions: [
+        { name: 'submit_order', label: 'Submit', type: 'api', target: '/api/v1/orders/submit', locations: ['record_page'] },
+        { name: 'open_help', label: 'Help page', type: 'url', target: '/apps/demo/help', locations: ['record_page'] },
+      ],
+    },
+    {
+      name: CHILD,
+      label: 'Line',
+      pluralLabel: 'Lines',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        product: { type: 'text', label: 'Product' },
+        quantity: { type: 'number', label: 'Quantity' },
+        order: { type: 'master_detail', reference: PARENT, label: 'Order' },
+      },
+    },
+  ];
+
+  /** An app's own page, with a line-items panel and no edit state of its own. */
+  const LINE_ITEMS_PAGE = {
+    name: 'order_page_44855',
+    label: 'Order',
+    type: 'record',
+    object: PARENT,
+    isDefault: true,
+    regions: [
+      { name: 'header', components: [{ type: 'page:header', properties: { title: '{name}', actions: ['submit_order', 'open_help'] } }] },
+      {
+        name: 'main',
+        components: [{
+          type: 'record:line_items',
+          properties: {
+            childObject: CHILD,
+            relationshipField: 'order',
+            columns: [{ name: 'product', label: 'Product', type: 'text' }, { name: 'quantity', label: 'Quantity', type: 'number' }],
+          },
+        }],
+      },
+    ],
+  };
+
+  const at = { current: '' };
+  function AddressProbe() {
+    at.current = useLocation().pathname;
+    return null;
+  }
+  /** What the ⌘K palette and the page's shortcuts read (objectstack#43809). */
+  let published: ReturnType<typeof useDrawnActions> = [];
+  function CommandsProbe() {
+    const actions = useDrawnActions(useTopRecordScope(true)?.actions);
+    React.useEffect(() => { published = actions; });
+    return null;
+  }
+
+  function renderPage(pages: unknown[] = []) {
+    const metadata = {
+      objects, pages, loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async (type: string) => (type === 'page' ? pages : []),
+      // The authored header reads its actions' definitions here, by name.
+      getItem: async (type: string, name: string) => (type === 'object' ? objects.find((o) => o.name === name) ?? null : null),
+      getItemsByType: (type: string) => (type === 'page' ? pages : []),
+    } as never;
+    const dataSource = {
+      find: vi.fn(async (o: string) => {
+        const data = o === CHILD
+          ? [{ id: 'l1', product: 'Anvil', quantity: 1, order: RECORD_ID }, { id: 'l2', product: 'Bolt', quantity: 2, order: RECORD_ID }]
+          : [];
+        return { data, total: data.length };
+      }),
+      create: vi.fn(async (_o: string, row: unknown) => row),
+      findOne: vi.fn(async (_o: string, id: string) => ({ id, name: `Order ${id}`, summary: 'First' })),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+      getObjectSchema: vi.fn(async (o: string) => objects.find((d) => d.name === o) ?? null),
+      batchTransaction: vi.fn(async (ops: unknown[]) => ({ results: ops.map(() => ({})) })),
+    };
+    const onEdit = vi.fn();
+    const view = render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MemoryRouter initialEntries={[`/apps/demo/${PARENT}/record/${RECORD_ID}`]}>
+          <AddressProbe />
+          <MetadataCtx.Provider value={metadata}>
+            <SchemaRendererProvider dataSource={dataSource as never}>
+              <NavigationProvider>
+                <CommandsProbe />
+                <Link to="/apps/demo/other">Other page</Link>
+                <Routes>
+                  <Route
+                    path="/apps/:appName/:objectName/record/:recordId"
+                    element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={onEdit} />}
+                  />
+                  <Route path="*" element={null} />
+                </Routes>
+              </NavigationProvider>
+            </SchemaRendererProvider>
+          </MetadataCtx.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    return { ...view, dataSource, onEdit };
+  }
+
+  const button = (label: string) =>
+    (Array.from(document.querySelectorAll('button')).find((b) => (b.textContent ?? '').trim() === label) as HTMLButtonElement | undefined) ?? null;
+  const lines = () => document.querySelector(`[data-body-table-editor="${CHILD}.order"]`) as HTMLElement | null;
+  const cells = (label: string, scope: ParentNode = document) =>
+    Array.from(scope.querySelectorAll(`input[aria-label="${label}"]`)) as HTMLInputElement[];
+  const submitted = () =>
+    vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(`/actions/${PARENT}/submit_order`)).length;
+
+  async function openEditState() {
+    await waitFor(() => expect(button('Submit')).not.toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(document.querySelector('[data-record-column="details"]')?.textContent).toContain('Lines'), { timeout: 5000 });
+    fireEvent.click(button('Edit')!);
+    await waitFor(() => expect(cells('Quantity', lines()!).length).toBeGreaterThanOrEqual(2), { timeout: 5000 });
+  }
+  const changeLine = (value: string) => fireEvent.change(cells('Quantity', lines()!)[0], { target: { value } });
+
+  async function openLineItems() {
+    const view = renderPage([LINE_ITEMS_PAGE]);
+    await waitFor(() => expect(cells('Quantity').length).toBeGreaterThanOrEqual(2), { timeout: 5000 });
+    await waitFor(() => expect(button('Submit')).not.toBeNull(), { timeout: 5000 });
+    return view;
+  }
+  const typeLine = (value: string) => fireEvent.change(cells('Quantity')[0], { target: { value } });
+
+  beforeEach(() => {
+    cleanup();
+    published = [];
+    window.localStorage.clear();
+    RelatedCountStore._reset();
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+    vi.stubGlobal('confirm', vi.fn(() => false));
+    const measure = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (!this.hasAttribute('data-record-page-root')) return measure.call(this);
+      return { x: 0, y: 0, top: 0, left: 0, right: 1440, bottom: 800, width: 1440, height: 800, toJSON: () => ({}) } as DOMRect;
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('a changed line holds the header action and says why; Cancel gives it back', async () => {
+    renderPage();
+    await openEditState();
+    // CONTROL: a session with nothing changed holds nothing.
+    expect(button('Submit')!.disabled).toBe(false);
+
+    changeLine('5');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    expect(button('Submit')).toHaveAccessibleDescription(HELD);
+    fireEvent.click(button('Submit')!);
+    expect(submitted()).toBe(0);
+    // The palette and the shortcuts read the same verdict.
+    await waitFor(() => expect(published.find((a) => a.label === 'Submit')).toMatchObject({ disabled: true, disabledReason: HELD }));
+    // The host's own Save and Cancel, and an action that only opens a page, stay.
+    expect(button('Save')!.disabled).toBe(false);
+    expect(button('Help page')!.disabled).toBe(false);
+
+    fireEvent.click(button('Cancel')!);
+    await waitFor(() => expect(button('Edit')).not.toBeNull());
+    expect(button('Submit')!.disabled).toBe(false);
+    await act(async () => { fireEvent.click(button('Submit')!); });
+    await waitFor(() => expect(submitted()).toBe(1));
+  });
+
+  it('a changed field holds it too; while the save is under way it says so, and it is back once saved', async () => {
+    const { dataSource } = renderPage();
+    await openEditState();
+    const summary = (Array.from(document.querySelectorAll('[data-record-column="details"] input')) as HTMLInputElement[]).find((i) => i.value === 'First')!;
+    fireEvent.change(summary, { target: { value: 'Second' } });
+    await waitFor(() => expect(button('Submit')).toHaveAccessibleDescription(HELD));
+
+    let land = () => {};
+    dataSource.batchTransaction.mockImplementationOnce((ops: unknown[]) => new Promise((resolve) => {
+      land = () => resolve({ results: ops.map(() => ({})) });
+    }));
+    changeLine('5');
+    await act(async () => { fireEvent.click(button('Save')!); });
+    await waitFor(() => expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1));
+    expect(button('Submit')!.disabled).toBe(true);
+    expect(button('Submit')).toHaveAccessibleDescription('Saving…');
+    await act(async () => { land(); });
+    await waitFor(() => expect(button('Edit')).not.toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+  });
+
+  it('the edit state is one edit: the page is read after an assistant\'s turn only once it ends (objectstack#44608)', async () => {
+    const { dataSource } = renderPage();
+    await openEditState();
+    changeLine('5');
+    dataSource.findOne.mockImplementation(async (_o: string, id: string) => ({ id, name: `Order ${id}`, summary: 'From the assistant' }));
+    const reads = dataSource.findOne.mock.calls.length;
+    await act(async () => announceActionWrite({ reread: true }));
+    expect(dataSource.findOne.mock.calls.length).toBe(reads);
+    expect(cells('Quantity', lines()!)[0].value).toBe('5');
+    fireEvent.click(button('Cancel')!);
+    await waitFor(() => expect(document.querySelector('[data-record-column="details"]')?.textContent).toContain('From the assistant'));
+  });
+
+  it('typed lines of a `record:line_items` hold that read too, until they are saved (objectstack#44608)', async () => {
+    const { dataSource } = await openLineItems();
+    typeLine('5');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    dataSource.findOne.mockImplementation(async (_o: string, id: string) => ({ id, name: 'From the assistant', summary: 'First' }));
+    const reads = dataSource.findOne.mock.calls.length;
+    await act(async () => announceActionWrite({ reread: true }));
+    expect(dataSource.findOne.mock.calls.length).toBe(reads);
+    expect(cells('Quantity')[0].value).toBe('5');
+    await act(async () => { fireEvent.click(button('Save')!); });
+    await screen.findByText('From the assistant');
+    expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refused save keeps it held', async () => {
+    const { dataSource } = renderPage();
+    await openEditState();
+    dataSource.batchTransaction.mockRejectedValueOnce(new Error('No stock'));
+    changeLine('5');
+    await act(async () => { fireEvent.click(button('Save')!); });
+    await waitFor(() => expect(document.querySelector('[data-record-edit-error]')?.textContent).toContain('No stock'));
+    expect(button('Submit')!.disabled).toBe(true);
+    expect(button('Submit')).toHaveAccessibleDescription(HELD);
+  });
+
+  it('typed lines of a `record:line_items` hold the header action until they are saved', async () => {
+    const { dataSource } = await openLineItems();
+    expect(button('Submit')!.disabled).toBe(false);
+    typeLine('5');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    expect(button('Submit')).toHaveAccessibleDescription(HELD);
+    expect(button('Edit')!.disabled).toBe(false);
+
+    await act(async () => { fireEvent.click(button('Save')!); });
+    await waitFor(() => expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(false), { timeout: 5000 });
+  });
+
+  it('leaving a `record:line_items` with typed lines asks, by a link and by an action that opens a page', async () => {
+    await openLineItems();
+    typeLine('5');
+    const here = at.current;
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    fireEvent.click(screen.getByRole('link', { name: 'Other page' }));
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(window.confirm).toHaveBeenLastCalledWith('You have unsaved changes. Are you sure you want to leave?');
+    await act(async () => { fireEvent.click(button('Help page')!); });
+    expect(window.confirm).toHaveBeenCalledTimes(2);
+    expect(at.current).toBe(here);
+    expect(cells('Quantity')[0].value).toBe('5');
+
+    vi.mocked(window.confirm).mockReturnValue(true);
+    fireEvent.click(screen.getByRole('link', { name: 'Other page' }));
+    await waitFor(() => expect(at.current).toBe('/apps/demo/other'));
+  });
+
+  it('CONTROL — a `record:line_items` nobody typed in leaves without asking', async () => {
+    await openLineItems();
+    fireEvent.click(screen.getByRole('link', { name: 'Other page' }));
+    await waitFor(() => expect(at.current).toBe('/apps/demo/other'));
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  it('Edit over typed lines asks first: keep editing keeps them, Discard drops them and opens the form', async () => {
+    const { onEdit } = await openLineItems();
+    typeLine('5');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    fireEvent.click(button('Edit')!);
+    await screen.findByRole('alertdialog');
+    expect(onEdit).not.toHaveBeenCalled();
+    fireEvent.click(button('Keep editing')!);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(cells('Quantity')[0].value).toBe('5');
+    expect(onEdit).not.toHaveBeenCalled();
+
+    fireEvent.click(button('Edit')!);
+    await screen.findByRole('alertdialog');
+    fireEvent.click(button('Discard')!);
+    await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(1));
+    expect(cells('Quantity')[0].value).toBe('1');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+  });
+});
+
+// ── RecordDetailView.assistantTurn-44608 ────────────────────────────────────
+
+/**
+ * objectstack#44608 — the assistant beside the page changes the record: the
+ * page shows the new value once the turn is over, a turn that changed nothing
+ * moves nothing, and an edit open at that moment stays as typed and asks before
+ * it is saved over the change.
+ *
+ * Over a source that stamps `updated_at` and checks `If-Match`, and the
+ * console's own bridge from its writes to the bus.
+ */
+describe('RecordDetailView.assistantTurn-44608', () => {
+  restoreAfterBlock();
+
+  const LEAD = 'lead_44608';
+  const NOTE = 'lead_note_44608';
+  type Row = Record<string, string>;
+  const objects = [
+    {
+      name: LEAD,
+      label: 'Lead',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        name: { type: 'text', label: 'Name' },
+        company: { type: 'text', label: 'Company' },
+        phone: { type: 'text', label: 'Phone' },
+        updated_at: { type: 'datetime', label: 'Updated' },
+      },
+      relatedLists: [{ list: NOTE, columns: ['name'] }],
+    },
+    {
+      name: NOTE,
+      label: 'Note',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        name: { type: 'text', label: 'Name' },
+        [LEAD]: { type: 'master_detail', reference: LEAD, label: 'Lead' },
+      },
+    },
+  ];
+  const metadata = {
+    objects, pages: [], loading: false, error: null,
+    refresh: async () => {}, invalidate: () => {},
+    ensureType: async () => [], getItem: async () => null, getItemsByType: () => [],
+  } as never;
+
+  function source() {
+    let clock = 0;
+    const stamp = () => `2026-12-01T00:00:${String(++clock).padStart(2, '0')}.000Z`;
+    let stored: Row | null = { id: 'L-1', name: 'Marie', company: 'Old Company', phone: '555-0100', updated_at: stamp() };
+    const saves: { changes: Row; status: number }[] = [];
+    const listeners = new Set<(event: unknown) => void>();
+    const dataSource = {
+      find: vi.fn(async () => ({ data: [], total: 0 })),
+      findOne: vi.fn(async (object: string): Promise<Row | null> => (object === LEAD && stored ? { ...stored } : null)),
+      create: vi.fn(async () => ({})),
+      update: vi.fn(async (_object: string, id: string, changes: Row, options?: { ifMatch?: string }) => {
+        const now = stored!;
+        if (options?.ifMatch !== undefined && options.ifMatch !== now.updated_at) {
+          saves.push({ changes, status: 409 });
+          throw Object.assign(new Error('Record was modified by another user'), {
+            name: 'ConcurrentUpdateError', code: 'CONCURRENT_UPDATE', httpStatus: 409,
+            currentVersion: now.updated_at, currentRecord: { ...now },
+          });
+        }
+        stored = { ...now, ...changes, updated_at: stamp() };
+        saves.push({ changes, status: 200 });
+        for (const hear of [...listeners]) hear({ type: 'update', resource: LEAD, id, record: { ...stored } });
+        return { ...stored };
+      }),
+      delete: vi.fn(async () => ({})),
+      getObjectSchema: async (name: string) => objects.find((o) => o.name === name),
+      onMutation: (hear: (event: unknown) => void) => {
+        listeners.add(hear);
+        return () => { listeners.delete(hear); };
+      },
+    };
+    return {
+      dataSource, saves,
+      value: (field: string) => stored?.[field],
+      /** What the assistant writes during its turn; `null` deletes the record. */
+      assistant: (changes: Row | null) => { stored = changes && { ...stored!, ...changes, updated_at: stamp() }; },
+      recordReads: () => dataSource.findOne.mock.calls.filter(([object]) => object === LEAD).length,
+    };
+  }
+  type Source = ReturnType<typeof source>;
+
+  function Host({ s }: { s: Source }) {
+    useMutationInvalidationBridge(s.dataSource as never);
+    return <RecordDetailView dataSource={s.dataSource} objects={objects} onEdit={vi.fn()} />;
+  }
+  const rowOf = (field: string) => document.querySelector<HTMLElement>(`[data-detail-field="${field}"]`)!;
+  async function open(s: Source) {
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MetadataCtx.Provider value={metadata}>
+          <MemoryRouter initialEntries={[`/apps/crm/${LEAD}/record/L-1`]}>
+            <Routes>
+              <Route path="/apps/:appName/:objectName/record/:recordId" element={<Host s={s} />} />
+            </Routes>
+          </MemoryRouter>
+        </MetadataCtx.Provider>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(rowOf('company')).toHaveTextContent('Old Company'), { timeout: 5000 });
+    await waitFor(() => expect(rowOf('company').querySelector('[title="Click to edit"]')).not.toBeNull());
+  }
+  const turnOver = () => act(async () => announceActionWrite({ reread: true }));
+  const shows = (field: string, value: string) => waitFor(() => expect(rowOf(field)).toHaveTextContent(value));
+  const layer = (field: string) => document.querySelector<HTMLElement>(`[data-field-in-place-editor="${field}"]`);
+  const editor = (field: string) => layer(field)?.querySelector('input') ?? null;
+  async function type(field: string, text: string) {
+    fireEvent.click(rowOf(field).querySelector('[title="Click to edit"]')!);
+    await waitFor(() => expect(editor(field)).not.toBeNull());
+    fireEvent.change(editor(field)!, { target: { value: text } });
+  }
+  const enter = (field: string) => act(async () => { fireEvent.keyDown(editor(field)!, { key: 'Enter' }); });
+  const asked = () => waitFor(() => expect(screen.getByRole('alertdialog')).toHaveTextContent('This record was modified by someone else'));
+
+  beforeAll(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+  });
+  beforeEach(() => {
+    __clearRecordEditableCache();
+    __resetRecordApprovalsStore();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ allowed: true, data: [] }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    })));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('shows the new value once the turn is over, reading the record once and telling its list', async () => {
+    const s = source();
+    await open(s);
+    const records = s.recordReads();
+    const told: string[] = [];
+    const stop = subscribeDataChanges((change) => told.push(change.objectName));
+    s.assistant({ company: 'New Company' });
+    await turnOver();
+    await shows('company', 'New Company');
+    await waitFor(() => expect(told).toEqual([LEAD, NOTE]));
+    stop();
+    expect(s.recordReads()).toBe(records + 1);
+  });
+
+  it('moves nothing after a turn that changed nothing, for one read', async () => {
+    const s = source();
+    await open(s);
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- what opening the page still draws must be over before silence is measured
+    await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+    const [records, lists, others] = [s.recordReads(), s.dataSource.find.mock.calls.length, vi.mocked(fetch).mock.calls.length];
+    const moves: MutationRecord[] = [];
+    const watch = new MutationObserver((seen) => moves.push(...seen));
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    await turnOver();
+    await waitFor(() => expect(s.recordReads()).toBe(records + 1));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- nothing may happen after the read, and no condition says so
+    await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+    watch.disconnect();
+    expect(moves).toEqual([]);
+    expect(s.recordReads()).toBe(records + 1);
+    expect(s.dataSource.find.mock.calls.length).toBe(lists);
+    expect(vi.mocked(fetch).mock.calls.length).toBe(others);
+  });
+
+  it('reads nothing in a hidden tab, and once when the reader is back', async () => {
+    const s = source();
+    await open(s);
+    const records = s.recordReads();
+    const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    s.assistant({ company: 'New Company' });
+    await turnOver();
+    await turnOver();
+    expect(s.recordReads()).toBe(records);
+    seen.mockReturnValue('visible');
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await shows('company', 'New Company');
+    expect(s.recordReads()).toBe(records + 1);
+  });
+
+  it('says so when the assistant deleted the record, and keeps the page when the read fails', async () => {
+    const s = source();
+    await open(s);
+    const records = s.recordReads();
+    s.dataSource.findOne.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await turnOver();
+    await waitFor(() => expect(s.recordReads()).toBe(records + 1));
+    await act(async () => {});
+    expect(rowOf('company')).toHaveTextContent('Old Company');
+    s.assistant(null);
+    await turnOver();
+    expect(await screen.findByText('Record not found')).toBeInTheDocument();
+    expect(rowOf('company')).toBeNull();
+  });
+
+  it('keeps an open field edit as typed, asks before it is saved over the change, and shows what was saved', async () => {
+    const s = source();
+    await open(s);
+    await type('company', 'My draft');
+    const records = s.recordReads();
+    s.assistant({ company: 'New Company' });
+    await turnOver();
+    expect(editor('company')).toHaveValue('My draft');
+    expect(s.recordReads()).toBe(records);
+    await enter('company');
+    await asked();
+    expect(s.saves).toEqual([{ changes: { company: 'My draft' }, status: 409 }]);
+    expect(s.value('company')).toBe('New Company');
+    expect(s.recordReads()).toBe(records);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Overwrite anyway' })); });
+    await waitFor(() => expect(layer('company')).toBeNull());
+    expect(s.value('company')).toBe('My draft');
+    await shows('company', 'My draft');
+  });
+
+  it('asks as well when the assistant changed another field of the record', async () => {
+    const s = source();
+    await open(s);
+    await type('company', 'My draft');
+    s.assistant({ phone: '555-0199' });
+    await turnOver();
+    await enter('company');
+    await asked();
+    expect(s.value('company')).toBe('Old Company');
+  });
+
+  it('reads the change once the edit is given up', async () => {
+    const s = source();
+    await open(s);
+    await type('company', 'My draft');
+    s.assistant({ company: 'New Company' });
+    await turnOver();
+    await act(async () => { fireEvent.keyDown(editor('company')!, { key: 'Escape' }); });
+    await waitFor(() => expect(layer('company')).toBeNull());
+    await shows('company', 'New Company');
+    expect(s.saves).toEqual([]);
+  });
+
+  it('leaves alone an edit that opened while the turn was being read', async () => {
+    const s = source();
+    await open(s);
+    const records = s.recordReads();
+    s.assistant({ company: 'New Company' });
+    let answer = () => {};
+    s.dataSource.findOne.mockImplementationOnce(() => new Promise((done) => {
+      answer = () => done({ id: 'L-1', name: 'Marie', company: 'New Company', phone: '555-0100', updated_at: s.value('updated_at')! });
+    }));
+    await turnOver();
+    await waitFor(() => expect(s.recordReads()).toBe(records + 1));
+    await type('company', 'My draft');
+    await act(async () => answer());
+    expect(editor('company')).toHaveValue('My draft');
+    await enter('company');
+    await asked();
+    expect(s.value('company')).toBe('New Company');
+  });
+
+  it('asks too when something else on the page made it read the record under the edit, as a list beside it does', async () => {
+    const s = source();
+    await open(s);
+    await type('company', 'My draft');
+    s.assistant({ company: 'New Company', phone: '555-0199' });
+    await act(async () => notifyDataChanged({ objectName: LEAD, recordId: 'L-1' }));
+    await shows('phone', '555-0199');
+    expect(editor('company')).toHaveValue('My draft');
+    await enter('company');
+    await asked();
+    expect(s.value('company')).toBe('New Company');
+  });
+
+  it('CONTROL: asks nothing about the reader\'s own save of the field before', async () => {
+    const s = source();
+    await open(s);
+    await type('company', 'My company');
+    let land = () => {};
+    const save = s.dataSource.update.getMockImplementation()!;
+    s.dataSource.update.mockImplementationOnce(async (...args) => {
+      await new Promise<void>((done) => { land = done; });
+      return save(...args);
+    });
+    await enter('company');
+    // The next field opens while that save is on its way.
+    await type('phone', '555-0111');
+    const records = s.recordReads();
+    await act(async () => land());
+    await waitFor(() => expect(s.recordReads()).toBeGreaterThan(records));
+    await shows('company', 'My company');
+    await enter('phone');
+    await waitFor(() => expect(s.saves).toHaveLength(2));
+    await waitFor(() => expect(layer('phone')).toBeNull());
+    expect(s.saves).toEqual([
+      { changes: { company: 'My company' }, status: 200 },
+      { changes: { phone: '555-0111' }, status: 200 },
+    ]);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await shows('company', 'My company');
+    await shows('phone', '555-0111');
+  });
+});
+
+// ── RecordDetailView.assistantTurnRelated-45359 ─────────────────────────────
+
+/**
+ * objectstack#45359 — the assistant's turn changes a related record and not the
+ * one on screen: each part of the page that shows related records shows the
+ * change, and nothing that did not change is read again.
+ *
+ * Over a source that answers the page's one request (`getRecordPage`) from the
+ * same rows as `find`, and a page that draws one part of each kind: a related
+ * list, the badge of a list in a closed tab, a reference rail and a line grid.
+ */
+describe('RecordDetailView.assistantTurnRelated-45359', () => {
+  restoreAfterBlock();
+
+  const ACCOUNT = 'account_45359';
+  const CONTACT = 'contact_45359';
+  const DEAL = 'deal_45359';
+  const VISIT = 'visit_45359';
+  const LINE = 'line_45359';
+  type Row = Record<string, unknown> & { id: string };
+  const child = (name: string, label: string) => ({
+    name, label, pluralLabel: `${label}s`, nameField: 'name',
+    fields: {
+      id: { type: 'text', label: 'Id' },
+      name: { type: 'text', label: 'Name' },
+      email: { type: 'text', label: 'Email' },
+      account: { type: 'lookup', reference: ACCOUNT, label: 'Account' },
+    },
+  });
+  const objects = [
+    { name: ACCOUNT, label: 'Account', fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } } },
+    child(CONTACT, 'Contact'), child(DEAL, 'Deal'), child(VISIT, 'Visit'), child(LINE, 'Line'),
+  ];
+  const list = (objectName: string, more: Record<string, unknown> = {}) => ({
+    type: 'record:related_list',
+    properties: { objectName, relationshipField: 'account', columns: ['name', 'email'], ...more },
+  });
+  const pageWith = (closedList = list(DEAL)) => ({
+    name: 'account_45359_page', type: 'record', object: ACCOUNT, kind: 'full', template: 'default', isDefault: true,
+    regions: [{
+      name: 'main', width: 'full',
+      components: [
+        { type: 'page:header' },
+        list(CONTACT),
+        { type: 'record:reference_rail', properties: { entries: [{ objectName: VISIT, relationshipField: 'account', limit: 2 }] } },
+        { type: 'record:line_items', properties: { childObject: LINE, relationshipField: 'account', columns: [{ name: 'name', label: 'Line name', type: 'text' }] } },
+        {
+          type: 'page:tabs',
+          properties: { items: [
+            { value: 'notes', label: 'Notes', children: [] },
+            { value: 'deals', label: 'Deals', children: [closedList] },
+          ] },
+        },
+      ],
+    }],
+  });
+
+  function source({ pageRequest = true } = {}) {
+    const row = (id: string, name: string): Row => ({ id, name, email: `${id}@example.com`, account: 'A-1' });
+    const account: Row = { id: 'A-1', name: 'Northwind' };
+    const tables: Record<string, Row[]> = {
+      [CONTACT]: [row('c1', 'Ada'), row('c2', 'Alan')],
+      [DEAL]: [row('d1', 'Renewal')],
+      [VISIT]: [row('v1', 'Kick-off'), row('v2', 'Review')],
+      [LINE]: [row('l1', 'Anvil')],
+    };
+    const asked: string[] = [];
+    const down = new Set<string>();
+    const answer = (object: string, top?: number, skip = 0) => {
+      const rows = tables[object] ?? [];
+      return { rows: rows.slice(skip, top === undefined ? undefined : skip + top).map((r) => ({ ...r })), total: rows.length };
+    };
+    const dataSource = {
+      find: vi.fn(async (object: string, params?: { $top?: number; $skip?: number; $select?: string[] }) => {
+        asked.push(object);
+        if (down.has(object)) throw Object.assign(new Error('Server error'), { status: 500 });
+        const { rows, total } = answer(object, params?.$top, params?.$skip);
+        const kept = params?.$select;
+        return { data: kept ? rows.map((r) => Object.fromEntries(kept.map((k) => [k, r[k]]))) : rows, total };
+      }),
+      findOne: vi.fn(async (object: string) => { asked.push(object); return object === ACCOUNT ? { ...account } : null; }),
+      create: vi.fn(async () => ({})), update: vi.fn(async () => ({})), delete: vi.fn(async () => ({})),
+      getObjectSchema: async (name: string) => objects.find((o) => o.name === name),
+      ...(pageRequest ? {
+        getRecordPage: vi.fn(async (_object: string, _id: string, request: { related?: { object: string; top: number }[] }) => {
+          asked.push('page');
+          return {
+            record: { ...account },
+            related: (request.related ?? []).map((r) => {
+              if (down.has(r.object)) return { object: r.object, error: { status: 500, code: 'INTERNAL', message: 'Server error' } };
+              const { rows, total } = answer(r.object, r.top);
+              return { object: r.object, records: rows, total };
+            }),
+          };
+        }),
+      } : {}),
+    };
+    return { dataSource, tables, account, asked, down, row };
+  }
+  type Source = ReturnType<typeof source>;
+
+  async function mount(s: Source, page = pageWith()) {
+    const metadata = {
+      objects, pages: [page], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async (type: string) => (type === 'page' ? [page] : []), getItem: async () => null,
+      getItemsByType: (type: string) => (type === 'page' ? [page] : []),
+    } as never;
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MetadataCtx.Provider value={metadata}>
+          <SchemaRendererProvider dataSource={s.dataSource as never}>
+            <MemoryRouter initialEntries={[`/apps/crm/${ACCOUNT}/record/A-1`]}>
+              <Routes>
+                <Route
+                  path="/apps/:appName/:objectName/record/:recordId"
+                  element={<RecordDetailView dataSource={s.dataSource as never} objects={objects as never} onEdit={vi.fn()} />}
+                />
+              </Routes>
+            </MemoryRouter>
+          </SchemaRendererProvider>
+        </MetadataCtx.Provider>
+      </I18nProvider>,
+    );
+  }
+  async function open(s: Source, page?: ReturnType<typeof pageWith>) {
+    await mount(s, page);
+    await screen.findByText('Ada', undefined, { timeout: 5000 });
+    await screen.findByText('Kick-off');
+    await waitFor(() => expect(lineNames()).toEqual(['Anvil']));
+    await waitFor(() => expect(dealBadge()).toBe('Deals1'));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- what opening the page still reads must be over before the turn's reads are counted
+    await act(async () => { await new Promise((done) => setTimeout(done, 60)); });
+    s.asked.length = 0;
+  }
+  const lineNames = () => Array.from(document.querySelectorAll<HTMLInputElement>('input[aria-label="Line name"]'), (i) => i.value).filter(Boolean);
+  const dealBadge = () => screen.getByRole('tab', { name: /Deals/ }).textContent;
+  const turnOver = () => act(async () => announceActionWrite({ reread: true }));
+  const quietTurnOver = async () => {
+    await turnOver();
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- nothing may happen after the turn, and no condition says so
+    await act(async () => { await new Promise((done) => setTimeout(done, 60)); });
+  };
+
+  beforeEach(() => {
+    RelatedCountStore._reset();
+    __clearRecordEditableCache();
+    __resetRecordApprovalsStore();
+    // Every part counts as in view, so each has read before the turn.
+    vi.stubGlobal('IntersectionObserver', undefined);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ allowed: true, data: [] }), {
+      status: 200, headers: { 'content-type': 'application/json' },
+    })));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('a related list shows the added, the changed and the removed record, and reads nothing of the other lists', async () => {
+    const s = source();
+    await open(s);
+    s.tables[CONTACT] = [{ ...s.tables[CONTACT][1], email: 'alan.new@example.com' }, s.row('c3', 'Grace')];
+    await turnOver();
+    expect(await screen.findByText('Grace')).toBeInTheDocument();
+    expect(screen.getByText('alan.new@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('Ada')).toBeNull();
+    expect(s.asked[0]).toBe('page');
+    expect(s.asked).toContain(CONTACT);
+    expect(s.asked).not.toContain(VISIT);
+    expect(s.asked).not.toContain(DEAL);
+  });
+
+  it('the badge of a list in a closed tab shows the new number, from the page\'s one request', async () => {
+    const s = source();
+    await open(s);
+    s.tables[DEAL].push(s.row('d2', 'Expansion'));
+    await turnOver();
+    await waitFor(() => expect(dealBadge()).toBe('Deals2'));
+    await waitFor(() => expect(s.asked).toEqual(['page', LINE]));
+  });
+
+  it('a reference rail shows the changed record', async () => {
+    const s = source();
+    await open(s);
+    s.tables[VISIT][0] = { ...s.tables[VISIT][0], name: 'Kick-off moved' };
+    await turnOver();
+    expect(await screen.findByText('Kick-off moved')).toBeInTheDocument();
+    expect(s.asked).not.toContain(CONTACT);
+  });
+
+  it('a line grid shows the added line', async () => {
+    const s = source();
+    await open(s);
+    s.tables[LINE].push(s.row('l2', 'Bolt'));
+    await turnOver();
+    await waitFor(() => expect(lineNames()).toEqual(['Anvil', 'Bolt']));
+    expect(s.asked).not.toContain(CONTACT);
+  });
+
+  it('moves nothing after a turn that changed nothing, also once a list has read itself again', async () => {
+    const s = source();
+    await open(s);
+    const moves: MutationRecord[] = [];
+    const watch = new MutationObserver((seen) => moves.push(...seen));
+    const quietTurn = async () => {
+      s.asked.length = 0;
+      watch.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+      await quietTurnOver();
+      watch.disconnect();
+      expect(moves).toEqual([]);
+      // The line grid alone asks for itself: the page's request holds no line grid.
+      expect(s.asked).toEqual(['page', LINE]);
+    };
+    await quietTurn();
+    // The list's own read asks only its columns, the page's request whole records.
+    s.tables[CONTACT].push(s.row('c3', 'Grace'));
+    s.tables[VISIT].push(s.row('v3', 'Third'));
+    await quietTurnOver();
+    expect(screen.getByText('Grace')).toBeInTheDocument();
+    await quietTurn();
+  });
+
+  it('shows the change as well over a source without the page request, each part asking for itself', async () => {
+    const s = source({ pageRequest: false });
+    await open(s);
+    s.tables[CONTACT].push(s.row('c3', 'Grace'));
+    s.tables[VISIT][1] = { ...s.tables[VISIT][1], name: 'Review done' };
+    await turnOver();
+    expect(await screen.findByText('Grace')).toBeInTheDocument();
+    expect(await screen.findByText('Review done')).toBeInTheDocument();
+  });
+
+  it('the badge of a closed list the page request cannot name is counted again, and no other list is (objectstack#45464)', async () => {
+    const s = source();
+    await open(s, pageWith(list(DEAL, { filter: [{ field: 'owner', operator: 'equals', value: '{current_user_id}' }] })));
+    s.tables[DEAL].push(s.row('d2', 'Expansion'));
+    await turnOver();
+    await waitFor(() => expect(dealBadge()).toBe('Deals2'));
+    expect(s.asked.slice().sort()).toEqual([DEAL, LINE, 'page'].sort());
+    s.asked.length = 0;
+    await quietTurnOver();
+    expect(dealBadge()).toBe('Deals2');
+    expect(s.asked.slice().sort()).toEqual([DEAL, LINE, 'page'].sort());
+  });
+
+  it.each([
+    ['a related list', CONTACT, () => screen.findByText('Ada')],
+    ['a reference rail', VISIT, () => screen.findByText('Kick-off')],
+    ['a line grid', LINE, () => waitFor(() => expect(lineNames()).toEqual(['Anvil']))],
+  ])('%s that failed to load is tried again, and the other parts are not (objectstack#45464)', async (_, object, shown) => {
+    const s = source();
+    s.down.add(object);
+    await mount(s);
+    await waitFor(() => expect(s.asked).toContain(object === LINE ? LINE : 'page'));
+    if (object !== CONTACT) await screen.findByText('Ada', undefined, { timeout: 5000 });
+    if (object !== VISIT) await screen.findByText('Kick-off', undefined, { timeout: 5000 });
+    await quietTurnOver();
+    await expect(shown()).rejects.toThrow();
+    s.down.clear();
+    s.asked.length = 0;
+    await turnOver();
+    await shown();
+    // The record is read with a list that differs (objectui#12244), and the line grid asks for itself.
+    expect(s.asked.filter((name) => ![object, 'page', LINE, ACCOUNT].includes(name))).toEqual([]);
+  });
+
+  it('keeps what it shows when the request fails', async () => {
+    const s = source();
+    await open(s);
+    s.tables[CONTACT].push(s.row('c3', 'Grace'));
+    s.dataSource.getRecordPage!.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await quietTurnOver();
+    expect(screen.getByText('Ada')).toBeInTheDocument();
+    expect(screen.queryByText('Grace')).toBeNull();
+  });
+});
+
+// ── RecordDetailView.unsavedFourCases-45197 ─────────────────────────────────
+
+/**
+ * objectstack#45197 — the four places the unsaved-changes rule of
+ * objectstack#44855 missed: moving the stage, a refused cell whose line is
+ * then deleted, a link that asked twice, and a field edited in place.
+ *
+ * Pinned over a real authored page that carries all of them at once.
+ */
+describe('RecordDetailView.unsavedFourCases-45197', () => {
+  restoreAfterBlock();
+
+  const PARENT = 'order_45197';
+  const CHILD = 'order_line_45197';
+  const RECORD_ID = 'o-1';
+  const HELD = 'Unsaved changes';
+
+  const objects = [
+    {
+      name: PARENT,
+      label: 'Order',
+      pluralLabel: 'Orders',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        name: { type: 'text', label: 'Name' },
+        summary: { type: 'text', label: 'Summary' },
+        stage: {
+          type: 'select',
+          label: 'Stage',
+          options: [{ value: 'draft', label: 'Draft' }, { value: 'sent', label: 'Sent' }, { value: 'done', label: 'Done' }],
+        },
+      },
+      actions: [
+        { name: 'submit_order', label: 'Submit', type: 'api', target: '/api/v1/orders/submit', locations: ['record_page'] },
+        { name: 'open_help', label: 'Help page', type: 'url', target: '/apps/demo/help', locations: ['record_page'] },
+      ],
+    },
+    {
+      name: CHILD,
+      label: 'Line',
+      pluralLabel: 'Lines',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        product: { type: 'text', label: 'Product' },
+        quantity: { type: 'number', label: 'Quantity' },
+        order: { type: 'master_detail', reference: PARENT, label: 'Order' },
+      },
+    },
+  ];
+
+  const HEADER = { type: 'page:header', properties: { title: '{name}', actions: ['submit_order', 'open_help'] } };
+  const DETAILS = { type: 'record:details', properties: { sections: [{ name: 'main', label: 'Main', fields: ['name', 'summary'] }] } };
+  const PATH = { type: 'record:path', properties: { statusField: 'stage', allowStageChange: true } };
+  const LINK = { type: 'a', href: '/apps/demo/help', children: [{ type: 'text', content: 'Read the help' }] };
+  const LINE_ITEMS = {
+    type: 'record:line_items',
+    properties: {
+      childObject: CHILD,
+      relationshipField: 'order',
+      columns: [{ name: 'product', label: 'Product', type: 'text' }, { name: 'quantity', label: 'Quantity', type: 'number' }],
+    },
+  };
+  const GRID = {
+    type: 'object-grid',
+    objectName: CHILD,
+    editable: true,
+    columns: [{ field: 'product', label: 'Product', editable: false }, { field: 'quantity', label: 'Quantity', type: 'number' }],
+    pagination: { pageSize: 50 },
+  };
+  const pageOf = (...components: unknown[]) => ({
+    name: 'order_page_45197',
+    label: 'Order',
+    type: 'record',
+    object: PARENT,
+    isDefault: true,
+    regions: [{ name: 'header', components: [HEADER] }, { name: 'main', components }],
+  });
+
+  const at = { current: '' };
+  function AddressProbe() {
+    at.current = useLocation().pathname;
+    return null;
+  }
+
+  let lines: Array<Record<string, unknown> & { id: string }> = [];
+  let hidden = new Set<string>();
+
+  /** The authored page with these blocks, or with none of them the default record page. */
+  async function openPage(...components: unknown[]) {
+    const pages = components.length > 0 ? [pageOf(...components)] : [];
+    const metadata = {
+      objects, pages, loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async (type: string) => (type === 'page' ? pages : []),
+      getItem: async (type: string, name: string) => (type === 'object' ? objects.find((o) => o.name === name) ?? null : null),
+      getItemsByType: (type: string) => (type === 'page' ? pages : []),
+    } as never;
+    const stored: Record<string, unknown> = { id: RECORD_ID, name: 'Order o-1', summary: 'First', stage: 'draft' };
+    const dataSource = {
+      find: vi.fn(async (o: string) => {
+        const data = o === CHILD ? lines.filter((l) => !hidden.has(l.id)).map((l) => ({ ...l })) : [];
+        return { data, total: data.length, hasMore: false };
+      }),
+      findOne: vi.fn(async (o: string, id: string) => (o === CHILD ? lines.find((l) => l.id === id) ?? null : { ...stored })),
+      create: vi.fn(async (_o: string, row: unknown) => row),
+      update: vi.fn(async (_o: string, _id: string, changes: Record<string, unknown>) => Object.assign(stored, changes)),
+      delete: vi.fn(async () => ({})),
+      getObjectSchema: vi.fn(async (o: string) => objects.find((d) => d.name === o) ?? null),
+      batchTransaction: vi.fn(async (ops: unknown[]) => ({ results: ops.map(() => ({})) })),
+    };
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MemoryRouter initialEntries={[`/apps/demo/${PARENT}/record/${RECORD_ID}`]}>
+          <AddressProbe />
+          <MetadataCtx.Provider value={metadata}>
+            <SchemaRendererProvider dataSource={dataSource as never}>
+              <NavigationProvider>
+                <Link to="/apps/demo/other">Other page</Link>
+                <Routes>
+                  <Route
+                    path="/apps/:appName/:objectName/record/:recordId"
+                    element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={vi.fn()} />}
+                  />
+                  <Route path="*" element={null} />
+                </Routes>
+              </NavigationProvider>
+            </SchemaRendererProvider>
+          </MetadataCtx.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(button('Submit')).not.toBeNull(), { timeout: 5000 });
+    return dataSource;
+  }
+
+  const button = (label: string) =>
+    (Array.from(document.querySelectorAll('button')).find((b) => (b.textContent ?? '').trim() === label) as HTMLButtonElement | undefined) ?? null;
+  const otherPage = () => fireEvent.click(screen.getByRole('link', { name: 'Other page' }));
+
+  beforeEach(() => {
+    cleanup();
+    window.localStorage.clear();
+    RelatedCountStore._reset();
+    lines = [{ id: 'l1', product: 'Anvil', quantity: 1, order: RECORD_ID }, { id: 'l2', product: 'Bolt', quantity: 2, order: RECORD_ID }];
+    hidden = new Set();
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+    vi.stubGlobal('confirm', vi.fn(() => false));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** Type in the first line of the `record:line_items`: an unsaved change of the page. */
+  async function typeLine(value: string) {
+    const quantity = () => document.querySelector<HTMLInputElement>('[data-testid="line-items"] input[aria-label="Quantity"]');
+    await waitFor(() => expect(quantity()?.value).toBe('1'), { timeout: 5000 });
+    fireEvent.change(quantity()!, { target: { value } });
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+  }
+  const stage = (label: string) => screen.getAllByRole('button', { name: `Move to ${label}` })[0] as HTMLButtonElement;
+  const stageTag = () => document.querySelector('[data-record-stage-menu]') as HTMLButtonElement;
+  async function openStageMenu() {
+    await act(async () => { fireEvent.keyDown(stageTag(), { key: 'Enter' }); });
+    return screen.findByRole('menuitem', { name: /Sent/ });
+  }
+  const gridCell = (product: string) => {
+    const row = Array.from(document.querySelectorAll('[data-object-grid-root] tbody tr')).find((r) => r.textContent?.includes(product));
+    return row?.querySelector<HTMLElement>('td[data-cell-column="quantity"]') ?? null;
+  };
+  /** Commit a quantity in the grid's row of this product. */
+  async function typeCell(product: string, value: string) {
+    await waitFor(() => expect(gridCell(product)).not.toBeNull(), { timeout: 5000 });
+    fireEvent.click(gridCell(product)!);
+    fireEvent.doubleClick(gridCell(product)!);
+    const input = await waitFor(() => {
+      const found = gridCell(product)!.querySelector<HTMLInputElement>('[data-slot="cell-editor-overlay"] input');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    await act(async () => {});
+    fireEvent.change(input, { target: { value } });
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+  }
+  const readAgain = () => act(async () => { notifyDataChanged({ objectName: CHILD }); });
+  /**
+   * Open the Summary field: with `record:details` of an authored page it opens
+   * the page's session, saved by its bar; on the default page it is edited in
+   * place on its own, saved by Enter.
+   */
+  async function editSummary() {
+    const value = () => document.querySelector<HTMLElement>('[data-detail-field="summary"]');
+    await waitFor(() => expect(value()?.textContent).toContain('First'), { timeout: 5000 });
+    const target = value()!.querySelector('[title="Double-click to edit"]');
+    if (target) fireEvent.doubleClick(target);
+    else fireEvent.click(within(value()!).getByText('First'));
+    return waitFor(() => {
+      const found = Array.from(document.querySelectorAll('input')).find((i) => i.value === 'First');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+  }
+
+  it('a stage waits for the unsaved lines and says why; saved, it moves again', async () => {
+    const dataSource = await openPage(PATH, LINE_ITEMS);
+    await waitFor(() => expect(stage('Sent').disabled).toBe(false));
+    await typeLine('5');
+    // The path: off, still drawn, with the reason the header's action gives.
+    expect(stage('Sent').disabled).toBe(true);
+    expect(stage('Sent')).toHaveAccessibleDescription(HELD);
+    // Its compact form for a phone says it once, above the stages.
+    const compact = document.querySelector('[data-record-path-compact]') as HTMLElement;
+    fireEvent.click(compact.querySelector('[data-record-path-summary]')!);
+    expect(within(compact).getByText(HELD)).toBeInTheDocument();
+    expect(within(compact).getByRole('button', { name: 'Move to Sent' })).toHaveAccessibleDescription(HELD);
+    // The header's tag: it opens, says why, and offers no stage.
+    expect(stageTag()).toHaveAccessibleDescription(HELD);
+    const item = await openStageMenu();
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(document.querySelector('[data-record-stage-menu-list] [data-stage-held-reason]')?.textContent).toBe(HELD);
+    await act(async () => { fireEvent.click(item); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.keyDown(item, { key: 'Escape' });
+    expect(dataSource.update).not.toHaveBeenCalled();
+
+    await act(async () => { fireEvent.click(button('Save')!); });
+    await waitFor(() => expect(stage('Sent').disabled).toBe(false), { timeout: 5000 });
+    expect(stage('Sent')).not.toHaveAccessibleDescription();
+    fireEvent.click(stage('Sent'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Move' }));
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    expect(dataSource.update.mock.calls[0].slice(0, 3)).toEqual([PARENT, RECORD_ID, { stage: 'sent' }]);
+  });
+
+  it('a refused cell holds the page until its line is deleted, and goes on holding while the line is only filtered out', async () => {
+    const dataSource = await openPage(GRID);
+    dataSource.update.mockRejectedValueOnce(new Error('No stock'));
+    await typeCell('Bolt', '5');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    await waitFor(() => expect(button('Submit')).toHaveAccessibleDescription(HELD));
+
+    // CONTROL: a read that leaves the line out while it still exists.
+    hidden.add('l2');
+    await readAgain();
+    await waitFor(() => expect(gridCell('Bolt')).toBeNull());
+    await act(async () => {});
+    expect(button('Submit')!.disabled).toBe(true);
+
+    // The line is deleted, by whoever: the next read has it no longer.
+    lines = lines.filter((l) => l.id !== 'l2');
+    await readAgain();
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+    otherPage();
+    await waitFor(() => expect(at.current).toBe('/apps/demo/other'));
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
+  // Both spellings an authored page uses. The browser resolves the second one
+  // against the page's own address, so the document stands on the record's.
+  it.each(['/apps/demo/help', 'apps/demo/help'])('a link on the page (%s) asks once, and so does an action that opens an address', async (href) => {
+    const address = window.location.href;
+    window.history.replaceState(null, '', `/apps/demo/${PARENT}/record/${RECORD_ID}`);
+    onTestFinished(() => window.history.replaceState(null, '', address));
+    await openPage(LINE_ITEMS, { ...LINK, href });
+    await typeLine('5');
+    const here = at.current;
+    await act(async () => { fireEvent.click(button('Help page')!); });
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Read the help' })); });
+    expect(window.confirm).toHaveBeenCalledTimes(2);
+    expect(at.current).toBe(here);
+
+    vi.mocked(window.confirm).mockReturnValue(true);
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Read the help' })); });
+    await waitFor(() => expect(at.current).toBe('/apps/demo/help'));
+    expect(window.confirm).toHaveBeenCalledTimes(3);
+  });
+
+  it('an action that opens an address asks once when it is agreed to', async () => {
+    await openPage(LINE_ITEMS);
+    await typeLine('5');
+    vi.mocked(window.confirm).mockReturnValue(true);
+    await act(async () => { fireEvent.click(button('Help page')!); });
+    await waitFor(() => expect(at.current).toBe('/apps/demo/help'));
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  describe.each([
+    ['on the default page', [] as unknown[], { key: 'Enter' }],
+    ['in the details of an authored page', [DETAILS], { key: 'Enter', ctrlKey: true }],
+  ])('a field edited in place, %s', (_where, components, saveKey) => {
+    it('counts: leaving asks and the actions wait, until Esc, the stored value or its save', async () => {
+      const dataSource = await openPage(...components);
+      const input = await editSummary();
+      // CONTROL: an open editor nobody typed in holds nothing.
+      expect(button('Submit')!.disabled).toBe(false);
+      fireEvent.change(input, { target: { value: 'Second' } });
+      await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+      const here = at.current;
+      otherPage();
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+      expect(window.confirm).toHaveBeenLastCalledWith('You have unsaved changes. Are you sure you want to leave?');
+      expect(at.current).toBe(here);
+
+      // Typed back to what is stored: no change.
+      fireEvent.change(input, { target: { value: 'First' } });
+      await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+      fireEvent.change(input, { target: { value: 'Second' } });
+      await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+      fireEvent.keyDown(input, { key: 'Escape' });
+      await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+
+      const again = await editSummary();
+      fireEvent.change(again, { target: { value: 'Second' } });
+      await act(async () => { fireEvent.keyDown(again, saveKey); });
+      await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(button('Submit')!.disabled).toBe(false));
+      otherPage();
+      await waitFor(() => expect(at.current).toBe('/apps/demo/other'));
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('still asks after a refused save', async () => {
+      const dataSource = await openPage(...components);
+      const input = await editSummary();
+      dataSource.update.mockRejectedValueOnce(new Error('No stock'));
+      fireEvent.change(input, { target: { value: 'Second' } });
+      await act(async () => { fireEvent.keyDown(input, saveKey); });
+      await waitFor(() => expect(document.body.textContent).toContain('No stock'));
+      const here = at.current;
+      otherPage();
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+      expect(at.current).toBe(here);
+    });
+  });
+});
+
+// ── RecordDetailView.borrowedFieldParam-45510 ───────────────────────────────
+
+/**
+ * objectstack#45510 — an action's param may borrow a field of an object the
+ * page does not hold (`objectOverride`): the page's `objects` are the open
+ * app's. The page asks the metadata store for that one object by name before
+ * the dialog opens, so the param is the field's in every app. The store's whole
+ * object list is never read for it.
+ */
+describe('RecordDetailView.borrowedFieldParam-45510', () => {
+  restoreAfterBlock();
+
+  const PLAN = 'plan_45510';
+  const LINE = {
+    name: 'line_45510',
+    label: 'Line',
+    fields: { tax_rate: { type: 'percent', label: 'Tax rate', min: 0, max: 100, scale: 2 } },
+  };
+  const REQUEST = {
+    name: 'request_45510', label: 'Request', type: 'api', target: '/api/v1/request', locations: ['record_page'],
+    params: [{ field: 'tax_rate', objectOverride: LINE.name }],
+  };
+  const PLAN_OBJECT = {
+    name: PLAN, label: 'Plan',
+    fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } },
+    actions: [REQUEST],
+  };
+
+  const askedByName = vi.fn();
+  const readWholeList = vi.fn();
+
+  async function openDialog({ held = [PLAN_OBJECT] as unknown[], stored }: { held?: unknown[]; stored: unknown }) {
+    const metadata = {
+      get objects() { readWholeList(); return []; },
+      pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {}, getItemsByType: () => [],
+      ensureType: async (type: string) => { if (type === 'object') readWholeList(); return []; },
+      getItem: async (type: string, name: string) => {
+        if (type !== 'object') return null;
+        askedByName(name);
+        return name === LINE.name ? stored : null;
+      },
+    } as never;
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MemoryRouter initialEntries={[`/apps/a/${PLAN}/record/P-1`]}>
+          <MetadataCtx.Provider value={metadata}>
+            <Routes>
+              <Route
+                path="/apps/:appName/:objectName/record/:recordId"
+                element={
+                  <RecordDetailView
+                    dataSource={{
+                      find: vi.fn(async () => ({ data: [], total: 0 })),
+                      findOne: vi.fn(async () => ({ id: 'P-1', name: 'Plan one' })),
+                    } as never}
+                    objects={held as never}
+                    onEdit={() => {}}
+                  />
+                }
+              />
+            </Routes>
+          </MetadataCtx.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(screen.getAllByText('Plan one').length).toBeGreaterThan(0));
+    askedByName.mockClear();
+    readWholeList.mockClear();
+    const button = await screen.findByRole('button', { name: 'Request' });
+    await act(async () => { fireEvent.click(button); });
+    await waitFor(() => expect(paramDialog.state?.open).toBe(true));
+    return paramDialog.state.params[0];
+  }
+
+  beforeAll(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+  });
+  beforeEach(() => {
+    paramDialog.state = null;
+    RelatedCountStore._reset();
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('a field of an object the app does not list: the param is the field, its limits included', async () => {
+    const param = await openDialog({ stored: LINE });
+    expect(param).toMatchObject({ name: 'tax_rate', label: 'Tax rate', type: 'percent', min: 0, max: 100, scale: 2 });
+    expect(param.unresolvedField).toBeUndefined();
+    expect(askedByName.mock.calls).toEqual([[LINE.name]]);
+    expect(readWholeList).not.toHaveBeenCalled();
+  });
+
+  it('an object the page holds is not asked for again', async () => {
+    const param = await openDialog({ held: [PLAN_OBJECT, LINE], stored: null });
+    expect(param).toMatchObject({ type: 'percent', max: 100 });
+    expect(askedByName).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: an object the server does not serve is still refused by name', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const param = await openDialog({ stored: null });
+    expect(param.unresolvedField).toBe(`${LINE.name}.tax_rate`);
+  });
+});
+
+// ── RecordDetailView.moreActionsWhileLoading-45476 ──────────────────────────
+
+/**
+ * The record header's `⋯` pressed before the page has all its answers
+ * (objectstack#45476). The header draws before the record, the check of what
+ * the reader may do with it, the pending approval and the object's own page
+ * arrive, and each of them changes what the `⋯` holds. A menu opened in that window is the one the reader keeps:
+ * the same menu stays open, gains the entries as they come, keeps the
+ * keyboard, and Escape closes it and returns to the `⋯`.
+ */
+describe('RecordDetailView.moreActionsWhileLoading-45476', () => {
+  restoreAfterBlock();
+
+  const OBJECT = 'os_45476_order';
+  const REC = 'SO-1';
+  const REQUEST = 'req-45476';
+
+  const entry = (name: string, label: string, extra: Record<string, unknown> = {}) => ({
+    name, label, type: 'url', target: `/apps/a/${name}`, locations: ['record_page'], component: 'action:menu', ...extra,
+  });
+  const objectDef = {
+    name: OBJECT,
+    label: 'Order',
+    managedBy: 'platform',
+    fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' }, status: { type: 'text', label: 'Status' } },
+    actions: [entry('check_in', 'Check in', { visible: 'record.status == "open"' })],
+  };
+  const lever = (name: string, label: string, verb: string, extra: Record<string, unknown> = {}) => ({
+    name, label, type: 'api', method: 'POST', target: `/api/v1/approvals/requests/{id}/${verb}`,
+    visible: 'record.viewer.can_act', locations: ['record_section'], ...extra,
+  });
+  const REQUEST_DEF = {
+    name: 'sys_approval_request',
+    label: 'Approval Request',
+    fields: { id: { type: 'text', label: 'Id' }, status: { type: 'text', label: 'Status' } },
+    actions: [
+      lever('approval_approve', 'Approve', 'approve', { variant: 'primary' }),
+      lever('approval_reject', 'Reject', 'reject', { variant: 'danger' }),
+      lever('approval_send_back', 'Send back', 'revise'),
+    ],
+  };
+  const requestRow = (viewer: Record<string, unknown>) => ({
+    id: REQUEST, process_name: 'flow:order_review', object_name: OBJECT, record_id: REC, status: 'pending',
+    submitter_id: 'u2', current_step: 'review', pending_approvers: ['u1'], lock_record: false, viewer,
+  });
+  const ME: MePermissionsAuthenticatedResponse = {
+    authenticated: true, userId: 'u1', tenantId: null, positions: [], hasAnyQueue: false, objectsUsingQueues: [], permissionSets: [],
+    objects: { [OBJECT]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } }, fields: {},
+  };
+
+  /** An answer held back until the test lets it go. */
+  function held<T>(value: T) {
+    let release = () => {};
+    const answer = new Promise<T>((resolve) => { release = () => resolve(value); });
+    return { answer, release: () => act(async () => { release(); await answer; }) };
+  }
+
+  function mount({ request = null as Record<string, unknown> | null, requestDef = Promise.resolve(REQUEST_DEF) as Promise<unknown>, ownPage = null as Record<string, unknown> | null, more = [] as unknown[], requestAfterRun = null as Record<string, unknown> | null } = {}) {
+    const record = held({ id: REC, name: 'Order one', status: 'open' });
+    const verdict = held({ allowed: true, record: { visible: true } });
+    let pending = request;
+    const approvals = held(null);
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes(`/actions/${OBJECT}/`)) {
+        pending = requestAfterRun;
+        return json({ success: true });
+      }
+      if (url.includes('/security/explain')) return json(await verdict.answer);
+      if (url.includes(`/approvals/requests/${REQUEST}/actions`)) return json({ data: [] });
+      if (url.includes(`/approvals/requests/${REQUEST}`)) {
+        await approvals.answer;
+        return json(pending);
+      }
+      if (url.includes('/approvals/requests')) {
+        await approvals.answer;
+        return json({ data: pending ? [pending] : [] });
+      }
+      return json({ allowed: true, data: [] });
+    }));
+    const dataSource = {
+      find: vi.fn(async () => ({ data: [], total: 0 })),
+      findOne: vi.fn(() => record.answer),
+      create: vi.fn(async (_o: string, row: unknown) => row),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+    };
+    const objects = [{ ...objectDef, actions: [...objectDef.actions, ...more] }];
+    const metadata = {
+      apps: [], objects, pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async () => [], getItemsByType: () => [],
+      getItem: async (type: string, name: string) => (type === 'object' && name === REQUEST_DEF.name ? requestDef : null),
+    };
+    // The object's own page is read apart from the record when the app bundle does not hold the object.
+    const pages = ownPage ? held([ownPage]) : null;
+    function Metadata({ children }: { children: React.ReactNode }) {
+      const [read, setRead] = React.useState<unknown[] | null>(pages ? null : []);
+      React.useEffect(() => { void pages?.answer.then(setRead); }, []);
+      const value = React.useMemo(() => ({ ...metadata, readRecordPages: () => ({ pages: read ?? [], settled: !!read }) }) as never, [read]);
+      return <MetadataCtx.Provider value={value}>{children}</MetadataCtx.Provider>;
+    }
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <AdapterCtx.Provider value={dataSource as never}>
+          <MemoryRouter initialEntries={[`/apps/a/${OBJECT}/record/${REC}`]}>
+            <BrowserBack />
+            <Metadata>
+              <MePermissionsProvider initialPermissions={ME}>
+                <Routes>
+                  <Route
+                    path="/apps/:appName/:objectName/record/:recordId"
+                    element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={() => {}} />}
+                  />
+                  <Route
+                    path="/apps/:appName/:objectName/record/:recordId/page/:pageName"
+                    element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={() => {}} />}
+                  />
+                </Routes>
+              </MePermissionsProvider>
+            </Metadata>
+          </MemoryRouter>
+        </AdapterCtx.Provider>
+      </I18nProvider>,
+    );
+    return { record, verdict, approvals, pages: pages!, dataSource };
+  }
+
+  function BrowserBack() {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>Browser back</button>;
+  }
+
+  const width = (value: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, value });
+  const more = () => screen.findByRole('button', { name: 'More actions' });
+  const items = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((el) => el.textContent?.trim());
+
+  /** Opens the `⋯` from the keyboard, so the menu holds the focus on its first entry. */
+  async function openMenu(): Promise<HTMLElement> {
+    const trigger = await more();
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    const menu = await screen.findByRole('menu');
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+    return menu;
+  }
+  async function escapeReturnsToMore() {
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    // A menu open on a modal layer hides the page from roles; closed, the `⋯` is back.
+    const trigger = await more();
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  }
+
+  beforeEach(() => {
+    __resetRecordApprovalsStore();
+    __clearRecordEditableCache();
+    RelatedCountStore._reset();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([['desktop', 1280], ['a phone', 390]])('on %s the open menu stays and gains the entries of the record', async (_where, w) => {
+    width(w);
+    const page = mount();
+    await page.verdict.release();
+    await page.approvals.release();
+    const menu = await openMenu();
+    expect(items()).not.toContain('Check in');
+    await page.record.release();
+    await waitFor(() => expect(items()).toContain('Check in'));
+    expect(screen.getByRole('menu')).toBe(menu);
+    expect(menu.contains(document.activeElement)).toBe(true);
+    await escapeReturnsToMore();
+  });
+
+  it.each([['desktop', 1280], ['a phone', 390]])('on %s the open menu stays and keeps its entries when the permission check answers', async (_where, w) => {
+    width(w);
+    const page = mount();
+    await page.record.release();
+    await page.approvals.release();
+    const menu = await openMenu();
+    await page.verdict.release();
+    await waitFor(() => expect(items()).toEqual(expect.arrayContaining(['Check in', 'Delete'])));
+    expect(screen.getByRole('menu')).toBe(menu);
+    expect(menu.contains(document.activeElement)).toBe(true);
+    await escapeReturnsToMore();
+  });
+
+  it.each([
+    ['an approver', { can_act: true }, true],
+    ['a reader', { can_act: false }, false],
+  ])('for %s the menu stays open when the pending approval arrives', async (_who, viewer, acts) => {
+    width(1280);
+    const requestDef = held(REQUEST_DEF);
+    const page = mount({ request: requestRow(viewer), requestDef: requestDef.answer });
+    await page.record.release();
+    await page.verdict.release();
+    await openMenu();
+    await page.approvals.release();
+    await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toBeTruthy());
+    expect(items()).toEqual(expect.arrayContaining(['Check in', 'Delete']));
+    await requestDef.release();
+    if (acts) await waitFor(() => expect(items()).toContain('Send back'));
+    expect(items()).toEqual(expect.arrayContaining(['Check in', 'Delete']));
+    expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+    await escapeReturnsToMore();
+  });
+
+  it('the menu stays open when the page of the object replaces the default one', async () => {
+    width(1280);
+    const page = mount({
+      ownPage: {
+        name: 'order_page', label: 'Order page', type: 'record', object: OBJECT, isDefault: true, aria: { ariaLabel: 'order_page' },
+        regions: [{ name: 'main', components: [{ type: 'page:header', properties: {} }, { type: 'text', properties: { content: 'Own page' } }] }],
+      },
+    });
+    await page.record.release();
+    await page.verdict.release();
+    await page.approvals.release();
+    await openMenu();
+    expect(screen.queryByText('Own page')).toBeNull();
+    await page.pages.release();
+    await waitFor(() => expect(screen.getByText('Own page')).toBeTruthy());
+    expect(items()).toEqual(expect.arrayContaining(['Refresh', 'Delete']));
+    expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+    await escapeReturnsToMore();
+  });
+
+  /**
+   * An entry chosen from that menu ends it (objectstack#45785): while the entry
+   * runs, its menu stays with the row busy, and the header drawn after it
+   * starts closed, whatever the entry led to.
+   */
+  describe('an entry chosen from the menu, objectstack#45785', () => {
+    const PRINT_PAGE = {
+      name: 'order_print', label: 'Order print', type: 'record', object: OBJECT, kind: 'full', isDefault: false, print: { paperSize: 'A4' },
+      regions: [{ name: 'main', components: [{ type: 'text', properties: { content: 'Printed order' } }] }],
+    };
+    const PRINT = entry('print_order', 'Print Order', { target: `/apps/a/${OBJECT}/record/${REC}/page/order_print` });
+    const NEXT = entry('next_order', 'Next order', { target: `/apps/a/${OBJECT}/record/SO-2` });
+    const SUBMIT = entry('submit_order', 'Submit', { type: 'api', method: 'POST', target: '/api/v1/orders/submit', refreshAfter: true });
+
+    async function atRest(options: Parameters<typeof mount>[0]) {
+      const page = mount(options);
+      await page.pages?.release();
+      await page.record.release();
+      await page.verdict.release();
+      await page.approvals.release();
+      return page;
+    }
+    async function choose(label: string, by: 'mouse' | 'keyboard' = 'mouse') {
+      await openMenu();
+      const item = await within(screen.getByRole('menu')).findByRole('menuitem', { name: label });
+      if (by === 'mouse') fireEvent.click(item);
+      else {
+        item.focus();
+        fireEvent.keyDown(item, { key: 'Enter' });
+      }
+    }
+
+    it.each([
+      ['desktop, by mouse', 1280, 'mouse'],
+      ['desktop, by keyboard', 1280, 'keyboard'],
+      ['a phone, by mouse', 390, 'mouse'],
+      ['a phone, by keyboard', 390, 'keyboard'],
+    ] as const)('on %s: it opens a page of the record, and no menu stands over that page', async (_where, w, by) => {
+      width(w);
+      await atRest({ ownPage: PRINT_PAGE, more: [PRINT] });
+      expect(screen.queryByText('Printed order')).toBeNull();
+      await choose('Print Order', by);
+      expect(await screen.findByText('Printed order')).toBeTruthy();
+      expect(screen.queryByRole('menu')).toBeNull();
+      // The page is back in reach, and its own `⋯` opens as before.
+      await openMenu();
+      await escapeReturnsToMore();
+    });
+
+    it.each([['desktop', 1280], ['a phone', 390]])('on %s: it opens another record, and no menu stands there, nor on the way back', async (_where, w) => {
+      width(w);
+      const page = await atRest({ more: [NEXT] });
+      await choose('Next order');
+      await waitFor(() => expect(page.dataSource.findOne.mock.calls.some((call: unknown[]) => call[1] === 'SO-2')).toBe(true));
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+      fireEvent.click(await screen.findByRole('button', { name: 'Browser back' }));
+      await more();
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it.each([
+      ['an approver, whose levers take the row', { can_act: true }],
+      ['a reader, whose row stays', { can_act: false }],
+    ])('it reloads the record, now waiting for an approval: for %s no menu stands over it', async (_who, viewer) => {
+      width(1280);
+      await atRest({ more: [SUBMIT], requestAfterRun: requestRow(viewer) });
+      await choose('Submit');
+      await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toBeTruthy());
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+      await openMenu();
+      expect(items()).toContain('Submit');
+      await escapeReturnsToMore();
+    });
   });
 });

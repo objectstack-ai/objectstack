@@ -193,7 +193,7 @@ const ENGINE_BOUND_ROOTS: readonly string[] = ['previous', 'vars', 'current_user
  * |---|---|
  * | `start`, `end`, `decision`, `http`, `notify`, `save_notice`, `delete_record` | nothing but its node id's outputs |
  * | `assignment` | its targets |
- * | `create_record`, `update_record`, `get_record` | `outputVariable` |
+ * | `create_record`, `update_record`, `get_record` | `outputVariable`; a `create_record` over a list also its item and index names, for its own `fields` alone ({@link flowCelRootScopeWith}) |
  * | `loop` | `iteratorVariable` (default `item`), `indexVariable` |
  * | `parallel` | nothing; its branches are graphs of their own |
  * | `try_catch` | `errorVariable` (default `$error`) |
@@ -292,7 +292,7 @@ export function flowCelRootScope(
   entrance: FlowCelEntrance = {},
 ): FlowCelRootScope {
   const bound = new Set<string>(triggerObject !== undefined ? fieldIndex.get(triggerObject) ?? [] : []);
-  for (const name of collectFlowVariableNames(flow, graphs)) bound.add(name);
+  for (const name of collectFlowVariableNames(flow, graphs, { nodeLocalNames: false })) bound.add(name);
   for (const name of ENGINE_BOUND_ROOTS) bound.add(name);
   for (const name of entrance.bound ?? []) bound.add(name);
   let openedBy: string | undefined = entrance.openedBy;
@@ -330,6 +330,11 @@ export function flowCelRootScope(
   for (const names of fieldIndex.values()) for (const name of names) bound.add(name);
 
   return openedBy === undefined ? { bound, provable: true } : { bound, provable: false, openedBy };
+}
+
+/** `scope` with the names one node binds for its own values alone. */
+export function flowCelRootScopeWith(scope: FlowCelRootScope, names: readonly string[]): FlowCelRootScope {
+  return names.length === 0 ? scope : { ...scope, bound: new Set([...names, ...scope.bound]) };
 }
 
 /** The stack slice {@link flowCelEntrances} reads. */

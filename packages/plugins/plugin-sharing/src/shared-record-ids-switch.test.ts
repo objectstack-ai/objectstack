@@ -21,9 +21,8 @@
  *
  * The SQLite cell always runs. The PostgreSQL cell runs where
  * `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise; it owns one
- * schema, created before and dropped after. No CI job provisions that variable
- * for this package, so the PostgreSQL cell is red-capable and un-run in CI;
- * the change that landed this file carries its local PostgreSQL run.
+ * schema, created before and dropped after. CI sets that variable in the
+ * `Temporal Conformance (live PG + MySQL)` job.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

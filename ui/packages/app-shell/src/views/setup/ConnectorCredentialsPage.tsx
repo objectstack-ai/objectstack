@@ -13,6 +13,11 @@
  * bundle, never declared by the shell (cloud ADR-0009 shape); this component is
  * what its ref (`automation:connector-credentials`) resolves to.
  *
+ * Who last set a credential is stored as a user id and shown as that user's
+ * name. While the name is being read, and when the directory answers none (the
+ * person was deleted, or this reader may not see them: the two look the same
+ * from here), the cell says only when it changed, never the id.
+ *
  * ⛔ It never displays a value. None of the door's answers carries one, and the
  * input starts empty whatever is stored (see `CredentialValueForm`).
  *
@@ -49,6 +54,7 @@ import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import type { ConnectorCredentialRef } from '@objectstack/spec/contracts';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
+import { useHistoryActorNames } from '../item-tools/historyActors.js';
 import { CredentialValueForm } from './CredentialValueForm.js';
 import {
   clearConnectorCredential,
@@ -119,6 +125,9 @@ export function ConnectorCredentialsPage() {
   const [listing, setListing] = useState<CredentialListing | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [clearDraft, setClearDraft] = useState<ClearDraft | null>(null);
+  const changedByNames = useHistoryActorNames(
+    listing?.kind === 'listed' ? listing.refs.flatMap((entry) => (entry.updatedBy ? [entry.updatedBy] : [])) : [],
+  );
 
   /** Read the door again: back to the loading state until the answer lands. */
   const reload = () => {
@@ -233,6 +242,7 @@ export function ConnectorCredentialsPage() {
         <TableBody>
           {listing.refs.map((entry) => {
             const changedAt = formatAt(entry.updatedAt);
+            const changedBy = entry.updatedBy ? changedByNames.get(entry.updatedBy) : undefined;
             const verifiedAt = formatAt(entry.lastVerifiedAt);
             return (
               <TableRow key={entry.ref} data-testid={`credential-row-${entry.ref}`}>
@@ -270,8 +280,8 @@ export function ConnectorCredentialsPage() {
                 <TableCell className="align-top text-xs text-muted-foreground">
                   {changedAt ? (
                     <p>
-                      {entry.updatedBy
-                        ? t('connectorCredentials.changedBy', { defaultValue: '{{at}} by {{user}}', at: changedAt, user: entry.updatedBy })
+                      {changedBy?.kind === 'resolved'
+                        ? t('connectorCredentials.changedBy', { defaultValue: '{{at}} by {{user}}', at: changedAt, user: changedBy.name })
                         : changedAt}
                     </p>
                   ) : (

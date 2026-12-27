@@ -30,7 +30,8 @@
  *      `filter=latest` keeps the newest run per name WITHIN ONE check suite only: a workflow re-triggered on the same
  *      sha (a `pull_request` `edited` event from a body edit) opens a NEW suite, and both suites' runs come back. So
  *      among same-name runs only the newest is judged (`newestRunPerName`), and the line says how many superseded
- *      runs it dropped and names them, so the reading stays auditable.
+ *      runs it dropped and names them, so the reading stays auditable. `Test Core` and `Test UI` do not run on a
+ *      draft: a head with no check-run under either name is printed as NOT RUN, so a draft never reads all green.
  *
  * ## What it does NOT read — named in the footer of every run
  *
@@ -61,7 +62,7 @@ import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../invoked-as.mjs';
 import { DEFAULT_SWEEP_REPO } from './check-half-states.mjs';
-import { expectedSkipRoster, judgeCheckRuns } from './check-expected-skips.mjs';
+import { expectedSkipRoster, judgeCheckRuns, notRunText } from './check-expected-skips.mjs';
 import { ghApi } from './gh-pages.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -277,6 +278,7 @@ export function readPrState({ repo, number, get = ghApi, lsRemote = gitLsRemote,
       const failed = judged.other.filter((o) => o.conclusion !== 'neutral');
       checksText = `checks at ${String(head).slice(0, 10)}: ${judged.success} success · ${judged.expected.reduce((s, e) => s + e.count, 0)} expected skip · ${judged.unexpected.length} unexpected skip${judged.unexpected.length ? ` (${judged.unexpected.map((u) => u.name).join(', ')})` : ''} · ${failed.length} failed${failed.length ? ` (${failed.map((f) => `${f.name}=${f.conclusion}`).join(', ')})` : ''} · ${judged.pending.length} pending`;
     }
+    if (judged.notRun?.length) checksText += ` · ⚠️ ${notRunText(judged.notRun)}`;
     if (judged.kind !== 'unreadable' && superseded.length) checksText += ` · ${superseded.length} superseded run(s) dropped, the newest of each name judged (${supersededText(superseded)})`;
   }
   const status = get(`/repos/${repo}/commits/${head}/status`);
@@ -305,7 +307,7 @@ export function readPrState({ repo, number, get = ghApi, lsRemote = gitLsRemote,
       queue_event: event,
       reviews_at_head: rv ? { approved: rv.approved, changes: rv.changes, dismissed: rv.dismissed } : null,
       reviews_older: rv ? rv.older : null,
-      checks: judged && judged.kind !== 'unreadable' ? { kind: judged.kind, success: judged.success ?? 0, expected_skips: judged.expected?.length ?? 0, unexpected_skips: (judged.unexpected ?? []).map((u) => u.name), other: judged.other ?? [], pending: (judged.pending ?? []).map((p) => p.name), superseded: superseded.map((r) => ({ name: r.name, conclusion: r.conclusion ?? null, status: r.status ?? null, id: r.id ?? null })) } : null,
+      checks: judged && judged.kind !== 'unreadable' ? { kind: judged.kind, success: judged.success ?? 0, expected_skips: judged.expected?.length ?? 0, unexpected_skips: (judged.unexpected ?? []).map((u) => u.name), other: judged.other ?? [], pending: (judged.pending ?? []).map((p) => p.name), not_run: judged.notRun ?? [], superseded: superseded.map((r) => ({ name: r.name, conclusion: r.conclusion ?? null, status: r.status ?? null, id: r.id ?? null })) } : null,
       commit_status: status.ok ? { state: status.value.state, total_count: status.value.total_count } : null,
       auto_merge: pr.auto_merge ?? null,
       gaps,
@@ -487,7 +489,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'mergeable_state: unknown is re-read, bounded, and never printed as a reading': 5,
   'the queue: the timeline decides membership, the parent-tip chain the position': 9,
   'reviews: the newest per reviewer, at the head commit and apart from it on older ones': 6,
-  'checks and status: the head, every page, the count checked': 9,
+  'checks and status: the head, every page, the count checked': 12,
   'the line and the CLI: usage, exits and the footer': 7,
 });
 const SELF_TEST_BATTERY_FLOOR = 6;
@@ -606,6 +608,13 @@ export function selfTest() {
     t('⭐ the reverse order — green, then a newer red — reads 1 failed', [greenThenRed.line.includes(`1 failed (${GUARD}=failure)`), greenThenRed.line.includes(`(${GUARD}=success (run 141154753970))`)], [true, true]);
     const overlap = read(fixture({ check_runs: { [HEAD]: [timed(GUARD, 'failure', '2026-11-28T23:26:00Z', 1), timed(GUARD, null, '2026-11-28T23:33:00Z', 2, 'in_progress')] } }));
     t('a newer run still in progress makes the name pending, never the older run\'s verdict; one name, one run judged', [overlap.line.includes('0 failed · 1 pending'), newestRunPerName([run('a'), run('b')]).dropped.length], [true, 0]);
+    const HELD = [{ name: 'Test Core (not run on a draft)', context: 'Test Core', reason: 'draft' }, { name: 'Test UI (not run on a draft)', context: 'Test UI', reason: 'draft' }];
+    const draftRuns = [run('Lint & Repo Gates'), ...HELD.map((r) => run(r.name, 'skipped'))];
+    const draft = read(fixture({ prs: { 7: open({ draft: true }) }, check_runs: { [HEAD]: draftRuns }, roster: HELD }));
+    t('⭐ a draft with every other check green is not all green: the line says the two suites have NOT run', [draft.exit, draft.line.includes('1 success · 2 expected skip · 0 unexpected skip · 0 failed · 0 pending · ⚠️ NOT RUN on this head: Test Core, Test UI (a draft does not run them; marking the PR ready starts them)'), draft.json.checks.not_run], [EXIT_OK, true, ['Test Core', 'Test UI']]);
+    const halfReady = read(fixture({ check_runs: { [HEAD]: [...draftRuns, { ...run('Test Core'), status: 'in_progress', conclusion: null }] }, roster: HELD }));
+    t('⭐ after ready, the suite whose run is there is dropped from the line and the other one is still named', halfReady.json.checks.not_run, ['Test UI']);
+    t('a head that carries both names has no NOT RUN', read(fixture({ check_runs: { [HEAD]: [...draftRuns, run('Test Core'), run('Test UI')] }, roster: HELD })).line.includes('NOT RUN'), false);
     const live = readPrState({ repo: REPO, number: 7, ...fixtureReaders(fixture({ check_runs: { [HEAD]: [run('Build Docs', 'skipped')] } }), REPO), roster: null });
     t('⭐ with no injected roster the live one is derived from this checkout and judges a skip', [Array.isArray(localRoster()), localRoster().length > 0, live.exit], [true, true, EXIT_OK]);
   }

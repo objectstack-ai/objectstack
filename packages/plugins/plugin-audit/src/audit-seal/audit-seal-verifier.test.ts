@@ -4,6 +4,7 @@ import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:cryp
 import { describe, expect, it } from 'vitest';
 import {
   AUDIT_PROOF_BUNDLE_FORMAT,
+  AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT,
   AUDIT_ROW_VERDICTS,
   AuditProofBundleError,
   amendmentRow,
@@ -785,6 +786,126 @@ describe('the archive is read or the check does not run', () => {
   });
 });
 
+describe('a ledger this boot does not register (#44794)', () => {
+  /** The database of {@link sealedLedger}, read by a boot whose registry holds other objects. */
+  const readBy = async (names: Array<{ name: string; fields?: unknown; lifecycle?: unknown }>, extra: { orgs?: string[]; from?: Date; to?: Date } = {}) => {
+    const s = await sealedLedger();
+    // A walk that never ends would starve the test's own timeout, so the store ends it.
+    let reads = 0;
+    const find = s.hot.find.bind(s.hot);
+    s.hot.find = (object, query) => {
+      if ((reads += 1) > 1_000) throw new Error('the check does not end: 1000 reads');
+      return find(object, query);
+    };
+    let bundle: AuditProofBundle | undefined;
+    const check = () => verifyAuditLedger({
+      engine: { ...s.engine, registry: { getAllObjects: () => names } },
+      crypto: s.crypto, now: () => s.clock.now, ...extra, onProofBundle: (b) => { bundle = b; },
+    });
+    return { s, check, bundleOf: () => JSON.parse(JSON.stringify(bundle)) as Record<string, unknown> };
+  };
+  const plain = { name: 'plain', fields: {} };
+
+  it('names the ledger its stored checkpoints name, and does not pass', async () => {
+    const { check } = await readBy([plain]);
+    expect(await check()).toMatchObject({ ok: false, sealed: true, objects: [], unchecked: ['ledger_probe'], faults: [], rows: [] });
+  });
+
+  it('names each such ledger once, wherever its name sorts, and still judges the ones it registers', async () => {
+    const { s, check } = await readBy([LEDGER, AMENDMENTS]);
+    const [stored] = s.checkpoints();
+    for (const sealed_object of ['zz_removed', 'aa_removed', 'zz_removed']) s.checkpoints().push({ ...stored, id: `cp_${s.checkpoints().length}`, sealed_object });
+    const report = await check();
+    expect(report).toMatchObject({ ok: false, objects: ['ledger_probe'], unchecked: ['aa_removed', 'zz_removed'], faults: [], rows: [] });
+    expect(report.totals.unmodified).toBe(5);
+  });
+
+  it('names it only where the run\'s organizations have a chain of it, whatever the window range', async () => {
+    expect((await (await readBy([plain], { orgs: ['org_b'] })).check()).unchecked).toEqual(['ledger_probe']);
+    expect(await (await readBy([plain], { orgs: ['org_none'] })).check()).toMatchObject({ ok: true, unchecked: [] });
+    expect((await (await readBy([plain], { from: new Date(DAY0 + 20 * H) })).check()).unchecked).toEqual(['ledger_probe']);
+  });
+
+  // `sealed_object` as a database may hold it: none of these is a name, and the sealer writes none.
+  it.each([
+    ['null', null],
+    ['empty', ''],
+    ['bytes that spell a registered name', Buffer.from('ledger_probe')],
+    ['a number', 7],
+  ])('counts a checkpoint whose sealed_object is %s, and does not pass on it', async (_kind, sealed_object) => {
+    const { s, check } = await readBy([LEDGER, AMENDMENTS]);
+    const [stored] = s.checkpoints();
+    s.checkpoints().push({ ...stored, id: 'cp_x1', sealed_object }, { ...stored, id: 'cp_x2', sealed_object });
+    const report = await check();
+    expect(report).toMatchObject({ ok: false, unnamed_checkpoints: 2, unchecked: [], faults: [], rows: [] });
+    expect(report.totals.unmodified).toBe(5);
+  }, 10_000);
+
+  it('still names every unregistered ledger beside such checkpoints, and says so where nothing else is sealed', async () => {
+    const { s, check } = await readBy([LEDGER, AMENDMENTS]);
+    const [stored] = s.checkpoints();
+    for (const [i, sealed_object] of ['aa_removed', null, Buffer.from('mm'), 'zz_removed', ''].entries()) s.checkpoints().push({ ...stored, id: `cp_y${i}`, sealed_object });
+    expect(await check()).toMatchObject({ ok: false, unnamed_checkpoints: 3, unchecked: ['aa_removed', 'zz_removed'] });
+    s.checkpoints().splice(0, s.checkpoints().length, { ...stored, sealed_object: null });
+    expect(await verifyAuditLedger({ engine: { ...s.engine, registry: { getAllObjects: () => [plain] } }, crypto: s.crypto, now: () => s.clock.now }))
+      .toMatchObject({ ok: false, sealed: true, objects: [], unnamed_checkpoints: 1, unchecked: [] });
+  }, 10_000);
+
+  it('ends on a store whose comparison does not move past a name, and reads each checkpoint once', async () => {
+    const { s, check } = await readBy([LEDGER, AMENDMENTS]);
+    const [stored] = s.checkpoints();
+    s.checkpoints().push({ ...stored, id: 'cp_z', sealed_object: 'zz_removed' });
+    const find = s.hot.find.bind(s.hot);
+    s.hot.find = (object, query) => {
+      const name = (query.where as { sealed_object?: { $gt?: unknown } } | undefined)?.sealed_object;
+      return find(object, name && typeof name === 'object' && '$gt' in name ? { ...query, where: { sealed_object: { $null: false } } } : query);
+    };
+    expect(await check()).toMatchObject({ ok: false, unnamed_checkpoints: 0, unchecked: ['zz_removed'] });
+  }, 10_000);
+
+  it('reads every checkpoint, past one page, of a store that cannot count', async () => {
+    const { s, check } = await readBy([LEDGER, AMENDMENTS]);
+    const [stored] = s.checkpoints();
+    for (let i = 0; i < 500; i += 1) s.checkpoints().push({ ...stored, id: `cp_n${i}`, sealed_object: null });
+    s.checkpoints().push({ ...stored, id: 'cp_zz', sealed_object: 'zz_removed' });
+    Object.assign(s.hot, { count: undefined });
+    expect(await check()).toMatchObject({ ok: false, unnamed_checkpoints: 500, unchecked: ['zz_removed'] });
+  }, 10_000);
+
+  it('carries what it left unchecked in a bundle of its own format, which does not pass offline either', async () => {
+    const { s, check, bundleOf } = await readBy([plain]);
+    s.checkpoints().push({ ...s.checkpoints()[0], id: 'cp_nameless', sealed_object: null });
+    await check();
+    const bundle = bundleOf();
+    const offline = (value: unknown) => verifyAuditProofBundle(value, { trustedKeys: [s.keyId], now: () => s.clock.now });
+    expect(bundle).toMatchObject({ format: AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT, unchecked: ['ledger_probe'], unnamed_checkpoints: 1 });
+    expect(await offline(bundle)).toMatchObject({ ok: false, sealed: true, unchecked: ['ledger_probe'], unnamed_checkpoints: 1 });
+    expect(await offline({ ...bundle, unchecked: [] })).toMatchObject({ ok: false, unchecked: [], unnamed_checkpoints: 1 });
+    await expect(offline({ ...bundle, unchecked: [''] })).rejects.toThrow(AuditProofBundleError);
+    await expect(offline({ ...bundle, unnamed_checkpoints: -1 })).rejects.toThrow(AuditProofBundleError);
+    await expect(offline({ ...bundle, unchecked: [], unnamed_checkpoints: 0 })).rejects.toThrow(AuditProofBundleError);
+    // The format a reader without these keys admits never carries them.
+    await expect(offline({ ...bundle, format: AUDIT_PROOF_BUNDLE_FORMAT })).rejects.toThrow(AuditProofBundleError);
+  });
+
+  it('keeps the first format for a run that checked everything, with neither key in it', async () => {
+    const s = await sealedLedger();
+    const bundle = await s.bundleNow();
+    expect(bundle.format).toBe(AUDIT_PROOF_BUNDLE_FORMAT);
+    expect(Object.keys(bundle)).toEqual(['format', 'checked_at', 'signer', 'scope', 'keys', 'objects']);
+    expect(await verifyAuditProofBundle(bundle, { trustedKeys: [s.keyId], now: () => s.clock.now })).toMatchObject({ ok: true, unchecked: [], unnamed_checkpoints: 0 });
+  });
+
+  it('says which signer judged the run, and reads a bundle that does not say', async () => {
+    const s = await sealedLedger();
+    const { signer, ...without } = await s.bundleNow();
+    expect(signer).toBe('local');
+    const offline = (value: unknown) => verifyAuditProofBundle(value, { trustedKeys: [s.keyId], now: () => s.clock.now });
+    expect(await offline(without)).toMatchObject({ ok: true });
+    await expect(offline({ ...without, signer: 'other' })).rejects.toThrow(AuditProofBundleError);
+  });
+});
+
 describe('the proof bundle: written by the live check (--out), judged offline (--bundle)', () => {
   type Bundle = { keys: Array<{ fingerprint: string; public_key: string }>; objects: Array<{ checkpoints: Array<Record<string, any>>; amendments: Array<Record<string, any>>; unsealed: unknown[] }> };
   const offline = (bundle: unknown, trustedKeys: string[], now?: number) =>
@@ -1096,6 +1217,7 @@ describe('a host signer that takes over pins the local keys (ADR-0154 D6, amende
     const report = await verifyAuditLedger({ engine: s.engine, crypto: s.crypto, trust: host.signer, now: () => s.clock.now, onProofBundle: (b) => { bundle = b; } });
     expect(report.faults).toEqual([]);
     expect(report.totals.unmodified).toBe(6);
+    expect(bundle?.signer).toBe('registered');
     expect(report.keys).toEqual({ trusted: [s.keyId, host.keyId].sort(), untrusted: [] });
     expect(report.ok).toBe(true);
     const offline = await verifyAuditProofBundle(JSON.parse(JSON.stringify(bundle)), { trustedKeys: [s.keyId, host.keyId], now: () => s.clock.now });

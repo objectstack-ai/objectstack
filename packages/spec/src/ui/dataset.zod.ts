@@ -535,6 +535,11 @@ export const DatasetMeasureSchema = lazySchema(() => strictObject({
    * legacy literal, but a real amount takes its symbol from `currency` below,
    * never from the pattern — see that field's note.
    *
+   * Decimals in brackets are optional, as numeral writes them: `"0,0.[00000]"`
+   * draws at most five and no zeros at the end (12 reads `12`, 10.785 reads
+   * `10.785`), `"0,0.00[000]"` two to five. Zeros without brackets are always
+   * drawn.
+   *
    * A DATE-valued measure (`min` / `max` over a date field) never reads a date
    * PATTERN here: `"YYYY-MM-DD"` is accepted by this schema, reaches the
    * renderer, and produces that arm's default face. The shared date path takes
@@ -560,6 +565,8 @@ export const DatasetMeasureSchema = lazySchema(() => strictObject({
    */
   format: z.string().optional().describe(
     'Numeral pattern for a NUMERIC measure — grouping, decimals, percent; e.g. "0,0.00", "0.0%". '
+    + 'Decimals in brackets show only when the number has them: "0,0.[00000]" draws at most five and no '
+    + 'zeros at the end, "0,0.00[000]" two to five. '
     + 'An amount takes its symbol from `currency`, not from a "$" in the pattern. A DATE-valued '
     + 'measure never reads a date pattern: `"YYYY-MM-DD"` renders that arm\'s default face. A date '
     + 'or datetime value reads `format` as a display style — `short` or `relative`, honoured on both.',

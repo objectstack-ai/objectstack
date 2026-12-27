@@ -96,6 +96,7 @@ const OBJECTS_READERS: Record<string, { kind: Kind; why: string }> = {
   'packages/app-shell/src/layout/activityLineText.tsx': { kind: 'byName', why: "the activity rows with field changes (Home, the bell's sheet, the full-page inbox, ActivityFeed), each row's object by name for its field labels and types (objectstack#40112, objectstack#40137)" },
   'packages/app-shell/src/console/marketplace/MarketplacePackagePage.tsx': { kind: 'byName', why: "a marketplace install's sample-data note, each object it names by name for its label (objectstack#39802)" },
   'packages/app-shell/src/console/home/useHomeRecentRows.ts': { kind: 'byName', why: "Home's recent record rows (the retired home and the workbench home), each row's object by name (objectstack#29121)" },
+  'packages/app-shell/src/console/workbench/WorkbenchPeoplePage.tsx': { kind: 'byName', why: "the workbench's People page, sys_task by name: whether the person may open the task form (objectstack#39880)" },
   'packages/app-shell/src/views/DashboardView.tsx': {
     kind: 'scope',
     why: "a dashboard route asks its widgets' objects by name (readDashboardWidgetObjects); a context without readObjectScope reads objects",
@@ -128,6 +129,7 @@ const OBJECTS_READERS: Record<string, { kind: Kind; why: string }> = {
   'packages/app-shell/src/views/metadata-admin/ContextPackRelatedEntries.tsx': { kind: 'off', why: "the metadata admin's context-pack related lists (objectstack#37143)" },
   'packages/app-shell/src/views/setup/RecycleBinPage.tsx': { kind: 'off', why: 'Setup → Recycle Bin, not mounted on an app object-list open' },
   'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx': { kind: 'off', why: "Setup → a position's Members tab, not mounted on an app object-list open (objectstack#41278)" },
+  'packages/app-shell/src/layout/unheldPositions/UnheldPositionsDialog.tsx': { kind: 'off', why: "the shell's dialog that assigns the open app's unheld positions: mounted when a person presses Assign on its line, never by an app object-list open; it asks what the Members tab asks (objectstack#44221)" },
   'packages/app-shell/src/views/setup/positions/HeldDeleteDialog.tsx': { kind: 'off', why: "Setup → the delete dialog of a position or a permission set, not mounted on an app object-list open (objectstack#43089)" },
   'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx': { kind: 'off', why: "Setup → a permission set's usage tab (personal exceptions), not mounted on an app object-list open (objectstack#41281)" },
   'packages/app-shell/src/views/setup/accessOverview/ExplainAccessDialog.tsx': { kind: 'off', why: "Setup → Access overview's \"check if someone can access\" dialog: the membership organization for its person list, not mounted on an app object-list open (objectstack#41583)" },

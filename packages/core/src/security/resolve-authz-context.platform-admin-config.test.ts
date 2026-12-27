@@ -178,7 +178,7 @@ function declare(value: string | undefined): void {
  * There is no memo to drop: `resolveTenancyPosture()` re-reads the environment
  * on every call.
  */
-function requestPosture(value: 'single' | 'group' | 'isolated' | undefined): void {
+function requestPosture(value: 'single' | 'isolated' | undefined): void {
   delete process.env[MULTI_ORG_ENV];
   if (value === undefined) delete process.env[POSTURE_ENV];
   else process.env[POSTURE_ENV] = value;
@@ -493,7 +493,7 @@ describe('[#11663 L2, ADR-0151 D3] the sys_user read is ONE read, config or not'
  */
 describe('[#11663 L5] the legacy anchor confers only on the rigs Choice 4A keeps it for', () => {
   it('⛔ WALLED rigs derive nothing from it — both walled postures, repeatedly, silently', async () => {
-    for (const walled of ['group', 'isolated'] as const) {
+    for (const walled of ['isolated'] as const) {
       declare(undefined);
       requestPosture(walled);
       sink.warns.length = 0;

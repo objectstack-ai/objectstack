@@ -193,3 +193,69 @@ describe('ObjectGallery — formula and summary results carry the label and form
     expect(screen.queryByText('Tier')).not.toBeInTheDocument();
   });
 });
+
+/**
+ * objectstack#44374 — a phone related list draws its rows as these cards, and
+ * a card read `H87` where the table read the unit's name, and a weight with no
+ * unit at all where the table wrote it out. A unit field is one that declares
+ * `unitMode: 'code'` or one a quantity points at.
+ */
+describe('ObjectGallery — a unit reads by its name, a quantity with its unit (objectstack#44374)', () => {
+  const deliverySchema = {
+    fields: {
+      name: { type: 'text', label: 'Item' },
+      unit: { type: 'text', label: 'Unit', unitConfig: { unitMode: 'code' } },
+      weight: { type: 'number', label: 'Weight', scale: 2, unitConfig: { unitMode: 'record', unitField: 'weight_unit' } },
+      weight_unit: { type: 'text', label: 'Weight unit' },
+    },
+  };
+  const units = [
+    { code: 'BOX', label: 'Box of 12', retired: false, organization_id: 'org_a' },
+    { code: 'BOX', label: 'Box of 24', retired: false, organization_id: 'org_b' },
+    { code: 'JIN', label: 'Jin', retired: false, organization_id: 'org_a' },
+    { code: 'OLD', label: 'Old box', retired: true, organization_id: 'org_a' },
+  ];
+  const ORG_A = { id: 'org_a', name: 'Acme' };
+
+  /** The one card drawn for `row`, its text on one line. */
+  const cardText = async (row: Record<string, unknown>, titleField = 'name') => {
+    const dataSource = {
+      find: vi.fn(async (object: string) => (object === 'sys_unit' ? units : [])),
+      findOne: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      getObjectSchema: vi.fn().mockResolvedValue(deliverySchema),
+    };
+    const { container } = render(
+      <SchemaRendererProvider dataSource={dataSource as any}>
+        <ObjectGallery
+          schema={{
+            type: 'object-gallery',
+            objectName: 'delivery_line',
+            data: [{ id: 'd1', name: 'Tea', ...row }],
+            gallery: { titleField, visibleFields: ['unit', 'weight', 'weight_unit'] },
+          } as any}
+        />
+      </SchemaRendererProvider>,
+    );
+    return () => (container.textContent ?? '').replace(/\u00a0/g, ' ');
+  };
+
+  it.each([
+    ['standard units', { unit: 'H87', weight: 8.4, weight_unit: 'KGM', organization_id: ORG_A }, /piece.*8\.40 kilogram.*kilogram$/],
+    ['own units, expanded organization', { unit: 'BOX', weight: 15, weight_unit: 'JIN', organization_id: ORG_A }, /Box of 12.*15\.00 Jin.*Jin$/],
+    ['own units, organization as text', { unit: 'BOX', weight: 15, weight_unit: 'JIN', organization_id: 'org_a' }, /Box of 12.*15\.00 Jin.*Jin$/],
+    ["another organization's same code", { unit: 'BOX', weight: 15, weight_unit: 'JIN', organization_id: 'org_b' }, /Box of 24.*15\.00 JIN.*JIN$/],
+    ['a retired unit and an unknown code', { unit: 'OLD', weight: 1, weight_unit: 'NOPE', organization_id: ORG_A }, /OLD.*1\.00 NOPE.*NOPE$/],
+    ['an organization the row does not say, two rows for the code', { unit: 'BOX', weight: 15, weight_unit: 'JIN' }, /BOX.*15\.00 Jin.*Jin$/],
+  ])('%s', async (_case, row, expected) => {
+    const text = await cardText(row);
+    await waitFor(() => expect(text()).toMatch(expected));
+  });
+
+  it('a unit field that titles the card reads by its name too', async () => {
+    await cardText({ unit: 'H87', weight_unit: 'JIN', organization_id: ORG_A }, 'weight_unit');
+    expect(await screen.findByRole('heading', { name: 'Jin' })).toBeInTheDocument();
+  });
+});

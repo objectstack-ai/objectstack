@@ -32,9 +32,10 @@
 
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { HELD_READINGS_COLUMN } from '../payload-redaction-middleware.js';
-import { sameHeldValue, storedHeldReadings, type HeldReadings } from './held-readings-store.js';
+import { sameHeldValue, storedHeldReadings, unrecordedReasonOf, type HeldReadings } from './held-readings-store.js';
 import type { ApprovalEngine } from './options.js';
 import { parseJson } from './parse-json.js';
+import { supersededReturnedIds } from './superseded.js';
 import { ABANDONED_KEY } from './status-mirror.js';
 
 /** How many requests of one record are read (the newest). */
@@ -63,9 +64,20 @@ export function isOfAnotherApproval(other: Row, request: Row): boolean {
     : String(other.flow_run_id ?? '') !== String(request.flow_run_id ?? '');
 }
 
-/** Whether the approval of `requests` has one open: any `pending` one, or its newest, sent back. */
-export function hasOpenRequest(requests: readonly Row[], newest: Row): boolean {
-  return newest.status === 'returned' || requests.some((r) => r.status === 'pending');
+/**
+ * Whether the approval of `requests`, oldest first, has one open: any
+ * `pending` one, or one in its revise window. That is its newest, sent back;
+ * or an older one, where all that opened since is the request of a parallel
+ * branch, which the engine closed as it opened (`superseded.ts`).
+ */
+export async function hasOpenRequest(engine: Pick<ApprovalEngine, 'find'>, requests: readonly Row[]): Promise<boolean> {
+  const newest = requests[requests.length - 1];
+  if (newest?.status === 'returned' || requests.some((r) => r.status === 'pending')) return true;
+  if (newest?.status !== 'recalled') return false;
+  const returned = requests.filter((r) => r.status === 'returned');
+  if (returned.length === 0) return false;
+  const superseded = await supersededReturnedIds(engine, returned);
+  return returned.some((r) => !superseded.has(String(r.id)));
 }
 
 /**
@@ -127,7 +139,7 @@ export async function overlappingApprovals(host: OverlapHost, request: Row): Pro
   const found = await host.engine.find('sys_approval_request', {
     where: { object_name: request.object_name, record_id: request.record_id },
     fields: [
-      'id', 'status', 'flow_run_id', 'root_run_id', 'created_at', 'completed_at', 'node_config_json', HELD_READINGS_COLUMN,
+      'id', 'status', 'flow_run_id', 'flow_node_id', 'root_run_id', 'created_at', 'completed_at', 'node_config_json', HELD_READINGS_COLUMN,
     ],
     orderBy: [{ field: 'created_at', order: 'desc' }], limit: RECORD_SCAN_LIMIT, context: host.systemContext,
   });
@@ -142,8 +154,8 @@ export async function overlappingApprovals(host: OverlapHost, request: Row): Pro
   for (const r of others) groups.set(approvalKeyOf(r), [...(groups.get(approvalKeyOf(r)) ?? []), r]);
   const newestOf = (requests: Row[]): Row => requests[requests.length - 1];
   const abandoned = await abandonedAmong(host, [...groups.values()].map(newestOf));
-  const own = asApproval(rows.filter((r) => !isOfAnotherApproval(r, request)));
-  const rest = [...groups.values()].map((requests) => asApproval(requests, abandoned.get(newestOf(requests))));
+  const own = await asApproval(host, rows.filter((r) => !isOfAnotherApproval(r, request)));
+  const rest = await Promise.all([...groups.values()].map((requests) => asApproval(host, requests, abandoned.get(newestOf(requests)))));
 
   // The last approval that was approved: what the record held then stands.
   let approvedAt = -Infinity;
@@ -166,9 +178,9 @@ export async function overlappingApprovals(host: OverlapHost, request: Row): Pro
   };
 }
 
-function asApproval(requests: Row[], abandonedAt?: number): Approval {
+async function asApproval(host: OverlapHost, requests: Row[], abandonedAt?: number): Promise<Approval> {
   const last = requests[requests.length - 1];
-  const open = hasOpenRequest(requests, last);
+  const open = await hasOpenRequest(host.engine, requests);
   const endedAt = open ? undefined
     : last.status === 'rejected' || last.status === 'recalled' ? timeOf(last.completed_at) : abandonedAt;
   const config = parseJson<Values>(last.node_config_json, {});
@@ -231,7 +243,7 @@ function changesOf(approval: Approval, readings: readonly Reading[], live: Value
   const first = storedHeldReadings(requests[0]);
   // A set that is `null` (no update of the record started the approval) or not
   // recorded holds no value, and a revision does not grow it (R3, R8).
-  if (!isValues(first?.prior_values)) return out;
+  if (!isValues(first?.prior_values) || requests.some((r) => unrecordedReasonOf(r) !== undefined)) return out;
   out.push({ at: openedAt, values: savedOver(first.prior_values, first) });
   for (const [i, r] of requests.entries()) {
     const held = storedHeldReadings(r);

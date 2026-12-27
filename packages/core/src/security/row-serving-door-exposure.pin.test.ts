@@ -16,9 +16,10 @@
  * ## How a door of this family is found, mechanically
  *
  * A data route gets its read admission from the engine middleware, one object
- * per request. A door that sweeps or joins objects it chose itself (search,
- * analytics) has to decide per object which ones the caller may read, so it
- * asks the `security` service's `canReadObject` itself. That call is the
+ * per request. A door that sweeps or joins objects beside the one addressed
+ * (search, analytics, the related columns of an export) has to decide per
+ * object which ones the caller may read, so it asks the `security` service's
+ * `canReadObject` itself. That call is the
  * discriminator: every non-test `.ts` source under `packages/` that CALLS
  * `canReadObject` must be classified in {@link CALLERS} below, either as a
  * door (with the file where it asks the exposure decision, and the behaviour
@@ -71,7 +72,7 @@ type Classification =
       kind: 'door';
       /** The door, in words, with the operation it is judged as. */
       door: string;
-      operation: 'search' | 'aggregate';
+      operation: 'search' | 'aggregate' | 'export';
       /** Where the door asks the exposure decision. */
       decisionSite: string;
       /** The behaviour pin that holds the door to it. */
@@ -94,6 +95,15 @@ const CALLERS: Record<string, Classification> = {
     operation: 'aggregate',
     decisionSite: 'packages/services/service-analytics/src/api-exposure-door.ts',
     pin: 'packages/services/service-analytics/src/__tests__/api-exposure-door.test.ts',
+  },
+  // [#43831] The related columns of the export, `fields=<lookup>.<field>`.
+  'packages/rest/src/export-related-columns.ts': {
+    kind: 'door',
+    door: 'the related columns of the data export (`GET` and `POST /data/:object/export`)',
+    operation: 'export',
+    // `RestServer.exportDenial`, asked of each object those columns read before any row is.
+    decisionSite: 'packages/rest/src/rest-server.ts',
+    pin: 'packages/rest/src/export-related-columns-43831.test.ts',
   },
   'packages/plugins/plugin-security/src/security-plugin.ts': {
     kind: 'not-a-door',
@@ -130,6 +140,15 @@ const CALLERS: Record<string, Classification> = {
       + 'of the PARENT object as the ReadableIds composition asks it (ADR-0139 D2 step 1), so the verdict it reports for a '
       + 'task or note is the read\'s; a refused parent answers the empty set, an admitted one is read as the explained '
       + 'principal, through the engine middleware, for the pointed-at id alone, and no row and no field of the parent is served',
+  },
+  // [#44501] A pending approver's read of a `controlled_by_parent` record.
+  'packages/plugins/plugin-security/src/pending-approver-read-admission.ts': {
+    kind: 'not-a-door',
+    reason:
+      'the read scope of a `controlled_by_parent` object a pending approval step opens a record of (`everyMasterIsOpen`): it asks '
+      + 'the admission of each MASTER object only to leave the scope as derived for a reader every master is open to; the answer '
+      + 'picks between two row scopes for the read the caller addressed, whose own door judged it, and no row and no field of a '
+      + 'master is served',
   },
   'packages/metadata-protocol/src/protocol-batch-data.ts': {
     kind: 'not-a-door',
@@ -265,7 +284,7 @@ describe('[#22640] every row-serving door outside the data routes asks the expos
       const doors = Object.values(CALLERS).filter(
         (c): c is Extract<Classification, { kind: 'door' }> => c.kind === 'door',
       );
-      expect(doors.map((d) => d.operation).sort()).toEqual(['aggregate', 'search']);
+      expect(doors.map((d) => d.operation).sort()).toEqual(['aggregate', 'export', 'search']);
 
       for (const door of doors) {
         expect(calls(door.decisionSite, decisionCall), `${door.door} does not ask the exposure decision in ${door.decisionSite}`).toBe(true);

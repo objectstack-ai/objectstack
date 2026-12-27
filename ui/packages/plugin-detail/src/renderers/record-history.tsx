@@ -36,6 +36,7 @@ import {
   AGENT_RUN_FALLBACK,
   IMPERSONATED_ACTOR_FALLBACK,
 } from './recordActivityFeed';
+import { activityConnectedApp, CONNECTED_APP_ACTOR_FALLBACK, CONNECTED_APP_FALLBACK } from './connectedAppActor';
 import { useSafeTranslate } from '@object-ui/i18n';
 import { activityRowDetailsWithheld } from '@object-ui/core';
 
@@ -210,6 +211,9 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
   // (objectstack#41776, objectstack#42232).
   const agentActorTemplate = tt('detail.agentActor', AGENT_ACTOR_FALLBACK);
   const agentRunTemplate = tt('detail.agentRun', AGENT_RUN_FALLBACK);
+  // A connected application's write names the application (objectstack#42850).
+  const connectedAppActorTemplate = tt('detail.connectedAppActor', CONNECTED_APP_ACTOR_FALLBACK);
+  const connectedAppLabel = tt('detail.connectedApp', CONNECTED_APP_FALLBACK);
 
   const [fetched, setFetched] = React.useState<HistoryEntry[] | null>(null);
   const [selfLoading, setSelfLoading] = React.useState(false);
@@ -243,7 +247,9 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
           .map((r) => {
             let when = r.timestamp;
             if (!when || when === 'NOW()' || Number.isNaN(Date.parse(when))) when = r.created_at;
-            const byAgent = activityAgentPerformer(r) !== null;
+            // An AI employee, or an application the person connected
+            // (objectstack#42850): the row names a performer beside the person.
+            const byAgent = activityAgentPerformer(r) !== null || activityConnectedApp(r) !== null;
             return {
               id: r.id,
               created_at: when,
@@ -256,7 +262,8 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
               // administrator beside the user: 「Dev Admin 代王工操作」.
               user_name: (() => {
                 // An AI employee's write: 「AI 员工 工单摘要员（以 Dev Admin
-                // 身份） · 运行 run_7」, the one line the activity feed shows.
+                // 身份） · 运行 run_7」, the one line the activity feed shows;
+                // a connected application's: 「Claude（以 Priya Shah 身份）」.
                 // A subject it cannot name reads as the timeline's own face
                 // for that row: System with no actor id, else Unknown.
                 if (byAgent) {
@@ -265,7 +272,12 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
                     activityActorId(r) == null ? systemActorLabel : unknownUserLabel,
                     impersonatedActorTemplate,
                     unknownUserLabel,
-                    { actor: agentActorTemplate, run: agentRunTemplate },
+                    {
+                      actor: agentActorTemplate,
+                      run: agentRunTemplate,
+                      app: connectedAppActorTemplate,
+                      unnamedApp: connectedAppLabel,
+                    },
                   );
                 }
                 const name = activityActorName(r);
@@ -275,8 +287,9 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
                   : name;
               })(),
               user_avatar: r.actor_avatar_url ?? null,
-              // The AI mark stands for the agent: the composed line above is
-              // not a name the timeline can take initials from.
+              // The AI mark stands for the agent or the connected assistant:
+              // the composed line above is not a name the timeline can take
+              // initials from, and the photo is the person's.
               ...(byAgent ? { agentActor: true } : {}),
               summary: r.summary ?? null,
               // A row served without its recorded details says so.
@@ -299,6 +312,8 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
     systemActorLabel,
     agentActorTemplate,
     agentRunTemplate,
+    connectedAppActorTemplate,
+    connectedAppLabel,
   ]);
 
   const entries: HistoryEntry[] = hostEntries ?? fetched ?? [];

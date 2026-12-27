@@ -7,6 +7,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { isExitSignal } from '../src/utils/format.js';
+import { endOfChild } from './helpers/bounded-child.js';
 import { childEnv } from './helpers/serve-process.js';
 import { defineStackSource, linkSpec } from './helpers/define-stack-fixture.js';
 
@@ -60,17 +62,12 @@ function hash(s: string): number {
 }
 
 /** Run a harness with stdout on a pipe; return stdout even when the exit code is non-zero. */
-async function runPiped(file: string): Promise<{ stdout: string; code: number }> {
-  try {
-    // Every spawned child under this directory declares its environment at the
-    // call site (#11595). An omitted `env` is the leak in its purest form: the
-    // child gets the vitest worker's environment verbatim, with nothing on the
-    // page to read.
-    const { stdout } = await execFileP(TSX, [file], { maxBuffer: 64 * 1024 * 1024, env: childEnv() });
-    return { stdout, code: 0 };
-  } catch (err: any) {
-    return { stdout: String(err.stdout ?? ''), code: err.code ?? 1 };
-  }
+function runPiped(file: string): Promise<{ stdout: string; code: number }> {
+  // Every spawned child under this directory declares its environment at the
+  // call site (#11595). An omitted `env` is the leak in its purest form: the
+  // child gets the vitest worker's environment verbatim, with nothing on the
+  // page to read.
+  return endOfChild(spawn(TSX, [file], { env: childEnv(), detached: true }), 50_000);
 }
 
 beforeAll(() => {
@@ -224,8 +221,7 @@ describe('os validate --json over a pipe', () => {
 });
 
 describe('isExitSignal', () => {
-  it('recognises what this.exit() throws, and nothing else', async () => {
-    const { isExitSignal } = await import('../src/utils/format.js');
+  it('recognises what this.exit() throws, and nothing else', () => {
     expect(isExitSignal({ code: 'EEXIT', oclif: { exit: 1 } })).toBe(true);
     expect(isExitSignal({ oclif: { exit: 0 } })).toBe(true);
     expect(isExitSignal(new Error('a real failure'))).toBe(false);

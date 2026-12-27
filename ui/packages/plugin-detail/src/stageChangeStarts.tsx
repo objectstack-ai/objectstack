@@ -105,18 +105,19 @@ export function StageChangeStarts({ flows }: { flows: readonly RecordUpdateStart
   if (flows.length === 0) return null;
   // The server's declared fallback chain rides along (objectstack#36809), so
   // a flow the reader's language does not name reads the fallback locale's
-  // label before the authored one, as the server's own reads do.
-  const resolveOptions = flowsResolveOptions(i18n, language);
+  // label before the authored one, as the server's own reads do. Asked per flow:
+  // each package's text is in its own language (objectstack#44225).
   const labelOf = (flow: RecordUpdateStart): string => {
     const bundle = activeFlowsBundle(i18n, language, flow.name);
     if (!bundle) return flow.label;
-    const translated = translateFlow({ name: flow.name, label: flow.label }, bundle, resolveOptions).label;
+    const options = flowsResolveOptions(i18n, language, flow.name);
+    const translated = translateFlow({ name: flow.name, label: flow.label }, bundle, options).label;
     return typeof translated === 'string' && translated ? translated : flow.label;
   };
   return (
     <div className="flex flex-col gap-1 text-sm" data-testid="stage-change-starts">
       <p className="text-muted-foreground">{t('detail.stageChangeStartsHeading')}</p>
-      <ul className="list-disc pl-5">
+      <ul className="list-disc ps-5">
         {flows.map((flow) => (
           <li key={flow.name} className="break-words" data-stage-change-start={flow.name}>
             <span className="font-medium">{labelOf(flow)}</span>

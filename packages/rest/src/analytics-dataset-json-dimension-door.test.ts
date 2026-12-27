@@ -32,11 +32,8 @@
  * The analytics service is the one `AnalyticsServicePlugin` composes over a
  * real `ObjectQL` engine — both auto-bridges live, so `NativeSQLStrategy`
  * answers on a SQL driver. The SQLite cell always runs. The PostgreSQL cell
- * runs where `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise; no
- * CI step provisions that variable for this package, so the live cell is
- * red-capable and un-run in CI, and the PR that landed this file carries its
- * local PostgreSQL 16 run. The live cell owns its table, dropped before and
- * after.
+ * runs where `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise; CI
+ * sets it. The live cell owns its table, dropped before and after.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

@@ -9,7 +9,9 @@
 /**
  * objectui#6246 — a param that declares `@objectstack/spec`'s `carryOver`
  * renders as a collapsed READ-ONLY summary: seeded from the row, submitted
- * verbatim, with no editing affordance.
+ * verbatim, with no editing affordance. The facets here are JSON, which the row
+ * folds away; what a lookup or another short value shows is pinned in
+ * `ActionParamDialog.lockedRow-42950.test.tsx`.
  *
  * ## Why this file exists
  *

@@ -6,17 +6,18 @@
  *
  * The page drew its own header row: a large icon, an `h1`, a subtitle line
  * beneath it and a Refresh button. It now renders `ConsolePageHeader`, the
- * console page header `@object-ui/app-shell` exports: icon chip, title, the
- * subtitle beside the title, Refresh among the actions, in one row.
+ * console page header `@object-ui/app-shell` exports: icon, title, the
+ * subtitle behind the info icon beside the title (objectstack#43766), Refresh
+ * among the actions, in one row.
  *
  * What this file pins, through the real page and the real header:
- *   - `page-header` holds the page's one `h1` ("Audit Log"), the subtitle in
- *     the title's row, an icon in the chip, and Refresh;
+ *   - `page-header` holds the page's one `h1` ("Audit Log"), the subtitle
+ *     behind the info icon in the title's row, the page icon, and Refresh;
  *   - Refresh in the header still reloads the ledger;
  *   - the header spans the page above the padded body, not inside it.
  *
- * jsdom applies no stylesheet, so structure is what is asserted; the one-row
- * shape and its `sm` breakpoint are app-shell's `PageHeader.oneRow-12423` pins.
+ * jsdom applies no stylesheet, so structure is what is asserted; the bar's
+ * height and shape are app-shell's `PageHeader.pageBar-43766` pins.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -60,7 +61,7 @@ afterEach(() => {
 });
 
 describe('Audit Log — the console page header (objectui#12553)', () => {
-  it('`page-header` holds the one h1, the subtitle in its row, an icon chip and Refresh', async () => {
+  it('`page-header` holds the one h1, the subtitle behind its info icon, the page icon and Refresh', async () => {
     const { container } = render(<MemoryRouter><AuditLogPage /></MemoryRouter>);
     await waitFor(() => expect(ledgerReads).toBeGreaterThan(0));
     const header = screen.getByTestId('page-header');
@@ -70,11 +71,14 @@ describe('Audit Log — the console page header (objectui#12553)', () => {
     expect(header.contains(h1s[0])).toBe(true);
     expect(h1s[0].textContent).toBe('Audit Log');
 
-    const line = within(header).getByText('Read-only system activity and record changes. Newest first.');
-    expect(line.tagName).toBe('P');
-    expect(line.parentElement).toBe(h1s[0].parentElement);
+    // The description is behind the info icon beside the title (objectstack#43766).
+    const info = within(header).getByTestId('page-header-info');
+    expect(info.parentElement).toBe(h1s[0].parentElement);
+    expect(screen.queryByText('Read-only system activity and record changes. Newest first.')).toBeNull();
+    fireEvent.click(info);
+    expect(screen.getByTestId('page-header-description')).toHaveTextContent('Read-only system activity and record changes. Newest first.');
 
-    expect(h1s[0].parentElement!.querySelector('svg')).not.toBeNull();
+    expect(within(header).getByTestId('page-header-icon').querySelector('svg')).not.toBeNull();
 
     expect(within(header).getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
     // Refresh is drawn once: the header's, not a second copy in the body.

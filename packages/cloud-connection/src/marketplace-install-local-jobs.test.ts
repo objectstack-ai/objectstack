@@ -54,6 +54,7 @@ import { tmpdir } from 'node:os';
 // clocked `it` (the clocked-window rule, `scripts/check-test-source-alias.mjs`):
 // the plugin reaches the same module through a dynamic `import()`.
 import '@objectstack/runtime';
+import { appAuthoredSystemContext, shippedByPackage } from '@objectstack/core';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
 import { composeStacks, defineStack } from '@objectstack/spec';
@@ -260,7 +261,7 @@ describe('#21489: install-local schedules an installed package’s job bodies', 
 
         await jobs.scheduled.get(BODY_JOB.name)!.run({ jobId: BODY_JOB.name });
 
-        expect(rec.writes).toEqual([{ object: TICK, data: { name: 'tick' }, context: { isSystem: true } }]);
+        expect(rec.writes).toEqual([{ object: TICK, data: { name: 'tick' }, context: appAuthoredSystemContext('job', undefined, shippedByPackage(APP_ID)) }]);
     });
 
     it('rehydrate — a ledger entry from an earlier process schedules its body job at kernel:ready', async () => {
@@ -653,7 +654,7 @@ describe('[ADR-0153 D8] under a walled posture install-local refuses a pull job 
         else process.env.OS_TENANCY_POSTURE = priorPosture;
     });
 
-    for (const posture of ['isolated', 'group']) {
+    for (const posture of ['isolated']) {
         for (const switchedOn of [true, false]) {
             it(`${posture}, scheduled work ${switchedOn ? 'on' : 'off'}: 422 VALIDATION_ERROR naming the job — and nothing of the package lands`, async () => {
                 process.env.OS_TENANCY_POSTURE = posture;
@@ -711,15 +712,5 @@ describe('[ADR-0153 D8] under a walled posture install-local refuses a pull job 
 
         expect(res.status, JSON.stringify(res.payload)).toBe(200);
         expect([...jobs.scheduled.keys()]).toEqual([PULL_JOB.name]);
-    });
-
-    it('group: a body job with no organization installs and is scheduled, as before', async () => {
-        process.env.OS_TENANCY_POSTURE = 'group';
-        const { install, jobs } = await bootPlugin();
-
-        const res = await install(artifact([BODY_JOB]));
-
-        expect(res.status, JSON.stringify(res.payload)).toBe(200);
-        expect([...jobs.scheduled.keys()]).toEqual([BODY_JOB.name]);
     });
 });

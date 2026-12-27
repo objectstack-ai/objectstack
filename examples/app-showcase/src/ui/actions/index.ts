@@ -255,11 +255,10 @@ export const RecalcSelectionAction = defineAction({
   // `selection` placement of it is refused rather than silently
   // recalculating one row out of ten.
   execution: 'aggregate',
-  // This toast shows only at the single-record placement below: the selection
-  // bar's aggregate dispatch runs with the success toast off and reports its
-  // own count (`Succeeded N / M`), and the copy's holes bind `record` and
-  // `result`, never the selection. So it names the record it ran against, and
-  // says "the whole selection" only when no record is bound.
+  // One message for both placements: a toast on one record, the result step
+  // of the selection bar's dialog for an aggregate run. Its holes bind
+  // `record` and `result`, never the selection, so it names the record it ran
+  // against, and says "the whole selection" when no record is bound.
   successMessage: "Estimates recalculated for {{ record.title | default:'the whole selection' }}.",
   locations: ['record_page'], component: 'action:menu',
   recordIdParam: 'recordId',

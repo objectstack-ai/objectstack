@@ -60,6 +60,9 @@ export const CommentHoverActions: React.FC<CommentHoverActionsProps> = ({
   const { t } = useDetailTranslation();
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [menuOpen, setMenuOpen] = React.useState(false);
+  // Edit was picked. The open menu holds the focus and hands it to its button
+  // as it goes, so the editor opens, and takes the focus, only after that.
+  const editPicked = React.useRef(false);
   if (!onReply && !onReact && !onResolve && !onEdit && !onDelete) return null;
   const held = pickerOpen || menuOpen;
   return (
@@ -67,7 +70,7 @@ export const CommentHoverActions: React.FC<CommentHoverActionsProps> = ({
       role="toolbar"
       aria-label={t('detail.commentActions')}
       className={cn(
-        'absolute right-0 -top-1 z-10 flex items-center gap-0.5 rounded-md border border-border bg-popover p-0.5 shadow-sm transition-opacity',
+        'absolute end-0 -top-1 z-10 flex items-center gap-0.5 rounded-md border border-border bg-popover p-0.5 shadow-sm transition-opacity',
         held
           ? 'opacity-100'
           : 'pointer-events-none opacity-0 group-hover/comment:pointer-events-auto group-hover/comment:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100',
@@ -131,7 +134,13 @@ export const CommentHoverActions: React.FC<CommentHoverActionsProps> = ({
         </button>
       )}
       {(onEdit || onDelete) && (
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+        <DropdownMenu
+          open={menuOpen}
+          onOpenChange={(open) => {
+            if (open) editPicked.current = false;
+            setMenuOpen(open);
+          }}
+        >
           <DropdownMenuTrigger asChild>
             <button
               type="button"
@@ -143,10 +152,24 @@ export const CommentHoverActions: React.FC<CommentHoverActionsProps> = ({
               <MoreHorizontal className="h-3.5 w-3.5" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-32">
+          <DropdownMenuContent
+            align="end"
+            className="min-w-32"
+            onCloseAutoFocus={(e) => {
+              if (!editPicked.current) return;
+              editPicked.current = false;
+              e.preventDefault();
+              onEdit?.();
+            }}
+          >
             {onEdit && (
-              <DropdownMenuItem onSelect={onEdit} data-comment-action="edit">
-                <Pencil className="mr-2 h-3.5 w-3.5" />
+              <DropdownMenuItem
+                onSelect={() => {
+                  editPicked.current = true;
+                }}
+                data-comment-action="edit"
+              >
+                <Pencil className="me-2 h-3.5 w-3.5" />
                 {t('detail.edit')}
               </DropdownMenuItem>
             )}
@@ -156,7 +179,7 @@ export const CommentHoverActions: React.FC<CommentHoverActionsProps> = ({
                 className="text-destructive focus:text-destructive"
                 data-comment-action="delete"
               >
-                <Trash2 className="mr-2 h-3.5 w-3.5" />
+                <Trash2 className="me-2 h-3.5 w-3.5" />
                 {t('detail.delete')}
               </DropdownMenuItem>
             )}

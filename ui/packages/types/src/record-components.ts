@@ -166,8 +166,9 @@ export interface RecordDetailsComponentProps {
      * section out.
      *
      * `{ group: '*' }`, written once and with no other key, is the rest: every
-     * field no other section of the block draws, a field another package adds
-     * to the object included (objectstack#43131).
+     * field no other section draws, a field another package adds to the object
+     * included (objectstack#43131). The sections of every details block of the
+     * page that shows the same record count (objectstack#45872).
      */
     group?: string;
     /**
@@ -245,6 +246,13 @@ export interface RecordDetailsComponentProps {
      * by the objectui#8603 ruling — objectui follows the protocol.
      */
     hideEmpty?: boolean;
+    /**
+     * How large this section draws the pictures of its image and signature
+     * fields (`sections[].imageSize`, objectstack#45681). Omitted or
+     * `'small'`: a thumbnail, at most three and "+N". `'large'`: every
+     * picture, whole, two in a row. Permitted beside `group`.
+     */
+    imageSize?: 'small' | 'large';
     collapsible?: boolean;
     /**
      * Show how many values a multi-value field holds in this section's heading

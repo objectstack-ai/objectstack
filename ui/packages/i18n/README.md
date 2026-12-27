@@ -399,6 +399,26 @@ same limbs, and deliberately stop short of `pickLocalized`'s display-only
 fallbacks, so an author editing in `fr` while shown the `en` string can neither
 overwrite nor delete English.
 
+### Copy the server writes in several languages
+
+A server answer can carry one sentence as a map keyed by language
+(`{ en: '…', ko: '…', 'zh-CN': '…' }`). `readServerCopy` takes the map off the
+wire and `serverCopyFor` picks the reader's text:
+
+```tsx
+import { readServerCopy, serverCopyFor } from '@object-ui/i18n';
+
+const copy = readServerCopy({ en: 'Used up', ko: '모두 사용함', 'zh-CN': '已用完' });
+// { en, ko, 'zh-Hans' }, or null when there is no English
+copy && serverCopyFor(copy, 'ko');       // '모두 사용함'
+copy && serverCopyFor(copy, 'zh-Hant');  // '已用完' — no Traditional text was sent
+copy && serverCopyFor(copy, 'de');       // 'Used up'
+```
+
+Keys and the reader's language are read through the platform table's aliases,
+and a key outside the table is dropped. For a label an app author localized, use
+`pickLocalized` above.
+
 ## Scope — the Studio designer strings (the `studio` namespace)
 
 The metadata-admin / Studio surface — the metadata directory, the inspectors,
@@ -508,6 +528,79 @@ generic `I18nNamespaceGate` as the frame every page in
 (roles, the create dialog's errors, the organizations list's pending
 invitations, the workspace switcher) is read outside those pages and stays in
 the packs; the namespace module's header lists it.
+
+## The `grid-import` namespace — the import wizard's strings
+
+`grid.import.*` lives in
+[`src/namespaces/grid-import/`](./src/namespaces/grid-import/index.ts), reached
+through the `@object-ui/i18n/namespaces/grid-import` subpath and shaped like
+`developer`: `useGridImportNamespace()`, with `@object-ui/plugin-grid`'s exported
+`ImportWizard` as the frame. The rest of `grid.*` stays in the packs.
+
+## The `grid-range` namespace — a paste over a list's cells
+
+`grid.range.*`, what a list says of a block pasted into it or a range cleared,
+lives in [`src/namespaces/grid-range/`](./src/namespaces/grid-range/index.ts),
+reached through the `@object-ui/i18n/namespaces/grid-range` subpath. There is no
+frame: `@object-ui/plugin-grid`'s list fetches it once its cells can be selected,
+and says a sentence in English until it has landed.
+
+## The `list-fields` namespace — creating a field on a list
+
+`list.newField.*`, the words of **New field** on an object's list, lives in
+[`src/namespaces/list-fields/`](./src/namespaces/list-fields/index.ts), reached
+through the `@object-ui/i18n/namespaces/list-fields` subpath. app-shell's list
+page fetches it only for a person who may create a field there, and offers the
+entry once it has landed.
+
+## The `settings-pages` namespace — single settings pages' strings
+
+`linkedAccounts.*` (the account app's Linked accounts page),
+`connectorConnections.*` (Setup's Connector connections page),
+`publicFormsSetup.*` (Setup's Public forms page), `mobileApp.*` (the account
+app's Mobile App page), `notificationSettings.*` and `slackLink.*` (its
+Notification Settings page) and `slackSetup.*` (Setup's Slack page) are each read
+by one page. They live together in
+[`src/namespaces/settings-pages/`](./src/namespaces/settings-pages/index.ts),
+reached through the `@object-ui/i18n/namespaces/settings-pages` subpath, shaped
+and gated like `organization`: `useSettingsPagesNamespace()`, with app-shell's
+`I18nNamespaceGate` as the frame each of those pages renders under.
+
+## The `setup-access` namespace — Setup's access pages' strings
+
+`setupAccess.*` holds the words of Setup's access pages, one sub-group per
+surface. `setupAccess.positions.*` (the positions list, a position's page and
+its dialogs), `setupAccess.members.*` (its Members tab),
+`setupAccess.upgradeNotices.*`, `setupAccess.directory.*` (the directory's own
+line), `setupAccess.accessOverview.*` (the overview, its dialogs, and who a
+save really affects), `setupAccess.permissionSets.*` (the permission sets list
+and its dialogs, and one set's page with its editor) and
+`setupAccess.datasources.*` (the Datasources page and its dialogs) live in
+[`src/namespaces/setup-access/`](./src/namespaces/setup-access/index.ts),
+reached through the `@object-ui/i18n/namespaces/setup-access` subpath and gated
+like `settings-pages`: `useSetupAccessNamespace()`, with app-shell's
+`SetupAccessFrame` as the frame. Two of its catalogues have a subpath of their
+own, `…/setup-access/en` and `…/setup-access/zh-Hans`: app-shell reads them
+where one of these dialogs opens on a two-language surface (Studio).
+
+## The `chart-notes` namespace — what a chart says when it cannot draw everything
+
+`chartNotes.*` holds the sentences a chart draws in place of its plot, or under
+it, when its metadata or its rows give it something it cannot draw. They live in
+[`src/namespaces/chart-notes/`](./src/namespaces/chart-notes/index.ts), reached
+through the `@object-ui/i18n/namespaces/chart-notes` subpath:
+`useChartNotesNamespace()`, with `@object-ui/plugin-charts`' `ChartNote` as the
+frame. A chart that draws everything never asks for them.
+
+## The `block-words` namespace — the assistant, the app pages, the embeddable form
+
+`chatWords.*`, `appPages.*` and `embeddableForm.*` hold what three blocks that
+are never on the console's first screen say. They live in
+[`src/namespaces/block-words/`](./src/namespaces/block-words/index.ts), reached
+through the `@object-ui/i18n/namespaces/block-words` subpath:
+`useBlockWordsNamespace()`, with one frame per package in
+`@object-ui/plugin-chatbot`, `@object-ui/plugin-designer` and
+`@object-ui/plugin-form`.
 
 Every pack-shaped namespace is built by one runtime, `createPackNamespace()` in
 [`src/namespaces/packNamespace.ts`](./src/namespaces/packNamespace.ts). A new

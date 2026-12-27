@@ -21,7 +21,7 @@ Its core is six kinds of thing:
 | **Relations** | Lookups and master-detail links between objects |
 | **Actions** | The operations a user or an agent may invoke on a record, and the conditions under which they show |
 | **Permissions** | Who may read, create, edit and delete what — RBAC, row-level and field-level security, sharing |
-| **Flows** | The business processes — DAG flows, record triggers, scheduled jobs, approvals, workflows |
+| **Flows** | The business processes — DAG flows, record triggers, scheduled jobs, approvals, state machines |
 | **Agent and tool definitions** | The AI agents the app ships with, the tools they may call, and the skills that shape them |
 
 It is one definition, open and versioned. It lives in your repository as ordinary
@@ -45,7 +45,7 @@ bounds what an agent must hold to reason about the business: the core, not every
   class inheritance and axioms, and are *reasoned over* by an inference engine.
   ObjectStack has no object inheritance, no axioms and no reasoner: the definition is
   *validated* — by Zod schemas and `os validate` — and then *run*. The `abstract` key was
-  removed from the spec for exactly that reason (ADR-0049).
+  removed from the spec for exactly that reason.
 - **Not the industry's semantic layer.** A semantic layer is a read-only mapping over
   existing systems: it describes the business but does not run it. ObjectStack's ontology
   *is* the system — the database, API, UI and agent tools are derived from it. Federating

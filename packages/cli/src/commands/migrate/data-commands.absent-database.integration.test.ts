@@ -248,10 +248,11 @@ function runCli(argv: string[], dbFile: string): Promise<Run> {
           NODE_ENV: undefined,
           // [#22579] The deployment the controls model keeps every object in
           // ONE database: their served-shape boots are in-process stacks, which
-          // provision no `telemetry` sibling. A boot that mirrors a development
-          // `os serve` keeps lifecycle-classed objects (`sys_audit_log`,
-          // `sys_activity`) in a sibling, so the fixture declares its own
-          // topology, as a deployment with no sibling does.
+          // provision no `telemetry` sibling. No boot has a default sibling, in
+          // development or production: lifecycle-classed objects
+          // (`sys_audit_log`, `sys_activity`) leave the primary only where
+          // `OS_TELEMETRY_DB` names a path. `0` is the explicit opt-out, so a
+          // path the runner exports cannot reach the child.
           OS_TELEMETRY_DB: '0',
           // Auth-enabled, as a serving deployment is: with a secret, the door that
           // plans over the served object set (`unmapped-columns`) composes the

@@ -23,7 +23,7 @@
  *    column draws no lock, and the trigger says the reason there too.
  *    On a package Studio customizes (objectstack#39472), the reason says an
  *    edit is saved as this environment's customization.
- *  - **The list.** The packages Studio can open (`fetchPackages`), kernel ones
+ *  - **The list.** The packages Studio can open (`fetchPackageSummaries`), kernel ones
  *    left out (ADR-0016 §3.8), a `<base>.custom` pair folded under its base
  *    (ADR-0146 D3). A search field filters it. Picking a package opens that
  *    package (item 3: its 概览 Overview); re-picking the open one does nothing.
@@ -55,7 +55,8 @@ import { AppMark, type AppMarkApp } from '../../layout/AppMark.js';
 import { navItemLabelText } from '../metadata-admin/previews/navItemLabel.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import { CreatePackageDialog } from '../metadata-admin/PackagesPage.js';
-import { fetchPackages, type PkgEntry } from './packages-io.js';
+import { type PkgEntry } from './packages-io.js';
+import { fetchPackageSummaries } from './packageSummaryRead.js';
 import { foldCustomizationPairs } from './StudioRailCustomizations.js';
 import { useCustomizeDoorWalled } from './customizeOverride.js';
 import { PACKAGE_LIST_TOAST_ID } from './PackageSwitcher.js';
@@ -173,7 +174,7 @@ export function StudioPackageSwitcher({
   React.useEffect(() => {
     let cancelled = false;
     const load = () => {
-      fetchPackages()
+      fetchPackageSummaries()
         .then((list) => {
           if (!cancelled) setPkgs(list);
         })
@@ -256,7 +257,7 @@ export function StudioPackageSwitcher({
           aria-describedby={openReadOnly ? readOnlyReasonId : undefined}
           title={openLabel}
           className={cn(
-            'flex h-8 min-w-0 items-center gap-2 rounded-md text-left text-sm font-medium text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent',
+            'flex h-8 min-w-0 items-center gap-2 rounded-md text-start text-sm font-medium text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent',
             compact ? 'size-8 shrink-0 justify-center' : 'flex-1 px-1.5',
           )}
         >
@@ -284,7 +285,7 @@ export function StudioPackageSwitcher({
                   <Lock className="size-3" aria-hidden="true" />
                 </span>
               )}
-              <ChevronsUpDown className="ml-auto size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <ChevronsUpDown className="ms-auto size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             </>
           )}
         </button>
@@ -325,7 +326,7 @@ export function StudioPackageSwitcher({
                   aria-current={current ? 'true' : undefined}
                   onClick={() => pick(row.id)}
                   className={cn(
-                    'flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:bg-accent',
+                    'flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-start outline-none hover:bg-accent focus-visible:bg-accent',
                     current && 'bg-accent',
                   )}
                 >
@@ -361,7 +362,7 @@ export function StudioPackageSwitcher({
                 setOpen(false);
                 setCreateOpen(true);
               }}
-              className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent"
+              className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-start text-sm outline-none hover:bg-accent focus-visible:bg-accent"
             >
               <span className="flex size-[26px] shrink-0 items-center justify-center rounded-md border border-dashed text-muted-foreground" aria-hidden="true">
                 <Plus className="size-4" />

@@ -54,6 +54,9 @@ export { SDUI_MANIFEST_SERVICE } from './runtime-authoring-gate.js';
 // the permission-set adjustment door (`@objectstack/runtime`), which refuses a changed hierarchy depth on a
 // runtime that cannot enforce it with the same words the publish gate uses.
 export { HIERARCHY_SCOPE_CAPABILITY_REQUIRED, HIERARCHY_SCOPE_RESOLVER_SERVICE, hierarchyScopeUnenforcedSentence } from './runtime-authoring-gate.js';
+// [ADR-0015 §10] The external-object scope rule and the posture it is judged by, exported for the package
+// install door (`@objectstack/cloud-connection`), which refuses what the publish gate refuses, in its words.
+export { bootTenancyPostureOf, findExternalObjectScopeGaps } from './external-object-scope-gaps.js';
 // [#6710] The declared authoring channel — the explicit expression of ADR-0005's
 // "package author's own bootstrap channel", replacing the `environmentId ===
 // undefined` proxy the #4463 gate used to key its activation off.
@@ -115,6 +118,8 @@ export { judgeRedeclaredOwnerFields, redeclaredFieldChanges, redeclaredOwnerFiel
 // [#42788] An object extension that would stop people from signing up: one
 // judge, asked by `os validate`, `os build` and the marketplace install.
 export { extensionSignUpInstallMessage, judgeExtensionSignUp, SIGN_UP_ROWS, type ExtensionSignUpFinding, type ExtensionSignUpRule, type ExtensionSignUpVerdict, type SignUpRefusalSubject } from './protocol-extension-sign-up-refusal.js';
+// [#44447] What a condition, a default and a rule read: the one reading that judge and the boot share.
+export { extensionDefaultVaries, readsOfExpression, readsOfValidationRule, type ExpressionReads } from './protocol-extension-sign-up-reads.js';
 
 // The probe-first replacement's shared vocabulary: the raw-SQL seam type the
 // exported migrations below take, and the dialect classifier their reports
@@ -192,6 +197,20 @@ export type {
     EnsureConnectorConnectionPackagelessIndexStatus,
     ConnectorConnectionGuardPassOutcome,
 } from './migrations/connector-connection-packageless-index.js';
+
+// [#44073] `sys_user_position`'s one assignment per (user_id, position,
+// organization_id) among the assignments without a business unit: the grant
+// guard's case on the assignment table, whose key gained the NULL-distinct
+// `business_unit_id`. Built by `createRuntimeIndexesAtSchemaSync`.
+export {
+    ensureUserPositionUnitlessIndex,
+    buildUserPositionUnitlessIndexSql,
+    buildUserPositionUnitlessDuplicateProbeSql,
+    USER_POSITION_UNITLESS_INDEX_NAME,
+    USER_POSITION_UNITLESS_INDEX_COLUMNS,
+    USER_POSITION_OLD_KEY_INDEX_NAME,
+} from './migrations/user-position-unitless-index.js';
+export type { EnsureUserPositionUnitlessIndexResult } from './migrations/user-position-unitless-index.js';
 
 // [#8629] `sys_setting`'s declared ROW IDENTITY, delivered as a runtime
 // NULL-safe UNIQUE migration — the `ensureOverlayIndex` paradigm again, for the
@@ -279,6 +298,7 @@ export { captureUninstallDeclared } from './protocol.js';
 // against the producer's contract instead of restating it locally.
 export type { DeletePackageRequest, DeletePackageResponse } from './protocol.js';
 export type { MetadataMutationEvent, MetadataMutationProjector, MutationProjectionOutcome } from './protocol.js';
+export type { MutationProjectionReport } from './protocol-mutation-events.js';
 // [#13331] The cross-node half of the mutation notification: the cluster
 // channel the protocol publishes post-persistence mutations on, and its
 // address-only payload. Exported for the bridge's tests and for any peer-side
@@ -383,7 +403,8 @@ export type { MetadataHostEngine } from './host-engine.js';
 // "which packages are read-only" has ONE definition rather than two that drift.
 export { isWritablePackage, READ_ONLY_PACKAGE_SCOPES } from './package-writability.js';
 export { refuseNamespaceObjectNameClashes } from './protocol-save-door-refusals.js';
-export { judgeMetaItemSave, type JudgedMetaItemSave, type MetaItemSaveVerdict } from './protocol-save-judge.js';
+export { judgeMetaItemSave, type EarlierMetaItem, type JudgedMetaItemSave, type MetaItemSaveVerdict } from './protocol-save-judge.js';
+export { undoableMetaItemSaves, type LeftBehind, type MetaItemSavesUndo, type NotUndoneItem, type NotUndoneReason, type UndoableMetaItemSaves, type UndoneItem } from './protocol-undo-saves.js';
 // [ADR-0150 D5, epic #31527 child G1] The qualified by-name path's reading:
 // the sub-resource literals that keep their route (`/meta/:type/:name/history`),
 // and the address shape `resolveMetaItemAddress` answers. Both transports read them.
@@ -429,6 +450,9 @@ export type { StoredFormApplyResult, StoredFormRemoved, StoredFormRowKey, Stored
 // read by the automation boot pull, which judges a flow override on the
 // column (`isServedOverrideRowOf`), ⛔ never on the body's `_packageId`.
 export { bindStoredRow, storedRowBindingOf } from './stored-row-binding.js';
+// Which rows an insert stored although it threw: asked by a flow's
+// `create_record` over a list, which must not write a stored record again.
+export { StoredRows } from './stored-rows.js';
 // [#34402 ruling A 7666203447] "Is this stored row its package's OWN item,
 // beside an unrelated package's shipped item of the name": the one verdict the
 // reads, the lists and the registry hydration ask, exported so the automation
@@ -452,6 +476,13 @@ export { stripDerivedProvenance } from './protocol-package-bindings.js';
 // code, status and sentence before it judges anything else about a package,
 // instead of keeping a second copy of the requested-posture rule.
 export { unmanagedInstallPostureRefusal } from './package-unmanaged-install.js';
+
+// [#43949] A package body's `translations` bundles as the `translation` items a
+// package holds, named by language — the conversion the unmanaged install
+// runs, exported so the install of a paired customization package
+// (`@objectstack/cloud-connection` install-local) names them alike instead of
+// keeping a second copy of the rule.
+export { packageTranslationItems } from './package-unmanaged-install.js';
 
 // [#40601] The refusal of a package that declares a platform-reserved marker
 // (namespace "base"/"system"/"sys", `scope: 'system'`, an id under
@@ -500,6 +531,7 @@ export {
   seedLoadPartialWrites,
   type SeedLoadPartialWrites,
 } from './seed-loader.js';
+export type { SeedRowsWithoutOwner } from './seed-load-owner.js';
 export { publishedItemReader, runBuildProbes } from './build-probes.js';
 export type {
   RuntimeBuildIssue,

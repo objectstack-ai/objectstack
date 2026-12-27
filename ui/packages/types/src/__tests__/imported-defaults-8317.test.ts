@@ -49,6 +49,7 @@ import {
   AppSchema as SpecAppSchema,
   AppContextSelectorSchema as SpecAppContextSelectorSchema,
   NavigationAreaSchema as SpecNavigationAreaSchema,
+  NavItemApiDataSourceSchema as SpecNavItemApiDataSourceSchema,
   ChartTypeSchema as SpecChartTypeSchema,
   ChartAxisSchema as SpecChartAxisSchema,
   ChartSeriesSchema as SpecChartSeriesSchema,
@@ -146,6 +147,7 @@ import {
   checkDashboardWidgetStageOrder,
   checkDashboardWidgetMetricMeasureArity,
   checkDashboardWidgetChartMeasureArity,
+  checkDashboardWidgetEmptyState,
   checkDashboardReservedDateRangeGlobalFilters,
   checkPageRequiresKind,
   checkPageRegionPlacement,
@@ -247,6 +249,7 @@ const IMPORTED: Array<readonly [string, z.ZodType]> = [
   ['AppSchema', SpecAppSchema],
   ['AppContextSelectorSchema', SpecAppContextSelectorSchema],
   ['NavigationAreaSchema', SpecNavigationAreaSchema],
+  ['NavItemApiDataSourceSchema', SpecNavItemApiDataSourceSchema],
   ['ChartTypeSchema', SpecChartTypeSchema],
   ['DashboardSchema', SpecDashboardSchema],
   ['DashboardWidgetSchema', SpecDashboardWidgetSchema],
@@ -738,6 +741,8 @@ describe('the import boundary strips every imported default (objectui#8317)', ()
       // (objectui#11334 / objectui#11417) and the page `requires` ⇄ `kind` check on
       // `PageNodeSchema` and `PageKindNodeSchema`.
       ['checkDashboardWidgetChartMeasureArity', checkDashboardWidgetChartMeasureArity],
+      // objectstack#44680: the widget's `emptyState` is refused where it always draws a number.
+      ['checkDashboardWidgetEmptyState', checkDashboardWidgetEmptyState],
       ['checkPageRequiresKind', checkPageRequiresKind],
       // objectstack#29213: the spec's reserved-`dateRange` dashboard check, re-attached on
       // `DashboardComponentSchema` under the same ruling.
@@ -776,7 +781,7 @@ describe('the import boundary strips every imported default (objectui#8317)', ()
       // objectstack#39053: a navigation group's `renamedFrom` rules, on `AppComponentSchema`.
       ['checkAppNavGroupRenamedFrom', checkAppNavGroupRenamedFrom],
       // objectstack#40180: the spec's navigation-target grammar (a refusal sentence or
-      // null), called inside `RowTableRowActionSchema`'s superRefine for a `url` row
+      // null), called inside `RowTableRequestRowActionSchema`'s superRefine for a `url` row
       // action's `target`. A function, not a schema: no default to strip.
       ['navigationTargetRefusal', navigationTargetRefusal],
     ]);

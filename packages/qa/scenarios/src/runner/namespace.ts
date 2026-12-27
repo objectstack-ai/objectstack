@@ -136,7 +136,8 @@ export function namespacedScenario(scenario: LoadedScenario): LoadedScenario {
  * reply writes a multi-word object it names as the user reads it ("Source:
  * Invoice Line"). The grader matches a label case-insensitively inside a
  * source line only, never anywhere in the reply; a one-word name adds no
- * second label.
+ * second label. These are the card's names only; the labels the build gives
+ * its objects are read apart (`score/build-labels.ts`).
  */
 export function citationLabels(original: LoadedScenario): Record<string, string[]> {
   const ns = scenarioNamespace(original.card);

@@ -3,18 +3,21 @@
 /**
  * objectstack#36511 — the top bar's one Save over every buffer on the page.
  *
+ * - objectstack#43060 — a draft's advisory finding is told once its item's
+ *   publish landed, and never beside that item's refusal.
  * - The pair is drawn only while a registered buffer is dirty.
  * - Save sends the dirty buffers in `order`, every one of them: a refused one
  *   does not stop the rest, and the toast names each refused item with its
  *   reason and lists the items that were saved.
  * - A held buffer refuses the whole Save before anything is sent.
- * - Cancel drops every dirty buffer, and only those.
+ * - Cancel drops every dirty buffer, and only those, once the author agrees
+ *   (objectstack#43645).
  */
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), message: vi.fn(), dismiss: vi.fn() },
@@ -22,7 +25,8 @@ vi.mock('sonner', () => ({
 }));
 
 import { toast } from 'sonner';
-import { useStudioSaveEntry, type StudioSaveEntry } from './studioSaveBar';
+import { publishSavedItem, useStudioSaveEntry, type StudioSaveEntry } from './studioSaveBar';
+import { DRAFT_ADVISORY, raiseDraftAdvisory } from './__tests__/draftAdvisory-43060';
 import { StudioSaveHarness, pressStudioCancel, pressStudioSave } from './__tests__/studioSaveHarness';
 import { tFormat } from '../metadata-admin/i18n';
 
@@ -30,6 +34,7 @@ afterEach(() => {
   cleanup();
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
+  vi.mocked(toast.warning).mockClear();
 });
 
 function Buffer(props: Partial<StudioSaveEntry> & { label: string }) {
@@ -43,6 +48,39 @@ function Buffer(props: Partial<StudioSaveEntry> & { label: string }) {
   });
   return null;
 }
+
+describe('a draft write\'s advisory findings wait for the item\'s publish (objectstack#43060)', () => {
+  /** A buffer that drafts `name` (its answer carries a finding), then publishes it through `publishSavedItem`. */
+  function savesItem(name: string, refuse: boolean): StudioSaveEntry['save'] {
+    const client = {
+      publish: async () => {
+        if (refuse) throw new Error(`${name} is refused`);
+        return {};
+      },
+      reset: async () => ({}),
+    } as unknown as Parameters<typeof publishSavedItem>[0];
+    return async () => {
+      raiseDraftAdvisory('hook', name);
+      const live = await publishSavedItem(client, { type: 'hook', name, packageId: 'com.acme.crm' }, false);
+      return live.ok ? { kind: 'saved' } : { kind: 'refused', reason: `${name} is refused` };
+    };
+  }
+
+  it('one refused, one landed: the landed one\'s finding is told once, as "Published"; nothing says "Saved"', async () => {
+    render(
+      <StudioSaveHarness>
+        <Buffer label="Stamp" order={0} save={savesItem('stamp', true)} />
+        <Buffer label="Notify" order={1} save={savesItem('notify', false)} />
+      </StudioSaveHarness>,
+    );
+    await pressStudioSave();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(toast.warning).mock.calls.map(([title]) => title)).toEqual([
+      'Published — the authoring check raised 1 advisory finding(s)',
+    ]);
+    expect(vi.mocked(toast.warning).mock.calls[0]![1]?.description).toContain(DRAFT_ADVISORY.message);
+  });
+});
 
 describe('the top bar Save over every buffer of the page (objectstack#36511)', () => {
   it('is drawn only while a buffer is dirty', async () => {
@@ -126,5 +164,26 @@ describe('the top bar Save over every buffer of the page (objectstack#36511)', (
     );
     await pressStudioCancel();
     expect(dropped).toEqual(['object', 'extension']);
+  });
+
+  it('Cancel asks what is lost; keep editing and Escape drop nothing (objectstack#43645)', async () => {
+    const cancel = vi.fn();
+    render(
+      <StudioSaveHarness>
+        <Buffer label="Customer" cancel={cancel} />
+      </StudioSaveHarness>,
+    );
+    fireEvent.click(await screen.findByTestId('studio-cancel'));
+    expect(screen.getByTestId('discard-question-lost')).toHaveTextContent(tFormat('engine.studio.save.cancelLoses', 'en', {}));
+    fireEvent.click(screen.getByTestId('discard-question-keep'));
+    await waitFor(() => expect(screen.queryByTestId('discard-question')).toBeNull());
+    fireEvent.click(screen.getByTestId('studio-cancel'));
+    fireEvent.keyDown(screen.getByTestId('discard-question'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('discard-question')).toBeNull());
+    expect(cancel).not.toHaveBeenCalled();
+    expect(screen.getByTestId('studio-cancel')).toBeInTheDocument();
+
+    await pressStudioCancel();
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 });

@@ -119,6 +119,10 @@ const HELD_ALIAS = 'name';
  * either later card: `decimals` and `referenceTo` moving from HELD/adjudicated
  * to fully RETIRED `FieldMeta` members doesn't touch what this producer WRITES
  * — it never wrote either from `fieldMeta` in the first place.
+ *
+ * `options` came back for ONE kind of column (objectstack#43735): `data-table`
+ * now reads it to sort rows it holds, so a single-choice column carries the
+ * OBJECT's declared options. Still nothing is written from `fieldMeta`.
  */
 const RETIRED_FROM_EMIT_UNDECLARED = ['label', 'referenceTo', 'decimals'] as const;
 const RETIRED_FROM_EMIT_DECLARED = ['options', 'format', 'currency'] as const;
@@ -231,6 +235,7 @@ describe('ObjectDataTable emits only what the columns slot declares (#6373)', ()
       // written from here even by accident any more. The verdict below is
       // unchanged — both were already retired from the EMIT by this card.)
       for (const key of RETIRED) {
+        if (key === 'options' && col.accessorKey === 'industry') continue;
         expect(Object.keys(col), `${col.accessorKey}.${key}`).not.toContain(key);
       }
       // #5120's alias, byte for byte what the spread used to write.
@@ -238,12 +243,28 @@ describe('ObjectDataTable emits only what the columns slot declares (#6373)', ()
     }
   });
 
+  it("hands a single-choice column the object's options, ahead of an authored list (objectstack#43735)", async () => {
+    const declared = accountSchema.fields.industry.options;
+    const derived = await emit({ type: 'object-data-table', objectName: 'account' });
+    expect(derived.find((col) => col.accessorKey === 'industry').options).toEqual(declared);
+
+    // An authored list re-lists the options in another order: it overrides how
+    // the cell draws, and the sort stays the server's.
+    const authored = await emit({
+      type: 'object-data-table',
+      objectName: 'account',
+      columns: [{ accessorKey: 'industry', header: 'Industry', options: [{ value: 'finance', label: 'Money' }, { value: 'tech', label: 'Tech firms' }] }],
+    });
+    expect(authored[0].options).toEqual(declared);
+    await waitFor(() => expect(screen.getByText('Tech firms')).toBeInTheDocument(), { timeout: 2000 });
+  });
+
   it('still renders every retired value, through the cell closure', async () => {
     // The load-bearing half of the retirement rule: a key is inert only if its
     // VALUE still reaches its consumer by another road. Here that road is the
     // `FieldMeta` the `cell` closure captures. `options` is the visible proof —
     // the select label resolves to the option's label, from the object schema,
-    // with `options` no longer on the column at all.
+    // though no cell reads the `options` on the column.
     await emit({ type: 'object-data-table', objectName: 'account' });
     await waitFor(() => expect(screen.getByText('Acme')).toBeInTheDocument(), { timeout: 2000 });
     expect(screen.getByText('Technology')).toBeInTheDocument();

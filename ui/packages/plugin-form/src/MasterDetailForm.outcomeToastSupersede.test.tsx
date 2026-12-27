@@ -206,7 +206,7 @@ afterEach(() => {
 });
 
 describe('MasterDetailForm — a later save outcome supersedes this form’s earlier one', () => {
-  it('leaves only the success toast after a refused save is retried and accepted', async () => {
+  it('leaves only the line that names the record after a refused save is retried and accepted', async () => {
     const ds = makeDataSource();
     const { container } = masterDetail(ds);
 
@@ -221,7 +221,9 @@ describe('MasterDetailForm — a later save outcome supersedes this form’s ear
     await waitFor(() => expect(ds.batchTransaction).toHaveBeenCalledTimes(2));
 
     // The card's own sentence: one form, one outcome on screen.
-    await waitFor(() => expect(onScreen()).toEqual([{ type: 'success', message: 'Created' }]));
+    // On a page's create form that outcome is the line, not a toast (objectstack#44210).
+    await waitFor(() => expect(screen.getByTestId('created-record-line')).toBeInTheDocument());
+    expect(onScreen()).toEqual([]);
     expect(refusalBanners()).toEqual([]);
   });
 

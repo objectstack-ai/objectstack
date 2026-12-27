@@ -225,11 +225,41 @@ contradicts it, and correct it here when it does.
   time, 200 after), then `PUT /api/v1/meta/<type>/<name>?package=com.example.showcase.custom`
   with the item's body plus `overrides: { package: 'com.example.showcase', basedOn: '0.1.0' }`;
   revert with `DELETE /api/v1/meta/<type>/<name>?package=com.example.showcase.custom`.
-  A fresh name no package ships still writes package-less (200). The same shape on
-  `object`, `field`, `hook`, `seed`, `mapping` or `flow` stays refused as before.
+  The same shape on `object`, `field`, `hook`, `seed`, `mapping` or `flow` stays
+  refused as before. A NEW name needs a package too: see the next entry.
   ⛔ Do not record such a step as `blocked(environment)` on a "the showcase package is
   read-only" assumption: the pair is the door, and the read-only-package lock the
   console renders is a *different* gate (see `access-security.readonly-package-locks-studio`).
+
+- **A metadata save of a new name names a package, always; and `POST /api/v1/automation`
+  is retired.** Without `?package=`, an otherwise valid `PUT /api/v1/meta/TYPE/NAME` that
+  would create an item answers **422 `WRITABLE_PACKAGE_REQUIRED`** (ADR-0070 D1, #38174;
+  `packages/metadata-protocol/src/protocol-packageless-create.ts`). It is asked after the
+  schema check, the authoring rules and the authoring gate
+  (`packages/metadata-protocol/src/protocol-save.ts`), so a body one of those refuses answers
+  with that refusal, package or not. Two packages serve a
+  run: the showcase's pair, after `POST
+  /api/v1/packages/com.example.showcase/ensure-customization`, with
+  `?package=com.example.showcase.custom` (a new OBJECT there is named
+  `showcase_custom_…`, or `NAMESPACE_PREFIX` refuses it); or a scratch package of the run's
+  own, whose namespace no other package holds. A flow is created the same way, `PUT
+  /api/v1/meta/flow/NAME?package=PKG`; a flow triggered on an app's object needs a package
+  that declares the app's package as a dependency, which the pair does. `POST
+  /api/v1/automation` answers `404 ENDPOINT_NOT_FOUND`, and a step that still names it is
+  stale text, not a product fault.
+
+- **A form is an item of its own type** (ADR-0159, protocol 19): `/api/v1/meta/form/NAME`,
+  its name qualified by its object (`showcase_task.wizard`). A view container's `form` and
+  `formViews` are refused 422 by name. An object's own New and Edit forms are laid out by
+  its field groups; a named form opens where an action or `/forms/NAME` asks for it.
+
+- **The console from 768 px up draws no top bar inside an app** (#36112), except while the
+  design mode is on: its own bar then takes the top slot, on every route of the app (#36362,
+  `ui/packages/app-shell/src/layout/DesignModeBar.tsx`). Search, the bell
+  and the account menu are in the sidebar, a collapsed sidebar is hidden rather than an icon
+  rail, and header crumbs exist only from 640 to 767 px. The bell opens the inbox as a page;
+  the inbox panel is the narrow screen's (#36741). A list row's actions are its right-click
+  menu (`data-testid="row-context-menu"`, #35554), with no `⋯` button at rest.
 
 - **A fresh organization's Home carries a first-run checklist for the administrator; no
   dialog opens over any page.** Until objectstack#30206 a one-time "Set the default
@@ -750,7 +780,11 @@ contradicts it, and correct it here when it does.
   strength of the `automated` field alone: an unrun pin is a claim, not evidence — which
   is the same "ticking on a label" failure clause-grained acceptance exists to prevent.
 
-- **A walled boot is a fixture of its own: `os serve` boots `group` and `isolated` once the
+- **The `group` posture is closed to deployments (ADR-0105 D1, amended 2026-12-23).**
+  `OS_TENANCY_POSTURE=group` refuses the boot, so a leg an item names for a `group` boot cannot
+  be run: record it as not applicable, and run its `isolated` twin where the item has one.
+
+- **A walled boot is a fixture of its own: `os serve` boots `isolated` once the
   walled prerequisites are provisioned, and the stock showcase provisions only the first —
   the other two are environment variables the run sets.**
   18.0.0 boots a walled posture: under ruling record 6282882793 on the v18 epic it is
@@ -759,7 +793,7 @@ contradicts it, and correct it here when it does.
   so far, only the `18.0.0-next.5` prerelease carries that refusal, as `main` did from
   `ae6bd1a6` until step 4: `next.0` to `next.3` predate it, and no `next.4` was published.
   So on 18.0.0
-  `OS_TENANCY_POSTURE=group` or `isolated` (or the legacy `OS_MULTI_ORG_ENABLED=true`, which
+  `OS_TENANCY_POSTURE=isolated` (or the legacy `OS_MULTI_ORG_ENABLED=true`, which
   `resolveTenancyPosture()` in `packages/types/src/env.ts` reads as `isolated`) boots through
   `os serve`, and so `os dev` and `os start`. Through `os dev`, each prerequisite below
   refuses the boot with a FATAL naming itself when absent (QA run #24783 measured all three),

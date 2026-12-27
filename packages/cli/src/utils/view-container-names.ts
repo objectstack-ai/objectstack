@@ -66,8 +66,10 @@
  */
 
 import { artifactPackageId } from '@objectstack/core';
+import type { AuthoringFinding } from '@objectstack/lint';
 import { unclaimedTopLevel } from '@objectstack/metadata';
-import { viewContainerNameRefusal } from '@objectstack/objectql';
+import { unboundViewContainer, viewContainerNameRefusal } from '@objectstack/objectql';
+import { deepEqualAuthored } from '@objectstack/spec/shared';
 
 import { artifactPackages } from './artifact-packages.js';
 
@@ -133,4 +135,49 @@ export function findViewContainerNameRefusals(parsed: AnyRec): ViewContainerName
     });
   }
   return rows;
+}
+
+/** The rule id of {@link findUnboundViewContainers}'s findings. */
+export const VIEW_CONTAINER_UNBOUND = 'view-container-unbound';
+
+/**
+ * Every `views:` container in this stack that binds to no object, so that the
+ * boot drops every view in it: a `warning` naming the entry, its views and the
+ * fix. `os validate`, `os build` and `os lint` carry these beside the rule
+ * table's advisories.
+ *
+ * One judge again: whether a container binds is `deriveViewContainerObject`'s
+ * answer and the words are `unboundViewContainer`'s, the ones the boot loop
+ * logs for the same entry. A WARNING, not a refusal: the server starts without
+ * these views, and a stack that has always built keeps building.
+ *
+ * The walk is each `packages[]` body, then the top level. ⛔ Not
+ * `unclaimedTopLevel`: a container that binds to nothing has no slot, so that
+ * answer leaves it out. A `manifest: 'preserve'` composition's flattened top
+ * level repeats every body, so a top-level entry a body also holds is said
+ * once, as the body's.
+ */
+export function findUnboundViewContainers(stack: AnyRec): AuthoringFinding[] {
+  const findings: AuthoringFinding[] = [];
+  const ofBodies: unknown[] = [];
+  const judge = (views: unknown, at: string, wherePrefix: string, repeats: readonly unknown[]): unknown[] => {
+    const entries = Array.isArray(views) ? views : [];
+    entries.forEach((entry, index) => {
+      const unbound = unboundViewContainer(entry);
+      if (!unbound || repeats.some((body) => deepEqualAuthored(body, entry))) return;
+      findings.push({
+        severity: 'warning',
+        rule: VIEW_CONTAINER_UNBOUND,
+        where: `${wherePrefix}view container #${index}`,
+        path: `${at}[${index}]`,
+        ...unbound,
+      });
+    });
+    return entries;
+  };
+  for (const pkg of artifactPackages(stack)) {
+    ofBodies.push(...judge(pkg.body.views, `packages[${pkg.index}].manifest.views`, `package '${pkg.id}' — `, []));
+  }
+  judge(stack.views, 'views', '', ofBodies);
+  return findings;
 }

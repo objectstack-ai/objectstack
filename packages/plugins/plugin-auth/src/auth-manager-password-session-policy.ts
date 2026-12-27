@@ -89,6 +89,14 @@ export function resolveMfaGracePeriodDays(config: { mfaGracePeriodDays?: number 
   return Math.max(0, Math.floor(Number(config.mfaGracePeriodDays ?? 7)));
 }
 
+/**
+ * `details.cause` of the class-mix refusal. `PASSWORD_POLICY_VIOLATION` is
+ * shared with the development seed password's refusal
+ * (`DEV_SEED_PASSWORD_CAUSE`), so a client tells the two apart by the cause,
+ * never by the English message.
+ */
+export const PASSWORD_COMPLEXITY_CAUSE = 'password_complexity';
+
 /** The body of `AuthManager#assertPasswordComplexity`; the method's docblock there is its contract. */
 export async function assertPasswordComplexity(this: Pick<PasswordSessionPolicyHost, 'config'>, password: string): Promise<void> {
   if (!this.config.passwordRequireComplexity) return;
@@ -105,6 +113,7 @@ export async function assertPasswordComplexity(this: Pick<PasswordSessionPolicyH
         `Password must include at least ${min} of: uppercase, lowercase, ` +
         'digit, symbol.',
       code: 'PASSWORD_POLICY_VIOLATION',
+      details: { cause: PASSWORD_COMPLEXITY_CAUSE },
     });
   }
 }
@@ -832,10 +841,11 @@ export async function enforceConcurrentCap(
   if (!engine) return;
   try {
     const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] };
+    // The whole set, the ended ones left out by the store: a cap counts every
+    // live session, however long the account's history is.
     const rows = await engine.find('sys_session', {
-      where: { user_id: userId },
+      where: { user_id: userId, revoked_at: null },
       fields: ['id', 'created_at', 'expires_at', 'revoked_at', 'active_organization_id'],
-      limit: 200,
       context: SYSTEM_CTX,
     });
     const now = Date.now();

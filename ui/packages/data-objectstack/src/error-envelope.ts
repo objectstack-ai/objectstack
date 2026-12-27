@@ -10,6 +10,14 @@ export interface ErrorEnvelopeReading {
   message?: string;
   /** The server's machine code, or `undefined` when the body carries none. */
   code?: string;
+  /** The declared wait of an answer that executed nothing, or `undefined` when the body declares none. */
+  retry?: DeclaredRetry;
+}
+
+/** The two retry fields, by the names `@objectstack/client` puts them on its error under. */
+export interface DeclaredRetry {
+  retryable: true;
+  retryAfterSeconds: number;
 }
 
 /**
@@ -106,7 +114,22 @@ export function readErrorEnvelope(body: unknown): ErrorEnvelopeReading {
   const code = present(env.code) ?? present(nested?.code);
   if (code !== undefined) reading.code = code;
 
+  const retry = declaredRetry(env) ?? declaredRetry(nested);
+  if (retry !== undefined) reading.retry = retry;
+
   return reading;
+}
+
+/**
+ * The declared wait of an answer that executed nothing (objectstack#43216).
+ * Both fields or neither: one alone does not say the request may be sent again.
+ */
+function declaredRetry(envelope: Record<string, unknown> | undefined): DeclaredRetry | undefined {
+  const seconds = envelope?.retryAfterSeconds;
+  if (envelope?.retryable !== true || typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) {
+    return undefined;
+  }
+  return { retryable: true, retryAfterSeconds: seconds };
 }
 
 /** A non-blank string, or `undefined` -- the `||` rung this reproduces. */

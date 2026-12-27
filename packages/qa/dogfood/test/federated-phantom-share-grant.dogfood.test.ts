@@ -102,7 +102,7 @@ function writeCtx(userId: string, scope: string): ExecutionContext {
   // `__writeScope` is stamped onto the context by plugin-security's middleware
   // and is deliberately NOT a field of `ExecutionContext` (publishing it would
   // make a middleware seam authorable). Naming the bypass beats `as any`.
-  return { userId, __writeScope: scope } as unknown as ExecutionContext;
+  return { userId, __writeScope: { scope } } as unknown as ExecutionContext;
 }
 
 function keysOfFirst(rows: unknown): string[] {

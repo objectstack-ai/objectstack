@@ -6,7 +6,7 @@
  *
  * ## The defect
  *
- * `SharingRuleService.findMatchingRows`, the criteria read behind every
+ * `SharingRuleService.findMatchingRecords`, the criteria read behind every
  * whole-rule pass (`evaluateRule`, the object re-grant, the per-user
  * membership pass), was one engine read capped at 5,000 rows. Its answer is
  * diffed against the rule's materialised grants, so a rule matching more than
@@ -25,12 +25,13 @@
  * - a page an `afterFind` hook shortens does not end the read;
  * - [#39893] nor does a page it empties: the engine's `count` corroborates an
  *   empty page and the read goes on past the hidden rows, ends when every
- *   remaining row is hidden, and rejects (revoking nothing) when the count
- *   fails or the hidden run is wider than `KEYSET_HIDDEN_RUN_MAX_PAGES`
- *   pages; an engine with no `count` ends on the first empty page;
+ *   remaining row is hidden, and rejects when the count fails or the hidden
+ *   run is wider than `KEYSET_HIDDEN_RUN_MAX_PAGES` pages; an engine with no
+ *   `count` ends on the first empty page;
  * - the grant read and purge page through every grant, so a rule with many
  *   grants is reconciled in full;
- * - a page that fails part-way rejects the pass, revokes nothing and says so;
+ * - a page that fails part-way rejects the pass, revokes nothing on the
+ *   strength of it and says so;
  * - the production page size is unchanged: a service built without the seam
  *   reads at `DECLARED_RULE_RECONCILE_PAGE`, which is 1,000.
  *
@@ -235,15 +236,19 @@ async function boot(
       const rows = (await driver.find('sys_record_share', { where: { source_id: ruleId, recipient_id: grantee } } as never)) as any[];
       return rows.map((r) => String(r.record_id)).sort();
     },
-    /** Every engine read of the rule's object, as its `limit`. */
+    /**
+     * Every engine read of the rule's object, as its `limit`: `sweep` walks the
+     * records the rule matches, `named` asks about the records one page of its
+     * grants names.
+     */
     traceCriteriaReads: () => {
-      const limits: unknown[] = [];
+      const reads = { sweep: [] as unknown[], named: [] as unknown[] };
       const find = ql.find.bind(ql);
       vi.spyOn(ql, 'find').mockImplementation((async (object: string, options: any) => {
-        if (object === OBJECT) limits.push(options?.limit);
+        if (object === OBJECT) (JSON.stringify(options?.filter).includes('"id":{"$in"') ? reads.named : reads.sweep).push(options?.limit);
         return find(object, options);
       }) as never);
-      return limits;
+      return reads;
     },
     /** The `n`th read of the rule's object (1-based) fails with a driver error, or with `fault`. */
     failCriteriaRead: (n: number, fault: () => Error = () => new Error('SQLITE_IOERR: disk I/O error')) => {
@@ -268,9 +273,11 @@ describe('a sharing rule matching more records in one organization than a capped
     expect(pass).toMatchObject({ matchedRecords: MATCHES, grantsRevoked: 0, grantsCreated: 0 });
     expect(await h.granted()).toEqual(matchingIds);
     // Paged: more pages than the cap holds, each read asking for one page, each page once.
-    expect(reads.length).toBeGreaterThan(CAP / PAGE);
-    expect(reads.every((limit) => limit === PAGE)).toBe(true);
-    expect(reads).toHaveLength(Math.ceil(MATCHES / PAGE) + 1);
+    expect(reads.sweep.length).toBeGreaterThan(CAP / PAGE);
+    expect([...reads.sweep, ...reads.named].every((limit) => limit === PAGE)).toBe(true);
+    expect(reads.sweep).toHaveLength(Math.ceil(MATCHES / PAGE) + 1);
+    // One read for each page of grants, of the records that page names.
+    expect(reads.named).toHaveLength(Math.ceil(MATCHES / PAGE));
   });
 
   it('evaluateRule grants every matching record past the cap that holds no grant yet', async () => {
@@ -315,7 +322,8 @@ describe('the production page size', () => {
 
     expect(pass).toMatchObject({ matchedRecords: FEW, grantsRevoked: 0, grantsCreated: 0 });
     // Every matching record fits one production page: that page, and the empty read that ends it.
-    expect(reads).toEqual([DECLARED_RULE_RECONCILE_PAGE, DECLARED_RULE_RECONCILE_PAGE]);
+    expect(reads.sweep).toEqual([DECLARED_RULE_RECONCILE_PAGE, DECLARED_RULE_RECONCILE_PAGE]);
+    expect(reads.named).toEqual([DECLARED_RULE_RECONCILE_PAGE]);
   });
 });
 
@@ -337,7 +345,7 @@ describe('a page an `afterFind` hook shortens is not the last page', () => {
     expect(pass).toMatchObject({ matchedRecords: MATCHES - 1, grantsRevoked: 1, grantsCreated: 0 });
     expect(await h.granted()).toEqual(matchingIds.filter((id) => id !== hidden));
     // Eight pages of rows and the empty read that ends the read.
-    expect(reads.length).toBe(Math.ceil(MATCHES / PAGE) + 1);
+    expect(reads.sweep.length).toBe(Math.ceil(MATCHES / PAGE) + 1);
   });
 });
 
@@ -364,7 +372,7 @@ describe('[#39893] a page an `afterFind` hook empties is not the last page eithe
     expect(await h.granted()).toEqual(matchingIds.filter((id) => !hidden.has(id)));
     // The emptied page is read again from the same cursor at twice the limit,
     // twice, until a read returns rows; the pages after it read at one page.
-    expect(reads).toEqual([PAGE, PAGE, PAGE, PAGE * 2, PAGE * 4, PAGE, PAGE, PAGE]);
+    expect(reads.sweep).toEqual([PAGE, PAGE, PAGE, PAGE * 2, PAGE * 4, PAGE, PAGE, PAGE]);
   });
 
   it('evaluateRule ends when the hook hides every remaining row: the widened read stops at the count', async () => {
@@ -379,7 +387,7 @@ describe('[#39893] a page an `afterFind` hook empties is not the last page eithe
     expect(pass).toMatchObject({ matchedRecords: CAP, grantsRevoked: hidden.size, grantsCreated: 0 });
     expect(await h.granted()).toEqual(matchingIds.slice(0, CAP));
     // Never a read past the rows the count saw past the cursor.
-    expect(reads).toEqual([PAGE, PAGE, PAGE, PAGE, PAGE, PAGE, PAGE * 2, hidden.size]);
+    expect(reads.sweep).toEqual([PAGE, PAGE, PAGE, PAGE, PAGE, PAGE, PAGE * 2, hidden.size]);
   });
 
   describe('the widened re-read stops at KEYSET_HIDDEN_RUN_MAX_PAGES pages', () => {
@@ -404,19 +412,22 @@ describe('[#39893] a page an `afterFind` hook empties is not the last page eithe
 
       expect(pass).toMatchObject({ matchedRecords: MATCHES - hidden.size, grantsRevoked: hidden.size, grantsCreated: 0 });
       expect(await h.granted()).toEqual(matchingIds.filter((id) => !hidden.has(id)));
-      expect(Math.max(...(reads as number[]))).toBe(WIDEST);
+      expect(Math.max(...(reads.sweep as number[]))).toBe(WIDEST);
     });
 
-    it('a hidden run wider than the widest re-read: the pass is refused, nothing is revoked, the object and cursor are said', async () => {
+    it('a hidden run wider than the widest re-read: the pass is refused, only the hidden records lose their grants, the object and cursor are said', async () => {
       const h = await boot('user', { stage: 'won' }, DEAL_FIELDS, MATCHES, SMALL);
       await h.seedGrants(MATCHES);
-      hide(h, new Set(matchingIds.slice(START, START + WIDEST)));
+      const hidden = new Set(matchingIds.slice(START, START + WIDEST));
+      hide(h, hidden);
       const reads = h.traceCriteriaReads();
 
       await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toThrow(`rather than read wider than ${KEYSET_HIDDEN_RUN_MAX_PAGES} pages`);
 
-      expect(await h.granted()).toEqual(matchingIds);
-      expect(Math.max(...(reads as number[]))).toBe(WIDEST);
+      // The grants are judged a page at a time, by reads that name their
+      // records, so a hidden record is told there whatever the run's width.
+      expect(await h.granted()).toEqual(matchingIds.filter((id) => !hidden.has(id)));
+      expect(Math.max(...(reads.sweep as number[]))).toBe(WIDEST);
       expect(h.warn).toHaveBeenCalledWith(
         expect.stringContaining('criteria read failed'),
         expect.objectContaining({ error: expect.stringMatching(new RegExp(`'${OBJECT}' after id '${dealId(START - 1)}'`)) }),
@@ -424,10 +435,10 @@ describe('[#39893] a page an `afterFind` hook empties is not the last page eithe
     });
   });
 
-  it('a count that fails rejects the pass and nothing is revoked', async () => {
+  it('a count that fails rejects the pass and nothing is revoked on the strength of the empty page', async () => {
     const h = await boot('user');
     await h.seedGrants(MATCHES);
-    hide(h, new Set(matchingIds.slice(PAGE * 2, PAGE * 3)));
+    hide(h, new Set(matchingIds));
     vi.spyOn(h.ql, 'count').mockRejectedValue(new Error('SQLITE_IOERR: disk I/O error'));
 
     await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toThrow(/SQLITE_IOERR/);
@@ -447,7 +458,7 @@ describe('[#39893] a page an `afterFind` hook empties is not the last page eithe
     const pass = await rules.evaluateRule(h.rule.id, SYSTEM);
 
     expect(pass).toMatchObject({ matchedRecords: PAGE * 2 });
-    expect(reads).toEqual([PAGE, PAGE, PAGE]);
+    expect(reads.sweep).toEqual([PAGE, PAGE, PAGE]);
   });
 });
 

@@ -8,13 +8,14 @@
  */
 
 import { useState, useRef, useMemo, useCallback, useEffect } from 'react';
-import type { SetURLSearchParams } from 'react-router-dom';
+import { useLocation, useNavigationType, type SetURLSearchParams } from 'react-router-dom';
 import type { useAuth } from '@object-ui/auth';
 import type { usePermissions } from '@object-ui/permissions';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { toast } from 'sonner';
 import {
     LIST_FILTER_PARAM,
+    LIST_PAGE_PARAM,
     parseUserFilterParams,
     applyUserFilterParams,
     parseListStateParams,
@@ -22,7 +23,9 @@ import {
     parseListPageParam,
     userFilterParamsKey,
     acceptGroupingConfig,
+    acceptsFilterRule,
     type ListStatePatch,
+    listFieldGate,
     type ListUrlFieldGate,
     type ListUrlState,
     type ListUrlStateSchemas,
@@ -32,8 +35,9 @@ import {
     claimListDraft,
     discardListDraft,
     listDraftScope,
+    pendingReloadAddress,
     readListDraft,
-    takeDocumentReload,
+    settleDocumentReload,
     type ListDraft,
     type ListFilterGroupPreference,
     type ListSortPreference,
@@ -62,6 +66,41 @@ export function withoutListStateParams(prev: URLSearchParams): URLSearchParams {
     return applyListStateParams(cleared, { filters: null, search: null, sort: null, grouping: null, page: null });
 }
 
+/** The object and the view (its short name) a list's address names; the app segment and the mount are not read. */
+function listNamedBy(pathname: string, searchParams: URLSearchParams): { object: string | undefined; view: string | undefined } {
+    const segments = pathname.split('/').filter(Boolean);
+    const count = segments.length;
+    const viewAt = [count - 1, count - 2].find(at => segments[at] === 'view') ?? count;
+    const decode = (segment: string | undefined): string | undefined => {
+        try { return segment && decodeURIComponent(segment); } catch { return segment; }
+    };
+    const object = decode(segments[viewAt - 1]);
+    const view = decode(segments[viewAt + 1]) || searchParams.get('view') || undefined;
+    return { object, view: object && view?.startsWith(`${object}.`) ? view.slice(object.length + 1) : view };
+}
+
+/** The whole `uf_*` state of an address, the page included; `''` when it carries none. */
+const listStateKey = (searchParams: URLSearchParams): string =>
+    [userFilterParamsKey(searchParams), searchParams.get(LIST_PAGE_PARAM)].filter(Boolean).join('&');
+
+/**
+ * objectstack#44701 — is the address the page is on (the router's) still the
+ * list this document reloaded, with the `uf_*` state the reload carried?
+ *
+ * The LIST is compared, not the address: a page may move a reloaded list onto
+ * its canonical address before the list is drawn (an app's name alias, a
+ * short view name, the view filled in where the address named none), and that
+ * is the same list. Another object, or another view than the one named, is not.
+ */
+export function isReloadedList(reloaded: URL | undefined, pathname: string, searchParams: URLSearchParams): boolean {
+    if (!reloaded) return false;
+    const state = listStateKey(searchParams);
+    if (!state || state !== listStateKey(reloaded.searchParams)) return false;
+    const was = listNamedBy(reloaded.pathname, reloaded.searchParams);
+    const now = listNamedBy(pathname, searchParams);
+    return was.object === now.object && (was.view === undefined || was.view === now.view);
+}
+
 /**
  * objectstack#28949 — the stored sort through the seed's field gate: a level
  * naming a refused field is dropped and the levels around it keep their order.
@@ -79,7 +118,8 @@ export function acceptStoredSort(
 
 /**
  * objectstack#28949 — the stored Filter panel group through the seed's field
- * gate, at any nesting: a condition naming a refused field is dropped, a
+ * gate, at any nesting: a condition naming a refused field, as its own or as
+ * the second field it compares with (objectstack#45477), is dropped, a
  * nested group left with no condition is dropped with it, and every other
  * entry is kept exactly as stored (ids included: the panel rehydrates them).
  * A group nothing was dropped from is returned as is; one left with no
@@ -97,7 +137,8 @@ export function acceptStoredFilters(
             const nested = acceptStoredFilters(entry as ListFilterGroupPreference, acceptField);
             if (nested !== entry) dropped = true;
             if (nested) conditions.push(nested);
-        } else if (isRecord(entry) && typeof entry.field === 'string' && entry.field && !acceptField(entry.field)) {
+        } else if (isRecord(entry) && typeof entry.field === 'string' && entry.field
+            && !acceptsFilterRule({ field: entry.field, value: entry.value }, acceptField)) {
             dropped = true;
         } else {
             conditions.push(entry);
@@ -131,6 +172,38 @@ function linkFilterConditionCount(searchParams: URLSearchParams): number {
  * the view: the row height is remembered for the reader, and a search term
  * alone is not something a view stores.
  */
+/**
+ * objectui#11860 — the `uf_*` params as this page's last own write left them
+ * (`current`), and objectstack#43421 — `written`, the `uf_*` keys an address
+ * may show without being an arrival: the one the list was seeded from, and
+ * each one this page put in the address ({@link putListParams}) until a newer
+ * one has replaced it on screen ({@link forgetReplacedListParams}).
+ */
+export interface OwnListParamsRef {
+    current: string | undefined;
+    readonly written: Set<string>;
+    /** The key put in the address last; the router may not have committed it yet. */
+    newest: string | undefined;
+}
+
+/** Record a `uf_*` key this page is putting in the address. */
+function putListParams(own: OwnListParamsRef, key: string): void {
+    own.written.add(key);
+    own.newest = key;
+}
+
+/**
+ * objectstack#45141 — once the address on screen is the last one this page
+ * put there, every state before it is replaced and no longer this page's: a
+ * link that brings one back is an arrival. Not sooner: until then a render
+ * can still read an older write.
+ */
+function forgetReplacedListParams(own: OwnListParamsRef, onScreen: string): void {
+    if (onScreen !== own.newest || own.written.size === 1) return;
+    own.written.clear();
+    own.written.add(onScreen);
+}
+
 const NOT_DRAFT_PARTS: ReadonlySet<ListPersonalizationPart> = new Set<ListPersonalizationPart>(['density', 'search']);
 
 export function useObjectViewListUrlState({
@@ -161,10 +234,11 @@ export function useObjectViewListUrlState({
     searchParams: URLSearchParams;
     setSearchParams: SetURLSearchParams;
     /**
-     * The spec schemas the URL's list state is judged by, read by the caller
-     * through `useSpecUiRenderSchemas` (#40029).
+     * The spec schemas the URL's list state and the draft's grouping are judged
+     * by, read by the caller through `useSpecUiRenderSchemasWhen` (#40029):
+     * `undefined` when neither carries a piece they judge.
      */
-    listUrlSchemas: ListUrlStateSchemas;
+    listUrlSchemas: ListUrlStateSchemas | undefined;
 }) {
     /**
      * objectui#11860 — the list's toolbar state in the URL: the Filter panel's
@@ -187,10 +261,14 @@ export function useObjectViewListUrlState({
      *    a record and come back; the view's own for every part the draft
      *    lacks. Nothing the reader stored earlier is read.
      *
-     * A RELOAD is neither (objectstack#35955): the first list a reloaded page
-     * seeds opens as its view declares it, and the write-back strips the
-     * `uf_*` params a reload carried. A link opened in a new tab is not a
-     * reload, and still opens the list it names.
+     * A RELOAD is neither (objectstack#35955): the list a reload asked for
+     * opens as its view declares it, and the write-back strips the `uf_*`
+     * params the reload carried. A link opened in a new tab is not a reload,
+     * and still opens the list it names. The answer holds for every seed taken
+     * while the router's address still carries that state (objectstack#44701):
+     * React may throw the first render away, and the identity may move before
+     * the stripped address is committed. The commit that no longer shows it
+     * settles the reload: a link to the same list applies from then on.
      *
      * Neither seed is taken, and nothing is written, while the view the
      * address names is still being resolved (`viewResolving`, objectstack#30034):
@@ -237,15 +315,36 @@ export function useObjectViewListUrlState({
      * for the first view would otherwise read as a link to the second. A real
      * view switch navigates to a path with no query string, so it starts from
      * the cache, and the ad-hoc params never follow the user into another view.
+     *
+     * An ARRIVAL reseeds the list on screen (objectstack#43421): a navigation
+     * that keeps the object and the view but brings `uf_*` state this page did
+     * not put in the address — a link to the list already open (the
+     * assistant's "Open all N in the list"), or Back and Forward between such
+     * entries. The identity takes one more generation, so the list remounts
+     * and seeds from that address exactly as a freshly opened link does: the
+     * whole state, the whole-filter refusal and its notice included. An
+     * address with no `uf_*` state is the whole state too, there (the view's
+     * own): every list on screen mirrors its state into the address, so the
+     * entry Back lands on says what that list showed. "Not this page's" is
+     * {@link OwnListParamsRef}`.written`: the seed's own `uf_*` key and the
+     * ones this page put in the address since. A set and not only the last
+     * write, because the router hands this page a location that moves in a
+     * transition: a render can still read a write that a newer one has
+     * replaced. Once the newest is on screen the older ones are forgotten
+     * (objectstack#45141), so the same link applies again after the reader
+     * changed the list it opened.
      */
     // objectui#12418 — "Reset view" opens the list again as the view declares
     // it: the identity moves, so the list remounts and re-seeds. A reset is the
     // one case that WANTS the list's own state thrown away (AGENTS.md #8 is
     // about refreshing data, which never does).
     const [listResetGeneration, setListResetGeneration] = useState(0);
-    const listIdentityKey = activeView?.id
-        ? `${objectName}-${activeView.id}${listResetGeneration ? `~${listResetGeneration}` : ''}`
+    // objectstack#43421 — one more for each arrival (see above).
+    const arrivalGenerationRef = useRef(0);
+    const identityKeyFor = (arrivals: number) => activeView?.id
+        ? `${objectName}-${activeView.id}${listResetGeneration ? `~${listResetGeneration}` : ''}${arrivals ? `@${arrivals}` : ''}`
         : undefined;
+    let listIdentityKey = identityKeyFor(arrivalGenerationRef.current);
     const listSeedRef = useRef<{
         key: string;
         source: 'url' | 'storage';
@@ -255,12 +354,25 @@ export function useObjectViewListUrlState({
         refusedLinkFilter?: boolean;
     } | undefined>(undefined);
     const { t } = useObjectTranslation();
-    const ownListParamsRef = useRef<string | undefined>(undefined);
+    // A list the reader navigated to (PUSH) is a link's, whatever was reloaded.
+    const { pathname } = useLocation();
+    const navigated = useNavigationType() === 'PUSH';
+    const reloadedList = !navigated && isReloadedList(pendingReloadAddress(), pathname, searchParams);
+    const [ownListParamsRef] = useState<OwnListParamsRef>(() => ({ current: undefined, written: new Set(), newest: undefined }));
     // objectstack#28950 — set by Discard ("Reset to view" before
     // objectstack#35955) and taken by the next seed: that list opens from the
     // (just dropped) draft, never from the `uf_*` params, whoever wrote them,
     // and its write-back strips them all.
     const resetPendingRef = useRef(false);
+    let arrival = false;
+    if (
+        listIdentityKey && !viewResolving && listSeedRef.current?.key === listIdentityKey
+        && !ownListParamsRef.written.has(userFilterParamsKey(searchParams))
+    ) {
+        arrivalGenerationRef.current += 1;
+        listIdentityKey = identityKeyFor(arrivalGenerationRef.current);
+        arrival = true;
+    }
     if (listIdentityKey && !viewResolving && listSeedRef.current?.key !== listIdentityKey) {
         // objectstack#35955 — this list is the one on screen: a draft held
         // for another view or object goes.
@@ -271,13 +383,15 @@ export function useObjectViewListUrlState({
         // older than the field's deletion) or one this user cannot read is
         // dropped. Field-level permissions gate only once loaded — the same
         // gate `ListView` puts on its columns.
-        const acceptField: ListUrlFieldGate = (field: string) =>
-            !!objectDef.fields?.[field]
-            && (!perms.isLoaded || perms.checkField(objectDef.name, field, 'read'));
+        const acceptField = listFieldGate(objectDef, perms);
         const carried = userFilterParamsKey(searchParams);
-        const reset = resetPendingRef.current || takeDocumentReload();
+        // An arrival is no reload, and no Discard: the address it brought is
+        // the list asked for.
+        const reset = !arrival && (resetPendingRef.current || reloadedList);
         resetPendingRef.current = false;
-        if (carried && carried !== ownListParamsRef.current && !reset) {
+        ownListParamsRef.written.clear();
+        putListParams(ownListParamsRef, carried);
+        if (arrival || (carried && carried !== ownListParamsRef.current && !reset)) {
             const state = parseListStateParams(searchParams, acceptField, listUrlSchemas);
             const carriedConditions = linkFilterConditionCount(searchParams);
             const refusedLinkFilter = carriedConditions > 0
@@ -316,7 +430,13 @@ export function useObjectViewListUrlState({
         // even rewritten, stay the link's: the identity can still move to the
         // view the link names once the saved views arrive.
         if (seed.source === 'storage') ownListParamsRef.current = userFilterParamsKey(next);
-        if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
+        if (next.toString() !== searchParams.toString()) {
+            // objectstack#43421 — a link's rewritten params are not an arrival
+            // either. Recorded only when they are written: the list, whose
+            // effects run first, may have a newer write on its way.
+            putListParams(ownListParamsRef, userFilterParamsKey(next));
+            setSearchParams(next, { replace: true });
+        }
         // objectstack#31869 — once per refused link, whatever replays this effect.
         if (seed.refusedLinkFilter) {
             seed.refusedLinkFilter = false;
@@ -328,6 +448,18 @@ export function useObjectViewListUrlState({
         // resolution that ends on the fall-back keeps the identity unchanged.)
         // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
     }, [listIdentityKey, viewResolving]);
+    // objectstack#44701 — the reload is dealt with once a list is on screen
+    // whose address is not the reloaded one, or the reader navigated.
+    useEffect(() => {
+        const drawn = !!listIdentityKey && listSeedRef.current?.key === listIdentityKey;
+        if (reloadedList || !(drawn || navigated)) return;
+        if (pendingReloadAddress()) settleDocumentReload();
+    });
+    // objectstack#45141 — on every commit: the address and the last write can
+    // each be the one that moved.
+    useEffect(() => {
+        forgetReplacedListParams(ownListParamsRef, userFilterParamsKey(searchParams));
+    });
     /**
      * objectstack#30073 — the Filter panel's group as the list last reported
      * it, held with the list identity it came from. The address cannot say
@@ -347,6 +479,7 @@ export function useObjectViewListUrlState({
             setSearchParams(prev => {
                 const next = applyListStateParams(prev, patch);
                 ownListParamsRef.current = userFilterParamsKey(next);
+                putListParams(ownListParamsRef, ownListParamsRef.current);
                 return next;
             }, { replace: true });
         },
@@ -439,15 +572,20 @@ export function useObjectViewListUrlState({
     }, []);
     const clearSourceListState = useCallback((viewId: string) => {
         discardListDraft(listDraftScope(user?.id, objectName ?? '', viewId));
-        setSearchParams(prev => withoutListStateParams(prev), { replace: true });
-    }, [user?.id, objectName, setSearchParams]);
+        setSearchParams(prev => {
+            const next = withoutListStateParams(prev);
+            // objectstack#43421 — this page's own write, never an arrival.
+            putListParams(ownListParamsRef, userFilterParamsKey(next));
+            return next;
+        }, { replace: true });
+    }, [user?.id, objectName, setSearchParams, ownListParamsRef]);
     /**
      * objectstack#30850 — the page the list shows, read from the address on
      * every render: `ListView` takes it as a controlled `page`, and its every
      * move comes back through `writeListUrlState({ page })`, replacing the
-     * entry. So Back from a record opened as a full page, a reload and a copied
-     * link land on the page the reader left; the list's own reset to page 1
-     * deletes the param, and Discard strips it with the rest.
+     * entry. So Back from a record opened as a full page and a copied link land
+     * on the page the reader left; the list's own reset to page 1 deletes the
+     * param, and Discard and a reload strip it with the rest.
      */
     const listPage = parseListPageParam(searchParams);
     return {
@@ -533,19 +671,27 @@ export function useObjectViewUrlFilters({
      * page writes to and the one `listSeedRef` reads.
      */
     const ufSelectionsRef = useRef<{ key: string; selections: Record<string, string[]> | undefined } | undefined>(undefined);
-    if (listIdentityKey && ufSelectionsRef.current?.key !== listIdentityKey) {
-        // objectstack#28950 — the list Discard opened starts with no
-        // chip selected: its seed strips their params from the address bar.
-        const reset = listSeedRef?.current?.key === listIdentityKey && !!listSeedRef.current.reset;
+    // Taken with the list's seed, never before it (objectstack#44701): while the
+    // view the address names is still being resolved there is no seed, and no
+    // list, yet, and the seed is what says that this list opens reset.
+    const seeded = !listSeedRef || listSeedRef.current?.key === listIdentityKey;
+    if (listIdentityKey && seeded && ufSelectionsRef.current?.key !== listIdentityKey) {
+        // objectstack#28950 — the list Discard opened, and the one a reload
+        // opened (objectstack#44701), starts with no chip selected: its seed
+        // strips their params from the address bar.
+        const reset = !!listSeedRef?.current?.reset;
         ufSelectionsRef.current = { key: listIdentityKey, selections: reset ? undefined : parseUserFilterParams(searchParams) };
     }
-    const initialUfSelections = listIdentityKey ? ufSelectionsRef.current?.selections : undefined;
+    const initialUfSelections = listIdentityKey && ufSelectionsRef.current?.key === listIdentityKey
+        ? ufSelectionsRef.current.selections
+        : undefined;
     const handleUserFilterSelectionsChange = useCallback(
         (selections: Record<string, Array<string | number | boolean>>) => {
             setSearchParams(prev => {
                 const next = applyUserFilterParams(prev, selections);
                 // objectui#11860 — this page's own write (see `ownListParamsRef`).
                 ownListParamsRef.current = userFilterParamsKey(next);
+                putListParams(ownListParamsRef, ownListParamsRef.current);
                 return next;
             }, { replace: true });
         },

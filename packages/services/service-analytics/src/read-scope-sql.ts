@@ -17,6 +17,7 @@ import { isReadableIds } from '@objectstack/spec/data';
 // leaf this compiler does not compile.
 import {
   SHARED_RECORD_IDS_BRAND,
+  UNIT_SHARED_RECORD_IDS_BRAND,
   fixedInnerReadOf,
   fixedReadLeafNameOf,
   isComposedReadableIds,
@@ -25,7 +26,7 @@ import {
   type FixedReadLeafBrand,
   type FixedReadLeafName,
 } from '@objectstack/spec/data';
-import { describeFixedReadLeaf, refuseFixedReadLeafOnce, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { MYSQL_FIXED_READ_LEAF_PLAN_HINT, describeFixedReadLeaf, refuseFixedReadLeafOnce, type ReadableIdsRefusalLog } from '@objectstack/core';
 // The comparison operators a JSON-stored column cannot answer as a scalar,
 // asked by {@link assertNoScalarComparisonOnJsonStoredField}.
 import { JSON_COLUMN_INCOMPATIBLE_OPERATORS, type JsonColumnFieldClass } from '@objectstack/core';
@@ -51,7 +52,8 @@ import type { RegisteredErrorCode } from '@objectstack/spec/api';
 import type { EngineFilterJudgement, EngineFilterJudgementOptions } from '@objectstack/spec/contracts';
 import type { ReadScopeFilterJudge } from './strategies/types.js';
 import { type LikeShape } from './like-pattern.js';
-import { textMatchPredicateSql, normalizeSqlDialect, noJsonFunctionReason } from './text-match-sql.js';
+import { integerColumnComparison, type ComparisonSide } from './integer-column-comparison-sql.js';
+import { textMatchPredicateSql, normalizeSqlDialect, noJsonFunctionReason, type AnalyticsSqlDialect } from './text-match-sql.js';
 // [#41875] The scope leaves in the executing dialect's identifier quote.
 import { lowerIdentifierQuotes, type IdentifierQuoteRefusal } from './sql-identifier-quote.js';
 import { containsMembershipSql, isJsonStoredShape } from './contains-membership-sql.js';
@@ -693,11 +695,12 @@ import {
  * `where` face does. An absent member is identity, the contract's own reading
  * for a driver whose storage form is the wire form.
  *
- * ## The share-grant leaf compiles to its subquery (ADR-0155 D2, D4, Q2 as ruled)
+ * ## A share-grant leaf compiles to its subquery (ADR-0155 D2, D4, Q2 as ruled)
  *
  * A read scope may carry the engine-internal fixed-read leaf
- * (`SharedRecordIds`, `@objectstack/spec/data`'s `isFixedReadLeaf`) as the
- * `$in` comparand of `id`: "the records of this object shared with this user".
+ * (`@objectstack/spec/data`'s `isFixedReadLeaf`: `SharedRecordIds`) as the
+ * `$in` comparand of `id`: "the records of this object shared with this user",
+ * or, for `UnitSharedRecordIds` (ADR-0170 D3), "with one of these business units".
  * Q2 ruled what this compiler does with it: **it compiles the leaf**, as the
  * `$in` arm's subquery, from the leaf's own description (`fixedInnerReadOf`),
  * every value bound, ⛔ never spliced:
@@ -921,12 +924,16 @@ export const READ_SCOPE_FIXED_READ_LEAF_EVALUATOR = 'service-analytics';
  * leaf joins it on the card that teaches this compiler that leaf, with its row
  * in {@link LEAF_RULES}.
  */
-export const READ_SCOPE_FIXED_READ_LEAF_BRANDS: readonly FixedReadLeafBrand[] = Object.freeze([SHARED_RECORD_IDS_BRAND]);
+export const READ_SCOPE_FIXED_READ_LEAF_BRANDS: readonly FixedReadLeafBrand[] = Object.freeze([
+  SHARED_RECORD_IDS_BRAND,
+  UNIT_SHARED_RECORD_IDS_BRAND,
+]);
 
 /**
  * What this compiler reads per leaf, one row per leaf name (ADR-0155 D4: an
- * evaluator's answer to a leaf is the leaf's own). For `SharedRecordIds`, the
- * readings the engine seam's own row gives (ADR-0155 D1, ③ ruled A):
+ * evaluator's answer to a leaf is the leaf's own). For both share-grant leaves,
+ * the readings the engine seam's own rows give (ADR-0155 D1, ③ ruled A;
+ * ADR-0170 D3):
  *
  *  - `position`: the leaf sits as the `$in` comparand of `id` on the object it
  *    names. The native path runs no engine seam, so this compiler is the one
@@ -938,6 +945,10 @@ const LEAF_RULES: Readonly<Record<FixedReadLeafName, {
   readonly readForm: (leaf: FixedReadLeaf) => boolean;
 }>> = Object.freeze({
   SharedRecordIds: Object.freeze({
+    position: (leaf: FixedReadLeaf) => ({ field: 'id', object: leaf.object }),
+    readForm: (leaf: FixedReadLeaf) => leaf.accessLevels === undefined,
+  }),
+  UnitSharedRecordIds: Object.freeze({
     position: (leaf: FixedReadLeaf) => ({ field: 'id', object: leaf.object }),
     readForm: (leaf: FixedReadLeaf) => leaf.accessLevels === undefined,
   }),
@@ -1070,7 +1081,7 @@ function refuseUnservedFixedReadLeaf(
   const message = found.reason === 'write-form'
     ? `read scope for "${objectName}": ${what} in its WRITE form, which only a predicate update carries ` +
       '(ADR-0155 ③ ruled A) and every read refuses. The statement was NOT run. A read scope carries the read ' +
-      'form, SharedRecordIds.read(object, recipient).'
+      `form, ${fixedReadLeafNameOf(found.leaf)}.read(…).`
     : `read scope for "${objectName}": ${what}, where no read-scope compiler compiles one: a fixed-read leaf ` +
       'compiles only as the $in comparand of id on the object it names (ADR-0155 D1). The statement was NOT run, ' +
       'rather than read the leaf as an ordinary comparand. Place it as { id: { $in: leaf } } in the scope of that object.';
@@ -1093,10 +1104,55 @@ function isFilterNode(v: unknown): v is Record<string, unknown> {
  * non-temporal column compiles byte-identical to before. A caller that hands no
  * declarations reads NO column as `datetime` — the step-2 RLS seam's reading of
  * a guard without types, for the same reason: it moves no answer.
+ *
+ * [ADR-0053 D-D1 item 14] A bare day is read in the CONTEXT's zone, never in
+ * one the query names for itself: a row-access rule means one day, whatever a
+ * report asks for.
  */
-function readScopeLowering(options: ReadScopeCompileOptions): FilterLoweringOptions {
-  const shape = options.declaredValueShape;
-  return { isDatetimeColumn: (field) => shape?.(field)?.type === 'datetime' };
+function readScopeLowering(options: Pick<ReadScopeCompileOptions, 'context' | 'declaredValueShape'>): FilterLoweringOptions {
+  const isDatetimeColumn = (field: string) => options.declaredValueShape?.(field)?.type === 'datetime';
+  const timezone = options.context?.timezone;
+  return timezone ? { isDatetimeColumn, dayZone: { timezone, isDeclaredDatetimeColumn: isDatetimeColumn } } : { isDatetimeColumn };
+}
+
+/** The zone name `timezone` resolves to, or `UTC` for none or one the runtime cannot resolve (ADR-0053 D-D1 item 16). */
+function resolvedZone(timezone: string | undefined): string {
+  if (!timezone) return 'UTC';
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: timezone }).resolvedOptions().timeZone;
+  } catch {
+    return 'UTC';
+  }
+}
+
+/**
+ * [ADR-0053 D-D1 item 14] A read scope on its way into an `engine.aggregate`
+ * call that names a zone of its own (`queryTimezone`), with its bare days
+ * already read in the context's zone.
+ *
+ * The engine reads every bare day of the filter it is handed in the query's
+ * zone, and the scope is one conjunct of that filter, so a scope day left bare
+ * would move with the report. Each is written here as the instant it starts at
+ * in the context's zone, `UTC` included. The scope comes back by reference when
+ * the query names no zone, or names the context's.
+ *
+ * Its callers have already judged that its placeholders resolve
+ * ({@link assertReadScopePlaceholdersResolvable}); they resolve here because a
+ * `{today}` bound is a day too.
+ */
+export function readScopeInContextDay(
+  scope: Record<string, unknown>,
+  objectName: string,
+  options: Pick<ReadScopeCompileOptions, 'context' | 'declaredValueShape'>,
+  queryTimezone: string | undefined,
+): Record<string, unknown> {
+  if (!queryTimezone) return scope;
+  const timezone = resolvedZone(options.context?.timezone);
+  if (resolvedZone(queryTimezone) === timezone) return scope;
+  const resolved = resolveReadScopePlaceholders(scope, objectName, options.context);
+  // `UTC` is the zone the lowering anchors nothing in; its other name writes the instant out.
+  const context = { ...options.context, timezone: timezone === 'UTC' ? 'Etc/UTC' : timezone };
+  return lowerFilterCondition(resolved as FilterCondition, readScopeLowering({ ...options, context })) as Record<string, unknown>;
 }
 
 function quoteIdent(name: string, kind: string): string {
@@ -1421,6 +1477,20 @@ export function fixedReadLeavesIn(scope: unknown): FixedReadLeaf[] {
   };
   visit(scope);
   return leaves;
+}
+
+/**
+ * [ADR-0170 D3] The optimizer hint a statement carries after its top `SELECT`
+ * when any of the read scopes compiled into it holds a fixed-read leaf, or
+ * `''`. MySQL only: without it, MySQL may run the leaf's subquery once per
+ * record of a count over many (`MYSQL_FIXED_READ_LEAF_PLAN_HINT`,
+ * `@objectstack/core`, says why, and is the text `driver-sql` renders too). The
+ * hint does nothing inside a subquery, so it is the statement's, ⛔ never the
+ * compiled scope's.
+ */
+export function fixedReadLeafPlanHintSql(dialect: AnalyticsSqlDialect, scopes: readonly unknown[]): string {
+  if (dialect !== 'mysql' || !scopes.some((scope) => fixedReadLeavesIn(scope).length > 0)) return '';
+  return `/*+ ${MYSQL_FIXED_READ_LEAF_PLAN_HINT} */ `;
 }
 
 /**
@@ -1834,7 +1904,8 @@ function compileField(field: string, value: unknown, qAlias: string, params: unk
   if (value === null) return `${col} IS NULL`;
   if (typeof value !== 'object' || value instanceof Date) {
     assertNoScalarComparisonOnJsonStoredField('$eq', value, field, opts);
-    return `${comparisonColumn(col, field, opts)} = ${bindComparand(params, field, value, opts)}`;
+    const side = scopeComparisonSide(field, [value], opts);
+    return `${side(comparisonColumn(col, field, opts))} = ${side(bindComparand(params, field, value, opts))}`;
   }
   // The implicit spelling of the equality slot {@link assertNoListInEqualitySlot}
   // guards under `$eq` — the shape a CEL `field == <list>` lowers to.
@@ -1898,6 +1969,11 @@ function bindComparand(params: unknown[], field: string, v: unknown, opts: ReadS
  */
 function comparisonColumn(col: string, field: string, opts: ReadScopeCompileOptions): string {
   return opts.coerceTemporalFilterColumn ? opts.coerceTemporalFilterColumn(field, col) : col;
+}
+
+/** [#43343] The cast a fraction takes beside an integer-stored field on PostgreSQL (`integer-column-comparison-sql.ts`). */
+function scopeComparisonSide(field: string, values: readonly unknown[], opts: ReadScopeCompileOptions): ComparisonSide {
+  return integerColumnComparison(normalizeSqlDialect(opts.dialect), opts.declaredValueShape?.(field)?.type, values);
 }
 
 /**
@@ -2656,8 +2732,10 @@ function compileOperator(
   // each comparand through {@link bindComparand}, the column through
   // {@link comparisonColumn} — the driver's pair, identity when the caller
   // passes none. The null tests and the text arms read the column as stored.
-  const vcol = (): string => comparisonColumn(col, field, opts);
-  const vbind = (v: unknown): string => bindComparand(params, field, v, opts);
+  // [#43343] …and both sides are cast where {@link scopeComparisonSide} says so.
+  const side = scopeComparisonSide(field, Array.isArray(val) ? val : [val], opts);
+  const vcol = (): string => side(comparisonColumn(col, field, opts));
+  const vbind = (v: unknown): string => side(bindComparand(params, field, v, opts));
   assertNoScalarComparisonOnJsonStoredField(op, val, field, opts);
   switch (op) {
     // [#19975] `val` is never a list here: {@link assertNoListInEqualitySlot}

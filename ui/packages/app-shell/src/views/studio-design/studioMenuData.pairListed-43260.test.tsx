@@ -16,7 +16,10 @@
  *  3. while the list is loading ⇒ nothing is asked on a guess, and the menu's
  *     own data is not held back; a list that cannot be read asks nothing either;
  *  4. a pair made after the menu mounted is read on the pulse that announces it:
- *     `objectui:packages-changed`, and the metadata refresh.
+ *     `objectui:packages-changed`, and the metadata refresh;
+ *  5. on the pair's own menu the overrides its sweep counts, which its lists do
+ *     not show, are taken off its counts (objectstack#42846); where they cannot
+ *     be read the sweep's counts stand.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -60,6 +63,9 @@ let listReadable: boolean;
 /** Holds the package list's answer back until it resolves. */
 let listGate: Promise<void> | null;
 let requests: string[];
+/** What the base's customizations hold as overrides, and whether they can be read. */
+let overrides: Array<{ type: string; name: string }>;
+let customizationsReadable: boolean;
 
 const answer = (status: number, body: unknown) => ({
   ok: status < 400,
@@ -72,6 +78,8 @@ beforeEach(() => {
   doubles.swept.length = 0;
   requests = [];
   listReadable = true;
+  overrides = [];
+  customizationsReadable = true;
   doubles.server.pair = false;
   listGate = null;
   vi.stubGlobal(
@@ -79,7 +87,7 @@ beforeEach(() => {
     vi.fn(async (input: string) => {
       const url = String(input);
       requests.push(url);
-      if (url.endsWith('/api/v1/packages')) {
+      if (url.endsWith('/api/v1/packages/summary')) {
         if (listGate) await listGate;
         const ids = doubles.server.pair ? [PKG, PAIR] : [PKG];
         return listReadable
@@ -87,16 +95,17 @@ beforeEach(() => {
           : answer(503, { error: { code: 'SERVICE_UNAVAILABLE', message: 'down' } });
       }
       if (url.endsWith(`/api/v1/packages/${PKG}/customizations`)) {
+        if (!customizationsReadable) return answer(503, { error: { code: 'SERVICE_UNAVAILABLE', message: 'down' } });
         return answer(200, {
           success: true,
           data: {
             packageId: PKG,
-            overrides: [],
+            overrides,
             extensions: [],
             arrangements: [],
             switchedOff: [],
             contributions: [],
-            counts: { overrides: 0, extensions: 0, arrangements: 0, switchedOff: 0, contributions: 0 },
+            counts: { overrides: overrides.length, extensions: 0, arrangements: 0, switchedOff: 0, contributions: 0 },
           },
         });
       }
@@ -110,13 +119,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function Probe() {
-  const { counts, settled } = useStudioMenuTypes(PKG);
+function Probe({ packageId = PKG }: { packageId?: string }) {
+  const { counts, settled } = useStudioMenuTypes(packageId);
   return <output data-testid="menu">{`${settled ? 'settled' : 'reading'}:${counts.object ?? '-'}`}</output>;
 }
 
 const menu = () => screen.getByTestId('menu').textContent;
-const listReads = () => requests.filter((url) => url.endsWith('/api/v1/packages')).length;
+const listReads = () => requests.filter((url) => url.endsWith('/api/v1/packages/summary')).length;
 /** Lets every answer already on its way land. */
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
 
@@ -176,5 +185,29 @@ describe('the Studio menu and the `.custom` pair (objectstack#43260)', () => {
     });
     await waitFor(() => expect(menu()).toBe('settled:5'));
     expect(doubles.swept).toContain(PAIR);
+  });
+
+  it("on the pair's own menu an override, on none of its lists, is not counted (objectstack#42846)", async () => {
+    doubles.server.pair = true;
+    overrides = [{ type: 'object', name: 'account' }];
+    render(<Probe packageId={PAIR} />);
+    await waitFor(() => expect(menu()).toBe('settled:1'));
+    expect(doubles.swept).toEqual([PAIR]);
+  });
+
+  it("CONTROL: the pair's own menu keeps its sweep's count where nothing is overridden, and where the overrides cannot be read", async () => {
+    doubles.server.pair = true;
+    render(<Probe packageId={PAIR} />);
+    await waitFor(() => expect(menu()).toBe('settled:2'));
+    await settle();
+    expect(menu()).toBe('settled:2');
+    cleanup();
+
+    overrides = [{ type: 'object', name: 'account' }];
+    customizationsReadable = false;
+    render(<Probe packageId={PAIR} />);
+    await waitFor(() => expect(menu()).toBe('settled:2'));
+    await settle();
+    expect(menu()).toBe('settled:2');
   });
 });

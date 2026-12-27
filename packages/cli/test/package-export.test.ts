@@ -16,6 +16,9 @@
  *  - a package carrying access adjustments an install does not take as they
  *    are is still written as served, gets no install line, and is named in a
  *    warning with each key, what it adjusts, and the Setup pages that redo it;
+ *  - what a package holds and its file does not carry is named per package with
+ *    the reason (`leftOut`, `withheldMaps`), and one line says what is not part
+ *    of a package;
  *  - each written file is what `os package install FILE` sends as its inline
  *    `manifest` (the real install command, its POST captured), so the export
  *    round-trips through the command that consumes it;
@@ -34,7 +37,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { ObjectStackClient } from '@objectstack/client';
 // The command loads it inside `run()`; paid here, at collection, not inside a case's clocked window.
 import '@objectstack/cloud-connection';
-import PackageExport, { EXPORTED_PACKAGE_FILE, exportedPackageDirectory, exportedPackagePath } from '../src/commands/package/export.js';
+import PackageExport, { EXPORTED_PACKAGE_FILE, exportedPackageDirectory, exportedPackagePath, NOT_PART_OF_A_PACKAGE } from '../src/commands/package/export.js';
 import PackageInstall from '../src/commands/package/install.js';
 
 const stub = vi.hoisted(() => ({ client: undefined as any, calls: [] as string[] }));
@@ -161,6 +164,56 @@ describe('os package export', () => {
     expect(warning).toContain('Setup → Permission sets');
     expect(warning).toContain('Setup → Access overview');
   }, 60_000);
+
+  it('names, per package, what its file does not carry and why, and what is not part of a package', async () => {
+    const base = {
+      ...BASE,
+      withheldMaps: [{ type: 'connector', name: 'crm_erp', path: 'providerConfig.headers' }],
+      leftOut: [
+        { type: 'datasource', count: 1, names: ['crm_dw'], reason: 'connection_details' },
+        { type: 'external_catalog', count: 2, reason: 'database_snapshot' },
+        { type: 'dashboard', count: 1, reason: 'not_readable' },
+        { type: 'later_type', count: 1, names: ['x'], reason: 'a_later_reason' },
+        { type: 'functions', count: 2, names: ['closeDeal', 'syncDeals'], reason: 'code' },
+        { type: 'requires', count: 1, names: ['ai'], reason: 'deployment_settings' },
+        { type: 'aLaterKey', count: 1, reason: 'not_supported' },
+      ],
+    };
+    const pair = { ...PAIR, leftOut: [{ type: 'translation', count: 1, names: ['crm_zh_cn'], reason: 'customization_package' }] };
+    stub.client = clientAnswering(200, { success: true, data: { packages: [base, pair, EXT] } });
+    const out = join(root, 'ontology');
+    const r = await run(PackageExport, ['--out', out]);
+    expect(r.exit).toBeUndefined();
+    const lines = r.out.split('\n').map((l) => l.trim());
+    const at = (text: string) => lines.findIndex((l) => l.endsWith(text));
+    const baseAt = at('Left out of com.acme.crm:');
+    expect(baseAt, r.out).toBeGreaterThan(-1);
+    expect(lines.slice(baseAt + 1, baseAt + 9)).toEqual([
+      "1 datasource ('crm_dw'): connection details stay in this environment. Set it up again in the target environment.",
+      '2 external catalogs: a copy of what a connected database holds. Read the database again in the target environment.',
+      '1 dashboard: your account may not open this. Export again with an account that may.',
+      "1 later type ('x'): reason given by the runtime: a_later_reason.",
+      "2 `functions` ('closeDeal', 'syncDeals'): code cannot travel in this file. It is in the package's own build: install that build to have it.",
+      "1 `requires` ('ai'): a setting of the server, not of the package. Set it on the target server.",
+      '1 `aLaterKey`: this version of the export cannot carry it. Make it again in the target environment.',
+      "`providerConfig.headers` of connector 'crm_erp': it may hold credentials. Enter it again in the target environment.",
+    ]);
+    const pairAt = at('Left out of com.acme.crm.custom:');
+    expect(lines[pairAt + 1]).toBe(
+      "1 translation ('crm_zh_cn'): an install of a customization package does not accept this type. Make the change again in the target environment.",
+    );
+    // A package that left nothing out is not named, and the file is the entry as served.
+    expect(r.out).not.toContain('Left out of com.acme.billing');
+    expect(JSON.parse(readFileSync(join(out, '01-com.acme.crm', EXPORTED_PACKAGE_FILE), 'utf-8'))).toEqual(base);
+    expect(at(NOT_PART_OF_A_PACKAGE), 'the last word').toBeGreaterThan(pairAt);
+  });
+
+  it('says what is not part of a package even when nothing was left out', async () => {
+    stub.client = clientAnswering(200, { success: true, data: { packages: [BASE] } });
+    const r = await run(PackageExport, ['--out', join(root, 'ontology')]);
+    expect(r.out).toContain(NOT_PART_OF_A_PACKAGE);
+    expect(r.out).not.toContain('Left out of');
+  });
 
   it('each written file is the manifest `os package install FILE` sends, unchanged', async () => {
     stub.client = clientAnswering(200, { success: true, data: { packages: [BASE, PAIR, EXT] } });

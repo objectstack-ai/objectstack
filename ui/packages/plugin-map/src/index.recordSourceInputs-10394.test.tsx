@@ -180,7 +180,7 @@ async function plot(type: string, node: Record<string, unknown>) {
       <SchemaRenderer schema={{ type, map: MAP, ...node } as any} />
     </SchemaRendererProvider>,
   );
-  await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
   const lats = screen.queryAllByTestId('map-marker').map((m) => m.getAttribute('data-lat'));
   const queried = (dataSource.find as any).mock.calls.map((call: any[]) => call[0]);
   return { lats, queried };

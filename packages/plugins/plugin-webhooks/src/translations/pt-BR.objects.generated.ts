@@ -123,6 +123,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _validations: {
+      active_webhook_has_trigger: {
+        message: "Escolha pelo menos um gatilho. Um webhook ativo sem gatilho nunca envia nada. Para mantê-lo sem gatilhos, desative \"Ativo\"."
+      }
+    },
     _relatedLists: {
       "sys_http_delivery.webhook_id": {
         label: "Entregas recentes"

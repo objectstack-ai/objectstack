@@ -5,7 +5,7 @@ import { toDomProps } from './toDomProps.js';
 import { InCellTextInput } from './InCellTextInput.js';
 import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { useLocalization, useDisplayLocale, readHomeAmountSource, formatDisplayNumber, type HomeAmountSource } from '@object-ui/i18n';
-import { formatDate } from '@object-ui/core';
+import { formatDate, nullLabelOf } from '@object-ui/core';
 import { resolveFieldCurrency, currencySymbol } from '../currency.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
 import { useBadInputRefusal, BadInputMessage, BAD_INPUT_BORDER } from './numberBadInput.js';
@@ -55,6 +55,11 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
   // a JPY field that displays whole yen while offering a 0.01 spinner step and
   // rounding typed input to 1234.56 yen.
   const fractionDigits = currencyDisplayWidth(currency);
+  // A `record`-mode amount whose record names no code yet (or a dialog that
+  // holds no record at all) is in a currency this widget does not know, so it
+  // has no width to round by: KWD keeps a third place, and 1.234 is stored.
+  const currencyUnknown = currency === undefined && currencyField?.currencyConfig?.currencyMode === 'record';
+  const step = currencyUnknown ? 'any' : Math.pow(10, -fractionDigits).toFixed(fractionDigits);
 
   // Before the readonly return: hooks are unconditional (objectui#6780).
   const { refusal, readBadInput } = useBadInputRefusal('1234.56');
@@ -73,14 +78,14 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
   // `CA$` / `CHF` (en-US) are wider than the `$` a fixed inset was sized for
   // and would sit on the amount's leading digits (objectstack#36678).
   // Before the readonly return too: the inset is a hook.
-  const symbolInset = useAdornmentInset(symbol, { floor: 'pl-8', startRem: 0.75, gapRem: 0.5 });
+  const symbolInset = useAdornmentInset(symbol, { floor: 'ps-8', startRem: 0.75, gapRem: 0.5 });
 
   // A home field (ADR-0144 D5) is written by the engine alone, so it draws the
   // read face wherever it is drawn, a form that hands it `disabled` included,
   // and says which rate and document date produced it.
   const homeSource = readHomeAmountSource(field);
   if (readonly || homeSource) {
-    if (value == null) return <EmptyValue />;
+    if (value == null) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
     if (homeSource) {
       return (
         <span className="flex flex-col">
@@ -196,7 +201,7 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
     readBadInput(e.target);
     const val = parseFloat(e.target.value);
     if (!isNaN(val)) {
-      onChange(parseFloat(val.toFixed(fractionDigits)));
+      onChange(currencyUnknown ? val : parseFloat(val.toFixed(fractionDigits)));
     }
     // Last: the widget's own rounding emission lands before the host is told
     // the field was touched, so a blur-mode validator reads the parsed value
@@ -225,7 +230,7 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
         disabled={props.disabled}
         min={typeof currencyField?.min === 'number' ? currencyField.min : undefined}
         max={typeof currencyField?.max === 'number' ? currencyField.max : undefined}
-        step={Math.pow(10, -fractionDigits).toFixed(fractionDigits)}
+        step={step}
         aria-invalid={!!error || !!refusal}
         below={refusal ? <div className="px-2.5 pb-1"><BadInputMessage refusal={refusal} /></div> : null}
       />
@@ -236,8 +241,10 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
     <div className="space-y-1">
       <div className="relative">
         {symbol && (
-          <span ref={symbolInset.ref} className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
-            {symbol}
+          // `<bdi>`: `US$` reads in its own order, not the page's (an RTL page draws
+          // `$US`). Inside the span, so that `start-3` keeps the page's direction.
+          <span ref={symbolInset.ref} className="absolute start-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
+            <bdi>{symbol}</bdi>
           </span>
         )}
         <Input
@@ -267,7 +274,7 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
           // server-side validation still owns enforcement.
           min={typeof currencyField?.min === 'number' ? currencyField.min : undefined}
           max={typeof currencyField?.max === 'number' ? currencyField.max : undefined}
-          step={Math.pow(10, -fractionDigits).toFixed(fractionDigits)}
+          step={step}
           // `refusal` is this widget's OWN reading and no host can produce it;
           // `error` keeps its single author (objectui#3222 / objectui#6716).
           aria-invalid={!!error || !!refusal}
@@ -285,7 +292,9 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
  * document date that picked it, both read from the record's own `rateField` /
  * `rateDate` values, never recomputed. An amount already in the home currency
  * was converted at 1 with no rate row, so it says that instead. Nothing is
- * drawn while the record holds no rate (a blank amount stores a blank rate).
+ * drawn while the record holds no rate (a blank amount stores a blank rate),
+ * nor where the rate is another record's (`homeAmount.rateFrom`): the document
+ * date did not pick it, and the rate field shows it.
  * Shared by the form widget above and the record page's cell.
  */
 export function HomeAmountHint({
@@ -307,6 +316,8 @@ export function HomeAmountHint({
   if (typeof code === 'string' && homeCurrency !== undefined && code.trim() === homeCurrency) {
     return <span className={className} data-testid="home-amount-hint">{t('fields.currencyHome.homeCurrency')}</span>;
   }
+  const takenFrom = source.rateFromField ? record?.[source.rateFromField] : undefined;
+  if (takenFrom != null && takenFrom !== '') return null;
   const date = record?.[source.rateDateField];
   if (date == null || date === '') return null;
   return (

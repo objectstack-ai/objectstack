@@ -4,8 +4,8 @@
  * EmailTemplatePreview — the email template as the mail renderer makes it.
  *
  * objectstack#39571 (ruling B on #39412: 「真实渲染加示例值预览」): the pane
- * renders nothing itself. It sends the template's name, its locale member and
- * the sample values typed into the variables rail to the server render door
+ * renders nothing itself. It sends the template's name, its package, its locale
+ * member and the sample values typed into the variables rail to the server render door
  * (`POST /api/v1/email/render`, `./email-template-render.ts`), and shows what
  * the door answers: the subject and body a send would produce from the SAVED
  * template (its pending draft included, labelled), or the refusal a send would
@@ -22,11 +22,14 @@ import * as React from 'react';
 import { Mail, RefreshCw } from 'lucide-react';
 import { EmptyDescription, cn } from '@object-ui/components';
 import type { MetadataPreviewProps } from '../preview-registry.js';
+import { useMetadataAreaHost } from '../metadataAreaHost.js';
+import { subscribeMetadataRefresh } from '../../../assistant/assistantBus.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
 import { withNodes } from './row-nodes.js';
 import {
   acceptedLocaleTag,
+  previewPackageOf,
   renderEmailTemplate,
   sampleData,
   sampleVariableNames,
@@ -44,6 +47,7 @@ export function EmailTemplatePreview({ name, draft, locale }: MetadataPreviewPro
   const bodyHtml = typeof draft.bodyHtml === 'string' ? draft.bodyHtml : '';
   const bodyText = typeof draft.bodyText === 'string' ? draft.bodyText : '';
   const templateLocale = typeof draft.locale === 'string' && draft.locale !== '' ? draft.locale : undefined;
+  const packageId = previewPackageOf(draft, useMetadataAreaHost()?.packageId);
   const declared = draft.variables;
 
   const variables = React.useMemo(
@@ -53,6 +57,8 @@ export function EmailTemplatePreview({ name, draft, locale }: MetadataPreviewPro
 
   const [scope, setScope] = React.useState<Record<string, string>>({});
   const [refreshNonce, setRefreshNonce] = React.useState(0);
+  // A publish or a discard changes which version the door renders.
+  React.useEffect(() => subscribeMetadataRefresh(() => setRefreshNonce((n) => n + 1)), []);
   const [answer, setState] = React.useState<RenderState>({ kind: 'idle' });
 
   // Only the inputs the rail shows reach the door, keyed on their text so an
@@ -73,7 +79,12 @@ export function EmailTemplatePreview({ name, draft, locale }: MetadataPreviewPro
     const timer = setTimeout(() => {
       setState({ kind: 'loading' });
       renderEmailTemplate(
-        { template: name, data: JSON.parse(dataKey) as Record<string, unknown>, ...(templateLocale ? { locale: templateLocale } : {}) },
+        {
+          template: name,
+          data: JSON.parse(dataKey) as Record<string, unknown>,
+          ...(templateLocale ? { locale: templateLocale } : {}),
+          ...(packageId ? { packageId } : {}),
+        },
         controller.signal,
       ).then(
         (outcome) => { if (!controller.signal.aborted) setState(outcome); },
@@ -84,7 +95,7 @@ export function EmailTemplatePreview({ name, draft, locale }: MetadataPreviewPro
       clearTimeout(timer);
       controller.abort();
     };
-  }, [canRender, name, templateLocale, dataKey, refreshNonce]);
+  }, [canRender, name, packageId, templateLocale, dataKey, refreshNonce]);
 
   // Nothing is asked for a template the door cannot render; what was answered
   // for an earlier state of the draft is not shown for it.
@@ -130,7 +141,7 @@ export function EmailTemplatePreview({ name, draft, locale }: MetadataPreviewPro
               {state.kind === 'loading' && (
                 <span className="text-muted-foreground">{tr('engine.emailTemplatePreview.rendering', locale)}</span>
               )}
-              <span className="ml-auto">{refreshButton}</span>
+              <span className="ms-auto">{refreshButton}</span>
             </div>
 
             <EmailPreviewBody state={state} name={name} templateLocale={templateLocale} localeRefused={localeRefused} locale={locale} />
@@ -138,7 +149,7 @@ export function EmailTemplatePreview({ name, draft, locale }: MetadataPreviewPro
             <p className="text-[11px] text-muted-foreground">{tr('engine.emailTemplatePreview.savedNote', locale)}</p>
           </div>
 
-          <div className="border-l bg-muted/20 p-3 text-xs space-y-2">
+          <div className="border-s bg-muted/20 p-3 text-xs space-y-2">
             <div className="flex items-center gap-1.5 font-medium text-muted-foreground">
               <Mail className="h-3 w-3" /> {tr('engine.emailTemplatePreview.variables', locale)}
             </div>
@@ -225,9 +236,9 @@ function EmailPreviewBody({
       {verdict === 'refused' && (
         <PreviewMessage tone="error">
           <div className="font-medium" data-testid="email-preview-verdict" data-verdict="refused">{tr('engine.emailTemplatePreview.verdictRefused', locale)}</div>
-          <ul className="mt-1 list-disc pl-4">
+          <ul className="mt-1 list-disc ps-4">
             {(state.publishVerdict?.errors ?? []).map((issue, i) => (
-              <li key={i}>{issue.path ? <code className="mr-1">{issue.path}</code> : null}{issue.message}</li>
+              <li key={i}>{issue.path ? <code className="me-1 [unicode-bidi:isolate]">{issue.path}</code> : null}{issue.message}</li>
             ))}
           </ul>
         </PreviewMessage>

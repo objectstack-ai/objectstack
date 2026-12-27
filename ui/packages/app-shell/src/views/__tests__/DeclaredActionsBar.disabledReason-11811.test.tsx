@@ -42,7 +42,11 @@ vi.mock('../../hooks/useConsoleActionRuntime', () => ({
 vi.mock('../../providers/AdapterProvider', () => ({ useAdapter: () => ({}) }));
 vi.mock('../../utils/getIcon', () => ({ getIcon: () => () => null }));
 
+// A dynamic import of the source under test: its first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { I18nProvider } from '@object-ui/i18n';
+import { RecordChangesProvider, useReportRecordChanges } from '@object-ui/react';
 import { DeclaredActionsBar } from '../DeclaredActionsBar';
 
 const REASON_EN = 'Not available for this record';
@@ -164,5 +168,25 @@ describe('DeclaredActionsBar — a predicate-disabled action says why (objectui#
     ));
     const reason = await screen.findByText(REASON_EN);
     expect(describedBy(archive())).toBe(reason);
+  });
+});
+
+describe('DeclaredActionsBar — a lever waits for the page\'s unsaved changes (objectstack#44855)', () => {
+  function Changed() {
+    useReportRecordChanges({ unsaved: true, saving: false });
+    return null;
+  }
+
+  it('on a record page holding unsaved changes: off, and it says so', () => {
+    mount({ done: true }, [ARCHIVE], (node) => <RecordChangesProvider><Changed />{node}</RecordChangesProvider>);
+    expect(archive()).toBeDisabled();
+    expect(describedBy(archive())).toHaveTextContent('Unsaved changes');
+    fireEvent.click(archive());
+    expect(executeSpy).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL — with no page around it (the inbox) the same lever stays on', () => {
+    mount({ done: true }, [ARCHIVE], (node) => <><Changed />{node}</>);
+    expect(archive()).toBeEnabled();
   });
 });

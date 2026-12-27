@@ -21,6 +21,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+// First load of the source's dynamic import, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 
 const toastError = vi.fn();
 const toastSuccess = vi.fn();
@@ -118,7 +120,7 @@ describe('objectstack#26578 — a step between screens toasts only a record it s
     expect(await screen.findByRole('heading', { name: 'Send to legal' })).toBeInTheDocument();
     expect(authFetch).toHaveBeenCalledWith(
       '/api/v1/automation/start_contract/runs/run_1/resume',
-      expect.objectContaining({ body: JSON.stringify({ inputs: { contractId: 'ctr_1' } }) }),
+      expect.objectContaining({ body: JSON.stringify({ inputs: { contractId: 'ctr_1' }, screenNodeId: 'screen_contract' }) }),
     );
     expect(toastSuccess.mock.calls).toEqual([['Saved — next step']]);
   });

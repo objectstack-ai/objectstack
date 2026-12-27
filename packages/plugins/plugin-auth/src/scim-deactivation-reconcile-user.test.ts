@@ -299,7 +299,7 @@ interface Harness {
  * `identity.reconcileUser` wiring comes from `AuthManager.buildPluginList()`;
  * nothing here names it.
  */
-async function boot(): Promise<Harness> {
+async function boot(plugins: Record<string, boolean> = {}): Promise<Harness> {
   const engine = await enginePool.take();
 
   const manager = new AuthManager({
@@ -307,7 +307,7 @@ async function boot(): Promise<Harness> {
     baseUrl: BASE,
     dataEngine: engine as never,
     getTenancy: () => createTenancyService({ requested: 'isolated', probeIsolation: () => true }),
-    plugins: { scim: true, organization: true },
+    plugins: { scim: true, organization: true, ...plugins },
   } as never);
 
   // [C8 stage 8b] It carries an organization of its own: a system insert names
@@ -3532,6 +3532,46 @@ describe('a SCIM write that leaves an already-inactive person inactive re-runs t
     expect(isBanned(row)).toBe(true);
     expect(row).toMatchObject(SCIM_DEACTIVATED_ROW);
     expect(await sessionCount(h, wes.userId)).toBe(0);
+  }, 60_000);
+
+  it.each([
+    { write: 'the PATCH that deactivates the person', repeated: false },
+    { write: 'an identical repeated PATCH', repeated: true },
+  ])('(r) $write takes the tokens issued in the sessions it ends, and tells the application holding one', async ({ repeated }) => {
+    const h = await boot({ oidcProvider: true });
+    const lou = await provision(h, 'lou');
+    if (repeated) {
+      expect((await setActive(h, lou.scimId, false)).status).toBe(200);
+      // A session opened while the directory's ban was lifted out of band, as in the case above.
+      await h.engine.update('sys_user', { id: lou.userId, banned: false, ban_reason: null }, SYSTEM);
+    }
+    await attachPassword(h, lou);
+    await expectSignInAccepted(h, lou.email);
+    const [session] = (await h.engine.find('sys_session', { where: { user_id: lou.userId } }, SYSTEM)) as Array<{ id: string }>;
+    const logout = 'https://app.example.com/logout';
+    await h.engine.insert('sys_oauth_application', {
+      id: 'app_lou', client_id: 'client_lou', name: 'App', redirect_uris: '["https://app.example.com/cb"]',
+      backchannel_logout_uri: logout,
+    } as never, SYSTEM);
+    await h.engine.insert('sys_oauth_access_token', {
+      id: 'at_lou', token: 'hash_lou', client_id: 'client_lou', session_id: session!.id, user_id: lou.userId,
+      expires_at: new Date(Date.now() + 3_600_000), scopes: '["openid"]',
+    } as never, SYSTEM);
+    const told: string[] = [];
+    const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      told.push(String(input instanceof Request ? input.url : input));
+      return new Response(null, { status: 200 });
+    });
+    try {
+      expect((await setActive(h, lou.scimId, false)).status).toBe(200);
+    } finally {
+      fetched.mockRestore();
+    }
+    expect(isBanned(await userRow(h, lou.email))).toBe(true);
+    expect(await sessionCount(h, lou.userId)).toBe(0);
+    const token = (await h.engine.findOne('sys_oauth_access_token', { where: { id: 'at_lou' } }, SYSTEM)) as { revoked?: unknown } | null;
+    expect(token === null || Boolean(token.revoked), 'the token ended with its session').toBe(true);
+    expect(told).toEqual([logout]);
   }, 60_000);
 
   it('(r) CONTROL: an active person\'s repeated PATCH, and a deactivation that changes the resource, run the callback no more than the vendor does', async () => {

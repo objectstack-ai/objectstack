@@ -297,6 +297,8 @@ function mapHydratedMessages(messages: HydratedUIMessage[]): ChatMessage[] {
       ...(turnEnd ? { turnEnd } : {}),
       // The turn the server stamped, which the answer's rating addresses.
       ...(message.turnId !== undefined ? { turnId: message.turnId } : {}),
+      // The other stored rows folded into it, any of which the window may name.
+      ...(message.rowIds ? { rowIds: message.rowIds } : {}),
     };
   });
 }

@@ -1,13 +1,19 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import type { DatasetSelection } from '@objectstack/spec/contracts';
 import { DatasetSchema } from '@objectstack/spec/ui';
 import { AnalyticsService } from '../analytics-service.js';
+import { AnalyticsServicePlugin } from '../plugin.js';
+import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 import {
   resolveDimensionLabels,
   createOrderLabelResolver,
   pickDisplayField,
   formatDateBucket,
+  organizationUnitLabelsOf,
   type DimensionLabelDeps,
   type FieldMetaLite,
 } from '../dimension-labels.js';
@@ -593,5 +599,197 @@ describe('relationship-path dimensions — labelled from the column on the hop o
     // Without the hop object, the path is not label-bearing (the stored value sorts).
     const unresolved = createOrderLabelResolver('task', [{ name: 'owner', field: 'account.owner' }], hopDeps());
     expect(unresolved.isLabelBearing('owner')).toBe(false);
+  });
+});
+
+/**
+ * [ADR-0158] A dimension that holds unit codes renders each unit's label, by
+ * the rule the grid, the form and the record page show it by, over the
+ * plugin's real composition: a real engine as `data`, an i18n service as
+ * `i18n`. `sys_unit` is a stand-in here (the object is platform-objects').
+ */
+describe('unit code dimensions render the unit label', () => {
+  const NAMES: Record<string, Record<string, string>> = {
+    'zh-CN': { H87: '件', KGM: '千克', XBX: '盒' },
+    ja: { H87: '個', KGM: 'キログラム', XBX: '箱' },
+  };
+  const i18n = {
+    getLocales: () => Object.keys(NAMES),
+    getTranslations: () => ({}),
+    loadTranslations: () => {},
+    t: (key: string, locale: string) => NAMES[locale]?.[key.replace('messages.standardUnit', '')] ?? key,
+  };
+  const STOCK = {
+    name: 'uc_stock',
+    label: 'Stock',
+    fields: {
+      site: { name: 'site', label: 'Site', type: 'text' as const },
+      unit: { name: 'unit', label: 'Unit', type: 'text' as const, unitConfig: { unitMode: 'code' as const } },
+      quantity: { name: 'quantity', label: 'Quantity', type: 'number' as const, unitConfig: { unitMode: 'record' as const, unitField: 'uom' } },
+      // Declares nothing: a unit code field only because `quantity` names it.
+      uom: { name: 'uom', label: 'UoM', type: 'text' as const },
+      note: { name: 'note', label: 'Note', type: 'text' as const },
+    },
+  };
+  const UNIT = {
+    name: 'sys_unit',
+    label: 'Unit of Measure',
+    fields: {
+      code: { name: 'code', label: 'Code', type: 'text' as const },
+      label: { name: 'label', label: 'Label', type: 'text' as const },
+      retired: { name: 'retired', label: 'Retired', type: 'boolean' as const },
+    },
+  };
+  const UNITS = [
+    { code: 'JIN1', label: 'Jin', retired: false },
+    { code: 'BOX_12', label: 'Case', retired: false },
+    { code: 'BOX_24', label: 'case ', retired: false },
+    { code: 'CTN_50', label: '件', retired: false },
+    { code: 'OLD_1', label: 'Old sack', retired: true },
+  ];
+  const CODES = ['H87', 'KGM', 'JIN1', 'BOX_12', 'BOX_24', 'OLD_1', 'NOPE_9'];
+  const DATASET = DatasetSchema.parse({
+    name: 'uc_stock_metrics',
+    label: 'Stock metrics',
+    object: 'uc_stock',
+    dimensions: ['site', 'unit', 'uom', 'note'].map((name) => ({ name, field: name, type: 'string' })),
+    measures: [{ name: 'lines', aggregate: 'count' }],
+  });
+  const quiet = { debug() {}, info() {}, warn: vi.fn(), error() {}, child() { return quiet; } };
+
+  let engine: ObjectQL;
+  let analytics: AnalyticsService;
+  let unitReads = 0;
+  let refuseUnits: Error | undefined;
+
+  beforeAll(async () => {
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as never);
+    engine = new ObjectQL({ logger: quiet } as never);
+    engine.registerDriver(driver, true);
+    await engine.init();
+    engine.registerApp({ id: 'com.test.uc', name: 'uc', objects: [STOCK, UNIT] } as never);
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine);
+    for (const unit of UNITS) await engine.insert('sys_unit', { ...unit } as never);
+    // Written past the engine: a code resting from before its unit went away.
+    for (const [i, code] of CODES.entries()) {
+      await driver.create('uc_stock', {
+        id: `s${i}`, organization_id: DEFAULT_ORGANIZATION_ID, site: i % 2 ? 'B' : 'A', unit: code, uom: code, note: code, quantity: i + 1,
+      });
+    }
+    engine.registerMiddleware(async (op: { object?: string }, next: () => Promise<void>) => {
+      if (op.object === 'sys_unit') {
+        unitReads++;
+        if (refuseUnits) throw refuseUnits;
+      }
+      await next();
+    });
+    const registered: Record<string, unknown> = {};
+    await new AnalyticsServicePlugin({} as never).init({
+      getService: (name: string) => (name === 'data' ? engine : name === 'i18n' ? i18n : registered[name]),
+      registerService: (name: string, svc: unknown) => { registered[name] = svc; },
+      replaceService: (name: string, svc: unknown) => { registered[name] = svc; },
+      hook: () => {},
+      logger: quiet,
+    } as never);
+    analytics = registered.analytics as AnalyticsService;
+  });
+  beforeEach(() => {
+    unitReads = 0;
+    refuseUnits = undefined;
+    quiet.warn.mockClear();
+  });
+  afterAll(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+  });
+
+  const query = (selection: Partial<DatasetSelection>, locale?: string) =>
+    analytics.queryDataset(DATASET, { measures: ['lines'], ...selection } as DatasetSelection, (locale ? { locale } : {}) as never);
+  /** `code → label` as one answer shows it, the code read off the drill sidecar. */
+  const shownBy = async (dimension: string, locale?: string) => {
+    const res = await query({ dimensions: [dimension] }, locale);
+    return Object.fromEntries(res.rows.map((row, i) => [res.drillRawRows![i]![dimension], row[dimension]]));
+  };
+
+  const ENGLISH = {
+    H87: 'piece', KGM: 'kilogram', JIN1: 'Jin',
+    // Two units a reader cannot tell apart by label, and standard XCS is "case" too.
+    BOX_12: 'Case (BOX_12)', BOX_24: 'case (BOX_24)',
+    // A retired unit, and a code no unit has.
+    OLD_1: 'OLD_1', NOPE_9: 'NOPE_9',
+  };
+
+  it('names a standard unit in the reader\'s language and an organization unit by its label', async () => {
+    expect(await shownBy('unit')).toEqual(ENGLISH);
+    // H87 shares its Chinese name with the organization's CTN_50, which no row
+    // of this answer holds: the units decide, not the answer.
+    expect(await shownBy('unit', 'zh-CN')).toEqual({ ...ENGLISH, H87: '件 (H87)', KGM: '千克' });
+    expect(await shownBy('unit', 'ja')).toEqual({ ...ENGLISH, H87: '個', KGM: 'キログラム' });
+  });
+
+  it('labels a text field a quantity names as its unitField, and leaves any other text alone', async () => {
+    expect(await shownBy('uom')).toEqual(ENGLISH);
+    expect(await shownBy('note')).toEqual(Object.fromEntries(CODES.map((c) => [c, c])));
+  });
+
+  it('keeps one row per code, drills and filters by the code, and labels totals alike', async () => {
+    const res = await query({ dimensions: ['unit', 'site'], totals: { groupings: [['unit'], []] } });
+    expect(res.drillRawRows!.map((r) => r.unit).sort()).toEqual([...CODES].sort());
+    expect(new Set(res.rows.map((r) => r.unit)).size).toBe(CODES.length);
+    const totals = res.totals!.find((t) => t.dimensions.length === 1)!.rows.map((r) => r.unit);
+    expect([...totals].sort()).toEqual(res.rows.map((r) => r.unit).sort());
+
+    const one = await query({ dimensions: ['unit'], runtimeFilter: { unit: 'BOX_12' } });
+    expect(one.rows).toEqual([{ unit: 'Case (BOX_12)', lines: 1 }]);
+  });
+
+  it('orders and windows by the label, on one read of the units per query', async () => {
+    const res = await query({ dimensions: ['unit'], order: { unit: 'asc' }, limit: 4 });
+    const byLabel = Object.values(ENGLISH).sort((a, b) => a.localeCompare(b));
+    expect(res.rows.map((r) => r.unit)).toEqual(byLabel.slice(0, 4));
+    expect(byLabel).not.toEqual([...CODES].sort((a, b) => a.localeCompare(b)).map((c) => ENGLISH[c as keyof typeof ENGLISH]));
+    expect(unitReads).toBe(1);
+
+    unitReads = 0;
+    await query({ dimensions: ['note'] });
+    expect(unitReads).toBe(0);
+  });
+
+  it.each([
+    ['refused', Object.assign(new Error('no read on sys_unit'), { status: 403, code: 'PERMISSION_DENIED' }), 0],
+    ['failed', new Error('connection lost'), 1],
+  ])('a %s read of the units leaves the organization codes bare and still answers, sorted or not', async (_kind, error, warnings) => {
+    refuseUnits = error;
+    const bare = { ...Object.fromEntries(CODES.map((c) => [c, c])), H87: 'piece', KGM: 'kilogram' };
+    expect(await shownBy('unit')).toEqual(bare);
+    expect(quiet.warn).toHaveBeenCalledTimes(warnings);
+    const sorted = await query({ dimensions: ['unit'], order: { unit: 'asc' } });
+    expect(sorted.rows.map((r) => r.unit)).toEqual(Object.values(bare).sort((a, b) => a.localeCompare(b)));
+  });
+
+  it('a unit scope that cannot be resolved leaves the organization codes bare', async () => {
+    const rows = [{ unit: 'JIN1' }, { unit: 'H87' }];
+    const fetchOrganizationUnitLabels = vi.fn(async () => new Map<unknown, string>([['JIN1', 'Jin']]));
+    await resolveDimensionLabels(
+      'uc_stock',
+      [{ name: 'unit', field: 'unit' }],
+      rows,
+      { getObjectFields: () => STOCK.fields, fetchRecordLabels: async () => new Map(), fetchOrganizationUnitLabels },
+      () => { throw new Error('unresolvable'); },
+    );
+    expect(rows).toEqual([{ unit: 'JIN1' }, { unit: 'piece' }]);
+    expect(fetchOrganizationUnitLabels).not.toHaveBeenCalled();
+  });
+
+  it('a code two organizations hold is labelled when they agree and bare when they do not', () => {
+    // One group per distinct (code, label, retired), so agreement is one row.
+    expect(organizationUnitLabelsOf([
+      { code: 'BAG_1', label: 'Bag', retired: false },
+      { code: 'TIN_1', label: 'Tin', retired: false },
+      { code: 'TIN_1', label: 'Can', retired: false },
+      { code: 'TIN_1', label: 'Jar', retired: false },
+      { code: 'JAR_1', label: 'Jar', retired: 0 },
+      { code: 'JAR_1', label: 'Jar', retired: 1 },
+    ])).toEqual(new Map([['BAG_1', 'Bag']]));
   });
 });

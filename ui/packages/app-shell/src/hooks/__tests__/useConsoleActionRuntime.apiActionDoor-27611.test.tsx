@@ -28,6 +28,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, renderHook, act } from '@testing-library/react';
 import React from 'react';
 import { builtInLocales, registerBuiltInLocales } from '@object-ui/i18n/locales';
+// Reached through `import()` in a function body: the first load is paid here, at
+// collection, not inside a timed case (check-test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 /** objectstack#41301 — the zone this test's browser reports, which every door body carries. */
 const VIEWER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -298,7 +301,7 @@ describe('objectstack#27611 — what the door answers once objectstack#27738 lan
     expect(out).toEqual({ success: false });
     expect(onRefresh).not.toHaveBeenCalled();
     render(<>{result.current.dialogs}</>);
-    expect(await screen.findByText('You already have your production environment')).toBeTruthy();
+    expect(await screen.findByText('Your organization already has a system')).toBeTruthy();
     const cta = screen.getByTestId('entitlement-cta-primary');
     expect(cta.textContent).toBe('Contact sales');
     expect(cta.getAttribute('href')).toBe('mailto:sales@example.com');

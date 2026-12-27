@@ -269,6 +269,34 @@ export function relatedListRefStableMessage(message: string): string {
   return message.replace(INBOUND_CLAUSE, '; (inbound relationships)');
 }
 
+/**
+ * What a `related-list-group-not-body` sentence says after the group's entry:
+ * the relationships the entry names (hidden FKs, the placeable ones it offers
+ * instead, or record pointers) and the prescription built from them.
+ */
+const NOT_BODY_ACCOUNT = /(\.relatedList '[^']*') names (?:a related list that does not exist|a record pointer list)\b[\s\S]*$/;
+
+/**
+ * [#42969] A `related-list-group-not-body` sentence cut after the group's
+ * entry: the finding's identity across the runtime gate's passes.
+ *
+ * The rest of the sentence spells every relationship the entry names, so an
+ * object save that adds, hides or shows one FK of the named child respells a
+ * stored group's finding: a second lookup adds the placeable-list clause, and
+ * a second hidden FK (or one of two shown again) changes the list of hidden
+ * ones. The group was already refused before such a save, and the gate read
+ * its finding as this write's. The rule, the parent and the position (its
+ * `where` and `path`) and the group's own entry are kept; a group that could
+ * be placed before the save has no finding to cancel, so making it
+ * unplaceable is still refused. Any other sentence is returned unchanged.
+ *
+ * The `object_extension` door already judges a stored object's group this way
+ * (`RelatedListRefOptions.extensionWrite`: rule and path).
+ */
+export function relatedListGroupNotBodyStableMessage(message: string): string {
+  return message.replace(NOT_BODY_ACCOUNT, '$1 names (no body table)');
+}
+
 /** The inbound relationships, spelled the way an entry may name them. */
 function spell(relationships: ReadonlyArray<{ child: string; field: string }>): string {
   if (relationships.length === 0) return 'it has none';

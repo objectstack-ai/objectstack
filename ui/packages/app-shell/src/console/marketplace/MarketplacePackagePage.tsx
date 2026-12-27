@@ -54,7 +54,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@object-ui/components';
-import { ArrowLeft, ExternalLink, Download, AlertCircle, Package, Trash2, MoreHorizontal, CheckCircle2, Database, Loader2 } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Download, AlertCircle, Package, Trash2, MoreHorizontal, CheckCircle2, Database, Loader2, Info } from 'lucide-react';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { formatDate } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
@@ -75,6 +75,7 @@ import { updateTarget } from './installState.js';
 import { UpdateAvailableBadge } from './UpdateAvailableBadge.js';
 import {
   getMarketplacePackage,
+  getRunningPackage,
   getServedPackageBody,
   declaredInstallModesOf,
   installPackage,
@@ -96,15 +97,18 @@ import {
   type LocalInstallEntry,
   type LocalInstallMode,
   type LocalInstallStrippedLock,
+  type RunningPackage,
   type CloudInstallationInfo,
   type CloudUnmanagedCopyInfo,
   type EarlierSampleData,
+  type OpenAddress,
 } from './marketplaceApi.js';
 import { EarlierSampleDataPrompt, SampleDataNotLoadedNotice, type EarlierSampleDataChoice } from './EarlierSampleDataPrompt.js';
 import { UnmanagedCopyAction, UnmanagedCopyBadge } from './UnmanagedCopyInstalled.js';
 import { useDependencyMissingText } from './dependencyMissing.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
+import { OpenAddressesNote } from './OpenAddressesNote.js';
 import { extensionsBeyondPackage, installPreviewOf, sampleRecordsForLocale, suggestedGrantLabel, type InstallPreview } from './installPreview.js';
 import { languageName, seedLanguageDiffers, useInstallConfirmReadings } from './installConfirmReadings.js';
 import {
@@ -130,6 +134,7 @@ import { readServedInstallation } from './waitForServedInstallation.js';
 import { InstallElapsedHint, ServedInstallNote, useInstallLocalProgress, useServedInstallation } from './InstallProgress.js';
 import { newInstallProgressId } from './installLocalProgress.js';
 import { SuggestedBindingsPanel, type SuggestedBindingsStrings } from '../../components/SuggestedBindingsPanel.js';
+import { FramedNotInForceReason } from '../../views/setup/positions/NotInForceReason.js';
 import { ConnectorCredentialsStep } from './ConnectorCredentialsStep.js';
 import type { SuggestedBinding } from '../../services/suggestedBindingsApi.js';
 import { suggestedSetLabel, usePackagePermissionSets } from '../../components/suggestedSetLabel.js';
@@ -243,6 +248,7 @@ function PackageSuggestedBindings({
     guestUnsupported: t('marketplace.suggestedBindings.guestUnsupported'),
     acceptedState: (s) => t('marketplace.suggestedBindings.acceptedState', { set: set(s) }),
     notInForceState: (s) => t('marketplace.suggestedBindings.notInForceState', { set: set(s) }),
+    notInForceReason: (s) => <FramedNotInForceReason binding={s} />,
     dismissedState: (s) => t('marketplace.suggestedBindings.dismissedState', { set: set(s) }),
     revoke: t('marketplace.suggestedBindings.revoke'),
     revoking: t('marketplace.suggestedBindings.revoking'),
@@ -287,7 +293,7 @@ function MarketplacePackagePageBody() {
   const basePath = appName ? `/apps/${appName}` : '';
   const metadata = useMetadata();
   const { refresh: refreshMetadata, apps: servedApps } = metadata;
-  const { objectLabel } = useObjectLabel();
+  const { objectLabel, packageName, packageDescription } = useObjectLabel();
   // The adapter `MetadataProvider` reads through: the deploy wait asks the
   // same `GET /meta/app` the cache would, without the cache persisting it.
   const adapter = useAdapter();
@@ -300,9 +306,13 @@ function MarketplacePackagePageBody() {
   const marketplaceEnabled = isMarketplaceEnabled();
 
   const [data, setData] = useState<MarketplaceDetailResponse | null>(null);
+  // objectstack#45302 — the catalog answered that it lists no such package (404),
+  // as it does for an app installed from a file: no failure of the read.
+  const [unlisted, setUnlisted] = useState(false);
   // The listing's manifest id, which the installed-state probe reads an unmanaged
   // copy by; a listing that names none is read by the route's id.
   const listedManifestId = data ? (data.package?.manifest_id || packageId || '') : '';
+  const probeManifestId = listedManifestId || (unlisted ? packageId ?? '' : '');
   // Seeded from the runtime flag rather than settled by the effect: a runtime
   // with no marketplace is not "loading" a package, it is done. Keeps the state
   // truthful even if the early return below is ever reordered -- a seeded
@@ -351,7 +361,8 @@ function MarketplacePackagePageBody() {
   const [targetNamespace, setTargetNamespace] = useState('');
   const [namespaceError, setNamespaceError] = useState<string | null>(null);
   const namespaceInputRef = useRef<HTMLInputElement | null>(null);
-  const [installResult, setInstallResult] = useState<{ ok: boolean; message: string } | null>(null);
+  // `landed`: the package was installed, whatever `ok` says of what was asked.
+  const [installResult, setInstallResult] = useState<{ ok: boolean; message: string; landed?: boolean } | null>(null);
   const [deploy, setDeploy] = useState<DeployState | null>(null);
   // objectstack#41380 — when the open install request started, for its elapsed-time hint.
   const [installStartedAt, setInstallStartedAt] = useState<number | null>(null);
@@ -372,6 +383,13 @@ function MarketplacePackagePageBody() {
   // objectstack#39881 — an unmanaged copy of this package the hosted
   // environment holds (`UnmanagedCopyInstalled.tsx`): installed, as a copy.
   const [cloudCopy, setCloudCopy] = useState<CloudUnmanagedCopyInfo | null>(null);
+  // objectstack#43811 — the addresses the app opens in `environmentId` to
+  // callers who are not signed in: the control plane's install answer, else its
+  // installation read. `null` until either answered; `openAddresses` itself is
+  // `null` when they were not read. `readOnceServed` marks the read made after
+  // the environment served the app (objectstack#44070): only its `null` is a
+  // list that could not be read; any other is one that is not there yet.
+  const [hostedOpen, setHostedOpen] = useState<{ environmentId: string; openAddresses?: OpenAddress[] | null; readOnceServed?: boolean } | null>(null);
   const [sampleDataBusy, setSampleDataBusy] = useState<'reseed' | 'purge' | null>(null);
   const [sampleDataMsg, setSampleDataMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // objectstack#39798 — an install that found an earlier install's sample rows, and the choice being carried out.
@@ -386,6 +404,13 @@ function MarketplacePackagePageBody() {
 
   // Local-install state (this runtime's own kernel — separate flow from cloud).
   const [localInstalls, setLocalInstalls] = useState<LocalInstallEntry[]>([]);
+  // objectstack#45302 — whether the two readings of what is installed here have
+  // answered: without the catalog's answer, "not found" waits for both. The
+  // ledger's own failure is kept, since an unread ledger names nothing missing;
+  // the cloud's probe answers a failure and "not installed" alike.
+  const [localRead, setLocalRead] = useState<{ error: string | null } | null>(null);
+  const [cloudProbedFor, setCloudProbedFor] = useState<string | null>(null);
+  const [running, setRunning] = useState<{ id: string; row: RunningPackage | null } | null>(null);
   const [installingLocal, setInstallingLocal] = useState(false);
   // `unmanaged` is set when the answer was an unmanaged copy (ADR-0131 D6):
   // it carries the locks the copy dropped, and nothing is registered under the
@@ -401,6 +426,9 @@ function MarketplacePackagePageBody() {
     // objectstack#30326 — the install answer's `protocolCheckSkipped`, drawn:
     // installed, but its platform protocol range was not checked.
     protocolNote?: string;
+    // objectstack#43415 — the addresses the answer says the app opens to
+    // callers who are not signed in; `null` when it could not read them.
+    openAddresses?: OpenAddress[] | null;
     // objectstack#30323 — what the install answer's `seeded` says its sample
     // data run did: what it wrote, what it left as it was and what did not
     // load (`outcome`); the sample records the app holds after it (`count`,
@@ -485,9 +513,11 @@ function MarketplacePackagePageBody() {
     if (!isAdmin) return;
     let cancelled = false;
     (async () => {
-      const items = await listLocalInstalls();
+      let unread: string | null = null;
+      const items = await listLocalInstalls((e) => { unread = e instanceof Error ? e.message : String(e); });
       if (cancelled) return;
       setLocalInstalls(items);
+      setLocalRead({ error: unread });
       // objectstack#30323 — the app's sample-data banner brought the installer
       // here to clear: its action asks for the confirm of the package whose
       // page it opens, so the confirm opens once the listing says that
@@ -601,6 +631,14 @@ function MarketplacePackagePageBody() {
     if (namespaceError && !installing) namespaceInputRef.current?.focus();
   }, [namespaceError, installing]);
 
+  // objectstack#45302 — what was installed, and what an action answered, on the
+  // package this route showed before says nothing of the one it shows now.
+  useEffect(() => {
+    setCloudInstall(null);
+    setCloudInstalledVersion(null);
+    setLocalResult(null);
+  }, [packageId]);
+
   // Seed cloud-install state so the primary CTA renders as "Installed" on
   // first paint instead of inviting another install.
   // NOTE: a tenant runtime (per-subdomain ObjectOS) has NO
@@ -622,23 +660,43 @@ function MarketplacePackagePageBody() {
     if (!isAdmin) return;
     // objectstack#39881 — read once the listing names its manifest id: an
     // unmanaged copy is recorded under it, and the route's id can be the
-    // marketplace record id.
-    if (!listedManifestId) return;
+    // marketplace record id. objectstack#45302 — a package the catalog does
+    // not list has no other id than the route's.
+    if (!probeManifestId) return;
     const currentEnvId = getRuntimeConfig().defaultEnvironmentId ?? '';
     let cancelled = false;
     setCloudCopy(null);
+    setHostedOpen(null);
     (async () => {
-      const info = await getCloudInstallationInfo(packageId, currentEnvId, listedManifestId);
-      if (cancelled || !info) return;
+      const info = await getCloudInstallationInfo(packageId, currentEnvId, probeManifestId);
+      if (cancelled) return;
+      setCloudProbedFor(packageId);
+      if (!info) return;
       if ('copy' in info) {
         setCloudCopy(info.copy);
         return;
       }
       setCloudInstall(info);
       setCloudInstalledVersion(info.version);
+      setHostedOpen({ environmentId: currentEnvId, openAddresses: info.openAddresses });
     })();
     return () => { cancelled = true; };
-  }, [packageId, marketplaceEnabled, isAdmin, listedManifestId]);
+  }, [packageId, marketplaceEnabled, isAdmin, probeManifestId]);
+
+  // objectstack#43811 — an install answers before its environment serves the
+  // new version, so its addresses can be unread then. Once the environment
+  // serves it, they are read again, once, and the caution gives way to them.
+  // A read that answers nothing then leaves them unread for good.
+  const hostedUnreadEnv = hostedOpen?.openAddresses === null ? hostedOpen.environmentId : null;
+  const hostedServed = deploy?.phase === 'served' || served.state?.phase === 'live';
+  useEffect(() => {
+    if (!packageId || hostedUnreadEnv === null || !hostedServed) return;
+    let cancelled = false;
+    void getCloudInstallationInfo(packageId, hostedUnreadEnv).then((info) => {
+      if (!cancelled) setHostedOpen({ environmentId: hostedUnreadEnv, openAddresses: info ? info.openAddresses : null, readOnceServed: true });
+    });
+    return () => { cancelled = true; };
+  }, [packageId, hostedUnreadEnv, hostedServed]);
 
   useEffect(() => {
     let cancelled = false;
@@ -655,11 +713,16 @@ function MarketplacePackagePageBody() {
       if (!isAdmin) return;
       setLoading(true);
       setError(null);
+      setUnlisted(false);
       try {
         const resp = await getMarketplacePackage(packageId);
         if (!cancelled) setData(resp);
       } catch (e: any) {
-        if (!cancelled) setError(e?.message ?? String(e));
+        if (!cancelled) {
+          setData(null);
+          setUnlisted(e?.status === 404);
+          setError(e?.message ?? String(e));
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -896,19 +959,25 @@ function MarketplacePackagePageBody() {
       setCloudInstalledVersion(installedVersion || 'installed');
       // Refresh the installation handle so reseed/purge can target it
       // without the user having to reload the page.
+      const envId = getRuntimeConfig().defaultEnvironmentId || selectedEnv;
+      let info: CloudInstallationInfo | null = null;
       try {
-        const currentEnvId = getRuntimeConfig().defaultEnvironmentId;
-        const envId = currentEnvId || selectedEnv;
         if (envId) {
-          const info = await getCloudInstallationInfo(packageId, envId);
+          info = await getCloudInstallationInfo(packageId, envId);
           if (info) setCloudInstall(info);
         }
       } catch { /* non-fatal */ }
+      // objectstack#43811 — the answer speaks for the version just installed:
+      // its list marks what an update added, and its `null` is not settled by a
+      // read made before the environment serves that version. An answer without
+      // the key leaves it to the read.
+      const told = installResp?.openAddresses;
+      setHostedOpen({ environmentId: envId, openAddresses: told === undefined ? info?.openAddresses : told });
       if (installMode === 'unmanaged') {
         // Asked for a copy, answered without one: an environment that forwards
         // no mode installed the package MANAGED. Said out loud, since the
         // opposite of what was asked happened.
-        setInstallResult({ ok: false, message: t('marketplace.install.unmanagedIgnored', { name }) });
+        setInstallResult({ ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), landed: true });
       } else if (installLandsInThisEnvironment(selectedEnv) && data) {
         // objectui#12087 — the runtime answers this install while it still
         // serves the PRE-install kernel, so nothing is refreshed yet: the wait
@@ -928,6 +997,7 @@ function MarketplacePackagePageBody() {
           message: updatedTo
             ? t('marketplace.update.success', { version: updatedTo })
             : t('marketplace.install.success'),
+          landed: true,
         };
         const client = adapter?.getClient();
         const manifestId = data?.package?.manifest_id;
@@ -1082,11 +1152,12 @@ function MarketplacePackagePageBody() {
         // Non-fatal: the install succeeded; the app list will refresh on next navigation.
       }
       setLocalResult(ignoredCopy
-        ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), ...withProtocolNote, ...withSampleData }
+        ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), openAddresses: result.openAddresses, ...withProtocolNote, ...withSampleData }
         : {
             ok: true,
             message: t('marketplace.install.localSuccess', { version: result.version, name }),
             credentials: { packageId: result.manifestId, note: result.credentialNote },
+            openAddresses: result.openAddresses,
             ...withProtocolNote,
             ...withSampleData,
           });
@@ -1132,7 +1203,7 @@ function MarketplacePackagePageBody() {
   const doUninstallLocal = async () => {
     if (!localInstall) return;
     // objectstack#39802 — the confirm names the app, the id only without a name.
-    const name = (data?.package ? localizePackage(data.package as any, language).displayName : '') || localInstall.manifestId;
+    const name = suggestedPackageName(localInstall.manifestId);
     const question = localInstall.notLoaded
       ? t('marketplace.uninstall.confirmNotLoaded', { name, version: localInstall.version })
       : t('marketplace.uninstall.confirm', { name, version: localInstall.version });
@@ -1143,6 +1214,9 @@ function MarketplacePackagePageBody() {
     setLocalResult(null);
     try {
       await uninstallLocal(localInstall.manifestId);
+      // The clear asks the install for its rows, and there is no install any more:
+      // no banner offers it (objectstack#45302).
+      forgetSampleData(localInstall.manifestId);
       try {
         await refreshMetadata('app');
       } catch {
@@ -1193,8 +1267,10 @@ function MarketplacePackagePageBody() {
   /**
    * Delete the sample data this package seeded. Use before going live
    * with a clean production environment. The control plane deletes the records
-   * the package's seed datasets declare, and the environment's cascade takes
-   * the records added under them (the confirm says so).
+   * the package's seed datasets declare, except the ones that records people
+   * added depend on: those stay with the added records, and the answer counts
+   * them in `kept`. While any stay, the install still has sample data, so the
+   * purge stays on offer.
    */
   const doPurgeSampleData = async () => {
     if (!cloudInstall) return;
@@ -1203,14 +1279,12 @@ function MarketplacePackagePageBody() {
     try {
       const r = await purgeSampleData(cloudInstall.installationId);
       if (r.ok) {
-        setCloudInstall({ ...cloudInstall, withSampleData: false });
+        setCloudInstall({ ...cloudInstall, withSampleData: r.kept !== undefined });
         const removed = r.deleted ?? 0;
-        setSampleDataMsg({
-          ok: true,
-          text: removed > 0
-            ? t('marketplace.detail.purgeSuccess', { count: removed })
-            : t('marketplace.detail.purgeNoData'),
-        });
+        const texts: string[] = [];
+        if (removed > 0) texts.push(t('marketplace.detail.purgeSuccess', { count: removed }));
+        if (r.kept) texts.push(t('marketplace.detail.purgeKept', { count: r.kept.count }));
+        setSampleDataMsg({ ok: true, text: texts.length > 0 ? texts.join(' ') : t('marketplace.detail.purgeNoData') });
       } else if (errorCodeIs(r, 'ENVIRONMENT_KERNEL_UNAVAILABLE')) {
         setCloudSampleDataRefused(true);
         setSampleDataMsg({ ok: false, text: t('marketplace.detail.sampleDataKernelUnavailable') });
@@ -1240,7 +1314,7 @@ function MarketplacePackagePageBody() {
       // confirm and the banner, as an install's count is.
       const reseeded = sampleRecordsLoaded({ seeded: { mode: 'inline', inserted, updated, skipped: r.skipped } });
       if (reseeded !== null) {
-        const name = data?.package ? localizePackage(data.package as any, language).displayName : localInstall.manifestId;
+        const name = suggestedPackageName(localInstall.manifestId);
         rememberSampleData({ manifestId: localInstall.manifestId, name, count: reseeded, path: `${basePath}/system/marketplace/${packageId}` });
       }
       const base = t('marketplace.detail.reseedLocalSuccess', { inserted, updated });
@@ -1326,14 +1400,32 @@ function MarketplacePackagePageBody() {
   // surface mounted here" -- the same read the effect above gates on, never a
   // guess from the package's fields.
   const supportsLocal = getRuntimeConfig().features.installLocal;
-  // Which local install, if any, this page is about. With a marketplace the
-  // catalog row names it, by manifest id. Without one there is no catalog row,
-  // and the route's id is the one Installed Apps built this link from
-  // (`entry.packageId`), so it is matched on that same field. Declared ahead of
+  // Which local install, if any, this page is about. The catalog row names it,
+  // by manifest id. Without one (no marketplace here, or a catalog that did not
+  // answer with this package, objectstack#45302) the route's id is the one
+  // Installed Apps built this link from (`entry.packageId`), so it is matched
+  // on that same field. Declared ahead of
   // every early return: the local sample-data handlers above close over it.
-  const localInstall = (marketplaceEnabled
-    ? localInstalls.find((i) => !!data && i.manifestId === data.package.manifest_id)
-    : localInstalls.find((i) => i.packageId === packageId)) ?? null;
+  const localInstall = (data
+    ? localInstalls.find((i) => i.manifestId === data.package.manifest_id)
+    : loading ? undefined : localInstalls.find((i) => i.packageId === packageId)) ?? null;
+  // objectstack#45302 — where the catalog names no such package, the runtime
+  // that loaded it does: its name, its description and whether it is enabled.
+  const runningId = data || loading
+    ? null
+    : localInstall
+      ? (localInstall.notLoaded ? null : localInstall.manifestId)
+      : cloudInstall ? packageId ?? null : null;
+  useEffect(() => {
+    if (!runningId) return;
+    let cancelled = false;
+    void getRunningPackage(runningId).then((row) => { if (!cancelled) setRunning({ id: runningId, row }); });
+    return () => { cancelled = true; };
+  }, [runningId]);
+  const runningHere = running && running.id === runningId ? running.row : null;
+  // The header waits for that answer, so it never shows the id and then the name.
+  const namingHere = !!runningId && running?.id !== runningId;
+  const runningName = runningHere ? packageName(runningHere) : null;
   // objectstack#39681 — what the open confirm asks the runtime: the language
   // the sample records load in, and (on a reinstall) the suggested grants
   // already accepted, which are not offered again.
@@ -1359,7 +1451,7 @@ function MarketplacePackagePageBody() {
   const suggestedPackageName = (manifestId: string) =>
     (data?.package && data.package.manifest_id === manifestId
       ? localizePackage(data.package as any, language).displayName
-      : '') || manifestId;
+      : runningHere?.id === manifestId ? runningName : '') || manifestId;
   const installedSuggestions = (manifestId: string | null, resultCarriesPanel: boolean) =>
     manifestId
     && ((localInstall !== null && !localInstall.notLoaded) || cloudInstall !== null)
@@ -1377,20 +1469,20 @@ function MarketplacePackagePageBody() {
   // is in flight is fresher and stays (`noteServedSampleCount`). A failed read
   // changes nothing: the record keeps what this session knows, if anything.
   useEffect(() => {
-    if (!localInstall || localInstall.notLoaded) return;
+    if (!localInstall || localInstall.notLoaded || namingHere) return;
     const manifestId = localInstall.manifestId;
     const generation = sampleDataGeneration(manifestId);
     let cancelled = false;
     (async () => {
       const served = await countLocalSampleData(manifestId);
       if (cancelled || !served) return;
-      const name = data?.package ? localizePackage(data.package as any, language).displayName : manifestId;
+      const name = data?.package ? localizePackage(data.package as any, language).displayName : runningName ?? manifestId;
       setKeptSamples(served.kept ? { manifestId, count: served.kept.count } : null);
       noteServedSampleCount({ manifestId, name, count: served.count, path: `${basePath}/system/marketplace/${packageId}` }, generation);
       setSampleCountReads((n) => n + 1);
     })();
     return () => { cancelled = true; };
-  }, [localInstall, data, language, basePath, packageId]);
+  }, [localInstall, data, language, basePath, packageId, namingHere, runningName]);
 
   // objectstack#30323 — the console's confirm for a local purge, with the
   // count this session knows the install's purge would delete, when it knows one.
@@ -1448,8 +1540,8 @@ function MarketplacePackagePageBody() {
           <>
             <DropdownMenuItem onSelect={doReseedLocalSampleData} disabled={sampleDataBusy !== null}>
               {sampleDataBusy === 'reseed'
-                ? <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" />
-                : <Database className="h-4 w-4 mr-2" aria-hidden="true" />}
+                ? <Loader2 className="h-4 w-4 me-2 animate-spin" aria-hidden="true" />
+                : <Database className="h-4 w-4 me-2" aria-hidden="true" />}
               {localInstall.withSampleData
                 ? t('marketplace.detail.reseedAgain')
                 : t('marketplace.detail.addSampleData')}
@@ -1460,15 +1552,55 @@ function MarketplacePackagePageBody() {
               className="text-destructive focus:text-destructive"
             >
               {sampleDataBusy === 'purge'
-                ? <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" />
-                : <Trash2 className="h-4 w-4 mr-2" aria-hidden="true" />}
+                ? <Loader2 className="h-4 w-4 me-2 animate-spin" aria-hidden="true" />
+                : <Trash2 className="h-4 w-4 me-2" aria-hidden="true" />}
               {t('marketplace.detail.purgeSampleData')}
             </DropdownMenuItem>
           </>
         )}
         <DropdownMenuItem onSelect={doUninstallLocal} disabled={installingLocal} className="text-destructive focus:text-destructive">
-          <Trash2 className="h-4 w-4 mr-2" aria-hidden="true" />
+          <Trash2 className="h-4 w-4 me-2" aria-hidden="true" />
           {t('marketplace.detail.uninstallFromRuntime')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  const cloudInstalledBadge = !localInstall && cloudInstalledVersion && (
+    <Badge variant="default" className="bg-green-600 hover:bg-green-600 gap-1">
+      <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+      {t('marketplace.detail.installedV', { version: cloudInstalledVersion })}
+    </Badge>
+  );
+  // Reseed / purge still POST cross-origin to the control plane, which the
+  // browser blocks on a tenant subdomain. Only offer them when the runtime IS
+  // the cloud (same-origin). On tenants the install state is still detected —
+  // the CTA flips to "Installed" — we just hide the sample-data actions until
+  // they route through a same-origin proxy.
+  const cloudMenu = !localInstall && cloudInstall && !getRuntimeConfig().cloudUrl && (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="lg" className="px-2.5" aria-label={t('marketplace.detail.moreOptions')}>
+          <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuItem onSelect={doReseedSampleData} disabled={sampleDataBusy !== null || cloudSampleDataRefused}>
+          {sampleDataBusy === 'reseed'
+            ? <Loader2 className="h-4 w-4 me-2 animate-spin" aria-hidden="true" />
+            : <Database className="h-4 w-4 me-2" aria-hidden="true" />}
+          {cloudInstall.withSampleData
+            ? t('marketplace.detail.reseedAgain')
+            : t('marketplace.detail.addSampleData')}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => setPurgeConfirm({ target: 'cloud' })}
+          disabled={sampleDataBusy !== null || cloudSampleDataRefused || !cloudInstall.withSampleData}
+          className="text-destructive focus:text-destructive"
+        >
+          {sampleDataBusy === 'purge'
+            ? <Loader2 className="h-4 w-4 me-2 animate-spin" aria-hidden="true" />
+            : <Trash2 className="h-4 w-4 me-2" aria-hidden="true" />}
+          {t('marketplace.detail.purgeSampleData')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -1495,8 +1627,9 @@ function MarketplacePackagePageBody() {
   // install answered. A cloud purge draws none.
   const purgeConfirmCount = purgeConfirm?.target === 'local' ? localSampleCount : null;
   // objectstack#43160 — the runtime keeps a sample row a person's record
-  // depends on and counts it here; the control plane's purge keeps none, so a
-  // cloud purge is confirmed in its own words.
+  // depends on and counts it here. The control plane's purge keeps such rows
+  // too, but answers their count only after the purge, so a cloud purge is
+  // confirmed in its own words, without a number.
   const purgeConfirmKept = purgeConfirm?.target === 'local' && keptSamples && keptSamples.manifestId === localInstall?.manifestId
     ? keptSamples.count
     : null;
@@ -1515,6 +1648,21 @@ function MarketplacePackagePageBody() {
       onLoad={() => { void doReseedLocalSampleData(); }}
     />
   ) : null;
+  // objectstack#43415 — the addresses the installed app opens to callers who
+  // are not signed in, from the installed-apps listing. The result of an
+  // install just made says its own: a list, or that it could not be read, in
+  // which case a list read since is still drawn.
+  const openAddressesTold = localResult?.openAddresses;
+  const openAddressesNow = localInstall && !localInstall.notLoaded
+    && (openAddressesTold === undefined || (openAddressesTold === null && localInstall.openAddresses))
+    ? <OpenAddressesNote source={localInstall} framed />
+    : null;
+  // objectstack#43811 — the same for an app the control plane installed, read
+  // from its answers. Not beside the local arm's, which speaks for an app this
+  // runtime installed itself.
+  const hostedOpenAddresses = !localInstall && openAddressesTold === undefined
+    ? <OpenAddressesNote source={hostedOpen} framed pending={!hostedOpen?.readOnceServed} />
+    : null;
   const earlierSampleDataDialog = (
     <EarlierSampleDataPrompt
       open={earlierPrompt !== null}
@@ -1625,6 +1773,7 @@ function MarketplacePackagePageBody() {
       <div className="flex-1">
         {localResult.message}
         {localResult.protocolNote ? <ProtocolCheckSkippedNote text={localResult.protocolNote} /> : null}
+        <OpenAddressesNote source={localResult} />
         {/* objectstack#30323 — what the install's sample-data run did, and
             the clear, right where the installer reads that it is installed:
             the records it wrote, the ones it left as they were, and every
@@ -1667,7 +1816,7 @@ function MarketplacePackagePageBody() {
                 {localResult.sampleData.outcome.details.length > 0 ? (
                   <details className="mt-1" data-testid="install-sample-data-problem-details">
                     <summary className="cursor-pointer select-none">{t('marketplace.detail.sampleDataProblemDetails')}</summary>
-                    <ul className="mt-1 max-h-48 list-disc space-y-0.5 overflow-y-auto break-words pl-5 text-xs">
+                    <ul className="mt-1 max-h-48 list-disc space-y-0.5 overflow-y-auto break-words ps-5 text-xs">
                       {localResult.sampleData.outcome.details.map((message, i) => (
                         <li key={i}>{message}</li>
                       ))}
@@ -1685,7 +1834,7 @@ function MarketplacePackagePageBody() {
                 disabled={sampleDataBusy !== null}
                 data-testid="install-sample-data-clear"
               >
-                <Trash2 className="h-4 w-4 mr-1.5" aria-hidden="true" />
+                <Trash2 className="h-4 w-4 me-1.5" aria-hidden="true" />
                 {t('marketplace.detail.purgeSampleData')}
               </Button>
             ) : null}
@@ -1698,7 +1847,7 @@ function MarketplacePackagePageBody() {
         {localResult.unmanaged && localResult.unmanaged.strippedLocks.length > 0 ? (
           <div className="mt-2 whitespace-normal" data-testid="unmanaged-stripped-locks">
             <p>{t('marketplace.install.unmanagedStrippedLocks')}</p>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            <ul className="mt-1 list-disc space-y-0.5 ps-5">
               {localResult.unmanaged.strippedLocks.map((entry, i) => (
                 <li key={`${entry.type}.${entry.name}.${i}`}>
                   <code className="font-mono text-xs">{entry.type}.{entry.name}</code>
@@ -1736,6 +1885,55 @@ function MarketplacePackagePageBody() {
     </div>
   );
 
+  // What this environment knows of an installed package without the catalog:
+  // drawn where the runtime has no marketplace (objectui#11627), and where the
+  // marketplace does not answer with this package (objectstack#45302).
+  const hereId = localInstall?.manifestId ?? (cloudInstall || cloudCopy ? packageId ?? null : null);
+  const installedHereView = (
+    <>
+      {hereId && !namingHere && (
+        <div className="flex items-start gap-5 flex-wrap sm:flex-nowrap rounded-2xl border bg-gradient-to-br from-primary/5 via-background to-background p-6 sm:p-8">
+          <PackageIcon
+            displayName={runningName}
+            manifestId={hereId}
+            className="h-20 w-20 rounded-2xl shadow-sm ring-1 ring-border shrink-0"
+            initialClassName="text-3xl font-bold"
+          />
+          <div className="flex-1 min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight truncate">{runningName ?? hereId}</h1>
+            <div className="text-sm text-muted-foreground mt-2 flex flex-wrap items-center gap-1.5">
+              {runningHere?.name && <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-muted">{hereId}</code>}
+              {localInstalledBadge}
+              {cloudInstalledBadge}
+              {!localInstall && !cloudInstall && cloudCopy && <UnmanagedCopyBadge copy={cloudCopy} />}
+              {runningHere && !runningHere.enabled && (
+                <Badge variant="outline" data-testid="marketplace-package-disabled">{t('marketplace.detail.disabledBadge')}</Badge>
+              )}
+            </div>
+            {localNotLoadedReason}
+            {runningHere?.description && (
+              <p className="text-sm sm:text-base text-foreground/80 mt-3 max-w-2xl leading-relaxed">{packageDescription(runningHere)}</p>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0 self-start">
+            {localMenuWith()}
+            {cloudMenu}
+            {!localInstall && !cloudInstall && cloudCopy && <UnmanagedCopyAction copy={cloudCopy} apps={servedApps} />}
+          </div>
+        </div>
+      )}
+      {notLoadedNotice}
+      {openAddressesNow}
+      {marketplaceEnabled && hereId && hostedOpenAddresses}
+      {sampleDataNote}
+      {installedSuggestions(hereId, false)}
+      {localResultNote(null)}
+      {purgeConfirmDialog}
+      {earlierSampleDataDialog}
+      {leaveBanner}
+    </>
+  );
+
   // A CONFIGURATION CONCLUSION, not a load failure -- the same informational
   // state the catalog page renders, so the two pages stop disagreeing about the
   // same runtime (`2573ff434`). Reached by a pasted or bookmarked package URL,
@@ -1761,32 +1959,7 @@ function MarketplacePackagePageBody() {
     if (!(supportsLocal && isAdmin && (localInstall || localResult))) return <MarketplaceDisabled />;
     return (
       <div className="mx-auto w-full max-w-6xl flex flex-col gap-6 p-4 sm:p-6">
-        {localInstall && (
-          <div className="flex items-start gap-5 flex-wrap sm:flex-nowrap rounded-2xl border bg-gradient-to-br from-primary/5 via-background to-background p-6 sm:p-8">
-            <PackageIcon
-              manifestId={localInstall.manifestId}
-              className="h-20 w-20 rounded-2xl shadow-sm ring-1 ring-border shrink-0"
-              initialClassName="text-3xl font-bold"
-            />
-            <div className="flex-1 min-w-0">
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight truncate">{localInstall.manifestId}</h1>
-              <div className="text-sm text-muted-foreground mt-2 flex flex-wrap items-center gap-1.5">
-                {localInstalledBadge}
-              </div>
-              {localNotLoadedReason}
-            </div>
-            <div className="flex items-center gap-2 shrink-0 self-start">
-              {localMenuWith()}
-            </div>
-          </div>
-        )}
-        {notLoadedNotice}
-        {sampleDataNote}
-        {installedSuggestions(localInstall?.manifestId ?? null, false)}
-        {localResultNote(null)}
-        {purgeConfirmDialog}
-        {earlierSampleDataDialog}
-        {leaveBanner}
+        {installedHereView}
         <MarketplaceDisabled />
       </div>
     );
@@ -1824,7 +1997,12 @@ function MarketplacePackagePageBody() {
 
   if (!isAdmin) return <MarketplaceAccessDenied />;
 
-  if (loading) {
+  // Without the catalog's answer the page is about what is installed here, so
+  // it waits for that reading before it says a package was not found.
+  const catalogFailed = !loading && (!!error || !data);
+  const readingHere = catalogFailed && (namingHere || (!hereId && !localResult
+    && ((supportsLocal && !localRead) || (unlisted && cloudProbedFor !== packageId))));
+  if (loading || readingHere) {
     return (
       <div className="mx-auto w-full max-w-6xl flex flex-col gap-6 p-4 sm:p-6">
         <Skeleton className="h-8 w-32" />
@@ -1839,17 +2017,28 @@ function MarketplacePackagePageBody() {
       <div className="mx-auto w-full max-w-6xl flex flex-col gap-6 p-4 sm:p-6">
         {/* Sized to its words, as on the loaded page: stretched across the
             row it would run under the shell's corner Ask AI button. */}
-        <Button variant="ghost" size="sm" className="self-start -ml-2 text-muted-foreground hover:text-foreground" onClick={() => navigate(`${basePath}/system/marketplace`)}>
-          <ArrowLeft className="h-4 w-4 mr-1.5" aria-hidden="true" />
+        <Button variant="ghost" size="sm" className="self-start -ms-2 text-muted-foreground hover:text-foreground" onClick={() => navigate(`${basePath}/system/marketplace`)}>
+          <ArrowLeft className="h-4 w-4 me-1.5" aria-hidden="true" />
           {t('marketplace.back')}
         </Button>
-        <div className="flex items-start gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm">
-          <AlertCircle className="h-4 w-4 mt-0.5 text-destructive" aria-hidden="true" />
-          <div>
-            <div className="font-medium text-destructive">{t('marketplace.load.packageFailed')}</div>
-            <div className="text-muted-foreground mt-1">{error ?? t('marketplace.load.notFound')}</div>
+        {installedHereView}
+        {unlisted && hereId ? (
+          <p className="flex items-start gap-2 text-sm text-muted-foreground" data-testid="marketplace-package-unlisted">
+            <Info className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
+            {t('marketplace.detail.unlisted')}
+          </p>
+        ) : !(unlisted && localResult) && (
+          <div className="flex items-start gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm">
+            <AlertCircle className="h-4 w-4 mt-0.5 text-destructive" aria-hidden="true" />
+            <div>
+              <div className="font-medium text-destructive">{t('marketplace.load.packageFailed')}</div>
+              {/* The catalog's "not found" is the server's word; the page says it
+                  in the reader's language, unless the ledger could not be read
+                  and the app may be installed after all. */}
+              <div className="text-muted-foreground mt-1">{(unlisted ? localRead?.error : error) ?? t('marketplace.load.notFound')}</div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     );
   }
@@ -2057,7 +2246,7 @@ function MarketplacePackagePageBody() {
       size="lg"
       className="min-w-[8rem]"
     >
-      <Download className="h-4 w-4 mr-1.5" aria-hidden="true" />
+      <Download className="h-4 w-4 me-1.5" aria-hidden="true" />
       {primaryAction.label}
     </Button>
   );
@@ -2100,7 +2289,7 @@ function MarketplacePackagePageBody() {
   const reinstallMenuItem = (
     <>
       <DropdownMenuItem onSelect={doInstallLocal} disabled={primaryDisabled} data-testid="marketplace-menu-reinstall">
-        <Download className="h-4 w-4 mr-2" aria-hidden="true" />
+        <Download className="h-4 w-4 me-2" aria-hidden="true" />
         {t('marketplace.action.reinstall')}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
@@ -2109,8 +2298,8 @@ function MarketplacePackagePageBody() {
 
   return (
     <div className="mx-auto w-full max-w-6xl flex flex-col gap-6 p-4 sm:p-6">
-      <Button variant="ghost" size="sm" className="self-start -ml-2 text-muted-foreground hover:text-foreground" onClick={() => navigate(`${basePath}/system/marketplace`)}>
-        <ArrowLeft className="h-4 w-4 mr-1.5" aria-hidden="true" />
+      <Button variant="ghost" size="sm" className="self-start -ms-2 text-muted-foreground hover:text-foreground" onClick={() => navigate(`${basePath}/system/marketplace`)}>
+        <ArrowLeft className="h-4 w-4 me-1.5" aria-hidden="true" />
         {t('marketplace.back')}
       </Button>
 
@@ -2152,12 +2341,7 @@ function MarketplacePackagePageBody() {
             )}
             {pkg.license && <Badge variant="outline" className="font-normal">{pkg.license}</Badge>}
             {localInstalledBadge}
-            {!localInstall && cloudInstalledVersion && (
-              <Badge variant="default" className="bg-green-600 hover:bg-green-600 gap-1">
-                <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                {t('marketplace.detail.installedV', { version: cloudInstalledVersion })}
-              </Badge>
-            )}
+            {cloudInstalledBadge}
             {hostedCopy && <UnmanagedCopyBadge copy={hostedCopy} />}
             {cloudUpdateAvailable && latestVersion && <UpdateAvailableBadge version={latestVersion} />}
           </div>
@@ -2192,44 +2376,13 @@ function MarketplacePackagePageBody() {
               ? <UnmanagedCopyAction copy={hostedCopy} apps={servedApps} />
               : primaryControl}
           {localMenuWith(localUpToDate ? reinstallMenuItem : null)}
-          {/* Reseed / purge still POST cross-origin to the control plane, which
-              the browser blocks on a tenant subdomain. Only offer them when the
-              runtime IS the cloud (same-origin). On tenants the install state is
-              still detected — the CTA flips to "Installed" — we just hide the
-              sample-data actions until they route through a same-origin proxy. */}
-          {!localInstall && cloudInstall && !getRuntimeConfig().cloudUrl && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="lg" className="px-2.5" aria-label={t('marketplace.detail.moreOptions')}>
-                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuItem onSelect={doReseedSampleData} disabled={sampleDataBusy !== null || cloudSampleDataRefused}>
-                  {sampleDataBusy === 'reseed'
-                    ? <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" />
-                    : <Database className="h-4 w-4 mr-2" aria-hidden="true" />}
-                  {cloudInstall.withSampleData
-                    ? t('marketplace.detail.reseedAgain')
-                    : t('marketplace.detail.addSampleData')}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={() => setPurgeConfirm({ target: 'cloud' })}
-                  disabled={sampleDataBusy !== null || cloudSampleDataRefused || !cloudInstall.withSampleData}
-                  className="text-destructive focus:text-destructive"
-                >
-                  {sampleDataBusy === 'purge'
-                    ? <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" />
-                    : <Trash2 className="h-4 w-4 mr-2" aria-hidden="true" />}
-                  {t('marketplace.detail.purgeSampleData')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
+          {cloudMenu}
         </div>
       </div>
 
       {notLoadedNotice}
+      {openAddressesNow}
+      {!installOpen && hostedOpenAddresses}
       {sampleDataNote}
 
       {!installOpen && deployNote}
@@ -2294,12 +2447,12 @@ function MarketplacePackagePageBody() {
                         </span>
                       </div>
                       {codePluginsRefused && v.contains_code && (
-                        <p className="pl-5 text-xs text-muted-foreground">
+                        <p className="ps-5 text-xs text-muted-foreground">
                           {t('marketplace.detail.notInstallableHostedReason')}
                         </p>
                       )}
                       {v.release_notes && v.release_notes.trim() && (
-                        <MarkdownText source={v.release_notes.trim()} size="compact" className="pl-5" />
+                        <MarkdownText source={v.release_notes.trim()} size="compact" className="ps-5" />
                       )}
                     </li>
                   ))}
@@ -2535,7 +2688,7 @@ function MarketplacePackagePageBody() {
               {(getCloudHomeUrl() ?? cloudConsoleUrl()) ? (
                 <a href={getCloudHomeUrl() ?? cloudConsoleUrl()} target="_blank" rel="noopener noreferrer">
                   <Button variant="outline" size="sm" className="w-full">
-                    <ExternalLink className="h-4 w-4 mr-1.5" aria-hidden="true" />
+                    <ExternalLink className="h-4 w-4 me-1.5" aria-hidden="true" />
                     {t('marketplace.action.openOnCloud')}
                   </Button>
                 </a>
@@ -2673,6 +2826,7 @@ function MarketplacePackagePageBody() {
               {installResult.message}
             </div>
           ))}
+          {(deploy || served.state || installResult?.landed) && hostedOpenAddresses}
 
           {/* ADR-0090 D5 — after a successful install into THIS runtime,
               surface the package's suggested audience bindings for the admin

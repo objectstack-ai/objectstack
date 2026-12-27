@@ -42,6 +42,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import '@objectstack/metadata';
+import { isAuthzStoreUnavailableError } from '@objectstack/core';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
@@ -91,6 +93,8 @@ interface Harness {
  */
 function makeDispatcher(
     security: 'granting' | 'refusing' | 'throwing' | 'partial' | 'absent',
+    automation: Record<string, unknown> = {},
+    more: Record<string, unknown> = {},
 ): Harness {
     const explainCalls: ExplainCall[] = [];
     const getRun = vi.fn(async () => PAUSED_RUN as unknown);
@@ -123,7 +127,9 @@ function makeDispatcher(
             getSuspendedScreen,
             getFlow: async (name: string) => ({ name, nodes: [] }),
             getActionDescriptors: () => [{ type: 'notify', source: 'builtin' }],
+            ...automation,
         },
+        ...more,
     };
     if (security === 'partial') {
         // A security service that predates / omits `explain` — resolvable, but
@@ -133,7 +139,11 @@ function makeDispatcher(
         services.security = { explain };
     }
 
-    const resolve = (name: string): unknown => services[name];
+    const resolve = (name: string): unknown => {
+        const service = services[name];
+        if (service instanceof Error) throw service;
+        return service;
+    };
     const kernel = {
         getService: resolve,
         getServiceAsync: async (name: string) => resolve(name),
@@ -392,5 +402,115 @@ describe('#7900 — /automation run-state reads require the sys_automation_run r
         expect(codeOf(response)).toBe('UNAUTHENTICATED');
         expect((response as any).status).toBe(401);
         expect(h.explainCalls).toHaveLength(0);
+    });
+});
+
+describe('[ADR-0093 D8.1] who reads a flow\'s runs is a member of their organization', () => {
+    const ctx = (executionContext: Record<string, unknown>): HttpProtocolContext =>
+        ({ request: {}, executionContext } as HttpProtocolContext);
+    /** A holder of the grant who is a member of `organizations`. */
+    const member = (...organizations: string[]) => ctx({ userId: 'user_1', accessible_org_ids: organizations });
+    const DOORS = ['approval_flow/runs', 'approval_flow/runs/run_7'];
+    const ask = async (h: Harness, path: string, context: HttpProtocolContext, query?: Record<string, unknown>) => {
+        const { response } = await h.dispatcher.handleAutomation(path, 'GET', undefined, context, query);
+        return response as any;
+    };
+    /** The narrowed reads of a service whose one run is `org_a`'s, and what they were asked. */
+    function narrowing(more: Record<string, unknown> = {}) {
+        const asked: Array<Array<string | null>> = [];
+        const listed: unknown[][] = [];
+        const runReadsWithin = vi.fn((organizations: ReadonlyArray<string | null>) => {
+            asked.push([...organizations]);
+            const own = organizations.includes('org_a');
+            return {
+                listRunsPage: async (...args: unknown[]) => { listed.push(args); return { runs: own ? [PAUSED_RUN] : [], hasMore: own }; },
+                getRun: async (runId: string) => (own && runId === 'run_7' ? PAUSED_RUN : null),
+            };
+        });
+        return { h: makeDispatcher('granting', { runReadsWithin }, more), asked, listed };
+    }
+
+    it('hands the caller\'s organizations over, and serves what the narrowed reads answer', async () => {
+        const { h, asked, listed } = narrowing();
+        expect(payloadOf(await ask(h, DOORS[0], member('org_b', 'org_a'), { limit: '5', status: 'paused' }))).toEqual({ runs: [PAUSED_RUN], hasMore: true });
+        expect(payloadOf(await ask(h, DOORS[1], member('org_b', 'org_a')))).toEqual(PAUSED_RUN);
+        expect(asked).toEqual([['org_b', 'org_a', null], ['org_b', 'org_a', null]]);
+        expect(listed).toEqual([['approval_flow', { limit: 5, status: 'paused' }]]);
+        // The reads that take no organizations are not asked for a member.
+        expect(h.getRun).not.toHaveBeenCalled();
+        expect(h.listRunsPage).not.toHaveBeenCalled();
+    });
+
+    it('another organization\'s run is answered as an unknown id is, and lists none', async () => {
+        const { h } = narrowing();
+        for (const context of [member('org_b'), member()]) {
+            expect(payloadOf(await ask(h, DOORS[0], context))).toEqual({ runs: [], hasMore: false });
+            const foreign = await ask(h, DOORS[1], context);
+            expect([foreign.status, codeOf(foreign)]).toEqual([404, 'RUN_NOT_FOUND']);
+            const unknown = await ask(h, 'approval_flow/runs/run_unknown', member('org_a'));
+            expect(JSON.stringify(foreign).split('run_7').join('RUN')).toBe(JSON.stringify(unknown).split('run_unknown').join('RUN'));
+        }
+    });
+
+    it('an active organization is no membership of it', async () => {
+        const { h, asked } = narrowing();
+        const context = ctx({ userId: 'user_1', tenantId: 'org_a', accessible_org_ids: ['org_b'], posture: 'TENANT_ADMIN' });
+        expect((await ask(h, DOORS[1], context)).status).toBe(404);
+        expect(asked).toEqual([['org_b', null]]);
+    });
+
+    it('the grant and the run speak of one organization: under `isolated`, the active one and no run that names none', async () => {
+        const tenancy = { posture: 'isolated' };
+        const of = (tenantId?: string) => ctx({ userId: 'user_1', tenantId, accessible_org_ids: ['org_a', 'org_b'] });
+        const active = narrowing({ tenancy });
+        expect(payloadOf(await ask(active.h, DOORS[1], of('org_a')))).toEqual(PAUSED_RUN);
+        expect((await ask(active.h, DOORS[1], of('org_b'))).status).toBe(404);
+        expect(payloadOf(await ask(active.h, DOORS[0], of('org_b')))).toEqual({ runs: [], hasMore: false });
+        expect(payloadOf(await ask(active.h, DOORS[0], of()))).toEqual({ runs: [], hasMore: false });
+        expect(active.asked).toEqual([['org_a'], ['org_b'], ['org_b'], []]);
+    });
+
+    it('a posture that cannot be read serves no run', async () => {
+        const { h, asked } = narrowing({ tenancy: new Error('tenancy down') });
+        for (const path of DOORS) {
+            await expect(ask(h, path, member('org_a')), path).rejects.toSatisfy(isAuthzStoreUnavailableError);
+        }
+        expect(asked).toEqual([]);
+    });
+
+    it('a service without `runReadsWithin` serves no member: the list says so, and no run is found', async () => {
+        for (const context of [member('org_a'), member()]) {
+            const h = makeDispatcher('granting');
+            const list = await ask(h, DOORS[0], context);
+            expect([list.status, codeOf(list)]).toEqual([501, 'NOT_IMPLEMENTED']);
+            expect(list.body.error.message).toContain('runReadsWithin');
+            const byId = await ask(h, DOORS[1], context);
+            expect([byId.status, codeOf(byId)]).toEqual([404, 'RUN_NOT_FOUND']);
+            expect(h.getRun).not.toHaveBeenCalled();
+            expect(h.listRunsPage).not.toHaveBeenCalled();
+        }
+    });
+
+    it.each([
+        ['the system', { userId: 'usr_system', isSystem: true, accessible_org_ids: [] }],
+        ['platform standing', { userId: 'usr_admin', posture: 'PLATFORM_ADMIN', accessible_org_ids: [] }],
+    ])('%s is served by the unnarrowed reads, with or without `runReadsWithin`', async (_name, executionContext) => {
+        const narrowed = narrowing();
+        for (const h of [narrowed.h, makeDispatcher('granting')]) {
+            expect(payloadOf(await ask(h, DOORS[0], ctx(executionContext)))).toEqual({ runs: [PAUSED_RUN], hasMore: false });
+            expect(payloadOf(await ask(h, DOORS[1], ctx(executionContext)))).toEqual(PAUSED_RUN);
+            expect(h.getRun).toHaveBeenCalledWith('run_7');
+        }
+        expect(narrowed.asked).toEqual([]);
+    });
+
+    it('the grant is asked first: a member without it is refused, and no run is read', async () => {
+        const runReadsWithin = vi.fn();
+        const h = makeDispatcher('refusing', { runReadsWithin });
+        for (const path of DOORS) {
+            const answer = await ask(h, path, member('org_a'));
+            expect([answer.status, codeOf(answer)]).toEqual([403, 'PERMISSION_DENIED']);
+        }
+        expect(runReadsWithin).not.toHaveBeenCalled();
     });
 });

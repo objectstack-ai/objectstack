@@ -2498,6 +2498,11 @@ export type UndeclaredColumnReading = 'type-blind' | 'as-written';
  * ({@link UndeclaredColumnReading}), so each strategy states which seam owns the
  * column's type rather than inheriting one silent default.
  *
+ * [ADR-0053 D-D1 items 13-14] `timezone` is the zone a bare day is read in on a
+ * column the hook DECLARES `datetime`: the query's own, else the context's
+ * ({@link queryDayZone}). A column the hook cannot name never takes it, whatever
+ * `undeclared` says.
+ *
  * This reader is the whole of the whole-day rule on the strategies' `where`,
  * measure-filter, dataset-scope and `dateRange` positions: no strategy keeps a
  * whole-day copy of its own since #5930 step 4.
@@ -2506,17 +2511,30 @@ export function declaredDatetimeLowering(
   ctx: StrategyContext,
   target: (member: string) => { object: string; field: string },
   undeclared: UndeclaredColumnReading,
+  timezone: string | undefined,
 ): FilterLoweringOptions {
   const declared = (ctx as DatasetScopedStrategyContext).declaredFieldType;
   if (typeof declared !== 'function') return undeclared === 'type-blind' ? TYPE_BLIND : NO_DATETIME_COLUMNS;
+  const typeOf = (member: string): string | undefined => {
+    const { object, field } = target(member);
+    return declared.call(ctx, object, field);
+  };
   return {
     isDatetimeColumn: (member) => {
-      const { object, field } = target(member);
-      const type = declared.call(ctx, object, field);
+      const type = typeOf(member);
       if (typeof type !== 'string' || type === '') return undeclared === 'type-blind';
       return type === 'datetime';
     },
+    ...(timezone ? { dayZone: { timezone, isDeclaredDatetimeColumn: (member) => typeOf(member) === 'datetime' } } : {}),
   };
+}
+
+/**
+ * [ADR-0053 D-D1 item 14] The zone a query's bare days are read in: the one it
+ * names for itself, the zone its buckets are in, else its context's.
+ */
+export function queryDayZone(query: { timezone?: string }, ctx: StrategyContext): string | undefined {
+  return query.timezone || ctx.context?.timezone;
 }
 
 /**

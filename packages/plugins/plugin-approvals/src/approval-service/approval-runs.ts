@@ -39,6 +39,7 @@ import { PackageScopedNameRefusedError } from '@objectstack/core';
 import { declaredUserMessage, strandedDecisionFailure } from '@objectstack/types';
 import type { ApprovalSentenceRender } from '../admin-rescue-note.js';
 import { ranArmedBody as runRanArmedBody } from '../run-body-witness.js';
+import { APPROVAL_REVISE_CORRELATION_PREFIX } from '../approval-revise-node.js';
 import { sendBackNodeOf, sendBackRefused } from './send-back-offer.js';
 import type {
   ApprovalResumeSurface,
@@ -64,6 +65,26 @@ import { RejectPathNotice } from './reject-path-notice.js';
 import { BranchMissingError, branchesNotNaming, WAITING_REQUEST_FLOW } from './decision-branch.js';
 import { VOIDED_RUN_CHAIN_MAX_HOPS } from './limits.js';
 import { REQUEST_ID_PREFIX } from './request-transition.js';
+import { type PageRunFlows, readPageRunFlows } from './page-run-flows.js';
+
+/** Where a resubmit may resume its run ({@link ApprovalRuns.reviseWindowsOf}). */
+export interface ResubmitWindows {
+  /** The ids of the nodes that are its revise window. */
+  readonly nodes: readonly string[];
+  /** The run goes on in a stored flow with no `approval_revise` step, so `nodes` are steps of another type. */
+  readonly stored: boolean;
+}
+
+const NO_WINDOW: ResubmitWindows = { nodes: [], stored: false };
+
+/** The node types that are no revise window of a stored flow: an approval step, and a step that waits for another run. */
+const NEVER_A_STORED_WINDOW: ReadonlySet<unknown> = new Set(['approval', 'subflow', 'map']);
+
+/** The `correlation` of a pause that waits for a request, a revise window or another run. */
+const NEVER_AT_A_STORED_WINDOW = new RegExp(`^(${REQUEST_ID_PREFIX}_|${APPROVAL_REVISE_CORRELATION_PREFIX}|subflow:|map:)`);
+
+/** Where a run waits; `paused` is absent where that cannot be told. */
+interface RunPause { paused?: boolean; nodeId?: string; correlation?: string }
 
 /** What `ApprovalService` hands its one {@link ApprovalRuns}. */
 export interface ApprovalRunsDeps {
@@ -89,14 +110,45 @@ export interface ApprovalRunsDeps {
  */
 export type RecallEndingRuns = BranchMissingError | 'revise-window';
 
+/**
+ * The runs of an approval that opens no further request: `newerRequest` is the
+ * one a newer approval was decided on. Or, with `flow`, those that go on after
+ * an approval that is over: the one a newer approval opened.
+ */
+export interface RunsStoppedByNewer { newerRequest: string; flow?: boolean }
+
+/** A resume of a recorded outcome that is under way, as the judge of the resume reads it and answers on it. */
+export interface RecordedResume {
+  /** The run was put back at a step that was decided before. */
+  putBack: boolean;
+  /** Why the run was ended instead. */
+  ended?: string;
+}
+
+/**
+ * [#43127] Who can recall a request whose run cannot be moved on. Every action
+ * but a resubmit is on a `pending` request, which an administrator can recall
+ * too; a resubmit is on a `returned` one, which only its submitter can
+ * (`ApprovalService.recall`).
+ */
+function recallWayOut(decision: string | undefined): string {
+  return decision === 'resubmit'
+    ? 'Only its submitter can recall the request.'
+    : 'An administrator can recall the request to release the record.';
+}
+
 export class ApprovalRuns {
   private readonly automationSlot: () => ApprovalResumeSurface | undefined;
   private readonly logger?: ApprovalServiceOptions['logger'];
   private readonly journalStrandedContinuation: ApprovalRunsDeps['journalStrandedContinuation'];
   /** Has {@link resumedFlow} said that the attached engine cannot name the body a run goes on in? Said once per service. */
   private saidEngineLacksRunFlow = false;
+  /** The flows, by package and name, {@link reviseWindowsOf} has said resume a stored window. */
+  private readonly saidStoredWindow = new Set<string>();
 
   private readonly rejectPath: RejectPathNotice;
+  /** The recorded outcomes that are resuming their runs in this process, by run ({@link resumeRecordedOutcome}). */
+  readonly recordedResumes = new Map<string, RecordedResume>();
 
   constructor(deps: ApprovalRunsDeps) {
     this.automationSlot = deps.automation;
@@ -221,6 +273,7 @@ export class ApprovalRuns {
   async requestFlowSlot(
     name: string,
     request: { packageId?: unknown; runId?: unknown; runKey?: string },
+    page?: PageRunFlows,
   ): Promise<{ packageId: string | null; key: string } | WithdrawnRequestFlow | undefined> {
     const automation = this.automation;
     if (typeof automation?.getFlowSlots !== 'function' || typeof automation.flowSlotKey !== 'function') return undefined;
@@ -236,7 +289,8 @@ export class ApprovalRuns {
       const lone = await this.lonePackagelessSlot(name, slots);
       if (lone) return lone;
       try {
-        key = (await automation.suspensionOf?.(request.runId))?.flowName ?? (await automation.getRun?.(request.runId))?.flowName;
+        const parked = page ? page.of(request.runId) : await automation.suspensionOf?.(request.runId);
+        key = (parked && 'flowName' in parked ? parked.flowName : undefined) ?? (await automation.getRun?.(request.runId))?.flowName;
       } catch { /* unread: the bare name decides */ }
     }
     const filed = slots.filter((slot) => slot.key === key);
@@ -280,8 +334,8 @@ export class ApprovalRuns {
    * the name either, the answer the bare read gives a deleted flow; else
    * refused, `409 RESOURCE_CONFLICT` naming every holder, and nothing read.
    */
-  async requestFlow(raw: any, name: string): Promise<any | null> {
-    const slot = await this.requestFlowSlot(name, { packageId: raw?.process_package, runId: raw?.flow_run_id });
+  async requestFlow(raw: any, name: string, page?: PageRunFlows): Promise<any | null> {
+    const slot = await this.requestFlowSlot(name, { packageId: raw?.process_package, runId: raw?.flow_run_id }, page);
     if (isWithdrawnRequestFlow(slot)) {
       if (slot.holders.length === 0) return null;
       throw new PackageScopedNameRefusedError(withdrawnRequestFlowRefusal(name, slot));
@@ -304,10 +358,16 @@ export class ApprovalRuns {
    *
    * FAIL-CLOSED: a run whose body cannot be read is refused, `409
    * INVALID_STATE`, before its caller has written anything.
+   *
+   * [#43126] `page` is a list's one read of its rows' runs
+   * ({@link readPageRunFlows}), which has already told what it could not read.
    */
-  private async resumedFlow(raw: any, name: string): Promise<any | null> {
-    const named = await this.requestFlow(raw, name);
+  private async resumedFlow(raw: any, name: string, page?: PageRunFlows): Promise<any | null> {
     const runId = raw?.flow_run_id;
+    const paged = page && typeof runId === 'string' && runId !== '' ? page.of(runId) : undefined;
+    if (paged?.state === 'unread') throw this.runFlowUnread(raw);
+    const named = await this.requestFlow(raw, name, page);
+    if (paged) return (paged.state === 'waiting' ? paged.flow : undefined) ?? named;
     if (typeof runId !== 'string' || runId === '' || !this.automation) return named;
     if (typeof this.automation.suspendedRunFlow !== 'function') {
       if (!this.saidEngineLacksRunFlow) {
@@ -327,6 +387,11 @@ export class ApprovalRuns {
       });
       throw this.runFlowUnread(raw);
     }
+  }
+
+  /** [#43126] One read of the runs behind a page of requests, for each row's {@link assertReviseEdge}. */
+  readPage(raws: readonly any[]): Promise<PageRunFlows | undefined> {
+    return readPageRunFlows(this.automation, raws, this.logger);
   }
 
   /** The refusal of an action that needs the flow a waiting run goes on in while it cannot be read, before any write. */
@@ -457,15 +522,16 @@ export class ApprovalRuns {
    * [#42272] Both flow refusals carry the approver's sentence as `userMessage`
    * (in the reader's language with `render`; `send-back-offer.ts`), beside the
    * English `message`, unchanged. The served `viewer.can_send_back` asks this
-   * same check, so Send back is hidden wherever it refuses.
+   * same check, so Send back is hidden wherever it refuses. A list hands in
+   * `page`, its one read of the runs behind its rows ({@link readPage}).
    */
-  async assertReviseEdge(raw: any, nodeId: string | null, render?: ApprovalSentenceRender): Promise<void> {
+  async assertReviseEdge(raw: any, nodeId: string | null, render?: ApprovalSentenceRender, page?: PageRunFlows): Promise<void> {
     const processName = String(raw.process_name ?? '');
     const flowName = processName.startsWith('flow:') ? processName.slice('flow:'.length) : undefined;
     if (!flowName || !nodeId || typeof this.automation?.getFlow !== 'function') {
       throw new Error('VALIDATION_FAILED: send-back requires the owning flow definition (automation engine unavailable)');
     }
-    const flow: any = await this.resumedFlow(raw, flowName);
+    const flow: any = await this.resumedFlow(raw, flowName, page);
     const reviseEdges = Array.isArray(flow?.edges)
       ? flow.edges.filter((e: any) => e?.source === nodeId && e?.label === APPROVAL_BRANCH_LABELS.revise)
       : [];
@@ -545,6 +611,75 @@ export class ApprovalRuns {
     }
   }
 
+  /** The nodes of `flow` the `revise` out-edges of the approval node `nodeId` lead to, that `isWindow` takes by their type. */
+  private static reviseTargetsIn(flow: any, nodeId: string, isWindow: (type: unknown) => boolean): string[] {
+    const typeOf = new Map<string, unknown>(
+      (Array.isArray(flow?.nodes) ? flow.nodes : []).map((n: any) => [n?.id, n?.type]),
+    );
+    return Array.from(new Set<string>(
+      (Array.isArray(flow?.edges) ? flow.edges : [])
+        .filter((e: any) => e?.source === nodeId && e?.label === APPROVAL_BRANCH_LABELS.revise)
+        .map((e: any) => e.target)
+        .filter((t: unknown) => typeof t === 'string' && typeOf.has(t) && isWindow(typeOf.get(t))),
+    ));
+  }
+
+  /** The revise windows `flow` has for the approval node `nodeId`: the `approval_revise` nodes its `revise` out-edges lead to. */
+  private static reviseWindowsIn(flow: any, nodeId: string): string[] {
+    return ApprovalRuns.reviseTargetsIn(flow, nodeId, (type) => type === APPROVAL_REVISE_NODE_TYPE);
+  }
+
+  /**
+   * The revise windows a resubmit of `raw` may resume, in the flow body its
+   * run goes on in.
+   *
+   * A stored flow with no `approval_revise` step at all is resumed as before
+   * (`stored`): its window is the step its `revise` edge leads to, and no
+   * approval step and no step that waits for another run is one. Said once per
+   * flow.
+   *
+   * FAIL-CLOSED: a body that cannot be read, or is not there, says nothing about
+   * its windows, so the resubmit is refused, `409 INVALID_STATE`, before anything is written.
+   * An engine without the read names no window: the resubmit is refused at
+   * every pause that engine can tell of.
+   */
+  async reviseWindowsOf(raw: any): Promise<ResubmitWindows> {
+    const nodeId = sendBackNodeOf(raw);
+    const runId = raw?.flow_run_id;
+    if (!nodeId || !runId || typeof this.automation?.suspendedRunFlow !== 'function') return NO_WINDOW;
+    let flow: any;
+    try {
+      flow = await this.automation.suspendedRunFlow(String(runId));
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] could not read the revise window of a waiting run — the resubmit is refused, and can be sent again', {
+        request: raw?.id, run: runId, error: err?.message ?? String(err),
+      });
+      throw this.runFlowUnread(raw);
+    }
+    if (!Array.isArray(flow?.nodes)) {
+      throw new Error(
+        `INVALID_STATE: there is no flow that run '${runId}' behind request ${raw.id} could resume on. Nothing was recorded. ` +
+        'Read the request again: while it is still returned, sending it again does not help, and a recall ends it.',
+      );
+    }
+    if (flow.nodes.some((n: any) => n?.type === APPROVAL_REVISE_NODE_TYPE)) {
+      return { nodes: ApprovalRuns.reviseWindowsIn(flow, nodeId), stored: false };
+    }
+    const name = String(flow.name ?? raw.process_name);
+    const packageId = raw.process_package || null;
+    const key = JSON.stringify([packageId, name]);
+    if (!this.saidStoredWindow.has(key)) {
+      this.saidStoredWindow.add(key);
+      this.logger?.warn?.(
+        `[approvals] flow '${name}' has no '${APPROVAL_REVISE_NODE_TYPE}' step, so a resubmit resumes the step its 'revise' edge leads to. ` +
+        `Resubmit or recall the requests already returned there, then make that step an '${APPROVAL_REVISE_NODE_TYPE}' node: ` +
+        'send-back is refused without one, and for a request still returned at the step you replaced a recall may be the only way to end it.',
+        { request: raw.id, run: runId, package: packageId },
+      );
+    }
+    return { nodes: ApprovalRuns.reviseTargetsIn(flow, nodeId, (type) => !NEVER_A_STORED_WINDOW.has(type)), stored: true };
+  }
+
   /**
    * WHERE the pause a recorded continuation was refused on actually sits
    * (#15389) — the expected node guard 3 compares the run's parked node against.
@@ -621,17 +756,7 @@ export class ApprovalRuns {
       );
     }
     const flow: any = await this.resumedFlow(raw, flowName);
-    const nodeTypeById = new Map<string, string>(
-      (Array.isArray(flow?.nodes) ? flow.nodes : [])
-        .filter((n: any) => typeof n?.id === 'string')
-        .map((n: any) => [n.id as string, typeof n.type === 'string' ? n.type : '']),
-    );
-    const windows = Array.from(new Set(
-      (Array.isArray(flow?.edges) ? flow.edges : [])
-        .filter((e: any) => e?.source === ownNode && e?.label === APPROVAL_BRANCH_LABELS.revise)
-        .map((e: any) => (typeof e?.target === 'string' ? e.target : ''))
-        .filter((t: string) => t && nodeTypeById.get(t) === APPROVAL_REVISE_NODE_TYPE),
-    )) as string[];
+    const windows = ApprovalRuns.reviseWindowsIn(flow, ownNode);
     if (windows.length !== 1) {
       throw new Error(
         `INVALID_STATE: ${signal.what} on request ${requestId} was issued from the revise window that ` +
@@ -707,6 +832,9 @@ export class ApprovalRuns {
    * caller verbatim, and this is not a wire member). `undefined` on every
    * other outcome, exactly like the surface member itself.
    *
+   * Every caller names the pause its signal answers (`correlation`), so the
+   * engine takes that one and no other the run has moved to since.
+   *
    * A rejection that went on along an out-edge with no label is told at `warn`
    * ({@link RejectPathNotice.rejection}): every door that rejects, the SLA
    * sweep included, resumes here. Read before the resume, which consumes the
@@ -714,7 +842,7 @@ export class ApprovalRuns {
    */
   async serviceResume(
     runId: string,
-    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string; deciderCredential?: DeciderCredential; chainEndedBy?: DeciderCredential } & Partial<ApprovalDecisionDelegation>,
+    signal: { output?: Record<string, unknown>; branchLabel?: string; correlation?: string; resumedBy?: string; impersonatedBy?: string; deciderCredential?: DeciderCredential; chainEndedBy?: DeciderCredential } & Partial<ApprovalDecisionDelegation>,
   ): Promise<SubflowParentStrandReport | undefined> {
     const unlabelled = signal.branchLabel === APPROVAL_BRANCH_LABELS.reject ? await this.unlabelledRejectStep(runId) : undefined;
     const result = await this.automation!.resume!(runId, { ...signal, [RESUME_AUTHORITY_SERVICE]: true });
@@ -772,7 +900,7 @@ export class ApprovalRuns {
    *    every decision in the tenant; the post-resume check still catches a real
    *    failure and reports it loudly.
    */
-  async assertRunResumable(runId: string | null | undefined, requestId: string): Promise<void> {
+  async assertRunResumable(runId: string | null | undefined, requestId: string, decision?: string): Promise<void> {
     if (!runId) return;
     if (typeof this.automation?.resume !== 'function') return;
     if (typeof this.automation?.hasSuspendedRun !== 'function') return;
@@ -793,53 +921,74 @@ export class ApprovalRuns {
       throw new Error(
         `RESUME_TARGET_LOST: the flow run '${runId}' behind request ${requestId} no longer exists ` +
         `(it was cancelled, or it paused in a process that did not persist suspended runs). ` +
-        `Nothing was recorded. An administrator can recall the request to release the record.`,
+        `Nothing was recorded. ${recallWayOut(decision)}`,
       );
     }
     if (lostCause !== undefined) {
       throw new Error(
         `RESUME_TARGET_LOST: the flow run '${runId}' behind request ${requestId} can never be resumed: ` +
         `${lostCause}. ` +
-        `Nothing was recorded. An administrator can recall the request to release the record.`,
+        `Nothing was recorded. ${recallWayOut(decision)}`,
       );
     }
   }
 
   /**
-   * [#42744] A request acts only on a run that waits on it. What the run waits
-   * on when that is not `requestId`, else `undefined`, also where it cannot be
-   * told.
+   * The pause the run is at: whether it is `paused`, the pause's node and its
+   * `correlation`. `paused` is absent where it cannot be told: the read failed
+   * (`error`), or the engine has no such read.
    */
-  private async otherRequestWaitedOn(
-    runId: string, requestId: string, decision?: string,
-  ): Promise<string | undefined> {
-    if (typeof this.automation?.suspensionOf !== 'function') return undefined;
-    let correlation: string | undefined;
+  private async pauseOf(runId: string): Promise<RunPause & { error?: string }> {
+    if (typeof this.automation?.suspensionOf !== 'function') return {};
     try {
-      correlation = (await this.automation.suspensionOf(runId))?.correlation;
+      const at = await this.automation.suspensionOf(runId);
+      return { paused: at !== undefined && at !== null, nodeId: at?.nodeId, correlation: at?.correlation };
     } catch (err: any) {
-      this.logger?.warn?.('[approvals] could not read which request the flow run waits on — proceeding', {
-        request: requestId, run: runId, error: err?.message ?? String(err),
-      });
-      return undefined;
+      return { error: err?.message ?? String(err) };
     }
-    if (!correlation || correlation === requestId) return undefined;
-    // The revise window's own pause names no request.
-    if (decision !== 'resubmit') return correlation;
-    return correlation.startsWith(`${REQUEST_ID_PREFIX}_`) ? correlation : undefined;
+  }
+
+  /**
+   * [#42744] A request acts only on a run that waits on it. What the run waits
+   * on, by the `correlation` of its pause, when that is not `requestId`, else
+   * `undefined`, also where it cannot be told. A resubmit waits at one of the
+   * revise `windows` of its request's step, and at no other pause: at the
+   * window's own `correlation`, or in a stored flow at the window's node, never
+   * at a pause that waits for a request, a revise window or another run.
+   */
+  private static otherThan(at: RunPause, requestId: string, decision?: string, windows: ResubmitWindows = NO_WINDOW): string | undefined {
+    const { correlation } = at;
+    if (decision === 'resubmit') {
+      if (!at.paused) return undefined;
+      const waitsHere = windows.stored
+        ? windows.nodes.some((w) => at.nodeId === w) && !NEVER_AT_A_STORED_WINDOW.test(correlation ?? '')
+        : windows.nodes.some((w) => correlation === `${APPROVAL_REVISE_CORRELATION_PREFIX}${w}`);
+      return waitsHere ? undefined : correlation || 'a pause that names nothing';
+    }
+    return !correlation || correlation === requestId ? undefined : correlation;
+  }
+
+  private warnPauseUnread(runId: string, requestId: string, error: string): void {
+    this.logger?.warn?.('[approvals] could not read which request the flow run waits on — proceeding', {
+      request: requestId, run: runId, error,
+    });
   }
 
   /**
    * [#42744] A request acts only on a run that waits on it: refuses with 409
    * `INVALID_STATE`, before anything is written.
    */
-  async assertRunWaitsOn(runId: string | null | undefined, requestId: string, decision?: string): Promise<void> {
+  async assertRunWaitsOn(
+    runId: string | null | undefined, requestId: string, decision?: string, windows?: ResubmitWindows,
+  ): Promise<void> {
     if (!runId) return;
-    const other = await this.otherRequestWaitedOn(runId, requestId, decision);
+    const at = await this.pauseOf(runId);
+    if (at.error !== undefined) this.warnPauseUnread(runId, requestId, at.error);
+    const other = ApprovalRuns.otherThan(at, requestId, decision, windows);
     if (other === undefined) return;
     throw new Error(
       `INVALID_STATE: the flow run '${runId}' does not wait on this request (${requestId}). `
-      + `Nothing was recorded. An administrator can recall the request to release the record.`,
+      + `Nothing was recorded. ${recallWayOut(decision)}`,
     );
   }
 
@@ -849,13 +998,47 @@ export class ApprovalRuns {
    * tells it at `error`.
    */
   async waitsElsewhere(runId: string, requestId: string, what: string, decision?: string): Promise<string | undefined> {
-    const other = await this.otherRequestWaitedOn(runId, requestId, decision);
-    if (other === undefined) return undefined;
+    return (await this.pauseAnswered(runId, requestId, what, decision)).elsewhere;
+  }
+
+  /**
+   * {@link waitsElsewhere}, and the pause the resume of the recorded outcome
+   * answers (`ResumeSignal.correlation`), so the engine takes no other: the
+   * request's own, or for a resubmit the revise window the run was read at,
+   * which names no request.
+   *
+   * A resubmit whose window cannot be read is not resumed: the request stays
+   * `returned`, so it can be sent again. One that finds the run at no pause
+   * names the request, which no window carries. A stored flow's window with no
+   * `correlation` is named by the empty one, which only such a pause answers
+   * to. It names nothing only on an engine that cannot be asked.
+   */
+  private async pauseAnswered(
+    runId: string, requestId: string, what: string, decision?: string, windows?: ResubmitWindows,
+  ): Promise<{ elsewhere?: string; correlation?: string }> {
+    const at = await this.pauseOf(runId);
+    if (at.error !== undefined && decision === 'resubmit') {
+      this.logger?.error?.('[approvals] could not read which pause the flow run is at — it was not resumed', undefined, {
+        request: requestId, run: runId, outcome: what, error: at.error,
+      });
+      return {
+        elsewhere: `resume of run '${runId}' failed [STORE_UNAVAILABLE]: ${what} was recorded on request ${requestId}, but `
+          + `the pause of the run could not be read, so it was not resumed; send it again once the store is available: ${at.error}`,
+      };
+    }
+    if (at.error !== undefined) this.warnPauseUnread(runId, requestId, at.error);
+    const other = ApprovalRuns.otherThan(at, requestId, decision, windows);
+    if (other === undefined) {
+      const named = decision !== 'resubmit' || at.paused === false ? requestId : at.paused ? at.correlation ?? '' : undefined;
+      return named === undefined ? {} : { correlation: named };
+    }
     this.logger?.error?.('[approvals] the flow run does not wait on this request — it was not resumed', undefined, {
       request: requestId, run: runId, outcome: what, waitsOn: other,
     });
-    return `resume of run '${runId}' failed [RESUME_FAILED]: ${what} was recorded on request ${requestId}, but the `
-      + `run does not wait on this request, so it was not resumed`;
+    return {
+      elsewhere: `resume of run '${runId}' failed [RESUME_FAILED]: ${what} was recorded on request ${requestId}, but the `
+        + `run does not wait on this request, so it was not resumed`,
+    };
   }
 
   /**
@@ -971,6 +1154,12 @@ export class ApprovalRuns {
    *   explicitly rather than parsed back out of `what` or the signal: the
    *   prose is for humans and `output` is the flow's, and neither is a place
    *   to keep a wire value.
+   * @param windows - for a resubmit, the revise windows it may resume
+   *   ({@link reviseWindowsOf}).
+   * @param putBack - the run was put back at the step the outcome was recorded
+   *   on, so a newer approval may have opened on the record since. A run that
+   *   was ended for that (`flow-after-approval.ts`) is no failure: it is
+   *   answered as not resumed, with the reason.
    */
   async resumeRecordedOutcome(
     runId: string,
@@ -978,16 +1167,20 @@ export class ApprovalRuns {
     what: string,
     signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string; deciderCredential?: DeciderCredential; chainEndedBy?: DeciderCredential } & Partial<ApprovalDecisionDelegation>,
     decision: string,
+    windows?: ResubmitWindows,
+    putBack = false,
   ): Promise<{ resumed: boolean; resumeError?: string; resumeFailure?: ResumeFailureReport }> {
     const missing = this.missingRunCapability(runId, requestId, what, 'resume');
     if (missing) return { resumed: false, resumeError: missing };
-    const elsewhere = await this.waitsElsewhere(runId, requestId, what, decision);
+    const { elsewhere, correlation } = await this.pauseAnswered(runId, requestId, what, decision, windows);
     if (elsewhere) {
       // No suspension was consumed, so there is none to put back.
       throw strandedDecisionFailure(`RESUME_FAILED: ${elsewhere}`, { finalized: true, decision, runId, repairable: false });
     }
+    const resuming: RecordedResume = { putBack };
+    this.recordedResumes.set(runId, resuming);
     try {
-      const bubbleStrand = await this.serviceResume(runId, signal);
+      const bubbleStrand = await this.serviceResume(runId, { ...signal, ...(correlation !== undefined ? { correlation } : {}) });
       if (bubbleStrand) {
         // #15556: this door's OWN resume succeeded — `runId` really did
         // advance — but the subflow parent it bubbled into did not. Told on
@@ -1009,6 +1202,7 @@ export class ApprovalRuns {
       }
       return { resumed: true };
     } catch (err: any) {
+      if (resuming.ended !== undefined) return { resumed: false, resumeError: `${what} was recorded on request ${requestId}, but ${resuming.ended}` };
       const reason = err?.message ?? String(err);
       if (ApprovalRuns.resumeCodeOf(err) === 'RESUME_IN_PROGRESS') {
         this.logger?.warn?.('[approvals] resume skipped — already in progress', {
@@ -1055,6 +1249,8 @@ export class ApprovalRuns {
         `could not be resumed and is now stranded: ${reason}`,
         { finalized: true, decision, runId, repairable, ...ApprovalRuns.resumeRefusalOf(err) },
       );
+    } finally {
+      if (this.recordedResumes.get(runId) === resuming) this.recordedResumes.delete(runId);
     }
   }
 
@@ -1082,6 +1278,29 @@ export class ApprovalRuns {
   }
 
   /**
+   * Whether the batch whose wake the engine refused no longer waits for the
+   * item: it is paused elsewhere, or it has ended. The wake then has nothing
+   * left to do and nothing is told. `false` while it still waits for the item,
+   * while it has no pause and no end (another resume holds it, or its pause was
+   * lost), where that cannot be read, for a wake that ran and failed, and for a
+   * batch that ended as failed because it can never be resumed.
+   */
+  private async batchWentOn(batchRunId: string, itemRunId: string, refusal: unknown): Promise<boolean> {
+    const code = ApprovalRuns.resumeCodeOf(refusal);
+    if (code !== 'RESUME_IN_PROGRESS' && code !== 'RESUME_CHILD_PENDING' && code !== 'RUN_NOT_FOUND') return false;
+    if (typeof this.automation?.suspensionOf !== 'function' || typeof this.automation.getRun !== 'function') return false;
+    try {
+      const at = await this.automation.suspensionOf(batchRunId);
+      if (at) return at.correlation !== `map:${itemRunId}`;
+      const status = (await this.automation.getRun(batchRunId, { strict: true }))?.status;
+      return status === 'completed' || status === 'refused' || status === 'cancelled'
+        || (status === 'failed' && code !== 'RUN_NOT_FOUND');
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * [#28183] Wake the batch above a run a revise-window recall just cancelled.
    *
    * On a batch sign-off the cancelled run is a `map` item, and its batch run is
@@ -1092,7 +1311,8 @@ export class ApprovalRuns {
    * marker (outside `count`) and moves the map on to its next item or its end
    * — the shape the cancelled-item ruling (6523833308) set. No new shape and
    * no new code: a resume the engine refuses or strands is told exactly as
-   * this door's own resume is.
+   * this door's own resume is, except one refused because the batch no longer
+   * waits for the item ({@link batchWentOn}).
    *
    * Only a run parked at the built-in `map` node on that item is woken: the
    * engine records the marker for no other node, and re-running any other
@@ -1119,12 +1339,14 @@ export class ApprovalRuns {
     itemRunId: string,
     requestId: string,
     batch: BatchLookup,
-    cause: 'recall' | 'record-delete' = 'recall',
+    cause: 'recall' | 'record-delete' | 'stop' = 'recall',
     delegated: DeletionWake = {},
   ): Promise<{ resumeError?: string; resumeFailure?: ResumeFailureReport }> {
     const recorded = cause === 'recall'
       ? `the recall was recorded on request ${requestId}`
-      : `request ${requestId} was cancelled because its record was deleted`;
+      : cause === 'stop'
+        ? `the approval of request ${requestId} did not go on because of a newer approval on its record`
+        : `request ${requestId} was cancelled because its record was deleted`;
     let batchRunId: string | undefined;
     try {
       if ('lookupFailure' in batch) throw batch.lookupFailure;
@@ -1146,7 +1368,7 @@ export class ApprovalRuns {
         );
         return {};
       }
-      const bubbleStrand = await this.serviceResume(batchRunId, { ...delegated });
+      const bubbleStrand = await this.serviceResume(batchRunId, { ...delegated, correlation: `map:${itemRunId}` });
       if (!bubbleStrand) return {};
       // The batch advanced; a run above it (a subflow parent) did not.
       return {
@@ -1157,10 +1379,12 @@ export class ApprovalRuns {
         resumeFailure: ApprovalRuns.parentStrandReport(bubbleStrand),
       };
     } catch (err: any) {
+      if (batchRunId && await this.batchWentOn(batchRunId, itemRunId, err)) return {};
       const message = err?.message ?? String(err);
       this.logger?.error?.(
         cause === 'recall'
           ? '[approvals] resuming the batch after a revise-window recall of its item failed — the batch may stay parked'
+          : cause === 'stop' ? '[approvals] resuming the batch after the approval of its item was stopped failed: the batch may stay parked'
           : '[approvals] resuming the batch after its item\'s record was deleted failed — the batch may stay parked',
         { request: requestId, run: itemRunId, batchRun: batchRunId, error: message },
       );
@@ -1231,13 +1455,20 @@ export class ApprovalRuns {
    * on along no other branch. Every run it cancels carries that recall as the
    * reason in its run log. It also reads how the batch it woke went on
    * (`resumeError`, `resumeFailure`), which a record delete has nobody to tell.
+   *
+   * ## An approval that opens no further request
+   *
+   * One that a newer approval stopped ({@link RunsStoppedByNewer}), and the flow
+   * after one, ends its runs here as such a recall does. Its chain goes through
+   * a `map` whose items are not records, as {@link voidedRunChain}'s
+   * `throughMap` says: the next item would be a step of the same approval.
    */
   async cancelRunsOfVoidedRequest(
     requestId: string,
     runId: string,
     recordRunId: string | undefined,
     wake: DeletionWake = {},
-    recalled?: RecallEndingRuns,
+    recalled?: RecallEndingRuns | RunsStoppedByNewer,
   ): Promise<{ cancelled: string[]; left: string[]; resumeError?: string; resumeFailure?: ResumeFailureReport }> {
     if (typeof this.automation?.cancelRun !== 'function') {
       // Not `missingRunCapability`: its words (a recorded outcome to advance,
@@ -1249,7 +1480,11 @@ export class ApprovalRuns {
       );
       return { cancelled: [], left: [runId] };
     }
-    const chain = await this.voidedRunChain(requestId, runId, recordRunId, recalled && 'whose approval was recalled');
+    const stopped = typeof recalled === 'object' && 'newerRequest' in recalled ? recalled : undefined;
+    const chain = await this.voidedRunChain(
+      requestId, runId, recordRunId, stopped ? 'whose approval was stopped' : recalled && 'whose approval was recalled',
+      stopped && { throughMap: true },
+    );
     // Read the batch above the top while its suspension still carries the
     // linkage: `cancelRun` removes it (#28230).
     const batch = await this.batchAboveItem(chain[0]);
@@ -1259,7 +1494,9 @@ export class ApprovalRuns {
       ? `approval request ${requestId} was cancelled because the record it is about was deleted`
       : recalled === 'revise-window'
         ? `approval request ${requestId} recalled during revision`
-        : `approval request ${requestId} was recalled, and its step '${recalled.nodeId}' has no '${recalled.branch}' out-edge for the recall to go on`;
+        : 'newerRequest' in recalled
+          ? `${recalled.flow ? 'the flow after ' : ''}the approval of request ${requestId} did not go on: a newer approval was ${recalled.flow ? 'opened' : 'decided'} on the record (request '${recalled.newerRequest}')`
+          : `approval request ${requestId} was recalled, and its step '${recalled.nodeId}' has no '${recalled.branch}' out-edge for the recall to go on`;
     const cancelled: string[] = [];
     const deepestFirst = [...chain].reverse();
     let topCancelled = false;
@@ -1274,7 +1511,9 @@ export class ApprovalRuns {
         if (i === deepestFirst.length - 1) topCancelled = result === true;
       } catch (err: any) {
         const left = deepestFirst.slice(i);
-        this.logger?.error?.(recalled
+        this.logger?.error?.(stopped
+          ? '[approvals] cancelRun after a newer approval stopped this one failed: the run may stay parked'
+          : recalled
           ? '[approvals] cancelRun after a recall failed — the run may stay parked'
           : '[approvals] cancelRun after a record delete voided its approval failed — the run may stay parked', {
           request: requestId, run: id, notCancelled: left, error: err?.message ?? String(err),
@@ -1285,7 +1524,7 @@ export class ApprovalRuns {
     // A record delete does not read the wake's answer: a failed wake is logged
     // there, and a strand above the batch by the engine. Nothing THIS door
     // cancels stays parked.
-    const woken = topCancelled ? await this.resumeBatchOfRecalledItem(chain[0], requestId, batch, recalled ? 'recall' : 'record-delete', wakeAs) : {};
+    const woken = topCancelled ? await this.resumeBatchOfRecalledItem(chain[0], requestId, batch, stopped ? 'stop' : recalled ? 'recall' : 'record-delete', wakeAs) : {};
     return { cancelled, left: [], ...woken };
   }
 

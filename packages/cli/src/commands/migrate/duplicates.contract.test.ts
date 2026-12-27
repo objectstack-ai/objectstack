@@ -32,12 +32,14 @@ import {
 import { collectDuplicateIdentifierReport } from './duplicates.js';
 // Paid at collection, not inside a clocked case: the command's schema-migration
 // boot reaches these through dynamic imports (check:test-source-alias).
+import '@objectstack/cloud-connection';
 import '@objectstack/driver-turso';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-security';
 import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 
 /**
  * The registry view the booted stack hands the command — the same objects
@@ -145,6 +147,8 @@ const collect = async (objectFilter?: string) =>
     // database has none of the platform tables the probes read, so every entry is
     // `table-absent`, and the `blocked` shape is pinned in its own test below
     // over a database that really carries the damage.
+    installedPackages: null,
+    incomplete: null,
     runtimeIndexPreflight: await collectRuntimeIndexPreflight(exec, { client: 'better-sqlite3' }),
     ...(objectFilter ? { objectFilter } : {}),
   });
@@ -164,12 +168,15 @@ describe('#8928 os migrate duplicates — the report document', () => {
   it('is exactly this shape, whole', async () => {
     expect(await collect()).toEqual({
       report: 'duplicate-identifiers',
-      // #8725 added `runtimeIndexPreflight` and its two summary counters.
-      reportVersion: 2,
+      // #8725 added `runtimeIndexPreflight` and its two summary counters;
+      // version 3 added `installedPackages` and `incomplete`.
+      reportVersion: 3,
       generatedAt: '2026-08-17T12:00:00.000Z',
       database: 'better-sqlite3 (fixture)',
       globalPartition: '__global__',
       filter: null,
+      installedPackages: null,
+      incomplete: null,
       counters: { table: SEQUENCES_TABLE, status: 'read' },
       scanned: [
         {
@@ -261,7 +268,7 @@ describe('#8928 os migrate duplicates — the report document', () => {
     });
   });
 
-  it('names the seven runtime-managed indexes (five built at kernel:ready, the grant and connection guards at schema sync), and the migration behind each — none for the retired sys_view_definition (ADR-0131 D13)', async () => {
+  it('names the eight runtime-managed indexes (the overlay pair built at kernel:ready, the others at schema sync), and the migration behind each — none for the retired sys_view_definition (ADR-0131 D13)', async () => {
     const report = await collect();
     expect(
       report.runtimeIndexPreflight.map((p) => `${p.migration}:${p.table}:${p.index}`),
@@ -281,6 +288,9 @@ describe('#8928 os migrate duplicates — the report document', () => {
       // One package-less connection per (organization_id, connector_name),
       // ADR-0150 D8 row R11 (#31699): the connection key gained its package column.
       'ensureConnectorConnectionPackagelessIndex:sys_connector_connection:uniq_sys_connector_connection_packageless',
+      // One assignment without a business unit per (user_id, position,
+      // organization_id), #44073: the assignment key gained its unit.
+      'ensureUserPositionUnitlessIndex:sys_user_position:uniq_sys_user_position_unitless',
     ]);
   });
 
@@ -310,6 +320,8 @@ describe('#8928 os migrate duplicates — the report document', () => {
       organizationField: ORGANIZATION_FIELD,
       sequencesTable: SEQUENCES_TABLE,
       client: 'better-sqlite3',
+      installedPackages: null,
+      incomplete: null,
       runtimeIndexPreflight: [],
     });
     expect(report.skipped).toEqual([

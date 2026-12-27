@@ -29,14 +29,17 @@
  * `marketplaceApi` is NOT mocked: one stubbed `fetch` answers by path with the
  * bodies the server serves. Expected text is the PACK's value for its key,
  * read from the pack and interpolated here, through the real `I18nProvider`,
- * in `en` and `zh`.
+ * in `en`, `zh` and `ar`; in `ar` the arrow points left, the way the page is read
+ * (objectstack#44676).
  */
 
+// The source loads this on demand; loading it here keeps that out of a test's time limit.
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
-import { en, zh } from '@object-ui/i18n/locales';
+import { ar, en, zh } from '@object-ui/i18n/locales';
 
 vi.mock('react-router-dom', async () => {
   const navigate = () => {};
@@ -57,6 +60,7 @@ import { MarketplacePage } from '../MarketplacePage';
 type Pack = typeof en;
 const EN = { defaultLanguage: 'en', detectBrowserLanguage: false } as const;
 const ZH = { defaultLanguage: 'zh', detectBrowserLanguage: false } as const;
+const AR = { defaultLanguage: 'ar', detectBrowserLanguage: false } as const;
 
 /** `{{name}}` interpolation, as i18next applies it to these keys (the console sets `escapeValue: false`). */
 const fill = (template: string, values: Record<string, string>) =>
@@ -138,7 +142,7 @@ async function boot() {
   await initRuntimeConfig();
 }
 
-function renderPage(config: typeof EN | typeof ZH) {
+function renderPage(config: typeof EN | typeof ZH | typeof AR) {
   return render(
     <I18nProvider config={config} persistLanguage={false}>
       <MarketplacePage />
@@ -155,9 +159,10 @@ afterEach(() => {
 describe.each([
   ['en', EN, en as Pack],
   ['zh', ZH, zh as unknown as Pack],
-])('Catalog card — a cloud-managed install and its update (objectstack#33831) [%s]', (_lang, config, pack) => {
+  ['ar', AR, ar as unknown as Pack],
+])('Catalog card — a cloud-managed install and its update (objectstack#33831) [%s]', (lang, config, pack) => {
   const installedText = (version: string) => fill(pack.marketplace.installedBadge, { version });
-  const updateText = (version: string) => `${pack.marketplace.detail.updateAvailable} → v${version}`;
+  const updateText = (version: string) => `${pack.marketplace.detail.updateAvailable} ${lang === 'ar' ? '←' : '→'} v${version}`;
 
   it('an installed app with a newer listed version carries "Installed vX" and "Update available → vY"', async () => {
     await boot();

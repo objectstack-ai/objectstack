@@ -237,7 +237,7 @@ function Advanced({ children, locale }: { children: React.ReactNode; locale: Sup
           {t('engine.inspector.dataset.advanced', locale)}
         </span>
       </summary>
-      <div className="mt-1.5 space-y-1.5 border-l pl-2.5">{children}</div>
+      <div className="mt-1.5 space-y-1.5 border-s ps-2.5">{children}</div>
     </details>
   );
 }
@@ -479,7 +479,7 @@ export function DatasetDefaultInspector({
   // Base-object fields for the filter builders (scope + measure filters operate on
   // the base table; relationship-path filters are out of scope for v1).
   const filterFields = React.useMemo(
-    () => fieldOptions.filter((f) => !f.value.includes('.')).map((f) => ({ value: f.value, label: f.label, type: f.type, ...(f.multiple ? { multiple: true } : {}) })),
+    () => fieldOptions.filter((f) => !f.value.includes('.')).map((f) => ({ value: f.value, label: f.label, type: f.type, ...(f.multiple ? { multiple: true } : {}), ...(f.options ? { options: f.options } : {}) })),
     [fieldOptions],
   );
   const datasetFilter = draft.filter && typeof draft.filter === 'object' ? (draft.filter as FilterCondition) : undefined;

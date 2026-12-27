@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, vi } from 'vitest';
-import { ObjectQLPlugin } from '@objectstack/objectql';
+import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { MessagingService } from '@objectstack/service-messaging';
 import { AuditPlugin } from './audit-plugin.js';
 import { COLLAB_NOTIFICATION_TOPICS } from './collab-notification-topics.js';
@@ -497,6 +497,70 @@ describe('AuditPlugin — boot provisioning honours skipSchemaSync (#22984)', ()
       for (const name of OBJECTS) expect(sync).toHaveBeenCalledWith(name);
       expect(skip).toEqual([]);
     }
+  });
+});
+
+/**
+ * An object the engine's boot sync covered in this boot is not synced again:
+ * on a remote driver the repeat is three round trips per table. The answer is
+ * read off the engine (`schemaSyncCovers`), which the real `ObjectQLPlugin`
+ * publishes here, so the undeclared property both sides spell is pinned end to
+ * end. What it answers when is pinned in objectql's `schema-sync-coverage.test.ts`.
+ */
+describe('AuditPlugin — does not provision again what the boot sync covered', () => {
+  const OBJECTS = [
+    'sys_audit_log',
+    'sys_activity',
+    'sys_comment',
+    'sys_comment_reaction',
+    'sys_audit_checkpoint',
+    'sys_audit_signing_key',
+    'sys_audit_amendment',
+  ];
+
+  /** The real engine plugin's boot sync over a driver that counts, then this plugin's `kernel:ready`. */
+  async function boot(refused?: string) {
+    const synced: string[] = [];
+    const driver = {
+      name: 'sqlite',
+      supports: {},
+      async find() { return []; },
+      async syncSchema(table: string) {
+        synced.push(table);
+        if (table === refused) throw new Error(`there is already an index named ${table}`);
+      },
+    };
+    const { ctx, logs, fireReady } = makeCtx(undefined);
+    const qlPlugin = new ObjectQLPlugin({ registerProtocol: false, skipSchemaSync: false });
+    await qlPlugin.init(ctx);
+    const engine: ObjectQL = ctx.getService('objectql');
+    engine.registerDriver(driver as unknown as Parameters<ObjectQL['registerDriver']>[0], true);
+    const plugin = new AuditPlugin();
+    await plugin.init(ctx);
+    await (qlPlugin as any).installRegisteredSchemas({ ...ctx, trigger: async () => {} });
+    // Control: the boot sync did cover this plugin's objects.
+    expect(synced).toEqual(expect.arrayContaining(OBJECTS));
+    const bootSynced = synced.length;
+    await plugin.start(ctx);
+    await fireReady();
+    return { logs, again: synced.slice(bootSynced) };
+  }
+
+  it('asks the driver nothing for a covered object, and still reports where each table is', async () => {
+    const { logs, again } = await boot();
+
+    expect(again).toEqual([]);
+    const placement = logs.info.find((m) => m.includes('system tables provisioned'));
+    for (const name of OBJECTS) expect(placement).toContain(`${name}→sqlite`);
+  });
+
+  it('tries the one object the boot sync was refused again, and reports it at error', async () => {
+    const { logs, again } = await boot('sys_activity');
+
+    expect(again).toEqual(['sys_activity']);
+    const lines = logs.error.filter((e) => e.message.includes('could not provision'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0].meta).toEqual({ object: 'sys_activity', error: 'there is already an index named sys_activity' });
   });
 });
 

@@ -83,9 +83,10 @@ describe('validateScreenInputs — a `type: \'file\'` field takes the uploaded f
       .toHaveLength(1);
   });
 
-  it('reads `file` alone — the other media hints stay open widget hints', () => {
+  it('reads `file` alone — the other media words constrain nothing', () => {
     // The set is closed and grows by ruling: `image`, `avatar`, `video` and
-    // `audio` share the stored form but are not screen value domains.
+    // `audio` share the stored form but are not screen value domains. A new
+    // screen field cannot declare them; a run paused earlier can carry one.
     for (const type of ['image', 'avatar', 'video', 'audio']) {
       const field: ScreenFieldSpec = { name: 'media', type };
       expect(validateScreenInputs([field], { media: 'https://x.test/a.png' }, ALWAYS_VISIBLE), type).toEqual([]);

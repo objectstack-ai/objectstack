@@ -36,8 +36,11 @@
  */
 
 import '@testing-library/jest-dom/vitest';
-// The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+// The source under test reaches a dynamic import of each of these modules: their first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -211,6 +214,10 @@ describe('MetadataResourceEditPage — no /layers re-read for an item known to h
     fireEvent.change(await source(), { target: { value: '# Draft, edited' } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(puts('fresh_guide')).toBe(1));
+    // The refresh parses the new layer with a schema chunk it loads on demand,
+    // here for the first time in this file, so the mark goes only once that load
+    // is in: wait for it. The timers after it give a stray third read time to show.
+    await waitFor(() => expect(screen.queryByTestId('resource-unpublished-changes')).toBeNull());
     await settle();
 
     expect(layersAsked('fresh_guide')).toBe(2);

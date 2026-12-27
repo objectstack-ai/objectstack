@@ -61,9 +61,9 @@ import {
 import { useAuth } from '@object-ui/auth';
 import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { resolveAffordance, type SchemaLike } from '@object-ui/core';
-import { useLocalization } from '@object-ui/i18n';
+import { useLocalization, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
-import { extractWriteErrorMessage, useAdapter, useMetadata } from '@object-ui/react';
+import { extractWriteErrorMessage, saveOutcomeMessage, useAdapter, useMetadata } from '@object-ui/react';
 import { AlertCircle, Check, Info, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { membershipOrganization } from '../../../metadata-admin/organization-members.js';
@@ -140,6 +140,7 @@ export function PersonalExceptionsSection({
 }: PersonalExceptionsSectionProps): React.ReactElement {
   const adapter = useAdapter() as unknown as DataSource | null;
   const { c } = usePermissionSetsCopy();
+  const { t } = useObjectTranslation();
   const { timezone } = useLocalization();
   const zone = calendarZone(timezone);
   const auth = useAuth();
@@ -241,6 +242,12 @@ export function PersonalExceptionsSection({
           await adapter.create(GRANT_OBJECT, newExceptionPayload(setName, choice.userId, validUntil, choice.reason));
         }
       } catch (err) {
+        const outcome = saveOutcomeMessage(err, t);
+        if (outcome) {
+          // It may be stored all the same (objectstack#44545): the rows say.
+          await settle();
+          return outcome;
+        }
         if (plan.replaces && !isRowAlreadyGone(err) && !isRowAlreadyThere(err)) {
           return c('ex.reAddRefused', { reason: said(err) || c('ex.refused') });
         }
@@ -250,7 +257,7 @@ export function PersonalExceptionsSection({
       toast.success(c('ex.added'));
       return null;
     },
-    [adapter, c, zone, rows, activeOrganizationId, setName, refused, settle],
+    [adapter, c, zone, rows, activeOrganizationId, setName, refused, settle, t],
   );
 
   const fix = React.useCallback(
@@ -390,7 +397,7 @@ export function PersonalExceptionsSection({
                     <TableCell className="align-top text-xs text-muted-foreground">
                       <AddedBy row={row} people={people} zone={zone} c={c} />
                     </TableCell>
-                    <TableCell className="whitespace-nowrap align-top text-right">
+                    <TableCell className="whitespace-nowrap align-top text-end">
                       <RowActions row={row} canEdit={canEdit} c={c} onFix={() => setDialog({ kind: 'fix', row })} onEnd={() => setDialog({ kind: 'end', row })} />
                     </TableCell>
                   </TableRow>
@@ -407,7 +414,7 @@ export function PersonalExceptionsSection({
                 </div>
                 {row.reason && !row.system && <div className="text-sm">{row.reason}</div>}
                 <div className="text-xs text-muted-foreground">
-                  {c('ex.addedBy')}: <AddedBy row={row} people={people} zone={zone} c={c} inline />
+                  <AddedBy row={row} people={people} zone={zone} c={c} inline />
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <RowActions row={row} canEdit={canEdit} c={c} onFix={() => setDialog({ kind: 'fix', row })} onEnd={() => setDialog({ kind: 'end', row })} />
@@ -477,7 +484,7 @@ function Until({ row, nowMs, zone, c }: { row: ExceptionRow; nowMs: number; zone
   if (row.system) return <span className="text-muted-foreground">{c('ex.system')}</span>;
   const from =
     statusOf(row, nowMs) === 'scheduled' && row.validFrom !== null ? (
-      <span className="mr-1 text-muted-foreground">{c('ex.from', { date: dayOf(row.validFrom, zone) })}</span>
+      <span className="me-1 [unicode-bidi:isolate] text-muted-foreground">{c('ex.from', { date: dayOf(row.validFrom, zone) })}</span>
     ) : null;
   if (row.validUntil === null && !isLegacyOpenEnded(row)) {
     return (
@@ -503,7 +510,7 @@ function Until({ row, nowMs, zone, c }: { row: ExceptionRow; nowMs: number; zone
       {left !== null && left <= ENDING_SOON_DAYS && (
         <span className={cn('whitespace-nowrap', soon)} data-testid="permission-set-exception-soon">
           {' '}
-          {c('ex.left', { n: left })}
+          {c('ex.left', { count: left })}
         </span>
       )}
     </span>
@@ -527,7 +534,7 @@ function AddedBy({
   // reconcile attributed its row to the person whose change triggered it.
   const who = row.grantedBy && !row.system ? personLabel(people, row.grantedBy) : c('ex.systemBy');
   const on = row.createdAt !== null && !Number.isNaN(row.createdAt) ? dayOf(row.createdAt, zone) : null;
-  if (inline) return <span>{on ? `${who} · ${on}` : who}</span>;
+  if (inline) return <span>{c('ex.addedByLine', { who: on ? `${who} · ${on}` : who })}</span>;
   return (
     <>
       <div>{who}</div>
@@ -658,7 +665,7 @@ function AddExceptionDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="sm:max-w-lg" data-testid="permission-set-exceptions-add-dialog">
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('ex.addTitle', { set: setLabel })}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
@@ -695,7 +702,7 @@ function AddExceptionDialog({
                     aria-selected={userId === p.id}
                     onClick={() => setUserId(p.id)}
                     className={cn(
-                      'flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm',
+                      'flex w-full items-center gap-2 rounded px-2 py-1.5 text-start text-sm',
                       userId === p.id ? 'bg-primary/10 font-medium hover:bg-primary/15' : 'hover:bg-muted/50',
                     )}
                     data-testid="permission-set-exceptions-add-option"
@@ -705,7 +712,7 @@ function AddExceptionDialog({
                     {p.email && p.email !== p.label && <span className="min-w-0 truncate text-xs text-muted-foreground">{p.email}</span>}
                     {/* The selection reads at a glance: a tint plus a check, never the hover shade alone. */}
                     {userId === p.id && (
-                      <Check className="ml-auto h-4 w-4 shrink-0 text-primary" aria-hidden="true" data-testid="permission-set-exceptions-add-option-check" />
+                      <Check className="ms-auto h-4 w-4 shrink-0 text-primary" aria-hidden="true" data-testid="permission-set-exceptions-add-option-check" />
                     )}
                   </button>
                 ))
@@ -760,7 +767,7 @@ function AddExceptionDialog({
             {c('ex.cancel')}
           </Button>
           <Button disabled={busy} onClick={() => void submit()} data-testid="permission-set-exceptions-add-submit">
-            {busy && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+            {busy && <Loader2 className="me-1 h-3.5 w-3.5 animate-spin" />}
             {c('ex.addSubmit')}
           </Button>
         </DialogFooter>
@@ -809,7 +816,7 @@ function FixExceptionDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="sm:max-w-md" data-testid="permission-set-exceptions-fix-dialog">
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('ex.fixTitle', { name })}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
@@ -844,7 +851,7 @@ function FixExceptionDialog({
             {c('ex.cancel')}
           </Button>
           <Button disabled={busy} onClick={() => void submit()} data-testid="permission-set-exceptions-fix-submit">
-            {busy && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+            {busy && <Loader2 className="me-1 h-3.5 w-3.5 animate-spin" />}
             {c('ex.fixSubmit')}
           </Button>
         </DialogFooter>
@@ -897,7 +904,7 @@ function EndExceptionDialog({
               }
             }}
           >
-            {busy && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+            {busy && <Loader2 className="me-1 h-3.5 w-3.5 animate-spin" />}
             {c('ex.endSubmit')}
           </Button>
         </AlertDialogFooter>

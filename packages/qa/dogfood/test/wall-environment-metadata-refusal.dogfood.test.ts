@@ -117,7 +117,7 @@ async function storedPackage(h: Harness, id: string): Promise<unknown> {
  * organization. The operator saves `META_AUTHOR` (carrying `manage_metadata`)
  * into a package of its own, and A holds it (inside org A under a wall).
  */
-async function boot(posture: 'isolated' | 'group' | 'single'): Promise<Harness> {
+async function boot(posture: 'isolated' | 'single'): Promise<Harness> {
   const walled = posture !== 'single';
   if (walled) process.env.OS_TENANCY_POSTURE = posture;
   else delete process.env.OS_TENANCY_POSTURE;
@@ -174,7 +174,7 @@ async function ok(res: Response, status = 200): Promise<void> {
 const sessionOrgOf = async (h: Harness): Promise<string | undefined> =>
   (await (await h.stack.kernel.getServiceAsync<{ defaultOrgId(): Promise<string | null> }>('tenancy')).defaultOrgId()) ?? undefined;
 
-for (const posture of ['isolated', 'group'] as const) {
+for (const posture of ['isolated'] as const) {
   describe(`[ADR-0131 D12 items 7–8] ${posture}: every environment-metadata write is the platform operator's`, () => {
     let h: Harness;
     const previous = process.env.OS_TENANCY_POSTURE;

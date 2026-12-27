@@ -63,8 +63,12 @@ export const KIND_COVERAGE: Record<MetadataType, KindCoverage> = {
   // half is `PUT /api/v1/meta/object_extension/<target>?package=<pkg>`.
   object_extension: {
     status: 'demonstrated',
-    files: ['src/data/extensions/account.extension.ts'],
-    notes: 'Authored in code as an `objectExtensions` entry; the same body is an `object_extension` item when a writable package saves it through `/api/v1/meta`.',
+    files: [
+      'src/data/extensions/account.extension.ts',
+      'src/data/extensions/user.extension.ts',
+      'src/data/extensions/organization.extension.ts',
+    ],
+    notes: 'One on an object of this app, and one field each on the platform\'s Users and Organizations. Authored in code as an `objectExtensions` entry; the same body is an `object_extension` item when a writable package saves it through `/api/v1/meta`.',
   },
   field: {
     status: 'demonstrated',
@@ -271,8 +275,8 @@ export const STACK_COLLECTION_COVERAGE: Record<string, KindCoverage> = {
   },
   objectExtensions: {
     status: 'demonstrated',
-    files: ['src/data/extensions/account.extension.ts'],
-    notes: 'Merged into showcase_account by the ObjectQL engine at registerApp (priority overlay).',
+    files: ['src/data/extensions/index.ts'],
+    notes: 'Merged by the ObjectQL engine at registerApp (priority overlay): one on showcase_account, one on sys_user and one, with a `place`, on sys_organization.',
   },
   picklistExtensions: {
     status: 'demonstrated',

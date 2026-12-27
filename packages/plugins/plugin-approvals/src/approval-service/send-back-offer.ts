@@ -51,6 +51,11 @@ export function sendBackRefused(message: string, render?: ApprovalSentenceRender
 /** How many of the door's flow checks one read runs at once (a list read can serve hundreds of rows). */
 export const SEND_BACK_CHECKS_AT_ONCE = 8;
 
+/** The stored requests of a list whose viewer may decide them: those {@link attachCanSendBack} asks the door's check about. */
+export function askedToSendBack(rows: readonly any[], raws: readonly any[]): any[] {
+  return raws.filter((raw, i) => raw && rows[i]?.viewer?.can_act === true);
+}
+
 /**
  * Serve `viewer.can_send_back` on rows `attachViewers` has already decorated:
  * `rows[i]` was served from the stored `raws[i]`. Only a row whose viewer

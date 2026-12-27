@@ -116,7 +116,7 @@ export function ExternalDatasourcePanel({
           {tr(allowWrites ? 'engine.externalDatasource.writesAllowed' : 'engine.externalDatasource.readOnly', locale)}
         </span>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ms-auto flex items-center gap-2">
           {catalog?.snapshotAt && (
             <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
               <Clock className="h-3 w-3" />
@@ -131,7 +131,7 @@ export function ExternalDatasourcePanel({
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
-            <span className="ml-1.5">{tr('engine.externalDatasource.refresh', locale)}</span>
+            <span className="ms-1.5">{tr('engine.externalDatasource.refresh', locale)}</span>
           </Button>
         </div>
       </div>

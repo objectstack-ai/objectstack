@@ -472,6 +472,70 @@ const sidebarLogicalInsetPatches = [
 }));
 
 /**
+ * The rows of the sidebar read with the page (objectstack#44676).
+ *
+ * The panel already sits on the side a right-to-left document starts from
+ * (`sidebarLogicalInsetPatches`), but upstream writes what is inside a row with
+ * physical sides: the text aligns `left`, so in Arabic an entry's name stood at
+ * the far end of its row, away from its icon; the action and the badge lie at
+ * `right-*`, over the icon; the line of a sub-menu runs along its far edge.
+ * Every one takes the logical name. In a left-to-right document each computes to
+ * the physical side it replaces, so nothing moves there.
+ *
+ * @type {LocalPatch[]}
+ */
+const sidebarReadingSidePatches = [
+  {
+    id: 'sidebar-reading-side-row-text',
+    reason: "Starts an entry's name beside its icon in either direction.",
+    find: 'overflow-hidden rounded-md p-2 text-left text-sm',
+    replace: 'overflow-hidden rounded-md p-2 text-start text-sm',
+  },
+  {
+    id: 'sidebar-reading-side-row-action-room',
+    reason: "Keeps the room for an entry's action at the end of the row, where the action lies.",
+    find: 'group-has-[[data-sidebar=menu-action]]/menu-item:pr-8',
+    replace: 'group-has-[[data-sidebar=menu-action]]/menu-item:pe-8',
+  },
+  {
+    id: 'sidebar-reading-side-group-action',
+    reason: "Puts a group's action at the end of its heading.",
+    find: '"absolute right-3 top-3.5 flex',
+    replace: '"absolute end-3 top-3.5 flex',
+  },
+  {
+    id: 'sidebar-reading-side-row-action',
+    reason: "Puts an entry's action at the end of its row, not over its icon.",
+    find: '"absolute right-1 top-1.5 flex',
+    replace: '"absolute end-1 top-1.5 flex',
+  },
+  {
+    id: 'sidebar-reading-side-row-badge',
+    reason: "Puts an entry's badge at the end of its row, not over its icon.",
+    find: '"pointer-events-none absolute right-1 flex h-5',
+    replace: '"pointer-events-none absolute end-1 flex h-5',
+  },
+  {
+    id: 'sidebar-reading-side-sub-menu',
+    reason: 'Draws the line of a sub-menu on the side its entries start from; its one-pixel shift is mirrored with it.',
+    find: 'translate-x-px flex-col gap-1 border-l border-sidebar-border',
+    replace: 'translate-x-px rtl:-translate-x-px flex-col gap-1 border-s border-sidebar-border',
+  },
+  {
+    id: 'sidebar-reading-side-sub-menu-row',
+    reason: "Mirrors the sub-menu entry's shift back over that line.",
+    find: '"flex h-7 min-w-0 -translate-x-px items-center',
+    replace: '"flex h-7 min-w-0 -translate-x-px rtl:translate-x-px items-center',
+  },
+  {
+    id: 'sidebar-reading-side-inset-gap',
+    reason: 'Keeps the gap between a collapsed panel and an `inset` page on the side the panel is.',
+    find: 'peer-data-[variant=inset]:ml-2 md:peer-data-[variant=inset]:ml-0',
+    replace: 'peer-data-[variant=inset]:ms-2 md:peer-data-[variant=inset]:ms-0',
+  },
+].map((patch) => ({ ...patch, issue: 'objectstack#44676', marker: patch.replace, occurrences: 1 }));
+
+/**
  * The sidebar phone-drawer accessible-name patches (objectstack#37018).
  *
  * Below the mobile breakpoint `Sidebar` renders a Sheet, a dialog whose `sr-only`
@@ -749,6 +813,9 @@ const sheetHideOverlayPatches = [
  * sidebar offcanvas family gives. One anchor, the button's own line, written
  * from `scripts/__tests__/fixtures/shadcn-registry/sheet.registry.txt`.
  *
+ * The corner is the END of the title's line (`end-*`), not the right: see
+ * `titleLinePatches` below (objectstack#43896).
+ *
  * @type {LocalPatch[]}
  */
 const SHEET_CLOSE_UPSTREAM_CLASSES =
@@ -756,7 +823,7 @@ const SHEET_CLOSE_UPSTREAM_CLASSES =
   'focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none ' +
   'data-[state=open]:bg-secondary';
 const SHEET_CLOSE_PHONE_CLASSES =
-  'max-sm:right-1 max-sm:top-1 max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center';
+  'max-sm:end-1 max-sm:top-1 max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center';
 const sheetCloseTouchTargetPatches = [
   {
     id: 'sheet-close-phone-touch-target',
@@ -767,7 +834,7 @@ const sheetCloseTouchTargetPatches = [
       'glyph; a sync that dropped this would shrink every drawer close back ' +
       'to 16 px at phone width, silently and compilably.',
     find: `      <SheetPrimitive.Close className="${SHEET_CLOSE_UPSTREAM_CLASSES}">`,
-    replace: `      <SheetPrimitive.Close className="${SHEET_CLOSE_UPSTREAM_CLASSES} ${SHEET_CLOSE_PHONE_CLASSES}">`,
+    replace: `      <SheetPrimitive.Close className="${atLineEnd(SHEET_CLOSE_UPSTREAM_CLASSES)} ${SHEET_CLOSE_PHONE_CLASSES}">`,
     marker: SHEET_CLOSE_PHONE_CLASSES,
     occurrences: 1,
   },
@@ -856,9 +923,44 @@ const calendarDisplayLocalePatches = [
   },
 ];
 
+/**
+ * The sides of the calendar follow the reading direction (objectstack#44676).
+ * In a right-to-left page a week starts on the right, so the physical corners
+ * rounded the inner edges of a range. Left to right each class computes to the
+ * side it replaces.
+ *
+ * @type {LocalPatch[]}
+ */
+const calendarReadingSidePatches = [
+  {
+    id: 'calendar-reading-side-caption-control',
+    reason: 'Puts the padding of the month and year boxes in the caption on the side the week is read from.',
+    find: 'items-center gap-1 rounded-md pl-2 pr-1 text-sm',
+    replace: 'items-center gap-1 rounded-md ps-2 pe-1 text-sm',
+  },
+  {
+    id: 'calendar-reading-side-week-ends',
+    reason: 'Puts the round corners at the two ends of a selected week on the side the week is read from.',
+    find: '[&:first-child[data-selected=true]_button]:rounded-l-md [&:last-child[data-selected=true]_button]:rounded-r-md',
+    replace: '[&:first-child[data-selected=true]_button]:rounded-s-md [&:last-child[data-selected=true]_button]:rounded-e-md',
+  },
+  {
+    id: 'calendar-reading-side-range-start',
+    reason: 'Puts the round corners of the first day of a range on the side the week is read from.',
+    find: '"bg-accent rounded-l-md"',
+    replace: '"bg-accent rounded-s-md"',
+  },
+  {
+    id: 'calendar-reading-side-range-end',
+    reason: 'Puts the round corners of the last day of a range on the side the week is read from.',
+    find: '"bg-accent rounded-r-md"',
+    replace: '"bg-accent rounded-e-md"',
+  },
+].map((patch) => ({ ...patch, issue: 'objectstack#44676', marker: patch.replace, occurrences: 1 }));
+
 /** The phone-only classes the close-touch-target family adds (objectstack#29107). */
 const PHONE_CLOSE_TOUCH_TARGET =
-  'max-sm:right-1 max-sm:top-1 max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center';
+  'max-sm:end-1 max-sm:top-1 max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center';
 
 /**
  * The phone-width close-button touch-target patch (objectstack#29107).
@@ -882,13 +984,15 @@ const PHONE_CLOSE_TOUCH_TARGET =
  * (`scripts/__tests__/fixtures/shadcn-registry/dialog.registry.txt`): the
  * opening of the Close element's class list, which names the element and its
  * desktop placement and nothing incidental. The phone classes sit right after
- * the placement they override.
+ * the placement they override. That placement is patched to the END of the
+ * title's line (`end-4`), for the reason `titleLinePatches` gives.
  *
  * @param {string} primitive Radix namespace prefix, e.g. `Dialog`.
  * @returns {LocalPatch[]}
  */
 function phoneCloseTouchTargetPatches(primitive) {
   const anchor = `<${primitive}Primitive.Close className="absolute right-4 top-4 `;
+  const patched = `${atLineEnd(anchor)}${PHONE_CLOSE_TOUCH_TARGET} `;
   return [
     {
       id: `${primitive.toLowerCase()}-phone-close-touch-target`,
@@ -899,8 +1003,8 @@ function phoneCloseTouchTargetPatches(primitive) {
         '44 px box with the glyph centred; from `sm` up upstream classes apply ' +
         'unchanged, so the desktop header does not grow.',
       find: anchor,
-      replace: `${anchor}${PHONE_CLOSE_TOUCH_TARGET} `,
-      marker: `${anchor}${PHONE_CLOSE_TOUCH_TARGET} `,
+      replace: patched,
+      marker: patched,
       occurrences: 1,
     },
   ];
@@ -984,7 +1088,8 @@ const dropdownMenuRowTouchTargetPatches = [
       'DropdownMenuCheckboxItem and DropdownMenuRadioItem share one 32 px row class ' +
       'upstream. Below `sm` both are at least 44 px tall (objectstack#29040); from ' +
       '`sm` up upstream classes apply unchanged.',
-    find: 'py-1.5 pl-8 pr-2 text-sm',
+    // Upstream's `pl-8 pr-2`, already made logical: `menuRowStartPatches` runs first.
+    find: 'py-1.5 ps-8 pe-2 text-sm',
     insertAfter: 'py-1.5',
     phoneClass: PHONE_ROW_TOUCH_HEIGHT,
     occurrences: 2,
@@ -1328,6 +1433,15 @@ const drawerSurfacePatches = [
     marker: 'flex-col rounded-t-[1.25rem] border',
     occurrences: 1,
   },
+  {
+    id: 'drawer-header-reading-side',
+    issue: 'objectstack#44676',
+    reason: 'Starts the title of a drawer on the right in a right-to-left page; left to right it computes to the same side.',
+    find: 'grid gap-1.5 p-4 text-center sm:text-left',
+    replace: 'grid gap-1.5 p-4 text-center sm:text-start',
+    marker: 'grid gap-1.5 p-4 text-center sm:text-start',
+    occurrences: 1,
+  },
 ];
 
 /** Upstream's sheet overlay class string, and the same string patched. */
@@ -1342,6 +1456,31 @@ const SHEET_OVERLAY_PATCHED =
  *
  * @type {LocalPatch[]}
  */
+/**
+ * A sheet opens from the reader's side (objectstack#45420): `right` is the end of
+ * the page and `left` its start, so in a right-to-left page they trade places, the
+ * slide with them. A side an AUTHOR wrote is turned back where it is read
+ * (`renderers/overlay/sheet.tsx`, `DrawerForm`, `useActionModal`).
+ */
+const sheetReadingSidePatches = [
+  {
+    id: 'sheet-reading-side-left',
+    reason: 'Puts a `left` sheet at the start of the page, with its border and its slide.',
+    find: 'inset-y-0 left-0 h-full w-3/4 border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm',
+    replace:
+      'inset-y-0 start-0 h-full w-3/4 border-e data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left ' +
+      'rtl:data-[state=closed]:slide-out-to-right rtl:data-[state=open]:slide-in-from-right sm:max-w-sm',
+  },
+  {
+    id: 'sheet-reading-side-right',
+    reason: 'Puts a `right` sheet at the end of the page, with its border and its slide.',
+    find: 'inset-y-0 right-0 h-full w-3/4  border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm',
+    replace:
+      'inset-y-0 end-0 h-full w-3/4  border-s data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right ' +
+      'rtl:data-[state=closed]:slide-out-to-left rtl:data-[state=open]:slide-in-from-left sm:max-w-sm',
+  },
+].map((patch) => ({ ...patch, issue: 'objectstack#45420', marker: patch.replace, occurrences: 1 }));
+
 const sheetOverlaySurfacePatches = [
   {
     id: 'sheet-overlay-import',
@@ -1438,6 +1577,148 @@ const dropdownMenuShadowPatches = [
 ];
 
 /**
+ * A close button's corner, moved from the right to the end of the title's line.
+ *
+ * @param {string} classes Class text holding upstream's `right-4`.
+ * @returns {string}
+ */
+function atLineEnd(classes) {
+  return classes.replace('absolute right-4 top-4', 'absolute end-4 top-4');
+}
+
+/**
+ * The title of a dialog and a side sheet starts at the start of its line
+ * (objectstack#43896).
+ *
+ * Upstream places the close button at `right-4` and aligns the header's text
+ * `sm:text-left`. In a right-to-left page the title starts on the right, so the
+ * button was drawn over its first word (measured in Arabic at 390 px: the
+ * button at x 330..374 over a title at 259..374). The close button's two
+ * placements are logical in the touch-target families above; this is the
+ * header's half, without which the title would sit under the moved button from
+ * `sm` up. In a left-to-right page each class computes to the one it replaces.
+ *
+ * A confirmation (`alert-dialog`) has no close button, but its title and text
+ * start at the start of the line for the same reader (objectstack#44066).
+ *
+ * @param {string} name     Component name, e.g. `dialog`.
+ * @param {string} upstream The header's class list in the registry bytes.
+ * @returns {LocalPatch[]}
+ */
+function titleLinePatches(name, upstream) {
+  const patched = upstream.replace('sm:text-left', 'sm:text-start');
+  return [
+    {
+      id: `${name}-header-text-start`,
+      issue: 'objectstack#43896',
+      reason:
+        'Aligns the header to the start of its line instead of the left, so in a ' +
+        'right-to-left page the title starts where the reader starts and keeps ' +
+        'clear of a close button at the end.',
+      find: `"${upstream}",`,
+      replace: `"${patched}",`,
+      marker: `"${patched}",`,
+      occurrences: 1,
+    },
+  ];
+}
+
+/**
+ * A menu row's sub-menu arrow and shortcut sit at the end of the row, and the
+ * arrow points where the sub-menu opens (objectstack#43897).
+ *
+ * Upstream pushes both with `ml-auto`, which in a right-to-left menu leaves them
+ * against the label, and its arrow points right while the sub-menu opens to the
+ * left. In a left-to-right menu nothing changes.
+ *
+ * @param {string} name     Component name, e.g. `dropdown-menu`.
+ * @param {string} arrow    The arrow element in the registry bytes.
+ * @param {string} shortcut The opening of the shortcut's class list there.
+ * @returns {LocalPatch[]}
+ */
+function menuRowEndPatches(name, arrow, shortcut) {
+  const patchedArrow = arrow.replace('ml-auto', 'ms-auto rtl:rotate-180');
+  const patchedShortcut = shortcut.replace('ml-auto', 'ms-auto');
+  return [
+    {
+      id: `${name}-sub-trigger-arrow-direction`,
+      issue: 'objectstack#43897',
+      reason:
+        "Puts the sub-menu arrow at the row's end and points it at the side the " +
+        'sub-menu opens on, in a right-to-left menu too.',
+      find: arrow,
+      replace: patchedArrow,
+      marker: patchedArrow,
+      occurrences: 1,
+    },
+    {
+      id: `${name}-shortcut-row-end`,
+      issue: 'objectstack#43897',
+      reason: "Puts the shortcut at the row's end in a right-to-left menu too.",
+      find: shortcut,
+      replace: patchedShortcut,
+      marker: patchedShortcut,
+      occurrences: 1,
+    },
+  ];
+}
+
+/**
+ * The mark of a menu or list row stands at the start of the row, in the space
+ * the row keeps free for it (objectstack#44164).
+ *
+ * Upstream keeps that space with `pl-8` and draws the tick or the dot at
+ * `left-2`. In a right-to-left page the text starts on the right, so the mark
+ * is drawn at the far end of the row and an inset label is not inset. Each class
+ * computes to the one it replaces in a left-to-right page.
+ *
+ * Declared before any patch that anchors on the same row's padding.
+ *
+ * @param {string} name Component name, e.g. `select`.
+ * @param {{ marks: number, insets?: number }} counts How many rows draw a mark,
+ *   and how many take `inset`, in the registry bytes. Every component's padding
+ *   anchor counts two.
+ * @returns {LocalPatch[]}
+ */
+function menuRowStartPatches(name, { marks, insets = 0 }) {
+  const issue = 'objectstack#44164';
+  const patches = [
+    {
+      id: `${name}-marked-row-start-padding`,
+      issue,
+      reason:
+        "Keeps the space for the mark at the row's start, where the text begins, " +
+        'in a right-to-left page too.',
+      find: 'pl-8 pr-2 text-sm',
+      replace: 'ps-8 pe-2 text-sm',
+      marker: 'ps-8 pe-2 text-sm',
+      occurrences: 2,
+    },
+    {
+      id: `${name}-mark-row-start`,
+      issue,
+      reason: "Draws the tick or the dot at the row's start in a right-to-left page too.",
+      find: '"absolute left-2 flex h-3.5 w-3.5',
+      replace: '"absolute start-2 flex h-3.5 w-3.5',
+      marker: '"absolute start-2 flex h-3.5 w-3.5',
+      occurrences: marks,
+    },
+  ];
+  if (insets > 0) {
+    patches.push({
+      id: `${name}-inset-row-start`,
+      issue,
+      reason: "Insets a row from its start, in line with the marked rows, in a right-to-left page too.",
+      find: 'inset && "pl-8"',
+      replace: 'inset && "ps-8"',
+      marker: 'inset && "ps-8"',
+      occurrences: insets,
+    });
+  }
+  return patches;
+}
+
+/**
  * Component name (as tracked in `shadcn-components.json`) → patches it needs.
  *
  * @type {Record<string, LocalPatch[]>}
@@ -1447,11 +1728,14 @@ export const LOCAL_PATCHES = {
     ...i18nCloseLabelPatches('Sheet'),
     ...sheetHideOverlayPatches,
     ...sheetCloseTouchTargetPatches,
+    ...titleLinePatches('sheet', 'flex flex-col space-y-2 text-center sm:text-left'),
     ...sheetOverlaySurfacePatches,
+    ...sheetReadingSidePatches,
   ],
   dialog: [
     ...i18nCloseLabelPatches('Dialog'),
     ...phoneCloseTouchTargetPatches('Dialog'),
+    ...titleLinePatches('dialog', 'flex flex-col space-y-1.5 text-center sm:text-left'),
     ...dialogSurfacePatches('Dialog', 'import { X } from "lucide-react"'),
   ],
   'alert-dialog': [
@@ -1460,6 +1744,7 @@ export const LOCAL_PATCHES = {
       'import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"',
     ),
     ...alertDialogLongTokenPatches,
+    ...titleLinePatches('alert-dialog', 'flex flex-col space-y-2 text-center sm:text-left'),
   ],
   sidebar: [
     ...sidebarCookieNamePatches,
@@ -1467,14 +1752,17 @@ export const LOCAL_PATCHES = {
     ...sidebarOptionalContextPatches,
     ...sidebarOffcanvasStateQualifierPatches,
     ...sidebarLogicalInsetPatches,
+    ...sidebarReadingSidePatches,
     ...sidebarDrawerLabelPatches,
   ],
   slider: sliderThumbPassThroughPatches,
-  calendar: calendarDisplayLocalePatches,
+  calendar: [...calendarDisplayLocalePatches, ...calendarReadingSidePatches],
   'dropdown-menu': [
+    ...menuRowStartPatches('dropdown-menu', { marks: 2, insets: 3 }),
     ...dropdownMenuRowTouchTargetPatches,
     ...dropdownMenuLabelWeightPatches,
     ...dropdownMenuShadowPatches,
+    ...menuRowEndPatches('dropdown-menu', '<ChevronRight className="ml-auto" />', '"ml-auto text-xs tracking-widest'),
   ],
   tabs: tabsTouchTargetPatches,
   badge: [...badgeWeightPatches, ...badgeTonePatches],
@@ -1482,8 +1770,16 @@ export const LOCAL_PATCHES = {
   drawer: drawerSurfacePatches,
   popover: popoverShadowPatches,
   'hover-card': hoverCardShadowPatches,
-  select: selectShadowPatches,
-  'context-menu': contextMenuShadowPatches,
+  select: [...menuRowStartPatches('select', { marks: 1 }), ...selectShadowPatches],
+  'context-menu': [
+    ...menuRowStartPatches('context-menu', { marks: 2, insets: 3 }),
+    ...contextMenuShadowPatches,
+    ...menuRowEndPatches(
+      'context-menu',
+      '<ChevronRight className="ml-auto h-4 w-4" />',
+      '"ml-auto text-xs tracking-widest',
+    ),
+  ],
 };
 
 /** Components that carry at least one declared patch. */

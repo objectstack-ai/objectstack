@@ -9,8 +9,8 @@ is refused at validate and publish (`action-no-object-binding`; set it, or
 `rowActions` / `bulkActionDefs` it renders nowhere (`action-no-placement`). A body
 that returns or assigns values writes nothing
 (`action-record-write-discarded`): it calls `ctx.api.object(X).update(...)`
-or `.updateById(id, patch)` in `language: 'js'` (an `expression` body has no
-I/O) with `capabilities: ['api.write']`; without it, a write is refused at
+or `.updateById(id, patch)` in `language: 'js'`
+with `capabilities: ['api.write']`; without it, a write is refused at
 save (`action-body-write-capability-undeclared`). So is any other gated call
 missing its token (`action-body-capability-undeclared`): add the token the
 message names.
@@ -48,19 +48,19 @@ name draws nothing.
 - `visible` — a bare CEL predicate over the current record (prefer the `P\`...\`` template; `record.<field>` resolves identically on every surface, never `${…}`- or `{…}`-wrapped — see `objectstack-formula`); when false it is **hidden**.
 - `disabled` — `boolean` or a CEL predicate; when true it **shows but greys out**. A bare field ref in either (`done` for `record.done`) fails `os validate`.
 - `disabledReason` — an I18nLabel (a sentence or an inline locale map) a greyed action shows as its hover title and accessible description. Display-only: never a predicate or a gate (the hook or permission still refuses). Omitted: the console's default "Not available for this record"; a blank one is refused, and `disabledMessage` / `disabledTooltip` / `disabledHint` / `disabledText` are refused naming this key. The reason goes here, not in `description`.
-- `pressed` — a CEL predicate in `visible`'s scope that marks the action already done by this reader: while TRUE the record header draws it pressed (`aria-pressed`). Display-only, never a gate; a boolean literal is refused, and `active` / `activeWhen` / `pressedWhen` are refused naming this key. A per-reader fact (the reader's vote) is a block the object declares under `attachedOnRead`, filled per caller by a service or `afterFind` hook, read as `has(record.viewer) && record.viewer.vote == 'helpful'`.
+- `pressed` — a CEL predicate in `visible`'s scope that marks the action already done by this reader: while TRUE the record header draws it pressed (`aria-pressed`). Display-only, never a gate; a boolean literal is refused, and `active` / `activeWhen` / `pressedWhen` are refused naming this key. A per-reader fact is a block the object declares under `attachedOnRead`, filled per caller by a service or `afterFind` hook, read as `has(record.viewer) && record.viewer.vote == 'helpful'`.
 - `confirmText` — set for any destructive or irreversible operation; the confirm dialog of a param-less action. It gates no AI call: an `ai.exposed` one also sets `ai.requiresConfirmation: true`. A registered action is refused it beside a non-empty `params` (put the question on `description`); a view's `bulkActionDefs` entry pairs the two by its own contract.
 - `submitText` — the verb on the param dialog's submit button ("Send", "Log Call") in place of "Confirm": an I18nLabel, refused blank and refused without a non-empty `params` (no dialog opens); `submitLabel` / `confirmLabel` are refused naming this key.
-- `notices` — conditional warnings the confirm or param dialog draws above its `description`: `{ mail_off: { severity: 'warning', body: 'No email will be sent.', visible: P`features.emailDelivery != true` } }`. The snake_case name is the notice's translation key. `severity`: `info` (default), `warning`, `error`, `success`; `title` / `body`: I18nLabels, at least one, plain text (no hole, markup or link); `visible`: the action's own `visible` shape and scope, never the dialog's values. Display only, never a gate; refused with neither `confirmText` nor a non-empty `params` (no dialog opens).
-- `preflight` — a read the param dialog shows above the params before submit: `{ read: { url }, path?, fields?, seed? }` sends one `GET` (no other `method`, no body or credentials) to a same-origin API path (one leading `/`) whose only holes are `${param.NAME}` (a declared param; re-read when it changes), `${ctx.recordId}` and `${ctx.record.FIELD}`. `path` selects the answer's sub-tree (`data`); `fields` rows are `resultDialog.fields`' (omitted: JSON). Each `seed: [{ param, path }]` entry fills a declared param, drawn read-only and submitted as shown: seeded once, no `defaultValue` / `defaultFromRow` / `carryOver`, read by no hole; mark it `required` so Confirm waits for the answer. Refused without a non-empty `params` and beside `execution: 'aggregate'`. UX, not authorization: the endpoint still checks a seeded value.
-- `${ctx.browserTimeZone}` in a `target`: the viewer's IANA zone (`Asia/Singapore`), sent by the console; a call without the body's `browserTimeZone` (an agent, REST) is refused 400. A misspelling (`${ctx.timezone}`, `${ctx.tz}`) fails `os validate`, page blocks too.
+- `notices` — conditional warnings the confirm or param dialog draws above its `description`: `{ mail_off: { severity: 'warning', body: 'No email will be sent.', visible: P`features.emailDelivery != true` } }`. The snake_case name is the notice's translation key. `severity`: `info` (default), `warning`, `error`, `success`; `title` / `body`: I18nLabels, at least one, plain text (no hole, markup or link); `visible`: the action's own `visible` shape and scope, never the dialog's values. Display only, never a gate; refused with neither `confirmText` nor a non-empty `params`.
+- `preflight` — `{ read: { url }, path?, fields?, seed? }`: one `GET` (no body or credentials), shown above `params`, to a same-origin API path (one leading `/`), holes only `${param.NAME}`, `${ctx.recordId}` and `${ctx.record.FIELD}`. `path` selects its sub-tree (`data`); `fields` rows are `resultDialog.fields`' (else JSON). Each `seed: [{ param, path }]` fills a param, read-only: seeded once, no `defaultValue` / `defaultFromRow` / `carryOver`, in no hole; `required` holds Confirm, optional and empty is not drawn. A param in no hole may read `preflight` in `visible` (null until the answer arrives and if the read fails): `has(preflight.x) && size(preflight.x) > 0`; keep it optional: the server checks `required`, never `visible`. Refused without `params` and beside `execution: 'aggregate'`. The endpoint still checks seeds.
+- `${ctx.browserTimeZone}` in a `target`: the viewer's IANA zone, sent by the console; a call without the body's `browserTimeZone` (an agent, REST) is refused 400. `${ctx.timezone}` there fails `os validate`, page blocks too; an action `body` reads the organization's zone as `ctx.timezone`.
 - `resultDialog` — a one-shot dialog showing the server answer in place of the success toast (so no `successMessage`): `{ title?, description?, acknowledge?, format?, fields? }`. `fields: [{ path, label?, format? }]`, `path` a dot path into `result.data` (omitted: the whole answer as JSON); `format` is one of `qrcode`, `code-list`, `secret`, `text`, `json`, `datetime` (an ISO 8601 instant with `Z` or an offset, drawn in the workspace time zone and display language; any other value draws as `json`), or `table` with `columns: [{ path, label?, format? }]` (a row per element of the array at `path`, a cell per column; required with `table`, refused beside any other format). The dialog-level `format` (default `json`) and a cell's (default `text`) take all but `table`. A `text`, `code-list` or `datetime` cell has no copy control; `secret` and `qrcode` keep theirs.
 - `successMessage` / `errorMessage` — toast copy; without `successMessage` the UI shows "Action completed".
 - `outcomeMessages` / `outcomeSeverity` — on a registered `api` or `script` action (not a page button's inline `action`) whose handler answers a top-level `outcome`, the toast's sentence and tone per snake_case outcome: `outcomeMessages: { delivered: 'Test delivered.', not_delivered: 'Not delivered: {{ result.error }}', sending: 'No answer yet.' }`, `outcomeSeverity: { not_delivered: 'error', sending: 'info' }`. A tone is `info`, `success`, `warning` or `error`; an outcome with none shows as `success`. Any other, or an entry naming no `outcomeMessages` entry, is refused at validate and publish; so are both keys beside `resultDialog`. Style only: the action still succeeded (`refreshAfter`, `onSuccess` and Undo run); when the work was not done the handler refuses (`errorMessage`).
 - Copy holes are `{{ }}`: `confirmText`, `description` and a param's `helpText` read `record`; `successMessage` and each `outcomeMessages` entry read `result` and `record`; `errorMessage` takes none. A `bulkActionDefs` entry's `confirmText` reads `{{ count }}` and its params by bare name (`{{ tier }}`). In all of them `${record.name}`, `{name}`, logic in a hole and a blank sentence fail `os validate`.
 - A param's `helpText`, like `description`, is a sentence or an inline locale map (`{ en: 'Why {{ record.name }} is paused', 'zh-CN': '暂停原因' }`); the map is how a page button's inline `action` (no bundle reaches it) writes its hint per locale.
 - `undoable: true` — an Undo in the success toast (and `Ctrl+Z`). Snapshot: runtime on `operation: 'update'`, console on `type: 'api'`; else refused.
-- An action that writes each selected row is placed at `selection`: declare `execution: 'perRecord'` and write the row it is handed (`ctx.record`, `ctx.recordId`); a row whose run throws is listed with its message; `execution: 'aggregate'` there is refused (`action-dispatch-contract-mismatch`). On a list page the bar draws them from two ticked rows (one offers that record's own actions). A `bulkActionDefs` entry `{ name, operation: 'custom', execution: 'aggregate' }` runs the named action once for the selection. A script body or a flow receives the ids as the built-in `params._selectedIds` (`input._selectedIds`), at most 5000; one the caller cannot read refuses the whole call (`404 RECORD_NOT_FOUND`) before it starts. A throw is one outcome for the selection; a return value's top-level `succeeded` or `failed` is read as a `BulkActionResult` (`@objectstack/spec/ui`): `{ succeeded: [ids], failed: [{ id, message }] }`, both lists, the reason as `message`, not `error`; any other form (counts) is reported unreadable.
+- An action that writes each selected row is placed at `selection`: declare `execution: 'perRecord'` and write the row it is handed (`ctx.record`, `ctx.recordId`); a row whose run throws is listed with its message; `execution: 'aggregate'` there is refused (`action-dispatch-contract-mismatch`). On a list page the bar draws them from two ticked rows (one offers that record's own actions). A `bulkActionDefs` entry `{ name, operation: 'custom', execution: 'aggregate' }` runs the named action once for the selection. A script body or a flow receives the ids as the built-in `params._selectedIds` (`input._selectedIds`), at most 5000. A throw is one outcome for the selection; a return value's top-level `succeeded` or `failed` is read as a `BulkActionResult` (`@objectstack/spec/ui`): `{ succeeded: [ids], failed: [{ id, message }] }`, both lists, the reason as `message`, not `error`; any other form (counts) is reported unreadable.
 
 <!-- os:check -->
 ```typescript
@@ -99,13 +99,13 @@ export const ConvertLeadAction = defineAction({
 export const AddToCampaignAction = defineAction({
   name: 'crm_create_campaign', label: 'Add to Campaign', objectName: 'lead',
   locations: ['selection'], type: 'script', execution: 'perRecord',
-  params: [{ field: 'campaign_id', objectOverride: 'campaign', required: true }],
+  params: [{ field: 'campaign_id', objectOverride: 'campaign_member', required: true }],
   refusals: { NOT_OWNER: { message: 'Not your campaign.', status: 403 } },
   body: {
     language: 'js',
     source: `
     const c = await ctx.api.object('campaign').findOne({ where: { id: input.campaign_id } });
-    if (c?.owner_id !== ctx.user.id) throw { code: 'NOT_OWNER' };
+    if (c.owner_id !== ctx.user.id) throw { code: 'NOT_OWNER' };
     await ctx.api.object('campaign_member').insert({
       campaign_id: input.campaign_id, lead_id: ctx.recordId,
     });
@@ -117,28 +117,31 @@ export const AddToCampaignAction = defineAction({
 
 ### Action body context (`ctx`)
 
-A `body` or registered `handler` receives `ctx`: `input` (the dialog params), `record` (the row a
-`recordId` names), `api` (cross-object CRUD) and the caller. Read
-the active organization as `ctx.user?.organizationId ?? ctx.session?.organizationId`.
+A `body` or registered `handler` receives `ctx`: `input` (dialog params), `record` (the
+`recordId` row), `api` and the caller. Active organization:
+`ctx.user?.organizationId ?? ctx.session?.organizationId`.
 Bodies execute **trusted** (`ctx.api` /
-`ctx.engine` bypass RLS/FLS); an identity-assignment write is refused
-(objectstack-automation → Elevation stops at identity assignment). A record id in the action's own params (a lookup
-param, a handler's custom key) is input: only `recordId` and `_selectedIds` are read as the
-caller, so the body reads that row and refuses unless the app's rule for that object lets `ctx.user`
-use it (its owner; an active catalogue row). `ctx.session.positions` (absent when the caller holds none) is
-**not an authorization input** — ask the security service for privilege (ADR-0095).
+`ctx.engine` bypass RLS/FLS); a write of `sys_user_position`, `sys_user_permission_set`,
+`sys_invitation` or `sys_member` is refused. A button granting a position or permission set is
+a `type: 'flow'` action whose flow runs `runAs: 'user'`, writing with the caller's rights
+(an administrator's or a covering `adminScope`;
+objectstack-automation → Elevation stops at identity assignment).
+`recordId`, `_selectedIds` and each id a reference param carries are read as the caller first:
+one the caller cannot read refuses the whole call (`404 RECORD_NOT_FOUND`), so the body adds only
+the app's stricter rule (ownership). `checkAsCaller: false` on that param
+exempts it: the body then owns the check, as for an id in any other input (a `text` param, a
+handler's custom key). `ctx.session.positions` (absent when the caller holds none) is
+**not an authorization input** — ask the security service for privilege.
 
 ### Refusing by code (`refusals`)
 
 `throw new Error('…')` answers every caller in the author's language. A `type: 'script'` action
 with a `js` body (an inline `target` function is lowered to one; any other action is refused the
 key) declares `refusals` and throws the code, as `crm_add_invoice_line` below: the catalogue,
-throws and checks are a hook's (objectstack-data → Lifecycle Hooks → Declared refusals). The
-sentence is answered as `userMessage`, translated at
+throws (several `reasons` too) and checks are a hook's (objectstack-data → Lifecycle Hooks →
+Declared refusals). The sentence is answered as `userMessage`, translated at
 `objects.<object>._actions.<action>.refusals.<CODE>.message` (objectstack-i18n); the console's
-failure toast shows it unless the action sets `errorMessage`. For several reasons throw
-`reasons: [{ reason, params? }, …]`, not `reason`: `userMessage` is one line per reason, then
-the code's `message`.
+failure toast shows it unless the action sets `errorMessage`.
 
 ### Writing in the organization's language (`texts`)
 
@@ -154,13 +157,13 @@ rejects. An undeclared key is refused at save when named literally, else at run.
 
 A static `target` on a `type: 'url'` action: `openIn: 'self'` navigates
 in place, `'new-tab'` a new tab (`{ target: '/print/a3?id=${ctx.recordId}', openIn: 'new-tab' }`);
-omitted, absolute URLs open a new tab, relative ones in place.
+omitted, absolute URLs open a new tab, relative in place.
 
 ### `opensInNewTab` + `newTabUrl` (SSO)
 
 A redirect URL computed after a fetch: `opensInNewTab:
-true` pre-opens the tab synchronously on click (no popup blocker), then sends
-it to the handler's `redirectUrl`. `newTabUrl` skips the round-trip — a backend
+true` pre-opens the tab on click (no popup blocker), then sends
+it to the handler's `redirectUrl`. `newTabUrl` skips the round-trip: a backend
 path starting with `/` (an external URL is refused, use
 `openIn`), only with `opensInNewTab: true`; the endpoint enforces its own
 auth (the tab carries no in-app session):
@@ -169,31 +172,36 @@ auth (the tab carries no in-app session):
 > A printable document is a page declaring `print`: [Print pages](./pages.md#print-pages).
 
 > `params` are user input, never tab behavior:
-> `params: [{ name: 'newTab', type: 'checkbox' }]` draws a checkbox.
+> `{ name: 'newTab', type: 'checkbox' }` draws a checkbox.
 
 ## Action Parameter Patterns
 
 Prefer field-backed params: label (i18n), type, validation, options,
-placeholder and widget come from the object metadata
+placeholder and widget come from the field
 (`widget` only while the param keeps or restates the field's `type`; one
 that overrides it names its own);
 `objectOverride` borrows a field of another object, and `defaultFromRow: true`
 pre-fills from the list row it runs on (`record` / `record_row`).
+A caller who may not read the borrowed field, or any field the declaration
+names outside its labels and messages, is not shown the action, and a run
+answers the `404` of an unknown name ("has no declaration"). If that caller
+should run it, grant the field.
 
 A reference param (`lookup`, `master_detail`, `user`, `tree`, or one borrowing
 such a field; others are refused it) takes `lookupFilters`, a field's
 entries (objectstack-data → Field Types → Lookup), beside the borrowed field's
-own: they narrow this action's picker, never widen it. `{ $record: 'path' }`
-there reads the row the dialog opened on (record header or list row): a
+own: they only narrow this action's picker. `{ $record: 'path' }`
+reads the row the dialog opened on (record header or list row): a
 field of the action's object or an `attachedOnRead` `block.leaf` (a list under
 `notIn`). A multi-row or no-record dispatch, or an empty value, leaves the
-entry out. The picker only narrows: the action still checks.
+entry out. The body still applies the filter's rule: beside
+`lookupFilters: [{ field: 'currency', operator: 'eq', value: { $record: 'currency' } }]`
+it throws unless `product.currency === ctx.record.currency`.
 
 **An action that adds a child line sets its price.** `lookupAutofill` fills only
-the form and the grid, and a stored `expression` reads only its own row, so a
-body inserting `invoice`, `product` and `quantity` alone stores no `amount`. Read
-the price from the source the build declares, or take it as a `required` param
-where the persona sets prices:
+the form and grid, and a stored `expression` reads only its own row, so an
+insert without `unit_price` stores no `amount`. Read the price from the source
+the build declares, or take it as a `required` param where the persona sets it:
 
 <!-- os:check -->
 ```typescript
@@ -203,8 +211,7 @@ export const AddInvoiceLineAction = defineAction({
   name: 'crm_add_invoice_line', label: 'Add Line', objectName: 'invoice', locations: ['record'],
   type: 'script',
   params: [
-    { field: 'product', objectOverride: 'invoice_line', required: true,
-      lookupFilters: [{ field: 'currency', operator: 'eq', value: { $record: 'currency' } }] },
+    { field: 'product', objectOverride: 'invoice_line', required: true },
     { field: 'quantity', objectOverride: 'invoice_line', required: true },
   ],
   refusals: { PRODUCT_NOT_FOUND: { message: 'Product not found.', status: 404 } },
@@ -224,7 +231,6 @@ export const AddInvoiceLineAction = defineAction({
 });
 ```
 
-Lines written past the action (API, an agent, an import; one with
-automations off skips hooks) get the price from a `beforeInsert` hook on the
-line (objectstack-data → Lifecycle Hooks), `runAs: 'system'` when the
-writer cannot read it.
+Lines written past the action (API, an agent, an import unless automations are
+off) are priced by a `beforeInsert` hook on the line (objectstack-data →
+Lifecycle Hooks), `runAs: 'system'` when the writer cannot read it.

@@ -31,9 +31,12 @@ import '@testing-library/jest-dom/vitest';
 import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, within } from '@testing-library/react';
+import { render, screen, cleanup, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { Shield } from 'lucide-react';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 const PKG = 'com.acme.app';
 
@@ -102,10 +105,10 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
 });
 
 const fetchPackagesMock = vi.hoisted(() => vi.fn());
-vi.mock('./packages-io', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('./packages-io')>();
-  return { ...mod, fetchPackages: (...args: unknown[]) => fetchPackagesMock(...args) };
-});
+vi.mock('./packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchPackageSummaries: (...args: unknown[]) => fetchPackagesMock(...args),
+}));
 
 vi.mock('@object-ui/react', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@object-ui/react')>();
@@ -119,7 +122,7 @@ vi.mock('sonner', () => ({
 
 vi.mock('../../components/SuggestedBindingsPanel', () => ({ SuggestedBindingsPanel: () => null }));
 vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
-// objectstack#36905 — the area's pages, where the Access pillar's address lands.
+// objectstack#36905 — the area's pages.
 vi.mock('../metadata-admin/index.js', () => ({
   MetadataDirectoryPage: () => <div data-testid="area-page" />,
   MetadataDiagnosticsPage: () => <div data-testid="area-page" />,
@@ -240,11 +243,11 @@ describe('Studio menu: Access is a group of its own, and More is gone (objectui#
   it.each(['app.objectstack.hotcrm', PKG])('with Access open in %s, the permission-set entry is the current page', async (pkg) => {
     fetchPackagesMock.mockResolvedValue([{ id: pkg, name: 'Pkg', writable: true, namespace: 'pkg' }]);
     renderAt(`/studio/${pkg}/access`);
-    await screen.findByTestId('area-page');
-    expect(screen.getByTestId('location-path')).toHaveTextContent(`/studio/${pkg}/metadata/permission`);
+    // objectstack#45242 — the package's permission sets have one list, the Access section's.
+    await waitFor(() => expect(screen.getByTestId('location-path')).toHaveTextContent(`/studio/${pkg}/access-sets`));
 
+    await waitFor(() => expect(entry(PERMISSION_ENTRY)).toHaveAttribute('aria-current', 'page'));
     const access = entry(PERMISSION_ENTRY);
-    expect(access).toHaveAttribute('aria-current', 'page');
     expect(access).toHaveAttribute('data-active', 'true');
     expect(entry(OBJECT_ENTRY)).not.toHaveAttribute('aria-current');
     expect(entry(OBJECT_ENTRY)).toHaveAttribute('data-active', 'false');

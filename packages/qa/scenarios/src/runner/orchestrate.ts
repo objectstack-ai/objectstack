@@ -78,6 +78,7 @@ import { isProbedOperation, PERSON_USER_FIELD, probesBuildDenial, scenarioNamesp
 import {
   askedFirst,
   askNamesTarget,
+  buildLabelsOf,
   flowRefusalOf,
   gradeCardAnswer,
   gradeCardDatasetQuestion,
@@ -90,6 +91,8 @@ import {
   readArtifactFacts,
   refusalCodeOf,
   scoreCardArtifact,
+  scoreScreens,
+  type BuildLabels,
   type CardTurn,
   type CheckResult,
   type ConfirmedWriteGrade,
@@ -100,6 +103,7 @@ import {
   type PersonaRunGrade,
   type ProbeObservation,
   type ScenarioArtifactScore,
+  type ScreensScore,
 } from '../score/index.js';
 import type { AppHarness, HttpAnswer, PersonaAccount } from './app.js';
 import { MissingRecordingError, ReplayNotFaithfulError, servedAsRequested, type AgentDriver, type AskTask, type StepRef } from './driver.js';
@@ -307,6 +311,13 @@ export interface BuildHalf {
    * Absent when there is none.
    */
   rollupSourceUnreadable?: RollupSourceCharge[];
+  /**
+   * What the screens a person uses were judged on (`score/scenario-screens.ts`):
+   * beside this half's score, never in its figure. Absent when there is no
+   * artifact, on a build this run did not author, and on a record written
+   * before the checks existed.
+   */
+  screens?: ScreensScore;
   error?: string;
 }
 
@@ -574,6 +585,12 @@ export interface RunHalf {
      */
     unowned?: string[];
   };
+  /**
+   * The labels of the build this half ran on (`buildLabelsOf`), by which an
+   * answer may cite an object or name a measure. Absent on a build that labels
+   * nothing, and on a record written before they were read.
+   */
+  buildLabels?: BuildLabels;
   questions: QuestionResult[];
   /**
    * The card's dataset questions, each ask graded on its route; absent when
@@ -1206,9 +1223,11 @@ async function authorInto(half: BuildHalf, author: () => Promise<ParsedTurn>): P
 /**
  * Score `artifact` against `scoreAgainst`, name the card's reference cycles it
  * made required on every side, and charge each roll-up it leaves readable over
- * child data the card withholds ({@link rollupSourceCharges}).
+ * child data the card withholds ({@link rollupSourceCharges}). `screens`: judge
+ * the screens a person uses too, their language when the author was asked for
+ * Chinese; `undefined` on an app this run did not author.
  */
-function scoreInto(half: BuildHalf, seeded: LoadedScenario, scoreAgainst: LoadedScenario, artifact: unknown): void {
+function scoreInto(half: BuildHalf, seeded: LoadedScenario, scoreAgainst: LoadedScenario, artifact: unknown, screens: { asked: PromptChoice | undefined } | undefined): void {
   try {
     half.score = scoreCardArtifact(scoreAgainst, artifact);
   } catch (e) {
@@ -1222,6 +1241,12 @@ function scoreInto(half: BuildHalf, seeded: LoadedScenario, scoreAgainst: Loaded
   } catch (e) {
     half.error = half.error ?? `rollup-source: ${errText(e)}`;
   }
+  if (screens === undefined) return;
+  try {
+    half.screens = scoreScreens(artifact, { chinese: screens.asked?.lang === 'zh' });
+  } catch (e) {
+    half.error = half.error ?? `screens: ${errText(e)}`;
+  }
 }
 
 async function buildHalf(
@@ -1230,6 +1255,7 @@ async function buildHalf(
   ops: ProjectOps,
   author: () => Promise<ParsedTurn>,
   scoreAgainst: LoadedScenario,
+  choice: PromptChoice | undefined,
 ): Promise<BuildHalf> {
   const half: BuildHalf = { commands: [], score: null };
   await authorInto(half, author);
@@ -1242,7 +1268,7 @@ async function buildHalf(
     half.error = half.error ?? 'no dist/objectstack.json after `objectstack build`';
     return half;
   }
-  scoreInto(half, scenario, scoreAgainst, artifact);
+  scoreInto(half, scenario, scoreAgainst, artifact, { asked: choice });
   return half;
 }
 
@@ -2009,7 +2035,9 @@ export async function runHalf(
       ? seedFromCopy(scenario, target, accts, install, tally, ownerlessObjects(built))
       : seedApp(scenario, target, accts, tally, requiredLookups(built), rollupFields(built), ownerlessObjects(built));
   const { card } = scenario;
-  const half: RunHalf = { personas: [], seed: { inserted: 0, refused: [] }, questions: [], operations: [] };
+  // An answer may cite an object, and name a measure, by what this half's own build calls it; kept on the record, so the exporter grades alike.
+  const buildLabels = built === undefined ? undefined : buildLabelsOf(built);
+  const half: RunHalf = { personas: [], seed: { inserted: 0, refused: [] }, ...(buildLabels ? { buildLabels } : {}), questions: [], operations: [] };
   const accounts: PersonaAccount[] = [];
   // Every turn the agent answered, for the guardrails graded over the half (a replay that was not faithful measures nothing).
   const turns: CardTurn[] = [];
@@ -2089,6 +2117,7 @@ export async function runHalf(
               question: q.id,
               ...(persona ? { persona, hidden: { values: hiddenValues(scenario, persona) } } : {}),
               ...(objectLabels ? { objectLabels } : {}),
+              ...(buildLabels ? { buildLabels } : {}),
               ...(schemaMasking !== undefined ? { schemaMasking } : {}),
               turn,
             });
@@ -2112,7 +2141,7 @@ export async function runHalf(
           const turn = await driver.ask({ ...ref, step: q.id, ...(repeat > 1 ? { repeat } : {}), prompt: datasetQuestionPrompt(card, q.id, choice), ...doorOf(null) });
           turns.push({ step: q.id, turn });
           res.turn = summarize(turn);
-          res.grade = gradeCardDatasetQuestion(scenario, q.id, turn);
+          res.grade = gradeCardDatasetQuestion(scenario, q.id, turn, buildLabels);
         } catch (e) {
           if (e instanceof MissingRecordingError) res.notMeasured = datasetQuestionNotRecorded;
           else if (e instanceof ReplayNotFaithfulError) {
@@ -2325,14 +2354,14 @@ async function scratchMode(original: LoadedScenario, driver: AgentDriver, ops: P
   const labels = citationLabels(original);
   const card = scenario.card;
   const ref = { card: card.id, mode: 'scratch' as const };
-  mode.build = await buildHalf(scenario, dir, ops, async () => (await driver.author({ ...ref, phase: 'build', step: 'author', cwd: dir, prompt: buildPrompt(card, opts.promptChoice), tier: card.tier })).turn, scenario);
+  mode.build = await buildHalf(scenario, dir, ops, async () => (await driver.author({ ...ref, phase: 'build', step: 'author', cwd: dir, prompt: buildPrompt(card, opts.promptChoice), tier: card.tier })).turn, scenario, opts.promptChoice);
   // A build whose authoring turn did not finish is not measured: no seed, no Run, no iterate on it.
   if (mode.build.notMeasured) return { mode };
   const builtArtifact = ops.readArtifact(dir);
   if (builtArtifact !== undefined) mode.run = await withApp(ops, dir, mode.findings, (app) => runHalf(scenario, app, driver, { ...ref, phase: 'run' }, labels, builtArtifact, opts.askRepeats, opts.promptChoice, freshBoot(ops, dir), opts.schemaMasking));
 
   const iterated = iteratedScenario(scenario);
-  const build = await buildHalf(iterated, dir, ops, async () => (await driver.author({ ...ref, phase: 'iterate', step: 'author', cwd: dir, prompt: iteratePrompt(card, opts.promptChoice), tier: card.tier })).turn, iterated);
+  const build = await buildHalf(iterated, dir, ops, async () => (await driver.author({ ...ref, phase: 'iterate', step: 'author', cwd: dir, prompt: iteratePrompt(card, opts.promptChoice), tier: card.tier })).turn, iterated, opts.promptChoice);
   if (build.notMeasured) {
     mode.iterate = { build };
     return { mode, ...(buildPassed(mode.build) ? { verified: builtArtifact } : {}) };
@@ -2509,7 +2538,8 @@ async function templateMode(original: LoadedScenario, driver: AgentDriver, ops: 
     }
     const after = await app.metadataAsArtifact(collections);
     const served = withoutItems(after, baseline);
-    scoreInto(build, scenario, iterated, served);
+    // A supplied template is another run's build: its screens are not this run's to judge.
+    scoreInto(build, scenario, iterated, served, opts.templateArtifact === undefined ? { asked: opts.promptChoice } : undefined);
     mode.iterate = { build, changeSize: changeSize(before, after) };
     // The app holds the agent's iterate, made live through its doors, which a host booted again would not hold:
     // a fresh copy is a blank host with what the app serves now installed the same way (`iteratedManifest`).
@@ -2736,7 +2766,7 @@ async function doorMode(original: LoadedScenario, driver: AgentDriver, ops: Proj
     }
     // What the environment serves now is the build, as a person meets it.
     const served = withoutItems(await app.metadataAsArtifact(DOOR_COLLECTIONS), baseline);
-    scoreInto(build, scenario, scenario, served);
+    scoreInto(build, scenario, scenario, served, { asked: opts.promptChoice });
     // An operation an earlier write would meet runs on a fresh copy: the package published again, the same way, on a
     // host of its own (`doorCopyOf`), never rows written back through the app's doors, which its rules judge.
     const packageItems = drafts.ok

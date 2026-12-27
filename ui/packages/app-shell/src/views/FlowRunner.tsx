@@ -124,6 +124,17 @@
  * (objectui#12274). This file adds only its own default, the catalog's
  * sentence.
  *
+ * ## A run that goes on into a wait is not called completed (objectstack#44726)
+ *
+ * A resume can pause the run again with no screen: the next step is a `wait`,
+ * an approval, or a call answered later. There is nothing more to answer here,
+ * so the dialog ends as on completion (`notifyDataChanged`, `onComplete`: the
+ * steps before the pause may have written). The toast is `flowWaitingCopy`
+ * (`utils/flowResponse`), as on a launch: the invoking action's
+ * `successMessage`, whose author knows what the click starts, else the sentence
+ * that the flow is waiting (`announceFlowWaiting`). The flow's own
+ * `successMessage` is not shown, because the run has not ended.
+ *
  * ## The AUTHOR's copy is localized; the chrome is not (objectui#5920, objectstack#28054)
  *
  * A screen's heading, its body text, each field's copy and each option's
@@ -290,6 +301,42 @@
  * callers it is written for. A server that serves no findings still gets the
  * catalog's sentence, with no field marked.
  *
+ * ## A record the person cannot read (objectstack#43185)
+ *
+ * `404 RECORD_NOT_FOUND` on a resume names a record this step's answer carries,
+ * and the run is still paused on it. A flat screen keeps its values and Submit,
+ * so another record can be picked. An `object-form` step does not: its record
+ * is saved already and there is no other to pick, so a second Save would only
+ * write a duplicate and be refused again. Submit is withdrawn there, and the
+ * dialog says the record was saved (`flowRunner.savedRecordHidden`): the
+ * server's sentence, "does not exist, or you do not have access", reads as a
+ * failed save to the person who just made it.
+ *
+ * ## A form's record is saved once (objectstack#44576)
+ *
+ * An `object-form` step writes its record BEFORE the run is resumed, so from
+ * that write on, the form has nothing left to save, whatever the resume
+ * answers. It used to keep its Save after a retryable failure (a `503`, a
+ * dropped connection), and a form with line items kept it live while the first
+ * resume was still unanswered: each press stored another record.
+ *
+ * So the runner holds what the saved step owes the run ({@link SavedStep}) and
+ * takes the form out of use at once: its button bar goes, and its body is
+ * `inert`, because a form with one input also submits on Enter with no button
+ * drawn. The runner's own footer takes over:
+ * - **While the resume is unanswered:** a disabled Submitting….
+ * - **After a retryable failure:** the form goes, the dialog names the record
+ *   that was saved (`recordSaveMessage`, the words every other save surface
+ *   uses), and Retry resumes the run with that record's id. It never saves.
+ * - **After a terminal one:** Close alone, under the form's values, and the
+ *   same sentence naming the saved record, as a link to its page where the
+ *   console can route there (objectstack#44756): a person shown only the
+ *   failure starts the flow again and saves the record a second time. Not
+ *   linked under Retry, where the run can still go on, and not said beside
+ *   `flowRunner.savedRecordHidden`, whose own sentence says it already.
+ *
+ * A further screen ends the hold; its own form saves its own record.
+ *
  * A terminal refusal (a `refused` end, or a node failing after the resume
  * consumed the suspension) withdraws Submit as the sections above say: the
  * run is over, and only a new run, or an operator's `restore-suspension`, can
@@ -350,9 +397,16 @@
  *   before. A genuine refusal of this screen's values keeps its sentence.
  *
  * The notices are the console's catalog words, so a stale submit never shows
- * the engine's sentence. The engine's refusal itself is unchanged. A loop that
- * pauses on the same screen node again is indistinguishable from a retry by
- * `nodeId`, and keeps today's answer.
+ * the engine's sentence. A loop that pauses on the same screen node again is
+ * indistinguishable from a retry by `nodeId`, and is answered as one.
+ *
+ * The read above only helps a dialog whose request failed. A second tab still
+ * on the old step has no failure to read, and its submit used to be taken by
+ * whatever step the run showed: a field of the same name was filled, and an
+ * empty answer confirmed a step with no fields unseen (objectstack#45278). So every resume names the step it answers
+ * (`screenNodeId`). Once the run has left that step the server refuses it with
+ * `409` and stores nothing, and the dialog re-reads the run as above: the tab
+ * shows the current step, empty, with the same notice.
  *
  * ## Following a record link ends the dialog (objectstack#36849)
  *
@@ -400,19 +454,19 @@ import {
   cn,
 } from '@object-ui/components';
 import { notifyDataChanged, useObjectTranslation, useSafeFieldLabel } from '@object-ui/react';
-import type { TranslateFn } from '@object-ui/i18n';
+import { recordSaveMessage, useObjectLabel, type TranslateFn } from '@object-ui/i18n';
 import { UploadingScopeProvider, useUploadingScope } from '@object-ui/fields';
-import type { ActionCopyTemplate } from '@object-ui/core';
+import { announceActionWrite, type ActionCopyTemplate } from '@object-ui/core';
 import {
   FLOW_SCREEN_FIELD_COPY_KEYS,
   resolveBundleLocale,
   resolveFlowScreenFieldOptions,
-  translateFlow,
 } from '@objectstack/spec/browser-safe';
 import type { ResolveOptions, TranslationBundle } from '@objectstack/spec/system';
 import type { AutomationResult } from '@objectstack/spec/contracts';
 import { toast } from 'sonner';
 import {
+  RecordLinkWhereRouted,
   ScreenView,
   isDisplayOnlyScreen,
   isObjectFormScreen,
@@ -425,8 +479,8 @@ import {
   type ScreenFieldSpec,
   type ScreenSpec,
 } from './ScreenView.js';
-import { flowSuccessCopy, interpretFlowResponse, type ScreenInputFinding } from '../utils/flowResponse.js';
-import { announceFlowDroppedFields } from '../utils/flowLaunch.js';
+import { flowSuccessCopy, flowWaitingCopy, interpretFlowResponse, type ScreenInputFinding } from '../utils/flowResponse.js';
+import { announceFlowDroppedFields, announceFlowWaiting, displayFlowLabel } from '../utils/flowLaunch.js';
 import { activeFlowsBundle, flowsLocaleChain, flowsResolveOptions, type FlowsTranslation } from '@object-ui/i18n';
 
 export type { ScreenSpec, ScreenFieldSpec } from './ScreenView.js';
@@ -523,22 +577,6 @@ function localizeScreen(
 }
 
 /**
- * The name the user reads for the flow (objectui#11092 — see the header): the
- * active language's `flows.<flow>.label`, then the served `flowLabel`, then
- * `flowName`. `translateFlow` takes the first two steps: handed the served
- * label as the authored one, it answers the bundle's string where the bundle
- * has one and that label otherwise.
- */
-function displayFlowLabel(
-  flowName: string,
-  flowLabel: string | undefined,
-  bundle: TranslationBundle | undefined,
-  resolveOptions: ResolveOptions,
-): string {
-  return translateFlow({ name: flowName, label: flowLabel }, bundle, resolveOptions).label || flowName;
-}
-
-/**
  * The paused run a host opens the runner on. `flowLabel` is the flow's
  * authored label exactly as the trigger answer served it
  * (`AutomationResult.flowLabel`), absent when the answer carried none; the
@@ -563,13 +601,31 @@ export interface ScreenFlowState extends Pick<AutomationResult, 'flowLabel'> {
 
 /**
  * A refused resume, held so the dialog can show it beside the input that
- * produced it. `retryable` is `interpretFlowResponse`'s verdict, forwarded
- * unchanged: `false` means the suspension is gone and no resubmit of this run
- * can succeed, so the submit affordance is withdrawn (see the header note).
+ * produced it. `retryable` is `interpretFlowResponse`'s verdict, `true` too for
+ * a flat screen's `recordNotFound` (objectstack#43185): `false` means no
+ * resubmit of this step can succeed, so the submit affordance is withdrawn (see
+ * the header note).
  */
 interface ResumeError {
   message: string;
   retryable: boolean;
+  /** `message` is `flowRunner.savedRecordHidden`, which says the record was saved. */
+  savedRecordHidden?: boolean;
+}
+
+/**
+ * An `object-form` step whose record is written and whose resume has not gone
+ * through (objectstack#44576 — see the header): the inputs that resume carries,
+ * so a retry sends the same record again, and the sentence naming that record.
+ * `retried` keeps the form away once a Retry has replaced it: drawn again under
+ * a later answer it would be a new, empty form.
+ */
+interface SavedStep {
+  inputs: Record<string, unknown>;
+  message: string;
+  retried: boolean;
+  /** The saved record a terminal failure links to (objectstack#44756); absent when the save answered no id. */
+  record?: { objectName: string; id: string | number };
 }
 
 /**
@@ -687,7 +743,7 @@ export interface FlowRunnerProps {
    * so `onComplete` can follow (objectstack#36849 — see the header).
    */
   onClose: () => void;
-  /** The flow ran to completion — host should refresh. */
+  /** The flow ran to completion, or went on into a wait (objectstack#44726) — host should refresh. */
   onComplete: () => void;
   /**
    * Data source — required to render `object-form` wizard steps. ObjectForm
@@ -705,6 +761,7 @@ export interface FlowRunnerProps {
 export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dataSource, objects }: FlowRunnerProps) {
   const { t, i18n, language } = useObjectTranslation();
   const { fieldLabel } = useSafeFieldLabel();
+  const { objectLabel } = useObjectLabel();
   const [screen, setScreen] = useState<ScreenSpec | null>(null);
   const [runId, setRunId] = useState('');
   const [flowName, setFlowName] = useState('');
@@ -717,6 +774,9 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
   // The message each field the last Submit refused is drawn with, by field
   // name (objectstack#26882 — see the header).
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // Set once an `object-form` step's record is written, until the run moves on
+  // to another screen (objectstack#44576 — see the header).
+  const [savedStep, setSavedStep] = useState<SavedStep | null>(null);
   // Every upload widget in the screen body reports into this scope, so Submit
   // can wait for a file field's id (objectstack#25801 — see the header).
   const uploads = useUploadingScope();
@@ -733,6 +793,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
       setRefused(null);
       setReconciled(null);
       setFieldErrors({});
+      setSavedStep(null);
     }
   }, [state]);
 
@@ -747,7 +808,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
   // With the server's declared fallback chain (objectstack#36809): a string
   // the active language lacks reads the fallback locale's, as on the server.
   const bundle = activeFlowsBundle(i18n, language, flowName);
-  const resolveOptions = flowsResolveOptions(i18n, language);
+  const resolveOptions = flowsResolveOptions(i18n, language, flowName);
   const shown = localizeScreen(screen, flowName, bundle, resolveOptions);
   // The flow's name as the user reads it (objectui#11092), from the same bundle.
   const shownFlowLabel = displayFlowLabel(flowName, flowLabel, bundle, resolveOptions);
@@ -768,7 +829,8 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     });
   };
 
-  // Resume the paused run with `inputs` (applied as bare flow variables) and
+  // Resume the paused run with `inputs` (applied as bare flow variables),
+  // naming the step they were typed on (objectstack#45278 — see the header), and
   // advance: render the next screen (multi-step wizard) or finish + refresh.
   // Shared by the flat-field submit and the object-form save callback;
   // `savedRecord` says whether this step persisted a record before resuming,
@@ -785,6 +847,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
       setScreen(position.screen);
       setValues(initialScreenValues(position.screen));
       setFieldErrors({});
+      setSavedStep(null);
       setResumeError(null);
       setReconciled({
         message: t('flowRunner.alreadySubmitted', {
@@ -834,12 +897,14 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     try {
       res = await authFetch(
         `${baseUrl}/api/v1/automation/${encodeURIComponent(flowName)}/runs/${encodeURIComponent(runId)}/resume`,
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inputs }) },
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inputs, screenNodeId: screen.nodeId }) },
       );
     } catch (err) {
       // No answer at all: the server may have finished the resume anyway.
       if (await reconcileWithRun()) return;
       throw err;
+    } finally {
+      announceActionWrite();
     }
     const json = await res.json().catch(() => null);
     // Shared with the two flow-LAUNCH handlers (useConsoleActionRuntime,
@@ -857,17 +922,27 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
       // "Retryable" is a claim about THIS screen; a gateway's answer, or an
       // engine refusal of fields the run's screen does not declare, may mean
       // the run has already left it (objectstack#36831 — see the header).
-      if (outcome.retryable && await reconcileWithRun()) return;
+      // A record the answer names that the person cannot read: a flat screen
+      // may name another; a form's record is saved already (see the header).
+      const savedRecordHidden = outcome.recordNotFound === true && savedRecord;
+      const retryable = outcome.retryable || (outcome.recordNotFound === true && !savedRecord);
+      if (retryable && await reconcileWithRun()) return;
       // The engine refused THIS screen's values (objectstack#37526 — see the
       // header): each finding goes under its field, in this language, by the
       // label shown, and the banner is the catalog's sentence, never the
       // engine's, which names the screen's declared fields.
-      const message = outcome.screenInput ? placeScreenInputRefusal(outcome.screenInput) : outcome.error;
+      const message = outcome.screenInput
+        ? placeScreenInputRefusal(outcome.screenInput)
+        : savedRecordHidden
+          ? t('flowRunner.savedRecordHidden', {
+              defaultValue: "Your record was saved, but you don't have access to it, so this flow can't continue. Contact your administrator.",
+            })
+          : outcome.error;
       // Two carriers on purpose (`c40f3b8ca`): the toast is the console's
       // viewport-fixed failure idiom; the inline Alert stays in the dialog,
       // above the scrolling body, with the values that caused it.
       toast.error(message);
-      setResumeError({ message, retryable: outcome.retryable });
+      setResumeError({ message, retryable, ...(savedRecordHidden ? { savedRecordHidden } : {}) });
       return;
     }
     setResumeError(null);
@@ -876,6 +951,13 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     // goes on to show, through the launch's own reader. Not awaited — the
     // label lookup never holds the next screen or the close.
     void announceFlowDroppedFields(json, { t: t as TranslateFn, fieldLabel, dataSource });
+    // The run went on without what was typed here: an operator had restored it,
+    // and it holds the answers it was given before (objectstack#45784).
+    if (json?.data?.unusedAnswer) {
+      toast.info(t('flowRunner.answerNotUsed', {
+        defaultValue: 'The flow went on, but what you entered here was not used.',
+      }));
+    }
     // The run reached an `end` node declaring `outcome: 'refused'` — a
     // successful evaluation that said no (objectstack#14945, ruling of
     // 2026-09-05). Checked BEFORE the terminal-success tail below, which is
@@ -892,12 +974,22 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
       setRefused({ message: outcome.message });
       return;
     }
+    if (outcome.kind === 'waiting') {
+      // Paused with no screen: not completed (objectstack#44726 — see the header).
+      const copy = flowWaitingCopy(state.actionSuccessMessage);
+      if (copy !== undefined) toast.success(copy);
+      else announceFlowWaiting({ t: t as TranslateFn, resources: i18n, language, flowName, flowLabel: outcome.flowLabel });
+      notifyDataChanged({ objectName: '*' });
+      onComplete();
+      return;
+    }
     if (outcome.kind === 'paused') {
       setScreen(outcome.screen);
       setRunId(outcome.runId || runId);
       setFlowLabel(outcome.flowLabel);
       setValues(initialScreenValues(outcome.screen));
       setFieldErrors({});
+      setSavedStep(null);
       // Only a step that saved a record says so; a flat step's answer is the
       // next screen itself (objectstack#26578 — see the header).
       if (savedRecord) toast.success(t('flowRunner.nextStep', { defaultValue: 'Saved — next step' }));
@@ -995,9 +1087,30 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
   // children, atomically). Resume the run with the new record's id bound to the
   // step's `idVariable` so later steps can reference it (e.g. the Opportunity
   // form's `account` FK = the Customer step's new id).
+  // From here on the form is out of use, whatever the resume answers
+  // (objectstack#44576 — see the header).
   const onObjectFormSaved = async (saved: any) => {
     const id = saved?.id ?? saved?.data?.id ?? saved?.record?.id;
     const inputs = screen.idVariable && id != null ? { [screen.idVariable]: id } : {};
+    const objectDef = objects?.find((o) => o?.name === screen.objectName);
+    setSavedStep({
+      inputs,
+      message: recordSaveMessage(t as TranslateFn, {
+        label: objectLabel({ name: screen.objectName ?? '', label: objectDef?.label ?? screen.objectName ?? '' }),
+        objectDef,
+        saved,
+        mode: screen.mode === 'edit' ? 'edit' : 'create',
+      }),
+      retried: false,
+      ...((typeof id === 'string' || typeof id === 'number') && screen.objectName
+        ? { record: { objectName: screen.objectName, id } }
+        : {}),
+    });
+    await resumeSavedStep(inputs);
+  };
+
+  // The resume a saved step owes the run: its first try, and every Retry.
+  const resumeSavedStep = async (inputs: Record<string, unknown>) => {
     setSubmitting(true);
     try {
       await resumeWith(inputs, true);
@@ -1008,6 +1121,12 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const retrySavedStep = () => {
+    if (!savedStep) return;
+    setSavedStep({ ...savedStep, retried: true });
+    void resumeSavedStep(savedStep.inputs);
   };
 
   const isObjectForm = isObjectFormScreen(screen);
@@ -1023,7 +1142,22 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
   // A refused end shows its message alone (objectui#13342 — see the header):
   // the screen it paused on is not drawn under it. Narrower than `terminal` on
   // purpose — a terminal failure keeps the screen and the values it explains.
-  const showScreenBody = refused === null;
+  // A saved form that a Retry stands in for is not drawn either: there is
+  // nothing in it to correct, and nothing it may save (objectstack#44576).
+  const savedFormGone = refused === null && savedStep !== null
+    && (savedStep.retried || resumeError?.retryable === true);
+  const showScreenBody = refused === null && !savedFormGone;
+  // The saved record is named beside every failure after its save, a terminal
+  // one included (objectstack#44756), unless that failure's own sentence says
+  // it was saved; linked only once nothing is left to do in the dialog.
+  const savedFailedForGood = refused === null && savedStep !== null && resumeError !== null
+    && !resumeError.retryable && resumeError.savedRecordHidden !== true;
+  const showSavedNotice = savedFormGone || savedFailedForGood;
+  // Never to a record the person cannot read (objectstack#43185); linked only
+  // under a router, which `RecordLinkWhereRouted` asks for.
+  const savedRecordLink = terminal && resumeError?.savedRecordHidden !== true
+    ? savedStep?.record
+    : undefined;
   // A long flat screen widens to two columns (objectui#12080 — see the header).
   const isLongScreen = !isObjectForm && screenFields(screen).length > NARROW_SCREEN_MAX_FIELDS;
   const isWide = showScreenBody && (isObjectForm || isLongScreen);
@@ -1049,6 +1183,32 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     onClose();
     if (complete) void submit();
   };
+
+  const screenView = (
+    <ScreenView
+      screen={shown}
+      values={values}
+      onValueChange={setVal}
+      errors={fieldErrors}
+      onRecordLinkFollow={followRecordLink}
+      dataSource={dataSource}
+      objects={objects}
+      // Two columns from `sm` up; `space-y-0` replaces the body's own
+      // stack spacing, which would offset every grid cell but the last.
+      className={isLongScreen ? 'grid gap-4 space-y-0 sm:grid-cols-2' : undefined}
+      objectForm={{
+        onSuccess: onObjectFormSaved,
+        onCancel: onClose,
+        // Withdrawn once the record is saved: a second Save would store
+        // it again. The footer below has the buttons from then on
+        // (objectstack#44576 — see the header).
+        showSubmit: savedStep === null,
+        showCancel: savedStep === null,
+        submitText: t('flowRunner.saveAndContinue', { defaultValue: 'Save & Continue' }),
+        cancelText: t('common.cancel', { defaultValue: 'Cancel' }),
+      }}
+    />
+  );
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o && !submitting) dismiss(); }}>
@@ -1094,6 +1254,26 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
           </Alert>
         )}
 
+        {showSavedNotice && savedStep && (
+          // Said beside the failure below, which reads as a failed save to the
+          // person who just pressed Save (objectstack#44576, objectstack#44756
+          // — see the header).
+          <Alert data-testid="flow-saved-record-notice">
+            <AlertDescription>
+              {savedRecordLink ? (
+                <RecordLinkWhereRouted
+                  objectName={savedRecordLink.objectName}
+                  recordId={savedRecordLink.id}
+                  objects={objects}
+                  onFollow={followRecordLink}
+                >
+                  {savedStep.message}
+                </RecordLinkWhereRouted>
+              ) : savedStep.message}
+            </AlertDescription>
+          </Alert>
+        )}
+
         {resumeError && (
           <Alert variant="destructive">
             {/* The server composed this sentence for a human — ADR-0112
@@ -1117,42 +1297,32 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
                 run it is driving) with it. */}
             <Suspense fallback={<div className="py-6 text-sm text-muted-foreground">{t('common.loading', { defaultValue: 'Loading…' })}</div>}>
               <UploadingScopeProvider scope={uploads}>
-                <ScreenView
-                  screen={shown}
-                  values={values}
-                  onValueChange={setVal}
-                  errors={fieldErrors}
-                  onRecordLinkFollow={followRecordLink}
-                  dataSource={dataSource}
-                  objects={objects}
-                  // Two columns from `sm` up; `space-y-0` replaces the body's own
-                  // stack spacing, which would offset every grid cell but the last.
-                  className={isLongScreen ? 'grid gap-4 space-y-0 sm:grid-cols-2' : undefined}
-                  objectForm={{
-                    onSuccess: onObjectFormSaved,
-                    onCancel: onClose,
-                    // Withdrawn once the run is gone: the record this step created was
-                    // already persisted, so a second Save would duplicate it AND still
-                    // have no suspension to resume.
-                    showSubmit: !terminal,
-                    showCancel: true,
-                    submitText: t('flowRunner.saveAndContinue', { defaultValue: 'Save & Continue' }),
-                    cancelText: terminal
-                      ? t('common.close', { defaultValue: 'Close' })
-                      : t('common.cancel', { defaultValue: 'Cancel' }),
-                  }}
-                />
+                {isObjectForm
+                  // Inside the scrolling region, so a saved form can still be
+                  // scrolled and read while it takes no input.
+                  ? <div inert={savedStep !== null || undefined}>{screenView}</div>
+                  : screenView}
               </UploadingScopeProvider>
             </Suspense>
           </div>
         )}
 
         {/* An `object-form` step brings its own button bar inside the body, so
-            the runner's footer is drawn there only once that body is gone. */}
-        {(!isObjectForm || !showScreenBody) && (
+            the runner's footer is drawn there only once that body is gone, or
+            its record is saved and the bar with it is withdrawn. */}
+        {(!isObjectForm || !showScreenBody || savedStep) && (
           <DialogFooter>
             {terminal ? (
               <Button variant="outline" onClick={onClose}>{t('common.close', { defaultValue: 'Close' })}</Button>
+            ) : savedStep ? (
+              <>
+                <Button variant="outline" onClick={onClose} disabled={submitting}>{t('common.close', { defaultValue: 'Close' })}</Button>
+                <Button onClick={retrySavedStep} disabled={submitting}>
+                  {submitting
+                    ? t('flowRunner.submitting', { defaultValue: 'Submitting…' })
+                    : t('common.retry', { defaultValue: 'Retry' })}
+                </Button>
+              </>
             ) : resultScreen ? (
               <Button onClick={submit} disabled={submitting}>
                 {submitting

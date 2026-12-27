@@ -25,7 +25,7 @@ import {
   AUTONUMBER_UNKNOWN_FIELD,
   lintAutonumberFormats,
 } from './lint-autonumber-formats.js';
-import { SORT_FIELD_UNPROVISIONED, validateSortableFields } from './validate-sortable-fields.js';
+import { SORT_FIELD_BY_RECORD_ID, SORT_FIELD_UNPROVISIONED, validateSortableFields } from './validate-sortable-fields.js';
 import { SEARCHABLE_FIELD_UNPROVISIONED, validateSearchableFields } from './validate-searchable-fields.js';
 import { validateReactPageProps } from './validate-react-page-props.js';
 import {
@@ -45,7 +45,7 @@ type AnyRec = Record<string, unknown>;
 /** The data-model advisory ids the publish door returns, one catalog each. */
 const CATALOGS = [
   { catalog: AUTONUMBER_FORMATS_USER_TEXT, rules: [AUTONUMBER_LITERAL_TOKEN, AUTONUMBER_OPTIONAL_FIELD] },
-  { catalog: SORTABLE_FIELDS_USER_TEXT, rules: [SORT_FIELD_UNPROVISIONED] },
+  { catalog: SORTABLE_FIELDS_USER_TEXT, rules: [SORT_FIELD_UNPROVISIONED, SORT_FIELD_BY_RECORD_ID] },
   { catalog: SEARCHABLE_FIELDS_USER_TEXT, rules: [SEARCHABLE_FIELD_UNPROVISIONED] },
   { catalog: OBJECT_REFERENCES_USER_TEXT, rules: [OBJECT_REFERENCE_UNREGISTERED_PLATFORM] },
 ] as const;
@@ -72,6 +72,16 @@ const EXT = {
   fields: { name: { type: 'text' }, email: { type: 'text' } },
 };
 const extStack = (patch: AnyRec): AnyRec => ({ objects: [{ ...EXT, ...patch }] });
+
+/** An object whose `project` field links to another record, each with a label. */
+const linkedSortStack = (patch: AnyRec): AnyRec => ({
+  objects: [{
+    name: 'acme_task',
+    label: '任务',
+    fields: { name: { type: 'text' }, project: { type: 'lookup', label: '所属项目', reference: 'acme_project' } },
+    ...patch,
+  }],
+});
 
 const datasetStack = (object: string): AnyRec => ({
   objects: [EXT],
@@ -120,6 +130,30 @@ const CASES: readonly Case[] = [
     rule: SORT_FIELD_UNPROVISIONED,
     stack: extStack({ listViews: { recent: { type: 'grid', sort: [{ field: 'created_at', order: 'desc' }] } } }),
     params: { object: 'acme_ext_customer', field: 'created_at' },
+    run: (s) => validateSortableFields(s),
+  },
+  {
+    label: 'list-view sort on a field that links to another record',
+    rule: SORT_FIELD_BY_RECORD_ID,
+    stack: linkedSortStack({ listViews: { all: { type: 'grid', sort: [{ field: 'project', order: 'asc' }] } } }),
+    params: { object: '任务', field: '所属项目', kind: 'groupable' },
+    run: (s) => validateSortableFields(s),
+  },
+  {
+    label: 'gantt list-view sort on a field that links to another record, which cannot group',
+    rule: SORT_FIELD_BY_RECORD_ID,
+    stack: linkedSortStack({ listViews: { plan: { type: 'gantt', sort: [{ field: 'project', order: 'asc' }] } } }),
+    params: { object: '任务', field: '所属项目', kind: 'plain' },
+    run: (s) => validateSortableFields(s),
+  },
+  {
+    label: 'page sort on a field that links to another record',
+    rule: SORT_FIELD_BY_RECORD_ID,
+    stack: {
+      ...linkedSortStack({}),
+      pages: [{ name: 'tasks', type: 'list', object: 'acme_task', interfaceConfig: { sort: [{ field: 'project' }] } }],
+    },
+    params: { object: '任务', field: '所属项目', kind: 'plain' },
     run: (s) => validateSortableFields(s),
   },
   {
@@ -178,6 +212,7 @@ describe('data-model advisories user text · the catalogs', () => {
       'autonumber-unrecognized-token',
       'autonumber-references-optional-field',
       'sort-field-unprovisioned',
+      'sort-field-by-record-id',
       'searchable-field-unprovisioned',
       'object-reference-unregistered-platform',
     ]);
@@ -216,10 +251,11 @@ describe('data-model advisories user text · rendered from the rules\' real find
     }
   });
 
-  it('renders the two autonumber token arms, and the two search roles, apart in every platform locale', () => {
-    for (const rule of [AUTONUMBER_LITERAL_TOKEN, SEARCHABLE_FIELD_UNPROVISIONED]) {
+  it('renders the two autonumber token arms, the two search roles and the two linked sorts apart in every platform locale', () => {
+    for (const rule of [AUTONUMBER_LITERAL_TOKEN, SEARCHABLE_FIELD_UNPROVISIONED, SORT_FIELD_BY_RECORD_ID]) {
       const findings = CASES.filter((c) => c.rule === rule).map(findingOf);
-      expect(findings, rule).toHaveLength(2);
+      // Two arms each; the linked sort has a third case, which shares an arm.
+      expect(findings.length, rule).toBeGreaterThanOrEqual(2);
       for (const tag of PLATFORM_LOCALE_TAGS) {
         // Same names, so only the arm selector tells the two apart.
         const texts = findings.map((f) =>
@@ -295,6 +331,23 @@ describe('data-model advisories user text · from the runtime gate to the wire f
       expect(issue.rule).toBe(rule);
       expect(issue.userMessage).toContain('l’objet externe « acme_ext_customer »');
     }
+  });
+
+  it('a page save returns the linked-sort advisory, in the reader\'s language, and is not refused', () => {
+    const stack = linkedSortStack({}) as { objects: AnyRec[] };
+    const page = {
+      name: 'tasks', type: 'list', object: 'acme_task', regions: [],
+      interfaceConfig: { source: 'acme_task', columns: ['name'], sort: [{ field: 'project', order: 'asc' }] },
+    };
+    const result = runRuntimeAuthoringRules({ type: 'page', item: page, context: { objects: stack.objects } });
+    expect(result.errors).toEqual([]);
+    const advisory = result.advisories.find((f) => f.rule === SORT_FIELD_BY_RECORD_ID);
+    expect(advisory, JSON.stringify(result.advisories)).toBeDefined();
+    const issue = issueOf(advisory!, ['zh-CN']);
+    expect(issue.userMessage).toBe(
+      '“任务”的记录按“所属项目”排序，而该字段关联的是另一条记录。关联列按存储的 ID 排序，而不是显示的名称，' +
+        '因此顺序看起来是乱的。请改用其他字段排序。',
+    );
   });
 
   it('a dataset write\'s object-reference advisory renders a valid userMessage', () => {

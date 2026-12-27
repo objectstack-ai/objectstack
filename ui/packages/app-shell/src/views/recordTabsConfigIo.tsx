@@ -23,7 +23,7 @@
 import * as React from 'react';
 import { fetchDeploymentLocales, labelLanguageOf, type DeploymentLocales } from '../layout/designModeMenuSave.js';
 import { useMetadataClient } from './metadata-admin/useMetadata.js';
-import { fetchListedPackageManifests } from './studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from './studio-design/packageSummaryRead.js';
 import { readStoredTabEntries, type RecordTabsSaveDoors } from './recordTabsConfigSave.js';
 
 export interface RecordTabsIo {
@@ -58,7 +58,7 @@ export default function RecordTabsConfigIo({ objectName, packageId, pairId, lang
     void readStoredTabEntries(objectName, packageId, pairId, client).then((lists) => {
       if (!cancelled) setStored({ objectName, lists });
     });
-    void fetchListedPackageManifests().then(
+    void fetchListedPackageSummaries().then(
       (listed) => {
         if (!cancelled) setPackageNames(new Map([...listed].map(([id, entry]) => [id, entry.name || id] as const)));
       },

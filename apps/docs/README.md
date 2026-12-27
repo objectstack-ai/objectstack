@@ -35,23 +35,31 @@ pnpm dev
 
 ## Building
 
+A build has to be told which version it describes, and stops if it is not:
+
 ```bash
 # From repository root
-pnpm docs:build
+OS_DOCS_CHANNEL=next pnpm docs:build
 
 # Or from apps/docs
-pnpm build
+OS_DOCS_CHANNEL=next pnpm build
 ```
+
+- `next`: the development version, which is what `main` is. CI builds this one. Only `pnpm dev`
+  fills it in for you, because a preview is of your working tree and is never published.
+- `released`: the version npm serves as `latest`.
+
+The release number is not typed anywhere: `docs-version-inputs.mjs` reads the newest stable heading
+of `packages/spec/CHANGELOG.md`. `lib/version.ts` owns the sentence the pages, the Markdown routes,
+`/llms.txt` and `/llms-full.txt` show.
+
+To serve what you built: `pnpm docs:start` from the repository root, or `pnpm start` here.
 
 ## Deployment
 
-```bash
-# From repository root
-pnpm docs:start
-
-# Or from apps/docs
-pnpm start
-```
+`.github/workflows/docs-deploy.yml` publishes objectstack.ai from the tag of the latest release, site
+code and text alike. A change here or in `content/docs` is on the site after the next release:
+[`docs/releases-maintenance.md`](../../docs/releases-maintenance.md#the-docs-site).
 
 ## Features
 

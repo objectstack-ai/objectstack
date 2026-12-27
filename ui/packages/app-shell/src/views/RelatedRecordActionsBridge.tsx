@@ -90,14 +90,15 @@ import {
   useAction,
   useActionTextLocalizer,
   usePredicateScope,
+  usePressedRecord,
   type ActionTextLocalizer,
   type RelatedRecordActionsValue,
   type RelatedRecordHandlers,
   type RelatedRowActionDef,
 } from '@object-ui/react';
-import { evalRowPredicate, isMultiValueRelationship, parentRelationshipFieldDef, resolveAffordance, type ActionDef, type RowCrudPredicates } from '@object-ui/core';
+import { evalCreatePredicate, isMultiValueRelationship, ownRowDeleteOf, parentRelationshipFieldDef, relatedCreateVisible, resolveAffordance, statedActionRecord, withActionRecord, type ActionDef, type CreatePredicateParent, type RowCrudPredicates } from '@object-ui/core';
 import { resolveActionParam, resolveParamWidgetType } from '@object-ui/fields';
-import { actionRendersAt, type ActionLocation } from '@object-ui/types';
+import { actionRendersAt, type ActionLocation, type ActionRecord } from '@object-ui/types';
 import { usePermissions } from '@object-ui/permissions';
 import { relatedCreateSeedOf } from '@object-ui/plugin-detail/core';
 import { createKeepsField } from '@object-ui/plugin-form/core';
@@ -124,43 +125,6 @@ import { RelatedListImportWizard, relatedListImportHandlers } from './RelatedLis
  */
 export function notifyRelatedChanged(objectName: string): void {
   notifyDataChanged({ objectName });
-}
-
-/**
- * [#4646] Evaluate one toolbar-scope create predicate the way the record
- * header's edit/delete predicates are evaluated — on the canonical CEL engine,
- * failing CLOSED with a diagnosable warning — but WITHOUT a hook.
- *
- * Mirrors `useRowPredicate(pred, record, { fallback: false, warnOnError: true,
- * label, fields })` exactly, boolean short-circuit included. The short-circuit
- * is not an optimisation: a boolean handed to the engine faults ("AST-only
- * evaluation not yet supported") and would fail closed, which is how
- * `visible: true` once hid a bulk button from everyone (objectui#3492).
- *
- * Hook-free for the reason `plugin-grid`'s `evalRowActionVisibility` is: the
- * caller answers for a VARIABLE number of related lists inside one `useMemo`.
- *
- * Whether a gate was DECLARED is not decided here — each caller below answers
- * that first, by its own rule (`?? true` for `visibleWhen`, `!= null` for
- * `disabledWhen`). An empty predicate that reaches an evaluator is unevaluable
- * and fails closed like any other.
- */
-function evalCreatePredicate(
-  pred: unknown,
-  record: Record<string, any> | null | undefined,
-  scope: Record<string, unknown>,
-  label: string,
-  fields: unknown,
-): boolean {
-  if (typeof pred === 'boolean') return pred;
-  if (pred == null || pred === '') return false;
-  return evalRowPredicate(pred as never, record ?? {}, {
-    fallback: false,
-    scope,
-    warnOnError: true,
-    label,
-    fields: fields as never,
-  });
 }
 
 /**
@@ -385,6 +349,7 @@ export function RelatedRecordActionsBridge({
   locationRef.current = location;
   const phone = usePhoneViewport();
   const { runner } = useAction();
+  const ownPressedRecord = usePressedRecord();
   const [, setSearchParams] = useSearchParams();
   const perms = usePermissions();
   // [#4646] The host predicate scope (`features.*` / `os.user.*` / …), read
@@ -573,7 +538,7 @@ export function RelatedRecordActionsBridge({
   // A toolbar dispatch (no row) keeps the page's context, and carries the
   // parent record in scope when there is one (objectstack#41060).
   const runRowAction = useCallback(
-    async (childObject: string, record: any, action: RelatedRowActionDef, parent?: ParentInScope) => {
+    async (childObject: string, record: any, action: RelatedRowActionDef, parent?: ParentInScope, pressedRecord?: ActionRecord | null) => {
       const id = record?.id ?? record?._id;
       // Same dispatch shape as ObjectGrid.onActionDef: a metadata action's
       // `params` is the ActionParam[] COLLECTION DEFINITION — surface it as
@@ -593,8 +558,8 @@ export function RelatedRecordActionsBridge({
         def.actionParams = parent ? prefillParentParams(rawParams, childObject, objects, parent) : rawParams;
       }
       const rowContext = record && typeof record === 'object'
-        ? { record, objectName: childObject }
-        : undefined;
+        ? { record, objectName: childObject, ...statedActionRecord(def, childObject, record) }
+        : withActionRecord(def, pressedRecord ?? null);
       const res = await runner.execute(def as ActionDef, rowContext);
       // Refresh open related lists for this child object after a successful
       // mutating action (the row menu handler is otherwise fire-and-forget).
@@ -608,7 +573,7 @@ export function RelatedRecordActionsBridge({
 
   const value = useMemo<RelatedRecordActionsValue>(
     () => ({
-      resolve: ({ objectName, relationshipField, parentId, filter }) => {
+      resolve: ({ objectName, relationshipField, parentId, filter, pressedRecord = ownPressedRecord }) => {
         const childDef = objects.find((o: any) => o?.name === objectName);
         if (!childDef || !base) return {} as RelatedRecordHandlers;
         // [objectstack#3546] Intersect the child object's bucket affordances with the
@@ -639,6 +604,7 @@ export function RelatedRecordActionsBridge({
         // predicate cannot re-open an affordance the bucket, the effective API
         // operations or the principal's grant already closed.
         const createPredicates: RowCrudPredicates | undefined = newVerdict.predicates;
+        const createParent: CreatePredicateParent = { record: parentRecord, fields: parentObjectFields, scope: predicateScope };
         /**
          * `visibleWhen` — fails CLOSED, and counts as DECLARED by `!= null`
          * rather than by truthiness, so `visibleWhen: false` hides "+ New"
@@ -648,13 +614,7 @@ export function RelatedRecordActionsBridge({
          * object with no `userActions.create` predicates takes no evaluation at
          * all and this gate is a literal `true`.
          */
-        const createVisible = evalCreatePredicate(
-          createPredicates?.visibleWhen ?? true,
-          parentRecord,
-          predicateScope,
-          'builtin:create:visibleWhen',
-          parentObjectFields,
-        );
+        const createVisible = relatedCreateVisible(createPredicates, createParent);
         /**
          * `disabledWhen` — fails SOFT (an unevaluable predicate must not grey a
          * button forever), and the `!= null` gate lives OUTSIDE the evaluation,
@@ -664,13 +624,7 @@ export function RelatedRecordActionsBridge({
          */
         const createDisabled =
           createPredicates?.disabledWhen != null &&
-          evalCreatePredicate(
-            createPredicates.disabledWhen,
-            parentRecord,
-            predicateScope,
-            'builtin:create:disabledWhen',
-            parentObjectFields,
-          );
+          evalCreatePredicate(createPredicates.disabledWhen, 'builtin:create:disabledWhen', createParent);
         /**
          * objectstack#37248 — + New opens the child's create form pre-linked to
          * this parent. When the relationship field is one that form will not
@@ -697,7 +651,10 @@ export function RelatedRecordActionsBridge({
         const aff = {
           create: objectCanCreate && createVisible && linkSurvivesCreate,
           edit: resolveAffordance('relatedRowEdit', source).allowed,
-          delete: resolveAffordance('relatedRowDelete', source).allowed,
+          // ADR-0148 D2 — a caller who may delete only the rows they own is
+          // handed the Delete too; the list offers it on those rows alone.
+          delete: resolveAffordance('relatedRowDelete', source).allowed
+            || ownRowDeleteOf('relatedRowDelete', { ...source, userId: perms.userId }) !== null,
         };
         const handlers: RelatedRecordHandlers = {
           // Viewing a child record is always allowed when the list is visible.
@@ -789,7 +746,7 @@ export function RelatedRecordActionsBridge({
         Object.assign(handlers, relatedListImportHandlers({
           source,
           evaluate: (predicate, label) =>
-            evalCreatePredicate(predicate, parentRecord, predicateScope, label, parentObjectFields),
+            evalCreatePredicate(predicate, label, createParent),
           link: {
             childDef, objectName, relationshipField, parentId, pointerSeed, perms,
             parentDef: objects.find((o: any) => o?.name === parentObjectName),
@@ -849,7 +806,7 @@ export function RelatedRecordActionsBridge({
               : undefined;
           handlers.toolbarActions = toolbarActions;
           handlers.onToolbarAction = (action) =>
-            runRowAction(objectName, undefined, action, parent);
+            runRowAction(objectName, undefined, action, parent, pressedRecord);
         }
 
         return handlers;
@@ -861,7 +818,7 @@ export function RelatedRecordActionsBridge({
     // the #4646 create predicates: a parent record that changes (a save, a
     // status transition) must re-resolve "+ New" for every related list under
     // it, or the toolbar keeps answering for the record's previous state.
-    [objects, base, appName, navigate, dataSource, localizeActionTexts, runRowAction, openChildForm, recordHref, openRecord, perms, parentRecord, parentObjectFields, predicateScope, hasParentRecord, parentFromList, parentObjectName, parentRecordId, parentTitle],
+    [objects, base, appName, navigate, dataSource, localizeActionTexts, runRowAction, openChildForm, recordHref, openRecord, perms, parentRecord, parentObjectFields, predicateScope, hasParentRecord, parentFromList, parentObjectName, parentRecordId, parentTitle, ownPressedRecord],
   );
 
   return (

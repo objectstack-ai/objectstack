@@ -185,6 +185,6 @@ describe('NavigationOverlay sr-only description (objectstack#5506)', () => {
   it('interpolates the localized default title when the host passes none', () => {
     renderDrawer('zh');
 
-    expect(screen.getByText('记录详情 的记录详情浮层。')).toBeTruthy();
+    expect(screen.getByText('记录详情的记录详情浮层。')).toBeTruthy();
   });
 });

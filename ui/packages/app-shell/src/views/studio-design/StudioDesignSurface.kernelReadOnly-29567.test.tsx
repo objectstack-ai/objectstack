@@ -33,6 +33,10 @@ import * as React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 /** A system-scope package, as the platform ships its own (manifest scope `system`). */
 const BASE = 'com.objectstack.plugin-auth';
@@ -156,7 +160,7 @@ beforeEach(() => {
       const url = new URL(String(input), 'http://localhost');
       const path = url.pathname;
       const method = init?.method ?? 'GET';
-      if (path === '/api/v1/packages') return json({ success: true, data: packageRows() });
+      if (path === '/api/v1/packages/summary') return json({ success: true, data: packageRows() });
       if (path === `/api/v1/packages/${BASE}/ensure-customization` && method === 'POST') {
         const created = srv.ensure.length === 0;
         srv.ensure.push(created ? 201 : 200);
@@ -216,7 +220,7 @@ describe('a system-scope package opens read-only, as the server judges it (objec
   it('CONTROL: an ordinary writable package opens with no read-only mark and no Customize', async () => {
     renderAt(OWN);
     // Settled: the package list has answered, and the surface has read it.
-    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/v1/packages', expect.anything()), { timeout: 8000 });
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/v1/packages/summary', expect.anything()), { timeout: 8000 });
     await act(async () => {
       await new Promise((r) => setTimeout(r, 50));
     });

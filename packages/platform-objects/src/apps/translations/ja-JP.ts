@@ -20,6 +20,7 @@ export const jaJP: TranslationData = {
         nav_workbench_tasks: { label: 'タスク' },
         nav_workbench_notes: { label: 'メモ' },
         nav_workbench_approvals: { label: '承認' },
+        nav_workbench_people: { label: '連絡先' },
       },
     },
     account: {
@@ -127,6 +128,8 @@ export const jaJP: TranslationData = {
         nav_search_terms: { label: '検索用語' },
         nav_settings_lifecycle: { label: 'データ保持', keywords: ['データライフサイクル'] },
         nav_recycle_bin: { label: 'ごみ箱' },
+        nav_job_runs: { label: 'ジョブ実行' },
+        nav_settings_failing_jobs: { label: 'ジョブ失敗の通知' },
         nav_public_forms: { label: '公開フォーム' },
         nav_notification_preferences: { label: '通知設定' },
         nav_notification_templates: { label: '通知テンプレート' },
@@ -195,6 +198,11 @@ export const jaJP: TranslationData = {
     'com.objectstack.organization-customization': { name: '組織のカスタマイズ' },
   },
 
+  books: {
+    setup_manual: { label: 'セットアップマニュアル', groups: { all: { label: 'ドキュメント' } } },
+    studio_manual: { label: 'App Studio マニュアル', groups: { all: { label: 'ドキュメント' } } },
+  },
+
   dashboards: {
     system_overview: {
       label: 'システム概要',
@@ -221,6 +229,7 @@ export const jaJP: TranslationData = {
 
   datasets: {
     sys_user_metrics: {
+      label: 'ユーザーの指標',
       measures: {
         user_count: {
           label: 'ユーザー',
@@ -229,6 +238,7 @@ export const jaJP: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: '組織の指標',
       measures: {
         org_count: {
           label: '組織',
@@ -237,6 +247,7 @@ export const jaJP: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: 'セッションの指標',
       measures: {
         session_count: {
           label: 'セッション',
@@ -245,6 +256,7 @@ export const jaJP: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: 'パッケージインストールの指標',
       measures: {
         package_count: {
           label: 'インストール',
@@ -253,6 +265,7 @@ export const jaJP: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: '監査ログの指標',
       dimensions: {
         action: {
           label: 'アクション',

@@ -279,8 +279,9 @@ quantity:
   metadata: the DDL does **not** emit `NUMERIC(precision, scale)` from *your*
   declared numbers — the column is the fixed pair above whatever the field
   declares.
-  ⚠️ **New columns only.** Nothing retypes a column that already exists; a
-  table created before this keeps its `REAL`/`FLOAT` columns and their values.
+  ⚠️ **New columns only.** A table created before this keeps its `REAL`/`FLOAT`
+  columns and their values. One existing column is retyped: an integer column
+  under a field of this type, such as one that was a `rating` (see ‡ in [Type Conversion Matrix](#type-conversion-matrix)).
 - MongoDB: `Number`
 
 **Use cases:**
@@ -410,14 +411,14 @@ birth_date:
 ```
 
 **Storage format:** a **timezone-naive calendar day** — the `YYYY-MM-DD` string
-`2024-01-15`, never an instant (ADR-0053). A `Date` collapses to its **UTC**
+`2024-01-15`, never an instant. A `Date` collapses to its **UTC**
 calendar day; a longer ISO string is truncated to its leading 10 characters. The
 same normalization is applied on write, on read, and to every filter comparand,
 so the two sides of a comparison can never disagree about what a date *is*.
 
 <Callout type="warn">
 A `date` is never converted to a timestamp and never timezone-shifted. Storing
-UTC-midnight instants is exactly the "date-as-instant" mistake ADR-0053 removed —
+UTC-midnight instants is exactly the "date-as-instant" mistake the platform removed —
 it renders as the *previous* day for any viewer west of UTC. If a value genuinely
 depends on a timezone, it is a `datetime`, not a `date`.
 </Callout>
@@ -726,8 +727,8 @@ account_id:
 
 **Query behavior:** `expand` is the door for related data. A dotted `fields`
 entry (`'account_id.company_name'`) is **refused** (`400 INVALID_FIELD`) — no
-driver resolves one, at the REST ingress since #7532 and on direct
-`engine.find` / `engine.findOne` calls since #7589. Keep the reference column
+driver resolves one, at the REST ingress and on direct
+`engine.find` / `engine.findOne` calls alike. Keep the reference column
 itself in the projection: the relation is carried by `account_id`, and
 projecting it away leaves the expansion nothing to resolve.
 
@@ -746,6 +747,28 @@ const opportunities = await engine.find('opportunity', {
   members are kept
 - `restrict`: Prevent deletion if references exist
 - `cascade`: Delete this record when referenced record is deleted
+
+> **Whose rights `set_null` asks for.** The delete needs the person's right to delete the
+> referenced record, and nothing on the records that point at it. Emptying the link is the
+> declared consequence of that delete, so it passes whether or not the person may see or edit
+> the record that holds the link: object and field permissions, a required capability, record
+> sharing, the parent of a `controlled_by_parent` line and the row scope of a policy's `using`
+> are not asked. That is the default of a `lookup` too. It covers that one field and nothing
+> else: the same person cannot empty the link by an edit, and a write an app hook makes while
+> the link empties is an ordinary write of that person. A restore from the recycle bin re-links
+> on the same terms, and a validation rule that reads a linked record is judged there with the
+> rights of the person who restores: if they may not read what the rule names, the restore is
+> refused.
+>
+> What judges the record itself still refuses the delete, and nothing moves: a `required`
+> link, a validation rule, an app hook, an approval that locks the record, the organization
+> wall, and a declared `check` of a policy that applies to the person who deletes, as on every
+> write. For a rule that must hold whoever deletes, write a validation rule. `cascade` deletes whole records and keeps asking for
+> the person's right to delete each of them. An author who wants the reference to stop the
+> delete writes `restrict`.
+>
+> The audit entry of the record that lost its link names the person who deleted, the link as
+> it was in `old_value`, and `record.reference_cleared` as `event` in `metadata`.
 
 > **Residual shape of a multi-value reference.** An optional `multiple: true` lookup
 > emptied by member removal is stored as `null`, the same as one never set. That is
@@ -784,7 +807,7 @@ const opportunities = await engine.find('opportunity', {
 > On `master_detail` the same reading applies from the other side: `restrict`
 > is the only value that deviates from `cascade`. An explicit
 > `deleteBehavior: set_null` on a master-detail reference is a **parse-time
-> rejection** (#9689) — a detail row cannot outlive its master, so the spec
+> rejection** — a detail row cannot outlive its master, so the spec
 > refuses the declaration instead of silently cascading the children it asked
 > to keep. Metadata that bypasses the parse (a raw registration, or a row
 > stored before the tightening) still resolves to `cascade`, now with a loud
@@ -821,13 +844,13 @@ Both branches were once gated on `reference_to` — a key the spec REFUSES
 that `reference` never populates — so neither fired for authored metadata; the
 two were then settled in opposite directions, on their own merits.
 
-- **SQL:** the `FOREIGN KEY` DDL is retired (#11567). A field that still carries
+- **SQL:** the `FOREIGN KEY` DDL is retired. A field that still carries
   `reference_to` when it reaches DDL is refused at the driver's door, in the
   schema's own words (`400 VALIDATION_ERROR`), instead of silently changing the
   physical schema. Declare an index in `indexes[]` if you want one on the
   foreign-key column.
 - **MongoDB:** a `lookup` field declaring `reference:` gets the field-level join
-  index `idx_FIELD_lookup` (#13222). A `user` field gets one too — that arm
+  index `idx_FIELD_lookup`. A `user` field gets one too — that arm
   needs no relationship key. `reference_to` is refused at this driver's door as
   well, with the same verdict as the spec's.
 
@@ -1139,7 +1162,7 @@ billing_address:
 Only these seven keys are accepted — the value contract (`AddressSchema`,
 `field-value.zod.ts`) refuses an undeclared key and names it, so `postal_code`
 or `zipCode` fails with a rename to `postalCode` instead of being silently
-dropped (ADR-0104 D1; strict since #13802). A record write carrying one stays
+dropped. A record write carrying one stays
 warn-first until the deployment has attested `os migrate value-shapes`, which
 now counts such keys as violations.
 
@@ -1170,8 +1193,7 @@ office_location:
 the keys are `lat`/`lng` — the `{ latitude, longitude }` spelling was never
 consumed by the runtime and has been retired from the value contract. Those
 four keys are the whole accept set: an undeclared key (`heading`, `latitude`)
-is refused by name rather than dropped (`LocationValueSchema`, strict since
-#13802), under the same ADR-0104 warn-first write posture as `address`.
+is refused by name rather than dropped (`LocationValueSchema`), under the same warn-first write posture as `address`.
 
 <Callout type="warn">
 Proximity / radius ("near") search is **not** a built-in filter operator.
@@ -1336,9 +1358,15 @@ table in `packages/spec` (`NUMERIC_COLUMN_REPRESENTATION`) that
 three producers no longer disagree; before it they emitted `REAL`,
 `NUMERIC(18,2)`/`NUMERIC(5,2)` and `NUMERIC(8,2)` for the same declaration.
 `65,30` is MySQL's documented `DECIMAL` maximum and therefore the portable one.
-Nothing retypes an existing column, plans a migration, or reports drift over the
-difference — a table created before this keeps its `REAL`/`FLOAT` columns, and a
-new numeric field added to it gets an exact-decimal column beside them.
+Nothing retypes a `REAL`/`FLOAT` column, plans a migration, or reports drift over
+the difference — a table created before this keeps those columns, and a new numeric
+field added to it gets an exact-decimal column beside them.
+The exception is an integer column (`INTEGER` on PostgreSQL, `INT` on MySQL) under
+a field declared an exact-decimal type, which is what a `rating` field changed to
+`number` leaves. Publishing the object widens it, and so does `os migrate apply`;
+`os migrate plan` lists it (`widen_integer_to_numeric`). The check reads the column
+and the declaration as they are now, so an integer column made by hand is widened
+too.
 On SQLite the exact-decimal members compile to the same `float` column the
 driver emitted before (knex's SQLite `decimal` compiler is the literal `float`),
 so SQLite keeps REAL affinity and gains no exactness; `rating` moves to INTEGER
@@ -1383,7 +1411,7 @@ api_key:
 > The per-field `maskingRule` and `encryptionConfig` properties were **pruned
 > from the Field schema in 2026-06** — they were declared surface with no
 > runtime consumer. In 2026-07 the masking shapes were removed from the spec
-> entirely (ADR-0056 D8); `EncryptionConfigSchema` remains in the System
+> entirely; `EncryptionConfigSchema` remains in the System
 > namespace as `[EXPERIMENTAL]` roadmap surface. See
 > [Security & Access Control](/docs/protocol/objectql/security) for status.
 

@@ -13,6 +13,7 @@ import { SysMember } from './sys-member.object.js';
 import { SysOrganization } from './sys-organization.object.js';
 import { SysUser } from './sys-user.object.js';
 import {
+  INVITE_PLACEMENT_AI_CLAUSE,
   INVITE_PLACEMENT_PARAMS,
   INVITE_PLACEMENT_POSITIONS_WIDGET,
   INVITE_PLACEMENT_UNIT_WIDGET,
@@ -57,6 +58,14 @@ describe('invite_user placement params (#39629)', () => {
     // The AI-facing description names the two new params.
     expect(action.ai?.description).toContain('businessUnitId');
     expect(action.ai?.description).toContain('positions');
+  });
+
+  // #45315: a unit alone is a placement, so nothing the invite actions say asks
+  // for a position with it.
+  it('no text on the params or in the AI clause asks for a position with the unit', () => {
+    const texts = [INVITE_PLACEMENT_AI_CLAUSE, ...INVITE_PLACEMENT_PARAMS.map((p) => String(p.helpText))];
+    for (const text of texts) expect(text).not.toMatch(/both or neither|at least one position/i);
+    expect(INVITE_PLACEMENT_AI_CLAUSE).toContain('alone or with positions');
   });
 
   it('each placement param is a spec-clean action param', () => {

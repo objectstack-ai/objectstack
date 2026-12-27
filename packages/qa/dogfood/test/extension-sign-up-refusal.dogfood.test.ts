@@ -5,11 +5,12 @@
  * that extension does to a real sign-up: a real kernel, the real auth plugin,
  * a real SQLite file.
  *
- * Boot asks the judge nothing, so every boot here is the server without it.
- * That makes this file the ablation: each refused setting is registered as a
- * package would register it, the boot is clean, and people cannot be created.
- * Each admitted setting signs two people up. `os validate`, `os build` and the
- * install door pin that they ask the judge.
+ * Each server here serves the extension as its package wrote it
+ * (`asWritten`), so it is the server without the judge. That makes this file the
+ * ablation: with each refused setting people cannot be created. Each admitted
+ * setting signs two people up. `os validate`, `os build` and the install door
+ * pin that they ask the judge; `extension-sign-up-boot.dogfood.test.ts` holds
+ * what the boot does with the same settings.
  *
  * Two people, because a constant in a unique key lets the first one through.
  *
@@ -18,53 +19,14 @@
  * that writes other columns fails here.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { ObjectKernel, resetCloudManagedForTesting } from '@objectstack/core';
-import { SqlDriver } from '@objectstack/driver-sql';
+import { describe, expect, it } from 'vitest';
 import { judgeExtensionSignUp, SIGN_UP_ROWS } from '@objectstack/metadata-protocol';
-import { ObjectQLPlugin, validateInsertValues, type ObjectQL } from '@objectstack/objectql';
-import * as identity from '@objectstack/platform-objects/identity';
-import { AuthPlugin, type AuthManager } from '@objectstack/plugin-auth';
-import { SecurityPlugin } from '@objectstack/plugin-security';
-import { SharingServicePlugin } from '@objectstack/plugin-sharing';
+import { evaluateValidationRules, validateInsertValues } from '@objectstack/objectql';
+import {
+  APP, AUTH_PLUGIN_ID, cel, identityObject, index, startServer, user, useSignUpServers, type Extension,
+} from './extension-sign-up.testkit.js';
 
-const APP = 'com.acme.people';
-const AUTH_PLUGIN_ID = 'com.objectstack.plugin-auth';
-const BASE = 'http://localhost:3000';
-const ENV = [
-  'OS_CLOUD_MANAGED', 'OS_AUTH_SSO_ONLY', 'OS_PLATFORM_OWNER_EMAIL', 'OS_TENANCY_POSTURE',
-  'OS_MULTI_ORG_ENABLED', 'OS_SEED_ADMIN', 'OS_SCIM_ENABLED', 'OS_SSO_ENABLED',
-];
-
-interface Extension {
-  extend: string;
-  fields?: Record<string, unknown>;
-  indexes?: unknown[];
-}
-
-const identityObject = (name: string): any =>
-  Object.values(identity).find((o: any) => o?.name === name && o?.managedBy);
-
-let dir = '';
-let files = 0;
-const saved: Record<string, string | undefined> = {};
-
-beforeAll(() => {
-  for (const key of ENV) { saved[key] = process.env[key]; delete process.env[key]; }
-  process.env.OS_PLATFORM_OWNER_EMAIL = 'owner@example.com';
-  resetCloudManagedForTesting();
-  dir = mkdtempSync(join(tmpdir(), 'os-extension-sign-up-'));
-});
-
-afterAll(() => {
-  for (const [key, value] of Object.entries(saved)) {
-    if (value === undefined) delete process.env[key]; else process.env[key] = value;
-  }
-  if (dir) rmSync(dir, { recursive: true, force: true });
-});
+useSignUpServers();
 
 const judge = (extensions: readonly unknown[], packageId = APP, hooks?: unknown) => judgeExtensionSignUp({
   packageId,
@@ -75,80 +37,33 @@ const judge = (extensions: readonly unknown[], packageId = APP, hooks?: unknown)
     return definition && { packageId: AUTH_PLUGIN_ID, definition };
   },
   checkValues: validateInsertValues,
+  checkRules: evaluateValidationRules,
 });
 
-/** A pending invitation for `email`: past the first account, only an invited person may sign up. */
-async function invite(ql: ObjectQL, email: string): Promise<string> {
-  const id = `inv_${email.split('@')[0]}`;
-  await ql.insert('sys_invitation', {
-    id, email, status: 'pending', organization_id: 'org_invites', role: 'member', inviter_id: 'usr_invites',
-    expires_at: new Date(Date.now() + 3_600_000),
-  }, { context: { isSystem: true } });
-  return id;
-}
+const rule = (condition: string) => ({
+  validations: [{ type: 'script', name: 'acme_rule', message: 'Refused by acme', condition: cel(condition) }],
+});
 
-/** Boots a server that carries `extensions`, signs two people up, and answers what happened. */
+/** Signs two people up on a server that serves `extensions` as written, and answers what happened. */
 async function signUpTwo(extensions: readonly Extension[], fill?: (row: Record<string, unknown>) => void) {
-  const driver = new SqlDriver({
-    client: 'better-sqlite3', connection: { filename: join(dir, `${files++}.db`) }, useNullAsDefault: true,
-  });
-  const kernel = new ObjectKernel({ logger: { level: 'silent' } } as never);
-  await kernel.use({
-    name: 'test.host', type: 'standard', version: '1.0.0',
-    async init(ctx: any) {
-      ctx.registerService('driver.default', driver);
-    },
-  } as never);
-  await kernel.use(new ObjectQLPlugin());
-  await kernel.use(new AuthPlugin({
-    secret: 'test-secret-at-least-32-chars-long-42788', baseUrl: BASE, plugins: { admin: true, organization: true },
-  } as never));
-  await kernel.use(new SecurityPlugin());
-  await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
-  await kernel.use({
-    name: 'test.people', type: 'standard', version: '1.0.0', dependencies: ['com.objectstack.engine.objectql'],
-    async init(ctx: any) {
-      ctx.getService('manifest').register({
-        id: APP, namespace: 'acme', version: '1.0.0', type: 'plugin', name: 'People', objectExtensions: extensions,
-      });
-      if (fill) ctx.getService('objectql').registerHook('beforeInsert', async (h: any) => fill(h.input.data), { object: 'sys_user' });
-    },
-  } as never);
-  await kernel.bootstrap();
+  const server = await startServer({ packages: { [APP]: extensions }, asWritten: true });
   try {
-    const ql = kernel.getService<ObjectQL>('objectql');
-    const auth = kernel.getService<AuthManager>('auth');
+    const { ql } = server;
+    if (fill) ql.registerHook('beforeInsert', async (h: any) => fill(h.input.data), { object: 'sys_user' });
     const rows: Record<string, Array<Record<string, unknown>>> = {};
     for (const object of Object.keys(SIGN_UP_ROWS)) {
       rows[object] = [];
       ql.registerHook('afterInsert', async (h: any) => { rows[object]!.push({ ...h.input.data }); }, { object });
     }
-    const statuses: number[] = [];
-    for (const who of ['owner', 'second']) {
-      const email = `${who}@example.com`;
-      const res = await auth.handleRequest(new Request(`${BASE}/api/v1/auth/sign-up/email`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', origin: BASE },
-        body: JSON.stringify({
-          email, password: 'S3cure!Passw0rd-42788', name: who, invitationId: await invite(ql, email),
-        }),
-      }));
-      statuses.push(res.status);
-    }
+    const statuses = [await server.signUp('owner'), await server.signUp('second')];
     const shipped = ql.registry.getObjectContributors('sys_sso_provider').filter((c: any) => c.ownership === 'extend');
     return { statuses, rows, shipped };
   } finally {
-    await kernel.shutdown();
-    await driver.getKnex().destroy();
+    await server.stop();
   }
 }
 
-const cel = (source: string) => ({ dialect: 'cel', source });
-const user = (field: Record<string, unknown>, rest: Partial<Extension> = {}): Extension[] =>
-  [{ extend: 'sys_user', fields: { acme_code: { type: 'text', label: 'Code', ...field } }, ...rest }];
-const index = (fields: string[], unique = 'global') => ({ indexes: [{ name: 'acme_ix', fields, unique }] });
-
-describe('a setting the judge refuses boots clean and stops sign-ups (#42788)', () => {
+describe('a setting the judge refuses stops sign-ups (#42788)', () => {
   it.each<[string, string, Extension[], number[]]>([
     ['required, no default', 'required', user({ required: true }), [400, 400]],
     ['required, default current_user', 'required',
@@ -162,6 +77,9 @@ describe('a setting the judge refuses boots clean and stops sign-ups (#42788)', 
     ['the same, per organization', 'unique', user({ defaultValue: 'x' }, index(['acme_code'], 'organization')), [200, 422]],
     ['a unique index over the platform\'s role', 'unique', [{ extend: 'sys_user', ...index(['role']) }], [200, 422]],
     ['a unique index over the platform\'s email_verified', 'unique', [{ extend: 'sys_user', ...index(['email_verified']) }], [200, 422]],
+    ['a validation rule that asks for an added field', 'validation', user({}, rule('record.acme_code == null')), [400, 400]],
+    ['a validation rule that refuses the added field\'s default', 'validation',
+      user({ defaultValue: 'unset' }, rule("record.acme_code != 'x'")), [400, 400]],
     ['the platform\'s name, declared again shorter', 'redeclared-owner-field',
       [{ extend: 'sys_user', fields: { name: { type: 'text', label: 'Name', required: true, maxLength: 3 } } }], [400, 400]],
     ['required on sys_session', 'required',
@@ -205,6 +123,7 @@ describe('a setting the judge admits signs people up (#42788)', () => {
         { name: 'acme_pair_ix', fields: ['acme_literal', 'email'], unique: 'global' },
         { name: 'acme_empty_ix', fields: ['acme_unique', 'role'], unique: 'global' },
       ],
+      ...rule("record.acme_unique != null && record.acme_literal != 'x'"),
     }];
     expect(judge(extensions)).toEqual({ refusals: [], warnings: [] });
     expect((await signUpTwo(extensions)).statuses).toEqual([200, 200]);
@@ -220,6 +139,15 @@ describe('a setting the judge admits signs people up (#42788)', () => {
     expect(verdict.refusals).toEqual([]);
     expect(verdict.warnings.map((w) => w.rule)).toEqual([rule]);
     expect((await signUpTwo(extensions, (row) => { row.acme_code = 'x'; })).statuses).toEqual([200, 200]);
+  }, 30_000);
+
+  // Why such a rule is not refused: it decides who may sign up.
+  it('a validation rule that reads the address refuses only some people: a warning', async () => {
+    const extensions = user({}, rule("!record.email.startsWith('owner')"));
+    const verdict = judge(extensions);
+    expect(verdict.refusals).toEqual([]);
+    expect(verdict.warnings.map((w) => w.rule)).toEqual(['validation']);
+    expect((await signUpTwo(extensions)).statuses).toEqual([200, 400]);
   }, 30_000);
 
   // The declared hook above is a warning. One that code registers is on no

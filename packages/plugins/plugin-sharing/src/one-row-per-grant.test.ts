@@ -6,8 +6,9 @@
  * A grant is one object, record, recipient and source, plus the rule for a rule
  * grant. Real `ObjectQL`, real `SqlDriver`, the shipped object. The SQLite cell
  * always runs; the PostgreSQL cell is the one where two connections write at
- * once, and where a refused statement ends the transaction it ran in. No CI job
- * sets `OS_TEST_POSTGRES_URL` for this package, so there it is a named skip.
+ * once, and where a refused statement ends the transaction it ran in. It runs
+ * where `OS_TEST_POSTGRES_URL` is set, in CI in the `Temporal Conformance (live
+ * PG + MySQL)` job, and is a named skip otherwise.
  */
 
 import { createHash } from 'node:crypto';
@@ -194,9 +195,11 @@ for (const live of [false, true]) {
       vi.spyOn(t.sharing, 'grant').mockRejectedValue(Object.assign(new Error('taken'), { code: 'DUPLICATE_RECORD', cause: { code: 'ER_DUP_ENTRY' } }));
 
       await expect(t.rules.evaluateRule(rule.id, IN_ORG)).rejects.toThrow('taken');
-      expect(await t.rows({ id: 'stale' })).toHaveLength(1);
-      await t.ql.transaction(() => t.rules.evaluateRule(rule.id, IN_ORG), SYSTEM);
+      // Withdrawals come first, so a grant that cannot be written keeps no stale one.
       expect(await t.rows({ id: 'stale' })).toEqual([]);
+      await t.ql.transaction(async () => {
+        expect(await t.rules.evaluateRule(rule.id, IN_ORG)).toMatchObject({ matchedRecords: 2, grantsCreated: 2 });
+      }, SYSTEM);
     });
 
     it('rows with no key are not held apart by the unique index', async () => {

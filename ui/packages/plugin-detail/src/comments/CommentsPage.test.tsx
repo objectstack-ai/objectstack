@@ -22,18 +22,20 @@
  *   reactions, Mark resolved on a thread's comment only, Edit and Delete only
  *   where the comment thread hands them (the viewer's own comment). The click
  *   that ends the hold opens nothing. The press tells the host, and the sheet
- *   follows the comment's actions while it is up.
+ *   follows the comment's actions while it is up. The menu key and a right
+ *   click raise them every time, and take no click away.
  * - The filter (resolved shown, only mine) is the desktop panel's.
  */
 
 import * as React from 'react';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, within, act } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { DiscussionContextProvider, type DiscussionContextValue } from '@object-ui/react';
 import type { FeedItem } from '@object-ui/types';
 import { CommentsPage, type CommentsPageProps } from './CommentsPage';
-import { COMMENT_LONG_PRESS_MS } from './useCommentPress';
+import { COMMENT_LONG_PRESS_MS, useCommentPress } from './useCommentPress';
 
 afterEach(() => {
   cleanup();
@@ -255,6 +257,84 @@ describe('CommentsPage — the long press', () => {
     expect(sheet()).not.toBeNull();
   });
 
+  // objectstack#44431: what the keyboard's menu key fires on a focused comment.
+  const menuKey = (el: HTMLElement) => {
+    fireEvent.keyDown(el, { key: 'ContextMenu' });
+    fireEvent.contextMenu(el);
+  };
+  const pickCloses = (emoji: string) => {
+    fireEvent.click(sheet()!.querySelector(`[data-comment-emoji="${emoji}"]`)!);
+    expect(sheetOpen()).toBe(false);
+  };
+  const sheetOpen = () => sheet()?.getAttribute('data-state') === 'open';
+
+  it('the menu key raises the sheet every time, on the same comment and on another one, after a hold too', () => {
+    renderPage();
+    for (const id of ['c2', 'c2', 'c1']) {
+      menuKey(commentEl(id));
+      expect(sheetOpen()).toBe(true);
+      pickCloses('🎉');
+    }
+    // A hold whose click never comes, as on Android.
+    fireEvent.pointerDown(commentEl('c2'), { pointerType: 'touch', button: 0, clientX: 10, clientY: 10 });
+    act(() => {
+      vi.advanceTimersByTime(COMMENT_LONG_PRESS_MS);
+    });
+    fireEvent.pointerUp(commentEl('c2'), { pointerType: 'touch' });
+    expect(sheetOpen()).toBe(true);
+    pickCloses('🎉');
+    menuKey(commentEl('c2'));
+    expect(sheetOpen()).toBe(true);
+  });
+
+  it('a right click raises the sheet every time', () => {
+    renderPage();
+    for (let i = 0; i < 2; i += 1) {
+      fireEvent.pointerDown(commentEl('c2'), { pointerType: 'mouse', button: 2 });
+      fireEvent.contextMenu(commentEl('c2'));
+      expect(sheetOpen()).toBe(true);
+      pickCloses('🎉');
+    }
+  });
+
+  it('after the menu key the first click on a comment is a click', () => {
+    const { onOpenThread } = renderPage();
+    menuKey(commentEl('c2'));
+    pickCloses('🎉');
+    // A click no pointer brings, as a screen reader's.
+    fireEvent.click(commentEl('c2'));
+    expect(onOpenThread).toHaveBeenCalledWith('c2');
+  });
+
+  it.each([
+    ['before', COMMENT_LONG_PRESS_MS - 50],
+    ['after', COMMENT_LONG_PRESS_MS + 50],
+  ])("a held finger opens the actions once when Android's own menu comes %s the hold completes", (_when, menuAt) => {
+    const onLongPress = vi.fn();
+    const onTap = vi.fn();
+    const Host = () => {
+      const { bind } = useCommentPress({ onLongPress, onTap });
+      return <div data-testid="held" {...bind({ item: ITEMS[0], isRoot: true })} />;
+    };
+    render(<Host />);
+    const el = screen.getByTestId('held');
+    fireEvent.pointerDown(el, { pointerType: 'touch', button: 0, clientX: 10, clientY: 10 });
+    act(() => {
+      vi.advanceTimersByTime(menuAt);
+    });
+    fireEvent.contextMenu(el);
+    act(() => {
+      vi.advanceTimersByTime(COMMENT_LONG_PRESS_MS);
+    });
+    fireEvent.pointerUp(el, { pointerType: 'touch' });
+    fireEvent.click(el);
+    expect(onLongPress).toHaveBeenCalledTimes(1);
+    expect(onTap).not.toHaveBeenCalled();
+    // The hold is over: the next tap is a tap.
+    fireEvent.click(el);
+    expect(onTap).toHaveBeenCalledTimes(1);
+  });
+
   it('the press engages before the hold opens, and a verdict that lands while the sheet is up adds its rows', () => {
     const writes = {
       onToggleReaction: vi.fn(),
@@ -420,5 +500,67 @@ describe('CommentsPage — opened at a comment (objectstack#36410)', () => {
     renderPage({ threadId: 'c1' });
     expect(document.querySelector('[data-comment-target]')).toBeNull();
     expect((document.querySelector('[data-comments-thread]') as HTMLElement).scrollTop).toBe(0);
+  });
+});
+
+/** No animation runs here: the end of the slide out is what unmounts a closed drawer. */
+function slideOut(drawer: HTMLElement) {
+  expect(drawer).toHaveAttribute('data-state', 'closed');
+  const end = Object.assign(new Event('animationend'), { animationName: getComputedStyle(drawer).animationName });
+  act(() => { drawer.dispatchEvent(end); });
+}
+
+/**
+ * The keyboard in an open drawer (objectstack#44179): it takes the focus
+ * itself, no field does; Tab and Shift+Tab stay inside; Escape gives the focus
+ * back to the button.
+ */
+async function holdsTheKeyboard(user: ReturnType<typeof userEvent.setup>, drawer: HTMLElement, button: HTMLElement) {
+  await waitFor(() => expect(drawer).toHaveFocus());
+  for (const shift of [true, false, false, false, true]) {
+    await user.tab({ shift });
+    expect(drawer).toContainElement(document.activeElement as HTMLElement);
+  }
+  await user.keyboard('{Escape}');
+  slideOut(drawer);
+  await waitFor(() => expect(button).toHaveFocus());
+}
+
+describe('CommentsPage — the comment actions hold the keyboard (objectstack#44179)', () => {
+  it('they take the focus, Tab stays inside, and Escape gives the focus back to the comment', async () => {
+    renderPage();
+    const comment = commentEl('c1');
+    act(() => comment.focus());
+    // What the keyboard's menu key fires.
+    fireEvent.contextMenu(comment);
+    await waitFor(() => expect(sheet()).not.toBeNull());
+    await holdsTheKeyboard(userEvent.setup(), sheet()!, comment);
+  });
+
+  // Each has a control after the edit box: the nearest neighbour a closing
+  // sheet would hand the focus to.
+  const reaction: FeedItem = { ...ITEMS[1], id: 'liked' };
+  const replied: FeedItem = { ...ITEMS[1], id: 'replied', reactions: undefined };
+  const reply: FeedItem = { ...ITEMS[2], parentId: 'replied' };
+
+  it.each([
+    ['a reaction', 'liked', [reaction]],
+    ['a reply', 'replied', [replied, reply]],
+  ])('Edit on a comment with %s puts the focus in the edit box', async (_what, id, items) => {
+    renderPage({}, { items: items as any[] });
+    act(() => commentEl(id).focus());
+    fireEvent.contextMenu(commentEl(id));
+    await waitFor(() => expect(sheet()).toHaveFocus());
+    const drawer = sheet()!;
+    // No focus on the pressed button, as a finger presses in Safari.
+    fireEvent.click(drawer.querySelector('[data-comment-action="edit"]')!);
+    // The sheet gives the focus back a moment after it is gone, on this event.
+    const gaveBack = new Promise((done) => {
+      drawer.addEventListener('focusScope.autoFocusOnUnmount', done, { once: true });
+    });
+    slideOut(drawer);
+    await act(() => gaveBack);
+    expect(sheet()).toBeNull();
+    expect(within(commentEl(id)).getByRole('textbox')).toHaveFocus();
   });
 });

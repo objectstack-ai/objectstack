@@ -123,6 +123,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _validations: {
+      active_webhook_has_trigger: {
+        message: "Wählen Sie mindestens einen Auslöser. Ein aktiver Webhook ohne Auslöser sendet nie etwas. Um ihn ohne Auslöser zu behalten, schalten Sie „Aktiv“ aus."
+      }
+    },
     _relatedLists: {
       "sys_http_delivery.webhook_id": {
         label: "Letzte Zustellungen"

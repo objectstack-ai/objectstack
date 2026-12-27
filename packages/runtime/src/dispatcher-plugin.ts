@@ -1,15 +1,16 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { Plugin, PluginContext, IHttpServer, ANONYMOUS_DENY_BODY, ANONYMOUS_DENY_STATUS, AuthzStoreUnavailableError, resolveEnvironmentMembershipEnforcement } from '@objectstack/core';
-import { looksLikeInternalErrorLeak, INTERNAL_ERROR_MESSAGE, resolveThrownHttpError, answerVariesByLanguage, LOCALIZED_ANSWER_VARY, serverFaultProvenance, declaredRefusalMessage, demotedDeclaredCode, logServerFault, describeFaultRequest, inProcessSessionReadInput } from '@objectstack/types';
+import { looksLikeInternalErrorLeak, INTERNAL_ERROR_MESSAGE, resolveThrownHttpError, answerVariesByLanguage, applyRetryAfter, declaredNotReady, LOCALIZED_ANSWER_VARY, serverFaultProvenance, declaredRefusalMessage, demotedDeclaredCode, logServerFault, describeFaultRequest, inProcessSessionReadInput } from '@objectstack/types';
 import { DispatcherErrorCode } from '@objectstack/spec/api';
 import type { IAuthService, IMetadataService, Logger } from '@objectstack/spec/contracts';
 import { HttpDispatcher, HttpDispatcherResult, type HttpProtocolContext } from './http-dispatcher.js';
 import { isServiceServeable } from './service-serveable.js';
+import { announceAgentsWithoutAiService } from './agents-without-ai-service.js';
 import { deferRequestBody } from './deferred-request-body.js';
 import { validationFailureDetails, VALIDATION_FAILED_STATUS } from './validation-failure.js';
 import { buildApiError } from './error-envelope.js';
-import { appEndpointMountPrefix, isAppEndpointPath, runAppEndpointStep } from './api-endpoint-step.js';
+import { appEndpointMountPrefix, isAppEndpointPath, runAppEndpointStep, type AppEndpointExecutionInput } from './api-endpoint-step.js';
 import { matchForwardedDoorPath, sendWebResponse, toWebRequest } from './forwarded-door-fallback.js';
 import type { EndpointExecutorDeps } from './endpoint-executor.js';
 import { callData } from './action-execution.js';
@@ -856,6 +857,8 @@ function errorResponseBase(
     const extra = {
         ...(declaredCode !== undefined ? { declaredCode } : {}),
         ...(thrown.userMessage !== undefined ? { userMessage: thrown.userMessage } : {}),
+        // The environment is still starting: the retry fields, read off the throw.
+        ...declaredNotReady(err),
     };
     const details =
         (err?.code && typeof err.code !== 'string') || validation
@@ -877,6 +880,7 @@ function errorResponseBase(
     // multi-value form, which the hosts APPEND, so a `Vary` another layer adds
     // keeps its tokens.
     if (answerVariesByLanguage(body)) res.header('Vary', [LOCALIZED_ANSWER_VARY]);
+    applyRetryAfter(res, body);
     res.json(body);
 }
 
@@ -914,6 +918,13 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
         },
 
         start: async (ctx: PluginContext) => {
+            // [ADR-0078 · ADR-0164 D4] This plugin answers `501` for the AI
+            // routes where no AI service serves them, so it is also the one
+            // that says, once per boot, which published agents will not run.
+            // At `kernel:bootstrapped`: the marketplace ledger is restored
+            // during `kernel:ready`, and its packages' agents count.
+            ctx.hook('kernel:bootstrapped', () => announceAgentsWithoutAiService(ctx));
+
             let server: IHttpServer | undefined;
             try {
                 server = ctx.getService<IHttpServer>('http.server');
@@ -1486,6 +1497,16 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
             // refusal-only mounts above as supported.
             domainDecidesEveryVerb('POST', `${prefix}/keys`);
 
+            // ── Background jobs (#45722) ────────────────────────────────
+            server.post(`${prefix}/jobs/run-again`, async (req: any, res: any) => {
+                try {
+                    const result = await dispatcher.dispatch('POST', '/jobs/run-again', deferRequestBody(req), req.query, { request: req });
+                    sendResult(result, res);
+                } catch (err: any) {
+                    errorResponse(err, res);
+                }
+            });
+
             // ── In-app notifications (ADR-0030) ─────────────────────────
             // The inbox list + receipt mark-read surface backed by the
             // messaging service. `handleNotification` + its discovery entry
@@ -1926,6 +1947,37 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                 server!.post(`${base}/automation/_record-starts`, async (req: any, res: any) => {
                     try {
                         const result = await dispatcher.dispatch('POST', '/automation/_record-starts', deferRequestBody(req), req.query, { request: req });
+                        sendResult(result, res);
+                    } catch (err: any) {
+                        errorResponse(err, res);
+                    }
+                });
+
+                // [ADR-0153 D4] The purge of one mapping's synced rows, a literal
+                // registered ahead of `/automation/:name` for the same reason.
+                server!.post(`${base}/automation/_sync-purge`, async (req: any, res: any) => {
+                    try {
+                        const result = await dispatcher.dispatch('POST', '/automation/_sync-purge', deferRequestBody(req), req.query, { request: req });
+                        sendResult(result, res);
+                    } catch (err: any) {
+                        errorResponse(err, res);
+                    }
+                });
+
+                // [ADR-0153 D7] One pull job started now, another such literal.
+                server!.post(`${base}/automation/_sync-run`, async (req: any, res: any) => {
+                    try {
+                        const result = await dispatcher.dispatch('POST', '/automation/_sync-run', deferRequestBody(req), req.query, { request: req });
+                        sendResult(result, res);
+                    } catch (err: any) {
+                        errorResponse(err, res);
+                    }
+                });
+
+                // The test read of a connector source, another such literal.
+                server!.post(`${base}/automation/_source-trial`, async (req: any, res: any) => {
+                    try {
+                        const result = await dispatcher.dispatch('POST', '/automation/_source-trial', deferRequestBody(req), req.query, { request: req });
                         sendResult(result, res);
                     } catch (err: any) {
                         errorResponse(err, res);
@@ -2726,6 +2778,50 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                             .then(() => execDeps.getObjectQL(protocolContext, protocolContext.environmentId))
                             .catch(() => null) as { registry?: EndpointExecutorDeps['registry'] } | null)?.registry;
 
+                        // The execution wiring one request scope hands the step. Every
+                        // read and identity below comes off that scope, so a caller
+                        // the endpoint serves as the guest (`asGuest`) leaves
+                        // nothing of theirs in it.
+                        const executionOf = (caller: HttpProtocolContext): AppEndpointExecutionInput => ({
+                            request: {
+                                method: req.method,
+                                path,
+                                query: req.query ?? {},
+                                headers: req.headers ?? {},
+                                // [#24252] Deferred, ⛔ never `req.body`: this
+                                // object is built before the step matches an
+                                // endpoint or runs its policies, and reading a
+                                // body the transport could not parse here would
+                                // answer its `400` ahead of the miss's `404`
+                                // and `authRequired`'s `401`. The step reads it
+                                // with `readDispatchedBody` once the policy
+                                // chain admitted the caller.
+                                body: deferRequestBody(req),
+                                ...(req.remoteAddress ? { remoteAddress: req.remoteAddress } : {}),
+                            },
+                            deps: {
+                                // `callData` with its `deps` bound — the same
+                                // object, and therefore the same pipeline,
+                                // `/data` calls (`domains/data.ts`).
+                                callData: (action, params, driver, scope, ec) =>
+                                    callData(execDeps, caller, action, params, driver, scope, ec),
+                                ...(automationService !== undefined ? { automationService } : {}),
+                                ...(registry && typeof registry === 'object' ? { registry } : {}),
+                                // [ADR-0151 D3 rule 3] What the trigger routes
+                                // read for an AI service account's start of a
+                                // flow a confirmation-gated action targets.
+                                actionDeclarations: () => dispatcher.flowStartActionDeclarations(caller),
+                            },
+                            ...(caller.executionContext !== undefined
+                                ? { executionContext: caller.executionContext }
+                                : {}),
+                            ...(caller.environmentId !== undefined
+                                ? { environmentId: caller.environmentId }
+                                : {}),
+                            ...(caller.dataDriver !== undefined
+                                ? { dataDriver: caller.dataDriver }
+                                : {}),
+                        });
                         const answer = await runAppEndpointStep({
                             method: req.method,
                             path,
@@ -2792,45 +2888,22 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                                 trustProxy,
                                 logger: ctx.logger,
                             },
-                            execution: {
-                                request: {
-                                    method: req.method,
-                                    path,
-                                    query: req.query ?? {},
-                                    headers: req.headers ?? {},
-                                    // [#24252] Deferred, ⛔ never `req.body`: this
-                                    // object is built before the step matches an
-                                    // endpoint or runs its policies, and reading a
-                                    // body the transport could not parse here would
-                                    // answer its `400` ahead of the miss's `404`
-                                    // and `authRequired`'s `401`. The step reads it
-                                    // with `readDispatchedBody` once the policy
-                                    // chain admitted the caller.
-                                    body: deferRequestBody(req),
-                                    ...(req.remoteAddress ? { remoteAddress: req.remoteAddress } : {}),
-                                },
-                                deps: {
-                                    // `callData` with its `deps` bound — the same
-                                    // object, and therefore the same pipeline,
-                                    // `/data` calls (`domains/data.ts`).
-                                    callData: (action, params, driver, scope, ec) =>
-                                        callData(execDeps, protocolContext, action, params, driver, scope, ec),
-                                    ...(automationService !== undefined ? { automationService } : {}),
-                                    ...(registry && typeof registry === 'object' ? { registry } : {}),
-                                    // [ADR-0151 D3 rule 3] What the trigger routes
-                                    // read for an AI service account's start of a
-                                    // flow a confirmation-gated action targets.
-                                    actionDeclarations: () => dispatcher.flowStartActionDeclarations(protocolContext),
-                                },
-                                ...(protocolContext.executionContext !== undefined
-                                    ? { executionContext: protocolContext.executionContext }
-                                    : {}),
-                                ...(protocolContext.environmentId !== undefined
-                                    ? { environmentId: protocolContext.environmentId }
-                                    : {}),
-                                ...(protocolContext.dataDriver !== undefined
-                                    ? { dataDriver: protocolContext.dataDriver }
-                                    : {}),
+                            execution: executionOf(protocolContext),
+                            // The same request, signed out: no session read keys
+                            // its rate limit or answers the authentication-policy
+                            // gate, as for a request that presents no credential.
+                            asGuest: async () => {
+                                const guest = await dispatcher.resolveGuestScope(protocolContext, path.replace(/\/$/, ''));
+                                return guest && {
+                                    policy: {
+                                        headers: req.headers ?? {},
+                                        ...(req.remoteAddress ? { remoteAddress: req.remoteAddress } : {}),
+                                        limiters: endpointLimiters,
+                                        trustProxy,
+                                        logger: ctx.logger,
+                                    },
+                                    execution: executionOf(guest),
+                                };
                             },
                         });
                         // `undefined` = no matcher, or no declaration owns it.

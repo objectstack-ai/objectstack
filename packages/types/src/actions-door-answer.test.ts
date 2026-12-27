@@ -54,6 +54,14 @@ describe('[#31271] the /actions door\'s answer to a thrown value', () => {
         }
     });
 
+    it('the refusal of a write that is stored keeps its `userMessage`; any other fault leaves it off', () => {
+        const fault = () => Object.assign(new Error('hook gave up'), { name: 'SandboxError', userMessage: 'It was saved.' });
+        const answer = { status: 500, code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE, operatorLines: ['unexpected fault (SandboxError): hook gave up'] };
+        expect(actionsDoorAnswerOf(fault())).toEqual(answer);
+        const stored = Object.defineProperty(fault(), Symbol.for('objectstack.storedWriteRefusal'), { value: {} });
+        expect(actionsDoorAnswerOf(stored)).toEqual({ ...answer, userMessage: 'It was saved.' });
+    });
+
     it('a non-sandboxed crash (a TypeError from an in-process handler) is the unexpected-fault 500', () => {
         const answer = actionsDoorAnswerOf(new TypeError("Cannot read properties of undefined (reading 'id')"));
         expect(answer).toEqual({

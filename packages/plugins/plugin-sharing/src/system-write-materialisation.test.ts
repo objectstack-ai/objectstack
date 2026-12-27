@@ -402,7 +402,7 @@ describe('#13533 a system write materialises sharing grants', () => {
       // wrong acceptance: a principal that bypasses sharing reads the record
       // before AND after the write-back, so verifying the fix from a manager or
       // admin perspective proves nothing at all.
-      const MANAGER = { isSystem: false, userId: 'manager', __readScope: 'org' } as any;
+      const MANAGER = { isSystem: false, userId: 'manager', __readScope: { scope: 'org' } } as any;
       expect(await sharing.buildReadFilter('crm_leave_request', MANAGER)).toBeNull();
 
       await engine.simulateUpdate(

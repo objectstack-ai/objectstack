@@ -3,12 +3,13 @@
  * use (ADR-0144 D4, objectstack#41037), read off the page it served.
  *
  * The server states that lock as the page's live-status banner, and states
- * something on this page exactly while something uses the currency
- * (`localizationCurrencyLiveStatus` in `service-settings`). Its write predicate
- * refuses a change to a SET currency under that same condition, so the banner
- * beside a currency that holds a value IS the lock:
+ * something on this page exactly while something uses the currency, or while
+ * the database has recorded it (`localizationCurrencyLiveStatus` in
+ * `service-settings`). Its write predicate refuses a change to a SET currency
+ * under that same condition, so the banner beside a currency that holds a value
+ * IS the lock:
  *
- *  - No banner: nothing uses the currency.
+ *  - No banner: nothing uses the currency and none is recorded.
  *  - A banner over an unset currency asks for one to be chosen; choosing passes.
  *  - An `error` banner says the server could not read the status, so it states
  *    no lock, and a save is judged by the server.

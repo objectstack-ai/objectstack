@@ -12,9 +12,8 @@ touches live on the pages it links.
 
 A Marketplace listing is an **App** listing: the customer downloads, opens and
 uninstalls exactly one App, and only a `type: 'app'` package is
-consumer-installable
-([ADR-0019](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0019-app-as-consumer-unit.md)
-D1/D2). Modules, plugins and other contributions ship **inside** that App — see
+consumer-installable.
+Modules, plugins and other contributions ship **inside** that App — see
 [Extras](#extras-dependencies-and-modules) below.
 
 The listing is a package row in the catalog plus its versions: the row carries
@@ -231,8 +230,8 @@ the detail.
    sample records it needs itself. The confirm says how many records go and how
    many stay, and the result says it again
    ([What a purge keeps](/docs/data-modeling/seed-data#what-a-purge-keeps)). On
-   a hosted environment, records added under a sample record can be deleted with
-   it, and the confirm says so. Behind the actions are
+   a hosted environment the purge keeps the same records; the confirm gives no
+   numbers there, and the result does. Behind the actions are
    `POST /api/v1/marketplace/install-local/:manifestId/reseed-sample-data` and
    `…/purge-sample-data`, both requiring `manage_metadata`. For an unmanaged
    copy installed with its sample data, call them with the copy's base id: they

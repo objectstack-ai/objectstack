@@ -12,6 +12,7 @@ import { Pencil, Trash2 } from 'lucide-react';
 import type { FeedItem } from '@object-ui/types';
 import { useDiscussionContext } from '@object-ui/react';
 import { useDetailTranslation } from './useDetailTranslation';
+import { CommentText } from './comments/CommentText';
 
 /**
  * Whether a feed row offers its author's controls (objectui#12268).
@@ -38,7 +39,7 @@ export interface CommentBodyProps {
   onEditComment?: (itemId: string | number, text: string) => void | Promise<void>;
   /** Deletes the comment, on the same rows; the host confirms first. */
   onDeleteComment?: (itemId: string | number) => void | Promise<void>;
-  /** The body paragraph's classes: the timeline row and a reply each keep their own. */
+  /** The body's classes: the timeline row and a reply each keep their own. */
   bodyClassName: string;
   /** The Edit and Delete row's classes; a row under the body by default. */
   controlsClassName?: string;
@@ -56,7 +57,7 @@ export interface CommentBodyProps {
  * the row's id to the host, which asks for confirmation and removes the row
  * once the server has deleted it.
  *
- * A row that offers neither control renders exactly the body paragraph it
+ * A row that offers neither control renders exactly the body it
  * always rendered.
  */
 export const CommentBody: React.FC<CommentBodyProps> = ({
@@ -143,7 +144,11 @@ export const CommentBody: React.FC<CommentBodyProps> = ({
 
   return (
     <>
-      {item.body && <p className={bodyClassName}>{item.body}</p>}
+      {item.body && (
+        <div className={bodyClassName} data-comment-body="">
+          <CommentText text={item.body} />
+        </div>
+      )}
       {(edit || remove) && (
         <div className={controlsClassName}>
           {edit && (

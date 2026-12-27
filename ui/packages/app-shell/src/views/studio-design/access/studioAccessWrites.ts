@@ -16,11 +16,22 @@
  *    and the page re-reads. A draft read that failed, where the layers cannot
  *    stand in (`settleDraftRead`), installs nothing and refuses the save.
  *  - A discard is the item's draft delete at its package (`?state=draft`).
+ *  - Deleting a position is the one write here that does not wait for a
+ *    publish: it removes the published row, so the page's question says it
+ *    takes effect now.
  *
  * Every refusal reaches the caller with the server's error, never a guess.
  */
 
-import { authoredBuffer, type AuthoredLayers, type MetadataClient } from '@object-ui/data-objectstack';
+import {
+  authoredBuffer,
+  readDraftChanges,
+  type AuthoredLayers,
+  type DraftChange,
+  type MetadataClient,
+} from '@object-ui/data-objectstack';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
+import { draftEnvelopeDiagnostics, editedItemDiagnostics, type ServerDiagnostics } from '../../metadata-admin/draftVerdict.js';
 import {
   draftReceiptVersion,
   readDraftForSave,
@@ -32,8 +43,20 @@ import {
 export type StudioAccessType = 'permission' | 'position';
 const TYPE: StudioAccessType = 'permission';
 
+/** What the read says beside the body: what the page's item tools draw from. */
+export interface StudioSetReadFacts {
+  /** Who changed which key of the pending draft; `null` when none is pending or none was recorded. */
+  changes: DraftChange[] | null;
+  /** The published item, the draft review's baseline; `null` for one never published. */
+  published: Record<string, unknown> | null;
+  /** A published row of the package's own is there to delete, and the server lets it go. */
+  removable: boolean;
+  /** The server's verdict on `body`, when it served one. */
+  verdict?: ServerDiagnostics;
+}
+
 export type StudioSetRead =
-  | { kind: 'read'; body: Record<string, unknown>; pin: DraftPin | null; fromDraft: boolean }
+  | ({ kind: 'read'; body: Record<string, unknown>; pin: DraftPin | null; fromDraft: boolean } & Partial<StudioSetReadFacts>)
   /** No such set at the package. */
   | { kind: 'missing' }
   /** A draft is pending whose author-owned body or version could not be read: nothing may be saved over it. */
@@ -58,7 +81,22 @@ export async function readSetForDraft(
   const buffer = authoredBuffer(type, layered as AuthoredLayers | null, settled.answer ? (settled.answer as Record<string, unknown>) : null);
   if (buffer.kind === 'unserved') return { kind: 'unreadable' };
   if (!buffer.fromDraft && Object.keys(buffer.body).length === 0) return { kind: 'missing' };
-  return { kind: 'read', body: buffer.body, pin: settled.pin, fromDraft: buffer.fromDraft };
+  const layers = layered as { effective?: unknown; overlay?: unknown; deletable?: unknown } | null;
+  const effective = layers?.effective;
+  return {
+    kind: 'read',
+    body: buffer.body,
+    pin: settled.pin,
+    fromDraft: buffer.fromDraft,
+    changes: buffer.fromDraft ? readDraftChanges(settled.answer) : null,
+    published: effective && typeof effective === 'object' ? (stripReadDecorations(effective) as Record<string, unknown>) : null,
+    removable: !!layers?.overlay && layers.deletable !== false,
+    verdict: editedItemDiagnostics({
+      hasDraft: buffer.fromDraft,
+      draftDiagnostics: draftEnvelopeDiagnostics(settled.answer),
+      layered,
+    }),
+  };
 }
 
 function pinOptions(pin: DraftPin | null): { ifMatch?: string; ifNoneMatch?: '*' } {
@@ -106,6 +144,25 @@ export async function discardSetDraft(
 ): Promise<StudioSetWriteOutcome> {
   try {
     await client.reset(type, name, { state: 'draft', packageId });
+    return { kind: 'saved', pin: null };
+  } catch (error) {
+    return { kind: 'refused', error };
+  }
+}
+
+/**
+ * Delete the published item at `packageId`. The door answers `reset: false`
+ * when it removed nothing, with a sentence saying why: that is a refusal here.
+ */
+export async function deleteAccessItem(
+  client: Pick<MetadataClient, 'reset'>,
+  name: string,
+  packageId: string,
+  type: StudioAccessType,
+): Promise<StudioSetWriteOutcome> {
+  try {
+    const answer = await client.reset<{ reset?: boolean; message?: string } | undefined>(type, name, { packageId });
+    if (answer?.reset === false) return { kind: 'refused', error: new Error(answer.message ?? '') };
     return { kind: 'saved', pin: null };
   } catch (error) {
     return { kind: 'refused', error };

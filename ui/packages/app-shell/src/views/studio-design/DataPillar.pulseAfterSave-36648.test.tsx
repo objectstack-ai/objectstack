@@ -21,7 +21,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const objectDef = {
@@ -85,8 +85,11 @@ vi.mock('@object-ui/components', async (importOriginal) => {
 
 vi.mock('@object-ui/react', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@object-ui/react')>();
-  return { ...mod, useAdapter: () => dataSource };
+  return { ...mod, useAdapter: () => dataSourceNow.current ?? dataSource };
 });
+
+/** The adapter a case puts in place of `dataSource`, for the banner's Retry. */
+const dataSourceNow: { current: ReturnType<typeof createEmptyDataSource> | null } = { current: null };
 
 /** What runs in the microtask right after the next pulse release, once. */
 const onRelease: { next: (() => void) | null } = { next: null };
@@ -115,12 +118,18 @@ vi.mock('./useMetadataRefreshNonce', async () => {
 });
 
 // The source reaches a dynamic import of it: its first load is paid at collection (`check:test-source-alias`).
+// The source loads these lazily; pay that load during collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import '@objectstack/lint';
 import '@object-ui/plugin-detail';
 import * as React from 'react';
 import { DataPillar } from './StudioDesignSurface';
 import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarness';
 import { createEmptyDataSource, failOnAbsorbedFetchError } from './__tests__/emptyDataSource';
+import { ConnectionBanner } from '../../layout/ConnectionBanner';
+import { subscribeMetadataRefresh } from '../../assistant/assistantBus';
 import { registerBuiltinInspectors } from '../metadata-admin/inspectors';
 import { __setCelFormulaLoader } from '../metadata-admin/celAuthoring';
 
@@ -149,6 +158,7 @@ afterEach(() => {
   cleanup();
   __setCelFormulaLoader(undefined);
   onRelease.next = null;
+  dataSourceNow.current = null;
   mockClient.save.mockClear();
 });
 
@@ -198,5 +208,37 @@ describe('DataPillar — an edit made as a Save ends survives its re-read (objec
     expect(box.value).toBe('record.status ==');
     await pressStudioSave();
     expect(mockClient.save).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * objectstack#44285 — `ConnectionBanner`'s Retry sends the same pulse once the
+ * system answered. The Data pillar has a hold: it re-reads the open object
+ * after the unsaved edit is saved, never over it.
+ */
+describe('DataPillar — an unsaved edit survives the banner\'s Retry (objectstack#44285)', () => {
+  it('keeps the edit, and re-reads the object once it is saved', async () => {
+    const box = await openRuleGuard();
+    fireEvent.change(box, { target: { value: "record.status == 'open'" } });
+    await screen.findByTestId('studio-save');
+    mockClient.layered.mockClear();
+
+    const adapter = { getEnvironmentStartFailure: () => ({}), retryEnvironment: vi.fn(async () => true) };
+    dataSourceNow.current = Object.assign(Object.create(dataSource), adapter);
+    render(<ConnectionBanner state="error" />);
+    const pulsed = vi.fn();
+    const stop = subscribeMetadataRefresh(pulsed);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('console-connection-banner-retry'));
+    });
+    stop();
+    expect(pulsed).toHaveBeenCalledTimes(1);
+    expect(mockClient.layered).not.toHaveBeenCalled();
+    expect(box).toBeInTheDocument();
+    expect(box.value).toBe("record.status == 'open'");
+
+    await pressStudioSave();
+    expect(JSON.stringify(mockClient.save.mock.calls[0])).toContain("record.status == 'open'");
+    await waitFor(() => expect(mockClient.layered).toHaveBeenCalled());
   });
 });

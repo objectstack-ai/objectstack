@@ -25,8 +25,8 @@
  * data attributes that decide the geometry, never a measured box:
  *
  *  - THE FIX: on a desktop, create, edit and view draw the form on a
- *    `[role="dialog"]` that is right-anchored and full height
- *    (`inset-y-0 right-0 h-full`), is not a vaul drawer, and carries none of
+ *    `[role="dialog"]` that is anchored at the end of the page and full height
+ *    (`inset-y-0 end-0 h-full`), is not a vaul drawer, and carries none of
  *    the bottom sheet's classes.
  *  - CONTROL: on a phone the same verbs draw it on vaul's bottom sheet, in the
  *    `bottom` direction, spanning the viewport (no `sm:max-w-2xl` cap).
@@ -35,11 +35,13 @@
  *    draws the bottom sheet: the fix did not come from changing the primitive.
  *
  * `ObjectGrid` is a sink that keeps the handlers the view hands it, and
- * `ObjectForm` a sink that shows the mode it was built for.
+ * `ObjectForm` a sink that shows the mode it was built for, with one field.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import '@testing-library/jest-dom/vitest';
 import { render, screen, waitFor, cleanup, act, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { DataSource, ObjectViewSchema } from '@object-ui/types';
 import { Drawer, DrawerContent, DrawerTitle } from '@object-ui/components';
 import { ObjectView } from '../ObjectView';
@@ -56,7 +58,9 @@ vi.mock('@object-ui/plugin-grid', async (importOriginal) => ({
 }));
 vi.mock('@object-ui/plugin-form', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  ObjectForm: ({ schema }: { schema: { mode?: string } }) => <div data-testid="object-form" data-mode={schema.mode} />,
+  ObjectForm: ({ schema }: { schema: { mode?: string } }) => (
+    <div data-testid="object-form" data-mode={schema.mode}><input aria-label="Name" /><button type="button">Save</button></div>
+  ),
 }));
 
 /** The card's viewport, and a phone below `useIsMobile`'s 768px breakpoint. */
@@ -73,7 +77,7 @@ function setViewport(width: number) {
  * own since objectstack#40006), and the right panel's.
  */
 const BOTTOM_SHEET = ['inset-x-0', 'bottom-0', 'rounded-t-[1.25rem]'];
-const RIGHT_PANEL = ['inset-y-0', 'right-0', 'h-full'];
+const RIGHT_PANEL = ['inset-y-0', 'end-0', 'h-full'];
 
 const ROW = { id: 'r1', name: 'Alpha' };
 
@@ -175,7 +179,7 @@ describe('objectui#11775 — the record drawer is a right panel on a desktop, a 
         'the bottom sheet slides and drags in a direction other than the one it is drawn in',
       ).toBe('bottom');
       expect(classes).toEqual(expect.arrayContaining(BOTTOM_SHEET));
-      expect(classes).not.toContain('right-0');
+      expect(classes).not.toContain('end-0');
       expect(classes, 'the phone bottom sheet is capped, so it pins to the left between 640px and 768px').not.toContain('sm:max-w-2xl');
     });
   }
@@ -192,5 +196,35 @@ describe('objectui#11775 — the record drawer is a right panel on a desktop, a 
     expect(surface).not.toBeNull();
     expect(surface!.getAttribute('data-vaul-drawer-direction')).toBe('bottom');
     expect(classesOf(surface!)).toEqual(expect.arrayContaining(BOTTOM_SHEET));
+  });
+});
+
+/**
+ * The keyboard in an open drawer (objectstack#44179): it takes the focus
+ * itself, no field does; Tab and Shift+Tab stay inside; Escape gives the focus
+ * back to the button.
+ */
+async function holdsTheKeyboard(user: ReturnType<typeof userEvent.setup>, drawer: HTMLElement, button: HTMLElement) {
+  await waitFor(() => expect(drawer).toHaveFocus());
+  for (const shift of [true, false, false, false, true]) {
+    await user.tab({ shift });
+    expect(drawer).toContainElement(document.activeElement as HTMLElement);
+  }
+  await user.keyboard('{Escape}');
+  expect(drawer).toHaveAttribute('data-state', 'closed');
+  // No animation runs here: the end of the slide out is what unmounts it.
+  const slideOut = Object.assign(new Event('animationend'), { animationName: getComputedStyle(drawer).animationName });
+  act(() => { drawer.dispatchEvent(slideOut); });
+  await waitFor(() => expect(button).toHaveFocus());
+}
+
+describe('the phone form holds the keyboard (objectstack#44179)', () => {
+  it('its drawer takes the focus, not its first field, and gives it back to New', async () => {
+    setViewport(MOBILE);
+    await mount();
+    const user = userEvent.setup();
+    const button = screen.getByRole('button', { name: 'New' });
+    await user.click(button);
+    await holdsTheKeyboard(user, await surfaceOf('create'), button);
   });
 });

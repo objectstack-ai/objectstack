@@ -49,7 +49,7 @@ import { PageSchema, definePage } from './page.zod';
 // Unanchored, because a thrown `ZodError`'s message is the JSON of its issues;
 // the key-first house convention is asserted on the issue message itself below.
 const PRESCRIPTION =
-  /`page\.slots\.tabs` was removed in @objectstack\/spec 18\.3\.0 \(ADR-0085\).*Delete the key\..*`fieldGroups\[\]\.relatedList`.*`kind: 'full'`.*`os migrate meta --from 17`/s;
+  /`page\.slots\.tabs` was removed in @objectstack\/spec 18\.3\.0 \(ADR-0085\).*Delete the key\..*`fieldGroups\[\]\.relatedList`.*`kind: 'full'`.*`os migrate meta --from 18\.2`/s;
 
 const STRIP = { type: 'page:tabs', properties: { items: [{ label: 'Related', children: [{ type: 'record:related_list' }] }] } };
 const RECORD_PAGE = { name: 'account_detail', label: 'Account', type: 'record', object: 'account', kind: 'slotted', regions: [] } as const;
@@ -123,7 +123,7 @@ describe('page slots.tabs retirement — the tombstone', () => {
   it('the prescription carries no tracker number and closes with the house migrate sentence', () => {
     const r = PageSchema.safeParse({ ...RECORD_PAGE, slots: { tabs: STRIP } }) as Parse;
     const message = r.error!.issues.map((i) => i.message).join('\n');
-    expect(message).toContain('Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.');
+    expect(message).toContain('Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.');
     expect(message).not.toMatch(/#\d/);
   });
 

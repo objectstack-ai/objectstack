@@ -113,6 +113,23 @@ describe('a ConnectionError that nothing answered reads as no answer (objectstac
     expect(answeredLoadFailure(err)).not.toBeNull();
   });
 
+  it('a read that waited out a starting environment is not quoted: the connection banner says it once (objectstack#43217)', () => {
+    const starting = Object.assign(new Error('The environment is starting'), {
+      httpStatus: 503,
+      code: 'SERVICE_UNAVAILABLE',
+      retryable: true,
+      retryAfterSeconds: 5,
+    });
+
+    expect(answeredLoadFailure(starting)).toBeNull();
+    expect(classifyLoadError(starting)).toBe('network');
+    // CONTROL: the same 503 that declares no wait is quoted.
+    expect(answeredLoadFailure(Object.assign(new Error('no database'), { httpStatus: 503, code: 'DATABASE_UNAVAILABLE' }))).toEqual({
+      code: 'DATABASE_UNAVAILABLE',
+      message: 'no database',
+    });
+  });
+
   it('a discovery the server answered with 401 carries 401, not an invented 503', async () => {
     const adapter = adapterWith(() => ({ ok: false, status: 401, statusText: 'Unauthorized', json: async () => ({}) }));
 

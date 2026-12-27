@@ -56,11 +56,13 @@ vi.mock('../../views/metadata-admin/useMetadata', async (importOriginal) => ({
 }));
 vi.mock('../../views/studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () =>
-    new Map([['com.acme.crm', { id: 'com.acme.crm', name: 'CRM', writable: true, manifest: { version: '1.0.0' } }]]),
   ensureCustomizationPackage: async () => {
     throw new Error('not expected');
   },
+}));
+vi.mock('../../views/studio-design/packageSummaryRead', () => ({
+  fetchListedPackageSummaries: async () =>
+    new Map([['com.acme.crm', { id: 'com.acme.crm', name: 'CRM', writable: true, manifest: { version: '1.0.0' } }]]),
 }));
 
 import { DesignModeProvider, useDesignMode, useDesignModeController } from '../designMode';
@@ -223,6 +225,7 @@ describe('「Header buttons」 under the design mode (objectstack#36366)', () =>
       '{"record":{"pinned":[],"more":["log_call","convert","mark_won","clone"]}}',
     );
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     await flush();
     expect(screen.getByTestId('header-pins').textContent).toBe('{"record":{"pinned":["log_call"]}}');
     expect(written).toEqual([]);
@@ -279,6 +282,7 @@ describe('the row menus preview the staged arrangement too (objectstack#36820)',
     toggle('convert');
     expect(gridReads()).not.toBe('none');
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     await flush();
     expect(gridReads()).toBe('none');
   });

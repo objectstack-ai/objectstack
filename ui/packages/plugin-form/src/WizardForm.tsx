@@ -15,7 +15,7 @@
 
 import React, { useState, useCallback, useMemo } from 'react';
 import type { FormField, FormSchema, DataSource, ObjectFormSchema, ObjectFormSection } from '@object-ui/types';
-import { Button, cn, toast } from '@object-ui/components';
+import { Button, cn, toast, ComputedDefaultsContext } from '@object-ui/components';
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import {
   resolveFieldRuleState,
@@ -32,6 +32,7 @@ import { buildSectionFields as buildSectionFieldsShared } from './sectionFields'
 import { seedCreateValues, isCreateFormMode } from './schemaDefaults';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
+import { useComputedDefaultsSource } from './useComputedDefaultsSource';
 import { closedFormAffordance, fieldWriteGate, gateFormFields } from './fieldWriteGate';
 import { ClosedAffordanceNotice } from './closedAffordanceNotice';
 import { snapshotLoadedRecord, advanceLoadedRecord, type LoadedRecordSnapshot } from './sanitize';
@@ -56,6 +57,7 @@ import {
 import { hasInlineFieldSource, noSubmitTargetError } from './submitTarget';
 import { useRecordInvalidation } from './recordInvalidation';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
+import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
 
 /**
  * A wizard STEP — the wizard's OWN authored group shape (objectui#6237).
@@ -347,7 +349,9 @@ export interface WizardFormSchema {
   /**
    * Declarative success toast text shown when no `onSuccess` handler is given
    * (metadata pages cannot pass a function). Falls back to the session
-   * locale's `form.created` / `form.saved` ('Created' / 'Saved' in English).
+   * locale's `form.created` / `form.saved` ('Created' / 'Saved' in English);
+   * in a create wizard that sits in a page, the line that names the new record
+   * takes the fallback's place (objectstack#43891).
    * Ignored when `submitBehavior` is set.
    */
   successMessage?: string;
@@ -360,7 +364,8 @@ export interface WizardFormSchema {
 
   /** Reset the wizard (back to step 1, cleared) after a successful create so the
    * user can enter another. Ignored when `navigateOnSuccess` or `submitBehavior`
-   * is set. */
+   * is set. Left out, a create wizard that sits in a page does so as well, and
+   * `false` keeps the saved values (objectstack#43891). */
   resetOnSuccess?: boolean;
 
   /**
@@ -493,6 +498,8 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   // would be a second behaviour this card did not ask for.
   const uploadGate = useUploadGate();
   const [objectSchema, setObjectSchema] = useState<any>(null);
+  // The expression defaults a create shows while it is open (objectstack#44589).
+  const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
   const [formData, setFormData] = useState<Record<string, any>>({});
   // The persisted record as READ, kept apart from `formData` — the wizard
   // merges each step's answers into `formData`, so it stops being the prior
@@ -603,10 +610,15 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   const reportUnsavedInput = useCallback(() => {
     onBusDirtyChange(stepDirtyRef.current || unsavedStepValuesRef.current);
   }, [onBusDirtyChange]);
+  // objectstack#43891 — a create wizard that sits in a page starts over after a
+  // save and says what it created, until the next entry is started.
+  const pageCreate = sitsInPage(schema, dataSource);
+  const { created, recordCreated, nextEntryStarted, stepLeft, userActs, once } = usePageCreate();
   const handleStepDirtyChange = useCallback((dirty: boolean) => {
+    nextEntryStarted(dirty);
     stepDirtyRef.current = dirty;
     reportUnsavedInput();
-  }, [reportUnsavedInput]);
+  }, [nextEntryStarted, reportUnsavedInput]);
 
   const totalSteps = schema.sections.length;
   const isFirstStep = currentStep === 0;
@@ -815,6 +827,34 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     [objectSchema, predicateScope],
   );
 
+  /**
+   * The declared fields of every step that a CREATE wizard holds no value for
+   * (objectstack#44660). CEL throws "No such key" on a missing field, so a rule
+   * reading a field nobody touched would count as broken. The form renderer
+   * reads its own untouched fields as empty for that reason (`ruleRecord` in
+   * `form.tsx`), but a step form is handed its own step only and the final gate
+   * the merged answers. Both take these, so a rule is judged as the one-page
+   * form judges it.
+   *
+   * Rules only: none of these reaches `formData` or the payload. A field on no
+   * step is not listed, as the one-page form does not seed it either. An edit
+   * wizard lists nothing: a column its read left out may hold a stored value.
+   */
+  const untouchedFields = useCallback(
+    (held: Record<string, any>): Map<string, FormField> => {
+      const out = new Map<string, FormField>();
+      if (!isCreateWizard) return out;
+      for (const section of schema.sections) {
+        for (const field of buildSectionFields(section)) {
+          if (!field?.name || field.type === 'section-divider' || held[field.name] !== undefined) continue;
+          out.set(field.name, field);
+        }
+      }
+      return out;
+    },
+    [isCreateWizard, schema.sections, buildSectionFields],
+  );
+
   // Current section fields
   const currentSectionFields = useMemo(() => {
     if (currentStep >= 0 && currentStep < totalSteps) {
@@ -822,6 +862,70 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     }
     return [];
   }, [currentStep, totalSteps, schema.sections, buildSectionFields]);
+
+  /**
+   * What the form renderer reads each untouched field of another step as, told
+   * by the step form through `readForRules`: `false` for a two-state control,
+   * `null` for the rest and for a field the server fills. The final gate judges
+   * the rules on the same answer, so the wizard keeps no list of two-state
+   * controls of its own.
+   */
+  const untouchedReadingsRef = React.useRef(new Map<string, unknown>());
+
+  /**
+   * The fields of the OTHER steps, as the hidden rows the step form gets. A row
+   * keeps what decides its control and who fills it, for the reading of a field
+   * nobody touched ({@link untouchedFields}), and `readForRules` marks it as one
+   * for the rules only: its reading is never a form value, so the step form does
+   * not submit it and a lookup pick finds the field empty.
+   *
+   * A row also keeps its field's own visibility rules. The step form sees every
+   * change as it is made, so an answer on another step that the change hides is
+   * cleared then, by the renderer's one clear-on-hide, as on the one-page form
+   * (objectstack#45181). The final gate could not do it: it sees the answers
+   * only, not whether a field was ever shown, and a value in a field that never
+   * was (a default, a stored column) stays. The locks come along because an edit
+   * form keeps what it holds in a field locked on the record.
+   *
+   * An edit wizard lists only the columns its read returned: a rule reading
+   * another one stays broken (see {@link untouchedFields}).
+   */
+  const otherStepsRows = useMemo(() => {
+    const others = new Map<string, FormField>();
+    for (const section of schema.sections) {
+      for (const field of buildSectionFields(section)) {
+        if (!field?.name || field.type === 'section-divider') continue;
+        if (!isCreateWizard && formData[field.name] === undefined) continue;
+        if (!others.has(field.name)) others.set(field.name, field);
+      }
+    }
+    for (const field of currentSectionFields) others.delete(field.name);
+    const rows: FormField[] = [];
+    for (const [name, field] of others) {
+      const { label, type, widget, field: meta, visibleWhen, visibleOn, readonly, readonlyWhen, uiReadonlyWhen } =
+        field as FormField & {
+          widget?: string;
+          field?: { widget?: string; defaultValue?: unknown };
+        };
+      rows.push({
+        name,
+        label,
+        type,
+        ...(widget === undefined ? {} : { widget }),
+        ...(meta ? { field: { widget: meta.widget, defaultValue: meta.defaultValue } } : {}),
+        ...(visibleWhen == null ? {} : { visibleWhen }),
+        ...(visibleOn == null ? {} : { visibleOn }),
+        ...(readonly == null ? {} : { readonly }),
+        ...(readonlyWhen == null ? {} : { readonlyWhen }),
+        ...(uiReadonlyWhen == null ? {} : { uiReadonlyWhen }),
+        hidden: true,
+        readForRules: (reading: unknown) => {
+          untouchedReadingsRef.current.set(name, reading);
+        },
+      } as FormField);
+    }
+    return rows;
+  }, [schema.sections, buildSectionFields, isCreateWizard, formData, currentSectionFields]);
 
   /**
    * Required fields the record does not satisfy, grouped by the STEP that
@@ -883,10 +987,18 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     ): { missing: Map<number, string[]>; faultedVisibleWhen: Map<number, string[]> } => {
       const out = new Map<number, string[]>();
       const faultedVisibleWhen = new Map<number, string[]>();
-      // The record the rules are judged on: the object's formulas computed over
-      // it (see `formulaPlan`). Emptiness is still read off `record`, the values
-      // that are written.
-      const ruleRecord = formulaPlan ? formulaPlan.compute(record) : record;
+      // The record the rules are judged on: the fields nobody touched read as
+      // the step form read them (see `untouchedFields`), and the object's
+      // formulas computed over it (see `formulaPlan`). Emptiness is still read
+      // off `record`, the values that are written.
+      const seeded = { ...record };
+      for (const name of untouchedFields(record).keys()) seeded[name] = untouchedReadingsRef.current.get(name) ?? null;
+      // A yes/no answer that was cleared (`null`) is read as the step form reads
+      // it, "no" (objectstack#45181).
+      if (isCreateWizard) {
+        for (const [name, reading] of untouchedReadingsRef.current) seeded[name] ??= reading;
+      }
+      const ruleRecord = formulaPlan ? formulaPlan.compute(seeded) : seeded;
       schema.sections.forEach((section, index) => {
         for (const field of buildSectionFields(section)) {
           const name = field?.name;
@@ -980,8 +1092,18 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       });
       return { missing: out, faultedVisibleWhen };
     },
-    [schema.sections, buildSectionFields, isCreateWizard, isEditWizard, persistedRecord, predicateScope, formulaPlan],
+    [schema.sections, buildSectionFields, isCreateWizard, isEditWizard, persistedRecord, predicateScope, formulaPlan, untouchedFields],
   );
+
+  // Back to a fresh step 1 for the next entry — "fresh" means the same opening
+  // values the wizard had, defaults included (#4047), not a blank object the
+  // first entry never started from.
+  const startNextEntry = useCallback(() => {
+    setFormData(holdCreateSeed(createSeedRef, seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone })));
+    setCompletedSteps(new Set());
+    setCurrentStep(0);
+    setResetNonce((n) => n + 1);
+  }, [objectSchema, schema, currentUserId, homeCurrency, homeTimeZone]);
 
   // Handle step data collection (merge partial data into formData)
   const handleStepSubmit = useCallback(async (stepData: Record<string, any>) => {
@@ -1146,7 +1268,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
               // ABSOLUTE url the contract refuses at the authoring door, and
               // dropped everything else in SILENCE after a successful write
               // (objectui#4989 defects 2, 3 and 5).
-              const verdict = resolveSubmitRedirect(
+              const verdict = await resolveSubmitRedirect(
                 behavior.url,
                 submitRedirectScope(mergedData, result),
               );
@@ -1170,13 +1292,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
               break;
             }
             case 'continue':
-              // Back to a fresh step 1 for the next entry — "fresh" means the
-              // same opening values the wizard had, defaults included (#4047),
-              // not a blank object the first entry never started from.
-              setFormData(holdCreateSeed(createSeedRef, seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone })));
-              setCompletedSteps(new Set());
-              setCurrentStep(0);
-              setResetNonce((n) => n + 1);
+              startNextEntry();
               break;
             case 'next-record':
             case 'thank-you':
@@ -1224,16 +1340,16 @@ export const WizardForm: React.FC<WizardFormProps> = ({
               schema.successMessage || (schema.mode === 'create' ? t('form.created') : t('form.saved')),
               { description: t('form.navigateRefused') },
             );
+          } else if (pageCreate) {
+            // The line in the wizard is this save's feedback. An authored
+            // `successMessage` is still toasted.
+            if (schema.successMessage) toast.success(schema.successMessage);
+            recordCreated(result ?? {});
           } else {
             toast.success(schema.successMessage || (schema.mode === 'create' ? t('form.created') : t('form.saved')));
           }
-          if (schema.resetOnSuccess && schema.mode === 'create') {
-            // Back to a fresh step 1 for the next entry — same opening values
-            // as the first entry, defaults included (#4047).
-            setFormData(holdCreateSeed(createSeedRef, seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone })));
-            setCompletedSteps(new Set());
-            setCurrentStep(0);
-            setResetNonce((n) => n + 1);
+          if (pageCreate || (schema.resetOnSuccess && schema.mode === 'create')) {
+            startNextEntry();
           }
         }
         return result;
@@ -1249,17 +1365,27 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       // Move to next step
       goToStep(currentStep + 1);
     }
-  }, [closedAffordance, formData, currentStep, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved]);
+  }, [closedAffordance, formData, currentStep, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved, startNextEntry, pageCreate, recordCreated]);
+
+  // On a page's create wizard, one write per entry however often the button is
+  // pressed (`usePageCreate`). Next writes nothing and is never held.
+  const submitStep = useCallback(
+    (stepData: Record<string, unknown>) => (
+      pageCreate && isLastStep ? once(() => handleStepSubmit(stepData)) : handleStepSubmit(stepData)
+    ),
+    [pageCreate, isLastStep, once, handleStepSubmit],
+  );
 
   // Navigation
   const goToStep = useCallback((step: number) => {
     if (step >= 0 && step < totalSteps) {
+      stepLeft();
       setCurrentStep(step);
       if (schema.onStepChange) {
         schema.onStepChange(step);
       }
     }
-  }, [totalSteps, schema]);
+  }, [totalSteps, schema, stepLeft]);
 
   const handlePrev = useCallback(() => {
     goToStep(currentStep - 1);
@@ -1364,7 +1490,15 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     // Unlike the tabbed/split hosts there is no widest-section
     // fallback: wizard steps never share a viewport, so there is no
     // shared grid to size, and each step keeps its authored width.
-    fields: stepGrid.layOut(currentSectionFields, currentSection?.columns),
+    //
+    // The other steps' fields follow as hidden rows: they draw nothing. The form
+    // reads an untouched one as empty instead of finding no such key when a rule
+    // of this step names it, and clears one that a change here hides
+    // (`otherStepsRows`).
+    fields: [
+      ...stepGrid.layOut(currentSectionFields, currentSection?.columns),
+      ...otherStepsRows,
+    ],
     columns: stepGridColumns,
     ...(stepFieldContainerClass ? { fieldContainerClass: stepFieldContainerClass } : {}),
     // The authored label placement, not a hard-coded `vertical`
@@ -1377,7 +1511,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     previousValues: schema.mode === 'edit' ? persistedRecord : undefined,
     showSubmit: false,
     showCancel: false,
-    onSubmit: handleStepSubmit,
+    onSubmit: submitStep,
     // The step form's dirtiness feeds the bus gate above
     // (objectui#10715); the wizard adds its own unsaved steps.
     onDirtyChange: handleStepDirtyChange,
@@ -1395,11 +1529,11 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     // keeps holding it until the upload settles (objectui#10180), and the final
     // commit stays gated on it even though its widget is gone.
     <UploadGateProvider gate={uploadGate}>
-    <div className={cn('w-full @container', className, schema.className)}>
+    <div className={cn('w-full @container', className, schema.className)} {...(pageCreate ? userActs : undefined)}>
       {/* Step Indicator */}
       {schema.showStepIndicator !== false && (
         <nav aria-label={t('wizard.progressLabel')} className="mb-8">
-          <ol className="flex items-center">
+          <ol className="flex items-center sm:flex-wrap sm:gap-y-3">
             {schema.sections.map((section, index) => {
               const isActive = index === currentStep;
               const isCompleted = completedSteps.has(index);
@@ -1411,25 +1545,10 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                 <li
                   key={index}
                   className={cn(
-                    'relative flex-1',
-                    index !== totalSteps - 1 && 'pr-8 sm:pr-12'
+                    'relative flex-1 sm:flex sm:items-center',
+                    index !== totalSteps - 1 && 'pe-8 sm:pe-0'
                   )}
                 >
-                  {/* Connector line */}
-                  {index !== totalSteps - 1 && (
-                    <div
-                      className="absolute top-3 sm:top-4 left-6 -right-4 sm:left-10 sm:-right-2 h-0.5"
-                      aria-hidden="true"
-                    >
-                      <div
-                        className={cn(
-                          'h-full',
-                          isCompleted ? 'bg-primary' : 'bg-muted'
-                        )}
-                      />
-                    </div>
-                  )}
-
                   <button
                     type="button"
                     className={cn(
@@ -1444,7 +1563,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                     {/* Step circle - smaller on mobile */}
                     <span
                       className={cn(
-                        'flex h-6 w-6 sm:h-8 sm:w-8 items-center justify-center rounded-full text-xs sm:text-sm font-medium transition-colors',
+                        'flex h-6 w-6 sm:h-8 sm:w-8 sm:shrink-0 items-center justify-center rounded-full text-xs sm:text-sm font-medium transition-colors',
                         // An outstanding required field outranks the completed
                         // tick: the step needs attention, whatever else it is.
                         hasError && 'border-2 border-destructive bg-background text-destructive',
@@ -1463,7 +1582,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                     </span>
 
                     {/* Step label */}
-                    <span className="ml-2 sm:ml-3 text-xs sm:text-sm font-medium hidden sm:block">
+                    <span className="ms-2 sm:ms-3 text-xs sm:text-sm font-medium hidden sm:block sm:text-start sm:break-keep">
                       <span
                         className={cn(
                           hasError
@@ -1475,6 +1594,23 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                       </span>
                     </span>
                   </button>
+
+                  {/* Connector line. From `sm` up the step's name shows, and the
+                      line takes the room the name leaves, never the room behind
+                      it (objectstack#43887). */}
+                  {index !== totalSteps - 1 && (
+                    <div
+                      className="absolute top-3 start-6 -end-4 h-0.5 sm:static sm:ms-3 sm:min-w-4 sm:flex-1"
+                      aria-hidden="true"
+                    >
+                      <div
+                        className={cn(
+                          'h-full',
+                          isCompleted ? 'bg-primary' : 'bg-muted'
+                        )}
+                      />
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -1490,6 +1626,10 @@ export const WizardForm: React.FC<WizardFormProps> = ({
         objectSchema={objectSchema}
       />
 
+      {created != null && (
+        <CreatedRecordLine objectName={schema.objectName} objectSchema={objectSchema} record={created} />
+      )}
+
       {/* Current Step Content */}
       <div className="min-h-[200px]">
         {currentSection && (
@@ -1501,7 +1641,9 @@ export const WizardForm: React.FC<WizardFormProps> = ({
             gridClassName={currentSection.gridClassName}
           >
             {currentSectionFields.length > 0 ? (
-              <SchemaRenderer key={resetNonce} schema={stepFormSchema} />
+              <ComputedDefaultsContext.Provider key={resetNonce} value={computedDefaults}>
+                <SchemaRenderer schema={stepFormSchema} />
+              </ComputedDefaultsContext.Provider>
             ) : (
               // A step can legitimately have NO inputs — a final "Review"/confirm
               // step is the canonical case (this component's own usage example
@@ -1516,7 +1658,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                 id={stepFormId}
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void handleStepSubmit({});
+                  void submitStep({});
                 }}
               >
                 <div className="text-center py-8 text-muted-foreground">
@@ -1528,62 +1670,68 @@ export const WizardForm: React.FC<WizardFormProps> = ({
         )}
       </div>
 
+      {/* On a phone the step counter takes a line of its own above the buttons, and
+          Back and Next move together to the line under Cancel when a language or
+          the author's own texts make the three longer than the form
+          (objectstack#43658). */}
       {/* Navigation Buttons */}
-      <div className="flex items-center justify-between mt-6 pt-4 border-t">
+      <div className="flex items-center justify-between max-sm:flex-wrap max-sm:gap-2 mt-6 pt-4 border-t">
         <div>
           {schema.showCancel !== false && (
             <Button
               variant="ghost"
               onClick={handleCancel}
-              className="min-h-[44px] sm:min-h-0"
+              className="min-h-[44px] sm:min-h-0 max-sm:h-auto max-sm:whitespace-normal"
             >
               {schema.cancelText || t('common.cancel')}
             </Button>
           )}
         </div>
         
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 max-sm:contents">
           {/* Step counter */}
-          <span className="text-sm text-muted-foreground mr-2">
+          <span className="text-sm text-muted-foreground me-2 max-sm:order-first max-sm:me-0 max-sm:basis-full">
             {t('form.stepOf', { current: currentStep + 1, total: totalSteps })}
           </span>
           
-          {!isFirstStep && (
-            <Button
-              variant="outline"
-              onClick={handlePrev}
-              className="min-h-[44px] sm:min-h-0"
-            >
-              <ChevronLeft className="h-4 w-4 mr-1" />
-              {schema.prevText || t('wizard.back')}
-            </Button>
-          )}
-          
-          {isLastStep ? (
-            <Button
-              type="submit"
-              form={stepFormId}
-              disabled={submitting || schema.mode === 'view' || uploadGate.uploading || !!closedAffordance}
-              className="min-h-[44px] sm:min-h-0"
-            >
-              {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
-              {uploadGate.uploading
-                ? uploadGate.busyLabel
-                : submitting
-                  ? t('wizard.submitting')
-                  : (schema.submitText || (schema.mode === 'create' ? t('form.create') : t('form.update')))}
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              form={stepFormId}
-              disabled={!!closedAffordance}
-              className="min-h-[44px] sm:min-h-0"
-            >
-              {schema.nextText || t('common.next')}
-              <ChevronRight className="h-4 w-4 ml-1" />
-            </Button>
-          )}
+          <div className="flex items-center gap-2 max-sm:ms-auto max-sm:flex-wrap max-sm:justify-end">
+            {!isFirstStep && (
+              <Button
+                variant="outline"
+                onClick={handlePrev}
+                className="min-h-[44px] sm:min-h-0 max-sm:h-auto max-sm:whitespace-normal"
+              >
+                <ChevronLeft className="h-4 w-4 me-1 rtl:rotate-180" />
+                {schema.prevText || t('wizard.back')}
+              </Button>
+            )}
+
+            {isLastStep ? (
+              <Button
+                type="submit"
+                form={stepFormId}
+                disabled={submitting || schema.mode === 'view' || uploadGate.uploading || !!closedAffordance}
+                className="min-h-[44px] sm:min-h-0 max-sm:h-auto max-sm:whitespace-normal"
+              >
+                {submitting && <Loader2 className="me-2 h-4 w-4 animate-spin" aria-hidden />}
+                {uploadGate.uploading
+                  ? uploadGate.busyLabel
+                  : submitting
+                    ? t('wizard.submitting')
+                    : (schema.submitText || (schema.mode === 'create' ? t('form.create') : t('form.update')))}
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                form={stepFormId}
+                disabled={!!closedAffordance}
+                className="min-h-[44px] sm:min-h-0 max-sm:h-auto max-sm:whitespace-normal"
+              >
+                {schema.nextText || t('common.next')}
+                <ChevronRight className="h-4 w-4 ms-1 rtl:rotate-180" />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
       <UploadInFlightNotice gate={uploadGate} />

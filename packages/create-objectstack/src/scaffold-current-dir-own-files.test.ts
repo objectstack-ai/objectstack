@@ -77,8 +77,12 @@ describe("the identity move leaves a person's own files alone", () => {
         expect(written).toContain(`name: 'my_app_${ownName}'`);
         expect(written).not.toMatch(/\b(?:biz|blank)_[a-z]/);
       }
-      const app = template === 'starter' ? 'starter.app.ts' : 'main.app.ts';
-      expect(fs.readFileSync(path.join(projectDir, 'src', 'apps', app), 'utf8')).not.toMatch(/['"`](?:biz|blank)_[a-z]/);
+      // The Starter's app; a Blank project has none.
+      const apps = fs.readdirSync(path.join(projectDir, 'src', 'apps')).filter((f) => f.endsWith('.app.ts'));
+      expect(apps).toEqual(template === 'starter' ? ['starter.app.ts'] : []);
+      for (const app of apps) {
+        expect(fs.readFileSync(path.join(projectDir, 'src', 'apps', app), 'utf8')).not.toMatch(/['"`](?:biz|blank)_[a-z]/);
+      }
     }, 30_000);
   }
 });

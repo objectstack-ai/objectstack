@@ -15,7 +15,8 @@
  *    `POST /api/v1/actions/_activation/:object/:action`) and no clone — the
  *    action-clone half is not chartered; [#30065] its save names the declared
  *    override from the base's paired `.custom` first (ADR-0146 D9 `action`);
- *  - a PERMISSION SET has its clone (§8 item 3, the "Save as new" action, which posts
+ *  - a PERMISSION SET has its adjustment in place (#43562, ADR-0168 D3.3,
+ *    `PUT /api/v1/security/permission-sets/:name/adjustment`) and its clone (§8 item 3, the "Save as new" action, which posts
  *    to the catalog's clone door `POST /api/v1/security/permission-sets/:name/clone`
  *    since C3 stage 8 retired the row object's data route) and no switch named here.
  *
@@ -120,7 +121,9 @@ const expectRegimeC = (message: unknown, type: string, name: string, operation: 
 const ACTION_SWITCH = 'it off (POST /api/v1/actions/_activation/:object_or_global/:action, body {enabled: false}';
 // The route's spelling moved with C3 stage 8 (the retired object's data route
 // → the catalog's clone door), so the sentence is pinned up to it.
-const PERMISSION_CLONE = 'Clone it under a new name to customize it (the "Save as new" action on the permission set, '
+// [#43562, ADR-0168 D3.3] The adjustment in place comes before the clone.
+const PERMISSION_CLONE = 'Adjust it in Setup (PUT /api/v1/security/permission-sets/:name/adjustment; not a platform set), '
+    + 'or clone it under a new name to customize it (the "Save as new" action on the permission set, '
     + 'or POST /api/v1/';
 
 describe('PUT / DELETE /api/v1/meta/action/:name on a packaged action — the refusal names the activation switch', () => {

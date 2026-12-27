@@ -240,6 +240,28 @@ function checkReportChartSeriesSplit(
 }
 
 /**
+ * Refuse `hideZeroRows` beside `chart.showEmptyGroups`: the first leaves out
+ * what the second adds, a group at zero, so a report that sets both has no
+ * reading. At `hideZeroRows`, once. A joined report's block has no `chart`, so
+ * only the non-`joined` arm of `ReportSchema` asks this.
+ */
+function checkReportHideZeroRows(
+  r: { hideZeroRows?: boolean; chart?: { showEmptyGroups?: boolean } },
+  ctx: z.RefinementCtx,
+): void {
+  if (r.hideZeroRows !== true || r.chart?.showEmptyGroups !== true) return;
+  ctx.addIssue({
+    code: 'custom',
+    path: ['hideZeroRows'],
+    message:
+      '`hideZeroRows` leaves out the groups whose every number is 0, and `chart.showEmptyGroups` adds the '
+      + 'groups that hold no records, at 0, so this report asks for both. Keep one: delete '
+      + '`chart.showEmptyGroups` to list only the rows that hold a number, or delete `hideZeroRows` to show '
+      + 'the empty groups.',
+  });
+}
+
+/**
  * Lower a report's authored `order` into the `DatasetSelection.order` a
  * preview/query request posts (framework#3916).
  *
@@ -490,6 +512,10 @@ export const JoinedReportBlockSchema = lazySchema(() => strictObject({
   runtimeFilter: analyticsCarrierFilter().describe('Render-time scope filter (dataset-bound)').meta({ title: 'Runtime Filter' }),
   /** Result ordering for this block, most significant key first (framework#3916). */
   order: z.array(ReportSortSchema).optional().describe('Result ordering, most significant key first').meta({ title: 'Sort Order' }),
+  /** Leave out this block's rows whose every number is 0 — a report's `hideZeroRows`, per block. */
+  hideZeroRows: z.boolean().optional().describe(
+    'Leave out the rows of this block whose every number is 0 or empty; totals are unchanged; omitted = off',
+  ).meta({ title: 'Hide Zero Rows' }),
 }).superRefine(checkReportOrder));
 
 /**
@@ -662,6 +688,34 @@ export const ReportSchema = lazySchema(() => strictObject({
    */
   order: z.array(ReportSortSchema).optional().describe('Result ordering, most significant key first'),
   /**
+   * Leave out the rows whose every number is 0: an item whose receipts and
+   * issues cancel out is not listed in a stock report.
+   *
+   * A row is left out only when EVERY number in it is 0 or empty: each measure
+   * of `values`, each cell of a `matrix` row, and each comparison column. A row
+   * at quantity 0 and value 0.01 stays. A sum is judged at the decimal places
+   * its field declares, so the noise of a decimal sum (2.8e-17) is 0. The rows
+   * are left out where the answer is assembled, before `order`, so the table,
+   * its export and its page agree.
+   *
+   * Totals and subtotals are unchanged: they are read from the records, not
+   * added up from the listed rows. The report's period decides like any other
+   * filter: the numbers judged are the numbers of that period.
+   *
+   * The embedded chart leaves out a category whose every drawn number is 0.
+   * `line`, `area`, `radar` and `combo` keep every category, because their
+   * marks are joined and a missing point would join its two neighbours.
+   *
+   * Refused beside `chart.showEmptyGroups` (`checkReportHideZeroRows`). A
+   * `joined` report sets it per block — see `blocks[].hideZeroRows`.
+   */
+  hideZeroRows: z.boolean().optional().describe(
+    'Leave out the rows whose every number is 0 or empty (all measures, matrix cells and comparison columns of the '
+    + 'row); a sum is judged at the decimal places its field declares; totals and subtotals are unchanged; the '
+    + 'embedded chart follows, except line, area, radar and combo; refused with `chart.showEmptyGroups`, and on a '
+    + 'joined report, which sets it per block; omitted = off',
+  ),
+  /**
    * ADR-0021 D2 — click an aggregated row/cell to open the underlying
    * records (dataset-backed; the host resolves the dataset's object and
    * dimension→field mapping). Default on; set `false` to disable.
@@ -739,7 +793,11 @@ export const ReportSchema = lazySchema(() => strictObject({
       .describe('Dataset dimension (declared `type: \'date\'`) the window applies to; omitted = the dataset\'s one date dimension'),
     defaultRange: z.enum(DATE_RANGE_DEFAULT_RANGES).default('this_month').describe('Default date range preset'),
     allowCustomRange: z.boolean().default(true).describe('Allow users to pick a custom date range'),
-  }).optional().describe('Report date range: a window over one dataset date dimension (refused on a joined report)'),
+  }).optional().describe(
+    'Report date range: a window over one dataset date dimension; a custom period may name one date — an end date '
+    + 'alone counts everything up to and including that day, a start date alone everything from that day on '
+    + '(refused on a joined report)',
+  ),
 
   /**
    * What the report's export control offers (ruling 6408567749 on #25873,
@@ -848,6 +906,14 @@ export const ReportSchema = lazySchema(() => strictObject({
         path: ['order'],
       });
     }
+    // `false` is what the container does anyway, so only `true` is refused.
+    if (r.hideZeroRows === true) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'a `joined` report leaves out zero rows per block — move `hideZeroRows` onto `blocks[]`.',
+        path: ['hideZeroRows'],
+      });
+    }
     // #20161 — the one container key refused WITHOUT a pointer onto `blocks[]`:
     // the joined branch never reads `chart`, and a block has no `chart` key to
     // move it to. Any present value is refused (it is an object, so there is no
@@ -867,6 +933,7 @@ export const ReportSchema = lazySchema(() => strictObject({
   } else {
     checkReportOrder(r, ctx);
     checkReportChartSeriesSplit(r, ctx);
+    checkReportHideZeroRows(r, ctx);
   }
 }));
 

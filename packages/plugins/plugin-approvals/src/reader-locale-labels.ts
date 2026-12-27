@@ -65,11 +65,17 @@
  *  - the flow: `flows.<flow>.label`, the `flows` face's own `label`;
  *  - the step: `flows.<flow>.approvals.<node_id>.label`, the face's key for an
  *    `approval` node's step label (`translation.zod.ts`, `approvals`);
+ *  - an approver group: `flows.<flow>.approvals.<node_id>.groups.<group>`,
+ *    read by `resolveFlowApprovalGroupLabel` for a `per_group` tally;
  *  - the object: `objects.<object>.label`, read by `translateObject` (no key
  *    is spelled for it here);
  *  - [#35418] a position: `positions.<name>.label`, the security catalog face's
  *    own `label` (`translation.zod.ts`, `positions`), which `translatePosition`
- *    overlays on every served `position` document.
+ *    overlays on every served `position` document;
+ *  - a declared queue: `queues.<name>.label`, which `translateQueue` overlays on
+ *    every served `queue` document. A request records the label of the queue a
+ *    step was expanded from, so it is overlaid on the row's read as the labels
+ *    above are, and only when one package declares the name.
  *
  * [#35384] No key is asked of `t()`. The flow, step and position keys are
  * still spelled here, for the contract pin and for the readers that name
@@ -101,11 +107,16 @@
 
 import type { II18nService } from '@objectstack/spec/contracts';
 import {
+  itemOwnerPackageId,
+  itemTranslateOptions,
+  registeredItemOwnerPackageId,
   resolveBundleLocale,
+  resolveFlowApprovalGroupLabel,
   resolveFlowApprovalStepLabel,
   translateFlow,
   translateObject,
   translatePosition,
+  translateQueue,
   type FlowLike,
   type ObjectLike,
   type ResolveOptions,
@@ -122,7 +133,7 @@ import {
  */
 export type ReaderLabelI18n = Pick<II18nService, 't'> &
   Partial<
-    Pick<II18nService, 'getLocales' | 'getTranslations' | 'getFallbackLocale' | 'getSourceLocale' | 'getDefaultLocale'>
+    Pick<II18nService, 'getLocales' | 'getTranslations' | 'getFallbackLocale' | 'getSourceLocale' | 'getDefaultLocale' | 'getPackageSourceLocale'>
   >;
 
 /** The `flows` face's flow label, `flows.<flow>.label`. */
@@ -135,9 +146,19 @@ export function approvalStepLabelKey(flowName: string, nodeId: string): string {
   return `flows.${flowName}.approvals.${nodeId}.label`;
 }
 
+/** The `flows` face's name of an approver group, `flows.<flow>.approvals.<node_id>.groups.<group>`. */
+export function approvalGroupLabelKey(flowName: string, nodeId: string, group: string): string {
+  return `flows.${flowName}.approvals.${nodeId}.groups.${group}`;
+}
+
 /** [#35418] The security catalog face's position label, `positions.<name>.label`. */
 export function positionLabelKey(positionName: string): string {
   return `positions.${positionName}.label`;
+}
+
+/** The security catalog face's declared-queue label, `queues.<name>.label`. */
+export function queueLabelKey(queueName: string): string {
+  return `queues.${queueName}.label`;
 }
 
 /**
@@ -155,9 +176,16 @@ export function flowNameOfProcess(processName: unknown): string | undefined {
 export interface ReaderLabels {
   flowLabel(flowName: string): string | undefined;
   stepLabel(flowName: string, nodeId: string): string | undefined;
+  /** An approver group's name, for the group as the flow writes it. */
+  groupLabel(flowName: string, nodeId: string, group: string): string | undefined;
   objectLabel(objectName: string): string | undefined;
   /** [#35418] A position's label, `positions.<name>.label`. */
   positionLabel(positionName: string): string | undefined;
+  /**
+   * A declared queue's label, `queues.<name>.label`. `undefined` unless exactly
+   * one package declares the name ({@link declaredByOnePackage}).
+   */
+  queueLabel(queueName: string): string | undefined;
   /**
    * [#25576] A catalog sentence (`messages.<id>`) rendered with `params`, by
    * the same `t()` and the same negotiated locale. Not memoised: the params
@@ -208,9 +236,10 @@ export function negotiatedReaderLocale(
 }
 
 /** What a metadata label is translated with: the bundle and the metadata route's `ResolveOptions`. */
-interface MetaLabelTranslation {
+export interface MetaLabelTranslation {
   bundle: TranslationBundle | undefined;
-  options: ResolveOptions;
+  /** [#43800] The options for one item, by the package that owns it. */
+  optionsFor: (ownerPackageId: string | undefined) => ResolveOptions;
 }
 
 /**
@@ -263,11 +292,8 @@ function packagedBaseOf(objects: ReaderObjectSource | undefined, objectName: str
  * [#35384] What the metadata route (`GET /meta/object/:name`) translates a
  * metadata document with, for a request in `locale`: the bundle — every locale
  * `service` holds, keyed by locale (`translationBundleOf` in rest) — and the
- * `ResolveOptions` that route builds (`metaTranslateOptions` in rest): the
- * request's locale, the DECLARED fallback chain (`getFallbackLocale()`), and
- * the authored language — the declared `sourceLocale` (`getSourceLocale()`),
- * else `defaultLocale` (`getDefaultLocale()`). Each getter is
- * feature-detected; a service that declares none gets none.
+ * `ResolveOptions` that route builds, by the package that owns the item
+ * (`itemTranslateOptions`, #43800).
  *
  * The locale is the reader's, negotiated ({@link negotiatedReaderLocale}),
  * the one every lookup of this read asks with — as objectql's refusal labels
@@ -277,24 +303,34 @@ function packagedBaseOf(objects: ReaderObjectSource | undefined, objectName: str
  * its translations over (no `getLocales` / `getTranslations`). A throwing
  * service is the caller's to survive.
  */
-function metaLabelTranslation(service: ReaderLabelI18n, locale: string): MetaLabelTranslation | undefined {
+export function metaLabelTranslation(service: ReaderLabelI18n, locale: string): MetaLabelTranslation | undefined {
   if (typeof service.getLocales !== 'function' || typeof service.getTranslations !== 'function') return undefined;
   const bundle: Record<string, unknown> = {};
   for (const code of service.getLocales()) {
     const data = service.getTranslations(code);
     if (data && typeof data === 'object') bundle[code] = data;
   }
-  const fallback = typeof service.getFallbackLocale === 'function' ? service.getFallbackLocale() : undefined;
-  const source = typeof service.getSourceLocale === 'function' ? service.getSourceLocale() : undefined;
-  const authored = typeof source === 'string' && source.length > 0
-    ? source
-    : typeof service.getDefaultLocale === 'function' ? service.getDefaultLocale() : undefined;
-  const options: ResolveOptions = {
-    locale,
-    ...(typeof fallback === 'string' && fallback.length > 0 ? { fallbackChain: [fallback] } : {}),
-    ...(typeof authored === 'string' && authored.length > 0 ? { defaultLocale: authored } : {}),
+  return {
+    bundle: Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined,
+    optionsFor: (owner) => itemTranslateOptions(service, locale, owner),
   };
-  return { bundle: Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined, options };
+}
+
+/**
+ * Does exactly one installed package declare the queue `queueName`?
+ *
+ * A bundle addresses a queue by its bare name, and two packages may each ship
+ * one of that name (ADR-0150 D3), so with two holders the key cannot say whose
+ * label it translates. With none, the queue is an organization's own
+ * `sys_queue` row, whose label is its own text. Either way, and when the
+ * registry cannot be asked, the label the request recorded stands: it is that
+ * of the queue the step resolved.
+ */
+function declaredByOnePackage(objects: ReaderObjectSource | undefined, queueName: string): boolean {
+  const registry = objects?.registry as { listItems?: (type: string) => unknown } | undefined;
+  if (!registry || typeof registry.listItems !== 'function') return false;
+  const items = registry.listItems('queue');
+  return Array.isArray(items) && items.filter((item) => (item as { name?: unknown } | null)?.name === queueName).length === 1;
 }
 
 /** A non-blank label, or `undefined`. */
@@ -353,40 +389,63 @@ export function readerLabelsFor(
       return undefined;
     }
   };
+  /** [#43800] The package that ships a flow, a position or a queue this read knows by name alone. */
+  const ownerOf = (type: 'flow' | 'position' | 'queue', name: string): string | undefined =>
+    registeredItemOwnerPackageId(objects?.registry, type, name);
   const flowLabels = new Map<string, string | undefined>();
   const flowLabel = (flowName: string): string | undefined =>
     memo(flowLabels, flowName, () =>
-      translated(({ bundle, options }) => {
+      translated(({ bundle, optionsFor }) => {
         const doc: FlowLike = { name: flowName };
-        return translateFlow(doc, bundle, options).label;
+        return translateFlow(doc, bundle, optionsFor(ownerOf('flow', flowName))).label;
       }));
   // [#35384] The step's label, as the spec reads `flows.<flow>.approvals.<node_id>.label`;
   // no literal, so a miss picks nothing and the stored snapshot stands.
   const stepLabels = new Map<string, string | undefined>();
   const stepLabel = (flowName: string, nodeId: string): string | undefined =>
     memo(stepLabels, approvalStepLabelKey(flowName, nodeId), () =>
-      translated(({ bundle, options }) => resolveFlowApprovalStepLabel(bundle, flowName, nodeId, undefined, options)));
+      translated(({ bundle, optionsFor }) =>
+        resolveFlowApprovalStepLabel(bundle, flowName, nodeId, undefined, optionsFor(ownerOf('flow', flowName)))));
+  const groupLabels = new Map<string, string | undefined>();
+  const groupLabel = (flowName: string, nodeId: string, group: string): string | undefined =>
+    memo(groupLabels, approvalGroupLabelKey(flowName, nodeId, group), () =>
+      translated(({ bundle, optionsFor }) =>
+        resolveFlowApprovalGroupLabel(bundle, flowName, nodeId, group, undefined, optionsFor(ownerOf('flow', flowName)))));
   const positionLabels = new Map<string, string | undefined>();
   const positionLabel = (positionName: string): string | undefined =>
     memo(positionLabels, positionName, () =>
-      translated(({ bundle, options }) => {
+      translated(({ bundle, optionsFor }) => {
         const doc: SecurityCatalogItemLike = { name: positionName };
-        return translatePosition(doc, bundle, options).label;
+        return translatePosition(doc, bundle, optionsFor(ownerOf('position', positionName))).label;
+      }));
+  const queueLabels = new Map<string, string | undefined>();
+  const queueLabel = (queueName: string): string | undefined =>
+    memo(queueLabels, queueName, () =>
+      translated(({ bundle, optionsFor }) => {
+        if (!declaredByOnePackage(objects, queueName)) return undefined;
+        const doc: SecurityCatalogItemLike = { name: queueName };
+        return translateQueue(doc, bundle, optionsFor(ownerOf('queue', queueName))).label;
       }));
   const objectLabels = new Map<string, string | undefined>();
   const objectLabel = (objectName: string): string | undefined =>
     memo(objectLabels, objectName, () =>
-      translated(({ bundle, options }) => {
-        const served = labelText(servedObjectDef(objects, objectName)?.label);
+      translated(({ bundle, optionsFor }) => {
+        const def = servedObjectDef(objects, objectName);
+        const served = labelText(def?.label);
         const doc: ObjectLike = { name: objectName, ...(served !== undefined ? { label: served } : {}) };
         const packagedBase = packagedBaseOf(objects, objectName);
-        return translateObject(doc, bundle, { ...options, ...(packagedBase !== undefined ? { packagedBase } : {}) }).label;
+        return translateObject(doc, bundle, {
+          ...optionsFor(itemOwnerPackageId(packagedBase, def)),
+          ...(packagedBase !== undefined ? { packagedBase } : {}),
+        }).label;
       }));
   return {
     flowLabel,
     stepLabel,
+    groupLabel,
     objectLabel,
     positionLabel,
+    queueLabel,
     sentence: (key, params) => render(key, params),
   };
 }
@@ -400,13 +459,22 @@ export interface LocalizableRequestRow {
   step_label?: string;
   current_step_label?: string;
   object_label?: string;
+  pending_approver_origin_labels?: Record<string, string>;
 }
+
+/** How `approver-origins.ts` spells the reference of a slot a queue was expanded into. */
+const QUEUE_ORIGIN_PREFIX = 'queue:';
 
 /**
  * Overlay `row`'s served display labels with the ones `labels` picks, in
  * place. The step's label is served under two names of one value (`step_label`
  * and `current_step_label`), and both move together. A label nothing is picked
  * for keeps the value the row already carries.
+ *
+ * A queue the pending slots were expanded from is served with the label the
+ * step recorded when it opened (`pending_approver_origin_labels`). That label
+ * is overlaid here too; a position's origin carries no label, because its
+ * reader names it from the served `position` list, already translated.
  */
 export function localizeRequestLabels(row: LocalizableRequestRow, labels: ReaderLabels): void {
   const flow = flowNameOfProcess(row.process_name);
@@ -423,4 +491,12 @@ export function localizeRequestLabels(row: LocalizableRequestRow, labels: Reader
   const object = typeof row.object_name === 'string' && row.object_name ? row.object_name : undefined;
   const objectLabel = object ? labels.objectLabel(object) : undefined;
   if (objectLabel) row.object_label = objectLabel;
+  if (row.pending_approver_origin_labels) {
+    row.pending_approver_origin_labels = Object.fromEntries(
+      Object.entries(row.pending_approver_origin_labels).map(([ref, label]) => [
+        ref,
+        (ref.startsWith(QUEUE_ORIGIN_PREFIX) && labels.queueLabel(ref.slice(QUEUE_ORIGIN_PREFIX.length))) || label,
+      ]),
+    );
+  }
 }

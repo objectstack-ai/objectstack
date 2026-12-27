@@ -190,6 +190,7 @@ export function AgentBackgroundBindDialog({
   const [load, setLoad] = React.useState<Load>({ status: 'loading' });
   const [picked, setPicked] = React.useState<string | undefined>(currentAccountId);
   const [binding, setBinding] = React.useState(false);
+  const descriptionId = React.useId();
   // Each open starts a read generation: a return read answered after the next open is dropped.
   const generation = React.useRef(0);
   const readList = (): ListAgentAccounts | null =>
@@ -255,10 +256,15 @@ export function AgentBackgroundBindDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg" data-testid="agent-background-bind-dialog">
+      <DialogContent
+        // A column no taller than the window: the account list gives up height, so Bind stays on screen.
+        className="flex max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] flex-col overflow-y-auto sm:max-w-lg"
+        aria-describedby={descriptionId}
+        data-testid="agent-background-bind-dialog"
+      >
         <DialogHeader>
           <DialogTitle>{tr('engine.agentBackground.bind.title', locale)}</DialogTitle>
-          <DialogDescription>
+          <DialogDescription id={descriptionId}>
             {tFormat('engine.agentBackground.bind.description', locale, { agent: agentLabel, fields: names.fields })}
           </DialogDescription>
         </DialogHeader>
@@ -282,7 +288,11 @@ export function AgentBackgroundBindDialog({
           <div
             role="radiogroup"
             aria-label={tr('engine.agentBackground.bind.title', locale)}
-            className="max-h-[50vh] divide-y overflow-auto rounded-lg border"
+            // Never squeezed below two rows (one, when there is one).
+            className={cn(
+              'max-h-[50vh] divide-y overflow-auto rounded-lg border',
+              load.accounts.length > 1 ? 'min-h-28' : 'min-h-14',
+            )}
           >
             {load.accounts.map((a) => {
               const checked = picked === a.id;
@@ -295,7 +305,7 @@ export function AgentBackgroundBindDialog({
                   disabled={a.suspended}
                   onClick={() => setPicked(a.id)}
                   className={cn(
-                    'flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors',
+                    'flex w-full items-center gap-3 px-3 py-2.5 text-start transition-colors',
                     checked ? 'bg-primary/5' : 'hover:bg-muted/50',
                     a.suspended && 'cursor-not-allowed opacity-60',
                   )}
@@ -357,7 +367,7 @@ export function AgentBackgroundBindDialog({
             {tr('engine.agentBackground.bind.cancel', locale)}
           </Button>
           <Button type="button" onClick={bind} disabled={!choosable || binding} data-testid="agent-background-bind-confirm">
-            {binding && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+            {binding && <Loader2 className="me-1 h-3.5 w-3.5 animate-spin" />}
             {tr('engine.agentBackground.bind.confirm', locale)}
           </Button>
         </DialogFooter>

@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 
 import { formatRefusal, loadScenarioFile, readCapabilityAreas, type LoadedScenario } from '../../src/loader.js';
 import { captureScreenshots, CONSOLE_NOT_FOUND, declaredListViews, pageRefusal, planShots, taggedViewKinds, type CaptureOutcome, type PageReading, type ScreenshotBrowser } from '../../src/export/screenshots.js';
+import { openScreens } from './screens-double.js';
 import { AREAS_DIR, CARDS_DIR, FakeApp, tempDir } from './fixture.js';
 
 function load(id: string): LoadedScenario {
@@ -127,7 +128,7 @@ describe('pageRefusal — what counts as the page the shot shows', () => {
 
   it('the not-found views it looks for are the Console’s own', () => {
     expect(CONSOLE_NOT_FOUND.testIds).toEqual(['object-not-found', 'object-package-disabled', 'record-page-not-found', 'form-not-found']);
-    expect(CONSOLE_NOT_FOUND.titles).toEqual(['Page not found']);
+    expect(CONSOLE_NOT_FOUND.titles).toEqual(['Page not found', 'Page Not Found', 'Dashboard Not Found', 'Report Not Found', 'Documentation not found']);
   });
 });
 
@@ -139,6 +140,7 @@ describe('captureScreenshots — boot, seed, shoot, stop', () => {
       async open(baseUrl, admin) {
         events.push(`open ${baseUrl} as ${admin.email}`);
         return {
+          ...openScreens(),
           async capture(path, file): Promise<CaptureOutcome> {
             events.push(`shoot ${path}`);
             writeFileSync(file, 'png');
@@ -247,7 +249,7 @@ describe('captureScreenshots — boot, seed, shoot, stop', () => {
   it('a browser that writes no file is an error, and the app is still stopped', async () => {
     const app = new FakeApp();
     const { events, deps } = doubles(app);
-    deps.browser = { open: async () => ({ capture: async () => ({ shown: true }), close: async () => void events.push('close') }) };
+    deps.browser = { open: async () => ({ ...openScreens(), capture: async () => ({ shown: true }), close: async () => void events.push('close') }) };
     await expect(captureScreenshots({ scenario: orderCard(), projectDir: '/p', artifact: orderBuild(), dir: tempDir('shots') }, deps)).rejects.toThrow(/the browser wrote no screenshot for list/);
     expect(events.slice(-2)).toEqual(['close', 'stop']);
   });

@@ -17,7 +17,7 @@ import React, { forwardRef, useCallback, useMemo, useRef, useState } from 'react
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
-import { useAction } from '@object-ui/react';
+import { useAction, useRecordActionHold } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import type { I18nLabel } from '@objectstack/spec/ui';
@@ -120,15 +120,18 @@ export const ActionMenuItem: React.FC<{
   // `disabled` predicate, evaluated true — the rule `action:button` follows —
   // drawn the menu-item way: a visible second line that is the item's
   // description. See `./disabled-reason`.
+  // The page's hold, as on `action:button` (objectstack#44855).
+  const heldReason = useRecordActionHold()(action);
   const disabledReason = useDisabledReason(
     hasDeclaredVisibilityGate(action.disabled) && isDisabledPred,
     action.disabledReason,
+    heldReason,
   );
 
   const iconElement = useMemo(() => {
     const Icon = resolveIcon(action.icon);
     // eslint-disable-next-line react-hooks/static-components -- Icon is resolved from a stable icon registry
-    return Icon ? <Icon className="mr-2 h-4 w-4" /> : null;
+    return Icon ? <Icon className="me-2 h-4 w-4" /> : null;
   }, [action.icon]);
 
   // A DECLARED gate decides; truthiness would read `visible: false` as ungated
@@ -146,11 +149,13 @@ export const ActionMenuItem: React.FC<{
       // condition → true", which on this key means DISABLE, so `!= null` alone
       // greyed the item out forever. The negated legacy `enabled` leg is
       // behaviour-preserving under the same definition.
-      disabled={hasDeclaredVisibilityGate((action as any).disabled)
-        ? isDisabledPred
-        : hasDeclaredVisibilityGate(action.enabled)
-          ? !isEnabled
-          : false}
+      disabled={heldReason !== undefined || (
+        hasDeclaredVisibilityGate((action as any).disabled)
+          ? isDisabledPred
+          : hasDeclaredVisibilityGate(action.enabled)
+            ? !isEnabled
+            : false
+      )}
       {...menuItemReasonAria(disabledReason)}
       onSelect={(e) => {
         e.preventDefault();
@@ -208,7 +213,8 @@ const ActionAutoTrigger: React.FC<{
   // The item's own disabled verdict, computed the way `ActionMenuItem` does.
   const isDisabledPred = useCondition(toPredicateInput(action.disabled), recordData);
   const isEnabled = useCondition(toPredicateInput(action.enabled), recordData);
-  const isDisabled = Boolean(hostDisabled) || (
+  const heldReason = useRecordActionHold()(action);
+  const isDisabled = Boolean(hostDisabled) || heldReason !== undefined || (
     hasDeclaredVisibilityGate(action.disabled)
       ? isDisabledPred
       : hasDeclaredVisibilityGate(action.enabled)
@@ -513,7 +519,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
               ) : (
                 <>
                   {/* eslint-disable-next-line react-hooks/static-components -- resolveIcon returns a stable icon component from a static registry, not one created during render */}
-                  <TriggerIcon className={cn('h-4 w-4', schema.label && 'mr-2')} />
+                  <TriggerIcon className={cn('h-4 w-4', schema.label && 'me-2')} />
                   {schema.label && <span>{schema.label}</span>}
                 </>
               )}

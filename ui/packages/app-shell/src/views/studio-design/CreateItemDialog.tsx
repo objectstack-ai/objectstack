@@ -58,6 +58,8 @@ export interface CreateItemDialogProps {
   busy?: boolean;
   error?: string | null;
   locale: SupportedLocale;
+  /** Rendered above the display-name field. */
+  lead?: React.ReactNode;
   /** Extra fields rendered between the identifier field and the footer. */
   extra?: React.ReactNode;
   /**
@@ -88,6 +90,7 @@ export function CreateItemDialog({
   busy = false,
   error,
   locale,
+  lead,
   extra,
   storedName,
   onSubmit,
@@ -148,6 +151,7 @@ export function CreateItemDialog({
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
         <div className="space-y-4 py-2">
+          {lead}
           <div className="space-y-1.5">
             <Label htmlFor={labelInputId}>{labelFieldLabel}</Label>
             <Input

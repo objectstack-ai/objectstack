@@ -61,6 +61,13 @@ vi.mock('@object-ui/auth', async (importActual) => {
     isLoading: false,
     activeMember: { role: 'owner' },
     listInvitations: async () => [INVITATION],
+    // Two organizations: with one, the list opens it instead of drawing.
+    organizations: [
+      { id: 'org-1', name: 'Alpha', slug: 'alpha' },
+      { id: 'org-2', name: 'Beta', slug: 'beta' },
+    ],
+    getAuthConfig: async () => ({}),
+    listUserInvitations: async () => [INVITATION],
     cancelInvitation: async () => undefined,
     getMembers: async () => [MEMBER],
     removeMember: async () => undefined,
@@ -83,17 +90,20 @@ vi.mock('react-router-dom', async (importActual) => {
   const navigate = () => {};
   const location = { pathname: '/accept-invitation/inv-1', search: '' };
   const params = { invitationId: 'inv-1' };
+  const search = new URLSearchParams();
   return {
     ...(await importActual<typeof import('react-router-dom')>()),
     useOutletContext: () => outlet,
     useNavigate: () => navigate,
     useLocation: () => location,
     useParams: () => params,
+    useSearchParams: () => [search, navigate],
   };
 });
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+import { OrganizationsPage } from '../OrganizationsPage';
 import { InvitationsPage } from '../manage/InvitationsPage';
 import { MembersPage } from '../manage/MembersPage';
 import { AcceptInvitationPage } from '../manage/AcceptInvitationPage';
@@ -194,6 +204,34 @@ describe('organization page days in the workspace zone (objectstack#43356)', () 
         </I18nProvider>,
       );
       expect(await screen.findByText('Dec 31, 2026')).toBeInTheDocument();
+    } finally {
+      INVITATION.expiresAt = before;
+    }
+  });
+});
+
+describe('one invitation, one expiry day (objectstack#43650)', () => {
+  // Far ahead: the organizations list leaves an expired invitation out.
+  const OPEN_UNTIL = '2099-12-31T21:04:05.000Z';
+
+  it.each([
+    { language: 'en', day: 'Dec 31, 2099' },
+    { language: 'zh', day: '2099年12月31日' },
+  ])('the organizations list and the accept page write it alike in $language', async ({ language, day }) => {
+    const before = INVITATION.expiresAt;
+    INVITATION.expiresAt = OPEN_UNTIL;
+    // As the console mounts both: under no `LocalizationProvider`.
+    const page = (node: React.ReactNode) => (
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+        {node}
+      </I18nProvider>
+    );
+    try {
+      render(page(<OrganizationsPage />));
+      expect(await screen.findByTestId('pending-invitation-inv-1')).toHaveTextContent(day);
+      cleanup();
+      render(page(<AcceptInvitationPage />));
+      expect(await screen.findByText(day)).toBeInTheDocument();
     } finally {
       INVITATION.expiresAt = before;
     }

@@ -34,7 +34,7 @@ import { resolveAffordance, type AffordanceGrantPrincipal, type ConfirmationHand
 import { usePermissions } from '@object-ui/permissions';
 import { isCommentAuthor } from '@object-ui/collaboration';
 import type { TranslateFn } from '@object-ui/i18n';
-import type { DataSource, FeedItem, Reaction } from '@object-ui/types';
+import type { DataSource, FeedItem, Mention, Reaction } from '@object-ui/types';
 import { useObjectPresence } from '../hooks/useObjectPresence.js';
 import type { RecordPageComments } from './recordPagePayload.js';
 
@@ -130,27 +130,37 @@ function mergeFeedRows(prev: readonly FeedItem[], incoming: readonly FeedItem[])
 }
 
 /**
- * Whether a `sys_comment` row's stored `mentions` name `userId`
- * (objectstack#36075, 「只看我参与的」): a JSON id list, as this page writes
- * it, or a list of ids or `{ id }` objects, as #36071's `threadsInvolvingUser`
- * reads it. Anything unreadable names nobody.
+ * The user ids a `sys_comment` row's stored `mentions` name: a JSON id list,
+ * as this page writes it, or a list of ids or `{ id }` objects, as #36071's
+ * `threadsInvolvingUser` reads it. Anything unreadable names nobody.
  */
-export function rowMentionsUser(raw: unknown, userId: string | undefined): boolean {
-  if (!userId || raw == null) return false;
+function rowMentionIds(raw: unknown): string[] {
   let list: unknown = raw;
   if (typeof raw === 'string') {
     try {
       list = JSON.parse(raw);
     } catch {
-      return false;
+      return [];
     }
   }
-  if (!Array.isArray(list)) return false;
-  return list.some((entry) =>
-    entry != null && typeof entry === 'object'
-      ? String((entry as { id?: unknown }).id) === userId
-      : String(entry) === userId,
-  );
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((entry) => (entry != null && typeof entry === 'object' ? (entry as { id?: unknown }).id : entry))
+    .filter((id) => id != null && id !== '')
+    .map(String);
+}
+
+/** Whether a `sys_comment` row's stored `mentions` name `userId` (objectstack#36075, 「只看我参与的」). */
+export function rowMentionsUser(raw: unknown, userId: string | undefined): boolean {
+  return !!userId && rowMentionIds(raw).includes(userId);
+}
+
+/** The people a comment names, where this page knows their names, for its text to draw whole (objectstack#43734). */
+function namedMentions(ids: readonly string[], namesById: ReadonlyMap<string, string>): Mention[] {
+  return ids.flatMap((id) => {
+    const name = namesById.get(id);
+    return name ? [{ type: 'user' as const, id, name }] : [];
+  });
 }
 
 /**
@@ -439,12 +449,15 @@ const DISCUSSION_READ_MAX_PAGES = 100;
  * caller records `declined`, never the rows read so far passed off as the
  * thread. Any other later `400` (a reason no retry changes) ends the paging,
  * and the pages read stand; so does reaching {@link DISCUSSION_READ_MAX_PAGES},
- * said once on the console. A FIRST page the row budget declines rejects too.
+ * said once on the console. `onCut` is called when the paging ends in one of
+ * these two ways, with rows left unread. A FIRST page the row budget declines
+ * rejects too.
  */
 async function readEveryPage(
   dataSource: Pick<DataSource<Record<string, unknown>>, 'find'>,
   object: string,
   $filter: Record<string, unknown>,
+  onCut?: () => void,
 ): Promise<Array<Record<string, unknown>>> {
   type Answer = Awaited<ReturnType<typeof dataSource.find>>;
   const query = { $filter, $orderby: { created_at: 'asc' as const, id: 'asc' as const } };
@@ -458,6 +471,7 @@ async function readEveryPage(
       console.warn(
         `[record discussion] ${object}: stopped after ${pages} pages (${rows.length} rows) with the server still answering hasMore`,
       );
+      onCut?.();
       break;
     }
     let page: Answer;
@@ -465,7 +479,10 @@ async function readEveryPage(
       page = await readPage(pageSize);
     } catch (err) {
       const verdict = feedReadVerdictOf(err);
-      if (verdict === 'answered') break;
+      if (verdict === 'answered') {
+        onCut?.();
+        break;
+      }
       if (verdict !== 'declined') throw err;
       // The row budget refused this page: `$skip + $top` is past it. Find the
       // largest `$top` it answers (`answeredTop`); `refusedTop` is the
@@ -567,12 +584,16 @@ async function readCommentReactionRows(
  * comment, including the newest and every thread that starts past the
  * deployment's first page (a surface that opens a thread by its id judges it
  * gone from these rows), read page by page as {@link readEveryPage} says.
+ * `cut` when the paging ended before the last comment: a comment missing from
+ * such an answer may still exist.
  */
 async function readRecordComments(
   dataSource: Pick<DataSource<Record<string, unknown>>, 'find'>,
   threadId: string,
-): Promise<{ data: unknown[] }> {
-  return { data: await readEveryPage(dataSource, COMMENT_OBJECT, { thread_id: threadId }) };
+): Promise<{ data: unknown[]; cut: boolean }> {
+  let cut = false;
+  const data = await readEveryPage(dataSource, COMMENT_OBJECT, { thread_id: threadId }, () => { cut = true; });
+  return { data, cut };
 }
 
 /**
@@ -669,10 +690,11 @@ export function useRecordDiscussion({
   // fetched or optimistic, goes into the slice of the record it belongs to,
   // and a mount reads only its current record's slice.
   const [feedItemsByRecord, setFeedItemsByRecord] = useState<Record<string, FeedItem[]>>({});
-  // objectstack#36075 — resolver names this page read by id (`sys_user`),
-  // and the ids it asked for, so a re-read of the discussion asks no user twice.
-  const resolverNamesRef = useRef<Map<string, string>>(new Map());
-  const resolverIdsAskedRef = useRef<Set<string>>(new Set());
+  // objectstack#36075, #43734 — the names of resolvers and mentioned people
+  // this page read by id (`sys_user`), and the ids it asked for, so a re-read
+  // of the discussion asks no user twice.
+  const peopleNamesRef = useRef<Map<string, string>>(new Map());
+  const peopleIdsAskedRef = useRef<Set<string>>(new Set());
   // How the comment read ended (refused, objectui#11195; failed,
   // objectstack#29188), stored under the same per-record key as the rows, so a
   // refusal or a failure on record A never reaches record B's panel.
@@ -749,6 +771,13 @@ export function useRecordDiscussion({
    * by the read, and by each create and delete as it answers.
    */
   const ownReactionRowsRef = useRef(new Map<string, Map<string, string>>());
+  /**
+   * The comments the newest answered read of each record held, and that read's
+   * number: one a later read no longer holds was removed on the server
+   * (objectstack#45464). One this page posted and no read has held yet stays.
+   */
+  const readCommentIdsRef = useRef(new Map<string, { run: number; ids: ReadonlySet<string> }>());
+  const commentsRunRef = useRef(0);
 
   /**
    * Read this record's comments into its slice: from `served` (the page
@@ -762,6 +791,7 @@ export function useRecordDiscussion({
   const readComments = (served: Promise<RecordPageComments> | null): Promise<void> | null => {
     if (!dataSource || !objectName || !pureRecordId) return null;
     const threadId = `${objectName}:${pureRecordId}`;
+    const run = ++commentsRunRef.current;
     // An answered read clears a refusal or a failure, so a grant the member
     // receives, or a server that recovered, shows on the next read. Returning
     // `prev` for an unchanged verdict keeps the map's identity when nothing
@@ -807,6 +837,20 @@ export function useRecordDiscussion({
     return commentsRead
       .then(async (res: any) => {
         recordVerdict('answered');
+        const last = readCommentIdsRef.current.get(threadId);
+        if (!last || last.run < run) {
+          const ids = new Set<string>((res?.data ?? []).map((c: { id: unknown }) => String(c.id)));
+          // An answer that ended early removes nothing.
+          if (res?.cut) last?.ids.forEach((id) => ids.add(id));
+          readCommentIdsRef.current.set(threadId, { run, ids });
+          const removed = new Set(Array.from(last?.ids ?? []).filter((id) => !ids.has(id)));
+          if (removed.size > 0) {
+            setFeedItemsByRecord(prev => ({
+              ...prev,
+              [threadId]: (prev[threadId] ?? EMPTY_FEED).filter((item) => item.type !== 'comment' || !removed.has(String(item.id))),
+            }));
+          }
+        }
         if (!res?.data?.length) return;
         // The `records` store (objectui#12078): ONE batched read of the
         // comments' reaction rows (split past REACTION_READ_COMMENT_IDS ids,
@@ -858,7 +902,10 @@ export function useRecordDiscussion({
           }
         }
         if (currentUser.id && currentUser.name) namesById.set(String(currentUser.id), currentUser.name);
-        for (const [id, name] of resolverNamesRef.current) if (!namesById.has(id)) namesById.set(id, name);
+        for (const [id, name] of peopleNamesRef.current) if (!namesById.has(id)) namesById.set(id, name);
+        const mentionIdsByComment = new Map<string, string[]>(
+          (res.data as Array<{ id?: unknown; mentions?: unknown }>).map((c) => [String(c.id), rowMentionIds(c.mentions)]),
+        );
         const mapped: FeedItem[] = res.data.map((c: any) => ({
           id: c.id,
           type: 'comment' as const,
@@ -880,6 +927,7 @@ export function useRecordDiscussion({
           // the row mentions the viewer (「只看我参与的」).
           ...commentResolutionOf(c, namesById),
           mentionsViewer: rowMentionsUser(c.mentions, currentUser.id),
+          mentions: namedMentions(mentionIdsByComment.get(String(c.id)) ?? [], namesById),
           reactions:
             reactionStore === 'records'
               ? toReactions(records?.stored.get(String(c.id)))
@@ -894,21 +942,22 @@ export function useRecordDiscussion({
           ...prev,
           [threadId]: mergeFeedRows(prev[threadId] ?? EMPTY_FEED, mapped),
         }));
-        // objectstack#36075 — a resolver the page cannot name (neither the
-        // viewer nor an author here) is read by id: ONE `sys_user` read of
-        // exactly those ids, after the discussion is drawn, so it never waits
-        // on it. A refused or failed read leaves the mark at 「已解决」.
-        const unnamedResolvers = Array.from(new Set(
-          mapped
+        // objectstack#36075, #43734 — a resolver or a mentioned person the page
+        // cannot name (neither the viewer nor an author here) is read by id:
+        // ONE `sys_user` read of exactly those ids, after the discussion is
+        // drawn, so it never waits on it. A refused or failed read leaves the
+        // mark at 「已解决」 and a mention its first word highlighted.
+        const unnamedPeople = Array.from(new Set([
+          ...mapped
             .filter((item) => item.resolved === true && !item.resolvedByName && item.resolvedById != null)
-            .map((item) => String(item.resolvedById))
-            .filter((id) => !resolverIdsAskedRef.current.has(id)),
-        ));
-        if (unnamedResolvers.length > 0) {
-          for (const id of unnamedResolvers) resolverIdsAskedRef.current.add(id);
+            .map((item) => String(item.resolvedById)),
+          ...[...mentionIdsByComment.values()].flat().filter((id) => !namesById.has(id)),
+        ])).filter((id) => !peopleIdsAskedRef.current.has(id));
+        if (unnamedPeople.length > 0) {
+          for (const id of unnamedPeople) peopleIdsAskedRef.current.add(id);
           void Promise.resolve(dataSource.find('sys_user', {
-            $filter: { id: { $in: unnamedResolvers } },
-            $top: unnamedResolvers.length,
+            $filter: { id: { $in: unnamedPeople } },
+            $top: unnamedPeople.length,
             $select: ['id', 'name'],
           }))
             .then((usersRes: any) => {
@@ -917,7 +966,7 @@ export function useRecordDiscussion({
               for (const u of users) {
                 if (u?.id != null && typeof u.name === 'string' && u.name !== '') names.set(String(u.id), u.name);
               }
-              for (const [id, name] of names) resolverNamesRef.current.set(id, name);
+              for (const [id, name] of names) peopleNamesRef.current.set(id, name);
               if (names.size === 0) return;
               setFeedItemsByRecord(prev => {
                 const held = prev[threadId];
@@ -927,9 +976,14 @@ export function useRecordDiscussion({
                   const name = item.resolved === true && !item.resolvedByName && item.resolvedById != null
                     ? names.get(String(item.resolvedById))
                     : undefined;
-                  if (!name) return item;
+                  const mentioned = namedMentions(mentionIdsByComment.get(String(item.id)) ?? [], names);
+                  if (!name && mentioned.length === 0) return item;
                   named = true;
-                  return { ...item, resolvedByName: name };
+                  return {
+                    ...item,
+                    ...(name ? { resolvedByName: name } : {}),
+                    ...(mentioned.length > 0 ? { mentions: [...(item.mentions ?? []), ...mentioned] } : {}),
+                  };
                 });
                 return named ? { ...prev, [threadId]: next } : prev;
               });

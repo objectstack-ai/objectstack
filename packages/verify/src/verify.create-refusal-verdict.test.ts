@@ -87,6 +87,25 @@ describe('runCrudVerification — the verdict on a refused create reads the whol
     expect(r).toMatchObject({ object: OBJECT, status: 'create-failed', code: 400 });
   });
 
+  // ADR-0158 U5's four write refusals, each a 400. A blank unit is the one field
+  // the deriver may not write (a readonly unit code); the other three judge a code
+  // that is there, and the deriver offers only standard codes of the declared
+  // dimension, so the app put it there.
+  it.each([
+    ['ERR_UNIT_CODE_REQUIRED', 'needs-fixture'],
+    ['ERR_UNIT_CODE_UNKNOWN', 'create-failed'],
+    ['ERR_UNIT_CODE_RETIRED', 'create-failed'],
+    ['ERR_UNIT_DIMENSION_MISMATCH', 'create-failed'],
+  ])('a 400 %s is %s', async (code, status) => {
+    const r = await verdictFor(() => Response.json({ error: `Insert on '${OBJECT}' was REFUSED`, code, object: OBJECT }, { status: 400 }));
+    expect(r).toMatchObject({ object: OBJECT, status, code: 400 });
+  });
+
+  it('control: a unit refusal that is not a 400 is create-failed', async () => {
+    const r = await verdictFor(() => Response.json({ error: 'x', code: 'ERR_UNIT_CODE_REQUIRED' }, { status: 500 }));
+    expect(r).toMatchObject({ object: OBJECT, status: 'create-failed', code: 500 });
+  });
+
   it('control: a 400 that is not JSON is read as text with the original pattern', async () => {
     const r = await verdictFor(() => new Response('Validation failed: name is required', { status: 400 }));
     expect(r).toMatchObject({ object: OBJECT, status: 'needs-fixture', code: 400 });

@@ -342,7 +342,7 @@ describe('[#23637] a lookup target\'s title is served only for a target record i
       const theirs = await openDeal(hidden);
 
       reads.length = 0;
-      const one: any = await svc.getRequest(theirs.requestId, { ...asUser(RESTRICTED), __readScope: 'org' });
+      const one: any = await svc.getRequest(theirs.requestId, { ...asUser(RESTRICTED), __readScope: { scope: 'org' } });
       expect(reads.map((r) => r.object)).toEqual(['crm_account', 'crm_deal']);
       expect(asked).toEqual(['crm_account', 'crm_vendor', 'crm_deal'].map((object) => ({
         object, userId: RESTRICTED, keys: ['permissions', 'positions', 'userId'],

@@ -100,6 +100,7 @@
 
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import { currentCredentialUseClient, type CredentialUseClient } from '@objectstack/core';
+import { storedHookRow } from '@objectstack/objectql/core';
 import { isMissingTableError } from '@objectstack/types';
 import { auditFailureCauseKey, auditFailureCauseSummary, createFieldPresenceProbe } from './audit-writers.js';
 import type { AuthEventAuditLogger } from './auth-event-audit.js';
@@ -463,7 +464,9 @@ export function installCredentialUseAudit(
   const onStamp = async (ctx: any): Promise<void> => {
     let event: CredentialUseEvent | undefined;
     try {
-      event = credentialUseOf(ctx?.object, ctx?.previous ?? null, ctx?.result ?? null);
+      // [#44439] The stamp as stored, whatever a hook made of the answer.
+      const stored = storedHookRow(ctx);
+      event = credentialUseOf(ctx?.object, (stored.previous ?? null) as Record<string, unknown> | null, (stored.result ?? null) as Record<string, unknown> | null);
     } catch {
       return;
     }

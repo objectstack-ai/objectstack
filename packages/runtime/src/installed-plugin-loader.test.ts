@@ -42,6 +42,7 @@ import {
   setInstalledPluginDisabled,
   type PluginInstallationRecord,
 } from './plugin-installation-store.js';
+import { installedPluginIdOf } from './installed-plugin-identity.js';
 import { packageStateFileName } from './package-state-store.js';
 import { publicKeyFingerprint, type TrustedKeyResolution } from './plugin-trusted-keys.js';
 // Paid at collection, not inside a clocked case: what the code under test
@@ -259,6 +260,7 @@ describe('an untouched install loads', () => {
       fingerprint: FINGERPRINT,
       artifactSha256: sha256Hex(r.artifactBytes),
     });
+    expect(installedPluginIdOf(plugin)).toBe('com.acme.hello');
     // One trust read for every signed install.
     expect(keys.calls).toEqual([[KEY_ID]]);
   });
@@ -279,6 +281,7 @@ describe('an untouched install loads', () => {
     const out = await load();
     expect(out.refused).toEqual([]);
     expect((out.loaded[0].plugin as { name: string }).name).toBe('wrapped');
+    expect(installedPluginIdOf(out.loaded[0].plugin as object)).toBe('com.acme.hello');
   });
 
   it('reads no installations file into existence when there is none', async () => {

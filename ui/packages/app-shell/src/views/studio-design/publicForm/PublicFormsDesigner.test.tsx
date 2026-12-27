@@ -26,15 +26,21 @@
  *    lookup) is not offered, is flagged when on the form and is left out of
  *    the preview; the preview draws the live page's buttons (Submit, no
  *    Cancel); a blank after-submit message shows what a visitor sees.
+ *  - (objectstack#43645) Discard asks first and says what goes, the saved draft
+ *    included; keep editing keeps it all; with nothing to lose it is off.
  *
  * The runtime form renderer is stubbed: it renders the sections it is given.
  */
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// The source under test loads this on first use; loaded here, no case's time limit pays for it.
+import '@objectstack/spec/kernel';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
 
 vi.mock('@object-ui/plugin-form', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -64,14 +70,14 @@ vi.mock('../../../assistant/assistantBus.js', () => ({ emitMetadataRefresh: vi.f
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 /** The package list the editor reads (id → entry); empty unless a test serves one. */
 const servedPackages = vi.hoisted(() => ({ list: new Map<string, unknown>() }));
-vi.mock('../packages-io.js', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () => servedPackages.list,
+vi.mock('../packageSummaryRead.js', () => ({
+  fetchListedPackageSummaries: async () => servedPackages.list,
 }));
 
 import { FormSchema } from '@objectstack/spec/ui';
 import { I18nProvider } from '@object-ui/i18n';
 import { FormItemEditor } from './PublicFormsDesigner';
+import { t } from '../../metadata-admin/i18n';
 
 afterEach(() => {
   cleanup();
@@ -541,6 +547,48 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
   /** A refusal as the metadata client throws it: the envelope's status and code on the error. */
   const refusal = (status: number, code: string, message: string) => Object.assign(new Error(message), { status, code });
 
+  it('offers the copy of a public form an address it may go without, and gives it the one the author types (objectstack#43598)', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    const copied = {
+      name: 'crm_lead.contact_copy',
+      object: 'crm_lead',
+      title: 'Contact us',
+      sections: [{ name: 'main', fields: [{ field: 'name', required: true }, { field: 'email', required: true }] }],
+      sharing: { enabled: true, allowAnonymous: true },
+      _packageId: 'com.acme.sales',
+    };
+    client.layered.mockImplementation(async (_t: string, name: string) => ({
+      code: null,
+      effective: name === copied.name ? copied : null,
+      draft: client.stored.drafts.get(name) ?? null,
+    }));
+    renderEditor(client, { ...OWN, name: copied.name });
+    const address = await screen.findByTestId('public-form-address');
+    expect(address).toHaveValue('');
+    expect(screen.getByTestId('public-form-address-optional')).toBeInTheDocument();
+    expect(screen.queryByTestId('public-form-address-problem')).toBeNull();
+
+    // Another change saves without an address.
+    await user.type(screen.getByTestId('public-form-title'), ' again');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+    expect(client.save.mock.calls[0][2]).toMatchObject({ sharing: { enabled: true, allowAnonymous: true } });
+    expect(client.save.mock.calls[0][2].sharing).not.toHaveProperty('publicLink');
+
+    // One the form cannot have is refused; one it can is saved, and then the form keeps having one.
+    await user.type(address, 'x');
+    expect(screen.getByTestId('public-form-address-problem')).toBeInTheDocument();
+    expect(screen.queryByTestId('public-form-address-optional')).toBeNull();
+    await user.type(address, '-team');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(2));
+    expect(client.save.mock.calls[1][2].sharing).toEqual({ enabled: true, allowAnonymous: true, publicLink: '/forms/x-team' });
+    await user.clear(address);
+    expect(screen.getByTestId('public-form-address-problem')).toBeInTheDocument();
+    expect(screen.getByTestId('public-form-save')).toBeDisabled();
+  });
+
   it('shows the server\'s address refusal its own check missed (409 FORM_ADDRESS_TAKEN) as the address clash, at save and at publish', async () => {
     const user = userEvent.setup();
     const client = clientDouble({ owner: 'com.acme.sales' });
@@ -633,5 +681,121 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     expect(screen.queryByTestId('public-form-missing-required')).toBeNull();
     await user.type(screen.getByTestId('public-form-title'), 'Contact us');
     expect(screen.getByTestId('public-form-save')).toBeEnabled();
+  });
+
+  /** Press Discard and answer its question; answers what the question said is lost. */
+  async function discard(user: ReturnType<typeof userEvent.setup>, answer: 'keep' | 'discard'): Promise<string | null> {
+    await user.click(screen.getByTestId('public-form-discard'));
+    const lost = (await screen.findByTestId('discard-question-lost')).textContent;
+    await user.click(screen.getByTestId(`discard-question-${answer}`));
+    await waitFor(() => expect(screen.queryByTestId('discard-question')).toBeNull());
+    return lost;
+  }
+  const UNSAVED = t('engine.studio.save.cancelLoses', 'en');
+  const DRAFT = t('engine.studio.publicForms.discardDraft', 'en');
+  const DRAFT_ONLY = t('engine.studio.publicForms.discardDraftUnpublished', 'en');
+
+  it('Discard asks before it drops an unsaved edit, and keep editing keeps it (objectstack#43645)', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    renderEditor(client, OWN);
+    const title = await screen.findByTestId('public-form-title');
+    // Nothing to lose: nothing to press.
+    expect(screen.getByTestId('public-form-discard')).toBeDisabled();
+    await user.type(title, 'Edited');
+    expect(await discard(user, 'keep')).toBe(UNSAVED);
+    expect(title).toHaveValue('Edited');
+    await discard(user, 'discard');
+    expect(title).toHaveValue('');
+    expect(client.reset).not.toHaveBeenCalled();
+  });
+
+  it('Discard says a saved draft goes too, with the edits after it or alone (objectstack#43645)', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    renderEditor(client, OWN);
+    await user.type(await screen.findByTestId('public-form-title'), 'Saved');
+    await user.click(screen.getByTestId('public-form-save'));
+    await screen.findByTestId('public-form-draft-chip');
+    expect(await discard(user, 'keep')).toBe(DRAFT);
+    await user.type(screen.getByTestId('public-form-title'), ', edited');
+    expect(await discard(user, 'keep')).toBe(UNSAVED + DRAFT);
+    expect(client.reset).not.toHaveBeenCalled();
+    expect(screen.getByTestId('public-form-title')).toHaveValue('Saved, edited');
+    await discard(user, 'discard');
+    await waitFor(() =>
+      expect(client.reset).toHaveBeenCalledWith('form', 'crm_lead.web_to_lead', { state: 'draft', packageId: 'com.acme.sales' }),
+    );
+  });
+
+  it('Discard of a form never published says it is deleted; of a new form not saved, goes back to the list (objectstack#43645)', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    const draftOnly = renderEditor(client, { ...OWN, name: 'crm_lead.event_rsvp' });
+    await screen.findByTestId('public-form-draft-chip');
+    expect(await discard(user, 'discard')).toBe(DRAFT_ONLY);
+    await waitFor(() => expect(draftOnly.onDeleted).toHaveBeenCalledTimes(1));
+    cleanup();
+
+    client.reset.mockClear();
+    const fresh = renderEditor(client, { ...OWN, name: null });
+    await startNew(user, 'Event');
+    await waitFor(() => expect(screen.getByTestId('public-form-create-confirm')).toBeEnabled());
+    await user.click(screen.getByTestId('public-form-create-confirm'));
+    await screen.findByTestId('public-form-title');
+    expect(await discard(user, 'keep')).toBe(UNSAVED);
+    expect(fresh.onDeleted).not.toHaveBeenCalled();
+    await discard(user, 'discard');
+    expect(fresh.onDeleted).toHaveBeenCalledTimes(1);
+    expect(client.reset).not.toHaveBeenCalled();
+  });
+
+  /** Whether a reload, and with it every leave the shell guards, is held. */
+  const leaveHeld = () => {
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    return unload.defaultPrevented;
+  };
+
+  it('a new form asks before it is left once something is entered, and not before, nor after Save (objectstack#44713)', async () => {
+    const user = userEvent.setup();
+    const { onDeleted } = renderEditor(clientDouble(), { ...OWN, name: null });
+    const title = await screen.findByTestId('public-form-create-title');
+    await waitFor(() => expect(screen.getByTestId('public-form-create-object')).toBeEnabled());
+    expect(leaveHeld()).toBe(false);
+    await user.type(title, 'E');
+    expect(leaveHeld()).toBe(true);
+    // Its own Cancel asks too, and keep editing keeps what was typed.
+    await user.click(screen.getByTestId('public-form-create-cancel'));
+    await waitFor(() => expect(screen.getByTestId('discard-question-lost')).toHaveTextContent(UNSAVED));
+    await user.click(screen.getByTestId('discard-question-keep'));
+    expect(title).toHaveValue('E');
+    expect(onDeleted).not.toHaveBeenCalled();
+    // Typed away again: nothing to lose, and Cancel goes at once.
+    await user.clear(title);
+    expect(leaveHeld()).toBe(false);
+    await user.click(screen.getByTestId('public-form-create-cancel'));
+    expect(onDeleted).toHaveBeenCalledTimes(1);
+
+    await startNew(user, 'Event');
+    await waitFor(() => expect(screen.getByTestId('public-form-create-confirm')).toBeEnabled());
+    await user.click(screen.getByTestId('public-form-create-confirm'));
+    await screen.findByTestId('public-form-title');
+    expect(leaveHeld()).toBe(true);
+    await waitFor(() => expect(screen.getByTestId('public-form-save')).toBeEnabled());
+    await user.click(screen.getByTestId('public-form-save'));
+    await screen.findByTestId('public-form-draft-chip');
+    expect(leaveHeld()).toBe(false);
+  });
+
+  it('an existing form asks once it is edited, and not after Discard (objectstack#44713)', async () => {
+    const user = userEvent.setup();
+    renderEditor(clientDouble({ owner: 'com.acme.sales' }), OWN);
+    const title = await screen.findByTestId('public-form-title');
+    expect(leaveHeld()).toBe(false);
+    await user.type(title, 'Edited');
+    expect(leaveHeld()).toBe(true);
+    await discard(user, 'discard');
+    expect(leaveHeld()).toBe(false);
   });
 });

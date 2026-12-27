@@ -20,7 +20,12 @@ import {
   resolveDisplayField,
   type DroppedFieldsEvent,
 } from '@objectstack/spec/data';
-import { translateObject, type ObjectLike, type TranslationBundle } from '@objectstack/spec/system';
+import {
+  objectTranslateOptions,
+  translateObject,
+  type ObjectLike,
+  type TranslationBundle,
+} from '@objectstack/spec/system';
 import {
   StorageMetadataStore,
   updateFileIfUnchanged,
@@ -442,6 +447,8 @@ export interface UploadLinkInspectOptions {
 /** The data-engine surface these verbs use: the reads and writes every engine has, plus its schema read. */
 export interface RecordFileEngine extends IDataEngine {
   getObject?(objectName: string): unknown;
+  /** The schema registry, for an object's packaged base. Optional: without it the catalog names the record and the field. */
+  readonly registry?: unknown;
   /**
    * [#32768] The engine's write-free verdict on whether `field` takes the
    * caller's write on this record now (ObjectQL's `judgeFieldWriteLock`): its
@@ -527,7 +534,7 @@ export interface RecordFileAccessDeps {
 
 /** [#32712] The i18n surface the page's labels are translated through (`II18nService`'s reads). */
 export type UploadLinkLabelI18n = Pick<II18nService, 'getLocales' | 'getTranslations'> &
-  Partial<Pick<II18nService, 'getFallbackLocale' | 'getDefaultLocale' | 'getSourceLocale'>>;
+  Partial<Pick<II18nService, 'getFallbackLocale' | 'getDefaultLocale' | 'getSourceLocale' | 'getPackageSourceLocale'>>;
 
 /** [#32747] One upload of a submit, its media type settled. */
 type TypedUpload = UploadLinkUpload & { mimeType: string };
@@ -562,15 +569,15 @@ function refuse(code: StandardErrorCode | RegisteredErrorCode, status: number, m
 
 /**
  * [ADR-0162 D9] The upload-link door's refusal of a locked record, its sentence
- * chosen by the lock read's reason: a closed record is closed for good (no
- * later link attaches anything), a held one only until the approval is over.
+ * chosen by the lock read's reason: a record locked by its status takes no file
+ * while it has that status, a held one none until the approval is over.
  */
 function refuseLockedRecord(object: string, recordId: string, reason: 'closed_state' | 'approval' | undefined): never {
   refuse(
     'RECORD_LOCKED',
     409,
     reason === 'closed_state'
-      ? `You cannot attach a file to ${object}/${recordId}: the record is closed, so no file can be added to it.`
+      ? `You cannot attach a file to ${object}/${recordId}: no file can be added to the record in its current status.`
       : `You cannot attach a file to ${object}/${recordId} now: it is locked while an approval is in progress.`,
   );
 }
@@ -1322,7 +1329,7 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
       const schema = engine.getObject?.(state.object) as
         | { label?: unknown; fields?: Record<string, { label?: unknown; type?: string; maskingRule?: unknown }> }
         | undefined;
-      const labels = this.labelsIn(schema, state.object, state.field, lang);
+      const labels = this.labelsIn(engine.registry, schema, state.object, state.field, lang);
       const names: UploadLinkNames = {};
       if (labels.objectLabel !== undefined) {
         names.objectLabel = labels.objectLabel;
@@ -1366,10 +1373,12 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
   /**
    * [#32712] The object's label, and the file field's, in `lang`: the
    * translator `GET /meta/object/:name` serves labels through
-   * (`translateObject`), over the i18n service's bundle; without one, the
+   * (`translateObject`), over the i18n service's bundle, with the object's
+   * packaged base from the engine's `registry` (#45687); without a bundle, the
    * labels as declared. A label that is not a non-empty string is absent.
    */
   private labelsIn(
+    registry: unknown,
     schema: { label?: unknown; fields?: Record<string, { label?: unknown }> } | undefined,
     object: string,
     field: string | undefined,
@@ -1386,16 +1395,7 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
     const i18n = this.deps.getI18n?.();
     const bundle = i18n ? translationBundleOf(i18n, this.deps.logger) : undefined;
     if (!i18n || !bundle) return { objectLabel, fieldLabel };
-    const fallback = typeof i18n.getFallbackLocale === 'function' ? i18n.getFallbackLocale() : undefined;
-    // [#33634] The authored language: the declared `sourceLocale`, else the
-    // users' `defaultLocale` — the metadata route's rule.
-    const source = typeof i18n.getSourceLocale === 'function' ? i18n.getSourceLocale() : undefined;
-    const defaultLocale = source || (typeof i18n.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined);
-    const translated = translateObject(doc, bundle, {
-      locale: lang,
-      ...(fallback ? { fallbackChain: [fallback] } : {}),
-      ...(defaultLocale ? { defaultLocale } : {}),
-    });
+    const translated = translateObject(doc, bundle, objectTranslateOptions(i18n, lang, registry, object, schema));
     const fields = translated.fields as Record<string, { label?: unknown }> | Array<{ name?: string; label?: unknown }> | undefined;
     const translatedField = field === undefined
       ? undefined

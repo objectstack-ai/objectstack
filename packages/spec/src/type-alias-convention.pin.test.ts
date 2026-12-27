@@ -311,9 +311,11 @@ import type * as M209 from './api/ai-agent-run.zod.js';
 import type * as M210 from './api/ai-agent-background.zod.js';
 // A customer agent's batch routes (preview, start, list, read, stop) -- new module, next free index.
 import type * as M211 from './api/ai-agent-batch.zod.js';
+// The start of the conversation window a chat turn cut to -- new module, next free index.
+import type * as M212 from './ai/conversation-window.zod.js';
 
 // ---------------------------------------------------------------------------
-// 932 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 937 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
@@ -367,6 +369,9 @@ import type * as M211 from './api/ai-agent-batch.zod.js';
 export type Iso_ai_agent__StructuredOutputFormatSchema = Assert<Eq< z.input< typeof M0.StructuredOutputFormatSchema >, z.infer< typeof M0.StructuredOutputFormatSchema > >>;
 export type Iso_ai_agent__TransformPipelineStepSchema = Assert<Eq< z.input< typeof M0.TransformPipelineStepSchema >, z.infer< typeof M0.TransformPipelineStepSchema > >>;
 
+// ai/conversation-window.zod.ts -- a strict object of one string, no default and no transform
+export type Iso_ai_conversationWindow__ConversationWindowSchema = Assert<Eq< z.input< typeof M212.ConversationWindowSchema >, z.infer< typeof M212.ConversationWindowSchema > >>;
+
 // ai/conversation.zod.ts
 export type Iso_ai_conversation__ConversationContextSchema = Assert<Eq< z.input< typeof M1.ConversationContextSchema >, z.infer< typeof M1.ConversationContextSchema > >>;
 export type Iso_ai_conversation__ConversationSummarySchema = Assert<Eq< z.input< typeof M1.ConversationSummarySchema >, z.infer< typeof M1.ConversationSummarySchema > >>;
@@ -389,6 +394,7 @@ export type Iso_ai_datasetTools__DatasetToolCatalogDimensionSchema = Assert<Eq< 
 export type Iso_ai_datasetTools__DatasetToolCatalogEntrySchema = Assert<Eq< z.input< typeof M204.DatasetToolCatalogEntrySchema >, z.infer< typeof M204.DatasetToolCatalogEntrySchema > >>;
 export type Iso_ai_datasetTools__DatasetToolCatalogMeasureSchema = Assert<Eq< z.input< typeof M204.DatasetToolCatalogMeasureSchema >, z.infer< typeof M204.DatasetToolCatalogMeasureSchema > >>;
 export type Iso_ai_datasetTools__ListDatasetsOutputSchema = Assert<Eq< z.input< typeof M204.ListDatasetsOutputSchema >, z.infer< typeof M204.ListDatasetsOutputSchema > >>;
+export type Iso_ai_datasetTools__NotAnOptionSchema = Assert<Eq< z.input< typeof M204.NotAnOptionSchema >, z.infer< typeof M204.NotAnOptionSchema > >>;
 export type Iso_ai_datasetTools__QueryDatasetOutputSchema = Assert<Eq< z.input< typeof M204.QueryDatasetOutputSchema >, z.infer< typeof M204.QueryDatasetOutputSchema > >>;
 
 // ai/object-query-source.zod.ts -- plain objects, enums, literals and the filter tree, no default and no transform
@@ -453,6 +459,7 @@ export type Iso_api_aiAgentBatch__AiAgentBatchErrorSchema = Assert<Eq< z.input< 
 export type Iso_api_aiAgentBatch__AiAgentBatchPreviewSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchPreviewSchema >, z.infer< typeof M211.AiAgentBatchPreviewSchema > >>;
 export type Iso_api_aiAgentBatch__AiAgentBatchProblemReasonSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchProblemReasonSchema >, z.infer< typeof M211.AiAgentBatchProblemReasonSchema > >>;
 export type Iso_api_aiAgentBatch__AiAgentBatchProblemSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchProblemSchema >, z.infer< typeof M211.AiAgentBatchProblemSchema > >>;
+export type Iso_api_aiAgentBatch__AiAgentBatchQuerySchema = Assert<Eq< z.input< typeof M211.AiAgentBatchQuerySchema >, z.infer< typeof M211.AiAgentBatchQuerySchema > >>;
 export type Iso_api_aiAgentBatch__AiAgentBatchRefusalReasonSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchRefusalReasonSchema >, z.infer< typeof M211.AiAgentBatchRefusalReasonSchema > >>;
 export type Iso_api_aiAgentBatch__AiAgentBatchRequestSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchRequestSchema >, z.infer< typeof M211.AiAgentBatchRequestSchema > >>;
 export type Iso_api_aiAgentBatch__AiAgentBatchSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchSchema >, z.infer< typeof M211.AiAgentBatchSchema > >>;
@@ -550,6 +557,8 @@ export type Iso_api_automationApi__TriggerFlowRequestSchema = Assert<Eq< z.input
 export type Iso_api_batch__BatchOperationType = Assert<Eq< z.input< typeof M15.BatchOperationType >, z.infer< typeof M15.BatchOperationType > >>;
 export type Iso_api_batch__BatchRecordSchema = Assert<Eq< z.input< typeof M15.BatchRecordSchema >, z.infer< typeof M15.BatchRecordSchema > >>;
 export type Iso_api_batch__CrossObjectBatchDroppedFieldsSchema = Assert<Eq< z.input< typeof M15.CrossObjectBatchDroppedFieldsSchema >, z.infer< typeof M15.CrossObjectBatchDroppedFieldsSchema > >>;
+export type Iso_api_batch__CrossObjectBatchNoticeSchema = Assert<Eq< z.input< typeof M15.CrossObjectBatchNoticeSchema >, z.infer< typeof M15.CrossObjectBatchNoticeSchema > >>;
+export type Iso_api_batch__CrossObjectBatchWarningSchema = Assert<Eq< z.input< typeof M15.CrossObjectBatchWarningSchema >, z.infer< typeof M15.CrossObjectBatchWarningSchema > >>;
 export type Iso_api_batch__CrossObjectBatchResponseSchema = Assert<Eq< z.input< typeof M15.CrossObjectBatchResponseSchema >, z.infer< typeof M15.CrossObjectBatchResponseSchema > >>;
 export type Iso_api_batch__MatchFieldsSchema = Assert<Eq< z.input< typeof M15.MatchFieldsSchema >, z.infer< typeof M15.MatchFieldsSchema > >>;
 export type Iso_api_batch__UpdateManyRecordSchema = Assert<Eq< z.input< typeof M15.UpdateManyRecordSchema >, z.infer< typeof M15.UpdateManyRecordSchema > >>;
@@ -1032,7 +1041,6 @@ export type Iso_data_hookBody__HookBodyCapability = Assert<Eq< z.input< typeof M
 export type Iso_data_hookBodyDoors__BodyDoorRecordRefSchema = Assert<Eq< z.input< typeof M206.BodyDoorRecordRefSchema >, z.infer< typeof M206.BodyDoorRecordRefSchema > >>;
 
 // data/hook.zod.ts
-export type Iso_data_hook__HookContextSchema = Assert<Eq< z.input< typeof M69.HookContextSchema >, z.infer< typeof M69.HookContextSchema > >>;
 export type Iso_data_hook__HookEvent = Assert<Eq< z.input< typeof M69.HookEvent >, z.infer< typeof M69.HookEvent > >>;
 export type Iso_data_hook__HookRefusalSchema = Assert<Eq< z.input< typeof M69.HookRefusalSchema >, z.infer< typeof M69.HookRefusalSchema > >>;
 export type Iso_data_hook__HookTextSchema = Assert<Eq< z.input< typeof M69.HookTextSchema >, z.infer< typeof M69.HookTextSchema > >>;
@@ -1413,7 +1421,6 @@ export type Iso_studio_plugin__ViewModeSchema = Assert<Eq< z.input< typeof M119.
 
 // system/auth-config.zod.ts
 export type Iso_system_authConfig__AdvancedAuthConfigSchema = Assert<Eq< z.input< typeof M120.AdvancedAuthConfigSchema >, z.infer< typeof M120.AdvancedAuthConfigSchema > >>;
-export type Iso_system_authConfig__AuthProviderConfigSchema = Assert<Eq< z.input< typeof M120.AuthProviderConfigSchema >, z.infer< typeof M120.AuthProviderConfigSchema > >>;
 export type Iso_system_authConfig__EmailVerificationConfigSchema = Assert<Eq< z.input< typeof M120.EmailVerificationConfigSchema >, z.infer< typeof M120.EmailVerificationConfigSchema > >>;
 export type Iso_system_authConfig__OidcProviderConfigSchema = Assert<Eq< z.input< typeof M120.OidcProviderConfigSchema >, z.infer< typeof M120.OidcProviderConfigSchema > >>;
 export type Iso_system_authConfig__OidcProvidersConfigSchema = Assert<Eq< z.input< typeof M120.OidcProvidersConfigSchema >, z.infer< typeof M120.OidcProvidersConfigSchema > >>;
@@ -1790,6 +1797,9 @@ export type Iso_ui_page__PageComponentType = Assert<Eq< z.input< typeof M163.Pag
 // and no transform in its tree, so `ElementApiDataSource` is the only name it
 // carries.
 export type Iso_ui_page__ElementApiDataSourceSchema = Assert<Eq< z.input< typeof M163.ElementApiDataSourceSchema >, z.infer< typeof M163.ElementApiDataSourceSchema > >>;
+// `NavItemApiDataSourceSchema` (#41811) is that binding without `face`, derived
+// from it, so `NavItemApiDataSource` is the only name it carries.
+export type Iso_ui_page__NavItemApiDataSourceSchema = Assert<Eq< z.input< typeof M163.NavItemApiDataSourceSchema >, z.infer< typeof M163.NavItemApiDataSourceSchema > >>;
 // `PagePrintSchema` (#22158) joins the family the day it lands: no defaults,
 // no transforms, so `PagePrint` is the only name it carries.
 export type Iso_ui_page__PagePrintSchema = Assert<Eq< z.input< typeof M163.PagePrintSchema >, z.infer< typeof M163.PagePrintSchema > >>;
@@ -1839,6 +1849,7 @@ export type Iso_ui_view__RowHeightSchema = Assert<Eq< z.input< typeof M167.RowHe
 export type Iso_ui_view__TimesheetConfigSchema = Assert<Eq< z.input< typeof M167.TimesheetConfigSchema >, z.infer< typeof M167.TimesheetConfigSchema > >>;
 export type Iso_ui_view__TreeConfigSchema = Assert<Eq< z.input< typeof M167.TreeConfigSchema >, z.infer< typeof M167.TreeConfigSchema > >>;
 export type Iso_ui_view__UserFilterFieldSchema = Assert<Eq< z.input< typeof M167.UserFilterFieldSchema >, z.infer< typeof M167.UserFilterFieldSchema > >>;
+export type Iso_ui_view__ViewFilterFieldReferenceSchema = Assert<Eq< z.input< typeof M167.ViewFilterFieldReferenceSchema >, z.infer< typeof M167.ViewFilterFieldReferenceSchema > >>;
 export type Iso_ui_view__ViewItemNameSchema = Assert<Eq< z.input< typeof M167.ViewItemNameSchema >, z.infer< typeof M167.ViewItemNameSchema > >>;
 export type Iso_ui_view__ViewKindSchema = Assert<Eq< z.input< typeof M167.ViewKindSchema >, z.infer< typeof M167.ViewKindSchema > >>;
 export type Iso_ui_view__ViewScopeSchema = Assert<Eq< z.input< typeof M167.ViewScopeSchema >, z.infer< typeof M167.ViewScopeSchema > >>;
@@ -1915,7 +1926,7 @@ describe('ADR-0122 type-alias convention', () => {
   // this title and the section header above the pin list — are now asserted
   // against the recomputed count below, so neither can go stale without a red
   // test naming it.
-  it('still declares all 932 isomorphic pins', () => {
+  it('still declares all 937 isomorphic pins', () => {
     // The truth of each pin is proved by tsc, not here — an `Assert<Eq<...>>`
     // that stops holding is a compile error with the alias named. What tsc
     // cannot notice is a pin that was DELETED: removing the assertion removes
@@ -3114,7 +3125,37 @@ describe('ADR-0122 type-alias convention', () => {
     // (`api/ai-agent-batch.zod.ts`), closed enums, a strict object, plain
     // objects and an `ApiErrorSchema` extension, none with a coercion, default
     // or transform (Iso_api_aiAgentBatch__*). +10 added.
-    expect(pins).toHaveLength(932);
+    // 932 -> 933 is #41811: a navigation entry's API binding,
+    // `NavItemApiDataSourceSchema` (`ui/page.zod.ts`), is the page element's
+    // binding without `face`, so it has no default or transform either
+    // (Iso_ui_page__NavItemApiDataSourceSchema). +1 added.
+    // 933 -> 934 is #43669: the start of the conversation window,
+    // `ConversationWindowSchema` (`ai/conversation-window.zod.ts`), a strict
+    // object of one string with no default or transform
+    // (Iso_ai_conversationWindow__ConversationWindowSchema). +1 added.
+    // 934 -> 935 is #43769: the batch routes' query, `AiAgentBatchQuerySchema`
+    // (`api/ai-agent-batch.zod.ts`), a strict object of one optional string
+    // with no coercion, default or transform
+    // (Iso_api_aiAgentBatch__AiAgentBatchQuerySchema). +1 added.
+    // 935 -> 934 is #44648: `HookContext` takes an object name and is no longer
+    // a bare alias, so `HookContextSchema` needs no pin
+    // (Iso_data_hook__HookContextSchema). `app-objects.test.ts` holds the type
+    // with no parameter equal to the schema's input. -1 removed.
+    // 934 -> 935 is #45477: a filter rule's reference to another field,
+    // `ViewFilterFieldReferenceSchema` (`ui/view.zod.ts`), a closed object of
+    // one string with no default or transform
+    // (Iso_ui_view__ViewFilterFieldReferenceSchema). +1 added.
+    // 935 -> 936 is #45413: one entry of `query_dataset`'s `notAnOption`
+    // (`ai/dataset-tools.zod.ts` `NotAnOptionSchema`), a plain object of
+    // strings, scalars and one literal, no default and no transform
+    // (Iso_ai_datasetTools__NotAnOptionSchema). +1 added.
+    // 936 -> 937 is #45421: one operation's save notice in the batch answer
+    // (`CrossObjectBatchNoticeSchema`), a number and a string with no default.
+    // 937 -> 938 is #45523: one operation's advisory rule hit in the same answer
+    // (`CrossObjectBatchWarningSchema`), the engine's event plus a number.
+    // 938 -> 937 is the retirement of `AuthConfig.providers`: its entry schema
+    // `AuthProviderConfigSchema` left with the key. -1 removed.
+    expect(pins).toHaveLength(937);
 
     // The count is stated in PROSE twice as well — this case's title and the
     // section header above the pin list — and until commit c6b05c76a nothing read either

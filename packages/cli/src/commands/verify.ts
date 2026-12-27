@@ -42,7 +42,6 @@ import {
   type RlsProbeDescriptor,
   type RlsPositionPersonaInput,
 } from '@objectstack/verify';
-import { authoringRulesFor } from '@objectstack/lint';
 import { loadConfig, resolveConfigPath } from '../utils/config.js';
 import { loadProjectEnvFiles } from '../utils/schema-migrate.js';
 import { judgeAuthorTimeRules, VERIFY_RULE_COMMAND } from '../utils/author-time-rules.js';
@@ -138,7 +137,8 @@ export interface VerifyCapabilityAdvisory {
  *          or create of a detail, written through the engine as the persona,
  *          is admitted exactly when it holds that verb on the detail's object
  *          and can edit the master (read it, for a detail that declares
- *          `writeRequiresMasterRead`)
+ *          `writeRequiresMasterRead`, and for the owner's edit of a record
+ *          on one that declares `ownerMayEdit`)
  *        - dashboard date windows (--dashboard-windows): every widget a
  *          dashboard's `dateRange` binds counts, under each preset of the
  *          picker, the fixture rows that window selects, asked of the dataset
@@ -197,7 +197,7 @@ export default class Verify extends Command {
       default: false,
     }),
     'parent-write-reach': Flags.boolean({
-      description: "Also prove, for every controlled_by_parent object, that a persona's edit, delete or create of a detail is admitted exactly when it holds that verb on the detail's object and can edit the master (read it, for a detail that declares writeRequiresMasterRead), written through the engine as verifier personas and one persona per declared position (ADR-0055 master-detail write reach)",
+      description: "Also prove, for every controlled_by_parent object, that a persona's edit, delete or create of a detail is admitted exactly when it holds that verb on the detail's object and can edit the master (read it, for a detail that declares writeRequiresMasterRead, and for the owner's edit of a record on one that declares ownerMayEdit), written through the engine as verifier personas and one persona per declared position (ADR-0055 master-detail write reach)",
       default: false,
     }),
     flow: Flags.string({
@@ -661,13 +661,12 @@ export default class Verify extends Command {
     absolutePath: string,
     json: boolean,
   ): Promise<void> {
-    const ruleCount = authoringRulesFor(VERIFY_RULE_COMMAND).length;
-    if (!json) printStep(`Running author-time rules (${ruleCount})...`);
+    if (!json) printStep('Running author-time rules...');
     const { refusal, advisories } = judgeAuthorTimeRules(VERIFY_RULE_COMMAND, config, dirname(absolutePath));
 
     if (refusal === null) {
       if (!json) {
-        printSuccess(`Author-time rules passed (${ruleCount} rules)`);
+        printSuccess('Author-time rules passed');
         if (advisories.length > 0) {
           this.log(chalk.dim(`    ${advisories.length} advisory finding(s) — \`os validate\` prints them`));
         }

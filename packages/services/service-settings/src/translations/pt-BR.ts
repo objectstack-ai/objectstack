@@ -72,13 +72,13 @@ export const ptBR: PlatformTranslationData = {
       keys: {
         provider: {
           label: 'Provedor',
-          options: { log: 'Nenhum (apenas log — sem entrega real)', aliyun: 'Aliyun SMS (阿里云短信)', twilio: 'Twilio' },
+          options: { log: 'Nenhum (apenas log — sem entrega real)', aliyun: 'Aliyun SMS', twilio: 'Twilio' },
         },
         aliyun_access_key_id: { label: 'AccessKey ID' },
         aliyun_access_key_secret: { label: 'AccessKey Secret' },
-        aliyun_sign_name: { label: 'Nome de assinatura (短信签名)' },
+        aliyun_sign_name: { label: 'Nome de assinatura' },
         aliyun_template_code: {
-          label: 'Código de modelo padrão (短信模板)',
+          label: 'Código de modelo padrão',
           help: 'Usado quando um envio não informa um modelo explícito. Um modelo genérico com uma única variável ${content} permite SMS de notificação genéricos.',
         },
         twilio_account_sid: { label: 'Account SID' },
@@ -510,7 +510,7 @@ export const ptBR: PlatformTranslationData = {
           description: 'O modelo das chamadas que precisam responder em um formato de dados fixo. Deixe em branco para usar o modelo padrão.' },
         gateway: {
           title: 'Vercel AI Gateway',
-          description: 'Roteador de vários provedores. O modelo é escrito como provider/model, por exemplo openai/gpt-4o.',
+          description: 'Roteador de vários provedores. O modelo é escrito como provider/model, por exemplo anthropic/claude-sonnet-4.6.',
         },
         openai: { title: 'OpenAI' },
         anthropic: { title: 'Anthropic' },
@@ -520,15 +520,15 @@ export const ptBR: PlatformTranslationData = {
           description: 'API compatível com OpenAI em https://api.deepseek.com. A Base URL é preenchida automaticamente.',
         },
         dashscope: {
-          title: '阿里通义 DashScope',
+          title: 'Alibaba Cloud DashScope',
           description: 'Endpoint compatível com OpenAI em dashscope.aliyuncs.com/compatible-mode/v1. A Base URL é preenchida automaticamente.',
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: 'Usa o endpoint /compat, então o modelo é escrito como provider/model (por exemplo openai/gpt-4o-mini, anthropic/claude-3-5-sonnet, deepseek/deepseek-chat). Observação: alibaba/qwen* NÃO é compatível com o Cloudflare /compat — use o provedor DashScope para o Qwen.',
+          description: 'Usa o endpoint /compat, então o modelo é escrito como provider/model (por exemplo openai/gpt-6-luna, anthropic/claude-sonnet-4.6). Observação: alibaba/qwen* NÃO é compatível com o Cloudflare /compat — use o provedor DashScope para o Qwen.',
         },
         siliconflow: {
-          title: '硅基流动 SiliconFlow',
+          title: 'SiliconFlow',
           description: 'Endpoint compatível com OpenAI em api.siliconflow.cn/v1. A Base URL é preenchida automaticamente.',
         },
         openrouter: {
@@ -543,7 +543,6 @@ export const ptBR: PlatformTranslationData = {
           title: 'Padrões de geração',
           description: 'Aplicados quando uma requisição de agente ou de chat não informa o próprio valor.',
         },
-        observability: { title: 'Observabilidade' },
         embedder: {
           title: 'Embedder',
           description:
@@ -562,15 +561,15 @@ export const ptBR: PlatformTranslationData = {
             anthropic: 'Anthropic',
             google: 'Google Generative AI',
             deepseek: 'DeepSeek (compatível com OpenAI)',
-            dashscope: '阿里通义 DashScope (compatível com OpenAI)',
+            dashscope: 'Alibaba Cloud DashScope (compatível com OpenAI)',
             cloudflare: 'Cloudflare AI Gateway (compatível com OpenAI)',
-            siliconflow: '硅基流动 SiliconFlow (compatível com OpenAI)',
+            siliconflow: 'SiliconFlow (compatível com OpenAI)',
             openrouter: 'OpenRouter (compatível com OpenAI)',
           },
         },
         gateway_model: {
           label: 'Modelo do Gateway',
-          help: 'Usado no lugar do modelo definido na configuração do servidor. Exemplo: openai/gpt-4o',
+          help: 'Usado no lugar do modelo definido na configuração do servidor. Exemplo: anthropic/claude-sonnet-4.6',
         },
         gateway_api_key: {
           label: 'Chave de API do Gateway',
@@ -596,12 +595,12 @@ export const ptBR: PlatformTranslationData = {
         },
         google_model: { label: 'Modelo' },
         deepseek_api_key: { label: 'Chave de API do DeepSeek', help: 'sk-... — emitida em platform.deepseek.com.' },
-        deepseek_model: { label: 'Modelo', help: 'Exemplos: deepseek-chat (V3), deepseek-reasoner (raciocínio R1).' },
+        deepseek_model: { label: 'Modelo', help: 'Exemplos: deepseek-flash, deepseek-v4-pro.' },
         dashscope_api_key: {
           label: 'Chave de API do DashScope',
           help: 'sk-... — emitida em dashscope.console.aliyun.com.',
         },
-        dashscope_model: { label: 'Modelo', help: 'Exemplos: qwen-plus, qwen-max, qwen3-max, qwen-turbo.' },
+        dashscope_model: { label: 'Modelo', help: 'Exemplos: qwen3.7-plus, qwen4-max, qwen3.8-flash.' },
         cloudflare_account_id: {
           label: 'ID da conta Cloudflare',
           help: 'O ID hexadecimal de 32 caracteres da URL do seu painel da Cloudflare.',
@@ -621,12 +620,12 @@ export const ptBR: PlatformTranslationData = {
         siliconflow_api_key: { label: 'Chave de API do SiliconFlow' },
         siliconflow_model: {
           label: 'Modelo',
-          help: 'Exemplos: Qwen/Qwen2.5-72B-Instruct, deepseek-ai/DeepSeek-V3, meta-llama/Meta-Llama-3.1-8B-Instruct.',
+          help: 'Exemplos: Qwen/Qwen3.8-27B, deepseek-ai/DeepSeek-V4.1-Flash, zai-org/GLM-5.3.',
         },
         openrouter_api_key: { label: 'Chave de API do OpenRouter', help: 'sk-or-...' },
         openrouter_model: {
           label: 'Modelo',
-          help: 'Formato: provider/model (por exemplo anthropic/claude-3.5-sonnet, deepseek/deepseek-chat).',
+          help: 'Formato: provider/model (por exemplo anthropic/claude-sonnet-4.6, google/gemini-3.6-flash).',
         },
         title_generation_enabled: {
           label: 'Resumir automaticamente os títulos das conversas',
@@ -636,26 +635,22 @@ export const ptBR: PlatformTranslationData = {
           label: 'Tamanho máximo do título (caracteres)',
           help: 'Limite rígido do título gerado. O que passar disso é truncado no servidor.',
         },
-        temperature: { label: 'Temperatura', help: '0 = determinístico, 2 = altamente criativo.' },
-        max_tokens: { label: 'Máximo de tokens de saída', help: 'Limite rígido de tokens gerados por resposta.' },
-        request_timeout_ms: { label: 'Tempo limite da requisição (ms)' },
-        trace_enabled: {
-          label: 'Registrar rastros',
-          help: 'Mantém um registro de cada requisição de IA e da resposta, para que uma conversa possa ser inspecionada e reproduzida quando algo der errado.',
+        temperature: {
+          label: 'Temperatura',
+          help: '0 = determinístico, 2 = altamente criativo. O assistente integrado usa 0.2 até que este valor seja alterado. Um agente ou uma requisição com temperatura própria a mantém. Alguns modelos ignoram esta configuração, principalmente os que raciocinam antes de responder.',
         },
-        log_prompts: {
-          label: 'Registrar prompts completos',
-          help: 'Inclui os prompts renderizados (não só os metadados) nas linhas de rastro.',
-        },
+        max_tokens: { label: 'Máximo de tokens de saída', help: 'Máximo de tokens que o modelo pode escrever em uma chamada, incluindo o raciocínio. Um valor baixo corta as respostas. Deixe em branco para usar o limite do próprio modelo. Um agente ou uma requisição com limite próprio o mantém.' },
+        request_timeout_ms: { label: 'Tempo limite da requisição (ms)',
+          help: 'Tempo máximo que uma chamada ao modelo pode durar antes de ser interrompida. Uma resposta pode precisar de várias chamadas. Deixe em branco para usar o limite do próprio serviço de IA.' },
         default_model: { label: 'Modelo padrão', help: 'Um dos modelos do provedor padrão. Deixe em branco para usar o primeiro modelo dele.' },
         gateway_enabled: { label: 'Vercel AI Gateway' },
         openai_enabled: { label: 'OpenAI' },
         anthropic_enabled: { label: 'Anthropic' },
         google_enabled: { label: 'Google Generative AI' },
         deepseek_enabled: { label: 'DeepSeek' },
-        dashscope_enabled: { label: '阿里通义 DashScope' },
+        dashscope_enabled: { label: 'Alibaba Cloud DashScope' },
         cloudflare_enabled: { label: 'Cloudflare AI Gateway' },
-        siliconflow_enabled: { label: '硅基流动 SiliconFlow' },
+        siliconflow_enabled: { label: 'SiliconFlow' },
         openrouter_enabled: { label: 'OpenRouter' },
         gateway_models: { label: 'Mais modelos', help: 'Outros IDs de modelo deste provedor, um por linha. O modelo acima vem primeiro.' },
         openai_models: { label: 'Mais modelos', help: 'Outros IDs de modelo deste provedor, um por linha. O modelo acima vem primeiro.' },
@@ -666,7 +661,21 @@ export const ptBR: PlatformTranslationData = {
         cloudflare_models: { label: 'Mais modelos', help: 'Outros IDs de modelo deste provedor, um por linha. O modelo acima vem primeiro.' },
         siliconflow_models: { label: 'Mais modelos', help: 'Outros IDs de modelo deste provedor, um por linha. O modelo acima vem primeiro.' },
         openrouter_models: { label: 'Mais modelos', help: 'Outros IDs de modelo deste provedor, um por linha. O modelo acima vem primeiro.' },
-        structured_output_provider: { label: 'Provedor', help: 'Um provedor ativado. Deixe em branco para usar o provedor padrão.' },
+        structured_output_provider: {
+          label: 'Provedor',
+          help: 'Um provedor ativado. Deixe em branco para usar o provedor padrão.',
+          options: {
+            gateway: 'Vercel AI Gateway',
+            openai: 'OpenAI',
+            anthropic: 'Anthropic',
+            google: 'Google Generative AI',
+            deepseek: 'DeepSeek (compatível com OpenAI)',
+            dashscope: 'Alibaba Cloud DashScope (compatível com OpenAI)',
+            cloudflare: 'Cloudflare AI Gateway (compatível com OpenAI)',
+            siliconflow: 'SiliconFlow (compatível com OpenAI)',
+            openrouter: 'OpenRouter (compatível com OpenAI)',
+          },
+        },
         structured_output_model: { label: 'Modelo', help: 'Um dos modelos desse provedor. Deixe em branco para usar o primeiro modelo dele.' },
         embedder_provider: {
           label: 'Provedor',
@@ -675,10 +684,10 @@ export const ptBR: PlatformTranslationData = {
             none: 'Desativado (sem embeddings)',
             openai: 'OpenAI',
             azure: 'Azure OpenAI',
-            dashscope: '阿里通义 DashScope',
-            zhipu: '智谱 BigModel',
-            siliconflow: '硅基流动 SiliconFlow',
-            doubao: '火山引擎 Doubao',
+            dashscope: 'Alibaba Cloud DashScope',
+            zhipu: 'Zhipu BigModel',
+            siliconflow: 'SiliconFlow',
+            doubao: 'Volcano Engine Doubao',
             minimax: 'MiniMax',
             ollama: 'Ollama (local)',
             custom: 'Personalizado (compatível com OpenAI)',
@@ -690,7 +699,7 @@ export const ptBR: PlatformTranslationData = {
         },
         embedder_model: {
           label: 'Modelo',
-          help: 'Exemplos — OpenAI: text-embedding-3-small · 阿里通义: text-embedding-v3 · 智谱: embedding-3 · 硅基流动: BAAI/bge-m3 · Ollama: bge-m3',
+          help: 'Exemplos — OpenAI: text-embedding-3-small · DashScope: text-embedding-v3 · Zhipu: embedding-3 · SiliconFlow: BAAI/bge-m3 · Ollama: bge-m3',
         },
         embedder_base_url: {
           label: 'Base URL',
@@ -718,12 +727,6 @@ export const ptBR: PlatformTranslationData = {
         test_openrouter: { label: 'Testar conexão' },
         test_embedder: { label: 'Testar Embedder' },
         reset: { label: 'Redefinir para os padrões do ambiente' },
-      },
-      banners: {
-        log_prompts_warning: {
-          title: 'Os prompts podem conter dados pessoais',
-          text: 'Pode vazar dados pessoais — desative em ambientes regulados.',
-        },
       },
     },
     knowledge: {

@@ -43,10 +43,15 @@ export function isReconcilableCompletedTurn(
 // turn's, and taking it would drop the question just asked (the class of the
 // 429 "message vanished" case `useReconcileOnError` guards on errors). The
 // turn is matched by the `turnId` the server stamped on the stored answer.
-export function isStoredAnswerOfTurn(
-  messages: Array<ReconcileMessageLike & { turnId?: string | null }> | undefined,
+//
+// objectstack#44342 — a turn carried on by Continue keeps its id and its
+// earlier answer, so the chat also says whether the stored answer is the one
+// this Continue gave (`StoppedTurn.resumedAnswerIn`). Absent on a first run.
+export function isStoredAnswerOfTurn<M extends ReconcileMessageLike & { turnId?: string | null }>(
+  messages: M[] | undefined,
   turnId: string | null | undefined,
+  resumedAnswerIn?: (messages: M[]) => boolean,
 ): boolean {
   if (!turnId || !messages || !isReconcilableCompletedTurn(messages)) return false;
-  return messages[messages.length - 1]?.turnId === turnId;
+  return messages[messages.length - 1]?.turnId === turnId && (resumedAnswerIn?.(messages) ?? true);
 }

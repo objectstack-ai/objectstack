@@ -19,8 +19,10 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
+import { MemoryLock } from '@objectstack/service-cluster';
 import { AutomationEngine } from './engine.js';
 import { AutomationServicePlugin } from './plugin.js';
+import { syncRunLeaseKey } from './sync-lease.js';
 import type { SuspendedRunStoreEngine } from './suspended-run-store.js';
 
 /** Rows keyed by id — stands in for the `sys_automation_run` table. */
@@ -143,6 +145,8 @@ async function runLifecycle(opts: {
     manifestPhase: 'init' | 'start' | 'never';
     data?: SuspendedRunStoreEngine | null;
     suspendedRunStore?: 'auto' | 'memory';
+    /** The cluster service, present before start(). */
+    cluster?: unknown;
 }) {
     const logs: LogLine[] = [];
     const services = new Map<string, unknown>();
@@ -161,6 +165,7 @@ async function runLifecycle(opts: {
         opts.suspendedRunStore ? { suspendedRunStore: opts.suspendedRunStore } : {},
     );
     await plugin.init(ctx);
+    if (opts.cluster) services.set('cluster', opts.cluster);
 
     if (opts.manifestPhase === 'start') services.set('manifest', manifest);
     if (opts.data && dataPhase === 'start') services.set('objectql', opts.data);
@@ -287,8 +292,12 @@ describe('durable suspended-run wiring (#4420)', () => {
 
 describe('[ADR-0153 D7] the pull run record, wired by the plugin', () => {
     /** The fake engine, with every `sys_sync_run` update recorded and answered with an affected-row count. */
-    function recordingSyncRuns(data: ReturnType<typeof fakeDataEngine>) {
+    function recordingSyncRuns(data: ReturnType<typeof fakeDataEngine>, running = ['dead']) {
         const updates: Array<{ data: any; options: any }> = [];
+        // What a boot finds: a pull of each of these that reads `running`.
+        const find = data.find.bind(data);
+        data.find = (async (object: string, query: any) => (object === 'sys_sync_run' && query?.where?.status === 'running'
+            ? running.map((mapping) => ({ id: `sync_${mapping}`, mapping, target_object: 'copy' })) : find(object, query))) as never;
         const update = data.update.bind(data);
         data.update = (async (object: string, d: any, options: any) => {
             if (object !== 'sys_sync_run') return update(object, d, options);
@@ -310,6 +319,17 @@ describe('[ADR-0153 D7] the pull run record, wired by the plugin', () => {
             expect(h.errors()).toBe('');
         });
     }
+
+    it('leaves a run whose lease another server holds on the cluster\'s lock, and closes the rest', async () => {
+        const lock = new MemoryLock();
+        await lock.acquire(syncRunLeaseKey({ kind: 'mapping', mapping: 'live' }), { ttlMs: 60_000 });
+        const data = fakeDataEngine();
+        const updates = recordingSyncRuns(data, ['live', 'dead']);
+        const h = await runLifecycle({ manifestPhase: 'init', data, cluster: { driver: 'redis', lock } });
+        await h.plugin.destroy();
+        expect(updates).toHaveLength(1);
+        expect(updates[0].options.where).toEqual({ status: 'running', id: { $in: ['sync_dead'] } });
+    });
 
     it('closes nothing when sys_sync_run never reached a manifest', async () => {
         const data = fakeDataEngine();

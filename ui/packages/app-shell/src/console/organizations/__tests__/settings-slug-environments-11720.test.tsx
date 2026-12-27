@@ -226,7 +226,7 @@ describe('SettingsPage slug field — offered only where the update door accepts
     // The measured cause, and nothing else: the note names no rename path,
     // because none was measured reachable from this console.
     expect(note.textContent).toBe(
-      'This organization has active environments, so its slug can’t be changed here: renaming it also moves their subdomains.',
+      'This organization has an active system, so its slug can’t be changed here: renaming it also moves the system’s subdomain.',
     );
     expect(note.textContent).not.toMatch(/record|rename it from/i);
     expect(input).toHaveAttribute('aria-describedby', note.id);

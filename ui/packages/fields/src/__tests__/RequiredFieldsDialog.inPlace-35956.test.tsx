@@ -280,3 +280,24 @@ describe('RequiredFieldsDialog judges option visibleWhen on the record with the 
     expect(within(rowOf(dialog, 'loss_channel')).getByText('Detail option')).toBeInTheDocument();
   });
 });
+
+describe('RequiredFieldsDialog: a save the starting environment did not execute (objectstack#43218)', () => {
+  it('says so at the foot, keeps the typed value and offers Save again', async () => {
+    const onSubmit = vi.fn().mockRejectedValue(
+      Object.assign(new Error('The environment is starting.'), { httpStatus: 503, retryable: true, retryAfterSeconds: 15 }),
+    );
+    const dialog = renderDialog(onSubmit);
+    fireEvent.change(textboxOf(dialog, 'win_reason'), { target: { value: 'relationship' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    const foot = await waitFor(() => {
+      const el = dialog.querySelector('[data-required-fields-refusal]') as HTMLElement;
+      expect(el).not.toBeNull();
+      return el;
+    });
+    expect(foot).toHaveTextContent('this save was not submitted');
+    expect(foot.className).toContain('bg-warning-subtle');
+    expect(textboxOf(dialog, 'win_reason')).toHaveValue('relationship');
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+});

@@ -9,6 +9,7 @@
  * | Column | Written |
  * |:--|:--|
  * | `_sync_source` | the mapping's name |
+ * | `_sync_source_package` | the package that holds it, or `_env` (`syncSourceOf`, `./sync-source-identity.ts`) |
  * | `_sync_external_id` | the row's key in the source, as text ({@link encodeSyncExternalId}) |
  * | `_sync_pulled_at` | when this write was made |
  * | `_sync_run_id` | the `sys_sync_run` row of this pull; not written when no ledger keeps the run |
@@ -22,10 +23,11 @@
  */
 
 import { resolveInjectedSystemColumns, SYNC_PROVENANCE_COLUMNS, SYNC_PROVENANCE_PREFIX } from '@objectstack/spec/data';
+import { syncSourceColumns, type SyncSource } from './sync-source-identity.js';
 
 type Rec = Record<string, unknown>;
 
-const [SYNC_SOURCE, SYNC_EXTERNAL_ID, SYNC_PULLED_AT, SYNC_RUN_ID] = SYNC_PROVENANCE_COLUMNS;
+const [, SYNC_EXTERNAL_ID, SYNC_PULLED_AT, SYNC_RUN_ID] = SYNC_PROVENANCE_COLUMNS;
 
 /**
  * Does the target object carry the provenance columns a pull stamps? Asked of
@@ -87,7 +89,7 @@ function spellKeyValue(value: unknown): string | undefined {
  *   skip a blank match key and count it refused), so no key is stamped.
  *
  * Within one mapping the arity is fixed, so the one-field spelling and the
- * array spelling never meet on rows of the same `_sync_source`.
+ * array spelling never meet on rows of the same mapping.
  */
 export function encodeSyncExternalId(values: readonly unknown[]): string | undefined {
   if (values.length === 0) return undefined;
@@ -100,9 +102,10 @@ export function encodeSyncExternalId(values: readonly unknown[]): string | undef
   return spelled.length === 1 ? spelled[0] : JSON.stringify(spelled);
 }
 
-/** What a pull stamps: the mapping, the run, and the write's time. */
+/** What a pull stamps: the mapping and its holder, the run, and the write's time. */
 export interface SyncProvenanceStamp {
-  mapping: string;
+  /** `syncSourceOf` the mapping and the package that holds it. */
+  source: SyncSource;
   /** The `sys_sync_run` id, when a ledger keeps the run; `undefined` leaves `_sync_run_id` unwritten. */
   runId: string | undefined;
   /** ISO 8601; one value per batch the pull writes. */
@@ -123,7 +126,7 @@ export function stampSyncProvenance(
     const externalId = encodeSyncExternalId(matchFields.map((f) => row[f]));
     return {
       ...row,
-      [SYNC_SOURCE]: stamp.mapping,
+      ...syncSourceColumns(stamp.source),
       ...(externalId !== undefined ? { [SYNC_EXTERNAL_ID]: externalId } : {}),
       [SYNC_PULLED_AT]: stamp.pulledAt,
       // A pull with no run ledger leaves the column out: the import runner

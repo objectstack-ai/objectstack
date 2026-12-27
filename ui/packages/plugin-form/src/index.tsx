@@ -88,6 +88,16 @@ export type {
   BodyTableSnapshot,
   BodyTableRowError,
 } from './RecordBodyTableEditor';
+// The guarded save of a record (and of its child rows in one batch) with its
+// "Save conflict" dialog, for the record page's edit state (objectstack#43692):
+// one guarded path for the forms and the page.
+export { useOccSave } from './occSave';
+// One save per document until it is confirmed, and the line that says where it
+// stands, for the same edit state (objectstack#45565).
+export { useRepeatableSave } from './useRepeatableSave';
+export type { SaveStep } from './useRepeatableSave';
+export { SaveConfirming } from './SaveConfirming';
+export { masterDetailBaseRecords } from './masterDetailVersions';
 export { childLinesOpenUnderParentHandLock, deriveDetail, deriveColumns, deriveFormFields, findRelationshipField, resolveInlineMode } from './deriveMasterDetail';
 export type { DerivedDetail, InlineMode, ChildObjectSchemaLike } from './deriveMasterDetail';
 
@@ -426,7 +436,7 @@ ComponentRegistry.register('object-form', ObjectFormRenderer, {
         'Toast shown after a successful submit. Ignored when `submitBehavior` or `navigateOnSuccess` is set. Accepts either a plain string or an inline per-locale map (`{ en: "Order saved", "zh-CN": "订单已保存" }`), resolved against the active UI language with the same fallback chain as `title`.',
     },
     { name: 'navigateOnSuccess', type: 'string', description: 'Path to navigate to after a successful create/update. Supports `{id}` / `{recordId}` interpolation from the saved record and is same-origin-guarded. Takes precedence over `successMessage`.' },
-    { name: 'resetOnSuccess', type: 'boolean', description: 'Clear the form after a successful submit instead of keeping the saved values.' },
+    { name: 'resetOnSuccess', type: 'boolean', description: '`true` clears a create form after a save, for another entry, when it declares no `submitBehavior`. Left out, a `mode: "create"` form placed in a page clears as well and shows a line naming the new record, unless it declares `submitBehavior` or `navigateOnSuccess`; a tabbed form reads neither, so it clears then too. `false` keeps the saved values. A `formType` "drawer" or "modal" form does not read this key.' },
     // Mobile
     { name: 'mobile', type: 'object', description: 'Phone-only presentation overrides, e.g. `{ stepper: "auto", stepperMinFields: 8, fullscreenLongText: true }`.' },
   ]
@@ -761,7 +771,7 @@ ComponentRegistry.register('line_items', LineItemsPanelRenderer, {
   // members: with no binding the gate hands the schema through untouched and
   // `LineItemsPanel` reads them itself; with one, the gate composes them with
   // the binding before the panel reads them. A key the panel does not read is
-  // not declared here, and none of the row's fifteen is such a key.
+  // not declared here, and none of the row's sixteen is such a key.
   //
   // `childObject` is NOT required, as on the row (objectui#11569): the node's
   // `dataSource` binding can supply it, and the page compile reads this list,
@@ -799,15 +809,21 @@ ComponentRegistry.register('line_items', LineItemsPanelRenderer, {
     },
     {
       name: 'title',
-      type: 'string',
+      type: ['string', 'object'],
       description:
-        'Heading of the panel. Defaults to "Line Items" in the active UI language. A plain string, drawn as authored.',
+        'Heading of the panel. Defaults to "Line Items" in the active UI language. Accepts either a plain string or an inline per-locale map (`{ en: "Invoice lines", "zh-CN": "发票明细" }`), and the panel resolves the map against the active UI language, falling back through base language, a region-qualified sibling, `default`, then `en`, and finally to any remaining entry.',
     },
     {
       name: 'readonly',
       type: 'boolean',
       description:
         'Shows the lines without editing: no Save button, no Add line / Duplicate row / Remove row actions, and the grid draws a read-only table.',
+    },
+    {
+      name: 'hideEmpty',
+      type: 'boolean',
+      description:
+        'Leaves the whole panel out, its title included, once the lines were read and there is none. While they load, and when they could not be read, the panel is drawn. Read only beside `readonly: true`.',
     },
     {
       name: 'minRows',

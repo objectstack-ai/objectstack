@@ -218,6 +218,18 @@ describe('every datasource-admin refusal names its reason, keeps its status and 
     expect(r.raw).not.toContain('sys_secret:other');
   });
 
+  it('not_editable: an edit naming another name or origin is refused by key; repeating the stored ones is not', async () => {
+    const { send } = makeDoor();
+    expect((await send('POST', '/datasources', { name: 'ne', ...PG })).status).toBe(201);
+    const r = await refusalOf(await send('PATCH', '/datasources/ne', { name: 'other', origin: 'code', label: 'Moved' }), 'not_editable');
+    expect(r.message).toBe("Invalid datasource 'ne': an edit cannot change `name`, `origin`. Nothing was written.");
+    expect(r.details.keys).toEqual(['name', 'origin']);
+    expect(r.details.hint).toContain('create one under the new name');
+
+    const echoed = await send('PATCH', '/datasources/ne', { name: 'ne', origin: 'runtime', label: 'Moved' });
+    expect(echoed.status).toBe(200);
+  });
+
   it('inline_ssl_key', async () => {
     const { send } = makeDoor();
     const r = await refusalOf(

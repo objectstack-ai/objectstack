@@ -39,6 +39,13 @@
 
 import { FEED_FILTER_MODES, FEED_ITEM_TYPES, RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES } from '@objectstack/spec/browser-safe';
 import { activityRowDetailsWithheld } from '@object-ui/core';
+import { interpolateNames } from '@object-ui/i18n';
+import {
+  activityConnectedApp,
+  composeConnectedAppActor,
+  type ConnectedAppActorTemplates,
+  type PerformerActorFacts,
+} from './connectedAppActor';
 import { classifyLoadError } from '@object-ui/react';
 import { recordDisplayValueAt, resolveNameField } from '@object-ui/core';
 import type { FeedItem, FeedItemType, FieldChangeEntry } from '@object-ui/types';
@@ -1136,7 +1143,12 @@ export function activityActorLine(
   // An AI employee's write is credited to the agent, as the subject it ran as
   // (objectstack#41776): "AI employee Ticket summarizer (as Dev Admin) · run RUN".
   const agent = activityAgentPerformer(row);
-  return agent ? composeAgentActor(agentActorTemplates, agent, recordedAs) : recordedAs;
+  if (agent) return composeAgentActor(agentActorTemplates, agent, recordedAs);
+  // A connected application's write names the application beside the person
+  // (objectstack#42850): "Claude (as Priya Shah)". From an impersonation
+  // session `recordedAs` already names the administrator, who stays on the line.
+  const app = activityConnectedApp(row);
+  return app ? composeConnectedAppActor(agentActorTemplates, app, recordedAs) : recordedAs;
 }
 
 /**
@@ -1171,9 +1183,11 @@ export function activityAgentRun(
  * The translated templates of an AI employee's actor line (objectstack#41776):
  * `actor` with `{{agent}}` and `{{user}}`, the translated
  * `detail.agentActor`; `run` with `{{run}}`, the translated
- * `detail.agentRun`, appended when the row names the run.
+ * `detail.agentRun`, appended when the row names the run. The texts of a
+ * connected application's line ride with them (`./connectedAppActor`), so a
+ * caller hands one bag for every performer that is not the person.
  */
-export interface AgentActorTemplates {
+export interface AgentActorTemplates extends ConnectedAppActorTemplates {
   actor?: string;
   run?: string;
 }
@@ -1192,7 +1206,9 @@ export const AGENT_RUN_FALLBACK = 'run {{run}}';
  * agent's label as the writer read it (ruling Q1 A, like
  * `impersonated_by_name`). `performed_by` also holds an MCP OAuth client id,
  * which carries none of the three marks; the spec says a mark is what names
- * an in-product agent, so a row without one is left as it was.
+ * an in-product agent, so a row without one is not read as an agent's. A
+ * connected application's row is `activityConnectedApp`'s to read
+ * (`./connectedAppActor`).
  *
  * The label is the agent's name on a row written before the label was
  * snapshotted: the name is the fact the row holds, and it is what the Runs
@@ -1237,7 +1253,7 @@ export function composeAgentActor(
   user: string,
 ): string {
   const actor = templates?.actor && templates.actor.includes('{{agent}}') ? templates.actor : AGENT_ACTOR_FALLBACK;
-  const line = actor.split('{{agent}}').join(agent.label).split('{{user}}').join(user);
+  const line = interpolateNames(actor, { agent: agent.label, user });
   if (!agent.runId) return line;
   return `${line} · ${composeAgentRun(templates, agent.runId)}`;
 }
@@ -1289,7 +1305,7 @@ export function activityImpersonatorName(row: SysActivityRow, unknownLabel?: str
  */
 export function composeImpersonatedActor(template: string | undefined, admin: string, user: string): string {
   const pattern = template && template.includes('{{admin}}') ? template : IMPERSONATED_ACTOR_FALLBACK;
-  return pattern.split('{{admin}}').join(admin).split('{{user}}').join(user);
+  return interpolateNames(pattern, { admin, user });
 }
 
 /** Whether a `sys_activity` row is an approval step (objectstack#35723). See {@link APPROVAL_ACTIVITY_FEED_TYPE}. */
@@ -1348,7 +1364,7 @@ export function activityRowToFeedItem(
   const fieldChanges = activityFieldChangesOf(row);
   const recordFacts = activityRecordFacts(row);
   const agentRun = activityAgentRun(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplates);
-  const item: FeedItem & ActivityRecordFacts = {
+  const item: FeedItem & ActivityRecordFacts & PerformerActorFacts = {
     id: row.id as string | number,
     type: feedType,
     // `systemActorLabel` only when no person can be named (objectui#12067):
@@ -1360,6 +1376,7 @@ export function activityRowToFeedItem(
     // The run as its own facts, so the timeline can draw it apart from the
     // actor and link it where the reader may open the run.
     ...(agentRun ? { agentRun } : {}),
+    ...(activityAgentPerformer(row) || activityConnectedApp(row) ? { actorNamesPerformer: true as const } : {}),
     actorAvatarUrl: row.actor_avatar_url ?? undefined,
     body: row.summary ?? '',
     createdAt: activityTimestamp(row),

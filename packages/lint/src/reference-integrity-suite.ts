@@ -110,17 +110,21 @@ import { validateObjectFieldRefs } from './validate-object-field-refs.js';
 import { validateRelatedListRefs } from './validate-related-list-refs.js';
 import { validateExtensionPlacement } from './validate-extension-placement.js';
 import { validateActionNameRefs } from './validate-action-name-refs.js';
+import { validateRowTableActionRefs } from './validate-row-table-action-refs.js';
 import { validateActionDispatchContract } from './validate-action-dispatch-contract.js';
 import { validatePageFieldBindings } from './validate-page-field-bindings.js';
+import { validatePageObjectBindings } from './validate-page-object-bindings.js';
 import { validatePageVisualizationBindings } from './validate-page-visualization-bindings.js';
 import { validateChartBindings } from './validate-chart-bindings.js';
 import { validateReportDateRange } from './validate-report-date-range.js';
 import { validateReportRuntimeFilters } from './validate-report-runtime-filter.js';
 import { validateDatasetReferences } from './validate-dataset-references.js';
 import { validateMappingTargetFields } from './validate-mapping-target-fields.js';
+import { validateMappingUpsertKeys } from './validate-mapping-upsert-key.js';
 import { validateMappingConnectorSources } from './validate-mapping-connector-source.js';
 import { validateNavAccess } from './validate-nav-access.js';
 import { validateCallerWriteUngranted } from './validate-caller-write-ungranted.js';
+import { validateDeciderWriteUngranted } from './validate-decider-write-ungranted.js';
 import { validateNavTargetRefs } from './validate-nav-target-refs.js';
 import { validateNavObjectServability } from './validate-nav-object-servability.js';
 import { validateTranslationReferences } from './validate-translation-references.js';
@@ -132,6 +136,7 @@ import { validateAiAgentAuthoring } from './validate-ai-agent-authoring.js';
 import { validateHookBodyWrites } from './validate-hook-body-writes.js';
 import { validateActionBodyWrites } from './validate-action-body-writes.js';
 import { validateFlowNodeWrites } from './validate-flow-node-writes.js';
+import { validateFlowReadSorts } from './validate-flow-read-sorts.js';
 import { validateNotifyEmailFieldRecipients } from './validate-notify-email-field-recipients.js';
 import { validateReadonlyFlowWrites } from './validate-readonly-flow-writes.js';
 import { validateApprovalClosedStates } from './validate-approval-closed-states.js';
@@ -139,14 +144,17 @@ import { validateReadonlyHookWrites } from './validate-readonly-hook-writes.js';
 import { validateReadonlyActionWrites } from './validate-readonly-action-writes.js';
 import { validateReactPageProps } from './validate-react-page-props.js';
 
-export type ReferenceIntegritySeverity = 'error' | 'warning';
+export type ReferenceIntegritySeverity = 'error' | 'warning' | 'info';
 
 /**
  * The shape every rule in the suite already returns. Declared here so callers
  * can hold one type instead of a six-way union.
  */
 export interface ReferenceIntegrityFinding {
-  /** `error` = the reference is dead; `warning` = it may resolve elsewhere, or the miss is inert. */
+  /**
+   * `error` = the reference is dead; `warning` = it may resolve elsewhere, or the miss is inert;
+   * `info` = the target is out of this run's sight, so the reference was not checked. Fails no run.
+   */
   severity: ReferenceIntegritySeverity;
   /** Diagnostic rule id (stable; used by allowlists and docs). */
   rule: string;
@@ -196,7 +204,7 @@ export interface ReferenceIntegrityRule {
   /**
    * [#32666] The context collections this member judges as SUBJECTS — entries
    * the written item can break without touching them (`RuntimeStackContext.flows`
-   * on an object write). The runtime gate withholds those collections from its
+   * on an object or a permission-set write). The runtime gate withholds those collections from its
    * ordinary pass and judges them in a separate subject pass, which runs only
    * the members declaring them (see {@link ReferenceIntegrityRunOptions.subjectPass}),
    * so no other rule of the door ever reads a carried subject. ABSENT = none.
@@ -329,12 +337,11 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // by the sortability projection. [#30093] It also asks each page sort
   // existence (`page-field-unknown`, `error`) and provenance
   // (`page-field-unprovisioned`, `warning`), which `validatePageFieldBindings`
-  // no longer reads, so the page door refuses an unknown page sort field too.
+  // does not read, so the page door refuses an unknown page sort field too.
   // It resolves only against
   // `stack.objects`, which the per-write page snapshot carries, so it has no
   // missing-collection false-positive channel — the #9313 reason, one write
-  // type over. It is the only member that declares `page`, so a page write
-  // dispatches nothing else from this suite.
+  // type over.
   //
   // [#30095] `object` joins, on the #15254 note's terms (below, at
   // `validateObjectFieldRefs`) and its own measurement. Its first rung walks
@@ -552,6 +559,23 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // object snapshot does not carry.
   { name: 'validateExtensionPlacement', run: validateExtensionPlacement },
   { name: 'validateActionNameRefs', run: validateActionNameRefs },
+  // [#41401] One name-bound surface the member above does not walk: the object
+  // action a `row-table` row action runs (`rowActions[].action`), resolved
+  // against the object the entry names. Same rule id, own member, because it
+  // reads `stack.objects` ALONE: that is the collection every per-write snapshot
+  // carries, so `page` can join the `flow` floor without the missing-collection
+  // channel that keeps `validateActionNameRefs` off the door.
+  //
+  // The door reading is a `warning` (`ctx.runtimeWriteType`, as
+  // `validateTranslationReferences` reads it below), never a 422: a batch
+  // publish, a package copy or an import writes a page while the standalone
+  // action it names can still be waiting in the same batch, on no served object.
+  {
+    name: 'validateRowTableActionRefs',
+    runtimeTypes: ['flow', 'page'],
+    run: (stack, ctx) =>
+      validateRowTableActionRefs(stack, ctx?.runtimeWriteType !== undefined ? { runtimeWriteType: ctx.runtimeWriteType } : undefined),
+  },
   // [#17319] The same action name, one question on: `validateActionNameRefs`
   // asks whether the name a list view's selection bar writes resolves to an
   // action at all; this member asks whether the WIRING it resolves through
@@ -567,7 +591,51 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // that is structurally unable to judge the snapshot has no business being
   // dispatched on it.
   { name: 'validateActionDispatchContract', run: validateActionDispatchContract },
-  { name: 'validatePageFieldBindings', run: validatePageFieldBindings },
+  // [#44030] `page` joins. A block's column or filter naming a field its object
+  // lacks makes the server refuse the block's read (`400 INVALID_FIELD`), and
+  // the page door said nothing: the page saved green and drew an error. The
+  // member reads `stack.objects` alone, which the per-write page snapshot
+  // carries, so it has no missing-collection channel, and an object outside the
+  // snapshot stays unjudged. Its warnings (a name only the renderer looks up)
+  // return as the save's advisories, those on `record:highlights` and
+  // `record:details` included. Its two errors on a section heading's
+  // `count.field` (`page-field-unknown`, `page-section-count-not-multi-value`)
+  // are advisories there too, off `ctx.runtimeWriteType`: that section draws, so
+  // only a page whose read breaks is refused. MEASURED before crossing, through the door's own
+  // shape, on the pages this repository ships (69 pages, 466 components, 152
+  // objects as context): 0 findings. The zero is the corpus', not a rule that
+  // reads nothing: with every object's fields renamed the same sweep gives 467.
+  {
+    name: 'validatePageFieldBindings',
+    runtimeTypes: ['flow', 'page'],
+    run: (stack, ctx) =>
+      validatePageFieldBindings(stack, ctx?.runtimeWriteType !== undefined ? { runtimeWriteType: ctx.runtimeWriteType } : undefined),
+  },
+  // [#44031] The object itself. The member above leaves a block alone when the
+  // snapshot does not carry its object, so a page showing an object its package
+  // never declared was stored unjudged. Same two statements of the snapshot as
+  // `validateListViewFieldRefs` reads, and the same reason `page` is safe: it
+  // resolves against `stack.objects` alone, which the page snapshot carries.
+  // MEASURED before crossing, on the pages this repository and HotCRM ship (42
+  // pages, 117 platform objects as context), written with and without their
+  // package and through `os validate`'s two runs: 0 findings. With every object
+  // renamed the same sweep gives 74.
+  {
+    name: 'validatePageObjectBindings',
+    runtimeTypes: ['flow', 'page'],
+    run: (stack, ctx) =>
+      validatePageObjectBindings(
+        stack,
+        ctx?.packageScope
+          ? {
+              packageScope: ctx.packageScope,
+              ...(ctx.deploymentObjectNames !== undefined ? { deploymentObjectNames: ctx.deploymentObjectNames } : {}),
+            }
+          : ctx?.runtimeWriteType !== undefined
+            ? { wholeCollection: true }
+            : undefined,
+      ),
+  },
   // [#14073] The same page, one question out. `validatePageFieldBindings`
   // above resolves the field NAMES an interface page writes; this member
   // resolves the BINDING behind each visualization the page whitelists —
@@ -686,6 +754,10 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // write at the runtime publish gate would be its own crossing, with its own
   // measurement; at runtime the import door already refuses the mapping.
   { name: 'validateMappingTargetFields', run: validateMappingTargetFields },
+  // [#45166] The same mapping's `upsertKey`, against the same fields and the
+  // targets it writes. It gates, and judges no runtime write, for the reasons
+  // above: the import door refuses such a key before any row.
+  { name: 'validateMappingUpsertKeys', run: validateMappingUpsertKeys },
   // The mapping's other name: `connectorSource.connector`, resolved against the
   // `connectors[]` entries (this stack's and its sibling packages') whose
   // provider a pull reads through, rest or openapi. It advises: the connector
@@ -703,6 +775,21 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // which no per-write snapshot carries, so on a flow snapshot it finds no
   // action and contributes nothing.
   { name: 'validateCallerWriteUngranted', run: validateCallerWriteUngranted },
+  // The same join for the flows the member above leaves out: an approval flow
+  // that runs as the person, whose submitter or approver holds no grant for a
+  // record a step writes. Advisory for the same reason. A `flow` write judges
+  // the written flow; a `permission` write judges the written package's live
+  // flows, carried as subjects, because taking a right away from a set breaks a
+  // flow nobody touches, and the differential charges it only with what it
+  // adds. Both read `stack.positions`, which the host states on those two
+  // writes (`runRuntimeAuthoringRules`' `servedPositions`); without it an
+  // approver named by position is judged as one the metadata does not resolve.
+  {
+    name: 'validateDeciderWriteUngranted',
+    runtimeTypes: ['flow', 'permission'],
+    subjects: ['flows'],
+    run: validateDeciderWriteUngranted,
+  },
   // Nav targets that are NOT object names — page/report/dashboard. Restores the
   // coverage `defineStack`'s own cross-reference block switches off whenever the
   // stack declares none of that collection (`pageNames.size > 0 && …`), which is
@@ -836,6 +923,11 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // standing "prefer a flow node, it's checked" advice was the least true of
   // the three until it landed.
   { name: 'validateFlowNodeWrites', run: validateFlowNodeWrites },
+  // The same node family's READ half: a `get_record` node's `sort` names
+  // fields of the object it reads. The engine refuses a sort by a name the
+  // object lacks, so the node fails on every run that reaches it: it gates.
+  // The `flow` default covers the publish door.
+  { name: 'validateFlowReadSorts', run: validateFlowReadSorts },
   // [ruling 6377731715, letter B] A `notify` node's email-field recipient,
   // `{ emailField }`, names a field of the triggering record whose address is
   // the recipient — resolved here against the trigger object's declared
@@ -991,13 +1083,19 @@ export interface ReferenceIntegrityRunOptions {
    * `stack.objects` to — spells the same key as
    * `AuthoringRuleContext.packageScope`. Present only when a closure was in
    * force; ABSENT on the CLI commands and on a write that names no package.
-   * Read by `validateListViewFieldRefs` and `validateRelatedListRefs`, which
-   * read its absence beside a set `runtimeWriteType` as the whole collection
-   * (#24668), and by `validateObjectReferences`, whose
+   * Read by `validateListViewFieldRefs`, `validatePageObjectBindings` and
+   * `validateRelatedListRefs`, which read its absence beside a set
+   * `runtimeWriteType` as the whole collection (#24668), and by `validateObjectReferences`, whose
    * `object-reference-unknown` fix line names the dependency declaration
    * under it (#27827).
    */
   packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
+  /**
+   * [#44031] On a page write under a closure, every object name the deployment
+   * holds; spells the same key as `AuthoringRuleContext.deploymentObjectNames`.
+   * Read by `validatePageObjectBindings` only.
+   */
+  deploymentObjectNames?: ReadonlySet<string>;
 }
 
 /**

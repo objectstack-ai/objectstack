@@ -53,7 +53,7 @@ import { resolveSduiManifest } from './sdui-manifest.js';
 export const SCAFFOLD_RULE_COMMAND: AuthoringCommand = 'build';
 
 export interface ScaffoldRuleReport {
-  /** How many registry rules ran (for the progress line). */
+  /** How many registry rules ran. Not printed: the count moves with every new rule. */
   ruleCount: number;
   /** Protocol-schema failure, if the stack did not parse at all. */
   schemaError: ZodError | null;

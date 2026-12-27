@@ -246,7 +246,9 @@ import { isEmptyForRequired, recordAdvisoryHit } from '@objectstack/core';
 // reports it unconditionally, even under `systemFields: false`), and the
 // engine's whole by-id addressing reads that key (`idAddressesThisRow`,
 // `addressKey: 'id'`).
-import { SystemFieldName, scalarOverridesPackagedBase } from '@objectstack/spec/system';
+import { SystemFieldName, renderOperationMessage, scalarOverridesPackagedBase } from '@objectstack/spec/system';
+import { objectDisplayLabel } from '../engine-validation-messages.js';
+import { nameRowInRefusal } from './name-row-in-refusal.js';
 import Ajv, { type ValidateFunction } from 'ajv';
 // #5029 — `format` is NOT built into ajv 8; it ships in this separate package.
 // See the `const ajv` note below for why the runtime registers it.
@@ -346,6 +348,8 @@ interface RuleContext {
    *  when it resolved none. Applied per rule — see
    *  {@link resolveTraversalScope}. */
   related: RelatedRecordBinding | undefined;
+  /** [ADR-0053 item 6] The zone `today()` names the day of, or undefined (UTC). See {@link ruleScope}. */
+  timezone: string | undefined;
   /** [#24782] The TOP-LEVEL rule being evaluated is advisory (`warning` /
    *  `info`) — set per rule by `evaluateValidationRules`, and inherited by a
    *  `conditional`'s branch, whose outer rule's severity governs. See
@@ -411,6 +415,13 @@ const jsonSchemaCache = new WeakMap<object, ValidateFunction>();
 export interface EvaluateRulesOptions {
   /** Prior persisted record (update only). Absent on insert. */
   previous?: Record<string, unknown> | null;
+  /**
+   * [ADR-0053 item 6] The reference time zone (IANA) of the write:
+   * `ExecutionContext.timezone`, the one its formula fields and defaults are
+   * computed in, so a rule and a formula on one record name the same
+   * `today()`. Absent, the day is the UTC day; every engine call site passes it.
+   */
+  timezone?: string;
   /** Optional logger for non-blocking diagnostics (broken rules, warnings). */
   logger?: { warn?: (msg: string, meta?: any) => void };
   /**
@@ -806,6 +817,8 @@ export interface ReferentialClearCause {
   readonly id: string;
   /** The object whose reference the delete clears — the one carrying the rule. */
   readonly referencingObject: string;
+  /** [#44987] That object's declared label, for the sentence the deleting person reads. */
+  readonly referencingObjectLabel?: string;
   /** The reference field the delete clears. */
   readonly field: string;
 }
@@ -973,6 +986,12 @@ interface ReadonlyWhenStripOptions {
    * before the before-phase hooks. Omit to judge every key in the payload.
    */
   supplied?: Readonly<Record<string, unknown>>;
+  /**
+   * [ADR-0053 item 6] The write's reference time zone, as
+   * {@link EvaluateRulesOptions.timezone}: a lock and a rule on one record
+   * name the same `today()`. Absent, the UTC day.
+   */
+  timezone?: string;
   /**
    * [#19887] The payload the write STORES once the static `readonly` strip,
    * which runs after this one, has taken its keys back out. The `record`
@@ -1187,7 +1206,7 @@ export function stripReadonlyWhenFields(
   const settled = settleOrRefuse(logger, () => settleReadonlyWhenDrops(
     readonlyWhenLockGroups(fields, judged),
     (dropped) => readonlyWhenBindings(withoutKeys(stored, dropped), previous, fields),
-    (name, view, warn) => isReadonlyWhenLocked(fields[name]!, view.merged, view.previous, name, { warn }, parent, fields, options?.leftParent),
+    (name, view, warn) => isReadonlyWhenLocked(fields[name]!, view.merged, view.previous, name, options?.timezone, { warn }, parent, fields, options?.leftParent),
   ));
   return applyReadonlyWhenDrops(data, judged, settled, options?.only, logger, (name) =>
     `Field '${name}' is read-only (readonlyWhen) — ignoring incoming change`,
@@ -1660,13 +1679,14 @@ function isReadonlyWhenLocked(
   merged: Record<string, unknown>,
   previous: Record<string, unknown> | undefined,
   name: string,
+  timezone: string | undefined,
   logger?: EvaluateRulesOptions['logger'],
   parent?: ParentBinding,
   fields?: Record<string, ConditionalFieldDef>,
   leftParent?: ParentBinding,
 ): boolean {
-  if (isReadonlyWhenLockedUnder(def, merged, previous, name, logger, parent, fields)) return true;
-  return leftParent !== undefined && isReadonlyWhenLockedUnder(def, merged, previous, name, logger, leftParent, fields);
+  if (isReadonlyWhenLockedUnder(def, merged, previous, name, timezone, logger, parent, fields)) return true;
+  return leftParent !== undefined && isReadonlyWhenLockedUnder(def, merged, previous, name, timezone, logger, leftParent, fields);
 }
 
 /** One header's verdict for {@link isReadonlyWhenLocked}: before OR after the write. */
@@ -1675,12 +1695,13 @@ function isReadonlyWhenLockedUnder(
   merged: Record<string, unknown>,
   previous: Record<string, unknown> | undefined,
   name: string,
+  timezone: string | undefined,
   logger?: EvaluateRulesOptions['logger'],
   parent?: ParentBinding,
   fields?: Record<string, ConditionalFieldDef>,
 ): boolean {
-  if (readonlyWhenHolds(def, merged, previous, name, logger, parent, fields)) return true;
-  return previous !== undefined && readonlyWhenHolds(def, previous, previous, name, logger, parent, fields);
+  if (readonlyWhenHolds(def, merged, previous, name, timezone, logger, parent, fields)) return true;
+  return previous !== undefined && readonlyWhenHolds(def, previous, previous, name, timezone, logger, parent, fields);
 }
 
 /** One view's verdict for {@link isReadonlyWhenLocked}: `record` is the row judged. */
@@ -1689,6 +1710,7 @@ function readonlyWhenHolds(
   record: Record<string, unknown>,
   previous: Record<string, unknown> | undefined,
   name: string,
+  timezone: string | undefined,
   logger?: EvaluateRulesOptions['logger'],
   parent?: ParentBinding,
   fields?: Record<string, ConditionalFieldDef>,
@@ -1696,6 +1718,7 @@ function readonlyWhenHolds(
   const res = ExpressionEngine.evaluate<boolean>(toExpression(def.readonlyWhen!), ruleScope(
     record,
     previous,
+    timezone,
     // Bound ONLY when resolved. An absent binding is what makes the unbound-root
     // fault below reachable, and that fault is the signal — binding `null` here
     // would turn it into a `No such key`, which the arm after it REFUSES
@@ -1976,6 +1999,7 @@ export function stripReadonlyWhenFieldsMulti(
               view.merged,
               view.previous,
               name,
+              options?.timezone,
               { warn: once },
               // Resolved per (field, row) exactly as before — the header lookup is
               // the caller's, and its call pattern is not this change's business.
@@ -1989,7 +2013,7 @@ export function stripReadonlyWhenFieldsMulti(
         } catch (err) {
           // Name the row, as the bulk validation refusal does (`engine.ts`).
           if (err instanceof ValidationError && row?.id != null) {
-            throw new ValidationError(err.fields.map((f) => ({ ...f, message: `${f.message} (record ${String(row.id)})` })));
+            throw nameRowInRefusal(err, row.id);
           }
           throw err;
         }
@@ -3150,6 +3174,15 @@ function isMissing(v: unknown): boolean {
   return v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
 }
 
+/**
+ * Whether a `requiredWhen` field that is required now holds no value. An
+ * `address` is judged as `required` judges it, so one with no filled part is
+ * missing here too.
+ */
+function isMissingForRequiredWhen(def: ConditionalFieldDef, v: unknown): boolean {
+  return def.type === 'address' ? isEmptyForRequired({ type: def.type }, v) : isMissing(v);
+}
+
 /** True when any field declares a conditional rule that needs the merged/prior
  *  record to evaluate (so the engine fetches `previous` on update). Per-option
  *  `visibleWhen` counts too — a cascade predicate can reference an unchanged
@@ -3290,6 +3323,7 @@ function evaluateOptionVisibility(
   data: Record<string, unknown>,
   merged: Record<string, unknown>,
   previous: PreviousBinding,
+  timezone: string | undefined,
   currentUser: EvaluateRulesOptions['currentUser'],
   permissions: EvaluateRulesOptions['permissions'],
   errors: FieldValidationError[],
@@ -3300,7 +3334,7 @@ function evaluateOptionVisibility(
   const user = (currentUser ?? undefined) as any;
   for (const { name, def, value, opt } of pickedGatedOptions(fields, data)) {
     const res = ExpressionEngine.evaluate<boolean>(toExpression(opt.visibleWhen!), {
-      ...ruleScope(merged, previous),
+      ...ruleScope(merged, previous, timezone),
       user,
       // [#18783] What `current_user.can(object, verb)` is answered from. Passed
       // through as the engine resolved it: `undefined` leaves `can` loudly
@@ -3595,17 +3629,26 @@ function previousBinding(
  * because `EvalContext.previous` is typed for a row. `undefined` is simply
  * omitted, which is what leaves the root unbound.
  *
+ * `timezone` is the reference zone `today()`, `daysFromNow()` and `daysAgo()`
+ * name the calendar day of (ADR-0053 item 6): the write's
+ * `ExecutionContext.timezone`, handed over as it is, which is how a formula
+ * field and a default read it. A required argument, so a caller says
+ * `undefined` rather than leave it out: with no zone the engine names the UTC
+ * day, and so it does for a name it does not know.
+ *
  * Package-internal export: a declarative hook condition is evaluated in this
  * same scope (`hook-wrappers.ts`), so the two surfaces cannot drift apart on
- * what `previous` is.
+ * what `previous` is or on which day it is.
  */
 export function ruleScope(
   record: Record<string, unknown>,
   previous: PreviousBinding,
+  timezone: string | undefined,
   extra?: Record<string, unknown>,
 ): EvalContext {
-  if (previous === null) return { record, extra: { ...extra, previous: null } };
-  return { record, ...(previous ? { previous } : {}), ...(extra ? { extra } : {}) };
+  const zone = timezone === undefined ? {} : { timezone };
+  if (previous === null) return { record, ...zone, extra: { ...extra, previous: null } };
+  return { record, ...zone, ...(previous ? { previous } : {}), ...(extra ? { extra } : {}) };
 }
 
 /**
@@ -3771,7 +3814,7 @@ function evaluateRequiredWhenShown(
       prior = prior ? opts.formulaValues(prior).record as PreviousBinding : prior;
     }
     const res = ExpressionEngine.evaluate<boolean>(toExpression(pred), {
-      ...ruleScope(record, prior, extra),
+      ...ruleScope(record, prior, opts.timezone, extra),
       user,
       permissions: opts.permissions,
     });
@@ -3887,7 +3930,7 @@ export function evaluateValidationRules(
   // and update: what a predicate can read is the object's DECLARED shape, not
   // whatever subset of columns this driver happened to return.
   if (groundTruth) materializeDeclaredFields(merged, fields);
-  const ctx: RuleContext = { data, merged, previous, mode, logger: opts.logger, fields, messages: opts.messages, related: opts.related, advisory: false };
+  const ctx: RuleContext = { data, merged, previous, mode, logger: opts.logger, fields, messages: opts.messages, related: opts.related, timezone: opts.timezone, advisory: false };
 
   const errors: FieldValidationError[] = [];
   // [#22726] The advisory hits this evaluation returns — see the doc above.
@@ -3922,7 +3965,7 @@ export function evaluateValidationRules(
     for (const [name, def] of Object.entries(fields)) {
       const pred = def?.requiredWhen;
       if (!pred) continue;
-      const res = ExpressionEngine.evaluate<boolean>(toExpression(pred), ruleScope(merged, previous, parentExtra));
+      const res = ExpressionEngine.evaluate<boolean>(toExpression(pred), ruleScope(merged, previous, opts.timezone, parentExtra));
       if (!res.ok) {
         // [ADR-0137 D2] A `requiredWhen` that cannot be evaluated REFUSES the
         // write and names the field and the rule; nothing is persisted (the
@@ -3947,14 +3990,14 @@ export function evaluateValidationRules(
         errors.push(unevaluableFieldRuleError('requiredWhen', name, res.error, pred, fields, previous));
         continue;
       }
-      if (res.value === true && isMissing(merged[name])) {
+      if (res.value === true && isMissingForRequiredWhen(def, merged[name])) {
         // Pre-state check (update only; on insert the pre state complies
         // vacuously). If the predicate cannot be evaluated over the previous
         // record, treat the pre state as COMPLIANT — enforcement stays on
         // unless a legacy violation is proven.
         if (mode === 'update' && previous) {
-          const pre = ExpressionEngine.evaluate<boolean>(toExpression(pred), ruleScope(previous, previous, prevParentExtra));
-          const preViolated = pre.ok && pre.value === true && isMissing(previous[name]);
+          const pre = ExpressionEngine.evaluate<boolean>(toExpression(pred), ruleScope(previous, previous, opts.timezone, prevParentExtra));
+          const preViolated = pre.ok && pre.value === true && isMissingForRequiredWhen(def, previous[name]);
           if (preViolated) continue; // legacy rows rest
         }
         errors.push(buildFieldError({ field: name, code: 'required', def }, opts.messages));
@@ -3972,7 +4015,7 @@ export function evaluateValidationRules(
   // choice value whose option `visibleWhen` resolves cleanly to FALSE against the
   // merged record + `current_user`. Complements the client-side hiding, which is
   // not a security boundary.
-  evaluateOptionVisibility(fields, data, merged, previous, opts.currentUser, opts.permissions, errors, opts.logger, opts.messages);
+  evaluateOptionVisibility(fields, data, merged, previous, opts.timezone, opts.currentUser, opts.permissions, errors, opts.logger, opts.messages);
 
   // [#13889] Does this write move any BUSINESS field? A system write-back that
   // touches only platform-injected columns does not, so re-running the object's
@@ -4251,7 +4294,7 @@ function evaluateRule(rule: BaseRule, ctx: RuleContext): FieldValidationError | 
       return checkStateMachine(rule as StateMachineRule, ctx.mode, ctx.data, ctx.previous, ctx);
     case 'script':
     case 'cross_field':
-      return checkPredicate(rule as PredicateRule, ctx.merged, ctx.previous, failClosedLogger(ctx), ctx.messages, ctx.related, ctx.fields, ruleMessageValues(ctx));
+      return checkPredicate(rule as PredicateRule, ctx.merged, ctx.previous, ctx.timezone, failClosedLogger(ctx), ctx.messages, ctx.related, ctx.fields, ruleMessageValues(ctx));
     case 'format':
       return checkFormat(rule as FormatRule, ctx.data, ctx.logger, ctx.messages, ruleMessageValues(ctx));
     case 'json_schema':
@@ -4441,13 +4484,13 @@ function resolveOptionLabel(
       fields: {
         [fieldName]: {
           ...(picklist !== undefined ? { picklist } : {}),
-          options: [{ value, ...(declared.length > 0 ? { label: declared } : {}) }],
+          options: [{ value, ...(declared.length > 0 ? { label: option?.label } : {}) }],
         },
       },
     }, ctx);
     const fields = doc.fields as Record<string, { options?: Array<{ label?: unknown }> }> | undefined;
     const translated = fields?.[fieldName]?.options?.[0]?.label;
-    label = typeof translated === 'string' ? translated : undefined;
+    label = typeof translated === 'string' ? translated.trim() : undefined;
   }
   return typeof label === 'string' && label.length > 0 ? label : value;
 }
@@ -4997,6 +5040,11 @@ function readsAnOwnColumnItLacks(
  * predicate faulted — and the machine-readable half (`code`, `constraint`) is
  * the generic one, byte for byte.
  *
+ * [#44987] Two texts, as `DELETE_RESTRICTED` has two: `message` is the catalog's
+ * sentence for whoever deleted the record, in their language, naming the
+ * referencing object by its label; the diagnosis above is `developerMessage`.
+ * An object with no label of its own takes the sentence that names none.
+ *
  * The fault is attributed to the cleanup only when the missing key is a column
  * the rule reads through a reference AND the rule makes no own read that
  * faults — see {@link readsAnOwnColumnItLacks}. `record.status == 'x' &&
@@ -5013,6 +5061,7 @@ function referentialClearRefusal(
   previous: PreviousBinding,
   related: RelatedRecordBinding | undefined,
   fields: Record<string, ConditionalFieldDef> | undefined,
+  messages: ValidationMessageContext | undefined,
 ): FieldValidationError | null {
   const cause = related ? referentialClearCauses.get(related) : undefined;
   const missingKey = fault.constraint?.missingKey;
@@ -5050,9 +5099,18 @@ function referentialClearRefusal(
   const repair = cleared == null && traversed.has(field)
     ? `Guard the rule on \`${field}\` being set: ${referenceGuardRepair(field)}. Or change${deleteBehavior}`
     : `Change${deleteBehavior}`;
+  const dependentObject = objectDisplayLabel(referencingObject, cause.referencingObjectLabel, messages ?? {});
+  // A label equal to the API name is a label, and is named (as `DELETE_RESTRICTED` names it).
+  const unlabeled = dependentObject === referencingObject && !cause.referencingObjectLabel?.trim();
   return {
     ...fault,
-    message:
+    message: renderOperationMessage(
+      unlabeled
+        ? { messageKey: 'delete_cleanup_refused_opaque' }
+        : { messageKey: 'delete_cleanup_refused', params: { dependentObject } },
+      { locale: messages?.locale, translate: messages?.translate },
+    ),
+    developerMessage:
       `Cannot delete ${object} (${id}): the delete ${clears} on the ${referencingObject} records that`
       + ` reference it, and validation rule '${ruleName}' on ${referencingObject} could not be evaluated on`
       + ` that write — it reads ${reads.join(' and ')}, and a rule is given no related record while a`
@@ -5092,6 +5150,7 @@ function checkPredicate(
   rule: PredicateRule,
   record: Record<string, unknown>,
   previous: PreviousBinding,
+  timezone: string | undefined,
   logger: EvaluateRulesOptions['logger'],
   messages?: ValidationMessageContext,
   related?: RelatedRecordBinding,
@@ -5114,7 +5173,7 @@ function checkPredicate(
     record = scope.record;
   }
 
-  const result = ExpressionEngine.evaluate<boolean>(expr, ruleScope(record, previous));
+  const result = ExpressionEngine.evaluate<boolean>(expr, ruleScope(record, previous, timezone));
 
   if (!result.ok) {
     // Still logged — the operator needs the fault in the log even though the
@@ -5130,7 +5189,7 @@ function checkPredicate(
     );
     // [#20006] Same verdict; on a delete's reference cleanup, a text that names it.
     const onCleanup = expr.dialect === 'cel'
-      ? referentialClearRefusal(rule.name, expr, unevaluable, record, previous, related, fields)
+      ? referentialClearRefusal(rule.name, expr, unevaluable, record, previous, related, fields, messages)
       : null;
     return onCleanup ?? unevaluable;
   }
@@ -5301,7 +5360,7 @@ function checkConditional(
     if (!scope.ok) return traversalScopeRefusal(rule.name, '_record', scope, 'when-predicate', failClosedLogger(ctx));
     record = scope.record;
   }
-  const result = ExpressionEngine.evaluate<boolean>(expr, ruleScope(record, ctx.previous));
+  const result = ExpressionEngine.evaluate<boolean>(expr, ruleScope(record, ctx.previous, ctx.timezone));
 
   if (!result.ok) {
     failClosedLogger(ctx)?.warn?.(
@@ -5316,7 +5375,7 @@ function checkConditional(
     // [#20006] Same verdict; on a delete's reference cleanup, a text that names
     // it — the `when` reads through a reference as a condition does.
     const onCleanup = expr.dialect === 'cel'
-      ? referentialClearRefusal(rule.name, expr, unevaluable, record, ctx.previous, ctx.related, ctx.fields)
+      ? referentialClearRefusal(rule.name, expr, unevaluable, record, ctx.previous, ctx.related, ctx.fields, ctx.messages)
       : null;
     return onCleanup ?? unevaluable;
   }

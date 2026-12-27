@@ -18,8 +18,7 @@
  * objectui#11913.
  */
 
-import { ClockTimeValueSchema } from '@objectstack/spec/data';
-import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
+import { CLOCK_TIME_VALUE_PATTERN, REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 
 /**
  * Truthy tokens the server's boolean coercion accepts (`BOOL_TRUE`), compared
@@ -61,6 +60,38 @@ export const REFERENCE_IMPORT_TYPES: ReadonlySet<string> = new Set([
   ...REFERENCE_VALUE_TYPES,
   'reference',
 ]);
+
+// ── numbers (objectui#11814) ───────────────────────────────────────────────
+
+/** The only comma a numeric cell may carry: a thousands grouping of its integer part, which never begins with `0`. */
+const THOUSANDS_GROUPED_INTEGER = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?![\d,])[^,]*$/;
+
+/**
+ * A numeric cell read the way the server's `parseNumberCell` reads it, or
+ * `undefined` where the server answers `invalid_number`. It takes a thousands
+ * grouping, one leading currency symbol, a trailing percent sign and an
+ * accounting-style parenthesised negative, and nothing else.
+ *
+ * `Number()` did this job before and disagreed with the server both ways: it
+ * refused `1,234`, `$12` and `25%`, which the server takes, and took `0x10`,
+ * `Infinity` and `12.`, which the server refuses.
+ */
+export function parseImportNumber(cell: string): number | undefined {
+  let s = cell.trim();
+  if (s === '') return undefined;
+  let negative = false;
+  if (/^\(.*\)$/.test(s)) { negative = true; s = s.slice(1, -1).trim(); }
+  s = s.replace(/^[$¥€£￥]\s*/, '');
+  s = s.replace(/%$/, '').trim();
+  if (s.includes(',')) {
+    if (!THOUSANDS_GROUPED_INTEGER.test(s)) return undefined;
+    s = s.replace(/,/g, '');
+  }
+  if (s === '' || !/^[+-]?\d*\.?\d+(e[+-]?\d+)?$/i.test(s)) return undefined;
+  const n = Number(s);
+  if (!Number.isFinite(n)) return undefined;
+  return negative ? -n : n;
+}
 
 // ── dates (objectui#11889) ─────────────────────────────────────────────────
 //
@@ -212,8 +243,8 @@ export function isImportableDateCell(cell: string, kind: 'date' | 'datetime'): b
 // (`isUninterpretableTemporalComparand`), the rule the engine's write door
 // judges a `time` value by too, so a time of day it stores is never refused
 // after coercion. That rule takes a wall clock the spec's `ClockTimeValueSchema`
-// takes, which is imported rather than restated, because the spec publishes it
-// and the server reads that very schema. It also takes an instant in an ISO
+// takes: the pattern that schema is built from (`CLOCK_TIME_VALUE_PATTERN`) is
+// imported rather than restated, and the server reads that very schema. It also takes an instant in an ISO
 // 8601 spelling. It refuses a `{placeholder}` filter token, and none of the
 // three readings below can match one.
 
@@ -252,7 +283,7 @@ function isoCellKeepsTimeOfDay(s: string): boolean {
  */
 export function isImportableTimeCell(cell: string): boolean {
   const s = cell.trim();
-  return ClockTimeValueSchema.safeParse(s).success
+  return CLOCK_TIME_VALUE_PATTERN.test(s)
     || isoCellKeepsTimeOfDay(s)
     || yearFirstCellYear(s) !== undefined;
 }

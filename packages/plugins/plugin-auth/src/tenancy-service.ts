@@ -383,7 +383,6 @@ function resolveSinglePostureManyOrganizationsReport(
     + 'rows of every organization-stamped object while analytics and the driver still count them; and '
     + "system-context writes to any tenant-column object are refused 'ambiguous-organization'. TWO WAYS "
     + 'OUT, and this deployment has to pick one: (1) DECLARE A WALLED POSTURE — set '
-    + "OS_TENANCY_POSTURE=group (one shared dataset, organizations as membership boundaries) or "
     + "OS_TENANCY_POSTURE=isolated (the hard legal-entity wall) and install the "
     + "'@objectstack/organizations' package that ACTIVATES it, which turns the organizations this "
     + 'store already holds into real boundaries instead of undeclared ones; or (2) HOLD ONE '

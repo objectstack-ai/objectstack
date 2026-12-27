@@ -22,12 +22,16 @@
  * absent is left out, and that absent object is never asked by name (a 404 on
  * every open); (c) CONTROL: a dashboard the bundle does not hold is read from the
  * `dashboard` list, prefer-local, still without the whole object list.
+ *
+ * And objectstack#43577: the refresh pulse a write announces drops the bundle,
+ * which is `pending` until its reload lands; the drawn dashboard is not
+ * mounted again meanwhile (a remount closes the card its editor had open).
  */
 
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider, ActiveOrganizationStorage } from '@object-ui/auth';
 import type { AuthClient, AuthOrganization } from '@object-ui/auth';
@@ -38,17 +42,29 @@ vi.mock('@object-ui/plugin-designer', async (importOriginal) => ({
   EditAppPage: () => null,
   DashboardDesignPage: () => null,
 }));
+/** How many times the route's dashboard was mounted. */
+const drawn = vi.hoisted(() => ({ mounts: 0 }));
 // The widgets the view hands the renderer, by id.
 vi.mock('@object-ui/plugin-dashboard', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  DashboardRenderer: ({ schema }: { schema: { name: string; widgets?: Array<{ id: string }> } }) => (
-    <div data-testid="dashboard-widgets" data-dashboard={schema.name}>
-      {(schema.widgets ?? []).map((w) => w.id).join(',')}
-    </div>
-  ),
+  DashboardRenderer: function DashboardRendererStub({ schema }: { schema: { name: string; widgets?: Array<{ id: string }> } }) {
+    React.useEffect(() => {
+      drawn.mounts += 1;
+    }, []);
+    return (
+      <div data-testid="dashboard-widgets" data-dashboard={schema.name}>
+        {(schema.widgets ?? []).map((w) => w.id).join(',')}
+      </div>
+    );
+  },
 }));
 vi.mock('../../layout/ConsoleLayout', () => ({
-  ConsoleLayout: ({ children }: { children?: React.ReactNode }) => <div data-testid="console-layout">{children}</div>,
+  ConsoleLayout: ({ children }: { children?: React.ReactNode }) => (
+    <div data-testid="console-layout">
+      <Served />
+      {children}
+    </div>
+  ),
 }));
 vi.mock('../../chrome/CommandPalette', () => ({ CommandPalette: () => null }));
 // `useStudioEntryGate`: the dashboard page's Edit button reads it (objectstack#36372);
@@ -109,9 +125,15 @@ import { AppContent } from '../AppContent';
 // The draft preview bar under `AppContent` loads `@objectstack/lint` on first
 // use; paid here, at collection, never inside a clocked test window.
 import '@objectstack/lint';
+// The metadata editors' own dynamic loads, paid here for the same reason.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 // The route's lazy element, loaded at import so the first open does not race its chunk.
 import '../../views/DashboardView';
-import { MetadataProvider } from '../../providers/MetadataProvider';
+import { MetadataProvider, useMetadata } from '../../providers/MetadataProvider';
+import { useBundledItem } from '../../providers/bundledReads';
+import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 
 const CRM = 'app.crm';
 const OBJECTS = [
@@ -149,9 +171,12 @@ const SHARED = [
 interface Server {
   calls: string[];
   apps: unknown[];
+  dashboards: unknown[];
   bundleItems: () => Items;
+  /** Lands the bundle reload a refresh pulse started; `null` when none did. */
+  landReload: (() => void) | null;
 }
-const server: Server = { calls: [], apps: [], bundleItems: () => new Map() };
+const server: Server = { calls: [], apps: [], dashboards: [], bundleItems: () => new Map(), landReload: null };
 
 function itemsOf(byType: Record<string, unknown[]>): Items {
   const items: Items = new Map();
@@ -167,7 +192,20 @@ function itemsOf(byType: Record<string, unknown[]>): Items {
 
 function makeAdapter() {
   return {
-    clearCache: vi.fn(),
+    // As `AppBundleStore.clear()` does: the bundle in hand is dropped, and
+    // its reload stays on the wire until the case lands it.
+    clearCache: () => {
+      if (bundle.state.status !== 'ready') return;
+      bundle.state = {
+        status: 'pending',
+        settled: new Promise<void>((land) => {
+          server.landReload = () => {
+            bundle.state = { status: 'ready', items: server.bundleItems() };
+            land();
+          };
+        }),
+      };
+    },
     invalidateCache: vi.fn(),
     peekAppBundle: () => bundle.state,
     getObjectSchema(this: { getClient(): any }, name: string) {
@@ -185,7 +223,7 @@ function makeAdapter() {
                 ? `${type}?names=${options.names.join(',')}`
                 : type,
           );
-          const all = type === 'object' ? OBJECTS : type === 'app' ? server.apps : type === 'dashboard' ? [SALES, SERVICE, ...SHARED] : [];
+          const all = type === 'object' ? OBJECTS : type === 'app' ? server.apps : type === 'dashboard' ? server.dashboards : [];
           // The `?names=` door answers an absent name by leaving it out, never a 404.
           const items = options?.packageId
             ? all.filter((o: any) => o._packageId === options.packageId)
@@ -224,6 +262,17 @@ function authClient(): AuthClient {
   } as unknown as AuthClient;
 }
 
+/**
+ * What the provider serves, drawn in the layout around the route: a case waits
+ * here for an answer that has landed. It mounts with the app in hand, so its
+ * own read of the apps moves no read of the boot.
+ */
+function Served() {
+  const app = useMetadata().apps?.[0] as { label?: string } | undefined;
+  const sales = useBundledItem('dashboard', 'sales');
+  return <output data-testid="served">{`${app?.label} / ${sales.state === 'hit' ? sales.value.label : sales.state}`}</output>;
+}
+
 function boot(url: string) {
   render(
     <AuthProvider authUrl="/api/auth" client={authClient()}>
@@ -242,6 +291,8 @@ const objectCalls = () => server.calls.filter((c) => c === 'object' || c.startsW
 
 beforeEach(() => {
   server.calls = [];
+  server.landReload = null;
+  drawn.mounts = 0;
   server.apps = [
     {
       name: 'crm',
@@ -254,6 +305,7 @@ beforeEach(() => {
       ],
     },
   ];
+  server.dashboards = [SALES, SERVICE, ...SHARED];
   server.bundleItems = () => itemsOf({ object: [OBJECTS[0]], dashboard: [SALES, SERVICE] });
   bundle.state = { status: 'none' };
   localStorage.clear();
@@ -300,5 +352,49 @@ describe('a dashboard route reads from the app bundle and asks its widgets\' obj
 
     expect(server.calls).toContain('dashboard');
     expect(objectCalls()).not.toContain('object');
+  });
+});
+
+describe('the refresh pulse a write announces keeps the drawn dashboard mounted (objectstack#43577)', () => {
+  it('a bundled dashboard stays drawn, one mount, while the bundle reloads, and takes the reloaded document', async () => {
+    boot(`/apps/${CRM}/dashboard/sales`);
+    await waitFor(() => expect(screen.getByTestId('dashboard-widgets')).toHaveTextContent('pipeline,won'));
+    const node = screen.getByTestId('dashboard-widgets');
+
+    server.apps = [{ ...(server.apps[0] as object), label: 'CRM renamed' }];
+    act(() => emitMetadataRefresh());
+    // The pulse's re-read of the apps is drawn; the bundle is still on the wire.
+    await waitFor(() => expect(screen.getByTestId('served')).toHaveTextContent('CRM renamed'));
+    expect(bundle.state.status).toBe('pending');
+    expect(screen.queryByTestId('route-metadata-skeleton')).toBeNull();
+    expect(screen.getByTestId('dashboard-widgets')).toBe(node);
+
+    server.bundleItems = () => itemsOf({ object: [OBJECTS[0]], dashboard: [{ ...SALES, widgets: [SALES.widgets[0]] }, SERVICE] });
+    await act(async () => server.landReload!());
+    await waitFor(() => expect(screen.getByTestId('dashboard-widgets')).toHaveTextContent(/^pipeline$/));
+    expect(screen.getByTestId('dashboard-widgets')).toBe(node);
+    expect(drawn.mounts).toBe(1);
+    // It was never read from the list meanwhile.
+    expect(server.calls).not.toContain('dashboard');
+  });
+
+  it('so does one the bundle does not hold, read from the list, which refetches in place', async () => {
+    boot(`/apps/${CRM}/dashboard/shared`);
+    await waitFor(() => expect(screen.getByTestId('dashboard-widgets')).toHaveTextContent('ours'));
+    const node = screen.getByTestId('dashboard-widgets');
+
+    server.dashboards = [{ ...SHARED[1], widgets: [...SHARED[1].widgets, { id: 'added', type: 'metric', dataset: 'x' }] }];
+    act(() => emitMetadataRefresh());
+    // The list's refetch is drawn in place; the bundle is still on the wire.
+    await waitFor(() => expect(screen.getByTestId('dashboard-widgets')).toHaveTextContent('ours,added'));
+    expect(bundle.state.status).toBe('pending');
+    expect(screen.getByTestId('dashboard-widgets')).toBe(node);
+
+    server.bundleItems = () => itemsOf({ object: [OBJECTS[0]], dashboard: [{ ...SALES, label: 'Sales reloaded' }, SERVICE] });
+    await act(async () => server.landReload!());
+    // The reloaded bundle is drawn.
+    await waitFor(() => expect(screen.getByTestId('served')).toHaveTextContent('Sales reloaded'));
+    expect(screen.getByTestId('dashboard-widgets')).toBe(node);
+    expect(drawn.mounts).toBe(1);
   });
 });

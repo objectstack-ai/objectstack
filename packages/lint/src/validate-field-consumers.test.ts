@@ -2057,6 +2057,134 @@ describe('[#37502] validateFieldConsumers — a related list\'s columns are fiel
   });
 });
 
+describe('[#44475] validateFieldConsumers — a related column reads the lookup and the related field', () => {
+  /**
+   * `deal` points at `account`; both declare `industry`, so a credit on the
+   * wrong object shows. `spare` and `unused` are named by nothing.
+   */
+  const OBJECTS: AnyRec[] = [
+    {
+      name: 'deal',
+      fields: {
+        name: { type: 'text' },
+        industry: { type: 'text' },
+        account: { type: 'lookup', reference: 'account' },
+        spare: { type: 'lookup', reference: 'account' },
+        partners: { type: 'lookup', reference: 'account', multiple: true },
+        seller: { type: 'user' },
+        foreign: { type: 'lookup', reference: 'other_package_object' },
+      },
+    },
+    {
+      name: 'account',
+      fields: {
+        name: { type: 'text' },
+        industry: { type: 'text' },
+        region: { type: 'lookup', reference: 'region' },
+        unused: { type: 'text' },
+      },
+    },
+    { name: 'region', fields: { name: { type: 'text' }, code: { type: 'text' } } },
+  ];
+  const ALL = [
+    'account.industry', 'account.region', 'account.unused',
+    'deal.account', 'deal.foreign', 'deal.industry', 'deal.partners', 'deal.seller', 'deal.spare',
+    'region.code',
+  ];
+  const but = (...read: string[]) => ALL.filter((name) => !read.includes(name));
+  const reported = (s: AnyRec) => validateFieldConsumers(s).map((f) => `${f.object}.${f.field}`).sort();
+  const verdicts = (s: AnyRec) => Object.fromEntries(validateFieldConsumers(s).map((f) => [`${f.object}.${f.field}`, f.verdict]));
+
+  const data = { provider: 'object', object: 'deal' };
+  const withObject = (name: string, patch: AnyRec) => OBJECTS.map((o) => (o.name === name ? { ...o, ...patch } : o));
+  const component = (type: string, properties: AnyRec) => ({
+    objects: OBJECTS,
+    pages: [{ name: 'home', regions: [{ name: 'main', components: [{ type, properties }] }] }],
+  });
+  /** Wakes the rule where the list is on an object, and names no field. */
+  const probe = [{ name: 'probe', list: { data: { object: 'region' }, columns: [] } }];
+  type Columns = Array<string | AnyRec>;
+
+  /** Every list surface whose `columns` take both spellings. */
+  const SURFACES: Record<string, (columns: Columns) => AnyRec> = {
+    'a view\'s `list`': (columns) => ({ objects: OBJECTS, views: [{ name: 'deals', list: { type: 'grid', data, columns } }] }),
+    'a view\'s `listViews`, bound by the view': (columns) => ({
+      objects: OBJECTS,
+      views: [{ name: 'deals', object: 'deal', listViews: { mine: { type: 'grid', columns } } }],
+    }),
+    'a stored view item': (columns) => ({
+      objects: OBJECTS,
+      views: [{ name: 'deal.all', object: 'deal', viewKind: 'list', config: { type: 'grid', columns } }],
+    }),
+    'a flattened list overlay': (columns) => ({ objects: OBJECTS, views: [{ name: 'deal.all', object: 'deal', viewKind: 'list', columns }] }),
+    'an object\'s own `listViews`': (columns) => ({
+      objects: withObject('deal', { listViews: { all: { type: 'grid', columns } } }),
+      views: probe,
+    }),
+    'a list page\'s `interfaceConfig`': (columns) => ({
+      objects: OBJECTS,
+      pages: [{ name: 'deals', type: 'list', interfaceConfig: { source: 'deal', columns } }],
+    }),
+    'a page `object-grid`': (columns) => component('object-grid', { objectName: 'deal', columns }),
+    'a page `list-view`': (columns) => component('list-view', { data, columns }),
+    'a page `record:related_list`': (columns) => component('record:related_list', { objectName: 'deal', columns }),
+  };
+  /** The surfaces that take field-name strings only. */
+  const STRING_SURFACES: Record<string, (columns: string[]) => AnyRec> = {
+    'kanban cards': (columns) => ({ objects: OBJECTS, views: [{ name: 'deals', list: { type: 'kanban', data, columns: ['name'], kanban: { columns } } }] }),
+    'gallery cards': (visibleFields) => ({ objects: OBJECTS, views: [{ name: 'deals', list: { type: 'gallery', data, columns: ['name'], gallery: { visibleFields } } }] }),
+    'an object\'s `relatedLists` entry': (columns) => ({
+      objects: withObject('region', { relatedLists: [{ list: 'deal', columns }] }),
+      views: probe,
+    }),
+    'a placing group\'s `tableColumns`': (tableColumns) => ({
+      objects: withObject('region', { fieldGroups: [{ key: 'deals', label: 'Deals', relatedList: 'deal', tableColumns }] }),
+      views: probe,
+    }),
+  };
+
+  it('baseline: every field but the titles is reported when no column names one', () => {
+    expect(reported({ objects: OBJECTS, views: probe })).toEqual(ALL);
+  });
+
+  it.each(Object.entries(SURFACES))('%s: both spellings credit the lookup and the related field, nothing else', (_surface, stackOf) => {
+    for (const column of ['account.industry', { field: 'account.industry' }]) {
+      const name = typeof column === 'string' ? 'name' : { field: 'name' };
+      expect(reported(stackOf([name, column])), JSON.stringify(column)).toEqual(but('deal.account', 'account.industry'));
+    }
+  });
+
+  it.each(Object.entries(STRING_SURFACES))('%s: the lookup and the related field, nothing else', (_surface, stackOf) => {
+    expect(reported(stackOf(['name', 'account.industry']))).toEqual(but('deal.account', 'account.industry'));
+  });
+
+  it('a plain column still credits the listed object\'s own field', () => {
+    for (const stackOf of [...Object.values(SURFACES), ...Object.values(STRING_SURFACES)]) {
+      expect(reported(stackOf(['industry']))).toEqual(but('deal.industry'));
+    }
+  });
+
+  it('a related object this stack does not declare: the lookup is read all the same', () => {
+    expect(reported(SURFACES['a view\'s `list`'](['foreign.anything']))).toEqual(but('deal.foreign'));
+  });
+
+  it('a dotted column the list does not request reads nothing: the fields it names are carriers', () => {
+    const stackOf = SURFACES['a page `record:related_list`'];
+    expect(verdicts(stackOf(['account.region.code']))).toMatchObject({
+      'deal.account': 'carrier-only', 'account.region': 'carrier-only', 'region.code': 'carrier-only', 'account.industry': 'inert',
+    });
+    expect(verdicts(stackOf(['partners.industry']))).toMatchObject({ 'deal.partners': 'carrier-only', 'account.industry': 'carrier-only' });
+    expect(verdicts(stackOf(['seller.email']))).toMatchObject({ 'deal.seller': 'carrier-only' });
+    expect(verdicts(stackOf(['account.nope']))).toMatchObject({ 'deal.account': 'carrier-only' });
+  });
+
+  it('a table a `.custom` arrangement takes away names its columns as carriers', () => {
+    const stack = STRING_SURFACES['a placing group\'s `tableColumns`'](['industry']);
+    const objectExtensions = [{ extend: 'region', fieldGroups: [{ key: 'main', label: 'Main' }] }];
+    expect(verdicts({ ...stack, objectExtensions })).toMatchObject({ 'deal.industry': 'carrier-only' });
+  });
+});
+
 describe('[#22161] one-line verdicts — field-no-consumers, the same-name clause bounded', () => {
   /** `n` objects each declaring `description`, with a view naming only `owner`'s name field. */
   const sharedName = (n: number, carried = false): AnyRec => ({

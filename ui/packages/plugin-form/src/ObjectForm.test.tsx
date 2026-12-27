@@ -378,3 +378,58 @@ describe('ObjectForm draws a `_draftOnly` field disabled (objectstack#34807)', (
         expect(input('priority')?.disabled).toBe(false);
     });
 });
+
+describe('ObjectForm draws the unit picker for a unit field a quantity of the object names (objectstack#45200)', () => {
+    const machine = (quantity: Record<string, unknown>) => ({
+        name: 'machine',
+        fields: {
+            name: { type: 'text', label: 'Name' },
+            meter_unit: { type: 'text', label: 'Unit of the Meter' },
+            meter_value: {
+                type: 'number',
+                label: 'Meter Shows',
+                unitConfig: { unitMode: 'record', unitField: 'meter_unit' },
+                ...quantity,
+            },
+        },
+    });
+    const ROW = { id: 'm1', name: 'Press', meter_unit: 'KMT', meter_value: 12 };
+
+    async function draw(schema: Record<string, unknown>, quantity: Record<string, unknown>) {
+        const dataSource: any = {
+            getObjectSchema: vi.fn().mockResolvedValue(machine(quantity)),
+            findOne: vi.fn().mockResolvedValue(ROW),
+            find: vi.fn().mockResolvedValue({ data: [], total: 0 }),
+        };
+        render(
+            <ObjectForm
+                schema={{ type: 'object-form', objectName: 'machine', ...schema } as any}
+                dataSource={dataSource}
+            />,
+        );
+        return { unit: await screen.findByLabelText('Unit of the Meter'), name: screen.getByLabelText('Name') };
+    }
+
+    // The quantity a person may not type is not on the form, and still names the unit.
+    it.each([
+        ['the create page', { mode: 'create' }],
+        ['the edit page', { mode: 'edit', recordId: 'm1' }],
+        ['a create page with authored sections', { mode: 'create', sections: [{ label: 'S', fields: ['name', 'meter_unit'] }] }],
+        ['a create page whose form view redraws the field', { mode: 'create', customFields: [{ name: 'meter_unit', label: 'Unit of the Meter', type: 'text' }] }],
+    ])('%s, when the quantity is read-only', async (_page, schema) => {
+        const { unit, name } = await draw(schema, { readonly: true });
+        expect(unit.getAttribute('role')).toBe('combobox');
+        expect(name.tagName).toBe('INPUT');
+        expect(screen.queryByText('Meter Shows')).toBeNull();
+    });
+
+    it.each([
+        ['the create page', { mode: 'create' }],
+        ['the edit page', { mode: 'edit', recordId: 'm1' }],
+    ])('%s, when the quantity can be typed', async (_page, schema) => {
+        const { unit, name } = await draw(schema, {});
+        expect(unit.getAttribute('role')).toBe('combobox');
+        expect(name.tagName).toBe('INPUT');
+        expect(screen.getByText('Meter Shows')).toBeTruthy();
+    });
+});

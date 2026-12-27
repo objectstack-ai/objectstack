@@ -262,7 +262,7 @@ describe('install-local — `unmanaged` under a walled REQUESTED posture', () =>
     // (pinned in `package-unmanaged-install.test.ts`); at this door the
     // install-capability admission refuses such a boot first, so it is not a
     // case this suite can reach.
-    for (const posture of ['isolated', 'group']) {
+    for (const posture of ['isolated']) {
         it(`'${posture}': 409 UNMANAGED_INSTALL_WALLED_POSTURE naming the posture, the import never called, nothing written`, async () => {
             process.env.OS_TENANCY_POSTURE = posture;
             const h = await mount(dir);
@@ -347,6 +347,33 @@ describe('install-local — the `unmanaged` branch is the import, and nothing of
         const res = await h.install({ manifest: crm({ installModes: BOTH }), installMode: 'unmanaged' });
         expect(res.status, JSON.stringify(res.payload)).toBe(200);
         expect(res.payload.data.strippedLocks).toEqual(strippedLocks);
+    });
+
+    it('relays each change the copy made to an item it copied (`notes`), as the import states it', async () => {
+        const notes = [
+            { type: 'form', name: 'crm_contact_us', label: 'Contact us', code: 'form_public_link_removed', publicLink: 'contact-us' },
+        ];
+        const h = await mount(dir, {
+            importer: async (request: any) => ({
+                sourcePackageId: request.manifest.id,
+                targetPackageId: `${request.manifest.id}-copy`,
+                namespace: request.manifest.namespace,
+                copiedCount: 1,
+                copied: [{ type: 'form', name: 'crm_contact_us' }],
+                strippedLocks: [],
+                notes,
+            }),
+        });
+        const res = await h.install({ manifest: crm({ installModes: BOTH }), installMode: 'unmanaged' });
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect(res.payload.data.notes).toEqual(notes);
+    });
+
+    it('a copy that changed nothing answers no `notes` at all', async () => {
+        const h = await mount(dir);
+        const res = await h.install({ manifest: crm({ installModes: BOTH }), installMode: 'unmanaged' });
+        expect(res.status).toBe(200);
+        expect(res.payload.data).not.toHaveProperty('notes');
     });
 
     it('a copy that dropped no lock answers an empty `strippedLocks`', async () => {

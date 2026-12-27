@@ -11,9 +11,9 @@ alike. Their bullets were deduplicated on their full text, which leaves
 one touches only the private showcase example). Each entry is placed by
 `classifyReleaseBullet` in `scripts/release-github-releases.mjs`, the function
 that groups the GitHub Release body, so the five sections below use its five
-headings, in its order, and its counts: **244** need you to act, **38** are
-converted for you, **366** add capabilities, **9** declare a semantic change,
-and **595** are other fixes. The first four are listed in full, each line the
+headings, in its order, and its counts: **244** need you to act, **38** carry
+an `os migrate meta` entry, **366** add capabilities, **9** declare a semantic
+change, and **595** are other fixes. The first four are listed in full, each line the
 changeset's own summary with its commit and pull request; the CHANGELOG entry
 under that commit carries the before, the after and the fix. The 595 other
 fixes are counted by area and left to the CHANGELOGs. The areas are placed
@@ -39,8 +39,8 @@ its steps were run once, on one small app, by the
   A bare read of a name two packages hold is refused, naming each holder.
 - ⚠️ **A minor that breaks.** 282 of the 1,252 entries are declared breaking:
   89 graded `minor` because they narrow the metadata protocol, and 193 graded
-  `patch` under the level rule. 244 of them need you to act; 38 are converted
-  by `os migrate meta`. Read
+  `patch` under the level rule. 244 of them need you to act; 38 carry an
+  `os migrate meta` entry that lists what to check. Read
   [the version number](#the-version-number-is-not-the-signal).
 - **A deleted record goes to the recycle bin.** A by-id delete keeps its rows
   in `sys_recycle_bin` with a retention stamp (`25e1c1a`, #30780, ADR-0148);
@@ -502,16 +502,20 @@ to meet.
 - The screen-field contract names `number`, `currency` and `percent` as the numeric value domain the resume enforces (#30178) (`4be9734`, #30269)
 - The screen-field contract names `text`, `textarea`, `email`, `url` and `phone` as the string value domain the resume enforces (#31491) (`efbe1a0`, #31568)
 
-### 自动迁移 — converted for you by `os migrate meta` [#migrated-for-you]
+### 自动迁移 — listed for you by `os migrate meta` [#migrated-for-you]
 
 38 breaking entries carry an ADR-0087 registration on the protocol-18 step,
-38 registry ids between them, and `os migrate meta` does each one: it converts
-what has one meaning and lists the rest for you. A live author of a narrowing
-is refused at parse, with the prescription. `os migrate meta --from 17` lists
-the edits for your sources (`--write` applies the ones it can trace to one
-literal), and `os migrate meta --stored` lists and rewrites a deployment's
-stored rows. The CHANGELOG entry says, for each, what is converted and what is
-left to you.
+38 registry ids between them. None of them is a conversion: 18.4.0 adds none, so
+`os migrate meta` rewrites nothing for this release and lists each entry for you
+to act on by hand. A live author of a narrowing is refused at parse, with the
+prescription. `os migrate meta --from 17` lists every entry of the protocol-18
+step, the ones earlier 18.x releases added included; the ids in the last column
+are this release's, except where a row says it shipped earlier. The CHANGELOG
+entry says, for each, what is left to you.
+
+**On an app already on 18, do not add `--write` to it**: it has nothing to write
+for this release, and it would change how some flows branch
+([why](/docs/releases/v18/18-1#migrate-meta-on-18)).
 
 | Change | ADR-0087 id |
 | :--- | :--- |
@@ -1132,8 +1136,12 @@ step names the entry it comes from.
 ```bash
 os validate
 os build
-os migrate meta --from 17     # the protocol-18 step, with this release's entries
+os migrate meta --from 17     # lists the protocol-18 step; no --write on an 18 app
 ```
+
+`--from 17` lists the whole protocol-18 step, this release's entries among
+them. **On an app already on 18, do not add `--write`**: it would also change
+how some flows branch ([why](/docs/releases/v18/18-1#migrate-meta-on-18)).
 
 Fix each refusal with its line in [需手动处理](#action-required) or
 [自动迁移](#migrated-for-you). The ones an app is most likely to meet:
@@ -1204,7 +1212,7 @@ Fix each refusal with its line in [需手动处理](#action-required) or
   may print a `DATABASE_ERROR … no such column: permission_set_package` line
   before a correct plan (#33105, O2).
 - **Run `os migrate meta --stored`** to list and rewrite the stored rows the
-  conversions touch.
+  conversions of earlier releases touch; 18.4.0 adds none.
 - **Run `os migrate stored-references` with the deployment's composition**:
   `--dev` for an app served by `os dev`, or the `--preset` the deployment
   boots `os serve` with, and the deployment's `OS_AUTH_SECRET` in the

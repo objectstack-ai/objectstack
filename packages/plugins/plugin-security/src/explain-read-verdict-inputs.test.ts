@@ -337,12 +337,12 @@ describe('the read depth: explain stamps it the way step 2.6 does', () => {
     // One variable: `__readScope` stamped on the explained context. The find
     // path overwrites any such key before plugin-sharing reads it, so it
     // refuses; explain must not be widened by it either.
-    const forged = { ...REPORTER_CTX, __readScope: 'org' };
+    const forged = { ...REPORTER_CTX, __readScope: { scope: 'org' } };
     await expectCell(await makeStack(), 'unshared', forged, false);
   });
 
   it('a depth the CALLER brings does not decide — explain computes it, as step 2.6 overwrites it (narrowing)', async () => {
-    const forged = { ...HR_CTX, __readScope: 'own' };
+    const forged = { ...HR_CTX, __readScope: { scope: 'own' } };
     await expectCell(await makeStack(), 'unshared', forged, true);
   });
 });

@@ -5,6 +5,7 @@
  */
 
 import React from 'react';
+import { cn } from '@object-ui/components';
 import { useRelatedRecordActions, RelatedRecordActionsProvider } from '@object-ui/react';
 import { resolveRecordPointer } from '@object-ui/fields';
 import { RecordPointerCell, type RecordPointerSource } from './RecordPointerCell';
@@ -125,8 +126,15 @@ export const LinkCell: React.FC<{
    * through to the row. Absent / `true` ⇒ the link, as before.
    */
   opens?: boolean;
+  /**
+   * The column's resolved alignment (objectstack#42846). The cell's own
+   * `text-right` cannot move the link inside the flex row a `trailing` node
+   * brings, so a number column drew its value at the left under a header at
+   * the right. Read only with `trailing`: without it the text follows the cell.
+   */
+  align?: 'left' | 'center' | 'right';
   children: React.ReactNode;
-}> = ({ trailing, opens, ...link }) => {
+}> = ({ trailing, opens, align, ...link }) => {
   const own = opens === false
     ? <span className={link.wrap ? PLAIN_CELL_CLASS_WRAP : PLAIN_CELL_CLASS}>{link.children}</span>
     : <RecordLink {...link} />;
@@ -134,7 +142,14 @@ export const LinkCell: React.FC<{
   // The link keeps its own one-line clamp: its box may shrink (`min-w-0`),
   // the trailing node never does.
   return (
-    <span className="flex min-w-0 max-w-full items-center gap-1" data-testid="link-cell-trailing">
+    <span
+      className={cn(
+        'flex min-w-0 max-w-full items-center gap-1',
+        align === 'right' && 'justify-end',
+        align === 'center' && 'justify-center',
+      )}
+      data-testid="link-cell-trailing"
+    >
       <span className="min-w-0">{own}</span>
       {trailing}
     </span>

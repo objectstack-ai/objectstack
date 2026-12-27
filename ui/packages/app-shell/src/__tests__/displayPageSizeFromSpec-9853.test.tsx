@@ -43,26 +43,21 @@ const { STUB_DISPLAY_DEFAULT, probe } = vi.hoisted(() => ({
   probe: { factoryRan: false, realDefault: undefined as unknown },
 }));
 
-vi.mock('@objectstack/spec/ui', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@objectstack/spec/ui')>();
+vi.mock('@objectstack/spec/browser-safe', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@objectstack/spec/browser-safe')>();
   probe.factoryRan = true;
-  probe.realDefault = actual.PaginationConfigSchema.parse({}).pageSize;
-  return {
-    ...actual,
-    PaginationConfigSchema: actual.PaginationConfigSchema.extend({
-      pageSize: actual.PaginationConfigSchema.shape.pageSize.unwrap().default(STUB_DISPLAY_DEFAULT),
-    }),
-  };
+  probe.realDefault = actual.LIST_VIEW_DEFAULT_PAGE_SIZE;
+  return { ...actual, LIST_VIEW_DEFAULT_PAGE_SIZE: STUB_DISPLAY_DEFAULT };
 });
 
-import { PaginationConfigSchema } from '@objectstack/spec/ui';
+import { LIST_VIEW_DEFAULT_PAGE_SIZE } from '@objectstack/spec/browser-safe';
 import { ObjectGrid } from '@object-ui/plugin-grid';
 import { ListView } from '@object-ui/plugin-list';
 import { ObjectKanban } from '@object-ui/plugin-kanban';
 import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
 
 /** The protocol's answer, read the way the renderers read it. */
-const SPEC_DISPLAY_DEFAULT: number = PaginationConfigSchema.parse({}).pageSize;
+const SPEC_DISPLAY_DEFAULT: number = LIST_VIEW_DEFAULT_PAGE_SIZE;
 
 /**
  * The fetch batch of every unpaged list view and of the board. Spelled by

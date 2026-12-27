@@ -181,7 +181,7 @@ describe("[#38997] the console's edit dialog under the host's closed lock (ADR-0
     await drawn();
     await waitFor(() => expect(locked()).toEqual({ title: true, summary: true }));
     expect(notice()?.getAttribute('data-affordance')).toBe('closed');
-    expect(notice()?.textContent).toBe("This record is closed, so it can't be changed.");
+    expect(notice()?.textContent).toBe("This record can't be changed or deleted in its current status.");
     expect(saveButtons()).toBe(0);
   });
 });

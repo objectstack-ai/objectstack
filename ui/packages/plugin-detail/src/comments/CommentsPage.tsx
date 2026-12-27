@@ -278,12 +278,12 @@ export const CommentsPage: React.FC<CommentsPageProps> = ({
         <button
           ref={backRef}
           type="button"
-          className={cn(HEADER_BUTTON, 'max-w-full justify-start gap-0.5 justify-self-start pr-2 text-sm font-medium')}
+          className={cn(HEADER_BUTTON, 'max-w-full justify-start gap-0.5 justify-self-start pe-2 text-sm font-medium')}
           onClick={onBack}
           title={t('detail.goBack')}
           data-comments-page-back=""
         >
-          <ChevronLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <ChevronLeft className="h-5 w-5 shrink-0 rtl:rotate-180" aria-hidden="true" />
           <span className="truncate">{inThread ? t('detail.comments') : backLabel}</span>
         </button>
         {/* A host's title can be long (a record's name): it is held to half

@@ -35,7 +35,7 @@ import React from 'react';
 const captured = vi.hoisted(() => ({ data: [] as any[] }));
 
 vi.mock('../PivotTable', () => ({
-  PivotTable: ({ schema }: any) => {
+  OrderedPivotTable: ({ schema }: any) => {
     captured.data.push(schema.data);
     return <div data-testid="pivot">{(schema.data ?? []).map((r: any, i: number) => <span key={i}>{String(r.stage)}</span>)}</div>;
   },

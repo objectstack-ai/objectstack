@@ -100,7 +100,10 @@ export function adoptRecordChangeChain(chain: RecordChangeChain | undefined): vo
   if (scope) scope.chain = deepestRecordChangeChain([scope.chain, chain]);
 }
 
-/** A stored chain, as an object or as JSON text; a value of any other shape is none. */
+/**
+ * A stored chain, as an object or as JSON text. A value of any other shape is
+ * none, and so is a depth that is not a whole number of at least 1.
+ */
 export function readRecordChangeChain(value: unknown): RecordChangeChain | undefined {
   let stored = value;
   if (typeof stored === 'string') {
@@ -112,6 +115,7 @@ export function readRecordChangeChain(value: unknown): RecordChangeChain | undef
   }
   if (stored === null || typeof stored !== 'object') return undefined;
   const { depth, flows, at } = stored as Partial<RecordChangeChain>;
-  if (typeof depth !== 'number' || typeof at !== 'number' || !Array.isArray(flows)) return undefined;
+  if (typeof depth !== 'number' || !Number.isInteger(depth) || depth < 1) return undefined;
+  if (typeof at !== 'number' || !Array.isArray(flows)) return undefined;
   return { depth, flows, at };
 }

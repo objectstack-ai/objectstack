@@ -21,6 +21,8 @@ export type {
     ReplayGuard,
     ReplayGuardDecision,
 } from './db-job-adapter.js';
+// What the exported adapters' `holdRun()` answers; exported to be nameable, as above.
+export type { RunHoldAnswer } from './scheduled-fire.js';
 // JobRunRetention was retired (ADR-0057): sys_job_run declares a `lifecycle`
 // window and the platform LifecycleService is the one sweeper.
 export { runWithPolicy, JobTimeoutError } from './run-with-policy.js';

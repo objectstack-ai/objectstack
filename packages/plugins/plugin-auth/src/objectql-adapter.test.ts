@@ -765,6 +765,33 @@ describe('an unbounded ssoProvider read reads every row (the 100-row factory def
     ]);
   });
 
+  it('the sessions of an account and the tokens of a session are read whole, ended sessions left out by the store', async () => {
+    const { engine, ctx } = await boot(0);
+    const find = vi.spyOn(engine as any, 'find');
+    await ctx.adapter.findMany({ model: 'session', where: [{ field: 'userId', value: 'usr_1' }] });
+    await ctx.adapter.findMany({ model: 'session', where: [{ field: 'token', value: 'tok_1' }], limit: 1 });
+    await ctx.adapter.findMany({ model: 'user', where: [{ field: 'id', value: 'usr_1' }] });
+    expect(find.mock.calls.map(([name, q]: any) => [name, q.where, q.limit])).toEqual([
+      ['sys_session', { user_id: 'usr_1', revoked_at: null }, 2_147_483_647],
+      ['sys_session', { token: 'tok_1', revoked_at: null }, 1],
+      ['sys_user', { id: 'usr_1' }, 100],
+    ]);
+  });
+
+  it('an update naming its rows by a long list of ids reads them a bounded number at a time, and writes each once', async () => {
+    const { engine, ctx } = await boot(0);
+    const ids = Array.from({ length: 1_201 }, (_, i) => `at_${i}`);
+    engine.tables.set('sys_oauth_access_token', [...ids, 'at_other'].map((id) => ({ id })));
+    const find = vi.spyOn(engine as any, 'find');
+    const update = vi.spyOn(engine as any, 'update');
+    const written = await ctx.adapter.updateMany({
+      model: 'oauthAccessToken', where: [{ field: 'id', operator: 'in', value: ids }], update: { revoked: new Date() },
+    });
+    expect(written).toBe(ids.length);
+    expect(find.mock.calls.map(([, q]: any) => q.where.id.$in.length)).toEqual([500, 500, 201]);
+    expect(update.mock.calls.map(([, row]: any) => row.id)).toEqual(ids);
+  });
+
   it('the organization plugin\'s own models are read whole too, each in one read', async () => {
     const engine = createMemoryEngine();
     const adapter = createObjectQLAdapterFactory(engine as any)({

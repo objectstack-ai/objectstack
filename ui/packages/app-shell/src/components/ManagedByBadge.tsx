@@ -114,14 +114,8 @@ interface Variant {
  * ADR-0103 needed is gone — objectstack#3355 made the writable half a real
  * bucket (`system-data`), so the variant map is once again 1:1 with the union
  * and a new bucket is a compile error to miss.
- *
- * `synced` (objectstack ADR-0153 D4) is left out on purpose and draws no badge
- * yet: its read-only rendering, copy and translations are the Studio child of
- * that ADR, and borrowing another bucket's note would tell the reader something
- * false (`engine-owned`'s says rows appear when actions run). Its buttons are
- * already closed: the affordance matrix comes from the spec.
  */
-type VariantKey = Exclude<Bucket, 'platform' | 'synced'>;
+type VariantKey = Exclude<Bucket, 'platform'>;
 
 const VARIANTS: Record<VariantKey, Variant> = {
   config: {
@@ -151,6 +145,12 @@ const VARIANTS: Record<VariantKey, Variant> = {
     title: 'Platform-defined, admin-writable',
     body: () =>
       "This object's schema is defined by the platform, but its rows are yours to create and edit here. Who may write is governed by delegated administration and record-level security, not by this badge.",
+  },
+  // objectstack ADR-0153 D4 — business data a sync writes. On a record its reader is told so in words ({@link SyncedRecordNote}).
+  synced: {
+    i18nKey: 'synced',
+    title: 'Synced from another system',
+    body: () => 'A sync writes these records, so they are read-only here. Change them in the source system; the next sync brings the change over.',
   },
   'append-only': {
     i18nKey: 'appendOnly',
@@ -249,6 +249,21 @@ export function ManagedByBadge({ managedBy: managedByProp, object, label, classN
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
+  );
+}
+
+/**
+ * objectstack#32064 — why a synced record offers no Edit and where it is
+ * changed, in one line of text for everybody who reads it: the badge is an
+ * authoring aid, and its tooltip needs a pointer.
+ */
+export function SyncedRecordNote({ managedBy }: { managedBy: unknown }) {
+  const { t } = useObjectTranslation();
+  if (managedBy !== 'synced') return null;
+  return (
+    <p className="shrink-0 border-b bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground" data-testid="synced-record-note">
+      {t('managedByBadge.synced.note', { defaultValue: 'Synced from another system, read-only here. Edit it there' })}
+    </p>
   );
 }
 

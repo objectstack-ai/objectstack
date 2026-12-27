@@ -39,7 +39,11 @@
  */
 
 import { RuntimeCreateTaken, isCreateConflict, isRuntimeCreateTaken } from './runtimeCreateTaken.js';
-import { stripReadDecorations } from '@objectstack/spec/browser-safe';
+import {
+  ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+  isOrganizationCustomizationMetadataType,
+  stripReadDecorations,
+} from '@objectstack/spec/browser-safe';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { slugify } from './metadata-admin/createDerive.js';
 import {
@@ -50,8 +54,13 @@ import {
   loadDraftPinSchemas,
   type DraftPinSchemas,
 } from './metadata-admin/draftVersionGuard.js';
-import { ensureCustomizationPackage, fetchListedPackageManifests } from './studio-design/packages-io.js';
-import { listedCustomizationPairOf, listedPackageVersion, type ListedPackageManifest } from './studio-design/packages-io.js';
+import {
+  customerPackageOf,
+  ensureCustomizationPackage,
+  ensureOrganizationCustomizationPackage,
+} from './studio-design/packages-io.js';
+import { listedCustomizationPairOf, listedPackageVersion, type ListedPackageSummary } from './studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from './studio-design/packageSummaryRead.js';
 import { overrideDraftBody } from './studio-design/customizeOverride.js';
 import { takeBackOwnDraft } from './inPlacePublishPin.js';
 
@@ -202,21 +211,21 @@ export interface RuntimeCreateApp {
   askPackage: (request: { preselect?: string | null; type?: string }) => Promise<string | null>;
 }
 
-/** The two package doors {@link resolveRuntimeCreatePackage} asks. */
+/** The package doors {@link resolveRuntimeCreatePackage} asks. */
 export interface RuntimeCreatePackageDoors {
   /** Every listed package by id, with the server's `writable` verdict and its manifest. */
   listPackages: () => Promise<ReadonlyMap<string, { writable: boolean; manifest?: Record<string, unknown> }>>;
   /** `POST /packages/:base/ensure-customization`: the base's pair, created on first use. */
   ensureCustomization: (basePackageId: string) => Promise<{ packageId: string; writable: boolean }>;
+  /** `POST /packages/ensure-organization-customization`: the organization customization package, created on first use. */
+  ensureOrganizationCustomization: () => Promise<{ packageId: string; writable: boolean }>;
 }
 
 const PACKAGE_DOORS: RuntimeCreatePackageDoors = {
-  listPackages: fetchListedPackageManifests,
+  listPackages: fetchListedPackageSummaries,
   ensureCustomization: ensureCustomizationPackage,
+  ensureOrganizationCustomization: ensureOrganizationCustomizationPackage,
 };
-
-/** Manifest scopes of the packages the platform itself ships (ADR-0016 §3.8). */
-const KERNEL_SCOPES = new Set(['system', 'cloud']);
 
 /**
  * Where {@link resolveRuntimeCreatePackage} says a console create goes:
@@ -225,9 +234,9 @@ const KERNEL_SCOPES = new Set(['system', 'cloud']);
  *    creates one (objectstack#38149); `preselect` is the app's package when
  *    the list names it as writable, else none;
  *  - `refused` — no pick could take it: the app is a system app, whose
- *    package the platform ships and which no customization package can hold
- *    (`system-app`, decisions Q-b of topic objectstack#37424, answered C), or
- *    the ensure door refuses this caller itself (`caller-refused`, a walled
+ *    package the platform ships, and the organization customization package
+ *    does not take the type (`system-app`: a report, decisions Q-b of topic
+ *    objectstack#37424, answered C), or the ensure door refuses this caller itself (`caller-refused`, a walled
  *    deployment's tenant administrator, `403`), carrying the door's reason.
  */
 export type RuntimeCreatePackage =
@@ -246,9 +255,14 @@ export type RuntimeCreatePackage =
  * objectstack#38149 — when neither can be had, the create is no longer saved
  * naming no package. Outside any app, for an app whose package is not listed,
  * or where the ensure door refuses the base, the person is asked
- * (`kind: 'ask'`). A system app (a kernel-scoped package) and a refusal of the
- * caller by the ensure door (`403`) are refused instead, because no pick
- * would be taken there either (`kind: 'refused'`).
+ * (`kind: 'ask'`). A refusal of the caller by the ensure door (`403`) is
+ * refused instead, because no pick would be taken there either
+ * (`kind: 'refused'`).
+ *
+ * objectstack#42776 — a system app (a kernel-scoped package) has no pair: what
+ * a customer adds to it is saved into the organization customization package
+ * ({@link customerPackageOf}), asked of its own ensure door the same way. A
+ * type that package does not take is refused, and neither door is asked.
  */
 export async function resolveRuntimeCreatePackage(
   appPackageId: string | null | undefined,
@@ -266,11 +280,13 @@ export async function resolveRuntimeCreatePackage(
   }
   if (!listed) return { kind: 'ask', preselect: null };
   if (listed.writable) return { kind: 'package', packageId: appPackageId };
-  const scope = listed.manifest?.scope;
-  if (typeof scope === 'string' && KERNEL_SCOPES.has(scope)) return { kind: 'refused', reason: 'system-app' };
+  const organization = customerPackageOf(listed, appPackageId) === ORGANIZATION_CUSTOMIZATION_PACKAGE_ID;
+  if (organization && !isOrganizationCustomizationMetadataType(type)) return { kind: 'refused', reason: 'system-app' };
   try {
-    const pair = await doors.ensureCustomization(appPackageId);
-    return pair.writable ? { kind: 'package', packageId: pair.packageId } : { kind: 'ask', preselect: null };
+    const custom = organization
+      ? await doors.ensureOrganizationCustomization()
+      : await doors.ensureCustomization(appPackageId);
+    return custom.writable ? { kind: 'package', packageId: custom.packageId } : { kind: 'ask', preselect: null };
   } catch (err) {
     if ((err as { status?: unknown } | null)?.status === 403) {
       return { kind: 'refused', reason: 'caller-refused', message: err instanceof Error ? err.message : String(err) };
@@ -846,7 +862,7 @@ export type InPlaceSaveTarget =
 
 /** The two package doors an in-page editor asks: the list to read, the ensure door to write. */
 export interface InPlaceSaveTargetDoors {
-  listPackages: () => Promise<ReadonlyMap<string, Pick<ListedPackageManifest, 'writable' | 'manifest'>>>;
+  listPackages: () => Promise<ReadonlyMap<string, Pick<ListedPackageSummary, 'writable' | 'manifest'>>>;
   ensureCustomization: (basePackageId: string) => Promise<{ packageId: string; writable: boolean }>;
 }
 
@@ -856,7 +872,7 @@ export type DashboardSaveTarget = InPlaceSaveTarget;
 export type DashboardSaveTargetDoors = InPlaceSaveTargetDoors;
 
 const IN_PLACE_TARGET_DOORS: InPlaceSaveTargetDoors = {
-  listPackages: fetchListedPackageManifests,
+  listPackages: fetchListedPackageSummaries,
   ensureCustomization: ensureCustomizationPackage,
 };
 
@@ -866,7 +882,7 @@ export async function resolveInPlaceEditTarget(
   doors: Pick<InPlaceSaveTargetDoors, 'listPackages'> = IN_PLACE_TARGET_DOORS,
 ): Promise<InPlaceEditTarget> {
   if (!ownerPackageId) return { kind: 'unbound' };
-  let listed: ReadonlyMap<string, Pick<ListedPackageManifest, 'writable' | 'manifest'>>;
+  let listed: ReadonlyMap<string, Pick<ListedPackageSummary, 'writable' | 'manifest'>>;
   try {
     listed = await doors.listPackages();
   } catch (err) {
@@ -875,7 +891,7 @@ export async function resolveInPlaceEditTarget(
   const owner = listed.get(ownerPackageId);
   if (!owner) return { kind: 'refused', reason: `The package '${ownerPackageId}' is not listed.` };
   if (owner.writable) return { kind: 'package', packageId: ownerPackageId };
-  const manifests = listed as ReadonlyMap<string, ListedPackageManifest>;
+  const manifests = listed as ReadonlyMap<string, ListedPackageSummary>;
   return {
     kind: 'customization',
     base: ownerPackageId,

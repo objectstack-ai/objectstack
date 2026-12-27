@@ -36,7 +36,9 @@ import { CONSUMER_INSTALLABLE_TYPES } from '../kernel/plugin.zod';
  * members an organization invites; a package that declares none reaches no invited
  * member until an admin assigns a set to each person. Lint rule
  * `security-anchor-high-privilege` refuses an `isDefault` set that is not anchor-safe;
- * no gate refuses a package that declares none, or more than one.
+ * no gate refuses a package that declares none, or more than one. An anchor-safe set
+ * may let a member delete the records they own (`allowDeleteOwn`, with
+ * `allowRestoreOwnDeleted` for the restore); it never carries `allowDelete`.
  *
  * ## Platform Management Flow
  * ```
@@ -336,7 +338,8 @@ export const MarketplaceListingSchema = lazySchema(() => z.object({
    * Locale-keyed overrides for `name`, `tagline`, `description`, and
    * screenshot captions. See {@link PackageTranslationsSchema}.
    *
-   * Resolution: requested-locale → language-only → `en` → base column.
+   * Resolution: the requested locale, then a key that means the same platform
+   * language, then the language's own keys, then `en`, then the base column.
    */
   translations: PackageTranslationsSchema.optional()
     .describe('Locale-keyed overrides for name / tagline / description / screenshot captions'),

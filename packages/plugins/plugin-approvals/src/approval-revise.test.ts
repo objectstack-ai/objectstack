@@ -693,14 +693,17 @@ describe('Send back for revision (ADR-0044)', () => {
    * (it cannot park there); before the fix both doors then refused `a` as
    * superseded for good, with the run parked and nothing able to move it.
    */
-  describe('a parallel sibling does not supersede a returned request (#42184)', () => {
+  describe('a parallel branch does not supersede a returned request (#42184, #42873)', () => {
     const approval = (id: string) => ({ id, type: 'approval', label: id, config: { approvers: [{ type: 'user', value: 'u1' }] } });
     const edge = (source: string, target: string, label?: string, type?: string) =>
       ({ id: `${source}_${target}_${label ?? ''}`, source, target, ...(label ? { label } : {}), ...(type ? { type } : {}) });
     const submitter = asUser('submitter');
 
-    /** `a` returned with its run in the window, and the slower branch's `b` opened after it. */
-    async function returnedBesideSibling() {
+    /**
+     * `a` returned with its run in the window, and the slower branch's request
+     * opened after it: on its own step `b`, or on `a` too (#42873).
+     */
+    async function returnedBesideSibling(step: 'a' | 'b' = 'b') {
       let open!: () => void;
       const gate = new Promise<void>((resolve) => { open = resolve; });
       automation.registerNodeExecutor({
@@ -709,16 +712,16 @@ describe('Send back for revision (ADR-0044)', () => {
       const flow = {
         name: 'stored_fan_out', label: 'Stored fan-out', type: 'autolaunched',
         nodes: [
-          { id: 'start', type: 'start', label: 'Start' }, approval('a'), approval('b'),
+          { id: 'start', type: 'start', label: 'Start' }, approval('a'), ...(step === 'b' ? [approval('b')] : []),
           { id: 'slow', type: 'gate', label: 'Slow' },
           { id: 'window', type: APPROVAL_REVISE_NODE_TYPE, label: 'Window' },
           { id: 'end', type: 'end', label: 'End' },
         ],
         edges: [
-          edge('start', 'a'), edge('start', 'slow'), edge('slow', 'b'),
+          edge('start', 'a'), edge('start', 'slow'), edge('slow', step),
           edge('a', 'end', 'approve'), edge('a', 'end', 'reject'), edge('a', 'window', 'revise'),
           edge('window', 'a', 'resubmit', 'back'),
-          edge('b', 'end', 'approve'), edge('b', 'end', 'reject'),
+          ...(step === 'b' ? [edge('b', 'end', 'approve'), edge('b', 'end', 'reject')] : []),
         ],
       };
       // No new flow of this shape is accepted; a stored one arms with a finding.
@@ -733,7 +736,7 @@ describe('Send back for revision (ADR-0044)', () => {
       expect(a.flow_node_id).toBe('a');
       await service.sendBack(a.id, { actorId: 'u1' }, asUser('u1'));
       open();
-      const siblings = () => fake.find('sys_approval_request', { where: { flow_run_id: a.flow_run_id, flow_node_id: 'b' } });
+      const siblings = () => fake.find('sys_approval_request', { where: { flow_run_id: a.flow_run_id, id: { $ne: a.id } } });
       await vi.waitFor(async () => { expect((await siblings()).map((r: any) => r.status)).toEqual(['recalled']); });
       const [b] = await siblings();
       expect(automation.listSuspendedRuns()).toMatchObject([{ runId: a.flow_run_id, nodeId: 'window' }]);
@@ -763,6 +766,30 @@ describe('Send back for revision (ADR-0044)', () => {
       const { a, runId } = await returnedBesideSibling();
       const out = await service.recall(a.id, { actorId: 'submitter' }, submitter);
       expect(out.request.status).toBe('recalled');
+      expect((await automation.getRun(runId))?.status).toBe('cancelled');
+    });
+
+    it('a second branch into the SAME step: the returned request is resubmitted into its next round (#42873)', async () => {
+      const { a, b, runId } = await returnedBesideSibling('a');
+      expect(b, 'newer, on the same step, closed by nobody as it opened').toMatchObject({ flow_node_id: 'a', status: 'recalled' });
+      expect(String(b.created_at) > String(a.created_at)).toBe(true);
+      expect(await served(a.id)).toEqual([false, false]);
+
+      expect((await service.resubmit(a.id, { actorId: 'submitter' }, submitter)).resumed).toBe(true);
+      const next = await pendingReq();
+      expect(next).toMatchObject({ flow_run_id: runId, flow_node_id: 'a' });
+      // A real later round supersedes it, on both doors and both reads.
+      expect(await served(a.id)).toEqual([true, true]);
+      await expect(service.resubmit(a.id, { actorId: 'submitter' }, submitter)).rejects.toThrow(/supersedes/);
+      await expect(service.recall(a.id, { actorId: 'submitter' }, submitter)).rejects.toThrow(/supersedes/);
+      // And that round decides the run.
+      await service.decide(next.id, { decision: 'approve', actorId: 'u1' }, asUser('u1'));
+      expect((await automation.getRun(runId))?.status).toBe('completed');
+    });
+
+    it('a second branch into the SAME step: the returned request is recalled, which ends the run (#42873)', async () => {
+      const { a, runId } = await returnedBesideSibling('a');
+      expect((await service.recall(a.id, { actorId: 'submitter' }, submitter)).request.status).toBe('recalled');
       expect((await automation.getRun(runId))?.status).toBe('cancelled');
     });
 
@@ -1209,7 +1236,8 @@ describe('Send back for revision (ADR-0044)', () => {
 
   // `viewer.can_send_back` asks the send-back door's flow check once per row
   // the caller may decide, so what that check reads is paid per row of an inbox.
-  describe('[#42344] an inbox page reads no run to learn which flow a request belongs to, unless the run decides it', () => {
+  // [#43126] The runs are read once for the page, so no row reads its own.
+  describe('[#42344, #43126] an inbox page reads its runs once, and none of them row by row', () => {
     const P1 = 'com.acme.alpha';
     const P2 = 'com.acme.beta';
     const FLOW = 'expense_approval';
@@ -1235,32 +1263,34 @@ describe('Send back for revision (ADR-0044)', () => {
     };
     /** A request opened before the package stamp existed names no package. */
     const unstamp = (id: string) => fake.update('sys_approval_request', { id, process_package: null });
-    /** One inbox read by the approver: each row's `can_send_back`, and the runs it read. */
+    /** One inbox read by the approver: each row's `can_send_back`, the runs it read one by one, and its reads for the whole page. */
     const inbox = async () => {
       const suspension = vi.spyOn(automation, 'suspensionOf');
       const run = vi.spyOn(automation, 'getRun');
+      const alone = vi.spyOn(automation, 'suspendedRunFlow');
+      const page = vi.spyOn(automation, 'suspendedRunFlows');
       try {
         const rows = await service.listRequests({ object: 'fin_expense' }, asUser('u1'));
         expect(rows.every((r) => r.viewer?.can_act === true)).toBe(true);
         return {
           canSendBack: Object.fromEntries(rows.map((r) => [r.record_id, r.viewer?.can_send_back])),
-          runReads: suspension.mock.calls.length + run.mock.calls.length,
+          runReads: suspension.mock.calls.length + run.mock.calls.length + alone.mock.calls.length,
+          pageReads: page.mock.calls.length,
         };
       } finally {
-        suspension.mockRestore();
-        run.mockRestore();
+        for (const spy of [suspension, run, alone, page]) spy.mockRestore();
       }
     };
 
-    it('a flow authored in the deployment: a page of 12 decidable requests reads no run, and every row is answered', async () => {
+    it('a flow authored in the deployment: a page of 12 decidable requests reads its runs once, and every row is answered', async () => {
       registerReviseFlow();
       for (let i = 0; i < 12; i += 1) await open(`x${i}`);
       const page = await inbox();
       expect(Object.values(page.canSendBack)).toEqual(Array(12).fill(true));
-      expect(page.runReads).toBe(0);
+      expect([page.runReads, page.pageReads]).toEqual([0, 1]);
     });
 
-    it('a run filed under a withdrawn package\'s key, the name since authored in the deployment: the deployment\'s flow answers, with no run read', async () => {
+    it('a run filed under a withdrawn package\'s key, the name since authored in the deployment: the deployment\'s flow answers', async () => {
       registerReviseFlow({ packageId: P1 });
       registerPlainFlow(P2);
       const req = await open('x1', P1);
@@ -1270,31 +1300,31 @@ describe('Send back for revision (ADR-0044)', () => {
       automation.withdrawFlowSlot(P2, FLOW);
       registerReviseFlow();
       expect(automation.getFlowSlots(FLOW)).toEqual([{ packageId: null, name: FLOW }]);
-      expect(await inbox()).toEqual({ canSendBack: { x1: true }, runReads: 0 });
+      expect(await inbox()).toEqual({ canSendBack: { x1: true }, runReads: 0, pageReads: 1 });
     });
 
-    it('CONTROL: two packages hold the name: a request naming no package is still answered by its own run\'s flow, one read each', async () => {
+    it('CONTROL: two packages hold the name: a request naming no package is still answered by its own run\'s flow', async () => {
       registerReviseFlow({ packageId: P1 });
       registerPlainFlow(P2);
       for (const [id, pkg] of [['x1', P1], ['x2', P2]]) await unstamp((await open(id, pkg)).id);
-      expect(await inbox()).toEqual({ canSendBack: { x1: true, x2: false }, runReads: 2 });
+      expect(await inbox()).toEqual({ canSendBack: { x1: true, x2: false }, runReads: 0, pageReads: 1 });
     });
 
-    it('CONTROL: one package holds the name: a request naming no package still reads its run', async () => {
+    it('CONTROL: one package holds the name: a request naming no package is answered from the page\'s read', async () => {
       registerReviseFlow({ packageId: P1 });
       await unstamp((await open('x1')).id);
-      expect(await inbox()).toEqual({ canSendBack: { x1: true }, runReads: 1 });
+      expect(await inbox()).toEqual({ canSendBack: { x1: true }, runReads: 0, pageReads: 1 });
     });
 
-    it('CONTROL: the stamped package withdrew: not offered, whoever holds the name now, and no run is read', async () => {
+    it('CONTROL: the stamped package withdrew: not offered, whoever holds the name now', async () => {
       registerReviseFlow({ packageId: P1 });
       expect((await open('x1')).process_package).toBe(P1);
       automation.withdrawFlowSlot(P1, FLOW);
       registerReviseFlow();
-      expect(await inbox()).toEqual({ canSendBack: { x1: false }, runReads: 0 });
+      expect(await inbox()).toEqual({ canSendBack: { x1: false }, runReads: 0, pageReads: 1 });
     });
 
-    it('CONTROL: the bare read refuses the name of the one package-less slot: the run still decides, row by row', async () => {
+    it('CONTROL: the bare read refuses the name of the one package-less slot: the run still decides', async () => {
       registerReviseFlow();
       const [, unread] = [await open('x1'), await open('x2')];
       await fake.update('sys_approval_request', { id: unread.id, flow_run_id: 'run_nobody' });
@@ -1305,9 +1335,8 @@ describe('Send back for revision (ADR-0044)', () => {
       };
       automation.setFlowNameResolver(() => refused);
       await expect(automation.getFlow(FLOW)).rejects.toThrow(P1);
-      const page = await inbox();
-      expect(page.canSendBack).toEqual({ x1: true, x2: false });
-      expect(page.runReads).toBeGreaterThan(0);
+      // The run nobody waits under is looked up among the ended ones, on its own.
+      expect(await inbox()).toEqual({ canSendBack: { x1: true, x2: false }, runReads: 1, pageReads: 1 });
     });
   });
 
@@ -1422,6 +1451,7 @@ describe('Send back for revision (ADR-0044)', () => {
       register({ revise: true });
       const { runId, req } = await startFlow();
       const unread = vi.spyOn(automation, 'suspendedRunFlow').mockRejectedValue(new Error('store down'));
+      const unreadPage = vi.spyOn(automation, 'suspendedRunFlows').mockRejectedValue(new Error('store down'));
       try {
         expect(await offered(req.id)).toEqual([false, false]);
         const refusal = await service.sendBack(req.id, { actorId: 'u1', comment: 'rework' }, asUser('u1'))
@@ -1431,13 +1461,14 @@ describe('Send back for revision (ADR-0044)', () => {
         await expectUntouched(req.id, runId);
       } finally {
         unread.mockRestore();
+        unreadPage.mockRestore();
       }
       await expectRoundTrip(req.id, runId);
     });
 
-    it('an engine without the read: judged on the registered flow, and said once per service', async () => {
+    it('an engine without the reads: judged on the registered flow, and said once per service', async () => {
       const warned = vi.spyOn(noopLogger, 'warn');
-      Object.defineProperty(automation, 'suspendedRunFlow', { value: undefined, configurable: true });
+      for (const read of ['suspendedRunFlow', 'suspendedRunFlows']) Object.defineProperty(automation, read, { value: undefined, configurable: true });
       try {
         register({ revise: true });
         const { req } = await startFlow();
@@ -1445,7 +1476,7 @@ describe('Send back for revision (ADR-0044)', () => {
         expect(await offered(req.id)).toEqual([true, true]);
         expect((warned.mock.calls as unknown[][]).filter(([message]) => /has no `suspendedRunFlow`/.test(String(message)))).toHaveLength(1);
       } finally {
-        delete (automation as { suspendedRunFlow?: unknown }).suspendedRunFlow;
+        for (const read of ['suspendedRunFlow', 'suspendedRunFlows']) delete (automation as any)[read];
         warned.mockRestore();
       }
     });

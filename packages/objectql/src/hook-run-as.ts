@@ -46,6 +46,7 @@
  * never touches `opCtx.context`, only the api object the handler is handed.
  */
 
+import type { AppAutomationOwner } from '@objectstack/core';
 import type {
   EngineTransactionInfo,
   EngineTransactionOptions,
@@ -281,6 +282,10 @@ export async function seedHookUnreadMembership(api: unknown): Promise<unknown> {
  *  - its `sudo()`, on it and on every api derived from it (`transaction`,
  *    `withRunAs`), marks the elevation it makes.
  *
+ * It also carries the hook's OWNER, whatever owner the triggering write's
+ * context carried: the write that fired the hook may be another package's, and
+ * what the hook writes is the hook's own.
+ *
  * [ADR-0148 D3, ruling A recorded in 6691358077] And every repository it and
  * the apis derived from it serve refuses a permanent delete
  * (`refuseAppAuthoredPermanentDelete`, `recycle-bin/app-authored-delete.ts`):
@@ -293,16 +298,17 @@ export async function seedHookUnreadMembership(api: unknown): Promise<unknown> {
 export const APP_AUTHORED_HOOK_API: unique symbol = Symbol('objectstack.objectql.appAuthoredHookApi');
 
 interface AppAuthoredDerivableApi {
-  [APP_AUTHORED_HOOK_API](): IScopedContext;
+  [APP_AUTHORED_HOOK_API](owner: AppAutomationOwner | undefined): IScopedContext;
 }
 
 /**
  * Derive the api an app-authored hook runs with ({@link APP_AUTHORED_HOOK_API}).
  * An api that cannot derive one (a hook context assembled by hand) is returned
- * as is.
+ * as is. `owner` is whose hook it is (`app-automation-owner.ts`,
+ * `@objectstack/core`), `undefined` where the binder could not establish it.
  */
-export function deriveAppAuthoredHookApi(api: unknown): unknown {
+export function deriveAppAuthoredHookApi(api: unknown, owner?: AppAutomationOwner): unknown {
   const derivable = api as Partial<AppAuthoredDerivableApi> | undefined;
   if (!derivable || typeof derivable[APP_AUTHORED_HOOK_API] !== 'function') return api;
-  return derivable[APP_AUTHORED_HOOK_API]();
+  return derivable[APP_AUTHORED_HOOK_API](owner);
 }

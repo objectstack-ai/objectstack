@@ -8,7 +8,8 @@
  * tell a create from an edit, so the sentence advises neither. It states what
  * the door knows and where the names are listed: "'object/NAME' is provided by
  * a managed package and is sealed: it cannot be written here. GET
- * /api/v1/meta/object lists the names in use."
+ * /api/v1/meta/object lists the names in use." [#43562] It then says what
+ * changes an installed app's object: an `object_extension` in the app's pair.
  *
  * Four requests onto one object a code package ships (`object` has no
  * environment overlay, so it is sealed), on both kernel shapes:
@@ -84,7 +85,11 @@ function boot(environmentId: string | undefined) {
 
 /** The ruled sentence for a write over the held object. */
 const ONE_SENTENCE = `'object/${NAME}' is provided by a managed package and is sealed: it cannot be written here. `
-    + 'GET /api/v1/meta/object lists the names in use.';
+    + 'GET /api/v1/meta/object lists the names in use. '
+    // [#43562] What changes an installed app's object.
+    + "To add fields or validation rules (named `…__c`) to an installed app's object, or relabel it, save an "
+    + "`object_extension` under its name in the app's paired `.custom` package "
+    + '(PUT /api/v1/meta/object_extension/:name, {extend, fields}). Kernel objects take none.';
 
 const DRAFT = { mode: 'draft' };
 const FIRST_WRITE = { 'if-none-match': '*' };

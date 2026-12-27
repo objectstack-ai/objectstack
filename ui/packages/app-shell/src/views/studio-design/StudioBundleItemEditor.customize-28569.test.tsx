@@ -37,6 +37,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 // The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
 // The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
@@ -46,6 +48,9 @@ import * as React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+// Paid at collection as well (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 
 const BASE = 'com.example.hotcrm';
 const PAIR = 'com.example.hotcrm.custom';
@@ -91,6 +96,12 @@ const mockClient = vi.hoisted(() => ({
     if (!draft) return null;
     return { type, name, item: srv.servedLocale === 'zh' ? translated(draft) : clone(draft), version: `v${srv.version}` };
   }),
+  /** The published item as `/meta` serves it in the console's language: the pair's row over the base's. */
+  get: vi.fn(async (type: string, name: string) => {
+    const key = slot(type, name);
+    const row = srv.rows.get(PAIR)?.get(key) ?? srv.rows.get(BASE)?.get(key);
+    return row ? (srv.servedLocale === 'zh' ? translated(row) : clone(row)) : null;
+  }),
   layered: vi.fn(async (type: string, name: string, opts: { packageId?: string; member?: string } = {}) => {
     srv.reads.push({ op: 'layered', type, name, opts: clone(opts) });
     const key = slot(type, name, opts.member);
@@ -127,6 +138,15 @@ const mockClient = vi.hoisted(() => ({
       { seq: 1, op: 'create', version: 1, actor: 'ada' },
     ],
   })),
+  publish: vi.fn(async (type: string, name: string, opts: Record<string, unknown> = {}) => {
+    const key = slot(type, name, opts.member as string | undefined);
+    const pkg = String(opts.packageId ?? '');
+    const draft = srv.drafts.get(pkg)?.get(key);
+    if (!draft) throw Object.assign(new Error('No draft'), { status: 404, code: 'NO_DRAFT' });
+    at(srv.rows, pkg).set(key, draft);
+    srv.drafts.get(pkg)?.delete(key);
+    return { success: true, version: 'p1' };
+  }),
   reset: vi.fn(async (type: string, name: string, opts: Record<string, unknown> = {}) => {
     srv.resets.push({ type, name, opts: clone(opts) });
     const map = opts.state === 'draft' ? srv.drafts : srv.rows;
@@ -507,6 +527,26 @@ describe('Customize a read-only base’s email template, one locale (objectstack
     expect(pairDraftReads.every((r) => r.opts.member === 'zh-CN')).toBe(true);
   });
 
+  it('objectstack#43644 — Publish on the page makes the pair’s draft of that locale live, the base untouched', async () => {
+    mount({ type: 'email_template', name: 'welcome', member: 'zh-CN' });
+    await field('Subject');
+    await customize();
+    fireEvent.change(await field('Subject'), { target: { value: '欢迎加入' } });
+    fireEvent.click(await screen.findByTestId('studio-item-draft-publish', undefined, { timeout: 5000 }));
+    await waitFor(() => expect(screen.queryByTestId('studio-item-draft')).toBeNull());
+    expect(mockClient.publish).toHaveBeenCalledTimes(1);
+    expect(mockClient.publish).toHaveBeenCalledWith('email_template', 'welcome', {
+      packageId: PAIR,
+      member: 'zh-CN',
+      draftVersion: 'v1',
+      ifNoneMatch: '*',
+    });
+    expect(srv.rows.get(PAIR)?.get(slot('email_template', 'welcome', 'zh-CN'))).toMatchObject({ subject: '欢迎加入' });
+    expect(srv.rows.get(BASE)?.get(slot('email_template', 'welcome', 'zh-CN'))).toEqual(WELCOME_ZH);
+    // The customized version stays open to edit.
+    expect(await field('Subject')).not.toHaveAttribute('readonly');
+  });
+
   it('the other locale of the same template is untouched: no badge, the base’s version, nothing written', async () => {
     // zh-CN is customized and published in the pair; en-US is not.
     at(srv.rows, PAIR).set(slot('email_template', 'welcome', 'zh-CN'), {
@@ -730,14 +770,12 @@ describe('a read-only base’s dataset draft is edited as stored on a zh-CN cons
     at(srv.drafts, PAIR).set(slot('dataset', 'opportunity_metrics'), pendingDraft());
   });
 
-  it('the designer is handed the stored draft, not the translated read, and an edit saves source labels', async () => {
+  it('the designer shows the names as this language reads them, and an edit saves source labels', async () => {
     mount({ type: 'dataset', name: 'opportunity_metrics', listedPair: PAIR });
-    // Red on base: the buffer was the served draft, `商机指标 | 商机数 | 总金额`.
+    // objectstack#43802 — shown in the console's language, over a buffer that is the stored draft.
     await waitFor(
       () =>
-        expect(screen.getByTestId('designer-probe-labels')).toHaveTextContent(
-          'Opportunity Metrics | Opportunities | Total Amount',
-        ),
+        expect(screen.getByTestId('designer-probe-labels')).toHaveTextContent('商机指标 | 商机数 | 总金额'),
       { timeout: 8000 },
     );
     // The stored draft is read at the draft read's address: the pair.

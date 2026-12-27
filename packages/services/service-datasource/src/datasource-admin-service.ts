@@ -1110,8 +1110,10 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     this.assertNoUndeclaredTopLevelKey(`Invalid datasource '${existing.name}'.`, patch);
     assertNoInlineSslKey(`Invalid datasource '${existing.name}'.`, patch);
     assertSecretNotEmpty(`Invalid datasource '${existing.name}'.`, secret);
+    this.assertNoUneditableChange(existing, patch);
 
-    // Merge patch over the existing record; `name`/`origin` are never patched.
+    // Merge patch over the existing record; `name`/`origin` are never patched
+    // (a patch that would change either was refused above).
     // [#28633] Every key the create door stores is patchable the same way
     // ({@link storedDatasourceKeys}); `external` keeps its own rule below.
     const { name: _name, external: _external, ...patched } = storedKeysOf(patch);
@@ -1774,8 +1776,8 @@ export class DatasourceAdminService implements IDatasourceAdminService {
    * nothing about the reference is looked up. Thrown before anything is
    * written (a `400` at the route).
    *
-   * An update needs no such refusal: it keeps the stored reference unless a
-   * supplied secret rewraps it, whatever the patch's `external` says.
+   * An update has a reference of its own, which a patch may repeat:
+   * {@link assertNoUneditableChange} refuses any other.
    */
   private assertNoDraftCredentialsRef(input: DatasourceDraft): void {
     const external = input.external as { credentialsRef?: unknown } | undefined;
@@ -1787,6 +1789,43 @@ export class DatasourceAdminService implements IDatasourceAdminService {
       hint:
         'It names a credential already stored, and only the reference this door binds a supplied `secret` under can '
         + 'be stored on a new datasource. Send the credential as `secret`, and leave `external.credentialsRef` out.',
+    });
+  }
+
+  /**
+   * [#42847] Refuse an edit that would change what an edit never changes: the
+   * record's `name`, its `origin`, or the credential reference it holds. Each
+   * used to be dropped, and the door answered `200` over a record that had not
+   * moved. A patch that repeats the stored value (a client sending back what it
+   * read) asks for no change and stays accepted.
+   *
+   * One answer whatever reference is named, and never its value, as
+   * {@link assertNoDraftCredentialsRef} answers a create.
+   */
+  private assertNoUneditableChange(existing: StoredDatasource, patch: Partial<DatasourceDraft>): void {
+    const sent = patch as { name?: unknown; origin?: unknown; external?: { credentialsRef?: unknown } | null };
+    const ref = sent.external?.credentialsRef;
+    const refused: Array<readonly [key: string, remedy: string]> = [];
+    if (sent.name !== undefined && sent.name !== existing.name) {
+      refused.push(['name', 'A datasource is not renamed: create one under the new name, and leave `name` out here.']);
+    }
+    if (sent.origin !== undefined && sent.origin !== existing.origin) {
+      refused.push(['origin', 'The server records where a datasource was defined; leave `origin` out.']);
+    }
+    if (ref !== undefined && ref !== existing.external?.credentialsRef) {
+      refused.push([
+        'external.credentialsRef',
+        'An edit keeps the credential the datasource holds. To replace it, send the new credential as `secret`, '
+        + 'and leave `external.credentialsRef` out.',
+      ]);
+    }
+    if (refused.length === 0) return;
+    const keys = refused.map(([key]) => key);
+    throw datasourceAdminRefusal({
+      reason: 'not_editable',
+      message: `Invalid datasource '${existing.name}': an edit cannot change ${keys.map((key) => `\`${key}\``).join(', ')}. Nothing was written.`,
+      hint: refused.map(([key, remedy]) => `${key}: ${remedy}`).join('\n'),
+      extra: { keys },
     });
   }
 

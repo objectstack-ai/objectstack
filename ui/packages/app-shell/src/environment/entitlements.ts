@@ -114,11 +114,11 @@ export function entitlementDialogFromError(body: any, t: EntitlementTranslate = 
   return {
     code,
     title: t('environment.entitlement.productionLimitTitle', {
-      defaultValue: 'You already have your production environment',
+      defaultValue: 'Your organization already has a system',
     }),
     message: t('environment.entitlement.productionLimitBody', {
       defaultValue:
-        'Each organization includes exactly one production environment. Create a separate organization for another, or contact us about an Enterprise arrangement.',
+        'Each organization has exactly one system. Create a separate organization for another, or contact us about an Enterprise arrangement.',
     }),
     cta: contactUrl
       ? { label: t('environment.entitlement.contactSalesCta', { defaultValue: 'Contact sales' }), url: contactUrl }

@@ -61,7 +61,7 @@ const captured = vi.hoisted(() => ({
 }));
 
 vi.mock('../PivotTable', () => ({
-  PivotTable: ({ rowLabels, rowFieldLabel }: any) => {
+  OrderedPivotTable: ({ rowLabels, rowFieldLabel }: any) => {
     captured.renders.push({ rowLabels, rowFieldLabel });
     return null;
   },

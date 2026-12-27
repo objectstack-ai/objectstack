@@ -144,6 +144,7 @@ export * from './identity-write-guard.js';
 // environment that can ban or delete its last administrator.
 export * from './last-admin-guard.js';
 export * from './membership-ended-session.js';
+export * from './membership-ended-access-revocation.js';
 // [#8317] `sys_member.role` canonicalisation — the write-path hooks and the
 // one-off convergent pass. Exported for the same reason the two guards above
 // are, plus one of its own: a host that upgrades outside this plugin's boot
@@ -209,7 +210,7 @@ export * from './tenancy-service.js';
 // framework roles live in `@objectstack/spec`
 // (`BUILTIN_MEMBERSHIP_ROLE_OPTIONS`), which the platform objects read
 // directly. An app's own business roles are POSITIONS.
-export type { AuthConfig, AuthProviderConfig, AuthPluginConfig } from '@objectstack/spec/system';
+export type { AuthConfig, AuthPluginConfig } from '@objectstack/spec/system';
 // The Account → Security → Authorized AI Assistants page and the UI bundle that
 // carries it (#39905). AuthPlugin registers the bundle itself on `kernel:ready`;
 // both are published so a reader of the shipped pages (the CLI's `pages.*`

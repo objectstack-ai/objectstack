@@ -22,7 +22,7 @@ import { useRecordInvalidation } from './recordInvalidation';
 import { useReportedDirtyChange } from './formDirtyReport';
 import { mapFieldTypeToFormType, buildValidationRules, formatFileSize, fieldHelpText, withFollowedParentObject, withFormObject, PERMISSION_SET_GRANT_COLUMNS } from '@object-ui/fields';
 import { effectiveUiReadonlyWhen, fieldStaticallyReadOnlyByHand, isExpressionComputedField, type FieldRulePredicate } from '@object-ui/core';
-import { useIsMobile, toast, FormSectionNavContext } from '@object-ui/components';
+import { useIsMobile, toast, ComputedDefaultsContext, FormSectionNavContext } from '@object-ui/components';
 import { resolveSuccessNavigate } from './successBehavior';
 import { resolveSubmitRedirect, submitRedirectScope } from './submitRedirect';
 import {
@@ -30,6 +30,7 @@ import {
   type PendingSubmitRedirect,
 } from './submitRedirectNavigation';
 import { usePermissions } from '@object-ui/permissions';
+import { useComputedDefaultsSource } from './useComputedDefaultsSource';
 import { sectionPredicateUnsupportedWarning } from './sectionPredicateDiagnostic';
 import {
   warnUnresolvedTopLevelField,
@@ -42,6 +43,7 @@ import {
 import { TabbedForm } from './TabbedForm';
 import { WizardForm } from './WizardForm';
 import { useFormChromeTranslation } from './formChrome';
+import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
 import { MasterDetailForm } from './MasterDetailForm';
 import {
   applyAutoLayout,
@@ -51,6 +53,7 @@ import {
 } from './autoLayout';
 import { deriveFieldGroupSections, projectSectionDivider, resolveSectionCollapse, type FormFieldWithGroup } from './fieldGroups';
 import { formSlotGroup, formSlotRow, placeFormSlots, type FormSlotHandoff } from './formSlots';
+import { underLineHeader, type LineHeaderHandoff } from './lineHeader';
 import { FormSectionNav, useFormSectionNav } from './FormSectionNav';
 import { mergeCustomFields } from './customFieldsMerge';
 import { hasSectionGroupReference, resolveSectionGroupReferences } from './sectionGroups';
@@ -825,7 +828,15 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
     useRecordInvalidation(schema.objectName, schema.recordId, readsRecord);
   // The same verdict reaches a hosting master-detail form, when one provides a
   // reporter (`formDirtyReport.ts`): its close guard counts the header's input.
-  const handleDirtyChange = useReportedDirtyChange(onBusDirtyChange);
+  const reportDirtyChange = useReportedDirtyChange(onBusDirtyChange);
+  // objectstack#43805 — a create form that sits in a page clears after a save
+  // and says what it created, until the next entry is started.
+  const pageCreate = sitsInPage(schema, dataSource);
+  const { created, recordCreated, nextEntryStarted, userActs, once } = usePageCreate();
+  const handleDirtyChange = useCallback((dirty: boolean) => {
+    nextEntryStarted(dirty);
+    reportDirtyChange(dirty);
+  }, [nextEntryStarted, reportDirtyChange]);
   // The `recordRefetch` value the fetch effect last ran for — a run that moved
   // it is a re-read IN PLACE and must not enter the loading branch.
   const appliedRecordRefetchRef = React.useRef(0);
@@ -1244,12 +1255,18 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // (objectui#12359), so both readers spell it through `formOpeningValues`.
   const finalDefaultValues = formOpeningValues(schemaDefaults, initialData, isCreateForm ? schema.objectName : null);
 
+  // The expression defaults a create shows while it is open (objectstack#44589).
+  const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
+
   // The ONE field-gate step every layout draws through (objectui#10612):
   // field-level security plus the ADR-0092 D4 managed-object lock, which this
   // arm's field generator used to stamp on its own — see `gateFormFields`.
+  // A form that edits one line reads the header it is entered under
+  // (objectstack#45389), handed over by the host of the lines.
+  const lineHeader = (schema as LineHeaderHandoff).lineHeader;
   const gateFields = useCallback(
     (fields: FormField[]): FormField[] =>
-      gateFormFields(fields, {
+      underLineHeader(gateFormFields(fields, {
         perms,
         objectName: schema.objectName,
         mode: schema.mode,
@@ -1258,8 +1275,8 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
         previousValues,
         // What the form opens with stays offered on a create (#27763).
         openingValues: finalDefaultValues,
-      }) as FormField[],
-    [perms, schema.objectName, schema.mode, objectSchema, deniedDescription, previousValues, finalDefaultValues],
+      }) as FormField[], lineHeader),
+    [perms, schema.objectName, schema.mode, objectSchema, deniedDescription, previousValues, finalDefaultValues, lineHeader],
   );
 
   // Handle form submission
@@ -1409,7 +1426,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
             // succeeded, so the submitter was left facing a still-filled form
             // with no feedback, and the obvious next move — submit again — wrote
             // a second record (objectui#4989 defects 2, 3 and 5).
-            const verdict = resolveSubmitRedirect(
+            const verdict = await resolveSubmitRedirect(
               behavior.url,
               submitRedirectScope(payload, result),
             );
@@ -1510,6 +1527,11 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
             schema.successMessage || (schema.mode === 'create' ? t('form.created') : t('form.saved')),
             { description: t('form.navigateRefused') },
           );
+        } else if (pageCreate) {
+          // The line in the form is this save's feedback. An authored
+          // `successMessage` is still toasted.
+          if (schema.successMessage) toast.success(schema.successMessage);
+          recordCreated(result ?? {});
         } else {
           toast.success(schema.successMessage || (schema.mode === 'create' ? t('form.created') : t('form.saved')));
         }
@@ -1526,7 +1548,14 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
       
       throw err;
     }
-  }, [schema, dataSource, perms, objectSchema, saveWithOcc, initialData, schemaDefaults, uploadGate.uploading, uploadGate.reason, recordSaved, t]);
+  }, [schema, dataSource, perms, objectSchema, saveWithOcc, initialData, schemaDefaults, uploadGate.uploading, uploadGate.reason, recordSaved, t, pageCreate, recordCreated]);
+
+  // What the `form` node calls: on a page's create form, one write per entry
+  // however often the button is pressed (`usePageCreate`).
+  const submitEntry = useCallback(
+    (formData: any, e?: any) => (pageCreate ? once(() => handleSubmit(formData, e)) : handleSubmit(formData, e)),
+    [pageCreate, once, handleSubmit],
+  );
 
   // Handle form cancellation
   const handleCancel = useCallback(() => {
@@ -1649,9 +1678,19 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // `submitBehavior` is declared. ONE rule, read by both the sectioned and the
   // flat `form` node below — the sectioned node used to carry none, so a
   // grouped form kept the saved record's values while the flat one cleared
-  // (objectstack#27602).
-  const resetOnSubmit = schema.submitBehavior?.kind === 'continue'
-    || (!schema.submitBehavior && schema.resetOnSuccess && schema.mode === 'create');
+  // (objectstack#27602). A create form that sits in a page and declares neither
+  // clears too, and `resetOnSuccess: false` keeps the values (objectstack#43805).
+  //
+  // Not while an upload runs: `handleSubmit` then writes nothing and returns,
+  // which the node would take for a save and clear an entry that was never
+  // stored. Both read the same render's gate.
+  const resetOnSubmit = !uploadGate.uploading && (pageCreate
+    || schema.submitBehavior?.kind === 'continue'
+    || (!schema.submitBehavior && schema.resetOnSuccess && schema.mode === 'create'));
+
+  const createdLine = created != null && (
+    <CreatedRecordLine objectName={schema.objectName} objectSchema={objectSchema} record={created} />
+  );
 
   // If sections are provided (explicitly, or derived from the object's
   // `fieldGroups`) for the simple form, render them as full-width, optionally
@@ -1851,7 +1890,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
     return (
       <UploadGateProvider gate={uploadGate}>
         <FormSectionNavContext.Provider value={sectionNav.sink}>
-        <div className="w-full @container">
+        <div className="w-full @container" {...(pageCreate ? userActs : undefined)}>
           {closedAffordanceNotice}
           {/* objectstack#35403 — the record's owner, read-only, with the host's action beside it. */}
           <FormOwnerLine
@@ -1861,8 +1900,10 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
             record={loading ? null : initialData}
             objectSchema={objectSchema}
           />
+          {createdLine}
           {/* Sticky, so the sections stay one click away down a long page. */}
           <FormSectionNav items={sectionNav.items} className="sticky top-0 z-10 mb-4 bg-background" />
+          <ComputedDefaultsContext.Provider value={computedDefaults}>
           <SchemaRenderer
             schema={{
               type: 'form',
@@ -1885,11 +1926,12 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
                 ? uploadGate.busyLabel
                 : schema.submitText || (schema.mode === 'create' ? t('form.create') : t('form.update')),
               cancelLabel: schema.cancelText,
-              onSubmit: handleSubmit,
+              onSubmit: submitEntry,
               onCancel: handleCancel,
               onDirtyChange: handleDirtyChange,
             } as FormSchema}
           />
+          </ComputedDefaultsContext.Provider>
           <UploadInFlightNotice gate={uploadGate} />
           {conflictDialog}
         </div>
@@ -2046,7 +2088,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
     resetOnSubmit,
     defaultValues: finalDefaultValues,
     previousValues,
-    onSubmit: handleSubmit,
+    onSubmit: submitEntry,
     onCancel: handleCancel,
     onDirtyChange: handleDirtyChange,
     className: schema.className,
@@ -2058,6 +2100,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
       <div
         className={mobileOpts?.stickyActions ? 'w-full pb-20 md:pb-0' : 'w-full'}
         data-mobile-form={mobileOpts ? 'true' : undefined}
+        {...(pageCreate ? userActs : undefined)}
       >
         {closedAffordanceNotice}
           {/* objectstack#35403 — the record's owner, read-only, with the host's action beside it. */}
@@ -2068,7 +2111,10 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
             record={loading ? null : initialData}
             objectSchema={objectSchema}
           />
-        <SchemaRenderer schema={formSchema} />
+        {createdLine}
+        <ComputedDefaultsContext.Provider value={computedDefaults}>
+          <SchemaRenderer schema={formSchema} />
+        </ComputedDefaultsContext.Provider>
         <UploadInFlightNotice gate={uploadGate} />
         {conflictDialog}
       </div>

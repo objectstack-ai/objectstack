@@ -29,6 +29,7 @@ import {
     buildEndpointExecutionContext,
     endpointErrorAnswer,
     executeEndpointTarget,
+    ENDPOINT_RUN_EVENT,
     planEndpointTarget,
     type EndpointExecutionAnswer,
     type EndpointExecutionRequest,
@@ -426,7 +427,9 @@ describe('flow delegates to IAutomationService.execute with the trigger route’
             // and its alias are not among them.
             callerParamKeys: ['reason'],
             object: 'showcase_inquiry',
-            event: 'manual',
+            // [#43807, ruling A] An endpoint run carries the webhook's event,
+            // not the trigger route's 'manual': no person is behind it.
+            event: 'api',
             // The FULLY-RESOLVED identity envelope: without it a `runAs:'user'`
             // flow's data operations are refused fail-closed (#3760) or run as
             // somebody else (#1888).
@@ -436,6 +439,26 @@ describe('flow delegates to IAutomationService.execute with the trigger route’
             tenantId: 'tenant-9',
         });
         expect(answer).toEqual({ status: 200, body: { success: true, data: { success: true, runId: 'run-1' }, meta: undefined } });
+    });
+
+    // [#43807, the maintainer's ruling A] A call to a flow endpoint is a run
+    // with no person behind it, signed-in or guest: it carries the webhook's
+    // `'api'` event, which `runHasPerson` reads as unattended, so a text-only
+    // screen passes through instead of parking the run.
+    it.each([
+        ['a signed-in caller', () => contextFor(FLOW(), { method: 'POST', body: { note: 'x' } })],
+        ['a guest (no identity)', () => anonymousContextFor(FLOW(), { method: 'POST', body: { note: 'x' } })],
+        ['a body that sends event: manual', () => contextFor(FLOW(), { method: 'POST', body: { event: 'manual', note: 'x' } })],
+    ] as const)('#43807 ruling A: %s starts a run with the api event', async (_who, make) => {
+        const execute = vi.fn().mockResolvedValue({ success: true, runId: 'run-2' });
+        const deps = depsWith({ automationService: { execute } });
+
+        await executeEndpointTarget(make(), deps);
+
+        expect(execute).toHaveBeenCalledTimes(1);
+        const [, automationContext] = execute.mock.calls[0]!;
+        expect(ENDPOINT_RUN_EVENT).toBe('api');
+        expect((automationContext as { event?: unknown }).event).toBe(ENDPOINT_RUN_EVENT);
     });
 
     it('passes a flat body through as flow params, exactly as POST /automation/:name/trigger does', async () => {

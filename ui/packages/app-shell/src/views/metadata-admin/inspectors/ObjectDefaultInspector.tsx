@@ -363,7 +363,7 @@ function AccessSection({
                   type="button"
                   disabled={readOnly}
                   onClick={() => setMode('all')}
-                  className={`px-1.5 py-0.5 rounded-l ${mode === 'all' ? 'bg-primary/10 text-primary' : 'text-muted-foreground'}`}
+                  className={`px-1.5 py-0.5 rounded-s ${mode === 'all' ? 'bg-primary/10 text-primary' : 'text-muted-foreground'}`}
                 >
                   {tr('designer.object.reqPerms.mode.all')}
                 </button>
@@ -372,7 +372,7 @@ function AccessSection({
                   disabled={readOnly}
                   onClick={() => setMode('perOp')}
                   data-testid="object-reqperms-perop"
-                  className={`px-1.5 py-0.5 rounded-r border-l ${mode === 'perOp' ? 'bg-primary/10 text-primary' : 'text-muted-foreground'}`}
+                  className={`px-1.5 py-0.5 rounded-e border-s ${mode === 'perOp' ? 'bg-primary/10 text-primary' : 'text-muted-foreground'}`}
                 >
                   {tr('designer.object.reqPerms.mode.perOp')}
                 </button>

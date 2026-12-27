@@ -15,9 +15,11 @@
 // a STABLE sort by `order` (unset = 0), the first non-destructive
 // `variant: 'primary'` action promoted to the one filled button, the first
 // `maxVisible` (default 3) authored actions inline, the rest folded into the
-// `⋯`, destructive ones in its last band. So "invite first, leave in the
-// overflow" is decided by the two declared `order` values: with `leave` left
-// at 0 it kept the third inline slot by registration order.
+// `⋯`, destructive ones in its last band. So "invite first" is decided by its
+// declared `order`. "Leave in the `⋯`" is declared outright, with
+// `component: 'action:menu'`: an `order` only sorts, and an action the page does
+// not offer (Set Active on the active organization) gives its inline slot to the
+// next one.
 import { describe, expect, it } from 'vitest';
 import { SysOrganization } from './sys-organization.object.js';
 
@@ -25,6 +27,7 @@ interface HeaderAction {
   name?: string;
   variant?: string;
   order?: number;
+  component?: string;
   type?: string;
   target?: string;
   recordIdParam?: string;
@@ -48,9 +51,6 @@ function headerOrder(): string[] {
     .sort((x, y) => (x.a.order ?? 0) - (y.a.order ?? 0) || x.i - y.i)
     .map(({ a }) => a.name as string);
 }
-
-/** objectui page:header's default desktop inline budget. */
-const MAX_VISIBLE = 3;
 
 describe('sys_organization.invite_user — the record header (#24016)', () => {
   it('is a record_page api action on the invite endpoint, bound to THIS organization', () => {
@@ -83,10 +83,9 @@ describe('sys_organization.leave_organization — out of the primary slot (#2401
     expect(action('leave_organization').variant).toBe('danger');
   });
 
-  it('sorts last, past the inline budget once the invite leads', () => {
+  it('sorts last and is declared for the ⋯ menu, whichever siblings the page offers', () => {
     const order = headerOrder();
-    expect(order.length).toBeGreaterThan(MAX_VISIBLE);
     expect(order[order.length - 1]).toBe('leave_organization');
-    expect(order.indexOf('leave_organization')).toBeGreaterThanOrEqual(MAX_VISIBLE);
+    expect(actions().filter((a) => a.component === 'action:menu').map((a) => a.name)).toEqual(['leave_organization']);
   });
 });

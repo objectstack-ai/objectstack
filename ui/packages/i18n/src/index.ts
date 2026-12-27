@@ -38,6 +38,7 @@ export {
   getDirection,
   getAvailableLanguages,
   pickInitialLanguage,
+  interpolateNames,
   type I18nConfig,
   type TranslationKeys,
 } from './i18n.js';
@@ -132,6 +133,10 @@ export {
 } from './locales/registry.js';
 export { default as en } from './locales/en.js';
 
+// Copy the server writes in several languages (an AI allowance notice and its
+// button): the one reader and the one pick, by the platform locale table.
+export { readServerCopy, serverCopyFor, type ServerCopy } from './serverCopy.js';
+
 // Formatting utilities
 export {
   formatDate,
@@ -188,6 +193,7 @@ export {
 export { useDisplayLocale } from './useDisplayLocale.js';
 export {
   formatDisplayNumber,
+  keepCurrencySymbolOrder,
   shouldGroupDisplayNumber,
   type DisplayNumberFormatOptions,
 } from './utils/index.js';
@@ -204,6 +210,7 @@ export { firstDayOfWeek, type WeekdayIndex } from './utils/index.js';
 // flow embed.
 export {
   activeFlowsBundle,
+  activeTranslationResources,
   flowsResolveOptions,
   flowsLocaleChain,
   withDeclaredFlowsFallback,

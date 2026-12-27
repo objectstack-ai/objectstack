@@ -2,7 +2,7 @@
 
 /**
  * A settings namespace page is a column page (ADR-0167 D1 / D3,
- * objectstack#41436): the console's 44px bar names it, and its title — the
+ * objectstack#41436): the console's 48px bar names it, and its title — the
  * page's one `h1` — sits first in the centred 720px column with the Beta
  * badge beside it and the description, led by the "All settings" crumb
  * (objectui#12606), under it.

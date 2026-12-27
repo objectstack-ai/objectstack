@@ -49,8 +49,6 @@ import {
   ChevronRight,
   Copy,
   Lock,
-  MoreHorizontal,
-  Shield,
 } from 'lucide-react';
 import { Button } from '@object-ui/components';
 import { Badge } from '@object-ui/components';
@@ -59,12 +57,6 @@ import { Label } from '@object-ui/components';
 import { Switch } from '@object-ui/components';
 import { Checkbox } from '@object-ui/components';
 import { cn } from '@object-ui/components';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@object-ui/components';
 import {
   Dialog,
   DialogContent,
@@ -106,12 +98,8 @@ import {
 } from './draftVerdict.js';
 // objectui#11787 — the package door autosaves through the pillars' own autosave.
 import { useDraftAutoSave, type DraftSend } from '../studio-design/useDraftAutoSave.js';
-// objectstack#36511 — in the Studio the set is sent by the top bar's Save, which makes it live.
-import { publishSavedItem, useStudioSaveEntry, type StudioSaveResult } from '../studio-design/studioSaveBar.js';
-import { publishFailureOf, publishRefusal } from '../studio-design/metadataError.js';
-// objectui#12456 — the Studio presentation draws the shared item header when no frame draws one.
-import { StudioItemHeader, StudioTab } from '../studio-design/StudioItemHeader.js';
-import type { CustomizationMarkKind } from '../studio-design/customizationMarks.js';
+import type { StudioRefusal } from '../studio-design/metadataError.js';
+import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
 import { getDisplayTimeZone } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import {
@@ -124,14 +112,6 @@ import {
 import { isStudioCatalogueLoaded } from '@object-ui/i18n/namespaces/studio';
 import { MatrixScrollPane } from './MatrixScrollPane.js';
 import { PermissionLockReasonControl, PermissionLockReasonScope } from './PermissionLockReason.js';
-import {
-  PERM_BULK_COLUMN_WIDTH,
-  PERM_FLAT_ONLY_CELL,
-  PERM_FLAT_ONLY_FLEX,
-  PERM_FOLDED_ONLY,
-  PERM_MATRIX_FLAT_KEYS,
-  PERM_MATRIX_TABLE_FLOOR,
-} from './permissionMatrixFold.js';
 import { PermissionAdvancedFacets, rlsClauseFindingCount } from './PermissionAdvancedFacets.js';
 import { CelPredicateField } from './CelPredicateField.js';
 import type { CelLintIssue } from './celAuthoring.js';
@@ -143,8 +123,9 @@ import { CatalogItemActiveSwitch } from './CatalogActiveSwitch.js';
 import { holdingOfRead, holdingPackage, type PermissionSetHolding } from './permission-set-holder.js';
 import { isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
+import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js';
 import { errorCodeIs } from '@object-ui/types';
-import { formatMetadataError, readDraftChanges, type DraftChange, type MetadataError } from '@object-ui/data-objectstack';
+import { formatMetadataError, type MetadataError } from '@object-ui/data-objectstack';
 import { PermissionSetCloneDialog } from './PermissionSetCloneDialog.js';
 import { isStudioHiddenSystemField } from '../studio-design/studioHiddenSystemField.js';
 import { permissionSetCloneNoticeText, type PermissionSetCloned } from './permission-set-clone.js';
@@ -160,6 +141,8 @@ import {
   objectRuleSeed,
   objectRowGrantsAny,
   OBJECT_WILDCARD_KEY,
+  ownDeleteCellOf,
+  setOwnDelete,
   type FieldBulkAction,
   type ObjectAccessDefault,
   type ObjectRuleCell,
@@ -169,6 +152,13 @@ import {
   type PermissionSetDraft,
   permissionObjectScopePackages,
 } from './permission-slice.js';
+import {
+  carrySuperUserUndo,
+  isSuperUserBit,
+  keepAsOwnGrant,
+  rememberSuperUserTick,
+  undoSuperUserTick,
+} from './superUserBitUndo.js';
 import type { ObjectAccessScope } from '@objectstack/spec/security';
 
 /**
@@ -474,7 +464,7 @@ function ScopePicker({
             {OBJECT_ACCESS_SCOPES.map((s) => (
               <SelectItem key={s} value={s} title={isHierarchyScope(s) ? hint : undefined}>
                 {label(s)}
-                {isHierarchyScope(s) && <span className="ml-1.5 text-[11px] text-muted-foreground">· {hint}</span>}
+                {isHierarchyScope(s) && <span className="ms-1.5 [unicode-bidi:isolate] text-[11px] text-muted-foreground">· {hint}</span>}
               </SelectItem>
             ))}
           </SelectContent>
@@ -504,6 +494,9 @@ function getObjectActions(
     { key: 'allowRead', short: translate('perm.col.read', locale), tip: translate('perm.action.read', locale) },
     { key: 'allowEdit', short: translate('perm.col.edit', locale), tip: translate('perm.action.edit', locale) },
     { key: 'allowDelete', short: translate('perm.col.delete', locale), tip: translate('perm.action.delete', locale) },
+    // objectstack#40588 — Delete covers it, so the row shortcuts that give
+    // Delete leave its key as it is; `R` and `None` withdraw it.
+    { key: 'allowDeleteOwn', short: translate('perm.col.deleteOwn', locale), tip: translate('perm.action.deleteOwn', locale) },
     {
       key: 'allowExport',
       short: translate('perm.col.export', locale),
@@ -521,6 +514,19 @@ function getObjectActions(
   ];
 }
 
+/** Each column's action word, keyed like `getObjectActions`. */
+const LEGEND_KEYS: Partial<Record<keyof ObjectPerm, string>> = {
+  allowCreate: 'engine.studio.access.legend.create',
+  allowRead: 'engine.studio.access.legend.read',
+  allowEdit: 'engine.studio.access.legend.edit',
+  allowDelete: 'engine.studio.access.legend.delete',
+  allowDeleteOwn: 'engine.studio.access.legend.deleteOwn',
+  allowExport: 'engine.studio.access.legend.export',
+  allowTransfer: 'engine.studio.access.legend.transfer',
+  viewAllRecords: 'engine.studio.access.legend.viewAll',
+  modifyAllRecords: 'engine.studio.access.legend.modifyAll',
+};
+
 /**
  * objectstack#29729 — whether the column headers are abbreviations a reader
  * needs the legend line for (en's C, R, U …), or the action words themselves
@@ -528,92 +534,8 @@ function getObjectActions(
  */
 function headersAbbreviate(actions: ReturnType<typeof getObjectActions>, locale: string): boolean {
   return actions.some(
-    (a) => a.short.replace(/\s+/g, '') !== translate(STUDIO_LEGEND_KEYS[a.key] ?? '', locale).replace(/\s+/g, ''),
+    (a) => a.short.replace(/\s+/g, '') !== translate(LEGEND_KEYS[a.key] ?? '', locale).replace(/\s+/g, ''),
   );
-}
-
-/**
- * objectui#12456 — the five tabs of the Studio's permission-set page (epic
- * objectui#12446, decision C; since objectstack#36905 the set's full-screen
- * page, `StudioPermissionSetPage`): each holds one of the sections the routed
- * page stacks in one column.
- */
-export type PermissionStudioTab = 'objects' | 'capabilities' | 'rls' | 'tabs' | 'admin';
-
-export const PERMISSION_STUDIO_TABS: ReadonlyArray<{ key: PermissionStudioTab; labelKey: string }> = [
-  { key: 'objects', labelKey: 'engine.studio.access.tab.objects' },
-  { key: 'capabilities', labelKey: 'engine.studio.access.tab.capabilities' },
-  { key: 'rls', labelKey: 'engine.studio.access.tab.rls' },
-  { key: 'tabs', labelKey: 'engine.studio.access.tab.tabs' },
-  { key: 'admin', labelKey: 'engine.studio.access.tab.admin' },
-];
-
-/** What the Studio host (`StudioPermissionSetPage`) hands the page for its tabbed presentation. */
-export interface PermissionStudioChrome {
-  /** The open tab; the host holds it (default `objects`). */
-  tab: PermissionStudioTab;
-  onTabChange: (tab: PermissionStudioTab) => void;
-  /** Before the header's icon tile. Drawn only without a {@link frame}. */
-  leading?: React.ReactNode;
-  /** A draft / read-only note at the right end of the tab row. Drawn only without a {@link frame}. */
-  chips?: React.ReactNode;
-  /** Before History in the header's actions. Drawn only without a {@link frame}. */
-  actions?: React.ReactNode;
-  /**
-   * objectstack#32774 — told, for the set `name` this editor shows, the
-   * package the clone door must name to copy it (`holdingPackage` of the
-   * holding this editor read): `undefined` where the name alone addresses it
-   * (one holder, the environment's own set) or no holder was read. The Studio
-   * host keeps its own clone dialog ("New similar") and passes it as
-   * `sourcePackage`.
-   */
-  onCloneSourceRead?: (name: string, sourcePackage: string | undefined) => void;
-  /**
-   * objectstack#36905 — the full-screen item page's frame (`StudioPermissionSetPage`):
-   * the host draws the header (`StudioDetailHeader`) from the parts this page
-   * hands it, and its tab row carries the item tools (References, History,
-   * Source) after the five section tabs, so History is a tab there and this
-   * page draws no History button. Omitted, the page draws its own
-   * `StudioItemHeader`: no Studio host mounts it that way since the Access
-   * pillar was deleted (objectstack#36905), and only this page's own unit
-   * tests draw it; the pillar's leftovers go with objectstack#36909.
-   */
-  frame?: PermissionStudioFrame;
-}
-
-/** The pieces of the page's header a {@link PermissionStudioFrame} host composes. */
-export interface PermissionStudioHeaderParts {
-  /** The set's label, or its name before one is known. */
-  title: string;
-  /** The line under the title: provenance, default and lock labels. */
-  note: React.ReactNode;
-  /** The granted-object and field-override counts, once loaded; absent when the pending draft could not be read. */
-  meta?: string;
-  /** The page's own actions: the save status, the environment's Save, the artifact tier's Clone. */
-  actions: React.ReactNode;
-  /** The page's own ⋯ items (`DropdownMenuItem`s): the name and label editor; `null` where the set cannot be saved or its pending draft could not be read. */
-  menuItems: React.ReactNode;
-  /** The five section tabs (`StudioTab`s), none active while {@link PermissionStudioFrame.toolOpen}. */
-  sectionTabs: React.ReactNode;
-}
-
-export interface PermissionStudioFrame {
-  /** Draw the header from the page's parts. */
-  renderHeader: (parts: PermissionStudioHeaderParts) => React.ReactNode;
-  /**
-   * An item tool's panel is open in place of the sections: they stay mounted
-   * and hidden, so an edit survives the visit, and no section tab is active.
-   */
-  toolOpen?: boolean;
-  /** The open tool's panel, drawn in the body while {@link toolOpen}. */
-  toolPanel?: React.ReactNode;
-  /**
-   * Told, on every load, who wrote the set's pending draft: its per-key
-   * provenance (`draftChanges`), `null` with no draft, none recorded or a
-   * draft that could not be read. The
-   * host draws the AI-draft notice from it (epic decision 1).
-   */
-  onDraftChangesRead?: (changes: DraftChange[] | null) => void;
 }
 
 export interface PermissionMatrixEditPageProps {
@@ -639,30 +561,20 @@ export interface PermissionMatrixEditPageProps {
   onDraftSaved?: () => void;
   publishNonce?: number;
   /**
-   * objectstack#36511 — in the Studio (`studio` with a `packageId`) the set is
-   * not autosaved: the top bar's Save writes its draft and publishes that one
-   * set, so it is live at once, and Cancel puts back what the server holds.
-   * `onSaved` fires when such a Save made the set live (no draft is left);
-   * a refused publish that keeps the draft reports `onDraftSaved` instead.
-   */
-  onSaved?: () => void;
-  /**
    * objectui#2505 — when provided, the per-object OWD badge becomes a link that
    * opens the package-level Record Sharing Baseline (OWD) overview, scrolled to
-   * that object. Set only by the Studio host (objectstack#36905: the overview
-   * is its own route, `/studio/<package>/owd`); omitted at environment scope /
-   * metadata-admin, where the badge stays a plain read-only chip.
+   * that object. Omitted, the badge stays a plain read-only chip.
    */
   onOpenOwd?: (objectName: string) => void;
   /**
-   * Fires on every unsaved-edit transition (false → true → false). The Studio
-   * host keys this page per set, so the HOST must know before a departure
+   * Fires on every unsaved-edit transition (false → true → false). A host that
+   * keys this page per set must know before a departure
    * whether a remount would discard edits. Reset to `false` on unmount so a discarded
    * editor never leaves the host thinking edits are still pending.
    */
   onDirtyChange?: (dirty: boolean) => void;
   /**
-   * Host-level read-only gate — set by the Studio host when the
+   * Host-level read-only gate — set by a host when the
    * surrounding PACKAGE is read-only. Independent of the TYPE-level
    * `allowEnvironmentOverlay` writability: either gate locks the matrix (checkboxes,
    * bulk buttons, name/label, facets), hides Save, and shows the read-only
@@ -671,47 +583,21 @@ export interface PermissionMatrixEditPageProps {
    */
   readOnly?: boolean;
   /**
-   * When true, the editor is hosted inside another surface (the Studio's
-   * permission-set page) rather than the routed metadata admin. Relative
+   * When true, the editor is hosted inside another surface rather than the
+   * routed metadata admin. Relative
    * navigation would resolve against the HOST's route, where the
    * metadata-admin routes don't exist — so History opens as an in-place
    * sheet instead of navigating, and the PageShell breadcrumb loses its
    * `/metadata` links (same rule as MetadataResourceEditPage's `embedded`).
    */
   embedded?: boolean;
-  /**
-   * objectui#12456 — the Studio presentation (set with `embedded`; since
-   * objectstack#36905 by `StudioPermissionSetPage`, with a {@link
-   * PermissionStudioChrome.frame}). The page draws the Studio item header (the set's label, api
-   * name, Package chip, granted / override counts, History and a more menu
-   * holding the name / label editor) instead of the PageShell breadcrumb,
-   * badge row and collapsible set header, and splits its sections into five
-   * tabs, all kept mounted. With a package, it also selects the save path:
-   * the grants are held until the Studio top bar's Save, which writes the
-   * draft and publishes that one set (objectstack#36511), instead of the
-   * routed page's autosave. Omitted (Setup's permission page): unchanged.
-   */
-  studio?: PermissionStudioChrome;
-  /**
-   * objectstack#29809 (ADR-0146 D3) — the customization mark the host's rail
-   * draws for this set (`customizationMarks.ts`, the one rule): on a read-only
-   * base, `'added'` for a set its `<base>.custom` pair holds (a New similar
-   * copy or a set created there), `'customized'` for a served override of a
-   * base set. Set only by the Studio host; omitted (Setup, the
-   * metadata admin) or `null` (no mark, or the read has not answered),
-   * nothing changes. Read by the provenance badge alone.
-   */
-  customizationMark?: CustomizationMarkKind | null;
 }
-
-/** objectstack#36511 — a set is saved after the objects it grants on. */
-const PERMISSION_SET_SAVE_ORDER = 4;
 
 /* ────────────────────────────────────────────────────────────────── */
 /* Component                                                          */
 /* ────────────────────────────────────────────────────────────────── */
 
-export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, onSaved, publishNonce, onOpenOwd, onDirtyChange, readOnly: readOnlyProp = false, embedded = false, studio, customizationMark = null }: PermissionMatrixEditPageProps) {
+export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, publishNonce, onOpenOwd, onDirtyChange, readOnly: readOnlyProp = false, embedded = false }: PermissionMatrixEditPageProps) {
   // objectstack ADR-0146 D1 (#28561) — Studio's "All metadata" area mounts this
   // editor through the routed item page, which hands it no `readOnly`: a
   // read-only package's area is the host gate here, as a pillar's prop is.
@@ -844,17 +730,12 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // opt-in would be a client copy of the seal rule. `undefined` keeps the
   // flag's answer, as before.
   const artifactTierApplies = !packageId && codeIsArtifact;
-  // The set's provenance, for the page badge and the Studio kind chip alike:
+  // The set's provenance, for the page badge:
   // a package ships it (the package door's `packageId`, or the layered
   // envelope's code artifact), else it was authored in this environment. Spec
   // 18 retired the authored `managedBy` (objectstack#23891), and no served
   // datum names a "platform" set, so there are two answers (objectui#12753).
-  // objectstack#29809 (ADR-0146 D3) — a base's `<base>.custom` pair is a
-  // package too, so its door's `packageId` alone called a set the pair adds
-  // "Package" beside the rail's "Added". The host's mark answers that, by the
-  // rule its rail draws from: an added set is the environment's own, whatever
-  // door opened it. A customized base set stays the base's ("Package").
-  const shippedByPackage = customizationMark !== 'added' && (!!packageId || codeIsArtifact);
+  const shippedByPackage = !!packageId || codeIsArtifact;
   const artifactArmOpen = !!entry?.allowEnvironmentOverlay && servedEditable !== false;
   const typeTierOpen = !!(entry?.allowEnvironmentOverlay || entry?.allowRuntimeCreate);
   const canWriteByType = artifactTierApplies ? artifactArmOpen : typeTierOpen;
@@ -899,13 +780,6 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // objectstack#32774 — the package a clone of the set shown names: the holder
   // this editor read, only where the name alone does not address it.
   const cloneSourcePackage = holdingPackage(assignmentsHolding ?? undefined);
-  const onCloneSourceReadRef = React.useRef(studio?.onCloneSourceRead);
-  onCloneSourceReadRef.current = studio?.onCloneSourceRead;
-  const onDraftChangesReadRef = React.useRef(studio?.frame?.onDraftChangesRead);
-  onDraftChangesReadRef.current = studio?.frame?.onDraftChangesRead;
-  React.useEffect(() => {
-    onCloneSourceReadRef.current?.(name, cloneSourcePackage);
-  }, [name, cloneSourcePackage]);
   // objectui#7611 — the Setup catalog (`?scope=environment`) shows who holds the
   // set under its definition; Studio's design surface does not. Nor does a set
   // the server does not hold yet: a grant names a set that exists, so Add there
@@ -944,7 +818,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // objectstack#37269 — a review link (`?review=1`: the Packages page's
   // per-draft link, the chat's 「Review N change(s)」) opens the draft review
   // here, the generic item page's (`useDraftReviewArrival`, `DraftReviewSheet`):
-  // a set's item page is this editor, on Studio's page and the routed one alike.
+  // a set's item page is this editor (a package's set in Studio opens on its
+  // Access page, which reads the same arrival: `useAccessDraftReview`).
   // Read on its own at the arrival, the pending draft and the published set, at
   // the address the load reads (the page's package, else the route's, else the
   // name alone, as the generic page reads it). The matrix's load is not asked
@@ -1030,8 +905,6 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
     save: saveVersioned,
     recordRead: recordSetRead,
     forget: forgetSetVersion,
-    // objectstack#37440 — the version the set's own Save wrote, which pins its publish.
-    heldDraftVersion: heldSetDraftVersion,
     dialog: draftConflictDialog,
   } = useDraftSaveGuard(client, reloadSet);
   // The header's label as the published list serves it: that read is
@@ -1059,13 +932,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // status line that replaces its Save button ("Saved 10:42"), drawn in the
   // workspace's zone (objectstack#42972).
   const [savedAt, setSavedAt] = React.useState<Date | null>(null);
-  // objectstack#36511 — the Studio's Save sends this door's edit and publishes it.
-  const saveByTopBar = !!packageId && !!studio;
-  // Whether the set held a pending draft before this editor's Save wrote one:
-  // a refused publish discards only the draft the Save itself wrote.
-  const hadDraftRef = React.useRef(false);
   const displayLocale = useDisplayLocale();
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<StudioRefusal | null>(null);
   // objectstack#29148 — the server refused to read this set's pending package
   // draft (`403`: the row is there and withheld from this author). No matrix
   // is installed over it, so nothing is shown to edit and the autosave has
@@ -1236,7 +1104,6 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
         // objectstack#29148 — a refused draft read is no absence: see `draftRefused`.
         if (pendingRead && 'refused' in pendingRead) {
           forgetSetVersion();
-          onDraftChangesReadRef.current?.(null);
           setDraftRefused({ error: pendingRead.refused });
           return;
         }
@@ -1248,13 +1115,10 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
         const settledRead = pendingRead && settleDraftRead(pendingRead, lay, layeredPackageId === packageId);
         if (pendingRead && !settledRead) {
           forgetSetVersion();
-          onDraftChangesReadRef.current?.(null);
           setDraftRefused({ error: pendingRead.failed, failed: true });
           return;
         }
         const pendingDraft = settledRead?.answer ?? null;
-        hadDraftRef.current = !!pendingDraft;
-        onDraftChangesReadRef.current?.(pendingDraft ? readDraftChanges(pendingDraft) : null);
         verdictReadSeq.current += 1;
         setServedVerdict(
           editedItemDiagnostics({
@@ -1339,7 +1203,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
           setServedLabel({ authored: authoredLabel, served: servedRow.label });
         }
       } catch (err: any) {
-        setError(err?.message ?? String(err));
+        setError({ message: err?.message ?? String(err) });
         // A refused read (a name two packages hold, read naming neither) still
         // says which holder, if any, the sections below may show.
         const holdingShown = await holdingRead;
@@ -1542,7 +1406,12 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   function updateObjectPerm(objectName: string, action: ObjectPermFlag, value: boolean) {
     setDraft((prev) => {
       const cur = objectEditSeed(prev, objectName);
-      const nextObj: ObjectPerm = { ...cur, [action]: value };
+      let nextObj: ObjectPerm = { ...cur, [action]: value };
+      // objectstack#43643 — unticking View All or Modify All puts back what its
+      // tick changed; a grant the admin ticks meanwhile stays, with its Read.
+      carrySuperUserUndo(prev.objects?.[objectName], nextObj);
+      if (value) keepAsOwnGrant(nextObj, action);
+      else if (isSuperUserBit(action)) nextObj = undoSuperUserTick(nextObj, action);
       // Cascade: viewAllRecords implies allowRead.
       if (action === 'viewAllRecords' && value) nextObj.allowRead = true;
       // An object permission that edits or deletes a record also reads it —
@@ -1551,11 +1420,17 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       // All, Modify All) clears Edit and Delete once no bit that reads is left.
       // While one still is, the entry stays valid as it is (and clearing
       // Delete beside Modify All would author the refused #25575 pair).
-      if ((action === 'allowEdit' || action === 'allowDelete') && value) nextObj.allowRead = true;
+      // Deleting one's own records is bounded by read too, and brings its restore.
+      if (action === 'allowDeleteOwn') setOwnDelete(nextObj, value);
+      if ((action === 'allowEdit' || action === 'allowDelete' || action === 'allowDeleteOwn') && value) {
+        nextObj.allowRead = true;
+        keepAsOwnGrant(nextObj, 'allowRead');
+      }
       const unticksARead = !value && (action === 'allowRead' || action === 'viewAllRecords' || action === 'modifyAllRecords');
       if (unticksARead && !nextObj.allowRead && !nextObj.viewAllRecords && !nextObj.modifyAllRecords) {
         if (nextObj.allowEdit) nextObj.allowEdit = false;
         if (nextObj.allowDelete) nextObj.allowDelete = false;
+        if (nextObj.allowDeleteOwn) setOwnDelete(nextObj, false);
       }
       if (action === 'modifyAllRecords' && value) {
         nextObj.allowEdit = true;
@@ -1564,8 +1439,9 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       // objectstack#26187 — granting a super-user bit drops the scope it
       // already overrides (the #16870 pairs), so the row never holds a pair
       // the BASE schema refuses.
-      if (value && (action === 'viewAllRecords' || action === 'modifyAllRecords')) {
+      if (value && isSuperUserBit(action)) {
         dropScopesBypassedBySuperUserBits(nextObj);
+        rememberSuperUserTick(nextObj, cur, action);
       }
       return {
         ...prev,
@@ -1588,6 +1464,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       const next: ObjectPerm = objectEditSeed(prev, objectName);
       if (value === undefined) delete next[axis];
       else next[axis] = value;
+      carrySuperUserUndo(prev.objects?.[objectName], next);
       return { ...prev, objects: { ...prev.objects, [objectName]: next } };
     });
   }
@@ -1625,8 +1502,9 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       // objectstack#27010 — "the current row" is the row as drawn, so on a
       // row drawing the `'*'` entry the merge starts from that entry.
       const next: ObjectPerm = objectEditSeed(prev, objectName);
-      const bulkKeys = OBJECT_ACTIONS.filter((a) => !a.optIn).map((a) => a.key);
+      const bulkKeys = OBJECT_ACTIONS.filter((a) => !a.optIn && a.key !== 'allowDeleteOwn').map((a) => a.key);
       for (const key of bulkKeys) delete next[key];
+      if (action === 'read' && next.allowDeleteOwn) setOwnDelete(next, false);
       const grants: ObjectPermFlag[] =
         action === 'all'
           ? bulkKeys
@@ -1732,11 +1610,9 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   /**
    * `sent` is the autosave's claim on the buffer it sent (objectui#11787, the
    * package door only); the environment door's Save and the destructive
-   * dialog's force-save pass none. Under the Studio's Save (`saveByTopBar`)
-   * the draft is published at once (objectstack#36511); the answer is what the
-   * top bar reports.
+   * dialog's force-save pass none.
    */
-  async function doSave(force: boolean, pending?: PermissionSetDraft, sent?: DraftSend): Promise<StudioSaveResult> {
+  async function doSave(force: boolean, pending?: PermissionSetDraft, sent?: DraftSend): Promise<void> {
     const payload = pending ?? draft;
     setSaving(true);
     setError(null);
@@ -1799,14 +1675,12 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       }
       // ADR-0086 P2 (D6/D7). Package door → the set is metadata: write a DRAFT
       // (stamped with `packageId`), exactly like the Data/Interfaces pillars —
-      // NOT a live record write. Under the Studio's Save the set's own publish
-      // follows it at once (objectstack#36511); otherwise the package's Publish
-      // promotes it.
+      // NOT a live record write. The package's Publish promotes it.
       // Environment door (no packageId) stays live (config).
       // objectui#11773 — the guard pins the package door's DRAFT save; the
       // environment door's live write passes through it unpinned, as before.
-      // objectui#12725 — the draft names its authoring surface only under the
-      // Studio host (`embedded`, the set's Studio page), so a person's edit there
+      // objectui#12725 — the draft names its authoring surface only under a
+      // Studio host (`embedded`), so a person's edit there
       // is recorded `studio`, not `api`. metadata-admin mounts this page with
       // neither `packageId` nor `embedded`, and states no surface.
       const outcome = await saveVersioned(type, payload.name, toSave, {
@@ -1815,38 +1689,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
         ...(packageId && embedded ? { surface: 'studio' as const } : {}),
       });
       // The author chose the saved version; the load replaces the matrix.
-      if (outcome === 'reloaded') return { kind: 'declined' };
-      if (packageId && saveByTopBar) {
-        // objectstack#36511 — the draft just written is published alone, so
-        // the set is live; a refused publish drops the draft this Save wrote
-        // (one that was pending before stays, listed under Changes).
-        // objectstack#37440 — pinned to the draft this Save just wrote (its receipt).
-        const live = await publishSavedItem(
-          client,
-          { type, name: payload.name, packageId, draftVersion: heldSetDraftVersion(type, payload.name, packageId) },
-          hadDraftRef.current,
-        );
-        if (!live.ok) {
-          hadDraftRef.current = !live.draftDiscarded;
-          if (live.draftDiscarded) recordSetRead(type, payload.name, packageId, { ifNoneMatch: '*' });
-          else onDraftSaved?.();
-          const refusal = publishRefusal(
-            publishFailureOf(type, payload.name, live.error),
-            type,
-            toSave as unknown as Record<string, unknown>,
-            locale,
-          );
-          setError(refusal.message);
-          return { kind: 'refused', reason: refusal.message };
-        }
-        hadDraftRef.current = false;
-        recordSetRead(type, payload.name, packageId, { ifNoneMatch: '*' });
-        resetDraftBaseline(toDisplayDraft(toSave));
-        verdictReadSeq.current += 1;
-        setServedVerdict(undefined);
-        setServedVerdictBody(toSave);
-        onSaved?.();
-      } else if (packageId) {
+      if (outcome === 'reloaded') return;
+      if (packageId) {
         setSavedAt(new Date());
         if (sent && !sent.unmoved()) {
           // objectui#11787 (the objectui#11204 rule) — the author edited while
@@ -1928,13 +1772,11 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       // key the editor on the server's prose.
       setCloned((c) => (c && c.name === payload.name ? null : c));
       setDestructive(null);
-      return { kind: 'saved' };
     } catch (err: any) {
       if (err?.status === 409 && errorCodeIs(err, 'DESTRUCTIVE_CHANGE')) {
         const issues = err?.body?.issues ?? [];
         setDestructive({ issues: Array.isArray(issues) ? issues : [], pending: payload });
         // The author is asked; the dialog's own button sends the set.
-        return { kind: 'declined' };
       } else if (!packageId && err?.status === 403 && errorCodeIs(err, 'NOT_OVERRIDABLE')) {
         // objectui#5987 (the card's item 3) — the environment door refused the
         // write because a code package ships this set: the same condition the
@@ -1948,9 +1790,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       } else {
         // objectui#13113, objectstack#28664 — a refusal reads in the server's
         // own issue messages, a policy's in the author's words.
-        setError(refusalText(err, locale) ?? err?.message ?? String(err));
+        setError({ message: refusalText(err, locale) ?? err?.message ?? String(err) });
       }
-      return { kind: 'refused', reason: refusalText(err, locale) ?? err?.message ?? String(err) };
     } finally {
       setSaving(false);
     }
@@ -1973,49 +1814,12 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
     target: autosaveTarget,
     loadedFor: loading || draftRefused ? '' : autosaveTarget,
     dirty: isDirty,
-    blocked: saveByTopBar || !packageId || !writable || saving || saveHeld || destructive !== null || draftRefused !== null,
+    blocked: !packageId || !writable || saving || saveHeld || destructive !== null || draftRefused !== null,
     snapshot: draft,
     save: async (sent) => {
       await doSave(false, undefined, sent);
     },
   });
-
-  /* ── The Studio's Save and Cancel (objectstack#36511) ──────────── */
-  // The set is one buffer of the top bar's: nothing is written before Save,
-  // Save writes the draft and publishes this set alone, and Cancel puts back
-  // the body the editor last read or saved. Held while a finding the door
-  // would refuse is on the page, in the words the status line shows.
-  const heldClause =
-    celErrorTotal > 0
-      ? t('perm.cel.saveBlocked')
-      : rlsUnnamedCount > 0
-      ? t('perm.rls.nameNeeded')
-      : rlsClauseRefusedCount > 0
-      ? t('perm.rls.clauseHeld')
-      : null;
-  const cancelEdits = () => {
-    const snap = baselineRef.current;
-    if (snap == null) return;
-    try {
-      setDraft(JSON.parse(snap) as PermissionSetDraft);
-    } catch {
-      return;
-    }
-    setError(null);
-    setDestructive(null);
-  };
-  useStudioSaveEntry(
-    saveByTopBar && writable && !loading && draftRefused === null
-      ? {
-          label: typeof headerLabel === 'string' && headerLabel ? headerLabel : name,
-          order: PERMISSION_SET_SAVE_ORDER,
-          dirty: isDirty,
-          held: isDirty ? heldClause : null,
-          save: () => doSave(false),
-          cancel: cancelEdits,
-        }
-      : null,
-  );
 
   /* ── Clone to customize (objectui#5987, objectui#7611) ─────────── */
   /**
@@ -2034,7 +1838,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
     setError(null);
     if (!copy.name) {
       setCloned(null);
-      setError(t('perm.clone.noName'));
+      setError({ message: t('perm.clone.noName') });
       return;
     }
     setCloned(copy);
@@ -2111,13 +1915,11 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // save reached the server anyway. Same label, same hint, same dialog.
   const cloneButton = (
     <Button size="sm" onClick={() => setCloneOpen(true)} disabled={cloneOpen} title={t('perm.clone.hint')}>
-      <Copy className="h-4 w-4 mr-1" />
+      <Copy className="h-4 w-4 me-1" />
       {t('perm.clone.action')}
     </Button>
   );
 
-  // objectui#12456 — the pieces both presentations draw: the routed page
-  // (PageShell) and the Studio's tabbed one (`studio`).
   const envSaveEl = (
     <>
       {/* ADR-0086 D7 — the environment door's explicit Save: a live write. */}
@@ -2135,9 +1937,9 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
           }
         >
           {saving ? (
-            <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+            <Loader2 className="h-4 w-4 me-1 animate-spin" />
           ) : (
-            <Save className="h-4 w-4 mr-1" />
+            <Save className="h-4 w-4 me-1" />
           )}
           {t('engine.edit.save')}
         </Button>
@@ -2201,17 +2003,18 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       </p>
       <details className="mt-1">
         <summary className="cursor-pointer select-none opacity-80">{t('engine.studio.refusal.details')}</summary>
-        <pre className="mt-1 whitespace-pre-wrap break-words font-mono opacity-90">{formatMetadataError(draftRefused.error)}</pre>
+        <pre dir="auto" className="mt-1 whitespace-pre-wrap break-words font-mono opacity-90">{formatMetadataError(draftRefused.error)}</pre>
       </details>
     </div>
   );
   const noticesEl = (
     <>
       {error && (
-        <div className="m-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive flex items-start gap-2">
-          <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="whitespace-pre-line">{error}</span>
-        </div>
+        <StudioRefusalStrip
+          refusal={error}
+          locale={locale}
+          className="m-4 shrink-0 p-3 text-sm"
+        />
       )}
 
       {/* objectui#7611 — the caller cannot author this set at all: say so,
@@ -2270,7 +2073,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
             <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
             <span>{t('perm.save.locked')}</span>
           </div>
-          <div className="flex items-start gap-3 pl-6">
+          <div className="flex items-start gap-3 ps-6">
             {cloneButton}
             <span className="text-xs text-muted-foreground">{saveRefusedAsLocked}</span>
           </div>
@@ -2322,8 +2125,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
           this editor already fetches (`codeIsArtifact`, the artifact
           gate's own input). At the environment scope there is no
           `packageId`, so a set a code package ships read "Custom" beside
-          its own lock. A set a base's pair adds reads "Custom" (the host's
-          `customizationMark`, objectstack#29809). */}
+          its own lock. */}
       <Badge variant="outline" className="text-[10px] shrink-0" data-testid="perm-provenance-badge">
         {shippedByPackage ? t('perm.badge.package') : t('perm.badge.custom')}
       </Badge>
@@ -2383,7 +2185,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
     //    sentence, so badge and banner give one reason.
     <Badge
       variant="secondary"
-      className={studio ? 'shrink-0' : 'ml-auto shrink-0'}
+      className="ms-auto shrink-0"
       title={lockReason ?? undefined}
     >
       {readOnly
@@ -2504,8 +2306,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
           </DialogHeader>
           <ul className="text-sm space-y-1 max-h-64 overflow-auto">
             {destructive?.issues.map((i, idx) => (
-              <li key={idx} className="border-l-2 border-amber-500 pl-2">
-                {i.kind && <Badge variant="outline" className="mr-2">{i.kind}</Badge>}
+              <li key={idx} className="border-s-2 border-amber-500 ps-2">
+                {i.kind && <Badge variant="outline" className="me-2">{i.kind}</Badge>}
                 {i.message ?? JSON.stringify(i)}
               </li>
             ))}
@@ -2514,10 +2316,10 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
             <Button variant="ghost" onClick={() => setDestructive(null)}>{t('engine.cancel')}</Button>
             <Button
               variant="destructive"
-              onClick={() => destructive && doSave(true, destructive.pending)}
+              onClick={() => destructive && withAdvisoriesHeldPerItem(() => doSave(true, destructive.pending))}
               disabled={saving}
             >
-              {saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
+              {saving && <Loader2 className="h-4 w-4 me-1 animate-spin" />}
               {t('engine.edit.forceSave')}
             </Button>
           </DialogFooter>
@@ -2559,238 +2361,6 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       {draftConflictDialog}
     </>
   );
-
-  /* ── Studio presentation (objectui#12456) ─────────────────── */
-  function renderStudio(chrome: PermissionStudioChrome) {
-    const objectsGranted = stats[0].value;
-    const fieldOverrides = stats[1].value;
-    // A refused draft read installs no set, so there is nothing to count.
-    const meta = loading || draftRefused
-      ? undefined
-      : `${tFormat(objectsGranted === 1 ? 'engine.studio.access.grantedOne' : 'engine.studio.access.grantedOther', locale, { count: objectsGranted })} · ${tFormat(
-          fieldOverrides === 1 ? 'engine.studio.access.overridesOne' : 'engine.studio.access.overridesOther',
-          locale,
-          { count: fieldOverrides },
-        )}`;
-    const chipButton =
-      'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-[12px] text-muted-foreground hover:bg-muted hover:text-foreground';
-    const facetTab = chrome.tab === 'rls' || chrome.tab === 'tabs' || chrome.tab === 'admin' ? chrome.tab : null;
-    // objectstack#35018 — the title is the set's label alone: the app's name
-    // is the top bar's, so it is not repeated here (objectstack#34795 put it
-    // in front). The title row holds nothing else, so it is not cut; the
-    // set's machine name is the title's tooltip, and the provenance, default
-    // and lock labels are the line under it.
-    const studioTitle = headerLabel || name;
-    const frame = chrome.frame;
-    const titleNoteEl = (
-      <span className="inline-flex items-center gap-1.5" data-testid="perm-studio-title-note">
-        {/* Same test id and the same answer as the page's badge. */}
-        {/* objectstack#35018 — in the builder's words: a set the app
-            brings reads 「随应用提供」, not the package term 「包内置」. */}
-        <span data-testid="perm-provenance-badge">
-          {shippedByPackage ? t('engine.studio.access.origin.app') : t('perm.badge.custom')}
-        </span>
-        {!!draft.isDefault && (
-          <>
-            <span aria-hidden="true">·</span>
-            <span>{t('perm.badge.default')}</span>
-          </>
-        )}
-        {/* A host-locked package says so in the host's note; the
-            other gates (type, artifact, wall) keep their own badge. */}
-        {!readOnly && lockBadgeEl}
-      </span>
-    );
-    const basicsItemEl = (
-      <DropdownMenuItem onSelect={() => setBasicsOpen((o) => !o)}>{t('perm.basics.editHint')}</DropdownMenuItem>
-    );
-    const sectionTabsEl = PERMISSION_STUDIO_TABS.map((tab) => (
-      <StudioTab
-        key={tab.key}
-        active={!frame?.toolOpen && chrome.tab === tab.key}
-        data-testid={`perm-tab-${tab.key}`}
-        onClick={() => chrome.onTabChange(tab.key)}
-      >
-        {t(tab.labelKey)}
-      </StudioTab>
-    ));
-    return (
-      <div className="flex h-full flex-col">
-        {frame ? (
-          frame.renderHeader({
-            title: studioTitle,
-            note: titleNoteEl,
-            meta,
-            actions: (
-              <>
-                {autosaveStatusEl}
-                {envSaveEl}
-                {lockedByArtifactTier && cloneButton}
-              </>
-            ),
-            // objectstack-ai/objectstack#41230 — the name and label editor
-            // only where they can be saved: `writable` holds the author
-            // answer, so a Studio reader is offered no edit the door refuses.
-            // Nor beside a refused draft read, where no such panel is drawn.
-            menuItems: writable && !draftRefused ? basicsItemEl : null,
-            sectionTabs: sectionTabsEl,
-          })
-        ) : (
-        <StudioItemHeader
-          testId="access-item-header"
-          leading={chrome.leading}
-          icon={Shield}
-          title={studioTitle}
-          titleProps={{ title: name, 'data-testid': 'perm-studio-title' }}
-          note={titleNoteEl}
-          meta={meta}
-          actions={
-            <>
-              {autosaveStatusEl}
-              {chrome.actions}
-              {/* objectui#12475 — offered only to a caller the trail door admits. */}
-              {canReadTrail && (
-                <button
-                  type="button"
-                  className={chipButton}
-                  data-testid="history-button"
-                  onClick={() => setHistoryOpen(true)}
-                >
-                  <HistoryIcon className="h-3.5 w-3.5" />
-                  {t('engine.edit.history')}
-                </button>
-              )}
-              {envSaveEl}
-              {lockedByArtifactTier && cloneButton}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label={t('engine.studio.access.more')}
-                    title={t('engine.studio.access.more')}
-                    data-testid="perm-more"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-                  >
-                    <MoreHorizontal className="h-4 w-4" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">{basicsItemEl}</DropdownMenuContent>
-              </DropdownMenu>
-            </>
-          }
-          tabs={
-            <>
-              {sectionTabsEl}
-              {/* The pillar's draft / read-only note, whole, at the tab row's
-                  right: in the title row it squeezed the label and the counts
-                  at the 1280 px design width. */}
-              {chrome.chips && <span className="ml-auto flex items-center self-center pl-3">{chrome.chips}</span>}
-            </>
-          }
-        />
-        )}
-        {frame?.toolOpen && <div className="min-h-0 flex-1 overflow-auto">{frame.toolPanel}</div>}
-        {loading ? (
-          !frame?.toolOpen && (
-            <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" /> {t('perm.loading').replace('{name}', name)}
-            </div>
-          )
-        ) : draftRefusedEl ? (
-          !frame?.toolOpen && draftRefusedEl
-        ) : (
-          // objectstack#36905 — kept mounted under an open item tool, so an
-          // edit survives the visit.
-          <div
-            className={cn('flex min-h-0 flex-1 flex-col overflow-hidden', frame?.toolOpen && 'hidden')}
-            data-testid="perm-studio-sections"
-          >
-            {noticesEl}
-            {basicsOpen && (
-              <div className="shrink-0 border-b pt-3" data-testid="perm-basics">
-                {basicsFieldsEl}
-              </div>
-            )}
-            {/* Every tab body stays mounted and the closed ones are hidden:
-                the facets' CEL lint reports to the Save gate from any tab,
-                and nothing an author typed is lost by switching. */}
-            <div
-              hidden={chrome.tab !== 'objects'}
-              data-testid="perm-tabpanel-objects"
-              className="min-h-0 flex-1 flex-col overflow-hidden data-[open=true]:flex"
-              data-open={chrome.tab === 'objects'}
-            >
-              <StudioObjectsToolbar
-                shown={filteredObjects.length}
-                total={objects.length}
-                filter={filter}
-                onFilter={setFilter}
-                onlyGranted={showOnlyEnabled}
-                onOnlyGranted={setShowOnlyEnabled}
-                locale={locale}
-                t={t}
-              />
-              {objectInheritedLegendEl}
-              <PermissionLockReasonScope
-                reason={lockReason}
-                label={t('engine.studio.access.tab.objects')}
-                className="flex-1"
-                testId="perm-lock-reason"
-              >
-                <MatrixScrollPane className={MATRIX_PANE} testId="perm-matrix-pane">
-                  <StudioObjectMatrix
-                    objects={filteredObjects}
-                    draft={draft}
-                    expanded={expanded}
-                    fieldsByObject={fieldsByObject}
-                    baselineFieldKeys={baselineFieldKeys}
-                    writable={writable}
-                    objectActions={OBJECT_ACTIONS}
-                    t={t}
-                    onToggleExpand={toggleExpand}
-                    onObjectPerm={updateObjectPerm}
-                    onObjectScope={updateObjectScope}
-                    onFieldPerm={updateFieldPerm}
-                    onBulkSet={bulkSetObject}
-                    onFieldBulk={bulkSetFields}
-                    onFieldWhen={updateFieldWhen}
-                    onFieldWhenLint={reportFieldWhenLint}
-                    onOpenOwd={onOpenOwd}
-                  />
-                </MatrixScrollPane>
-              </PermissionLockReasonScope>
-            </div>
-            <div hidden={chrome.tab !== 'capabilities'} data-testid="perm-tabpanel-capabilities" className="min-h-0 flex-1 overflow-auto">
-              {capabilitiesEl}
-            </div>
-            <div hidden={facetTab === null} data-testid="perm-tabpanel-facets" className="min-h-0 flex-1 overflow-auto">
-              <DraftVerdictContext.Provider value={servedVerdict}>
-                <DraftVerdictBodyContext.Provider value={servedVerdictBody}>
-                  <PermissionAdvancedFacets
-                    draft={draft}
-                    setDraft={setDraft}
-                    writable={writable}
-                    allSetNames={allSetNames}
-                    loadObjectFields={loadObjectFields}
-                    onCelErrorsChange={setCelErrorCount}
-                    t={t}
-                    only={facetTab}
-                    packageBound={!!packageId}
-                    objectAccessDefault={objectAccessDefault}
-                  />
-                </DraftVerdictBodyContext.Provider>
-              </DraftVerdictContext.Provider>
-            </div>
-          </div>
-        )}
-        {dialogsEl}
-      </div>
-    );
-  }
-
-  if (studio) {
-    return renderStudio(studio);
-  }
 
   if (loading) {
     return (
@@ -2842,7 +2412,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
                   : navigate(`./history?type=${encodeURIComponent(type)}`)
               }
             >
-              <HistoryIcon className="h-4 w-4 mr-1" /> {t('engine.edit.history')}
+              <HistoryIcon className="h-4 w-4 me-1" /> {t('engine.edit.history')}
             </Button>
           )}
           {envSaveEl}
@@ -2873,12 +2443,12 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
             type="button"
             onClick={() => setBasicsOpen((o) => !o)}
             aria-expanded={basicsOpen}
-            className="w-full px-6 py-2.5 flex items-center gap-2 text-left hover:bg-muted/50 transition-colors"
+            className="w-full px-6 py-2.5 flex items-center gap-2 text-start hover:bg-muted/50 transition-colors"
           >
             {basicsOpen ? (
               <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
             ) : (
-              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground rtl:rotate-180" />
             )}
             {/* The api-name already sits in the PageShell breadcrumb (font-mono),
                 so the summary carries the human label — no need to repeat it. */}
@@ -2915,7 +2485,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
             />
             <Label htmlFor="only-enabled" className="text-xs">{t('perm.filter.onlyGranted')}</Label>
           </div>
-          <span className="text-xs text-muted-foreground ml-auto">
+          <span className="text-xs text-muted-foreground ms-auto">
             {filteredObjects.length} / {objects.length} {t('perm.stat.objectsSuffix')}
           </span>
         </div>
@@ -3035,18 +2605,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
  * A row tint is laid on as a background image, over the opaque colour.
  */
 const STICKY_OBJECT_CELL =
-  'sticky left-0 bg-background after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:hidden after:w-px after:bg-border group-data-[scrolled-x=true]/matrix:after:block';
-
-/**
- * objectstack#34795 — the Studio matrix's bulk column, header and rows alike:
- * pinned to the right edge of the scroll pane, so a row's "全选 · 只读 · 清空"
- * stay in view when the matrix is wider than the pane. Its left edge is drawn
- * by a pseudo-element, because a collapsed border does not travel with a
- * sticky cell. A row tint is laid on as a background image, as on the Object
- * column.
- */
-const STICKY_BULK_CELL =
-  'sticky right-0 bg-background before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-border';
+  'sticky start-0 bg-background after:pointer-events-none after:absolute after:inset-y-0 after:end-0 after:hidden after:w-px after:bg-border group-data-[scrolled-x=true]/matrix:after:block';
 
 /* ────────────────────────────────────────────────────────────────── */
 /* Subcomponent: PermissionTable                                      */
@@ -3113,26 +2672,27 @@ function PermissionTable({
     // The min-width is deliberately unchanged by the two columns objectui#6595
     // retired: it is a floor, so the grid simply has more room to breathe.
     // objectstack#26187 adds the two scope pickers (~2 × 9rem) to the floor,
-    // objectstack#26885 the Export column (one more w-14).
-    <table className="w-full min-w-[1304px] text-sm">
+    // objectstack#26885 the Export column and objectstack#40588 "delete their
+    // own" (one more w-14 each).
+    <table className="w-full min-w-[1360px] text-sm">
       <thead className="sticky top-0 bg-background border-b z-10">
         <tr className="h-9">
-          <th className={cn(STICKY_OBJECT_CELL, 'text-left px-4 py-2 font-medium w-36 sm:w-72 z-[1]')}>{t('perm.col.object')}</th>
+          <th className={cn(STICKY_OBJECT_CELL, 'text-start px-4 py-2 font-medium w-36 sm:w-72 z-[1]')}>{t('perm.col.object')}</th>
           {objectActions.map((a) => (
             <th
               key={a.key as string}
               className="px-2 py-2 font-medium text-center w-14"
-              title={a.tip}
+              title={a.key === 'allowDeleteOwn' ? t('perm.object.deleteOwn.tip') : a.tip}
             >
               <span className="break-keep">{a.short}</span>
             </th>
           ))}
           {SCOPE_AXES.map((s) => (
-            <th key={s.axis} className="px-2 py-2 font-medium text-left w-36" title={t(s.tipKey)}>
+            <th key={s.axis} className="px-2 py-2 font-medium text-start w-36" title={t(s.tipKey)}>
               {t(s.labelKey)}
             </th>
           ))}
-          <th className="px-2 py-2 font-medium w-44 text-right">{t('perm.col.bulk')}</th>
+          <th className="px-2 py-2 font-medium w-44 text-end">{t('perm.col.bulk')}</th>
         </tr>
       </thead>
       <tbody>
@@ -3160,12 +2720,12 @@ function PermissionTable({
                   <button
                     type="button"
                     onClick={() => onToggleExpand(o.name)}
-                    className="inline-flex items-center gap-1.5 text-left hover:text-foreground"
+                    className="inline-flex items-center gap-1.5 text-start hover:text-foreground"
                   >
                     {open ? (
                       <ChevronDown className="h-3.5 w-3.5" />
                     ) : (
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
                     )}
                     <span className="font-medium">{o.label ?? o.name}</span>
                     {/* A phone keeps the pinned column narrow: the label alone. */}
@@ -3176,7 +2736,7 @@ function PermissionTable({
                   {o.accessDefault === 'private' && (
                     <Badge
                       variant="outline"
-                      className="ml-2 border-amber-500/50 text-amber-600 dark:text-amber-400 text-[10px] px-1.5 py-0 align-middle"
+                      className="ms-2 border-amber-500/50 text-amber-600 dark:text-amber-400 text-[10px] px-1.5 py-0 align-middle"
                       title={t('perm.posture.private.tip')}
                     >
                       {t('perm.posture.private')}
@@ -3184,14 +2744,14 @@ function PermissionTable({
                   )}
                   {o.draft && (
                     // objectstack#26840 — the object picker's draft mark (`ObjectPicker`).
-                    <span data-draft-marker="" className="ml-2 align-middle text-[10px] text-muted-foreground">
+                    <span data-draft-marker="" className="ms-2 align-middle text-[10px] text-muted-foreground">
                       {t('engine.inspector.draftSuffix')}
                     </span>
                   )}
                   <Badge
                     variant="outline"
                     className={
-                      'ml-2 text-[10px] px-1.5 py-0 align-middle text-muted-foreground' +
+                      'ms-2 text-[10px] px-1.5 py-0 align-middle text-muted-foreground' +
                       (onOpenOwd
                         ? ' cursor-pointer hover:text-foreground hover:border-foreground/40 focus:outline-none focus:ring-1 focus:ring-primary'
                         : '')
@@ -3215,19 +2775,23 @@ function PermissionTable({
                     {tFormat('perm.owd.chip', locale, { value: o.owd ? owdLabel(t, o.owd) : t('perm.owd.defaultPrivate') })}
                   </Badge>
                 </td>
-                {objectActions.map((a) => (
-                  <td key={a.key as string} className="text-center px-2 py-1.5">
-                    <ObjectRuleBox
-                      objectName={o.name}
-                      action={a}
-                      checked={!!perm[a.key]}
-                      source={cell.source}
-                      writable={writable}
-                      t={t}
-                      onObjectPerm={onObjectPerm}
-                    />
-                  </td>
-                ))}
+                {objectActions.map((a) => {
+                  const own = a.key === 'allowDeleteOwn' ? ownDeleteCellOf(perm, cell.inherited) : null;
+                  return (
+                    <td key={a.key as string} className="text-center px-2 py-1.5">
+                      <ObjectRuleBox
+                        objectName={o.name}
+                        action={a}
+                        checked={own === null ? !!perm[a.key] : own !== 'none'}
+                        implied={own === 'implied'}
+                        source={cell.source}
+                        writable={writable}
+                        t={t}
+                        onObjectPerm={onObjectPerm}
+                      />
+                    </td>
+                  );
+                })}
                 {SCOPE_AXES.map((s) => (
                   <td key={s.axis} className="px-2 py-1.5">
                     <ScopePicker
@@ -3241,7 +2805,7 @@ function PermissionTable({
                     />
                   </td>
                 ))}
-                <td className="px-2 py-1.5 text-right space-x-1">
+                <td className="px-2 py-1.5 text-end space-x-1">
                   {PAGE_BULK.map((b) => (
                     <PermissionLockReasonControl key={b.action}>
                       {(describedBy) => (
@@ -3288,556 +2852,6 @@ function PermissionTable({
   );
 }
 
-/* ────────────────────────────────────────────────────────────────── */
-/* Subcomponents: the Studio Objects tab (objectui#12456)             */
-/* ────────────────────────────────────────────────────────────────── */
-
-/** The artboard's short legend labels, keyed like `getObjectActions`. */
-const STUDIO_LEGEND_KEYS: Partial<Record<keyof ObjectPerm, string>> = {
-  allowCreate: 'engine.studio.access.legend.create',
-  allowRead: 'engine.studio.access.legend.read',
-  allowEdit: 'engine.studio.access.legend.edit',
-  allowDelete: 'engine.studio.access.legend.delete',
-  allowExport: 'engine.studio.access.legend.export',
-  allowTransfer: 'engine.studio.access.legend.transfer',
-  viewAllRecords: 'engine.studio.access.legend.viewAll',
-  modifyAllRecords: 'engine.studio.access.legend.modifyAll',
-};
-
-/** The sharing group (Transfer, View all, Modify all) opens behind a divider. */
-const STUDIO_SHARING_GROUP_START: keyof ObjectPerm = 'allowTransfer';
-
-/** objectstack#35061 — whether a box column stays flat in the folded matrix (`PERM_MATRIX_FLAT_KEYS`). */
-function isFlatKey(key: ObjectPermFlag): boolean {
-  return (PERM_MATRIX_FLAT_KEYS as readonly string[]).includes(key as string);
-}
-
-/**
- * objectstack#35061 — how many of the six folded permissions a row has on:
- * a ticked box among the four non-CRUD columns, and a record scope that is set
- * (a picker reading anything but "Not set"). Read from the drawn entry, so an
- * inherited row counts what it draws.
- */
-function foldedPermissionsOn(
-  perm: ObjectPerm,
-  objectActions: ReadonlyArray<{ key: ObjectPermFlag }>,
-): number {
-  const boxes = objectActions.filter((a) => !isFlatKey(a.key) && perm[a.key] === true).length;
-  const scopes = SCOPE_AXES.filter((s) => perm[s.axis] !== undefined).length;
-  return boxes + scopes;
-}
-
-function StudioObjectsToolbar({
-  shown,
-  total,
-  filter,
-  onFilter,
-  onlyGranted,
-  onOnlyGranted,
-  locale,
-  t,
-}: {
-  shown: number;
-  total: number;
-  filter: string;
-  onFilter: (v: string) => void;
-  onlyGranted: boolean;
-  onOnlyGranted: (v: boolean) => void;
-  locale: string;
-  t: (key: string) => string;
-}) {
-  const switchId = React.useId();
-  const legend = getObjectActions(locale);
-  return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-6 py-3" data-testid="perm-objects-toolbar">
-      <span className="text-[13px] text-muted-foreground" data-testid="perm-object-count">
-        {shown === total
-          ? tFormat(total === 1 ? 'engine.studio.access.objectCountOne' : 'engine.studio.access.objectCountOther', locale, { count: total })
-          : tFormat('engine.studio.access.objectCountFiltered', locale, { shown, count: total })}
-      </span>
-      <Input
-        placeholder={t('perm.filter.placeholder')}
-        aria-label={t('perm.filter.placeholder')}
-        value={filter}
-        onChange={(e) => onFilter(e.target.value)}
-        className="h-7 w-44 text-[12px]"
-      />
-      <div className="flex items-center gap-2">
-        <Switch id={switchId} checked={onlyGranted} onCheckedChange={(v) => onOnlyGranted(!!v)} />
-        <Label htmlFor={switchId} className="text-[13px] font-normal">
-          {t('perm.filter.onlyGranted')}
-        </Label>
-      </div>
-      {headersAbbreviate(legend, locale) && (
-        <div
-          className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground"
-          data-testid="perm-column-legend"
-        >
-          {legend.map((a) => (
-            <span key={a.key as string} className="whitespace-nowrap" title={a.tip}>
-              <span className="font-semibold text-foreground">{a.short}</span>{' '}
-              {t(STUDIO_LEGEND_KEYS[a.key] ?? '') || a.tip}
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** The OWD chip's tint: Private muted, the public values green, by-parent blue. */
-function owdChipTone(owd: string | undefined): string {
-  switch (owd) {
-    case 'public_read':
-    case 'public_read_write':
-      return 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400';
-    case 'controlled_by_parent':
-      return 'bg-blue-500/10 text-blue-700 dark:text-blue-400';
-    default:
-      return 'bg-muted text-muted-foreground';
-  }
-}
-
-function StudioObjectMatrix({
-  objects,
-  draft,
-  expanded,
-  fieldsByObject,
-  baselineFieldKeys,
-  writable,
-  objectActions,
-  t,
-  onToggleExpand,
-  onObjectPerm,
-  onObjectScope,
-  onFieldPerm,
-  onBulkSet,
-  onFieldBulk,
-  onFieldWhen,
-  onFieldWhenLint,
-  onOpenOwd,
-}: PermissionTableProps) {
-  const sharingStart = objectActions.findIndex((a) => a.key === STUDIO_SHARING_GROUP_START);
-  const divider = (i: number) => (i === 0 || i === sharingStart ? 'border-l' : '');
-  // objectstack#35061 — below the fold width (`permissionMatrixFold.ts`) only
-  // the four CRUD columns are drawn; the other six live in each row's "More
-  // permissions" row. Both forms are in the DOM; the pane's width picks one.
-  return (
-    <table
-      className={cn('w-full border-collapse text-[13px]', PERM_MATRIX_TABLE_FLOOR)}
-      data-testid="perm-studio-matrix"
-    >
-      <thead className="sticky top-0 z-10">
-        <tr className="h-9 border-y bg-sidebar text-xs font-medium text-muted-foreground">
-          <th className={cn(STICKY_OBJECT_CELL, 'pl-6 pr-3 text-left font-medium z-[1] bg-sidebar')}>{t('perm.col.object')}</th>
-          <th className="w-28 px-3 text-left font-medium">{t('engine.studio.access.colOwd')}</th>
-          {objectActions.map((a, i) => (
-            <th
-              key={a.key as string}
-              title={a.tip}
-              data-perm-fold={isFlatKey(a.key) ? undefined : 'flat-only'}
-              className={cn('w-[52px] px-1 text-center font-medium', divider(i), !isFlatKey(a.key) && PERM_FLAT_ONLY_CELL)}
-            >
-              <span className="break-keep">{a.short}</span>
-            </th>
-          ))}
-          {SCOPE_AXES.map((s, i) => (
-            <th
-              key={s.axis}
-              title={t(s.tipKey)}
-              data-perm-fold="flat-only"
-              className={cn('w-36 px-2 text-left font-medium', i === 0 && 'border-l', PERM_FLAT_ONLY_CELL)}
-            >
-              {t(s.labelKey)}
-            </th>
-          ))}
-          <th
-            data-perm-fold="folded-only"
-            data-testid="perm-more-col"
-            className={cn('border-l px-3 text-left font-medium whitespace-nowrap', PERM_FOLDED_ONLY)}
-          >
-            {t('perm.more.col')}
-          </th>
-          <th className={cn(STICKY_BULK_CELL, PERM_BULK_COLUMN_WIDTH, 'px-3 font-medium z-[1] bg-sidebar')}>
-            <span className="sr-only">{t('perm.col.bulk')}</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {objects.length === 0 && (
-          <tr>
-            <td colSpan={objectActions.length + SCOPE_AXES.length + 4} className="px-6 py-8 text-center text-muted-foreground">
-              {t('perm.filter.empty')}
-            </td>
-          </tr>
-        )}
-        {objects.map((o) => (
-          <StudioObjectRow
-            key={o.name}
-            object={o}
-            cell={objectRuleCell(draft.objects, o.name, o.accessDefault)}
-            open={expanded.has(o.name)}
-            fieldsState={draft.fields ?? {}}
-            fields={fieldsByObject[o.name]}
-            baselineFieldKeys={baselineFieldKeys}
-            writable={writable}
-            objectActions={objectActions}
-            divider={divider}
-            t={t}
-            onToggleExpand={onToggleExpand}
-            onObjectPerm={onObjectPerm}
-            onObjectScope={onObjectScope}
-            onFieldPerm={onFieldPerm}
-            onBulkSet={onBulkSet}
-            onFieldBulk={onFieldBulk}
-            onFieldWhen={onFieldWhen}
-            onFieldWhenLint={onFieldWhenLint}
-            onOpenOwd={onOpenOwd}
-          />
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function StudioObjectRow({
-  object: o,
-  cell,
-  open,
-  fieldsState,
-  fields,
-  baselineFieldKeys,
-  writable,
-  objectActions,
-  divider,
-  t,
-  onToggleExpand,
-  onObjectPerm,
-  onObjectScope,
-  onFieldPerm,
-  onBulkSet,
-  onFieldBulk,
-  onFieldWhen,
-  onFieldWhenLint,
-  onOpenOwd,
-}: {
-  object: ObjectSummary;
-  /** objectstack#27010 — the entry the row draws (`objectRuleCell`). */
-  cell: ObjectRuleCell;
-  open: boolean;
-  fieldsState: Record<string, FieldPerm>;
-  fields: FieldSummary[] | undefined;
-  baselineFieldKeys: ReadonlySet<string>;
-  writable: boolean;
-  objectActions: ReturnType<typeof getObjectActions>;
-  divider: (i: number) => string;
-  t: (key: string) => string;
-  onToggleExpand: (objectName: string) => void;
-  onObjectPerm: (objectName: string, action: ObjectPermFlag, value: boolean) => void;
-  onObjectScope: (objectName: string, axis: ScopeAxis, value: ObjectAccessScope | undefined) => void;
-  onFieldPerm: (objectName: string, fieldName: string, action: keyof FieldPerm, value: boolean) => void;
-  onBulkSet: (objectName: string, action: 'all' | 'none' | 'crud' | 'read') => void;
-  onFieldBulk: (objectName: string, action: FieldBulkAction, fieldNames: string[]) => void;
-  onFieldWhen: (objectName: string, fieldName: string, when: string) => void;
-  onFieldWhenLint: (objectName: string, fieldName: string, issues: CelLintIssue[]) => void;
-  onOpenOwd?: (objectName: string) => void;
-}) {
-  // The row under the pointer, and the row that holds keyboard focus, is
-  // highlighted — read from the focus events themselves. objectstack#34795:
-  // the bulk strip no longer waits for either; every row draws it.
-  const [hovered, setHovered] = React.useState(false);
-  const [focused, setFocused] = React.useState(false);
-  // objectstack#35061 — the row's "More permissions" row (folded form only).
-  const [moreOpen, setMoreOpen] = React.useState(false);
-  const active = hovered || focused;
-  const perm = cell.perm;
-  const moreOn = foldedPermissionsOn(perm, objectActions);
-  const moreCount = t('perm.more.count').replace('{count}', String(moreOn));
-  // objectstack#34795 — read as "All · Read only · Clear", the three the card
-  // names, then the CRUD arm as the fourth. Each still calls `onBulkSet` with
-  // the action it called before.
-  const bulk: Array<{ action: 'read' | 'crud' | 'all' | 'none'; key: string }> = [
-    { action: 'all', key: 'perm.bulk.all' },
-    { action: 'read', key: 'perm.bulk.read' },
-    { action: 'none', key: 'perm.bulk.none' },
-    { action: 'crud', key: 'perm.bulk.crud' },
-  ];
-  return (
-    <>
-      <tr
-        data-testid={`perm-row-${o.name}`}
-        data-active={active || undefined}
-        className={cn('h-10 border-b', active && 'bg-primary/5')}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-        onFocus={() => setFocused(true)}
-        onBlur={(e) => {
-          // Focus moving between the row's own controls keeps the strip.
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
-        }}
-      >
-        <td
-          className={cn(
-            STICKY_OBJECT_CELL,
-            'py-1 pl-6 pr-3 align-middle z-[1]',
-            active && 'bg-gradient-to-r from-primary/5 to-primary/5',
-          )}
-        >
-          <button
-            type="button"
-            onClick={() => onToggleExpand(o.name)}
-            aria-expanded={open}
-            // objectstack#34795 — the row shows the object's label alone; its
-            // machine name is the tooltip.
-            title={o.label ? o.name : undefined}
-            data-testid={`perm-object-name-${o.name}`}
-            className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap text-left"
-          >
-            {/* The chevron opens the object's field-level R/W, as on the page. */}
-            {open ? (
-              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            )}
-            <span className="font-medium text-foreground">{o.label ?? o.name}</span>
-          </button>
-          {o.accessDefault === 'private' && (
-            <Badge
-              variant="outline"
-              className="ml-2 border-amber-500/50 px-1.5 py-0 align-middle text-[10px] text-amber-600 dark:text-amber-400"
-              title={t('perm.posture.private.tip')}
-            >
-              {t('perm.posture.private')}
-            </Badge>
-          )}
-          {o.draft && (
-            // objectstack#26840 — the object picker's draft mark (`ObjectPicker`).
-            <span data-draft-marker="" className="ml-2 align-middle text-[10px] text-muted-foreground">
-              {t('engine.inspector.draftSuffix')}
-            </span>
-          )}
-        </td>
-        <td className="px-3 py-1 align-middle">
-          <span
-            className={cn(
-              'inline-flex h-[22px] items-center whitespace-nowrap rounded px-1.5 text-[11px] font-medium',
-              owdChipTone(o.owd),
-              onOpenOwd && 'cursor-pointer hover:ring-1 hover:ring-border focus:outline-none focus-visible:ring-1 focus-visible:ring-primary',
-            )}
-            title={onOpenOwd ? t('perm.owd.editLink') : t('perm.owd.tip')}
-            {...(onOpenOwd
-              ? {
-                  role: 'button',
-                  tabIndex: 0,
-                  'data-testid': `owd-badge-${o.name}`,
-                  onClick: () => onOpenOwd(o.name),
-                  onKeyDown: (ev: React.KeyboardEvent) => {
-                    if (ev.key === 'Enter' || ev.key === ' ') {
-                      ev.preventDefault();
-                      onOpenOwd(o.name);
-                    }
-                  },
-                }
-              : {})}
-          >
-            {o.owd ? owdLabel(t, o.owd) : t('perm.owd.defaultPrivate')}
-          </span>
-        </td>
-        {objectActions.map((a, i) => (
-          <td
-            key={a.key as string}
-            data-perm-fold={isFlatKey(a.key) ? undefined : 'flat-only'}
-            className={cn('px-1 py-1 text-center align-middle', divider(i), !isFlatKey(a.key) && PERM_FLAT_ONLY_CELL)}
-          >
-            <ObjectRuleBox
-              objectName={o.name}
-              action={a}
-              checked={!!perm[a.key]}
-              source={cell.source}
-              writable={writable}
-              t={t}
-              onObjectPerm={onObjectPerm}
-              className="h-[18px] w-[18px] rounded border-muted-foreground/40 align-middle data-[state=checked]:border-primary"
-            />
-          </td>
-        ))}
-        {SCOPE_AXES.map((s, i) => (
-          <td
-            key={s.axis}
-            data-perm-fold="flat-only"
-            className={cn('px-2 py-1 align-middle', i === 0 && 'border-l', PERM_FLAT_ONLY_CELL)}
-          >
-            <ScopePicker
-              objectName={o.name}
-              perm={perm}
-              inherited={cell.inherited}
-              axis={s}
-              writable={writable}
-              t={t}
-              onChange={onObjectScope}
-            />
-          </td>
-        ))}
-        <td data-perm-fold="folded-only" className={cn('border-l px-2 py-1 align-middle', PERM_FOLDED_ONLY)}>
-          {/* Open on a read-only row too: its boxes show the grants, locked as their flat twins are. */}
-          <button
-            type="button"
-            onClick={() => setMoreOpen((v) => !v)}
-            aria-expanded={moreOpen}
-            // Named like the strip's buttons, without the object: the row says which.
-            aria-label={`${t('perm.more.col')} · ${moreCount}`}
-            data-testid={`perm-more-toggle-${o.name}`}
-            data-on={moreOn}
-            className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded px-1.5 text-[12px] text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            {moreOpen ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
-            <span className={cn(moreOn > 0 && 'font-medium text-foreground')}>{moreCount}</span>
-          </button>
-        </td>
-        <td
-          className={cn(
-            STICKY_BULK_CELL,
-            'px-3 py-1 align-middle z-[1]',
-            active && 'bg-gradient-to-r from-primary/5 to-primary/5',
-          )}
-        >
-          {/* objectstack#35061 — the folded form's one "Bulk" menu: the strip's four actions, in its order. */}
-          <DropdownMenu>
-            <PermissionLockReasonControl className={PERM_FOLDED_ONLY}>
-              {(describedBy) => (
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    disabled={!writable}
-                    aria-describedby={describedBy}
-                    data-testid={`perm-bulk-menu-${o.name}`}
-                    data-perm-fold="folded-only"
-                    className={cn(
-                      'inline-flex h-6 items-center gap-0.5 whitespace-nowrap rounded px-1 text-[12px] font-medium text-primary hover:bg-muted disabled:pointer-events-none disabled:text-muted-foreground disabled:hover:bg-transparent',
-                      PERM_FOLDED_ONLY,
-                    )}
-                  >
-                    {t('perm.col.bulk')}
-                    <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-                  </button>
-                </DropdownMenuTrigger>
-              )}
-            </PermissionLockReasonControl>
-            <DropdownMenuContent align="end">
-              {bulk.map((b) => (
-                <DropdownMenuItem
-                  key={b.action}
-                  disabled={!writable}
-                  onSelect={() => onBulkSet(o.name, b.action)}
-                  title={b.action === 'all' ? t('perm.bulk.allTip') : undefined}
-                >
-                  {t(b.key)}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <span
-            className={cn('items-center gap-1 whitespace-nowrap', PERM_FLAT_ONLY_FLEX)}
-            data-testid={`perm-bulk-${o.name}`}
-            data-perm-fold="flat-only"
-          >
-            {bulk.map((b, i) => (
-              <React.Fragment key={b.action}>
-                {i > 0 && (
-                  <span aria-hidden="true" className="text-muted-foreground">
-                    ·
-                  </span>
-                )}
-                <PermissionLockReasonControl>
-                  {(describedBy) => (
-                    <button
-                      type="button"
-                      disabled={!writable}
-                      aria-describedby={describedBy}
-                      onClick={() => onBulkSet(o.name, b.action)}
-                      title={b.action === 'all' ? t('perm.bulk.allTip') : undefined}
-                      className="inline-flex h-6 items-center rounded px-1 text-[12px] font-medium text-primary hover:bg-muted hover:underline disabled:pointer-events-none disabled:text-muted-foreground disabled:no-underline disabled:hover:bg-transparent"
-                    >
-                      {t(b.key)}
-                    </button>
-                  )}
-                </PermissionLockReasonControl>
-              </React.Fragment>
-            ))}
-          </span>
-        </td>
-      </tr>
-      {moreOpen && (
-        // objectstack#35061 — the six folded permissions, under their row. The
-        // same boxes and pickers as the flat columns, so each is exactly as
-        // editable or locked as its flat twin. Folded form only.
-        <tr
-          className={cn('border-b bg-muted/10', PERM_FOLDED_ONLY)}
-          data-testid={`perm-more-row-${o.name}`}
-          data-perm-fold="folded-only"
-        >
-          <td colSpan={objectActions.length + SCOPE_AXES.length + 4} className="py-2.5 pl-12 pr-6">
-            <div className={cn('flex flex-wrap items-center gap-x-5 gap-y-2', FIELD_PANEL)}>
-              {objectActions
-                .filter((a) => !isFlatKey(a.key))
-                .map((a) => (
-                  <label key={a.key as string} className="inline-flex items-center gap-1.5 text-[13px]" title={a.tip}>
-                    <ObjectRuleBox
-                      objectName={o.name}
-                      action={a}
-                      checked={!!perm[a.key]}
-                      source={cell.source}
-                      writable={writable}
-                      t={t}
-                      onObjectPerm={onObjectPerm}
-                      className="h-[18px] w-[18px] rounded border-muted-foreground/40 align-middle data-[state=checked]:border-primary"
-                    />
-                    <span className="whitespace-nowrap">{t(STUDIO_LEGEND_KEYS[a.key] ?? '') || a.tip}</span>
-                  </label>
-                ))}
-              {SCOPE_AXES.map((s) => (
-                <span key={s.axis} className="inline-flex items-center gap-1.5 text-[13px]">
-                  <span className="whitespace-nowrap text-muted-foreground">{t(s.labelKey)}</span>
-                  <span className="w-36">
-                    <ScopePicker
-                      objectName={o.name}
-                      perm={perm}
-                      inherited={cell.inherited}
-                      axis={s}
-                      writable={writable}
-                      t={t}
-                      onChange={onObjectScope}
-                    />
-                  </span>
-                </span>
-              ))}
-            </div>
-          </td>
-        </tr>
-      )}
-      {open && (
-        <tr className="border-b bg-muted/10">
-          <td colSpan={objectActions.length + SCOPE_AXES.length + 4} className="py-3 pl-12 pr-6">
-            <FieldsSubTable
-              objectName={o.name}
-              objectPerm={perm}
-              fields={fields}
-              fieldsState={fieldsState}
-              baselineFieldKeys={baselineFieldKeys}
-              writable={writable}
-              t={t}
-              onFieldPerm={onFieldPerm}
-              onFieldBulk={onFieldBulk}
-              onFieldWhen={onFieldWhen}
-              onFieldWhenLint={onFieldWhenLint}
-            />
-          </td>
-        </tr>
-      )}
-    </>
-  );
-}
-
 /**
  * objectstack#29677 — the matrix's scroll pane is a size container, so the
  * field panel under an expanded object can be as wide as the pane shows
@@ -3859,7 +2873,7 @@ const MATRIX_PANE = 'flex-1 @container';
  * at a 1304 px matrix), and once pinned it covered both boxes from a scroll of
  * 80 px on; below 1304 px of pane the boxes could not be reached at all.
  */
-const FIELD_PANEL = 'sticky left-12 max-w-[calc(100cqi-6rem)]';
+const FIELD_PANEL = 'sticky start-12 max-w-[calc(100cqi-6rem)]';
 
 /**
  * objectstack#27866 — the field sub-table's header cells: pinned to the top of
@@ -3882,11 +2896,16 @@ const INHERITED_BOX_CLASS =
  * `'*'` entry wears the inherited look (`data-object-rule="inherited"`) and says
  * so in its tooltip; a click writes an entry for the object that starts from
  * the drawn bits (`objectRuleSeed`).
+ *
+ * objectstack#40588 — an `implied` box is one another box of the row already
+ * grants ("delete their own" under Delete): ticked, grey, closed to a click,
+ * and it names the reason on hover and in its label.
  */
 function ObjectRuleBox({
   objectName,
   action,
   checked,
+  implied = false,
   source,
   writable,
   t,
@@ -3896,6 +2915,7 @@ function ObjectRuleBox({
   objectName: string;
   action: { key: ObjectPermFlag; tip: string };
   checked: boolean;
+  implied?: boolean;
   source: ObjectRuleCell['source'];
   writable: boolean;
   t: (key: string) => string;
@@ -3903,26 +2923,35 @@ function ObjectRuleBox({
   className?: string;
 }) {
   const inherited = source === 'wildcard';
-  return (
+  const box = (
     <PermissionLockReasonControl>
       {(describedBy) => (
         <Checkbox
           checked={checked}
-          disabled={!writable}
+          disabled={!writable || implied}
           onCheckedChange={(v) => onObjectPerm(objectName, action.key, !!v)}
-          aria-label={`${objectName} ${action.tip}`}
+          aria-label={implied ? `${objectName} ${action.tip} (${t('perm.object.deleteOwn.implied')})` : `${objectName} ${action.tip}`}
           aria-describedby={describedBy}
           title={inherited ? t('perm.object.inherited.tip') : undefined}
           data-object-rule={source}
+          data-implied={implied || undefined}
           className={cn(
             'disabled:pointer-events-none',
             className,
-            // The Studio row's own class pins a checked border; the inherited one replaces it.
+            implied && 'data-[state=checked]:border-muted-foreground/60 data-[state=checked]:bg-muted-foreground/40 data-[state=checked]:text-foreground',
+            // A caller's own class may pin a checked border; the inherited one replaces it.
             inherited && [INHERITED_BOX_CLASS, 'data-[state=checked]:border-muted-foreground/60'],
           )}
         />
       )}
     </PermissionLockReasonControl>
+  );
+  if (action.key !== 'allowDeleteOwn') return box;
+  // The hint sits on a wrapper: a closed box takes no pointer.
+  return (
+    <span className="inline-flex align-middle" title={t(implied ? 'perm.object.deleteOwn.implied' : 'perm.object.deleteOwn.tip')}>
+      {box}
+    </span>
   );
 }
 
@@ -4135,10 +3164,10 @@ function FieldsSubTable({
                   objectstack#27866 — the header pins under the matrix's own
                   (FIELD_HEAD_CELL), so a long field list scrolled into view is
                   labelled by its own columns, not by the object columns above. */}
-              <th className={cn('text-left py-1 pr-2 font-medium', FIELD_HEAD_CELL)}>{t('perm.field.col.name')}</th>
+              <th className={cn('text-start py-1 pe-2 font-medium', FIELD_HEAD_CELL)}>{t('perm.field.col.name')}</th>
               <th className={cn('px-2 py-1 font-medium w-16 text-center', FIELD_HEAD_CELL)} title={t('perm.field.read')}>{t('perm.field.read')}</th>
               <th className={cn('px-2 py-1 font-medium w-16 text-center', FIELD_HEAD_CELL)} title={t('perm.field.edit')}>{t('perm.field.edit')}</th>
-              <th className={cn('px-2 py-1 font-medium text-left', FIELD_HEAD_CELL)} title={t('perm.field.when.tip')}>{t('perm.field.when')}</th>
+              <th className={cn('px-2 py-1 font-medium text-start', FIELD_HEAD_CELL)} title={t('perm.field.when.tip')}>{t('perm.field.when')}</th>
             </tr>
           </thead>
           <tbody>
@@ -4156,7 +3185,7 @@ function FieldsSubTable({
                 <React.Fragment key={f.name}>
                   <tr className="border-t border-muted">
                     <td
-                      className="py-1 pr-2"
+                      className="py-1 pe-2"
                       data-testid={`perm-field-name-${objectName}-${f.name}`}
                       data-shared-label={sharesLabel(f) || undefined}
                     >
@@ -4164,7 +3193,7 @@ function FieldsSubTable({
                       {f.label && (
                         <span
                           className={cn(
-                            'ml-1',
+                            'ms-1 [unicode-bidi:isolate]',
                             sharesLabel(f) ? 'font-mono font-medium text-foreground' : 'text-muted-foreground',
                           )}
                         >
@@ -4201,7 +3230,7 @@ function FieldsSubTable({
                     {/* objectstack#25866 — the row condition on the edit vote.
                         Read off shows no affordance: the spec refuses `when`
                         beside `readable: false`, and the cascade has cleared it. */}
-                    <td className="px-2 py-1 text-left">
+                    <td className="px-2 py-1 text-start">
                       {readOff ? (
                         <span className="text-muted-foreground" title={t('perm.field.when.readOff')}>
                           —
@@ -4220,7 +3249,7 @@ function FieldsSubTable({
                               title={whenText === '' ? t('perm.field.when.add') : t('perm.field.when.edit')}
                               onClick={() => toggleWhen(key)}
                               className={cn(
-                                'inline-flex max-w-full items-center rounded px-1.5 py-0.5 text-left hover:bg-muted disabled:pointer-events-none disabled:opacity-50',
+                                'inline-flex max-w-full items-center rounded px-1.5 py-0.5 text-start hover:bg-muted disabled:pointer-events-none disabled:opacity-50',
                                 whenText === '' ? 'text-muted-foreground' : 'font-mono text-foreground',
                               )}
                             >

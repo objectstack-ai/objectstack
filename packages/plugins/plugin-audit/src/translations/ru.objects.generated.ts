@@ -198,8 +198,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         help: "Дополнительный контекст, сериализованный в JSON"
       },
       origin: {
-        label: "Origin",
-        help: "The app code that added this entry through the activity door, as \"<package>/<kind>:<name>\" (for example \"com.acme.crm/action:send_email\"). Empty on an entry not written through the activity door."
+        label: "Код-источник",
+        help: "Код приложения, который добавил эту запись через интерфейс записи активности, в виде \"<package>/<kind>:<name>\" (например, \"com.acme.crm/action:send_email\"). Пусто у записи, добавленной не через этот интерфейс."
       },
       changed_fields: {
         label: "Изменённые поля",
@@ -324,209 +324,209 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_audit_checkpoint: {
-    label: "Audit Checkpoint",
-    pluralLabel: "Audit Checkpoints",
-    description: "Signed Merkle checkpoints of the audit ledger. Written only by the platform sealer.",
+    label: "Контрольная точка аудита",
+    pluralLabel: "Контрольные точки аудита",
+    description: "Подписанные контрольные точки Меркла для журнала аудита. Создаются только процессом запечатывания платформы.",
     fields: {
       id: {
-        label: "Checkpoint ID"
+        label: "ID контрольной точки"
       },
       sealed_object: {
-        label: "Sealed Object",
-        help: "The object whose rows this checkpoint seals"
+        label: "Запечатанный объект",
+        help: "Объект, строки которого запечатывает эта контрольная точка"
       },
       chain_key: {
-        label: "Chain Key",
-        help: "`org:` and the organization id, or `deployment` for rows about no organization"
+        label: "Ключ цепочки",
+        help: "`org:` и ID организации или `deployment` для строк, не относящихся ни к какой организации"
       },
       tenant_id: {
-        label: "Organization",
-        help: "The organization this chain is about; empty for the deployment chain"
+        label: "Организация",
+        help: "Организация, к которой относится эта цепочка; пусто для цепочки развёртывания"
       },
       sequence: {
-        label: "Sequence",
-        help: "Position in the chain, from 0"
+        label: "Порядковый номер",
+        help: "Позиция в цепочке, начиная с 0"
       },
       kind: {
-        label: "Kind",
-        help: "A window sealed on time, or rows that arrived after their window was sealed",
+        label: "Тип",
+        help: "Окно, запечатанное вовремя, или строки, поступившие после запечатывания их окна",
         options: {
-          window: "Window",
-          late: "Late"
+          window: "Окно",
+          late: "С опозданием"
         }
       },
       part_index: {
-        label: "Part",
-        help: "Place among the consecutive checkpoints of at most 10,000 rows its window (or late sealing) is cut into, from 0"
+        label: "Часть",
+        help: "Место среди последовательных контрольных точек, не более 10 000 строк каждая, на которые разбито окно (или запечатывание опоздавших строк), начиная с 0"
       },
       final_part: {
-        label: "Final Part",
-        help: "Whether this is the last part of its window (or late sealing)"
+        label: "Последняя часть",
+        help: "Является ли эта часть последней для своего окна (или запечатывания опоздавших строк)"
       },
       window_start: {
-        label: "Window Start"
+        label: "Начало окна"
       },
       window_end: {
-        label: "Window End"
+        label: "Конец окна"
       },
       sealed_through: {
-        label: "Sealed Through",
-        help: "The end of the last window the sealing pass had completed for every chain of the object"
+        label: "Запечатано по",
+        help: "Конец последнего окна, которое проход запечатывания завершил для всех цепочек объекта"
       },
       leaf_count: {
-        label: "Leaf Count"
+        label: "Количество листьев"
       },
       row_ids: {
-        label: "Row IDs",
-        help: "JSON array of the sealed row ids"
+        label: "ID строк",
+        help: "Массив JSON с ID запечатанных строк"
       },
       leaf_hashes: {
-        label: "Leaf Hashes",
-        help: "JSON array of each sealed row's leaf hash, in the order of the row ids; checked against the signed root"
+        label: "Хеши листьев",
+        help: "Массив JSON с хешем листа каждой запечатанной строки в порядке ID строк; сверяется с подписанным корнем"
       },
       root: {
-        label: "Merkle Root"
+        label: "Корень Меркла"
       },
       previous_digest: {
-        label: "Previous Digest",
-        help: "SHA-256 of the chain's previous checkpoint's signed body; empty for the first"
+        label: "Предыдущий дайджест",
+        help: "SHA-256 подписанного содержимого предыдущей контрольной точки цепочки; пусто для первой"
       },
       columns: {
-        label: "Columns",
-        help: "JSON: the columns sealed in clear and as commitments"
+        label: "Столбцы",
+        help: "JSON: столбцы, запечатанные в открытом виде и в виде криптографических обязательств"
       },
       canon_version: {
-        label: "Canonical Form Version"
+        label: "Версия канонической формы"
       },
       seed_handle: {
-        label: "Seed Handle",
-        help: "The sys_secret row holding the sealed seed that salts the value columns of this checkpoint"
+        label: "Дескриптор начального значения",
+        help: "Строка sys_secret с запечатанным начальным значением, из которого получается соль для столбцов значений этой контрольной точки"
       },
       fencing_token: {
-        label: "Fencing Token"
+        label: "Токен ограждения"
       },
       sealed_at: {
-        label: "Sealed At"
+        label: "Запечатано"
       },
       signing_key_id: {
-        label: "Signing Key"
+        label: "Ключ подписи"
       },
       signature: {
-        label: "Signature"
+        label: "Подпись"
       }
     }
   },
   sys_audit_signing_key: {
-    label: "Audit Signing Key",
-    pluralLabel: "Audit Signing Keys",
-    description: "Public halves of the keys that sign audit checkpoints. Written only by the platform.",
+    label: "Ключ подписи аудита",
+    pluralLabel: "Ключи подписи аудита",
+    description: "Открытые части ключей, которыми подписываются контрольные точки аудита. Создаются только платформой.",
     fields: {
       id: {
-        label: "Key Row ID"
+        label: "ID строки ключа"
       },
       fingerprint: {
-        label: "Fingerprint",
-        help: "The key id: lowercase hex SHA-256 of the raw public key"
+        label: "Отпечаток",
+        help: "ID ключа: SHA-256 необработанного открытого ключа, шестнадцатеричная запись в нижнем регистре"
       },
       public_key: {
-        label: "Public Key",
-        help: "Raw Ed25519 public key, base64"
+        label: "Открытый ключ",
+        help: "Необработанный открытый ключ Ed25519, base64"
       },
       status: {
-        label: "Status",
+        label: "Статус",
         options: {
-          active: "Active",
-          retired: "Retired"
+          active: "Активен",
+          retired: "Выведен из употребления"
         }
       },
       created_at: {
-        label: "Created At"
+        label: "Создано"
       },
       retired_at: {
-        label: "Retired At"
+        label: "Дата вывода из употребления"
       },
       private_handle: {
-        label: "Private Key Handle",
-        help: "The sys_secret row holding the wrapped private half"
+        label: "Дескриптор закрытого ключа",
+        help: "Строка sys_secret с зашифрованной закрытой частью"
       }
     }
   },
   sys_audit_amendment: {
-    label: "Audit Amendment",
-    pluralLabel: "Audit Amendments",
-    description: "Signed records of redactions and expiries of sealed audit rows. Written only by the platform.",
+    label: "Поправка аудита",
+    pluralLabel: "Поправки аудита",
+    description: "Подписанные записи о сокрытии и истечении срока хранения запечатанных строк аудита. Создаются только платформой.",
     fields: {
       id: {
-        label: "Amendment ID"
+        label: "ID поправки"
       },
       kind: {
-        label: "Kind",
+        label: "Тип",
         options: {
-          redaction: "Redaction",
-          expiry: "Expiry"
+          redaction: "Сокрытие",
+          expiry: "Истечение срока хранения"
         }
       },
       sealed_object: {
-        label: "Sealed Object"
+        label: "Запечатанный объект"
       },
       chain_key: {
-        label: "Chain Key",
-        help: "`org:` and the organization id, or `deployment` for rows about no organization"
+        label: "Ключ цепочки",
+        help: "`org:` и ID организации или `deployment` для строк, не относящихся ни к какой организации"
       },
       tenant_id: {
-        label: "Organization",
-        help: "The organization of the amended chain; empty for the deployment chain"
+        label: "Организация",
+        help: "Организация изменённой цепочки; пусто для цепочки развёртывания"
       },
       amended_at: {
-        label: "Amended At"
+        label: "Дата поправки"
       },
       checkpoint_sequence: {
-        label: "Checkpoint Sequence",
-        help: "The sequence, in this chain, of the checkpoint that sealed the row"
+        label: "Порядковый номер контрольной точки",
+        help: "Порядковый номер в этой цепочке той контрольной точки, которая запечатала строку"
       },
       row_id: {
-        label: "Row ID"
+        label: "ID строки"
       },
       column_name: {
-        label: "Column"
+        label: "Столбец"
       },
       sealed_commitment: {
-        label: "Sealed Commitment"
+        label: "Запечатанное обязательство"
       },
       rewritten_commitment: {
-        label: "Rewritten Commitment"
+        label: "Перезаписанное обязательство"
       },
       rewritten_by: {
-        label: "Rewritten By",
-        help: "The migration that rewrote the value"
+        label: "Чем перезаписано",
+        help: "Миграция, перезаписавшая значение"
       },
       first_sequence: {
-        label: "First Sequence"
+        label: "Первый порядковый номер"
       },
       last_sequence: {
-        label: "Last Sequence"
+        label: "Последний порядковый номер"
       },
       covered_from: {
-        label: "Covered From"
+        label: "Охватывает с"
       },
       covered_to: {
-        label: "Covered To"
+        label: "Охватывает по"
       },
       last_removed_digest: {
-        label: "Last Removed Digest"
+        label: "Последний удалённый дайджест"
       },
       policy: {
-        label: "Policy",
-        help: "The retention policy that expired the range, e.g. archive.keep"
+        label: "Политика",
+        help: "Политика хранения, по которой истёк срок диапазона, например archive.keep"
       },
       policy_value: {
-        label: "Policy Value"
+        label: "Значение политики"
       },
       signing_key_id: {
-        label: "Signing Key"
+        label: "Ключ подписи"
       },
       signature: {
-        label: "Signature"
+        label: "Подпись"
       }
     }
   }

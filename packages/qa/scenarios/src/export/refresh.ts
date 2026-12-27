@@ -54,6 +54,7 @@ import { FRAMEWORK_PACKAGE, STABLE_VERSION } from './contract.js';
 import { exportGallery, type ExportOptions, type ExportSummary } from './exporter.js';
 import { GALLERY_GUARD, type GalleryGuard } from './generic.js';
 import { parseIndex, type GalleryIndex } from './manifest.js';
+import { screensText } from './screen-checks.js';
 import type { CaptureScreenshots } from './screenshots.js';
 
 /** The framework package and the stable-release shape live in `contract.ts`, which the check reads too. */
@@ -120,7 +121,8 @@ export interface RunPlan {
  * halves, the iterate Run included; it owes template mode's three too, run as
  * a trial user installs the app: the scratch build installed unmanaged with
  * the card's seed rows as its sample data, copied by the install door, and the
- * questions asked over the copied rows (`--template-sample-data`).
+ * questions asked over the copied rows (`--template-sample-data`). The apps
+ * are asked for in Chinese (`--lang zh`): the exporter offers no other.
  */
 export function runnerArgv(plan: RunPlan): string[] {
   return [
@@ -130,6 +132,8 @@ export function runnerArgv(plan: RunPlan): string[] {
     '--modes',
     'scratch,template',
     '--template-sample-data',
+    '--lang',
+    'zh',
     '--packages',
     'published',
     '--create-version',
@@ -319,7 +323,7 @@ export function refreshPrBody(p: PrBodyInput): string {
     '',
     `## Exported (${s.exported.length})`,
     '',
-    ...s.exported.map((e) => `- \`${e.id}\`: ${e.screenshots.length} screenshot(s)${e.skippedShots.map((k) => `; no ${k.kind}: ${k.reason}`).join('')}`),
+    ...s.exported.map((e) => `- \`${e.id}\`: ${e.screenshots.length} screenshot(s); ${screensText(e.screens)}${e.skippedShots.map((k) => `; no ${k.kind}: ${k.reason}`).join('')}`),
   ];
   const section = (title: string, rows: string[]) => (rows.length ? ['', `## ${title} (${rows.length})`, '', ...rows] : []);
   lines.push(

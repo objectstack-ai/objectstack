@@ -16,7 +16,7 @@
  * Interfaces pillar itself retired with objectstack#36502: its old segment is
  * not "not found" but lands on the Data pillar, pinned last in this file.)
  *
- * Read from the package list Studio already loads (`GET /api/v1/packages`,
+ * Read from the package list Studio already loads (`GET /api/v1/packages/summary`,
  * one request): a kernel package the switcher hides is installed, so it is
  * never "not found". A list that failed to load leaves the builder as it was —
  * the server's gate stays the authority. A listed package is the control.
@@ -32,6 +32,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import * as React from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 const PACKAGE_ID = 'app.r34d';
 const KERNEL_ID = 'com.objectstack.platform';
@@ -92,7 +96,7 @@ const answer = (body: unknown) => ({ headers: new Headers(), ok: true, status: 2
 /** The package list as the server serves it: one app package and one kernel package. */
 function servePackages(opts: { fail?: boolean } = {}) {
   const fetchMock = vi.fn(async (input: unknown) => {
-    if (String(input) !== '/api/v1/packages') return answer([]);
+    if (String(input) !== '/api/v1/packages/summary') return answer([]);
     if (opts.fail) return { headers: new Headers(), ok: false, status: 502, json: async () => null };
     return answer({
       success: true,
@@ -150,7 +154,7 @@ function renderAt(
 }
 
 const packageListReads = (fetchMock: ReturnType<typeof vi.fn>) =>
-  fetchMock.mock.calls.filter(([input]) => String(input) === '/api/v1/packages').length;
+  fetchMock.mock.calls.filter(([input]) => String(input) === '/api/v1/packages/summary').length;
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', (query: string) => ({

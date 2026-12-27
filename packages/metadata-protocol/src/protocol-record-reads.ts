@@ -25,7 +25,8 @@
  * since: `assertVersionOf`'s mismatch branch now hands a row the caller's own
  * read returns no row for to the write door instead of answering it (its
  * docblock in `protocol.ts` says why); a read that throws still propagates.
- * `versionPrecondition` and `settleLostVersion` (#42745) are new here, not moved.
+ * `versionPrecondition` and `settleLostVersion` (#42745), and `movedUnderLock` and
+ * `writeAtVersion` (#43693), are new here, not moved.
  *
  * ## How the moved bodies reach the class
  *
@@ -60,8 +61,9 @@ import { isObjectOfDisabledPackage } from './protocol-authoring-refusals.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { canServeApiOperation, referenceTargetOf, resolveSearchFieldResolution, unprovisionedInjectedColumns } from '@objectstack/spec/data';
 import type { EngineQueryOptionsParsed } from '@objectstack/spec/data';
-import type { ISecurityService } from '@objectstack/spec/contracts';
+import type { IDataDriver, ISecurityService } from '@objectstack/spec/contracts';
 import type { StandardErrorCode } from '@objectstack/spec/api';
+import { StorageNameMapping } from '@objectstack/spec/system';
 import { resolveI18nLabel } from '@objectstack/spec/ui';
 import type { I18nLabel } from '@objectstack/spec/ui';
 
@@ -370,6 +372,12 @@ export async function versionPrecondition(
  *    clear, since every reload reads that version again. The write stamps the
  *    canonical form, so it happens once per such row, and the `before*` hooks
  *    run twice on it.
+ *
+ * [#43693] Inside a transaction the second case needs more than that read. On
+ * MySQL (REPEATABLE READ) a transaction's plain reads answer from its snapshot,
+ * so the row another writer moved still reads as the caller's version, and the
+ * write without the condition replaced that writer's edit. There the row is read
+ * once more under a lock ({@link movedUnderLock}), which answers it as it is now.
  */
 export async function settleLostVersion(
     host: VersionPreconditionHost,
@@ -382,6 +390,51 @@ export async function settleLostVersion(
     const lost = error as { code?: unknown; precondition?: unknown; recordId?: unknown } | null | undefined;
     if (!expect || lost?.code !== 'CONCURRENT_UPDATE' || lost.precondition !== 'changed' || lost.recordId !== String(request.id)) throw error;
     await host.assertVersionMatch(request.object, request.id, request.expectedVersion, request.context);
+    // A row out of the caller's sight stays the write door's to answer, as above.
+    if (await movedUnderLock(host, request) && await readAsCaller.call({ engine: host.engine }, request.object, request.id, request.context)) throw error;
+}
+
+/**
+ * [#43693] Does the row, read under a lock in the request's transaction, hold
+ * another version than the caller's token? The lock makes the read a current
+ * one, and keeps the row as read until the transaction ends, so the write that
+ * follows a `false` replaces nothing unseen.
+ *
+ * `false` without reading where there is no transaction (every read is current)
+ * and where the object's driver takes no row locks. SQLite declares the locks
+ * and compiles none: its writers are serialized, so the plain read is current.
+ */
+async function movedUnderLock(host: Pick<VersionPreconditionHost, 'engine'>, request: VersionedRequest): Promise<boolean> {
+    const transaction = request.context?.transaction;
+    const driver = host.engine.getDriverForObject?.(request.object) as IDataDriver | undefined;
+    if (!transaction || driver?.supports?.lockRows !== true) return false;
+    const [row] = await driver.find(
+        StorageNameMapping.resolveTableName(host.engine.registry?.getObject(request.object) ?? { name: request.object }),
+        { fields: ['id', 'updated_at'], where: { id: request.id }, limit: 1 },
+        { transaction, lockRows: true },
+    );
+    const current = normaliseVersionToken(row?.updated_at);
+    const expected = normaliseVersionToken(request.expectedVersion);
+    return current !== null && expected !== null && !versionTokensAgree(current, expected);
+}
+
+/**
+ * [#43693] One row of a per-object bulk door, written at the version it names:
+ * `write` runs under the {@link versionPrecondition} of `request`, and once more
+ * without it when {@link settleLostVersion} says so, exactly as `updateData` and
+ * `deleteData` write one record. A row that names no version is written once,
+ * unconditionally.
+ */
+export async function writeAtVersion<T>(
+    host: VersionPreconditionHost,
+    request: VersionedRequest,
+    write: (expect: { expect?: VersionPrecondition }) => Promise<T>,
+): Promise<T> {
+    const expect = await versionPrecondition(host, request);
+    return write(expect ? { expect } : {}).catch(async (error: unknown) => {
+        await settleLostVersion(host, request, expect, error);
+        return write({});
+    });
 }
 
 /** The body of `ObjectStackProtocolImplementation#readAsCaller`; the method's docblock there is its contract. */
@@ -701,16 +754,14 @@ export async function searchAll(
     // [#7643] SNIPPET tokens only, for the RECORD sweep. The engine does
     // its own tokenisation inside the `$search` expansion (same split,
     // same AND-of-terms rule), so these no longer decide what MATCHES on
-    // records — they decide where the excerpt is cut. Kept as a separate
-    // local rather than fed to the engine: the query text is what the
-    // contract carries, and a second pre-tokenised channel is exactly the
-    // divergence this card closed. [#13216] `allTerms` (uncapped) is what
-    // the PAGE sweep matches on — pages are metadata, not engine rows, so
-    // there is no expansion to delegate to, and matching on the capped
-    // list would silently drop terms 9+ from the page predicate while the
-    // engine still ANDs them for records.
+    // records — they decide which field the excerpt comes from and where it
+    // is cut. Kept as a separate local rather than fed to the engine: the
+    // query text is what the contract carries, and a second pre-tokenised
+    // channel is exactly the divergence this card closed. [#13216] They are
+    // also what the PAGE sweep matches on — pages are metadata, not engine
+    // rows, so there is no expansion to delegate to. Uncapped for both, as
+    // the engine ANDs every typed word.
     const allTerms = q.split(/\s+/).filter(Boolean);
-    const terms = allTerms.slice(0, 8);
 
     // One producer of excerpt geometry, shared by record and page hits
     // (#13216): the first term literally contained in `v` anchors a cut of
@@ -722,6 +773,28 @@ export async function searchAll(
         const start = Math.max(0, idx - 30);
         const end = Math.min(v.length, idx + 90);
         return (start > 0 ? '…' : '') + v.slice(start, end) + (end < v.length ? '…' : '');
+    };
+
+    // [#44973] …and one choice of WHICH text is excerpted, shared the same
+    // way: the one that holds the most of the typed words, the first of them
+    // on a tie. Taking the first text that holds ANY word showed a contact's
+    // phone beside a search for the mobile that differs in its last digit.
+    // Each word counts once however often it was typed. `undefined` when no
+    // text holds a word.
+    const bestExcerpt = (texts: readonly unknown[], excerptTerms: string[]): string | undefined => {
+        const words = [...new Set(excerptTerms.map(t => t.toLowerCase()))];
+        let best: string | undefined;
+        let bestHeld = 0;
+        for (const text of texts) {
+            if (typeof text !== 'string' || !text) continue;
+            const lc = text.toLowerCase();
+            const held = words.filter(w => lc.includes(w)).length;
+            if (held > bestHeld) {
+                best = text;
+                bestHeld = held;
+            }
+        }
+        return best === undefined ? undefined : cutExcerpt(best, excerptTerms);
     };
 
     // [#11754] No `?.` and no `?? []` on this read. The invented empty
@@ -1038,22 +1111,17 @@ export async function searchAll(
             for (const row of hitRows) {
                 const directory = recipientTitles && recipientKindField ? recipientDirectoryOf(row, recipientKindField) : undefined;
                 const title = renderTitle(row, referenceTitles ?? (directory ? recipientTitles?.get(directory) : undefined));
-                // Build snippet from first searchable field that contains a
-                // term. [#7643] `undefined` is a CORRECT answer here, not a
-                // miss: a companion (pinyin) hit matches the normalized
-                // `__search` blob, so no source column literally contains
-                // `hnkj` — the row is a real hit with nothing to excerpt.
+                // Build snippet from the searchable field that holds the most
+                // of the typed words (`bestExcerpt`), read only from the
+                // fields this caller may search. [#7643] `undefined` is a
+                // CORRECT answer here, not a miss: a companion (pinyin) hit
+                // matches the normalized `__search` blob, so no source column
+                // literally contains `hnkj` — the row is a real hit with
+                // nothing to excerpt.
                 // The companion is never a snippet source itself; it is
                 // stripped from rows on the way out (#7642) and its content
                 // is machine-normalized text no user typed.
-                let snippet: string | undefined;
-                for (const f of searchableFields) {
-                    const v = row[f];
-                    if (typeof v === 'string' && v) {
-                        snippet = cutExcerpt(v, terms);
-                        if (snippet !== undefined) break;
-                    }
-                }
+                const snippet = bestExcerpt(searchableFields.map((f) => row[f]), allTerms);
                 hits.push({
                     object: obj.name,
                     id: row.id,
@@ -1181,12 +1249,9 @@ export async function searchAll(
             if (!matched) continue;
             // Excerpt from the DESCRIPTION only: a name/label match is
             // already fully visible in the title, so absence is a correct
-            // answer there (#7643's rule, restated for metadata).
-            let snippet: string | undefined;
-            for (const d of descTexts) {
-                snippet = cutExcerpt(d, allTerms);
-                if (snippet !== undefined) break;
-            }
+            // answer there (#7643's rule, restated for metadata). Which
+            // locale's description is chosen as a record's field is.
+            const snippet = bestExcerpt(descTexts, allTerms);
             // Title through the SHARED label resolution (#6765) — the
             // default-locale chain (`en` → any available) rather than a
             // fourth hand-rolled spelling; this route carries no locale.

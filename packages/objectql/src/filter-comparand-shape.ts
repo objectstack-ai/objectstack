@@ -82,8 +82,10 @@ function isFilterNode(value: unknown): value is Record<string, unknown> {
  * The twin outside this package is `driver-memory`'s `unsupportedFilterError`
  * (`filter-refusal.ts`), which carries the cross-driver rationale.
  */
-export function invalidFilterError(message: string): Error {
-  const err = new Error(message) as Error & { code?: string; status?: number; httpStatus?: number };
+export function invalidFilterError(message: string, refusal?: Readonly<Record<string, unknown>>): Error {
+  const err = new Error(message) as Error & { code?: string; status?: number; httpStatus?: number; refusal?: unknown };
+  // What a program reads to tell this refusal from the other `INVALID_FILTER` answers.
+  if (refusal !== undefined) err.refusal = refusal;
   err.code = StandardErrorCode.enum.INVALID_FILTER;
   err.status = 400;
   // …and `httpStatus`, the same number under ADR-0112 D5's spelling — what a consumer holding the THROWN error reads (the CLI `--json` envelope). `status` stays for the HTTP doors.

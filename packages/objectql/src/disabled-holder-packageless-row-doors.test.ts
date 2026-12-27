@@ -248,8 +248,8 @@ describe('[#33401, review#2 S3] a package-less save and delete while every holde
     });
 });
 
-describe('[#33401, review#2 S5] an enabled package holding the name through an unhydrated stored row keeps main\'s answers', () => {
-    it.each([['the by-name read first', false], ['the list first', true]] as const)('%s: the package-less row is served and listed; `_env` still refuses, marked', async (_order, listFirst) => {
+describe('[#33401, review#2 S5] an enabled package holding the name through an unhydrated stored row keeps the package-less row served', () => {
+    it.each([['the by-name read first', false], ['the list first', true]] as const)('%s: the package-less row is served and listed, beside that package\'s own; `_env` still refuses, marked', async (_order, listFirst) => {
         const stores: Stores = new Map();
         const { engine, protocol } = await boot(stores, true);
         await seedPackagelessRow(protocol, template('fr-FR', 'ENV fr'));
@@ -259,7 +259,9 @@ describe('[#33401, review#2 S5] an enabled package holding the name through an u
             metadata: JSON.stringify(template('en-US', 'OTHER en')), organization_id: null, environment_id: null,
         });
         engine.registry.disablePackage(PKG);
-        const lists = { list: ['fr-FR:ENV fr'], execution: ['fr-FR:ENV fr'] };
+        // [#44110] `OTHER`'s own template is an item, so both lists carry it too, as the by-name read below serves it.
+        const all = ['en-US:OTHER en', 'fr-FR:ENV fr'];
+        const lists = { list: all, execution: all };
         if (listFirst) expect(await listed(protocol)).toEqual(lists);
         expect(await subjectAt(protocol, 'fr-FR')).toBe('ENV fr');
         expect(await subjectAt(protocol)).toBe('OTHER en');
@@ -270,6 +272,60 @@ describe('[#33401, review#2 S5] an enabled package holding the name through an u
         try { protocol.admitEnvironmentQualifier({ type: 'email_template', name: NAME, member: 'fr-FR' }); } catch (error) { refusal = error; }
         expect([refusal?.status, refusal?.code]).toEqual([409, 'RESOURCE_CONFLICT']);
         expect(refusal?.[Symbol.for('objectstack.metadata-protocol.disabledHoldersOnlyRefusal')]).toBe(true);
+    });
+});
+
+describe('[#44110 R1] a bare save beside a disabled holder writes where the read serves', () => {
+    /** The active rows of the name as `member@binding=subject`, the store's order. */
+    const activeRows = (stores: Stores) => Array.from(stores.get('sys_metadata')?.values() ?? [])
+        .filter((r) => r.name === NAME && r.state === 'active')
+        .map((r) => `${String(r.bundle_member ?? 'base')}@${String(r.package_id ?? 'env')}=${JSON.parse(String(r.metadata)).subject}`)
+        .sort();
+
+    it("beside a disabled package's OWN item, the save edits the package-unbound row the read serves, never the disabled own row", async () => {
+        // THE GUARD'S CELL. `PKG` ships the name (enabled) and the environment
+        // stores a package-less `fr-FR` row the read serves as its customization.
+        // `OTHER`, disabled, holds its own `fr-FR` item (a name holder row) beside
+        // it. The save naming no package edits the package-unbound row; `OTHER`'s
+        // own row and no `PKG` row is written.
+        const stores: Stores = new Map();
+        const { engine, protocol } = await boot(stores, true);
+        await seedPackagelessRow(protocol, template('fr-FR', 'ENV fr'));
+        stores.get('sys_metadata')!.set('row_other_fr', {
+            id: 'row_other_fr', type: 'email_template', name: NAME, state: 'active', package_id: OTHER, bundle_member: 'fr-FR',
+            metadata: JSON.stringify(template('fr-FR', 'OTHER fr')), organization_id: null, environment_id: null,
+        });
+        await protocol.loadMetaFromDb();
+        engine.registry.disablePackage(OTHER);
+        expect(await protocol.saveMetaItem({ type: 'email_template', name: NAME, item: template('fr-FR', 'EDITED fr') } as any))
+            .toMatchObject({ success: true });
+        expect(activeRows(stores)).toEqual([`fr-FR@${OTHER}=OTHER fr`, 'fr-FR@env=EDITED fr']);
+        expect(await subjectAt(protocol, 'fr-FR')).toBe('EDITED fr');
+    });
+
+    it("beside a disabled SHIPPER's stored row, the save binds to the served shipper, as on main, never onto the package-unbound row", async () => {
+        // THE TWO-SHIPPER CELL. `PKG` and `OTHER` both ship the name; `OTHER`,
+        // disabled, keeps a stored `fr-FR` row — its shipped item, no name holder.
+        // A package-less `fr-FR` row sits at the served address. `OTHER`'s row is
+        // no own item, so the save binds to the served shipper `PKG`, as on
+        // `main` — the guard must not move the write onto the package-unbound row.
+        const stores: Stores = new Map();
+        const { engine, protocol } = await boot(stores);
+        engine.registerApp({
+            id: OTHER, name: 'acme_other', version: '1.0.0', namespace: 'acmeother',
+            emailTemplates: [template('en-US', 'OTHER ships en')],
+        });
+        await seedPackagelessRow(protocol, template('fr-FR', 'ENV fr'));
+        stores.get('sys_metadata')!.set('row_other_fr', {
+            id: 'row_other_fr', type: 'email_template', name: NAME, state: 'active', package_id: OTHER, bundle_member: 'fr-FR',
+            metadata: JSON.stringify(template('fr-FR', 'OTHER fr')), organization_id: null, environment_id: null,
+        });
+        await protocol.loadMetaFromDb();
+        engine.registry.disablePackage(OTHER);
+        expect(await protocol.saveMetaItem({ type: 'email_template', name: NAME, item: template('fr-FR', 'EDITED fr') } as any))
+            .toMatchObject({ success: true });
+        // main: a row bound to the served shipper PKG; the package-unbound row stays.
+        expect(activeRows(stores)).toEqual([`fr-FR@${PKG}=EDITED fr`, `fr-FR@${OTHER}=OTHER fr`, 'fr-FR@env=ENV fr']);
     });
 });
 

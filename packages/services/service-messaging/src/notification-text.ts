@@ -96,6 +96,9 @@
 
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import {
+    itemOwnerPackageId,
+    itemTranslateOptions,
+    registeredItemOwnerPackageId,
     resolveBundleLocale,
     translateObject,
     translatePermissionSet,
@@ -269,6 +272,8 @@ export interface NotificationTextI18n {
     getFallbackLocale?(): string | undefined;
     getSourceLocale?(): string | undefined;
     getDefaultLocale?(): string;
+    /** [#43800] Whether the package an item belongs to declared its language. */
+    getPackageSourceLocale?(packageId: string): string | undefined;
 }
 
 /**
@@ -649,8 +654,8 @@ export class NotificationTextRenderer {
                 return lookup(i18n, param.key, locale, own) ?? param.fallback;
             }
             // [#42617] A set's, a position's, a field's label: metadata, never `t()`.
-            if ('permissionSet' in param) return securityCatalogLabel(meta(), 'permission', param.permissionSet, param.fallback) ?? param.fallback;
-            if ('position' in param) return securityCatalogLabel(meta(), 'position', param.position, param.fallback) ?? param.fallback;
+            if ('permissionSet' in param) return this.securityCatalogLabel(meta(), 'permission', param.permissionSet, param.fallback) ?? param.fallback;
+            if ('position' in param) return this.securityCatalogLabel(meta(), 'position', param.position, param.fallback) ?? param.fallback;
             if ('field' in param) return this.fieldLabel(meta(), param.object, param.field) ?? param.fallback;
             if ('object' in param) return this.objectLabel(meta(), param.object) ?? param.fallback;
             return lookup(i18n, param.key, locale) ?? param.fallback;
@@ -693,11 +698,12 @@ export class NotificationTextRenderer {
         if (!translation) return undefined;
         try {
             const data = this.opts.getData() as unknown as ObjectLabelSource | undefined;
-            const served = labelText(servedObjectDef(data, objectName)?.label);
+            const def = servedObjectDef(data, objectName);
+            const served = labelText(def?.label);
             const doc: ObjectLike = { name: objectName, ...(served !== undefined ? { label: served } : {}) };
             const packagedBase = packagedBaseOf(data, objectName);
             return labelText(translateObject(doc, translation.bundle, {
-                ...translation.options,
+                ...translation.optionsFor(itemOwnerPackageId(packagedBase, def)),
                 ...(packagedBase !== undefined ? { packagedBase } : {}),
             }).label);
         } catch {
@@ -716,17 +722,34 @@ export class NotificationTextRenderer {
         if (!translation) return undefined;
         try {
             const data = this.opts.getData() as unknown as ObjectLabelSource | undefined;
-            const served = labelText(servedFieldDef(servedObjectDef(data, objectName), fieldName)?.label);
+            const def = servedObjectDef(data, objectName);
+            const served = labelText(servedFieldDef(def, fieldName)?.label);
             const doc: ObjectLike = { name: objectName, fields: { [fieldName]: served !== undefined ? { label: served } : {} } };
             const packagedBase = packagedBaseOf(data, objectName);
             const translated = translateObject(doc, translation.bundle, {
-                ...translation.options,
+                ...translation.optionsFor(itemOwnerPackageId(packagedBase, def)),
                 ...(packagedBase !== undefined ? { packagedBase } : {}),
             }).fields as Record<string, { label?: unknown }> | undefined;
             return labelText(translated?.[fieldName]?.label);
         } catch {
             return undefined;
         }
+    }
+
+    /** {@link securityCatalogLabel}, by the package that ships the item. */
+    private securityCatalogLabel(
+        translation: MetaLabelTranslation | undefined,
+        type: 'permission' | 'position',
+        name: string,
+        authored: string,
+    ): string | undefined {
+        let registry: unknown;
+        try {
+            registry = (this.opts.getData() as unknown as ObjectLabelSource | undefined)?.registry;
+        } catch {
+            // No engine to ask who ships it: read as a package that declares no language.
+        }
+        return securityCatalogLabel(translation, type, name, authored, registeredItemOwnerPackageId(registry, type, name));
     }
 
     /** A title/body entry, or `undefined` (said once per key and locale) when the catalog holds none. */
@@ -754,18 +777,16 @@ export class NotificationTextRenderer {
 /** What an object label is translated with: the bundle and the metadata route's `ResolveOptions`. */
 interface MetaLabelTranslation {
     readonly bundle: TranslationBundle | undefined;
-    readonly options: ResolveOptions;
+    /** [#43800] The options for one item, by the package that owns it. */
+    readonly optionsFor: (ownerPackageId: string | undefined) => ResolveOptions;
 }
 
 /**
  * [#35384] What the metadata route (`GET /meta/object/:name`) translates an
  * object with, for a recipient in `locale`: the bundle, every locale `i18n`
  * holds keyed by locale (`translationBundleOf` in rest), and the
- * `ResolveOptions` that route builds (`metaTranslateOptions` in rest): the
- * locale, the DECLARED fallback chain (`getFallbackLocale()`), and the
- * authored language, the declared `sourceLocale` (`getSourceLocale()`) else
- * `defaultLocale` (`getDefaultLocale()`). Each getter is feature-detected; a
- * service that declares none gets none. The locale is the negotiated one, as
+ * `ResolveOptions` that route builds, by the package that owns the item
+ * (`itemTranslateOptions`, #43800). The locale is the negotiated one, as
  * objectql's refusal labels and the approvals reader hand it.
  *
  * `undefined` for a service that cannot hand its translations over (no
@@ -780,17 +801,10 @@ function metaLabelTranslation(i18n: NotificationTextI18n, locale: string): MetaL
             const data = i18n.getTranslations(code);
             if (data && typeof data === 'object') bundle[code] = data;
         }
-        const fallback = typeof i18n.getFallbackLocale === 'function' ? i18n.getFallbackLocale() : undefined;
-        const source = typeof i18n.getSourceLocale === 'function' ? i18n.getSourceLocale() : undefined;
-        const authored = typeof source === 'string' && source.length > 0
-            ? source
-            : typeof i18n.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined;
-        const options: ResolveOptions = {
-            locale,
-            ...(typeof fallback === 'string' && fallback.length > 0 ? { fallbackChain: [fallback] } : {}),
-            ...(typeof authored === 'string' && authored.length > 0 ? { defaultLocale: authored } : {}),
+        return {
+            bundle: Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined,
+            optionsFor: (owner) => itemTranslateOptions(i18n, locale, owner),
         };
-        return { bundle: Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined, options };
     } catch {
         return undefined;
     }
@@ -837,12 +851,13 @@ function securityCatalogLabel(
     type: 'permission' | 'position',
     name: string,
     authored: string,
+    owner: string | undefined,
 ): string | undefined {
     if (!translation) return undefined;
     try {
         const doc: SecurityCatalogItemLike = { name, label: authored };
         const translate = type === 'permission' ? translatePermissionSet : translatePosition;
-        return labelText(translate(doc, translation.bundle, translation.options).label);
+        return labelText(translate(doc, translation.bundle, translation.optionsFor(owner)).label);
     } catch {
         return undefined;
     }

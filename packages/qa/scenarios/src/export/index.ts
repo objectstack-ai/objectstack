@@ -17,6 +17,7 @@ export * from './manifest.js';
 export * from './pass.js';
 export * from './record.js';
 export * from './refresh.js';
+export * from './screen-checks.js';
 export * from './screenshots.js';
 export * from './source.js';
 export * from './transcript.js';

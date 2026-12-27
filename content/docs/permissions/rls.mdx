@@ -140,11 +140,11 @@ the read scope.** When record sharing is composed (`@objectstack/plugin-sharing`
 a predicate (`multi: true`) `update` / `delete` on a `private` object writes only
 the rows the caller may **write**: their own records, their access depth and
 queue membership, plus **edit** shares for an `update` (a share never grants
-`delete`, ADR-0111 D3), plus the rows an app-authored `using` policy for that
+`delete`), plus the rows an app-authored `using` policy for that
 verb admits, as a by-id write of each of those rows is admitted. An `update`
 widener widens the update and a `delete` widener the delete, never the other
 verb, and the read bound above still holds. A write on another user's behalf
-(ADR-0090 D10) is not widened by an app policy, by id or by predicate. A `where` that carries a
+is not widened by an app policy, by id or by predicate. A `where` that carries a
 scalar `id` **beside other keys** under `multi: true`, and an `id` that is
 falsy (`''`, `0`), run as predicate writes and meet the same bound.
 
@@ -341,7 +341,7 @@ Layer 1 (business RLS)       ─┘
   crossing tenants requires a genuine platform admin.
 - Children of a master-detail parent with `sharingModel: 'controlled_by_parent'`
   derive access from the master record instead. A child whose master is
-  optional (`required: false`, ADR-0055 §1 as amended) and empty is read by its
+  optional (`required: false`) and empty is read by its
   owner and by View All on the child, and written by its owner and by Modify
   All on the child.
 - A write of such a child asks edit access on its master by default. A child

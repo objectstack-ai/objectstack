@@ -133,6 +133,9 @@ export function createMemoryI18n() {
   // serving layer then reads `defaultLocale` as the authored language, as it
   // always has. It changes no `t()` lookup.
   let sourceLocale: string | undefined;
+  // [#43800] The source language each package declared for itself, by package
+  // id. A package that declared none has no entry.
+  const packageSourceLocales = new Map<string, string>();
   // [#42127, ADR-0156 D2] This engine's change counter. Every `write` row of
   // `MEMORY_I18N_METHOD_KINDS` moves it, inside that method, before it changes
   // anything. Read through the returned object's `revision`.
@@ -400,6 +403,18 @@ export function createMemoryI18n() {
       changeRevision++;
       sourceLocale = locale;
     },
+
+    /** @see II18nService.getPackageSourceLocale — [#43800] */
+    getPackageSourceLocale(packageId: string): string | undefined {
+      return packageSourceLocales.get(packageId);
+    },
+
+    /** @see II18nService.setPackageSourceLocale — [#43800] */
+    setPackageSourceLocale(packageId: string, locale: string | undefined): void {
+      changeRevision++;
+      if (locale) packageSourceLocales.set(packageId, locale);
+      else packageSourceLocales.delete(packageId);
+    },
   };
 }
 
@@ -430,6 +445,7 @@ export const MEMORY_I18N_METHOD_KINDS: Readonly<Record<MemoryI18nMethodName, 're
   getLocales: 'read',
   getDefaultLocale: 'read',
   getSourceLocale: 'read',
+  getPackageSourceLocale: 'read',
   loadTranslations: 'write',
   replacePackageTranslations: 'write',
   replaceAuthoredTranslations: 'write',
@@ -437,4 +453,5 @@ export const MEMORY_I18N_METHOD_KINDS: Readonly<Record<MemoryI18nMethodName, 're
   setDefaultLocale: 'write',
   setFallbackLocale: 'write',
   setSourceLocale: 'write',
+  setPackageSourceLocale: 'write',
 });

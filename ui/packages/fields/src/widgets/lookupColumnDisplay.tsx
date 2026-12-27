@@ -36,8 +36,9 @@
  */
 
 import React from 'react';
-import { formatDate, getRecordDisplayName } from '@object-ui/core';
+import { declaresQuantityUnit, formatDate, getRecordDisplayName, withObjectUnitCode } from '@object-ui/core';
 import { RelatedRecordActionsProvider, useRelatedRecordActions } from '@object-ui/react';
+import { pickLocalized } from '@object-ui/i18n';
 import type { LookupColumnDef } from '@object-ui/types';
 import { BooleanValueText } from './booleanValueLabel.js';
 
@@ -49,7 +50,7 @@ import { BooleanValueText } from './booleanValueLabel.js';
  */
 export type LookupCellRendererResolver = (
   fieldType: string,
-) => React.FC<{ value: any; field: any }>;
+) => React.FC<{ value: any; field: any; dependentValues?: Record<string, unknown> }>;
 
 /**
  * A select option as the object schema declares it — `{ value, label }` plus
@@ -82,6 +83,36 @@ export function fieldToLabel(field: string): string {
     .replace(/_/g, ' ')
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replace(/\b\w/g, c => c.toUpperCase());
+}
+
+/** What {@link lookupColumnHeading} reads besides the column: the object and the reader's language. */
+export interface LookupHeadingWords {
+  objectName: string;
+  /** `useSafeFieldLabel().fieldLabel`: the field's translation, else the fallback handed to it. */
+  fieldLabel: (objectName: string, fieldName: string, fallback: string) => string;
+  /** The UI language, for a label declared as a locale map. */
+  language: string | undefined;
+}
+
+/**
+ * What a picker column, or the filter over it, is called. The list's order
+ * (`objectGridGenerateColumns`): the author's own column label, else the
+ * field's translation, else the label the field declares, else its name in
+ * words.
+ *
+ * A column derived from the object's schema carries the declared label as its
+ * own (`deriveLookupColumns`). That is no author's choice, so the translation
+ * still comes before it.
+ */
+export function lookupColumnHeading(
+  column: { field: string; label?: unknown },
+  meta: { label?: unknown } | undefined,
+  { objectName, fieldLabel, language }: LookupHeadingWords,
+): string {
+  const authored = column.label === meta?.label ? '' : pickLocalized(column.label, language);
+  if (authored) return authored;
+  const declared = pickLocalized(meta?.label, language) || fieldToLabel(column.field);
+  return objectName ? fieldLabel(objectName, column.field, declared) : declared;
 }
 
 /**
@@ -123,6 +154,10 @@ export function resolveSchemaOptions(
  *
  * Columns whose def carries no `type` inherit the schema field's type, so
  * string-authored `lookupColumns` format identically to object-authored ones.
+ *
+ * A field that a quantity of the same object points at with `unitField` holds a
+ * unit's code, so its descriptor says so and the cell prints the unit's name
+ * (`withObjectUnitCode`, ADR-0158).
  */
 export function buildLookupColumnDescriptors(
   columns: LookupColumnDef[],
@@ -132,7 +167,7 @@ export function buildLookupColumnDescriptors(
 ): Record<string, any> {
   const map: Record<string, any> = {};
   for (const col of columns) {
-    const meta = fieldsMeta?.[col.field];
+    const meta = withObjectUnitCode(fieldsMeta?.[col.field], col.field, fieldsMeta);
     const type = col.type ?? meta?.type;
     if (!type) continue;
     const descriptor: any = meta ? { ...meta, name: col.field, type } : { name: col.field, type };
@@ -225,7 +260,9 @@ function WithoutRecordLinks({ children }: { children: React.ReactNode }): React.
  *      branch of objectui#9436's ruling C1). The resolver's own floor
  *      (`Untitled` / `Record #<id>`) is not a title here, so a record with
  *      nothing nameable falls through to step 2 and keeps its column's value.
- *   2. the type-aware cell renderer for the column's field descriptor.
+ *   2. the type-aware cell renderer for the column's field descriptor. A
+ *      quantity or a unit code also gets the record: it holds the quantity's
+ *      unit code, and its organization says whose unit that is (ADR-0158).
  *   3. a plain-text fallback for columns with no descriptor / no resolver.
  *
  * Step 3 never blanks a populated value: an object with no recognised shape
@@ -263,6 +300,16 @@ export function renderLookupColumnValue(
       PICKER_SELF_LINKING_CELL_TYPES.has(descriptor.type) ? PICKER_TEXT_FACE : descriptor.type,
     );
     if (Renderer) {
+      // A number and its unit stay on one line in a narrow column.
+      if (declaresQuantityUnit(descriptor)) {
+        return (
+          <WithoutRecordLinks>
+            <span className="whitespace-nowrap">
+              <Renderer value={val} field={descriptor} dependentValues={record} />
+            </span>
+          </WithoutRecordLinks>
+        );
+      }
       return (
         <WithoutRecordLinks>
           <Renderer value={val} field={descriptor} />

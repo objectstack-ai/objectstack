@@ -39,6 +39,14 @@
  * nothing. It refuses an `--out` directory that already holds files, so an
  * export is never mixed into an older one.
  *
+ * What a package holds and its file does not carry is named in the closing
+ * lines, per package, with the reason: the read's `leftOut` (a datasource, say,
+ * which holds the connection details of the exported environment, or the
+ * package's functions, which are code) and its
+ * `withheldMaps` (a connector's header and environment-variable maps). A last
+ * line says what is not part of a package at all: business records, users and
+ * position assignments.
+ *
  * A package's directory is one path segment directly inside `--out`: every
  * entry's directory is placed and checked (`exportedPackagePath`) for the whole
  * read before anything is written, and an entry whose id is not one such
@@ -53,9 +61,10 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import { Command, Flags } from '@oclif/core';
-import { printHeader, printKV, printSuccess, printWarning, printError, printStep, isExitSignal } from '../../utils/format.js';
+import { printHeader, printKV, printSuccess, printWarning, printError, printInfo, printStep, isExitSignal } from '../../utils/format.js';
 import { createApiClient, requireAuth } from '../../utils/api-client.js';
 import type { PairCarriedAccessAdjustment } from '@objectstack/cloud-connection';
+import type { PackageExportManifest } from '@objectstack/spec/api';
 
 /** The file each package directory holds: the name `os package install` is shown first in its examples. */
 export const EXPORTED_PACKAGE_FILE = 'objectstack.json';
@@ -128,6 +137,56 @@ export function carriedAdjustmentsWarning(file: string, adjustments: readonly Pa
     + `${refused} Remove ${remove.join(' and ')} from it before installing it, `
     + `then make the same adjustments in the target environment in ${pages.join(', ')}.`;
 }
+
+type LeftOut = NonNullable<PackageExportManifest['leftOut']>[number];
+type WithheldMap = NonNullable<PackageExportManifest['withheldMaps']>[number];
+
+/** Why a package's items were left out, and what to do about it. */
+const LEFT_OUT_WHY: Record<LeftOut['reason'], string> = {
+  connection_details: 'connection details stay in this environment. Set it up again in the target environment.',
+  database_snapshot: 'a copy of what a connected database holds. Read the database again in the target environment.',
+  customization_package: 'an install of a customization package does not accept this type. Make the change again in the target environment.',
+  no_language: 'no language is set. Set one, then export again.',
+  code: "code cannot travel in this file. It is in the package's own build: install that build to have it.",
+  deployment_settings: 'a setting of the server, not of the package. Set it on the target server.',
+  not_readable: 'your account may not open this. Export again with an account that may.',
+  not_supported: 'this version of the export cannot carry it. Make it again in the target environment.',
+};
+
+/**
+ * How an entry's `type` reads after its count: a metadata type in words
+ * (`2 email templates`), a manifest key as it is spelled.
+ */
+function leftOutNoun(entry: LeftOut): string {
+  const type = String(entry.type);
+  if (entry.reason === 'code' || entry.reason === 'deployment_settings' || /[A-Z]/.test(type)) return `\`${type}\``;
+  return `${type.replace(/_/g, ' ')}${entry.count === 1 ? '' : 's'}`;
+}
+
+const quoted = (names: readonly string[]): string => names.map((name) => `'${name}'`).join(', ');
+
+/**
+ * What one package holds and its file does not carry, one line per entry: the
+ * read's `leftOut`, then the connector maps it withheld whole. Empty when the
+ * read names neither. A reason this command does not know (a newer runtime's)
+ * is printed as the runtime sent it.
+ */
+export function leftOutLines(leftOut: unknown, withheldMaps: unknown): string[] {
+  const lines = (Array.isArray(leftOut) ? leftOut as LeftOut[] : []).map((entry) => {
+    const what = `${entry.count} ${leftOutNoun(entry)}`;
+    const named = Array.isArray(entry.names) && entry.names.length > 0 ? ` (${quoted(entry.names)})` : '';
+    const why = Object.prototype.hasOwnProperty.call(LEFT_OUT_WHY, entry.reason) ? LEFT_OUT_WHY[entry.reason] : undefined;
+    return `${what}${named}: ${why ?? `reason given by the runtime: ${String(entry.reason)}.`}`;
+  });
+  for (const map of Array.isArray(withheldMaps) ? withheldMaps as WithheldMap[] : []) {
+    lines.push(`\`${map.path}\` of ${map.type} '${map.name}': it may hold credentials. Enter it again in the target environment.`);
+  }
+  return lines;
+}
+
+/** The closing line on what no package holds. */
+export const NOT_PART_OF_A_PACKAGE =
+  'Business records, users and position assignments are not part of a package, so they are not in these files.';
 
 export default class PackageExport extends Command {
   static override description =
@@ -221,12 +280,18 @@ export default class PackageExport extends Command {
         dir: exportedPackagePath(outDir, index, packages.length, (entry as { id: string }).id),
       }));
       await mkdir(outDir, { recursive: true });
-      const written: Array<{ file: string; adjustments: PairCarriedAccessAdjustment[] }> = [];
+      const written: Array<{ file: string; adjustments: PairCarriedAccessAdjustment[]; id: string; notCarried: string[] }> = [];
       for (const { entry, dir } of planned) {
         await mkdir(dir);
         const file = join(dir, EXPORTED_PACKAGE_FILE);
         await writeFile(file, `${JSON.stringify(entry, null, 2)}\n`, 'utf-8');
-        written.push({ file, adjustments: pairCarriedAccessAdjustments(entry as Record<string, unknown>) });
+        const { id, leftOut, withheldMaps } = entry as { id: string; leftOut?: unknown; withheldMaps?: unknown };
+        written.push({
+          file,
+          adjustments: pairCarriedAccessAdjustments(entry as Record<string, unknown>),
+          id,
+          notCarried: leftOutLines(leftOut, withheldMaps),
+        });
       }
 
       console.log('');
@@ -243,6 +308,12 @@ export default class PackageExport extends Command {
       for (const { file, adjustments } of written) {
         if (adjustments.length > 0) printWarning(carriedAdjustmentsWarning(file, adjustments));
       }
+      for (const { id, notCarried } of written) {
+        if (notCarried.length === 0) continue;
+        printWarning(`Left out of ${id}:`);
+        for (const line of notCarried) console.log(`      ${line}`);
+      }
+      printInfo(NOT_PART_OF_A_PACKAGE);
     } catch (error) {
       if (isExitSignal(error)) throw error;
       printError((error as Error).message);

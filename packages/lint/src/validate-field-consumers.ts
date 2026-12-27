@@ -176,6 +176,21 @@
  * for each field it names, and one the graph cannot judge credits the fields
  * it can resolve — {@link creditColumnPath} says which is which.
  *
+ * ## A list column may show one field of the related record
+ *
+ * [#44475] A list column written `<lookup>.<field>` (`account.industry`,
+ * #43828) reads the lookup on the listed object, which the console selects and
+ * expands, and the field on the object it points at. A text scan credits
+ * neither: it takes `industry` for a field of the LISTED object. So the
+ * column slots of a list ({@link isListColumnSlot}) are read whole by
+ * {@link creditRelatedColumn}, whose judge of the form is the one
+ * `list-view-field-dotted` asks (`relatedColumnRefusal`). A dotted column of
+ * any other form (two hops, a person, a list of records) is requested by no
+ * surface, so the fields it names are carriers.
+ *
+ * Not covered: a `<ListView columns={[…]}>` in a React page's `source`, which
+ * is program text here and is scanned as text.
+ *
  * ## Advisory, deliberately — and the boundaries, stated
  *
  * A consumer can legitimately live outside this stack: an API client, a hook
@@ -244,9 +259,11 @@ import {
   resolveFieldPath,
   servedFieldGroupsByObject,
   type FieldPathVerdict,
+  type ObjectGraph,
 } from './object-graph.js';
 import { injectedColumnsFor } from './system-fields.js';
 import { resolveCubeColumn } from './validate-dataset-measure-aggregates.js';
+import { relatedColumnRefusal } from './validate-list-view-field-refs.js';
 
 export const FIELD_NO_CONSUMERS = 'field-no-consumers';
 
@@ -727,6 +744,8 @@ class ConsumerLedger {
    * account of a slot, the one that resolves its path.
    */
   readonly analyticsColumns = new Set<string>();
+  /** [#44475] The objects as served, the graph every column path is resolved on. */
+  graph: ObjectGraph = new Map();
   /** Tokens that looked like a field but resolved to no object — counted, never dropped. */
   unresolved = 0;
   private mentionRe: RegExp | undefined;
@@ -1186,6 +1205,64 @@ function contextOf(ledger: ConsumerLedger, rec: AnyRec, ctx: string | undefined)
   );
 }
 
+/** A list page's own configuration (`InterfacePageConfigSchema`), which carries its columns. */
+const INTERFACE_CONFIG_KEY = 'interfaceConfig';
+
+/**
+ * [#44475] The object a list page's `interfaceConfig` lists: its `source`,
+ * which `validate-page-field-bindings` reads its columns against too, before
+ * the page's own `object`. `undefined` for an object this stack does not
+ * declare, whose columns are never another object's.
+ */
+function listPageSourceOf(ledger: ConsumerLedger, config: AnyRec): string | undefined {
+  return ledger.isObject(config.source) ? config.source : undefined;
+}
+
+/** The roots a list's columns are authored under: a view, an object's `listViews` / `relatedLists`, a page. */
+const LIST_COLUMN_ROOTS: ReadonlySet<string> = new Set(['objects', 'views', 'pages']);
+
+/** The keys that list a list's columns: `columns`, and a gallery card's `visibleFields`. */
+const LIST_COLUMN_KEYS: ReadonlySet<string> = new Set(['columns', 'visibleFields']);
+
+/**
+ * [#44475] Whether a string sits in a list's column slot: an entry of a
+ * {@link LIST_COLUMN_KEYS} list (the plain spelling), or the `field` of one
+ * (`ListColumnSchema.field`). A report's or a dataset's `columns` name
+ * dimensions, and are under no root of {@link LIST_COLUMN_ROOTS}.
+ */
+function isListColumnSlot(root: string, segments: readonly string[]): boolean {
+  if (!LIST_COLUMN_ROOTS.has(root)) return false;
+  const n = segments.length;
+  return LIST_COLUMN_KEYS.has(segments[n - 1]) || (segments[n - 1] === 'field' && LIST_COLUMN_KEYS.has(segments[n - 2]));
+}
+
+/**
+ * [#44475] Credit both fields a RELATED COLUMN reads: the lookup on the listed
+ * object and the field on the object it points at, through
+ * {@link creditColumnPath}. `relatedColumnRefusal` decides whether the column
+ * is one; a column it refuses reads nothing, and the fields it names are
+ * carriers. Answers `false`, leaving the string to the general scan, for a
+ * name with no dot and for a list over an object whose fields this stack does
+ * not know.
+ */
+function creditRelatedColumn(
+  ledger: ConsumerLedger,
+  column: string,
+  listed: string | undefined,
+  root: string,
+  path: string,
+  segments: readonly string[],
+  leafKey: string,
+): boolean {
+  const { graph } = ledger;
+  if (!column.includes('.') || listed === undefined || !graph.get(listed)) return false;
+  const resolve = (prefix: string) => resolveFieldPath(graph, listed, prefix);
+  const head = resolve(column.split('.')[0]);
+  const read = head?.kind !== 'ok' || relatedColumnRefusal(graph, listed, column, head.meta, 'field') === undefined;
+  creditColumnPath(ledger, column, resolve, read, root, path, segments, leafKey);
+  return true;
+}
+
 /** Walk any value under a root, carrying the object context down the tree. */
 function walk(
   ledger: ConsumerLedger,
@@ -1205,6 +1282,8 @@ function walk(
   if (typeof node === 'string') {
     // [#21439] An analytics column slot was read whole, path and all.
     if (ledger.analyticsColumns.has(path)) return;
+    // [#44475] So is a list column of the related record.
+    if (isListColumnSlot(root, segments) && creditRelatedColumn(ledger, node, ctx, root, path, segments, leafKey)) return;
     scanText(ledger, node, ctx, root, path, segments, leafKey);
     return;
   }
@@ -1217,7 +1296,9 @@ function walk(
   // [#37502] A related list's entry is read against the child it lists.
   const inner = isRelatedListEntry(rec, root, segments)
     ? relatedListChildOf(ledger, rec)
-    : contextOf(ledger, rec, ctx);
+    : root === 'pages' && leafKey === INTERFACE_CONFIG_KEY && strName(rec.source) !== undefined
+      ? listPageSourceOf(ledger, rec)
+      : contextOf(ledger, rec, ctx);
   // [#20929] An entry of a child collection: its grid draws `childObject`'s
   // fields, whatever object the enclosing view is bound to.
   const childEntry: ChildEntryKind | undefined = CHILD_COLLECTION_KEYS.has(leafKey) ? 'collection' : entryKind;
@@ -1289,8 +1370,11 @@ function walk(
 /** The keys of a FIELD declaration that describe the field itself, never a reference to another. */
 const FIELD_SELF_KEYS: ReadonlySet<string> = new Set(['name', 'label', 'type', 'reference']);
 
+/** [#44475] The columns of the table a placing group draws on the record page: fields of the child. */
+const TABLE_COLUMNS_KEY = 'tableColumns';
+
 /** [#41414] The keys of a placing group that name fields of the child it places. */
-const PLACED_GRID_CHILD_KEYS = ['formColumns', 'amountField'] as const;
+const PLACED_GRID_CHILD_KEYS = ['formColumns', 'amountField', TABLE_COLUMNS_KEY] as const;
 
 /** [#41414] A field group with its child-naming grid keys left out (see {@link walkObject}). */
 function withoutPlacedGridKeys(group: unknown): unknown {
@@ -1298,6 +1382,16 @@ function withoutPlacedGridKeys(group: unknown): unknown {
   const rest: AnyRec = { ...group };
   for (const key of PLACED_GRID_CHILD_KEYS) delete rest[key];
   return rest;
+}
+
+/** The config path of one of `parent`'s served field groups: see {@link placingGroupSite}. */
+function servedGroupPath(ledger: ConsumerLedger, parent: string, group: AnyRec): string {
+  const owner = ledger.objectEntryByName.get(parent);
+  const own = owner && Array.isArray(owner.rec.fieldGroups) ? owner.rec.fieldGroups.indexOf(group) : -1;
+  const key = strName(group.key) ?? '?';
+  return owner && own !== -1
+    ? `${owner.path}.fieldGroups[${own}]`
+    : `objectExtensions(${parent}).fieldGroups(${key})`;
 }
 
 /**
@@ -1315,14 +1409,7 @@ function placingGroupSite(
   const served = ledger.fieldGroupsByObject.get(parent);
   if (!Array.isArray(served)) return undefined;
   const group = served.find((g) => isRec(g) && fieldGroupsPlaceRelationship([g], child, field));
-  if (!isRec(group)) return undefined;
-  const owner = ledger.objectEntryByName.get(parent);
-  const own = owner && Array.isArray(owner.rec.fieldGroups) ? owner.rec.fieldGroups.indexOf(group) : -1;
-  const key = strName(group.key) ?? '?';
-  const path = owner && own !== -1
-    ? `${owner.path}.fieldGroups[${own}]`
-    : `objectExtensions(${parent}).fieldGroups(${key})`;
-  return { group, path };
+  return isRec(group) ? { group, path: servedGroupPath(ledger, parent, group) } : undefined;
 }
 
 /**
@@ -1344,6 +1431,14 @@ function walkObject(ledger: ConsumerLedger, obj: AnyRec, objectName: string, obj
   // `.custom` extension's `fieldGroups` replaces the parent's) draws no grid:
   // its child-naming keys are a carrier a removal must clean.
   const served = ledger.fieldGroupsByObject.get(objectName);
+  // [#44475] The table a served group places lists the CHILD's rows, so its
+  // `tableColumns` are read as a `relatedLists` entry's `columns` are.
+  for (const group of Array.isArray(served) ? served : []) {
+    if (!isRec(group) || typeof group.relatedList !== 'string') continue;
+    const child = group.relatedList.split('.')[0];
+    const at = `${servedGroupPath(ledger, objectName, group)}.${TABLE_COLUMNS_KEY}`;
+    walk(ledger, group[TABLE_COLUMNS_KEY], ledger.isObject(child) ? child : undefined, 'objects', at, ['fieldGroups', 'columns'], 'columns');
+  }
   if (Array.isArray(obj.fieldGroups)) {
     obj.fieldGroups.forEach((group: unknown, i: number) => {
       if (!isRec(group) || typeof group.relatedList !== 'string') return;
@@ -1355,6 +1450,11 @@ function walkObject(ledger: ConsumerLedger, obj: AnyRec, objectName: string, obj
       if (amountField && ledger.declares(child, amountField)) {
         ledger.record(child, amountField, { root: 'objects', path: `${at}.amountField`, kind: 'carrier' });
       }
+      const tableColumns = group[TABLE_COLUMNS_KEY];
+      (Array.isArray(tableColumns) ? tableColumns : []).forEach((column: unknown, c: number) => {
+        if (typeof column !== 'string' || !ledger.declares(child, column)) return;
+        ledger.record(child, column, { root: 'objects', path: `${at}.${TABLE_COLUMNS_KEY}[${c}]`, kind: 'carrier' });
+      });
     });
   }
   for (const { rec: field, path: fieldPath } of collectionEntries(obj.fields, fieldsPath)) {
@@ -1565,6 +1665,10 @@ const ROW_WILDCARD = '*';
  *
  * Only fields this stack declares are recorded; an injected column it does
  * not declare is no declaration to judge.
+ *
+ * [#44475] A list column of the related record is read here too
+ * ({@link creditRelatedColumn}), with `joinDeclared` answering whether its
+ * form is one the list requests.
  */
 function creditColumnPath(
   ledger: ConsumerLedger,
@@ -1613,7 +1717,7 @@ function creditColumnPath(
  * walk.
  */
 function creditAnalyticsColumns(ledger: ConsumerLedger, stack: AnyRec): void {
-  const graph = indexServedObjectGraph(stack);
+  const graph = ledger.graph;
   for (const { rec: ds, path: dsPath } of collectionEntries(stack.datasets, 'datasets')) {
     const object = strName(ds.object);
     if (!object || !graph.get(object)) continue;
@@ -1669,6 +1773,7 @@ export function validateFieldConsumers(stack: AnyRec): FieldConsumerFinding[] {
 
   const ledger = new ConsumerLedger();
   ledger.fieldGroupsByObject = servedFieldGroupsByObject(stack);
+  ledger.graph = indexServedObjectGraph(stack);
   const declared: Declared[] = [];
 
   const objectEntries = collectionEntries(stack.objects, 'objects');

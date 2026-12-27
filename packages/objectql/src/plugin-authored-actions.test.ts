@@ -143,7 +143,7 @@ describe('ObjectQLPlugin.resyncAuthoredActions (#2605)', () => {
 
   it('filters out artifact-shipped actions (registered by AppPlugin) to prevent clobbering', async () => {
     ql.registry.getArtifactItem.mockImplementation((type: string, name: string) =>
-      type === 'action' && name === 'convert_lead' ? { name } : undefined);
+      type === 'action' && name === 'convert_lead' ? { name, objectName: 'showcase_task' } : undefined);
     ql.find.mockImplementation(async (_obj: string, q: AnyRecord) =>
       q?.where?.type === 'action'
         ? [actionRow('authored_action'), actionRow('convert_lead')]
@@ -617,8 +617,12 @@ describe('[#32990] the resync judges artifact-shipped by each holder\'s owner ke
     }
   });
 
-  /** Boot with `packages` registered in that order during the cold boot and `rows` stored; the `kernel:ready` resync binds. */
-  async function boot(packages: AnyRecord[], rows: AnyRecord[], disabled: string[] = []): Promise<ObjectQL> {
+  /**
+   * Boot with `packages` registered in that order during the cold boot and `rows` stored; the `kernel:ready` resync binds.
+   * `back` come back after that resync, as an installed package does at a restart, and bind the handlers of their actions that have a body.
+   * `code` names who implements the action on `ON_A` in code before it: a plugin by its id, host code by `undefined`.
+   */
+  async function boot(packages: AnyRecord[], rows: AnyRecord[], disabled: string[] = [], back: AnyRecord[] = [], code: Array<string | undefined> = []): Promise<ObjectQL> {
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
     kernels.push(kernel);
     await kernel.use({
@@ -635,11 +639,16 @@ describe('[#32990] the resync judges artifact-shipped by each holder\'s owner ke
         ql.registry.logLevel = 'silent';
         ql.setDefaultActionRunner((action: AnyRecord) => (action?.body ? async () => `ran ${action.label}` : undefined));
         const manifest = ctx.getService('manifest') as { register(m: unknown): Promise<void> | void };
-        for (const p of packages) {
-          await manifest.register(structuredClone(p));
-          for (const a of p.actions) ql.registerAction(a.objectName ?? 'global', a.name, async () => `ran ${a.label}`, `app:${p.id}`);
-        }
+        const register = async (each: AnyRecord[]) => {
+          for (const p of each) {
+            await manifest.register(structuredClone(p));
+            for (const a of p.actions) if (a.body) ql.registerAction(a.objectName ?? 'global', a.name, async () => `ran ${a.label}`, `app:${p.id}`);
+          }
+        };
+        await register(packages);
+        for (const owner of code) ql.registerAction(ON_A, 'approve', async () => `ran ${owner ?? 'host code'}`, owner);
         for (const id of disabled) ql.registry.disablePackage(id);
+        ctx.hook('kernel:ready', () => register(back));
       },
     } as never);
     await kernel.bootstrap();
@@ -680,10 +689,46 @@ describe('[#32990] the resync judges artifact-shipped by each holder\'s owner ke
     }
   });
 
-  it('CONTROL — an object-less action a package ships owns every object: a row on another object binds nothing', async () => {
+  it('[#43917] an object-less action a package ships owns the object-less key alone: the environment\'s row on an object runs there, and one on no object binds nothing', async () => {
     const ql = await boot([packageOf(A, ON_A, { objectLess: true })], [storedRow('env-approve', script('env', ON_ENV))]);
-    expect(await run(ql, ON_ENV)).toBe(`Action 'approve' on object '${ON_ENV}' not found`);
+    expect(await run(ql, ON_ENV)).toBe('ran env');
     expect(await run(ql, 'global')).toBe('ran alpha');
+    const same = await boot([packageOf(A, ON_A, { objectLess: true })], [storedRow('env-approve', script('env'))]);
+    expect(await run(same, 'global')).toBe('ran alpha');
+  });
+
+  it('[#43917] a package that comes back at a restart takes its key from the environment\'s action, and no other key', async () => {
+    const rows = [storedRow('env-on-a', script('env', ON_A)), storedRow('env-on-env', script('env', ON_ENV))];
+    const withBody = await boot([], rows, [], [packageOf(A, ON_A)]);
+    expect([await run(withBody, ON_A), await run(withBody, ON_ENV)]).toEqual(['ran alpha', 'ran env']);
+    // The package's action runs no script: the environment's body does not run in its place.
+    const link = { ...packageOf(A, ON_A), actions: [{ name: 'approve', label: 'alpha', type: 'url', objectName: ON_A, target: '/alpha' }] };
+    const withNone = await boot([], rows, [], [link]);
+    expect([await run(withNone, ON_A), await run(withNone, ON_ENV)]).toEqual([`Action 'approve' on object '${ON_A}' not found`, 'ran env']);
+    // Nor does the body of a row that names another package.
+    const beside = await boot([], [storedRow('stamped-on-a', script('stamped', ON_A), 'com.acme.absent'), ...rows], [], [link]);
+    expect(await run(beside, ON_A)).toBe(`Action 'approve' on object '${ON_A}' not found`);
+  });
+
+  it('[#43917] a package that comes back at a restart, its action implemented by a plugin or by host code: that handler runs, and no stored row\'s', async () => {
+    const byTarget = { ...packageOf(A, ON_A), actions: [{ name: 'approve', label: 'alpha', type: 'script', objectName: ON_A, target: 'approve' }] };
+    const own = storedRow('env-on-a', script('env', ON_A));
+    const stamped = storedRow('stamped-on-a', script('stamped', ON_A), 'com.acme.absent');
+    for (const [owner, ran] of [['com.acme.implementer', 'ran com.acme.implementer'], [undefined, 'ran host code']] as const) {
+      for (const rows of [[], [own], [stamped, own]]) {
+        const ql = await boot([], rows, [], [byTarget], [owner]);
+        const seen = [await run(ql, ON_A), await ql.executeAction(ON_A, 'approve', {}, { packageId: A })];
+        expect(seen, `${ran}, ${rows.length} rows`).toEqual([ran, ran]);
+      }
+    }
+  });
+
+  it('[#43917] a row that names a package binds nothing on an object beside a package\'s object-less action of the name', async () => {
+    for (const named of ['com.acme.absent', `${A}.custom`]) {
+      const ql = await boot([packageOf(A, ON_A, { objectLess: true })], [storedRow('stamped-approve', script('stamped', ON_ENV), named)]);
+      expect(await run(ql, ON_ENV), named).toBe(`Action 'approve' on object '${ON_ENV}' not found`);
+      expect(await run(ql, 'global'), named).toBe('ran alpha');
+    }
   });
 
   it('the declared override of the holder registered SECOND binds over that holder\'s handler, in either registration order', async () => {

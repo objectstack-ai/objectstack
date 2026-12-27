@@ -1,0 +1,156 @@
+name: Fleet-write service
+
+# Deploys `scripts/pm/fleet-write-service/` to Cloudflare, and compares its
+# records with the relay's runs. The service RECORDS the fleet's write requests
+# and `fleet-write.yml` does every write, until the variable
+# `FLEET_WRITE_SERVICE_MODE` says `write`. Its README.md says what it keeps, what
+# each setting can do and how to turn it off. The work is `cloudflare.mjs`; this
+# file gives it a checkout and the settings.
+#
+# ## The settings, and why only `main` can reach them
+#
+# The environment `fleet-write-service` holds two secrets
+# (`CLOUDFLARE_API_TOKEN`, `OS_FLEET_WEBHOOK_SECRET`) and one variable
+# (`CLOUDFLARE_ACCOUNT_ID`). Its deployment branches must be limited to `main`:
+# that rule, not this file, is what keeps a branch's own copy of a workflow away
+# from the token. ⛔ No `pull_request` trigger, here or later.
+#
+# Two more variables decide whether the service writes. ⛔ Setting the first is the
+# maintainer's decision (#43325): `FLEET_WRITE_SERVICE_MODE` in the environment
+# (`record` or `write`; absent everywhere means `record`), and the organization's
+# `OS_FLEET_APP_ID`. The App key does not pass through here: a person types it in
+# Cloudflare. ⛔ No variable named `FLEET_WRITE_SERVICE_MODE` in the repository or
+# the organization: GitHub falls back to those when the environment has none, so
+# deleting the environment's could then turn writing on.
+#
+# A missing setting is a RED run that names it, never a skip: a service that
+# quietly stops being deployed answers with old rules.
+#
+# ## When it deploys
+#
+# By hand, and on a change to any file the bundle holds: the service, the
+# relay's rules, and the scripts those import. The two one-level patterns cover
+# more files than the bundle has, so that a new import in a seat tool needs no
+# edit here; the service's self-test fails when a bundled file is outside them.
+#
+# ## The comparison
+#
+# By hand, with a window. Its report (request ids, logins, counts) goes to the
+# run's summary. ⛔ The records themselves are never uploaded: they name target
+# repositories, and this repository's artifacts are public. The run is red when
+# the comparison finds a difference (exit 1) or the window is too small to decide
+# on (exit 4).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/pm/fleet-write-service/**
+      - scripts/pm/fleet-write/**
+      - scripts/pm/*.mjs
+      - scripts/*.mjs
+      - .github/workflows/fleet-write-service-deploy.yml
+  workflow_dispatch:
+    inputs:
+      task:
+        description: 'deploy the service, or compare its records with the relay'
+        type: choice
+        options: [deploy, compare]
+        default: deploy
+      from:
+        description: 'compare: start of the window, UTC, e.g. 2027-01-05T00:00:00Z'
+        type: string
+        default: ''
+      to:
+        description: 'compare: end of the window, UTC, at least 10 minutes ago'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# One run per task at a time, and a running one is never cancelled: a deploy cut
+# off between the table and the upload is a state nobody asked for. GitHub keeps
+# one WAITING run per group and drops it for a newer one. Between two deploys that
+# is right, a newer push holds the older one's source; a `compare` in the same
+# group would drop a waiting deploy without a red run, so each task has its own.
+# ⛔ Do not re-run an old deploy: it uploads that run's older commit. Start a new
+# one by hand instead.
+concurrency:
+  group: fleet-write-service-${{ inputs.task || 'deploy' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy the recording service
+    if: github.event_name == 'push' || inputs.task == 'deploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: fleet-write-service
+    permissions:
+      contents: read
+      checks: read # whether the live service is writing, so that it is asked to finish first
+    steps:
+      - name: Refuse any ref but main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::This workflow deploys from main only; this run is on ${GITHUB_REF}."
+          exit 1
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Deploy, and check that the live service runs this source
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          OS_FLEET_WEBHOOK_SECRET: ${{ secrets.OS_FLEET_WEBHOOK_SECRET }}
+          FLEET_WRITE_SERVICE_MODE: ${{ vars.FLEET_WRITE_SERVICE_MODE }}
+          OS_FLEET_APP_ID: ${{ vars.OS_FLEET_APP_ID }}
+          GH_TOKEN: ${{ github.token }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: node scripts/pm/fleet-write-service/cloudflare.mjs deploy
+
+  compare:
+    name: Compare the records with the relay's runs
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'compare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: fleet-write-service
+    permissions:
+      contents: read
+      actions: read # the relay's run list
+    steps:
+      - name: Refuse any ref but main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::This workflow reads the records from main only; this run is on ${GITHUB_REF}."
+          exit 1
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      # The script checks the two times and reads ten minutes wider on both sides.
+      - name: Read the records
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+        run: node scripts/pm/fleet-write-service/cloudflare.mjs records --from "$FROM" --to "$TO" --out "$RUNNER_TEMP/records.json"
+
+      - name: Compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+        run: |
+          set -euo pipefail
+          node scripts/pm/fleet-write-service/compare.mjs --records "$RUNNER_TEMP/records.json" --from "$FROM" --to "$TO" | tee -a "$GITHUB_STEP_SUMMARY"

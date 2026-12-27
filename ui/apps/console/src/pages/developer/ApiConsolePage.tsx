@@ -346,7 +346,7 @@ function ApiConsolePageBody() {
   return (
     <div className="flex flex-1 min-h-0 overflow-hidden">
 
-      <div className="w-72 shrink-0 border-r flex flex-col overflow-hidden">
+      <div className="w-72 shrink-0 border-e flex flex-col overflow-hidden">
         <div className="p-3 border-b space-y-2">
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold text-foreground flex-1">
@@ -362,13 +362,13 @@ function ApiConsolePageBody() {
             </button>
           </div>
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Search className="absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               placeholder={t('console.developer.apiConsole.searchPlaceholder', { defaultValue: 'Search endpoints…' })}
-              className="w-full rounded-md border bg-background pl-8 pr-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+              className="w-full rounded-md border bg-background ps-8 pe-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
             />
           </div>
         </div>
@@ -376,7 +376,7 @@ function ApiConsolePageBody() {
         <div className="flex-1 overflow-auto p-2 space-y-1">
           {discovering ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground text-sm">
-              <Loader2 className="h-4 w-4 animate-spin mr-2" />
+              <Loader2 className="h-4 w-4 animate-spin me-2" />
               {t('console.developer.apiConsole.discovering', { defaultValue: 'Discovering APIs…' })}
             </div>
           ) : filteredGroups.length === 0 ? (
@@ -396,19 +396,19 @@ function ApiConsolePageBody() {
                   <CollapsibleTrigger asChild>
                     <button type="button" className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors">
                       <ChevronRight className={`h-3 w-3 shrink-0 transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`} />
-                      <span className="flex-1 text-left truncate">{group.label}</span>
+                      <span className="flex-1 text-start truncate">{group.label}</span>
                       <span className="shrink-0 text-[10px] tabular-nums opacity-60">{group.endpoints.length}</span>
                     </button>
                   </CollapsibleTrigger>
                   <CollapsibleContent>
-                    <div className="ml-3 space-y-0.5 mt-0.5">
+                    <div className="ms-3 space-y-0.5 mt-0.5">
                       {group.endpoints.map((ep, i) => {
                         const isActive = selectedEndpoint === ep;
                         return (
                           <button type="button"
                             key={`${ep.method}-${ep.path}-${i}`}
                             onClick={() => selectEndpoint(ep)}
-                            className={`w-full text-left flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-colors ${
+                            className={`w-full text-start flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-colors ${
                               isActive
                                 ? 'bg-accent text-accent-foreground'
                                 : 'hover:bg-muted/50 text-muted-foreground hover:text-foreground'
@@ -515,8 +515,9 @@ function ApiConsolePageBody() {
             </button>
           </div>
           {queryParams.some(p => p.enabled && p.key.trim()) && (
-            <div className="text-[10px] font-mono text-muted-foreground truncate pl-1">
-              → {effectiveUrl}
+            <div className="text-[10px] font-mono text-muted-foreground ps-1">
+              {/* An address reads left to right in every language, so a long one is cut at its end. */}
+              <div dir="ltr" className="truncate rtl:text-right">→ {effectiveUrl}</div>
             </div>
           )}
         </div>
@@ -539,7 +540,7 @@ function ApiConsolePageBody() {
 
           {loading && (
             <div className="flex items-center justify-center py-8 text-muted-foreground text-sm">
-              <Loader2 className="h-4 w-4 animate-spin mr-2" />
+              <Loader2 className="h-4 w-4 animate-spin me-2" />
               {t('console.developer.apiConsole.sending', { defaultValue: 'Sending request…' })}
             </div>
           )}
@@ -566,7 +567,7 @@ function ApiConsolePageBody() {
                     : t('console.developer.apiConsole.copy', { defaultValue: 'Copy' })}
                 </button>
               </div>
-              <pre className="flex-1 overflow-auto p-3 text-xs font-mono bg-muted/10 whitespace-pre-wrap break-all">
+              <pre dir="ltr" className="flex-1 overflow-auto p-3 text-xs font-mono bg-muted/10 whitespace-pre-wrap break-all">
                 {response.body}
               </pre>
             </div>
@@ -622,8 +623,8 @@ function ApiConsolePageBody() {
                       <Badge variant="outline" className={`font-mono text-[9px] shrink-0 ${METHOD_COLORS[entry.method] || ''}`}>
                         {entry.method}
                       </Badge>
-                      <span className="font-mono truncate text-left flex-1">{entry.url}</span>
-                      <span className={`ml-auto shrink-0 font-mono ${statusColor(entry.status)}`}>
+                      <span className="font-mono truncate text-start flex-1">{entry.url}</span>
+                      <span className={`ms-auto shrink-0 font-mono ${statusColor(entry.status)}`}>
                         {entry.status}
                       </span>
                       <span className="shrink-0 text-muted-foreground">{entry.duration}ms</span>
@@ -636,7 +637,7 @@ function ApiConsolePageBody() {
                       </button>
                     </button>
                     {expandedHistory === entry.id && (
-                      <pre className="px-3 py-2 text-xs font-mono bg-muted/10 border-t overflow-auto max-h-40 whitespace-pre-wrap break-all">
+                      <pre dir="ltr" className="px-3 py-2 text-xs font-mono bg-muted/10 border-t overflow-auto max-h-40 whitespace-pre-wrap break-all">
                         {entry.response}
                       </pre>
                     )}

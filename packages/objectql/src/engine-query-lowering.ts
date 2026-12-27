@@ -85,6 +85,7 @@ import {
 import { objectNotFoundError } from '@objectstack/core';
 import type { EngineReadOptions } from './engine-top-level.js';
 import { aggregatedRowColumnClasses } from './having-filter.js';
+import { completeFilterContext } from './engine-middleware-and-context.js';
 import { relationSitesOf, resolveThenLowerWhere, SECURITY_SERVICE_SOURCE_SLOT } from './engine.js';
 import type { ObjectQL } from './engine.js';
 import type { DeleteAndAggregateHost } from './engine-delete-and-aggregate.js';
@@ -103,6 +104,8 @@ export interface QueryLoweringHost {
   readonly relatedSchemaOf: ObjectQL['relatedSchemaOf'];
   readonly [SECURITY_SERVICE_SOURCE_SLOT]: unknown;
   resolveRelateThenLowerWhere: ObjectQL['resolveRelateThenLowerWhere'];
+  /** The engine itself, for the slots it carries. */
+  readonly facade: ObjectQL;
   find: ObjectQL['find'];
   /** `relation-semi-join.ts`'s `relationSemiJoinServes`, bound to the engine. */
   relationSemiJoinServes: (object: string, target: string) => boolean;
@@ -150,7 +153,7 @@ export interface QueryLoweringHost {
  * fields; `having`: the aggregated row's columns).
  */
 export async function resolveWhereTokens(
-  this: Pick<QueryLoweringHost, '_registry' | 'resolveRelateThenLowerWhere'>,
+  this: Pick<QueryLoweringHost, '_registry' | 'facade' | 'resolveRelateThenLowerWhere'>,
   ast: QueryAST | undefined,
   execCtx: ExecutionContext | undefined,
   lowering: FilterLoweringOptions,
@@ -163,7 +166,8 @@ export async function resolveWhereTokens(
     // [#20844] The year range of a resolved date macro, by each aggregated
     // column's class — the reading the `having` temporal door takes. Built
     // only when something resolved.
-    ast[position] = resolveThenLowerWhere(ast[position], execCtx, lowering, (written, resolved) => {
+    const context = await completeFilterContext(this.facade, ast[position], execCtx);
+    ast[position] = resolveThenLowerWhere(ast[position], context, lowering, (written, resolved) => {
       const fields = (this._registry.getObject(ast.object) as { fields?: Record<string, unknown> } | undefined)?.fields;
       assertHavingResolvedTemporalTokensInRange(
         ast.object, written, resolved, aggregatedRowColumnClasses(ast.groupBy, ast.aggregations, fields), ast,

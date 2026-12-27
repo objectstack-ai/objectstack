@@ -39,8 +39,10 @@ import { pairToolRecordRoute } from './protocol-pair-tool-record-route.js';
 import { projectViewForms } from '@objectstack/spec/ui';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import {
+    isOpenOverrideType,
     isOriginGatedType,
     managedItemSealedSentence,
+    packagedBaseExtensionRemedy,
     packagedBaseRegimePrescription,
     packagedBaseRegimeRow,
     regimeCDeclaredSaveSentence,
@@ -48,7 +50,7 @@ import {
 import { SysMetadataRepository } from './sys-metadata-repository.js';
 import { OBJECT_EXTENSION_TYPE } from './protocol-object-extension-item.js';
 import { PICKLIST_EXTENSION_TYPE } from './protocol-picklist-extension-item.js';
-import { customizationPairEnsureRefusal, kernelPackageScope, type PairRegistry } from './protocol-customization-package.js';
+import { customizationPairEnsureRefusal, kernelPackageScope, kernelPackageScopeIn, type PairRegistry } from './protocol-customization-package.js';
 import { resolveOverlaySchema } from './protocol-meta-type-schema.js';
 import { resolvePackageClosure } from '@objectstack/lint/runtime';
 import { widenPairClosureToAppMembers } from './protocol-write-package-scope.js';
@@ -179,13 +181,15 @@ export function refusePackagedBaseOverride(
         // whole story.
         // [#28412] A Regime C type the declared override opens (`flow`) names
         // the declaration in place of its clone path, keeping its switch.
-        const owner = this.packagedArtifactOwner(request);
-        const installed = installedManifestsOfEngine(this.engine);
-        const declare = sealedDeclareOrRenameClause(request.type, owner, request.packageId, installed);
+        // [#43562] A kernel package has no pair: its item is told so instead.
+        const remedy = sealedRemedyOf(
+            request.type, this.packagedArtifactOwner(request), request.packageId, installedManifestsOfEngine(this.engine),
+        );
+        const declare = sealedDeclareOrRenameClause(remedy);
         const err = new Error(
             (declare === undefined ? undefined : regimeCDeclaredSaveSentence(request.type, request.name, declare))
             ?? managedItemSealedSentence(request.type, request.name, 'save')
-                + sealedDeclareOrRenameTail(request.type, owner, request.packageId, installed),
+                + sealedDeclareOrRenameTail(remedy),
         );
         (err as any).code = 'NOT_OVERRIDABLE';
         (err as any).status = 403;
@@ -193,8 +197,17 @@ export function refusePackagedBaseOverride(
     }
 }
 
+/** What a sealed write on a type whose override channel is open is told ({@link sealedRemedyOf}). */
+type SealedRemedy =
+    /** Declare the override from `pair`, or rename. */
+    | { readonly way: 'declare'; readonly base: string; readonly pair: string }
+    /** Rename: only `pair` declares an override. */
+    | { readonly way: 'rename'; readonly base: string; readonly pair: string }
+    /** [#43562] A kernel package with no pair installed: an item of one's own under a new name. */
+    | { readonly way: 'own'; readonly base: string; readonly kernelScope: string };
+
 /**
- * [ADR-0146 D2] The sealed write's second sentence on a type whose override
+ * [ADR-0146 D2] The way left to a sealed write on a type whose override
  * channel is open, chosen by who writes:
  * - the base's paired `.custom`, or a write that names no package (the
  *   administrator's package-less write, which may still move to the pair):
@@ -203,54 +216,69 @@ export function refusePackagedBaseOverride(
  *   (ruling A on #28390), so a dependent's one fix is a new name, and the
  *   declare advice would send it to a refusal (`declared_outside_pair`).
  *
- * Empty for a type with no open channel — an excluded type has none — and
- * when the shipping package has no pair id. [#28412] `flow` is open: its
- * sealed sentence names the declaration too, and so, [#30065], does `action`'s.
+ * [#43562, ruling record 6691217245] A kernel package is given no pair in this
+ * version (the ensure door answers `409`), so neither sentence may name one:
+ * whoever writes, the way is an item of their own under a new name. A pair an
+ * earlier version created and that is still installed does take the
+ * declaration, so an item with one is answered as an installed app's is.
+ *
+ * `undefined` for a type with no open channel (an excluded type has none) and
+ * when an app's package has no pair id. [#28412] `flow` is open: its sealed
+ * sentence names the declaration too, and so, [#30065], does `action`'s.
  */
-function sealedDeclareOrRenameTail(
+function sealedRemedyOf(
     type: string,
     basePackageId: unknown,
     writerPackageId: unknown,
     installed: InstalledManifestLookup,
-): string {
-    const singular = pluralToSingular(type);
-    if (!isOpenOverrideType(singular) || typeof basePackageId !== 'string') return '';
-    const pair = pairOf(basePackageId, installed);
-    if (!pair.ok) return '';
+): SealedRemedy | undefined {
+    if (!isOpenOverrideType(pluralToSingular(type)) || typeof basePackageId !== 'string') return undefined;
     const writer = typeof writerPackageId === 'string' && writerPackageId.length > 0 ? writerPackageId : undefined;
     // [#29594, merge question 12] A per-package pair an earlier version
     // created for the base still declares its overrides: it is told so.
     const writerIsPair = writer !== undefined && isPairOf(writer, basePackageId, installed);
-    if (writer !== undefined && !writerIsPair) {
-        return ` To change it, rename the item: only '${pair.value}' may declare an override of '${basePackageId}'.`;
+    const derived = pairOf(basePackageId, installed);
+    const pair = derived.ok ? (writerIsPair ? writer : derived.value) : undefined;
+    const kernelScope = kernelPackageScopeIn(installed, basePackageId);
+    if (kernelScope !== undefined && (pair === undefined || installed(pair) === undefined)) {
+        return { way: 'own', base: basePackageId, kernelScope };
     }
-    return ` To change it, declare an override from '${writerIsPair ? writer : pair.value}' `
-        + `(overrides: { package: '${basePackageId}', basedOn }), or rename the item.`;
+    if (pair === undefined) return undefined;
+    return { way: writer === undefined || writerIsPair ? 'declare' : 'rename', base: basePackageId, pair };
+}
+
+/** The second sentence of the sealed write ({@link sealedRemedyOf}); empty when there is no way to name. */
+function sealedDeclareOrRenameTail(remedy: SealedRemedy | undefined): string {
+    switch (remedy?.way) {
+        case undefined:
+            return '';
+        case 'own':
+            return ` It ships in kernel package '${remedy.base}' (scope '${remedy.kernelScope}'): kernel objects are not `
+                + 'customizable in this version. To have your own, save it under a new name in a writable package.';
+        case 'rename':
+            return ` To change it, rename the item: only '${remedy.pair}' may declare an override of '${remedy.base}'.`;
+        case 'declare':
+            return ` To change it, declare an override from '${remedy.pair}' `
+                + `(overrides: { package: '${remedy.base}', basedOn }), or rename the item.`;
+    }
 }
 
 /**
- * [#28412, ADR-0146 D2] {@link sealedDeclareOrRenameTail}'s choice, as the
- * clause a Regime C sentence carries in place of its clone path
- * (`regimeCDeclaredSaveSentence`): the pair (or a write naming no package)
- * may declare from the pair or rename; any other named package may only
- * rename. `undefined` exactly where the tail is empty.
+ * [#28412, ADR-0146 D2] The same choice, as the clause a Regime C sentence
+ * carries in place of its clone path (`regimeCDeclaredSaveSentence`), before
+ * the row's switch. `undefined` exactly where the tail is empty.
  */
-function sealedDeclareOrRenameClause(
-    type: string,
-    basePackageId: unknown,
-    writerPackageId: unknown,
-    installed: InstalledManifestLookup,
-): string | undefined {
-    const singular = pluralToSingular(type);
-    if (!isOpenOverrideType(singular) || typeof basePackageId !== 'string') return undefined;
-    const pair = pairOf(basePackageId, installed);
-    if (!pair.ok) return undefined;
-    const writer = typeof writerPackageId === 'string' && writerPackageId.length > 0 ? writerPackageId : undefined;
-    const writerIsPair = writer !== undefined && isPairOf(writer, basePackageId, installed);
-    if (writer !== undefined && !writerIsPair) {
-        return `Rename it to customize it (only '${pair.value}' may declare an override of '${basePackageId}')`;
+function sealedDeclareOrRenameClause(remedy: SealedRemedy | undefined): string | undefined {
+    switch (remedy?.way) {
+        case undefined:
+            return undefined;
+        case 'own':
+            return 'Kernel objects are not customizable in this version: save your own under a new name';
+        case 'rename':
+            return `Rename it to customize it (only '${remedy.pair}' may declare an override of '${remedy.base}')`;
+        case 'declare':
+            return `Declare an override from '${remedy.pair}' or rename it to customize it`;
     }
-    return `Declare an override from '${writerIsPair ? writer : pair.value}' or rename it to customize it`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -295,6 +323,10 @@ export function packagelessOverlayWriteRefusal(
     }
     if (hiddenWithHolders) return closedOverlayWriteError(hiddenCustomizationSentence(request, operation));
     const { item, shipped, pair, declared, writeInto, ceremony } = closedOverlayWriteClauses(request, closed);
+    if (closed.pairMissing === true && (operation === 'save' || operation === 'publish')) {
+        // The step that creates the pair takes the room of the longer rule.
+        return closedOverlayWriteError(`${writeInto(operation)} Naming no package is closed (ADR-0146 D11); ${ceremony} moves a stored row.`);
+    }
     const rule = `A write naming no package is closed where ${ceremony} can move its row `
         + `(ADR-0146 D11); a package-less row stored before it is served until that command moves it into '${closed.pair}'.`;
     const message = operation === 'rollback'
@@ -349,21 +381,30 @@ function hiddenCustomizationSentence(
  * the three open doors acts on it — [#29392] that command, which moves it
  * into the pair with its declaration, the pair's declared override, or a
  * delete naming the base.
+ *
+ * While the pair is not installed (`pairMissing`) the fix also names the step
+ * that creates it, in the words of a form's repair (`formDoorOf`), and each
+ * sentence shortens its rule so that the whole still fits the REST door's
+ * bound for the longest names it is pinned at. The delete and the rollback
+ * naming no package save nothing into the pair by hand (`ceremony` ensures
+ * it), so they name no such step.
  */
 function closedOverlayWriteClauses(
     request: { type: string; name: string },
-    closed: { base: string; pair: string },
+    closed: { base: string; pair: string; pairMissing?: boolean },
 ) {
     const type = pluralToSingular(request.type);
     const item = `'${type}/${request.name}'`;
     const shipped = `ships in '${closed.base}'`;
     const pair = `'${closed.pair}' (?package=${closed.pair})`;
     const declared = `overrides: { package: '${closed.base}', basedOn }`;
+    const intoPair = `${pair}${closed.pairMissing === true
+        ? ` (create that package first, with POST /api/v1/packages/${closed.base}/ensure-customization)` : ''}, declaring ${declared}`;
     const writeInto = (operation: 'save' | 'publish') =>
-        `${item} ${shipped}: ${operation === 'publish' ? 'publish' : 'save'} it into ${pair}, declaring ${declared}.`;
+        `${item} ${shipped}: ${operation === 'publish' ? 'publish' : 'save'} it into ${intoPair}.`;
     const ceremony = '`os migrate packageless-overlays`';
     const boundRowServed = `is served until moved by ${ceremony}, overridden by the pair, or deleted naming the base.`;
-    return { item, shipped, pair, declared, writeInto, ceremony, boundRowServed };
+    return { item, shipped, pair, declared, intoPair, writeInto, ceremony, boundRowServed };
 }
 
 /**
@@ -450,12 +491,15 @@ export function namedBaseOverlayWriteRefusal(
     if (closed.kernelScope !== undefined) {
         return kernelOverlayWriteRefusal(request, closed.base, closed.kernelScope, 'named_base', operation);
     }
-    const { item, shipped, pair, declared, writeInto, boundRowServed } = closedOverlayWriteClauses(request, closed);
+    const { item, shipped, intoPair, writeInto, ceremony, boundRowServed } = closedOverlayWriteClauses(request, closed);
+    const missing = closed.pairMissing === true;
     const message = operation === 'rollback'
         ? `${item} ${shipped}, and a rollback of its row bound to the read-only base is closed (ADR-0146 D1, D11): `
-            + `save the version's body into ${pair}, declaring ${declared}. It ${boundRowServed}`
-        : `${writeInto(operation)} The read-only base itself takes no customization (ADR-0146 D1, D11): `
-            + `a row bound to it ${boundRowServed}`;
+            + `save the version's body into ${intoPair}.${missing ? '' : ` It ${boundRowServed}`}`
+        : missing
+            ? `${writeInto(operation)} The base takes none (ADR-0146 D1, D11); ${ceremony} moves a row bound to it.`
+            : `${writeInto(operation)} The read-only base itself takes no customization (ADR-0146 D1, D11): `
+                + `a row bound to it ${boundRowServed}`;
     return closedOverlayWriteError(message);
 }
 
@@ -498,6 +542,13 @@ export interface OverlayPairFix {
 export interface OverlayWriteClose {
     readonly base: string;
     readonly pair: string;
+    /**
+     * Present only while the pair is not installed yet: the save the refusal
+     * prescribes answers `422 WRITABLE_PACKAGE_REQUIRED` until the ensure door
+     * creates it, so the sentence names that step first, as a form's repair
+     * does (`formDoorOf`, `protocol-shipped-form-pair.ts`).
+     */
+    readonly pairMissing?: true;
     readonly kernelScope?: string;
     /**
      * [#42036] What the package-less close read of the item's PACKAGE-LESS
@@ -740,60 +791,17 @@ export function namedBaseCloseSubject(
         ? overlayMemberOfBody(type, written)
         : overlayMemberValue(type, request.member);
     if (!overlayPairFixAdmits(this, fix, { type, name: request.name, body: written, member })) return null;
-    return fix.kernelScope === undefined ? { base, pair: fix.pair } : { base, pair: fix.pair, kernelScope: fix.kernelScope };
+    return {
+        base,
+        pair: fix.pair,
+        ...(fix.pendingPairScope === undefined ? {} : { pairMissing: true }),
+        ...(fix.kernelScope === undefined ? {} : { kernelScope: fix.kernelScope }),
+    };
 }
 
 // ─────────────────────────────────────────────────────────────────────────
 // ADR-0146 D2 — the override write gate (ruling A on decision card #28390)
 // ─────────────────────────────────────────────────────────────────────────
-
-/**
- * [#28412, ADR-0146 D9] The behavioural types whose D9 conditions this runtime
- * delivers, so the gate admits their declared override:
- *
- *  - `flow` — all four. Served over the code package and rebound in one reload
- *    (`@objectstack/service-automation`'s flow precedence and the flow view of
- *    this package, which admit exactly the `.custom` row
- *    `isServedOverrideRowOf` names); ledger identity inherited (the
- *    override keeps the base's name, so `packagedFlowOwner`, the toggle door,
- *    the §7.3 subflow guard and the `FLOW_DISABLED` consult key it as the
- *    base); version pinning (#28405: a suspended run finishes on the body it
- *    started on).
- *
- *  - [#30065] `action` — conditions 1–3 (D9's `action` paragraph; condition 4
- *    does not apply, an action has no suspended run). Served over the code
- *    package's name: every read that serves the name — the by-name and
- *    execution reads, the lists, the layered read's `effective`, and the
- *    object read's `actions` the console draws the list toolbar, row menu and
- *    record header from — serves the `.custom` row `isServedOverrideRowOf`
- *    names, under the base's envelope, and the run doors resolve that
- *    declaration. Rebound in one reload: `@objectstack/objectql`'s authored
- *    action resync binds the override's body over the base's handler and
- *    restores the base's when the override is removed, in one step. One
- *    ledger row for the name: the activation ledger keys an action by name
- *    alone, and the served override carries the base's envelope, so the
- *    switch and its row's package are the base's whichever definition is
- *    armed. Its declaration may not widen who may run it
- *    ({@link actionOverrideWidening}).
- *
- * A type joins this set in the change that delivers its conditions, never
- * ahead of it.
- */
-const CONDITIONS_DELIVERED: ReadonlySet<string> = new Set(['flow', 'action']);
-
-/**
- * Whether a declared override of `type` is admitted today: the closed list's
- * disposition is `overridable` AND the type waits for no ADR-0146 D9
- * condition this runtime has not delivered ({@link CONDITIONS_DELIVERED}).
- * `flow` and `action` carry `conditions` and are delivered. The disposition
- * and the conditions are read from
- * `OVERRIDE_TYPE_CLASSIFICATION`, never re-derived.
- */
-function isOpenOverrideType(singular: string): boolean {
-    const row = getOverrideTypeClassification(singular);
-    if (row?.disposition !== 'overridable') return false;
-    return (row.conditions?.length ?? 0) === 0 || CONDITIONS_DELIVERED.has(singular);
-}
 
 /**
  * [#28412, ADR-0146 D9 item 1] Whether a removal addressed to `packageId`
@@ -1082,8 +1090,10 @@ function admitsRuntimeCreate(type: string): boolean {
  *     sentence every other door of the type names (`sharing_rule`: an
  *     organization rule, `POST /sharing/rules`, which Setup › Sharing Rules
  *     lists, or the switch);
- *  4. a type an organization authors as a Setup record ({@link SETUP_AUTHORED_DOORS});
- *  5. else the type is defined only in package source: it changes with a new
+ *  4. a type a second item in the pair extends (`picklist`, ADR-0146 D10):
+ *     that extension, the remedy every other door of the type names;
+ *  5. a type an organization authors as a Setup record ({@link SETUP_AUTHORED_DOORS});
+ *  6. else the type is defined only in package source: it changes with a new
  *     version of the package that ships it.
  *
  * Before, every excluded type was told to "create your own TYPE under a new
@@ -1106,6 +1116,8 @@ function excludedTypeRemedy(type: string, base: string | undefined): string {
     if (packagedBaseRegimeRow(type)?.regime === 'C') {
         return `Remove \`overrides\`. ${packagedBaseRegimePrescription(type)}`;
     }
+    const extension = packagedBaseExtensionRemedy(type);
+    if (extension !== undefined) return `Remove \`overrides\`. ${extension}`;
     const setup = Object.prototype.hasOwnProperty.call(SETUP_AUTHORED_DOORS, type) ? SETUP_AUTHORED_DOORS[type] : undefined;
     if (setup !== undefined) {
         return `Remove \`overrides\` and add your organization's own ${type} under a new name in ${setup}.`;

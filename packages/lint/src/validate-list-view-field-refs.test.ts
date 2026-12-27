@@ -28,6 +28,7 @@ import {
 } from './validate-list-view-field-refs.js';
 import { SORT_FIELD_UNKNOWN } from './validate-sortable-fields.js';
 import { SEARCHABLE_FIELD_UNKNOWN } from './validate-searchable-fields.js';
+import { FILTER_FIELD_COMPARISON_REFUSED } from './filter-field-comparison.js';
 import { explainRule } from './rule-explanations.js';
 import { AGGREGATE_FIELD_TYPE_COMPATIBILITY, FieldType, VIRTUAL_FIELD_AGGREGATE_REMEDY, isMultiValueField } from '@objectstack/spec/data';
 
@@ -610,14 +611,25 @@ describe('#14107 — dotted paths, HEAD-segment resolution', () => {
     expect(findings[0].message).toContain('"ownr"');
     // The author reads back what they typed, not only the segment judged.
     expect(findings[0].message).toContain('ownr.name');
-    expect(findings[0].message).toContain('compiles');
+    // Outside `columns` the verdict says why only the head is judged.
+    const key = validateListViewFieldRefs(
+      stackWith(mutate({ filter: [{ field: 'ownr.name', operator: 'equals', value: 'x' }] })),
+    );
+    expect(key.map((f) => f.rule)).toEqual([LIST_VIEW_FIELD_UNKNOWN]);
+    expect(key[0].message).toContain('compiles no joins');
   });
 
-  it('hops are still NOT walked — a bad LEAF under a good head is not judged as a leaf', () => {
+  it('outside `columns` and the view\'s own `filter` hops are still NOT walked — a bad LEAF under a good head is not judged as a leaf', () => {
     // `owner` resolves, `duly_person` has no `nope`. Were hops walked, this
     // would be a `field-unknown` on `duly_person`. It is not: the finding is
-    // the #14282 dotted class, which never mentions the leaf at all.
-    const findings = validateListViewFieldRefs(stackWith(mutate({ columns: [{ field: 'owner.nope' }] })));
+    // the #14282 dotted class, which never mentions the leaf at all. Two
+    // positions judge their leaf: a column (#43828) and a key of the view's
+    // own filter (#43834), each in its own `related-*` test file.
+    const findings = validateListViewFieldRefs(
+      stackWith(mutate({
+        userFilters: { element: 'tabs', tabs: [{ name: 't', filter: [{ field: 'owner.nope', operator: 'equals', value: 'x' }] }] },
+      })),
+    );
     expect(findings).toHaveLength(1);
     expect(findings[0].rule).toBe(LIST_VIEW_FIELD_DOTTED);
     expect(findings[0].message).not.toContain('duly_person');
@@ -635,37 +647,31 @@ describe('#14107 — dotted paths, HEAD-segment resolution', () => {
  * `classifyDottedFilterHead` the runtime door asks, rather than refusing what
  * the door serves.
  */
-describe('#14282 — a dotted reference the PROJECTION door refuses', () => {
-  it('a dotted `columns[].field` whose head resolves is now reported', () => {
-    const findings = validateListViewFieldRefs(stackWith(mutate({ columns: [{ field: 'owner.name' }] })));
+describe('#14282 — a dotted COLUMN that is no related column', () => {
+  // [#43828] `<lookup>.<field>` is a column the console can request, so it is
+  // no longer refused here; its own cases are in
+  // `validate-list-view-field-refs.related-column-43828.test.ts`. Every other
+  // dotted column still is, under the same id.
+  it('a scalar head is refused: there is no related record to read', () => {
+    const findings = validateListViewFieldRefs(stackWith(mutate({ columns: [{ field: 'title.x' }] })));
     expect(findings).toHaveLength(1);
     expect(findings[0].rule).toBe(LIST_VIEW_FIELD_DOTTED);
     expect(findings[0].severity).toBe('error');
     expect(findings[0].path).toBe('views[0].list.columns[0].field');
-    expect(findings[0].message).toContain('owner.name');
-    expect(findings[0].message).toContain('assertProjectionHasNoDottedPaths');
-    expect(findings[0].hint).toContain('"owner"');
+    expect(findings[0].message).toContain('title.x');
+    expect(findings[0].hint).toContain('"title"');
   });
 
   it('the bare-string `columns[]` spelling is judged too', () => {
-    const findings = validateListViewFieldRefs(stackWith(mutate({ columns: ['owner.name'] })));
+    const findings = validateListViewFieldRefs(stackWith(mutate({ columns: ['title.x'] })));
     expect(findings).toHaveLength(1);
     expect(findings[0].rule).toBe(LIST_VIEW_FIELD_DOTTED);
     expect(findings[0].path).toBe('views[0].list.columns[0]');
   });
 
-  it('the projection door has NO head carve-out, so a scalar head reports too', () => {
-    // `title` is a text field. `assertProjectionHasNoDottedPaths` filters on
-    // `f.includes('.')` alone — the head's type never enters that door.
-    const findings = validateListViewFieldRefs(stackWith(mutate({ columns: [{ field: 'title.x' }] })));
-    expect(findings).toHaveLength(1);
-    expect(findings[0].rule).toBe(LIST_VIEW_FIELD_DOTTED);
-  });
-
   it('a structured/JSON head is reported at a COLUMN even though the filter door serves it', () => {
-    // The #8371 carve-out is the FILTER door's, not the projection door's.
-    // Getting this wrong in either direction is the whole point of scoping the
-    // class by door rather than by "a list view compiles no joins".
+    // The #8371 carve-out is the FILTER door's: nothing requests a part of a
+    // JSON value as a column.
     const findings = validateListViewFieldRefs(stackWith(mutate({ columns: [{ field: 'payload.theme' }] })));
     expect(findings).toHaveLength(1);
     expect(findings[0].rule).toBe(LIST_VIEW_FIELD_DOTTED);
@@ -681,8 +687,9 @@ describe('#14282 — a dotted key the FILTER door refuses, and the ones it serve
     filter: [{ field, operator: 'equals', value: 'x' }],
   });
 
-  it('a relation head is refused — it stores an id, not an embedded document', () => {
-    const findings = validateListViewFieldRefs(stackWith(mutate(filterOn('owner.name'))));
+  it('a condition on a field of the related record is served (#43834), one past a user is refused', () => {
+    expect(validateListViewFieldRefs(stackWith(mutate(filterOn('owner.name'))))).toEqual([]);
+    const findings = validateListViewFieldRefs(stackWith(mutate(filterOn('owner_id.name'))));
     expect(findings).toHaveLength(1);
     expect(findings[0].rule).toBe(LIST_VIEW_FIELD_DOTTED);
     expect(findings[0].severity).toBe('error');
@@ -808,17 +815,16 @@ describe('#14282 — the measured exclusions: positions read CLIENT-SIDE', () =>
     expect(findings).toEqual([]);
   });
 
-  it('⛔ renderer bindings reach no door this card measured, so they stay unjudged', () => {
+  it('⛔ a binding that places, colours or groups a record stays unjudged', () => {
     // Very likely still wrong (the gantt scalars read `record[field]` flat),
-    // but "likely wrong" is not a verdict a gate may invent — and the failure
-    // would be the SILENT class, not this loud one. Recorded as a follow-up.
+    // but "likely wrong" is not a verdict a gate may invent. The bindings that
+    // SHOW a field (card lists, titles, the cover) were measured since and warn:
+    // `validate-list-view-field-refs.related-column-43828.test.ts`.
     const findings = validateListViewFieldRefs(
       stackWith(
         mutate({
-          rowColor: { field: 'owner.name' },
           kanban: { groupByField: 'owner.name' },
-          calendar: { titleField: 'owner.name', allDayField: 'owner.name' },
-          gallery: { coverField: 'owner.name' },
+          calendar: { allDayField: 'owner.name' },
           // [#18835] The four positions this card adds are in POSITIONS and
           // deliberately NOT in DOTTED_AXIS, which is what "a position added to
           // the surface map does not silently acquire a dotted verdict nobody
@@ -862,22 +868,23 @@ describe('#14282 — the class does not disturb its neighbours', () => {
     expect(validateListViewFieldRefs(stack)).toEqual([]);
   });
 
-  it('`sort[]` keeps its owner — no dotted finding is minted for it here', () => {
-    const findings = validateListViewFieldRefs(
-      stackWith(mutate({ sort: [{ field: 'owner.name', order: 'asc' }] })),
-    );
-    expect(findings.filter((f) => f.rule === LIST_VIEW_FIELD_DOTTED)).toEqual([]);
+  it('`sort[]` keeps its owner — an unknown name there is not judged here', () => {
+    // A dotted name whose head resolves is this rule's warning (#43828), in
+    // `validate-list-view-field-refs.related-column-43828.test.ts`.
+    for (const field of ['nope', 'ownr.name']) {
+      expect(validateListViewFieldRefs(stackWith(mutate({ sort: [{ field, order: 'asc' }] })))).toEqual([]);
+    }
   });
 
   it('the two classes carry DIFFERENT rule ids, so one can be suppressed alone', () => {
     const findings = validateListViewFieldRefs(
-      stackWith(mutate({ columns: [{ field: 'ownr.name' }, { field: 'owner.name' }] })),
+      stackWith(mutate({ columns: [{ field: 'ownr.name' }, { field: 'title.x' }] })),
     );
     expect(findings.map((f) => f.rule)).toEqual([LIST_VIEW_FIELD_UNKNOWN, LIST_VIEW_FIELD_DOTTED]);
   });
 
   it('the dotted class gates `validate` and `build`, like the rest of the error tier', () => {
-    const stack = stackWith(mutate({ columns: [{ field: 'owner.name' }] }));
+    const stack = stackWith(mutate({ columns: [{ field: 'title.x' }] }));
     for (const command of ['validate', 'build'] as const) {
       const { errors } = splitBySeverity(runAuthoringRules(command, { normalized: stack }));
       expect(errors.map((e) => e.rule)).toContain(LIST_VIEW_FIELD_DOTTED);
@@ -885,7 +892,7 @@ describe('#14282 — the class does not disturb its neighbours', () => {
   });
 
   it('the reference-integrity suite carries the new class too', () => {
-    const stack = stackWith(mutate({ columns: [{ field: 'owner.name' }] }));
+    const stack = stackWith(mutate({ columns: [{ field: 'title.x' }] }));
     const findings = validateReferenceIntegrity(stack);
     expect(findings.some((f) => f.rule === LIST_VIEW_FIELD_DOTTED)).toBe(true);
   });
@@ -1055,14 +1062,14 @@ describe('[#22161] one-line verdicts — list-view-field-unknown, list-view-fiel
   it('every verdict the cases above fired is one line of at most 200 characters', () => {
     const converted = fired.filter((f) => CONVERTED.includes(f.rule));
     // The coverage control first: both ids fired; the unknown id plain and on
-    // a dotted head; the dotted id at the projection and at the filter door,
+    // a dotted head; the dotted id at a column and at the filter door,
     // for each head class the filter door refuses.
     expect([...new Set(converted.map((f) => f.rule))].sort()).toEqual([...CONVERTED].sort());
     const unknown = converted.filter((f) => f.rule === LIST_VIEW_FIELD_UNKNOWN);
     expect(unknown.some((f) => f.message.includes('(the head of "'))).toBe(true);
     expect(unknown.some((f) => !f.message.includes('(the head of "'))).toBe(true);
     const dotted = converted.filter((f) => f.rule === LIST_VIEW_FIELD_DOTTED);
-    for (const arm of ['the query projection refuses it', "it stores the related record's id", 'computed on read', '(a single scalar value)']) {
+    for (const arm of ['a dotted column starts at a', "it stores the related record's id", 'computed on read', '(a single scalar value)']) {
       expect(dotted.some((f) => f.message.includes(arm)), arm).toBe(true);
     }
     for (const f of converted) {
@@ -1077,14 +1084,18 @@ describe('[#22161] one-line verdicts — list-view-field-unknown, list-view-fiel
     );
     expect(only({ columns: [{ field: 'ownr.name' }] })).toBe(
       'columns[0].field "ownr" is not a field on object "duly_task". Did you mean "owner"? (the head of ' +
+        '"ownr.name")',
+    );
+    expect(only(filterOn('ownr.name'))).toBe(
+      'filter key "ownr" is not a field on object "duly_task". Did you mean "owner"? (the head of ' +
         '"ownr.name": a list view compiles no joins)',
     );
-    expect(only({ columns: [{ field: 'owner.name' }] })).toBe(
-      'columns[0].field "owner.name" is a dotted path, so the query projection refuses it ' +
-        "(`assertProjectionHasNoDottedPaths`) and the view's first fetch answers 400 INVALID_FIELD",
+    expect(only({ columns: [{ field: 'title.x' }] })).toBe(
+      'columns[0].field "title.x" starts at "title", of type `text`: a dotted column starts at a ' +
+        '`lookup` or `master_detail`',
     );
-    expect(only(filterOn('owner.name'))).toBe(
-      'filter key "owner.name" is a dotted path whose head "owner" is a `lookup` field on "duly_task" ' +
+    expect(only(filterOn('owner_id.name'))).toBe(
+      'filter key "owner_id.name" is a dotted path whose head "owner_id" is a `lookup` field on "duly_task" ' +
         "(it stores the related record's id), so no backend serves the path (400 INVALID_FIELD)",
     );
     expect(only(filterOn('score.x'))).toBe(
@@ -1111,7 +1122,8 @@ describe('[#22161] one-line verdicts — list-view-field-unknown, list-view-fiel
       [LIST_VIEW_FIELD_DOTTED]: [
         'ADR-0021 `include`',
         '`assertProjectionFieldsExist`',
-        'FIRST fetch is refused',
+        '`<lookup>.<field>`',
+        '`rowColor.field`',
         '`classifyDottedFilterHead`',
         '`assertFilterIsMaterializable`',
         'could only match zero records',
@@ -1284,12 +1296,12 @@ describe('[#22161] one-line fixes — list-view-field-unknown, list-view-field-d
   it('every `fix:` line the cases above fired is one line of at most 200 characters', () => {
     const converted = fired.filter((f) => CONVERTED.includes(f.rule));
     // Coverage control: the unknown id plain and on a dotted head; the dotted
-    // id at the projection door and at the filter door.
+    // id at a column and at the filter door.
     const unknown = converted.filter((f) => f.rule === LIST_VIEW_FIELD_UNKNOWN);
     expect(unknown.some((f) => f.message.includes('(the head of "'))).toBe(true);
     expect(unknown.some((f) => !f.message.includes('(the head of "'))).toBe(true);
     const dotted = converted.filter((f) => f.rule === LIST_VIEW_FIELD_DOTTED);
-    expect(dotted.some((f) => f.message.includes('the query projection refuses it'))).toBe(true);
+    expect(dotted.some((f) => f.message.includes('a dotted column starts at a'))).toBe(true);
     expect(dotted.some((f) => f.message.includes('so no backend serves the path'))).toBe(true);
     for (const f of converted) {
       expect(f.hint, f.rule).not.toContain('\n');
@@ -1302,11 +1314,10 @@ describe('[#22161] one-line fixes — list-view-field-unknown, list-view-field-d
     expect(onlyHint({ kanban: { groupByField: 'statuss' } })).toBe(
       'Name a field that exists on "duly_task", or drop the entry',
     );
-    expect(onlyHint({ columns: [{ field: 'owner.name' }] })).toBe(
-      'Name the whole column "owner" and read into it in the client, read the related record with ' +
-        '`expand`, or denormalise the value onto "duly_task" and name that',
+    expect(onlyHint({ columns: [{ field: 'title.x' }] })).toBe(
+      'Show the whole column "title", or denormalise the value onto "duly_task" and name that',
     );
-    expect(onlyHint(filterOn('owner.name'))).toBe(
+    expect(onlyHint(filterOn('owner_id.name'))).toBe(
       'Filter on a column of "duly_task" itself, or denormalise the value onto "duly_task" and name that',
     );
   });
@@ -1314,7 +1325,7 @@ describe('[#22161] one-line fixes — list-view-field-unknown, list-view-field-d
   it('`os explain` carries what the `fix:` lines no longer say', () => {
     expect(explainRule(LIST_VIEW_FIELD_UNKNOWN)!.paragraphs.join('\n')).toContain('"Did you mean"');
     const dotted = explainRule(LIST_VIEW_FIELD_DOTTED)!.paragraphs.join('\n');
-    for (const fact of ['a stored field, written when the source changes', 'read the related record with `expand`', 'filter on a column of the bound object itself']) {
+    for (const fact of ['a stored field, written when the source changes', 'show the whole lookup column instead', 'filter on a column of the bound object itself']) {
       expect(dotted, fact).toContain(fact);
     }
   });
@@ -1820,5 +1831,117 @@ describe('[#35143] a list view filter on a formula field', () => {
   it('`os explain` carries the reasoning', () => {
     const text = explainRule(LIST_VIEW_FILTER_FIELD_VIRTUAL)!.paragraphs.join('\n');
     for (const fact of ['400 INVALID_FIELD', 'stored field', '`list-view-field-dotted`']) expect(text, fact).toContain(fact);
+  });
+});
+
+// [#45477] A rule whose value names another field of the record. The name is
+// judged like a filter key; the pair by what the query engine compares, and by
+// whether the two numbers are in one currency or one unit.
+describe('[#45477] a list view filter that compares two fields', () => {
+  const amount = (name: string, currencyConfig?: AnyRec) => ({ name, type: 'currency', label: name, ...(currencyConfig ? { currencyConfig } : {}) });
+  const quantity = (name: string, unitConfig: AnyRec) => ({ name, type: 'number', label: name, unitConfig });
+  const ORDER = {
+    name: 'duly_order',
+    label: 'Order',
+    fields: [
+      { name: 'title', type: 'text', label: 'Title' },
+      { name: 'code', type: 'text', label: 'Code' },
+      { name: 'left_to_do', type: 'number', label: 'Left to do' },
+      { name: 'on_order', type: 'number', label: 'On order' },
+      { name: 'due_on', type: 'date', label: 'Due' },
+      { name: 'seen_at', type: 'datetime', label: 'Seen' },
+      { name: 'owed', type: 'formula', returnType: 'number', label: 'Owed' },
+      { name: 'tags', type: 'multiselect', label: 'Tags' },
+      { name: 'cur', type: 'text', label: 'Currency' },
+      { name: 'cur_b', type: 'text', label: 'Other currency' },
+      { name: 'uom', type: 'text', label: 'Unit' },
+      amount('home_a'), amount('home_b', { currencyMode: 'dynamic' }),
+      amount('usd_a', { currencyMode: 'fixed', defaultCurrency: 'USD' }), amount('usd_b', { currencyMode: 'fixed', defaultCurrency: 'USD' }),
+      amount('eur', { currencyMode: 'fixed', defaultCurrency: 'EUR' }),
+      amount('own_a', { currencyMode: 'record', currencyField: 'cur' }), amount('own_b', { currencyMode: 'record', currencyField: 'cur' }),
+      amount('own_c', { currencyMode: 'record', currencyField: 'cur_b' }),
+      quantity('kg_a', { unitMode: 'fixed', unit: 'KGM' }), quantity('kg_b', { unitMode: 'fixed', unit: 'KGM' }), quantity('gram', { unitMode: 'fixed', unit: 'GRM' }),
+      quantity('any_a', { unitMode: 'record', unitField: 'uom' }), quantity('any_b', { unitMode: 'record', unitField: 'uom' }),
+    ],
+  };
+  const rule = (field: string, other: string, operator = 'greater_than') => ({ field, operator, value: { $field: other } });
+  const judge = (patch: AnyRec) => validateListViewFieldRefs({
+    objects: [ORDER],
+    views: [{ name: 'orders', list: { type: 'grid', data: { provider: 'object', object: 'duly_order' }, columns: ['title'], ...patch } }],
+  }).map((f) => [f.severity, f.rule, f.path]);
+  const AT = 'views[0].list.filter[0].value.$field';
+
+  it.each([
+    ['two numbers', 'left_to_do', 'on_order'], ['two texts', 'title', 'code'],
+    ['two amounts in the organization\'s currency', 'home_a', 'home_b'], ['two amounts in one fixed currency', 'usd_a', 'usd_b'],
+    ['two amounts that read one currency field', 'own_a', 'own_b'], ['a plain number and an amount', 'left_to_do', 'usd_a'],
+    ['two quantities in one fixed unit', 'kg_a', 'kg_b'], ['two quantities that read one unit field', 'any_a', 'any_b'],
+    ['a plain number and a quantity', 'kg_a', 'on_order'], ['a stored field and a system column', 'seen_at', 'created_at'],
+  ])('%s pass', (_label, field, other) => {
+    expect(judge({ filter: [rule(field, other)] })).toEqual([]);
+  });
+
+  it.each([
+    ['a text and a number', 'title', 'on_order'], ['a date and a datetime', 'due_on', 'seen_at'],
+    ['a stored field and a formula', 'left_to_do', 'owed'], ['a stored field and a list', 'title', 'tags'],
+    ['two fixed currencies', 'usd_a', 'eur'], ['a fixed currency and the organization\'s', 'usd_a', 'home_a'],
+    ['a record\'s own currency and a fixed one', 'own_a', 'usd_a'], ['amounts that read two currency fields', 'own_a', 'own_c'],
+    ['two fixed units', 'kg_a', 'gram'], ['a record\'s own unit and a fixed one', 'any_a', 'kg_a'],
+  ])('%s are refused, on one line each', (_label, field, other) => {
+    expect(judge({ filter: [rule(field, other)] })).toEqual([['error', FILTER_FIELD_COMPARISON_REFUSED, AT]]);
+    const mine = fired[fired.length - 1];
+    for (const line of [mine.message, mine.hint]) {
+      expect(line).not.toContain('\n');
+      expect(line.length, line).toBeLessThanOrEqual(200);
+    }
+  });
+
+  it.each([
+    ['own_a', 'usd_a', 'currencyConfig.homeAmount'], ['own_a', 'own_c', 'currencyConfig.homeAmount'],
+    ['any_a', 'kg_a', 'unitConfig.baseQuantity'],
+  ])('%s against %s: names the key a `record`-mode field declares', (field, other, key) => {
+    judge({ filter: [rule(field, other)] });
+    expect(fired[fired.length - 1].hint).toContain(key);
+  });
+
+  // The field schema refuses both keys outside `record` mode.
+  it.each([
+    ['usd_a', 'eur', 'converted to the other\'s currency'], ['usd_a', 'home_a', 'cannot tell that the two are in one currency'],
+    ['kg_a', 'gram', 'converted to the other\'s unit'],
+  ])('%s against %s: names no key those fields cannot declare', (field, other, way) => {
+    judge({ filter: [rule(field, other)] });
+    const { hint } = fired[fired.length - 1];
+    expect(hint).toContain(way);
+    expect(hint).not.toMatch(/homeAmount|baseQuantity/);
+  });
+
+  it('a name the object lacks is the ordinary unknown field, at the name', () => {
+    expect(judge({ filter: [rule('left_to_do', 'on_ordr')] })).toEqual([['error', LIST_VIEW_FIELD_UNKNOWN, AT]]);
+  });
+
+  it('a formula on the left is reported once, by the rule that already refuses it', () => {
+    expect(judge({ filter: [rule('owed', 'on_order')] })).toEqual([['error', LIST_VIEW_FILTER_FIELD_VIRTUAL, 'views[0].list.filter[0].field']]);
+  });
+
+  it('reads a rule inside an any-of group and in a preset tab', () => {
+    expect(judge({ filter: [{ or: [rule('left_to_do', 'on_order'), rule('title', 'on_order')] }] }))
+      .toEqual([['error', FILTER_FIELD_COMPARISON_REFUSED, 'views[0].list.filter[0].or[1].value.$field']]);
+    expect(judge({ userFilters: { tabs: [{ name: 'late', filter: [rule('title', 'on_order')] }] } }))
+      .toEqual([['error', FILTER_FIELD_COMPARISON_REFUSED, 'views[0].list.userFilters.tabs[0].filter[0].value.$field']]);
+  });
+
+  it('is refused at the runtime `view` door, and passes once the two are comparable', () => {
+    const run = (other: string) => runRuntimeAuthoringRules({
+      type: 'view',
+      item: { name: 'duly_order', object: 'duly_order', list: { type: 'grid', columns: ['title'], filter: [rule('left_to_do', other)] } },
+      context: { objects: [ORDER] },
+    }).errors.map((f) => f.rule);
+    expect(run('title')).toEqual([FILTER_FIELD_COMPARISON_REFUSED]);
+    expect(run('on_order')).toEqual([]);
+  });
+
+  it('`os explain` carries the reasoning', () => {
+    const text = explainRule(FILTER_FIELD_COMPARISON_REFUSED)!.paragraphs.join('\n');
+    for (const fact of ['400 INVALID_FILTER', 'homeAmount', 'baseQuantity', '100 JPY', 'default of 0']) expect(text, fact).toContain(fact);
   });
 });

@@ -523,6 +523,10 @@ describe('ObjectStack Protocol', () => {
       locales: [{ code: 'zh-CN', label: 'zh-CN', isDefault: true }],
       sourceLocale: 'en',
     }).sourceLocale).toBe('en');
+    // [#44225] So is the language of each flow written in another one.
+    expect(GetLocalesResponseSchema.parse({
+      locales: [], sourceLocale: 'zh-CN', fallbackChain: ['en'], fallbackFlows: ['order_close'], flowSourceLocales: { order_close: 'ja' },
+    }).flowSourceLocales).toEqual({ order_close: 'ja' });
     expect(GetTranslationsRequestSchema.safeParse({ locale: 'en-US' }).success).toBe(true);
     // The request is locale-only. `namespace`/`keys` were declared here but read
     // by no serving surface, so they were trimmed (#3676). Asserting on the
@@ -1030,7 +1034,7 @@ type AssertD< T extends true > = T;
  */
 export type DeleteSeqIsReachable = AssertD< EqD< DeleteMetaItemResponse['seq'], number | undefined > >;
 export type DeleteProjectionIsReachable = AssertD<
-  EqD< DeleteMetaItemResponse['projectionApplied'], { success: boolean; error?: string | undefined } | undefined >
+  EqD< DeleteMetaItemResponse['projectionApplied'], { success: boolean; error?: string | undefined; notice?: string | undefined } | undefined >
 >;
 
 /**
@@ -3421,5 +3425,14 @@ describe('DiffMetaItemRequestSchema declares what the diff door reads (#33308)',
     const result = DiffMetaItemRequestSchema.safeParse(full);
     expect(result.success).toBe(true);
     if (result.success) expect(result.data).toEqual(full);
+  });
+});
+
+describe('[ADR-0153 D11] projectionApplied.notice', () => {
+  it('is carried on all three write verbs: what the projector did not do on purpose', () => {
+    const projectionApplied = { success: true, notice: "job 'x' is stored and not scheduled" };
+    for (const schema of [SaveMetaItemResponseSchema, PublishMetaItemResponseSchema, DeleteMetaItemResponseSchema]) {
+      expect(schema.shape.projectionApplied.parse(projectionApplied)).toEqual(projectionApplied);
+    }
   });
 });

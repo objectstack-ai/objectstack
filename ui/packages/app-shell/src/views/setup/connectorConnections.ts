@@ -64,6 +64,12 @@ export interface ConnectableInstance {
    * instance whose client is declared or registered dynamically.
    */
   installerClient?: true;
+  /**
+   * The credential the declaration names (`auth.credentialRef`): its name, as
+   * the connector credentials page lists it, never its value. Absent for an
+   * instance that needs none.
+   */
+  credentialRef?: string;
 }
 
 /** The OAuth client an administrator enters for an installer-client instance. */
@@ -87,10 +93,13 @@ export type ConnectionBegin =
   | { ok: true; authorizationUrl: string; expiresAt: string }
   | ({ ok: false } & DoorRefusal);
 
+/** What the registry says of an instance: whether it is live, and why not. */
+export type InstanceState = Pick<ConnectorDescriptor, 'state' | 'degradedReason'>;
+
 /** One row of the page: the instance, its registry state, and this organization's connection. */
 export interface ConnectionRow {
   instance: ConnectableInstance;
-  descriptor?: Pick<ConnectorDescriptor, 'state' | 'degradedReason'>;
+  descriptor?: InstanceState;
   connection: ConnectionRead;
 }
 
@@ -131,7 +140,7 @@ export function readConnectableInstances(payload: unknown): ConnectableInstance[
       name?: unknown;
       label?: unknown;
       provider?: unknown;
-      auth?: { type?: unknown; grant?: unknown; clientSource?: unknown };
+      auth?: { type?: unknown; grant?: unknown; clientSource?: unknown; credentialRef?: unknown };
     } | null;
     if (typeof i?.name !== 'string' || i.name.length === 0 || typeof i.provider !== 'string') continue;
     if (i.auth?.type !== 'oauth2' || i.auth.grant !== 'authorization_code') continue;
@@ -139,6 +148,7 @@ export function readConnectableInstances(payload: unknown): ConnectableInstance[
       name: i.name,
       label: typeof i.label === 'string' && i.label.length > 0 ? i.label : i.name,
       ...(i.auth.clientSource === 'installer' ? { installerClient: true as const } : {}),
+      ...(typeof i.auth.credentialRef === 'string' && i.auth.credentialRef.length > 0 ? { credentialRef: i.auth.credentialRef } : {}),
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
@@ -223,6 +233,59 @@ export async function revokeConnection(name: string): Promise<ConnectionRead> {
   return readConnectionState(status, body);
 }
 
+/** The registry state of every connector, by name; empty when the list cannot be read. */
+async function fetchInstanceStates(signal?: AbortSignal): Promise<Map<string, InstanceState>> {
+  const registry = await call(`${apiBase()}/automation/connectors`, { signal });
+  const listed = isOk(registry.status, registry.body) ? dataOf(registry.body)?.connectors : undefined;
+  return new Map(
+    (Array.isArray(listed) ? (listed as ConnectorDescriptor[]) : []).map((d) => [
+      d.name,
+      { state: d.state, ...(d.degradedReason ? { degradedReason: d.degradedReason } : {}) },
+    ]),
+  );
+}
+
+/** One instance's registry state; `undefined` when the registry cannot be read or does not list it. */
+export async function fetchInstanceState(name: string): Promise<InstanceState | undefined> {
+  return (await fetchInstanceStates()).get(name);
+}
+
+/** How far the server's check of a stored connect has come, and the row as read with it. */
+export interface StoredConnectionCheck {
+  /**
+   * `accepted`: the instance is live with the connection. `answered`: the
+   * check ended another way, and the row says which (refused, disconnected,
+   * or connected while the instance does not work for another reason).
+   * `open`: nothing read says that it ended.
+   */
+  outcome: 'accepted' | 'answered' | 'open';
+  descriptor?: InstanceState;
+  connection: ConnectionRead;
+}
+
+/**
+ * Ask how the server's check of a stored connect stands. The server stores a
+ * connect as `connected` and asks the vendor only then: until it has the
+ * vendor's answer, an instance that was not live keeps the registry state it
+ * had `before` the connect. One that was live stays `ready`, because a
+ * reconnect of a working connection is not checked again.
+ *
+ * The registry is read first. A refusal marks the connection before it moves
+ * the registry, so a registry state that moved because of one is always
+ * followed by a connection that says so.
+ */
+export async function checkStoredConnection(name: string, before: InstanceState | undefined): Promise<StoredConnectionCheck> {
+  const descriptor = await fetchInstanceState(name);
+  const connection = await fetchConnection(name);
+  const read = { ...(descriptor ? { descriptor } : {}), connection };
+  if (!connection.ok) return { outcome: 'open', ...read };
+  if (connection.state.status !== 'connected') return { outcome: 'answered', ...read };
+  if (descriptor?.state === 'ready') return { outcome: 'accepted', ...read };
+  const moved = descriptor !== undefined && before !== undefined
+    && (descriptor.state !== before.state || descriptor.degradedReason !== before.degradedReason);
+  return { outcome: moved ? 'answered' : 'open', ...read };
+}
+
 /**
  * Every connectable instance with its registry state and this organization's
  * connection. The declaration read failing is a failure; the descriptor list
@@ -235,17 +298,13 @@ export async function fetchConnectionListing(signal?: AbortSignal): Promise<Conn
   }
   const instances = readConnectableInstances(meta.body);
   if (instances.length === 0) return { kind: 'listed', rows: [] };
-  const registry = await call(`${apiBase()}/automation/connectors`, { signal });
-  const listed = isOk(registry.status, registry.body) ? dataOf(registry.body)?.connectors : undefined;
-  const descriptors = new Map<string, ConnectorDescriptor>(
-    (Array.isArray(listed) ? (listed as ConnectorDescriptor[]) : []).map((d) => [d.name, d]),
-  );
+  const states = await fetchInstanceStates(signal);
   const rows = await Promise.all(
     instances.map(async (instance): Promise<ConnectionRow> => {
-      const d = descriptors.get(instance.name);
+      const descriptor = states.get(instance.name);
       return {
         instance,
-        ...(d ? { descriptor: { state: d.state, ...(d.degradedReason ? { degradedReason: d.degradedReason } : {}) } } : {}),
+        ...(descriptor ? { descriptor } : {}),
         connection: await fetchConnection(instance.name, signal),
       };
     }),

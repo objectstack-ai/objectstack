@@ -7,6 +7,7 @@ import {
   type LocalizableRequestRow,
   type ReaderLabelI18n,
   type ReaderLabels,
+  type ReaderObjectSource,
 } from './reader-locale-labels.js';
 
 /**
@@ -114,7 +115,7 @@ export function localizeStoredRequestLabels(
  * one.
  */
 export function bindReaderLocaleLabelsMiddleware(
-  engine: MiddlewareEngine,
+  engine: MiddlewareEngine & ReaderObjectSource,
   getI18n: () => ReaderLabelI18n | undefined,
   logger?: { warn?: (msg: string, meta?: Record<string, any>) => void },
 ): void {
@@ -124,7 +125,7 @@ export function bindReaderLocaleLabelsMiddleware(
     if (context?.isSystem) return next();
     let labels: ReaderLabels | undefined;
     try {
-      labels = readerLabelsFor(getI18n(), context?.locale);
+      labels = readerLabelsFor(getI18n(), context?.locale, engine);
     } catch {
       // The i18n service is optional and late-bound: the stored labels stand.
       labels = undefined;

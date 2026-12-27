@@ -98,7 +98,7 @@ const asQuery = (input: AnalyticsQuery): AnalyticsQuery => AnalyticsQuerySchema.
 async function probesSelected(
     instants: string[],
     // `range` is the CLOSED contract (#16041): a preset name or an explicit window.
-    opts: { range?: AnalyticsDateRange; timezone?: string } = {},
+    opts: { range?: AnalyticsDateRange; timezone?: string; unparsed?: boolean } = {},
 ): Promise<string[]> {
     const driver = new InMemoryDriver({
         initialData: {
@@ -118,7 +118,7 @@ async function probesSelected(
         timeDimensions: [{ dimension: 'events.createdAt', dateRange: opts.range ?? 'today' }],
     };
     if (opts.timezone !== undefined) query.timezone = opts.timezone;
-    const result = await service.query(asQuery(query));
+    const result = await service.query(opts.unparsed ? query : asQuery(query));
     return result.rows.map((row) => String(row['events.probe'])).sort();
 }
 
@@ -294,11 +294,14 @@ describe('#16042 — the resolution is host-independent and degrades to UTC', ()
         }
     });
 
-    it('an unknown zone degrades to UTC rather than throwing', async () => {
+    // The request door refuses such a name (`AnalyticsQuerySchema`), so this query is
+    // handed over unparsed: a zone that comes from elsewhere still never throws here.
+    it('an unknown zone that reaches the service unparsed degrades to UTC rather than throwing', async () => {
+        expect(AnalyticsQuerySchema.safeParse({ measures: ['events.count'], timezone: 'Mars/Olympus' }).success).toBe(false);
         const probes = probesFor(c);
         const expectedUtc = probes.filter((p) => inWindow(ms(p), c.utcWindow)).sort();
         await at('Asia/Tokyo', c.instant, async () => {
-            await expect(probesSelected(probes, { timezone: 'Mars/Olympus' })).resolves.toEqual(expectedUtc);
+            await expect(probesSelected(probes, { timezone: 'Mars/Olympus', unparsed: true })).resolves.toEqual(expectedUtc);
         });
     });
 });

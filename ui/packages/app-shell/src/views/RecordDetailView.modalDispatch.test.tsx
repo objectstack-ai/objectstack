@@ -106,7 +106,7 @@ vi.mock('../utils/consoleServerAction', () => ({
 // is gone: the record page no longer registers a bespoke approval handler).
 // The page body itself is orthogonal here — SchemaRenderer is stubbed so the
 // file stays about the wiring, not the render tree.
-const captured: Array<{ handlers: Record<string, (action: any) => Promise<any>>; context: any }> = [];
+const captured: Array<{ handlers: Record<string, (action: any, context?: any) => Promise<any>>; context: any }> = [];
 vi.mock('@object-ui/react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/react')>();
   return {
@@ -119,6 +119,8 @@ vi.mock('@object-ui/react', async (importOriginal) => {
   };
 });
 
+// The first load of this module is paid here, during collection, and not inside a case's clock.
+import '@objectstack/formula/eval-permissions';
 import { MetadataCtx } from '@object-ui/react';
 import { RecordDetailView } from './RecordDetailView';
 import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics';
@@ -134,6 +136,11 @@ const OBJECTS = [
       id: { type: 'text', label: 'Id' },
       name: { type: 'text', label: 'Name' },
     },
+    _packageId: 'com.acme.base',
+    actions: [
+      { name: 'base_doc', type: 'modal', target: 'document' },
+      { name: 'store_doc', type: 'modal', target: 'document', _packageId: 'com.acme.store' },
+    ],
   },
 ];
 
@@ -159,17 +166,17 @@ const METADATA = {
   getItemsByType: () => [],
 } as any;
 
-function renderDetail() {
+function renderDetail({ pages = [] as unknown[], embedded = true } = {}) {
   return render(
     <MemoryRouter initialEntries={[`/app/demo/${OBJECT_NAME}/${RECORD_ID}`]}>
-      <MetadataCtx.Provider value={METADATA}>
+      <MetadataCtx.Provider value={{ ...METADATA, pages }}>
         <RecordDetailView
           dataSource={makeDataSource()}
           objects={OBJECTS}
           onEdit={() => {}}
           objectNameOverride={OBJECT_NAME}
           recordIdOverride={RECORD_ID}
-          embedded
+          embedded={embedded}
         />
       </MetadataCtx.Provider>
     </MemoryRouter>,
@@ -184,8 +191,8 @@ function recordPageHandlers() {
 }
 
 /** Render the view and hand back its ActionProvider handlers, spies cleared. */
-async function mountAndCaptureHandlers() {
-  renderDetail();
+async function mountAndCaptureHandlers(options?: Parameters<typeof renderDetail>[0]) {
+  renderDetail(options);
   await waitFor(() => expect(recordPageHandlers()).toBeTruthy());
   const handlers = recordPageHandlers()!;
   // Anything the mount itself fetched is not the dispatch under test.
@@ -226,14 +233,16 @@ describe("RecordDetailView modal dispatch — CLIENT-SIDE ONLY (objectstack#3959
   it('opens the resolved target client-side and never POSTs to /actions', async () => {
     const handlers = await mountAndCaptureHandlers();
     resolveTargetSpy.mockResolvedValue({ content: { name: 'log_call', type: 'utility' } });
+    // The runner's context rides along: the opened page reads its record off it (objectstack#45410).
+    const context = { objectName: OBJECT_NAME, record: { id: RECORD_ID } };
 
     let r: any;
     await act(async () => {
-      r = await handlers.modal({ name: 'log_call', type: 'modal', target: 'log_call' });
+      r = await handlers.modal({ name: 'log_call', type: 'modal', target: 'log_call' }, context);
     });
 
     expect(resolveTargetSpy).toHaveBeenCalledWith('log_call');
-    expect(modalHandlerSpy).toHaveBeenCalledWith({ content: { name: 'log_call', type: 'utility' } });
+    expect(modalHandlerSpy).toHaveBeenCalledWith({ content: { name: 'log_call', type: 'utility' } }, context);
     expect(serverActionSpy).not.toHaveBeenCalled();
     expect(authFetchSpy).not.toHaveBeenCalled();
     expect(r).toMatchObject({ success: true });
@@ -274,5 +283,29 @@ describe("RecordDetailView modal dispatch — CLIENT-SIDE ONLY (objectstack#3959
     expect(String(r.error)).toBe(
       modalTargetRefusalMessage({ actionName: 'log_call', target: 'log_call', serverHandlerHint: true }),
     );
+  });
+
+  it.each([
+    ['the package that bound the action to the object', 'store_doc', 'com.acme.store'],
+    ["the object's package, for an action written inside it", 'base_doc', 'com.acme.base'],
+  ])('asks for the target in %s (objectstack#43601)', async (_case, name, packageId) => {
+    const handlers = await mountAndCaptureHandlers();
+
+    await act(async () => {
+      await handlers.modal({ name, type: 'modal', target: 'document' });
+    });
+
+    expect(resolveTargetSpy.mock.calls).toEqual([['document', packageId]]);
+  });
+
+  it("asks for the target of a button written on the record page in that page's package (objectstack#43601)", async () => {
+    const page = { name: 'store_call', type: 'record', object: OBJECT_NAME, isDefault: true, regions: [{ name: 'main', components: [{ type: 'element:text', properties: { content: 'Call' } }] }], _packageId: 'com.acme.store' };
+    const handlers = await mountAndCaptureHandlers({ pages: [page], embedded: false });
+
+    await act(async () => {
+      await handlers.modal({ type: 'modal', target: 'document' });
+    });
+
+    expect(resolveTargetSpy.mock.calls).toEqual([['document', 'com.acme.store']]);
   });
 });

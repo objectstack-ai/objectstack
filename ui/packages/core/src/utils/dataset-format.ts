@@ -22,6 +22,7 @@ import type { PercentScale } from '@objectstack/spec/data';
 
 import { formatDisplayNumber, type DisplayNumberFormatOptions } from './number-display.js';
 import { formatDate, formatDateTime, formatRelativeDate } from './date-display.js';
+import { optionalDecimals } from './pattern-decimals.js';
 import { resolveMeasureLabel, type BuiltinAggregateLabels } from './chart-series.js';
 import { composeDrillFilter } from './drill-down.js';
 import { FilterOperatorError } from './filter-converter.js';
@@ -72,6 +73,19 @@ export type DatasetResultField = AnalyticsResult['fields'][number];
 export type { PercentScale } from '@objectstack/spec/data';
 
 /**
+ * A fraction in percentage points, by moving the decimal point of the number
+ * as it is written (objectstack#45678). `value * 100` is a binary product that
+ * can land just below the written one: 23 of 80 is `0.2875`, the product is
+ * `28.749999999999996`, and rounding after it shows 28.7 for 28.75.
+ */
+function fractionToPoints(value: number): number {
+  if (!Number.isFinite(value)) return value * 100;
+  // A small number is written with an exponent (`1e-7`), so 2 is added to it.
+  const [digits, exponent] = String(value).split('e');
+  return Number(`${digits}e${Number(exponent ?? 0) + 2}`);
+}
+
+/**
  * Scale a stored percentage to its DISPLAY magnitude (percentage points), at
  * the storage the caller STATES.
  *
@@ -83,6 +97,9 @@ export type { PercentScale } from '@objectstack/spec/data';
  * computed ratio, a server measure column) states the storage it knows: a
  * `derived: { op: 'ratio' }` measure is a fraction by definition, and the
  * server annotates a measure column with its `percentScale`.
+ *
+ * The scaling is exact, so a value that ends on a half is still that half when
+ * the caller rounds it. ⛔ No caller multiplies a fraction by 100 itself.
  *
  * ⛔ No storage is inferred from the VALUE any more (objectui#11475). This
  * function used to be `value > -1 && value < 1 ? value * 100 : value`, a guess
@@ -101,7 +118,7 @@ export type { PercentScale } from '@objectstack/spec/data';
  * `1.234,5 %` in a list cell and `1.234,5%` in a dashboard measure.
  */
 export function percentDisplayValue(value: number, percentScale: PercentScale): number {
-  if (percentScale === 'fraction') return value * 100;
+  if (percentScale === 'fraction') return fractionToPoints(value);
   if (percentScale === 'whole') return value;
   throw new TypeError(
     `percentDisplayValue: percentScale must be 'fraction' or 'whole' (the spec's PercentScale), got ${String(percentScale)}`,
@@ -384,7 +401,11 @@ export function formatMeasure(
     return asDate ?? String(v);
   }
 
-  const decimals = format ? (format.split('.')[1]?.match(/0/g)?.length ?? 0) : undefined;
+  // Zeros in brackets (`0,0.[00000]`) are drawn only when the number has them;
+  // any other pattern draws the zeros after its point, no more and no fewer.
+  const fixedDecimals = format ? (format.split('.')[1]?.match(/0/g)?.length ?? 0) : undefined;
+  const decimals = optionalDecimals(format)
+    ?? (fixedDecimals === undefined ? undefined : { min: fixedDecimals, max: fixedDecimals });
 
   if (currency) {
     try {
@@ -402,7 +423,7 @@ export function formatMeasure(
         currency,
         ...(decimals === undefined
           ? {}
-          : { minimumFractionDigits: decimals, maximumFractionDigits: decimals }),
+          : { minimumFractionDigits: decimals.min, maximumFractionDigits: decimals.max }),
       });
     } catch {
       // Unknown currency code → fall through to plain number formatting.
@@ -484,8 +505,8 @@ export function formatMeasure(
   // same convention by a route that does not touch the value.
   const body = formatNumberInLocale(display, locale, {
     style: isPercent ? 'percentPoints' : 'decimal',
-    minimumFractionDigits: decimals ?? 0,
-    maximumFractionDigits: decimals ?? 0,
+    minimumFractionDigits: decimals?.min ?? 0,
+    maximumFractionDigits: decimals?.max ?? 0,
   });
   return `${legacyDollar}${body}`;
 }

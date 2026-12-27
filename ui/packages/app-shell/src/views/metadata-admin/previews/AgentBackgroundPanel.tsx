@@ -29,6 +29,10 @@
  * the read-only face: a notice, and no write button anywhere. It derives no
  * administrator predicate of its own.
  *
+ * An agent's name is unique inside its package only, and the host keeps the
+ * account and the switch for each package's agent (objectstack#44788), so the
+ * read and the write name the package holding this one (objectstack#44632).
+ *
  * An edition that runs no agent in the background (`not_configured`: the
  * route answered 501 or 404 ROUTE_NOT_FOUND, or the host said so) shows the
  * strip and the trigger only: there is no account to bind and nothing to
@@ -131,6 +135,8 @@ export function revealFormField(name: string): boolean {
 
 export interface AgentBackgroundPanelProps {
   agentName: string;
+  /** The package holding the agent, sent on the write; absent for an agent no package holds. */
+  packageId?: string;
   agentLabel: string;
   /** The published definition's write-back target (the draft's while nothing is published). */
   writeBack?: AgentWriteBack;
@@ -297,6 +303,7 @@ function writeRefusalText(status: number, error: AiAgentBackgroundError, locale?
 
 export function AgentBackgroundPanel({
   agentName,
+  packageId,
   agentLabel,
   writeBack,
   publishedTrigger,
@@ -318,7 +325,7 @@ export function AgentBackgroundPanel({
   const write = async (body: AiAgentBackgroundUpdateRequest): Promise<boolean> => {
     setSaving(true);
     setWriteError(null);
-    const result = await updateAgentBackground(agentName, body);
+    const result = await updateAgentBackground(agentName, body, packageId);
     setSaving(false);
     if (result.kind === 'ok') {
       onChanged(result.data);
@@ -748,7 +755,7 @@ function StatusStrip({
           {children}
         </div>
       </div>
-      {action && <div className="shrink-0 pl-8 sm:pl-0">{action}</div>}
+      {action && <div className="shrink-0 ps-8 sm:ps-0">{action}</div>}
     </div>
   );
 }

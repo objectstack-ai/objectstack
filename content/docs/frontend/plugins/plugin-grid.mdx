@@ -10,7 +10,7 @@ Advanced data grid with sorting, filtering, pagination, and row selection capabi
 npm install @object-ui/plugin-grid
 ```
 
-This package publishes a stylesheet. Import it after the base sheets, or the grid renders unstyled — the themed utilities it uses have no other source in a published app ([#4929](https://github.com/objectstack-ai/objectui/issues/4929)):
+This package publishes a stylesheet. Import it after the base sheets, or the grid renders unstyled — the themed utilities it uses have no other source in a published app:
 
 ```css
 /* src/index.css */
@@ -50,15 +50,14 @@ types:
 | `view:grid` | none — `skipFallback: true` | the same renderer, under the view protocol |
 
 `ComponentRegistry.register` publishes `namespace:type`, and — unless the call
-passes `skipFallback: true` — the bare `type` as a back-compat fallback
-(`packages/core/src/registry/Registry.ts:194`, fallback at `:226`).
+passes `skipFallback: true` — the bare `type` as a back-compat fallback.
 
-The `import-wizard` node key is RETIRED (objectui#10859 batch 8): no schema
+The `import-wizard` node key is RETIRED: no schema
 produced it, and `objectui validate` refused it at `type`. `ImportWizard` is still
 exported, and `@object-ui/app-shell` mounts it directly (the object view's import
 flow, and a related list's).
 
-**A value the opener already knows** goes in `fixedValues` (objectstack#42538).
+**A value the opener already knows** goes in `fixedValues`.
 A related list's Import passes the parent this way: every row is sent with it,
 the mapping step does not ask for the field, and the downloaded template leaves
 its column out. A file that carries the column anyway is checked against it. An
@@ -147,13 +146,19 @@ is no top-level `sortable` switch.
 A click on a sortable column header sorts by that column; another click on it
 changes the direction.
 
-**On an object's list page** the header opens a menu instead
-(objectstack#35876), which its host turns on (the `headerMenu` component
-prop, not a schema key): **Sort ascending**, **Sort descending** and **Hide
-column**. A column that does not sort offers **Hide column** alone. The
-header itself never changes the sort. Enter, Space or ArrowDown
-on the focused header opens the same menu; the arrows move through it, Enter
-chooses and Escape closes it without touching the sort.
+**On an object's list page** the header opens a menu instead,
+which its host turns on (the `headerMenu` component prop, not a schema key):
+**Sort ascending**, **Sort descending**, **Filter by this column** and **Hide
+column**. In a column that does not sort the sort entries are missing, or
+greyed out with the reason. **Filter by this column**
+opens the list's filter panel on that column's field, a related column's
+included; it is left out where the panel does not offer the field, as for a
+formula field of the object or of the related record, where the view turns the
+filter off (`userActions.filter: false`) and on a phone.
+
+The header itself never changes the sort. Enter, Space or ArrowDown on the
+focused header opens the same menu; the arrows move through it, Enter chooses
+and Escape closes it without touching the sort.
 
 - With no sort, or a single level, the column picked in the menu replaces the
   sort.
@@ -210,9 +215,11 @@ A name in `bulkActions` runs that action once per selected record. If the
 action declares `params`, the selection bar's dialog collects them once, before
 the run, and resolves them as the record page's action dialog does. A
 field-backed param (`{ "field": "crm_campaign", "objectOverride":
-"crm_campaign_member" }`) takes its type, label, options, default and picker
-target from that field, so a lookup param renders the record picker and the
-confirm step shows the picked record's label. A param whose field is not in
+"crm_campaign_member" }`) takes its type, label, options, default, picker
+target and limits from that field, so a lookup param renders the record picker,
+the confirm step shows the picked record's label, and a percent is stored as the
+field stores it. The dialog does not check a typed value against those limits.
+A param whose field is not in
 the object metadata is refused, and the run is blocked.
 
 The confirm step lists the affected records by their display title — the
@@ -228,6 +235,25 @@ Edit read: the object's policy, the effective API operation set and the
 caller's **delete** or **update** grant. A closed row removes the button, and
 with it the dialog, its undo and its retry. `custom` entries are unchanged.
 With no permission provider mounted both read open.
+
+An `operation: 'update'` entry also reads the server's answer for each selected
+record, the one the row menu's Edit reads. The button is not shown when none of
+the selected records may be edited. When only some may, the run covers those
+records, and its dialog says how many of the selection it leaves out. A record
+the server gave no answer for stays in the run, and the server judges its write.
+After **Select all matching** the button stays, because records that are not on
+screen have not been asked about; the run still leaves out the ones known to be
+refused.
+
+The result of an `operation: 'update'` run offers **Undo**, which writes back
+what each record held before the run. Just before its first write the run reads
+those values from the data source, so a field no column shows, and a lookup
+shown as its related record, are restored too. Undo is not offered when an old
+value cannot be known, for example a masked field or one the caller may not
+read. A record someone, or an automation, changed after the run keeps its
+latest values: it is listed as not undone, with that reason and no **Retry**.
+After an undo, **Retry** on a record it could not restore tries that
+restore again, and never repeats the change.
 
 Edit and Delete also fold the server's verdict on each row: `writeScope`,
 sharing rules and row-level security can refuse a record the object grant
@@ -251,8 +277,7 @@ schema.
 The one callback the grid does read off the schema is `onNavigate`, declared on
 `ObjectGridSchema` for programmatic callers only. It is a function value too, so
 it is no more authorable than the eight — it is deliberately absent from the
-manifest and the designer panel, and prefer passing it as a prop
-(objectui#5234, maintainer ruling of 2026-08-19).
+manifest and the designer panel, and prefer passing it as a prop.
 
 ```tsx
 import { ObjectGrid } from '@object-ui/plugin-grid';
@@ -314,7 +339,7 @@ existed.
 
 Prefer this over refusing inside the callback. A refusal that runs after the
 click ships a button that is drawn as available and then does nothing, which is
-indistinguishable from a broken build (objectui#8674).
+indistinguishable from a broken build.
 
 ### A node beside a row's title
 
@@ -347,11 +372,11 @@ export const UserList = ({ needsAccess }: { needsAccess: (id: string) => boolean
 ```
 
 The console's Setup → Users list on a cloud-managed environment uses it to mark
-a user who holds no permission set beyond the baseline (objectui#13330).
+a user who holds no permission set beyond the baseline.
 
 The console's object list also uses it to draw a small dot after the name of a
 record with at least one open comment thread (a top-level thread that is not
-resolved; objectstack#39082). The console asks for the counts of the rows on
+resolved). The console asks for the counts of the rows on
 the page in one grouped read (`useRecordCounts` from
 `@object-ui/plugin-detail`, comments only), never one read per row. It asks
 again when the page changes, when the list re-reads, and when a comment write
@@ -365,13 +390,29 @@ passes one `rowAdornment` that draws both.
 
 On a phone, and wherever a host asks for the card view, each row is a card. Its
 title is the object's declared `nameField`, whether or not a column shows it, or
-the field a host names with `cardTitleField`. When the object has no name of its
+the field a host names with `cardTitleField`. A title field that points at a
+record is drawn as that record's name, and a choice field as its option's label
+in the reader's language, as the table cell draws them. When the object has no name of its
 own (it declares none, or its name field is `id`), the first shown column titles
 the card, drawn as its table cell is, and is not repeated below; an `id` column
 counts last, so it titles the card only when nothing else is shown. Such a title
 holds no link or button of its own, so a tap on it opens the record: a phone
 number, an email, a web address or rich text is the stored text, and a file or
 an image is its name. A checkbox or a switch on a card carries its field's label.
+
+### What a card shows under its title
+
+A card follows the grid's own columns, the ones the table shows and in the same
+order: the first money column is the amount at the card's lower right, the
+object's status field, when a column shows it, is the chip, and the next three
+other columns are the line under the title. To change a card, order the
+columns. A hidden, masked or unreadable column is never on it, and the column
+that titles the card is not repeated.
+
+A grid that declares no columns takes its card from the object's
+`highlightFields`, read the same way. An object that declares none of those
+keeps the first two shown columns. A host may name the fields itself with
+`cardFields`, as a related list does with the columns its relationship declares.
 
 ### Rows that open nothing
 
@@ -382,37 +423,68 @@ plain text, with no anchor and no ARIA link semantics, and the row's right-click
 offers no Open or Open in new tab; the row's actions stay. The row click still
 reaches `onRowClick`, so anything else the host does with it is unchanged.
 On a phone, where the grid draws each row as a card, the card draws no pointer
-and no hover wash, and its "⋮" stays (objectstack#33548). Absent (or `true`),
+and no hover wash, and its "⋮" stays. Absent (or `true`),
 every row is drawn as before. It is a host prop, not a
 schema key: list metadata cannot set it. The console passes `false` for a view
 authored `navigation: { mode: 'none' }` or `navigation.preventNavigation: true`
-(whatever its mode, objectstack#33549) and for an object whose data API serves
-no single-record read (objectstack#33317).
+(whatever its mode) and for an object whose data API serves
+no single-record read.
 
 ### A cell's own menu items
 
-Right-clicking a data cell opens the row's context menu in two sections
-(objectstack#36289). Above a separator, the cell's own items: **Copy**,
+Right-clicking a data cell opens the row's context menu in two sections.
+Above a separator, the cell's own items: **Copy**,
 **Paste**, **Clear**, then **Change history** (below). Under it, the row's
 items, unchanged: Open, Open in new tab and the row's actions. A right-click
 off a data cell (the selection cell, the row's "⋮" cell) opens the row's
 section only.
 
 - **Copy** writes the cell's value to the clipboard, as Ctrl/Cmd+C on the
-  selected cell does. A masked cell copies nothing, so it is unavailable there.
+  selected cell does. A choice is copied by its label, a percent with its sign
+  (`25%`), a date and time on the page's clock, and a lookup by the
+  name its cell shows. A choice whose label would be read back as another option
+  is copied by its value. A masked cell copies nothing, so it is unavailable there.
 - **Paste** reads the clipboard and writes it into the cell as a paste on the
   selected cell does: the same conversion, the checks the cell's editor makes
   (required, length, range, the email and URL shape) and the same save. Text
   the column cannot read, or a value the checks refuse, is not saved and the
   cell says why. When the browser will not hand the clipboard over, the cell
-  says so and names Ctrl/Cmd+V. It is offered on text, number, currency,
-  percent, email, URL, phone, date and single-choice fields (an option is
-  matched by value or label), and is unavailable on any other type.
+  says so and names Ctrl/Cmd+V. It is offered on text, email,
+  URL, phone, figures (a rating, a slider and a progress bar too), days and times,
+  choices and yes/no, and unavailable on any other type: a lookup, a person, a
+  file, rich text, a structured value such as an address.
 - **Clear** empties the cell and saves it, as Backspace on the selected cell
   does. It is unavailable on a required field and on a yes/no field.
 - Paste and Clear are unavailable on a cell the reader may not edit: a
   read-only or calculated field, a grid that is not editable, a record the
   reader may not update.
+
+Pasted text is read by the rules the file import reads a cell with, apart from
+the differences listed under the table:
+
+| Field | Read | Not read |
+|:--|:--|:--|
+| Figures | `2300.5`, `2,300.50`, `$2,300.50`, `¥5,600`, `(500)` as minus 500 | `2.300,50`, `12 pcs` |
+| Percent | `25%` and `25`, both 25% | `a quarter` |
+| Date, date and time | `2027-01-07`, `2027/1/7`, `2027.1.7`, `20270107`, `2027年1月7日`, then `09:30` after any but `20270107` | `1/7/2027`, `7 Jan 2027`: which part is the month depends on the reader |
+| Choice | an option by its value or its label, in the reader's language or as declared, in any case | a word that names no option |
+| Several choices | options separated by a comma, `;` or `、` | a list with one word that names no option |
+| Yes/no | `true`, `yes`, `1`, `是`, and `false`, `no`, `0`, `否` | any other word |
+| Time | `9:00`, `09:00`, `09:00:30` | `9am`, `09:00Z` |
+
+A cell differs from an imported file in these points:
+
+- **A percent is in percentage points**, as the cell shows it: `25` and `25%` are
+  25%, and `0.25` is 0.25%. The import stores the number the file holds, so a file
+  for a field that stores a fraction holds `0.25`.
+- **A day without a clock, in a date and time cell,** is midnight on the page's
+  clock; the import takes it as midnight UTC. A date and time with a zone, in a
+  date cell, is the day the page shows it on; the import takes the UTC day.
+- **Read here and not by the import:** `2027.1.7`, `2027年1月7日` and `9:00`. A file
+  needs `2027.01.07` and `09:00`, and takes a clock after the `-` and `/` forms
+  only. A choice in double quotes, `"Berlin, Mitte"`, is one choice here.
+- **Read by the import and not here:** a whole number past 9,007,199,254,740,991,
+  and a date and time with a zone in a time cell.
 
 `data-table` hands these to the host's `renderRowContextMenu` as
 `context.cell` (`copy`, `paste`, `clear`, each absent where the table refuses
@@ -458,7 +530,7 @@ A grid that renders editable (`editable` set and the reader allowed to edit
 the object) uses the **select-first** cell model described below: a click
 selects a cell, and double-click, Enter, F2 or typing opens its editor. A grid
 that renders read-only keeps its click-to-open row. `singleClickEdit` is
-retired (objectstack#36270): `@objectstack/spec` refuses it, and
+retired: `@objectstack/spec` refuses it, and
 `os migrate meta` deletes it from existing sources.
 
 **Features:**
@@ -468,20 +540,20 @@ retired (objectstack#36270): `@objectstack/spec` refuses it, and
   definition**, not by a column key — a field marked `readonly`, and
   computed/binary field types (formula, autonumber, file, …), never open an
   editor. There is no `editable` key on `ListColumn`.
-- **Rich text edits in a panel** (objectstack#36023): a `markdown`, `html` or `richtext` cell opens the record
+- **Rich text edits in a panel**: a `markdown`, `html` or `richtext` cell opens the record
   form's text box over the stored source in a panel under the cell, at least as
   wide as the column, while the cell keeps showing its value. Enter there is a
   new line, Ctrl/Cmd+Enter saves, Esc discards and a click outside saves.
 - **Visual feedback**: the selected cell is ringed, and the editor opens with
   the caret after the value
-- **The editor floats over its cell** (objectstack#35688): it opens on a layer
+- **The editor floats over its cell**: it opens on a layer
   anchored to the cell's top-left corner, at least as wide as the column and
   wider where its field type needs it (an address form, a record picker), so
   the row keeps its height and no other column moves. Near the bottom of the
   window the layer opens upward, near the right edge it shifts left, and a
   cell half hidden behind a frozen column or the header is scrolled into view
   first. Scrolling the cell out of sight commits the edit.
-- **Pickers open ready to pick** (objectstack#35688): a single select or
+- **Pickers open ready to pick**: a single select or
   status shows its option list at once, with a search box that filters as you
   type; the arrow keys and Enter (or a click) pick, and the pick is saved. A
   multi-select is the same list with check marks, and tags list the field's
@@ -496,22 +568,22 @@ prop** — it is not a schema key.
 
 #### The select-first cell model
 
-Every grid that renders editable uses the **select-first** cell model
-(objectstack#35684, objectstack#35687, objectstack#36270): the console's list
+Every grid that renders editable uses the **select-first** cell model:
+the console's list
 page, the grid an `object-view` draws, and an authored `object-grid`. There is
 no inline-edit mode and no toggle. On the list page the grid is editable
 wherever the reader may edit the object and the view does not declare
 `userActions.editInline: false`; elsewhere it is editable where `editable` is
 set and the reader may edit the object. There is no other editing model: the
 staged one (click-to-edit, a pending-changes bar and "Save All") is retired, and
-so is the React host's `cellSelection={false}` that kept it (objectstack#35827) —
+so is the React host's `cellSelection={false}` that kept it —
 see [Owning persistence](#owning-persistence-onrowsave).
 
 - **A click selects** a cell (a ring around it); it neither edits nor opens the
   record. Only the name link keeps its own click (it opens the record). Every
   other link a cell draws (an email, a phone number, a URL, a file, a user
   chip, an image thumbnail, and a lookup chip unless the host opens it in
-  place, below) is selected by a click too (objectstack#36015); to open it,
+  place, below) is selected by a click too; to open it,
   Ctrl/Cmd-click it, press the **Open** button the selected cell shows on
   hover, or press Ctrl/Cmd+Enter. A cell of several chips opens the first one
   that way. The email and phone cells draw no copy button here: Ctrl/Cmd+C
@@ -533,7 +605,7 @@ see [Owning persistence](#owning-persistence-onrowsave).
   its end), or by typing, which replaces the value; an input method's
   composition is kept whole. Backspace or Delete clears the cell and saves at
   once; a required field keeps its value and says it is required.
-- **Where the editor draws** (objectstack#36023): a picker (single and multi
+- **Where the editor draws**: a picker (single and multi
   select, status, tags, date, date-time, time, colour, a lookup or a user)
   opens as a panel under the cell, which keeps showing its value; the date
   panel has the typeable box on top and the calendar beneath. Typed input,
@@ -558,7 +630,7 @@ see [Owning persistence](#owning-persistence-onrowsave).
   object or the record, the view turned editing off, or the record is locked
   by an approval.
 
-**Each commit is saved at once** (objectstack#35685), as one update for that
+**Each commit is saved at once**, as one update for that
 record; there is no Save All bar, no row Save / Cancel and no amber row. The
 cell shows a small spinner while its save runs and a check mark once it
 landed. Only that row is redrawn, from the record the server answered with (a
@@ -566,16 +638,21 @@ value a server hook rewrote shows as stored); the list is not read again, so a
 row whose new value would sort it elsewhere stays in place until the next load
 (a refresh, a sort, a filter or a page change).
 
-- **Groups and totals follow the save** (objectstack#35689). A save that
+- **Groups and totals follow the save**. A save that
   changes the grouping field leaves the row in its group while the user is on
   it; once a cell of another row is selected, the row shows in its new group
   and both groups' counts and subtotals are correct (a server-grouped grid
   reads its group headers and open groups' rows again then). Any other save is
   in its group's subtotals at once, and in the footer total of a flat grid.
+- **A commit made while its row is still saving** is sent once that save is
+  over, also when the save is refused or the user has left the list meanwhile.
 - **A refused save** keeps the typed value and shows the server's reason on the
   cell. Escape puts the stored value back. A later edit on the same row is sent
   together with the refused one, as one update. When the reason names a field
   the list cannot edit, the notice offers to open the record.
+- **A save while the environment is starting** keeps the typed value too, and
+  the cell says the save was not submitted and to try again in a moment. It is
+  not sent again by itself.
 - **A newer version** (409) still opens the conflict dialog: "Reload latest"
   re-reads the list, "Overwrite anyway" writes over it and keeps the row in
   place.
@@ -602,9 +679,9 @@ row whose new value would sort it elsewhere stays in place until the next load
   server's `POST /api/v1/automation/_record-starts` answers them (the record
   page's stage confirm reads the same answer, through `@object-ui/plugin-detail`'s
   `useRecordUpdateStarts`). A read that fails or names no flow leaves the
-  sentence alone (objectstack#35928). A host asks this through
+  sentence alone. A host asks this through
   `GridCellSelection.confirmCommit`.
-- **A change that makes other fields required asks for them** (objectstack#35956).
+- **A change that makes other fields required asks for them**.
   When the new value makes a field's `requiredWhen` true while that field is
   still empty (a win reason on "Won", say), nothing is written yet: a dialog
   names the record and the change and asks for those fields, with the editors
@@ -622,6 +699,65 @@ row whose new value would sort it elsewhere stays in place until the next load
   those stay as typed, the drawer's save bar says the record was changed
   elsewhere, and Save writes the drawer's edits over the latest version.
 
+### A range of cells
+
+On a mouse, a rectangle of cells is one selection: drag across the cells,
+Shift+click the far corner, or hold Shift with the arrow keys. A click or an
+arrow without Shift is one cell again; Escape takes the range away first and the
+cell after it. A range covers the rows and columns drawn on the page. A drag
+that begins on a link or a chip selects too, and a click there does what it did.
+The title's own link and a button keep their press: begin beside them.
+
+| Do | What happens |
+|:--|:--|
+| Copy (Ctrl/Cmd+C, or the cell menu) | The range goes to the clipboard as rows and columns, so it lines up in Excel or Google Sheets. A masked cell copies nothing. One cell alone is copied as its bare text, for a sentence as much as for a list |
+| Paste one value on a range | It fills every cell |
+| Paste a block | It goes in from the range's first cell, by position. Over a range the block fits a whole number of times it repeats; otherwise it goes in once, and the selection becomes what was pasted. Cells that would fall outside the list are left out and the message says how many |
+| Clear (Backspace, Delete, or the cell menu) | Every cell is emptied. A required cell keeps its value, and a yes/no cell is left as it is |
+
+Pasted text is read cell by cell with the rules above. An empty cell in the block
+empties the one it lands on. A lookup or a person is pasted only from a cell
+copied in a list of the same site, which carries the record itself: a name alone
+can match several records.
+
+A line break in pasted text starts a new row and a tab a new column, as in a
+spreadsheet; text that stands whole in double quotes is one cell and loses them.
+One cell copied in a list is pasted back whole, its line breaks
+included, with Ctrl/Cmd+V; the cell menu knows it only in the page it was copied
+in, since a browser hands a menu the text alone. To keep text from another
+program together in one cell, open the cell's editor and paste there.
+
+- **A cell that cannot take its value keeps the one it has.** It is marked in
+  its corner, and selecting it says why: the reader may not edit it, an approval locks
+  the record, the text cannot be read, a required cell would be empty, or the
+  server refused the record. The other cells are written. A column that is
+  read-only on every record is named in the message, not marked. Escape, or the
+  next paste or clear, takes the marks away; editing a marked cell takes its own.
+- **One record is one update.** Its cells go together, so when the server refuses
+  a record none of its cells change. Each record goes with the version the reader
+  saw: one that someone else changed meanwhile is not overwritten. A paste on a
+  record that is still being saved waits for that save; its cells show the new
+  value at once, and what is typed into one meanwhile is saved after it.
+- **One message** says how many records changed, how many cells did not and why,
+  with **View** (selects the first of them) and **Undo**.
+- **Undo** (the message's button, or Ctrl/Cmd+Z) takes the whole paste back in one
+  step. A record changed since is left as it is and counted. What an automation
+  did because of the paste is not taken back.
+- **A state-machine field asks once** for the whole paste. Cancel writes nothing,
+  the other columns included. A move the rule does not allow is refused by the
+  server for that record alone.
+- **A value that makes another field required** is left out for that record, and
+  the message names the field to fill in first. No dialog opens per record.
+
+Rows stay where they are after a paste, as after any cell save, until the list is
+next read. A range is a mouse and keyboard gesture: on a touch screen a tap opens
+the record.
+
+A grid saves a range through its data source's `updateRecords`, or one `update`
+per record where the adapter has none. A grid whose host saves its rows
+(`onRowSave`) selects and copies a range and offers no paste or clear on it.
+`data-table` asks its host through `GridCellSelection.saveRange`.
+
 ### Footer calculations
 
 A column's `summary` draws its calculation in the table's last row, under the
@@ -632,14 +768,14 @@ clicking a cell opens one menu of the calculations its field type allows, the
 current one ticked and None last; the grid draws the pick at once and the host
 saves it as the column's `summary` (an answer of `false` takes the pick back).
 `summaryPickFields` limits the menu to the columns the host can save. The
-console's list offers it on the columns the view declares and saves only the
-calculation: on a personal view at once, and on a shared view as a draft, which
-the list draws, for the editor and everyone else, once it is published.
+console's list offers it on the columns a saved view would carry and holds the
+pick in the list's own draft: "Update view" keeps it, on a personal view at
+once, and on a shared view under design mode, for everyone.
 
 ### Keyboard navigation
 
 `keyboardNavigation` turns the grid's data cells into one roving Tab stop, on the
-WAI-ARIA grid pattern (objectui#11068):
+WAI-ARIA grid pattern:
 
 ```json
 {
@@ -665,8 +801,8 @@ WAI-ARIA grid pattern (objectui#11068):
 - **Default.** Always on when the grid renders editable — the authored
   `editable` *and* the viewer's permission to update the object, the same value
   inline editing obeys — because that grid selects a cell first and moves the
-  selection with these keys; `false` does not turn it off there
-  (objectstack#36270). A read-only grid keeps every cell its own Tab stop unless
+  selection with these keys; `false` does not turn it off there.
+  A read-only grid keeps every cell its own Tab stop unless
   you write `true`.
 - While it is on, the table is exposed to assistive technology as a `grid`. A
   grouped grid navigates within each group's table; the mobile card layout has
@@ -721,7 +857,7 @@ const persistence = (
 ```
 
 `cellSelection` takes only `true`: it asks for the select-first model on a grid
-that renders read-only. **Upgrading from the staged model** (objectstack#35827):
+that renders read-only. **Upgrading from the staged model**:
 drop `cellSelection={false}`; move a batch `onBatchSave(allChanges)` handler to a
 per-record `onRowSave(rowIndex, changes, row)`, or drop it and let the grid write
 through its data source.
@@ -733,6 +869,10 @@ through its data source.
   when no column shows it. A row someone else saved after it was read answers
   `409`, which opens the record page's conflict dialog (Reload latest, Overwrite
   anyway, Cancel).
+- **An `onRowSave` of your own guards its write itself**: send the version of
+  `startedOn ?? row` as `ifMatch`. The fourth argument, `startedOn`, is the row the
+  edit began on, handed over only when the grid has read a newer one since. When that
+  newer row is from a save of your own, send the version of `row`.
 
 ## TypeScript Support
 

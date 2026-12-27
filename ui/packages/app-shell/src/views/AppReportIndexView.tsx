@@ -53,7 +53,7 @@ import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { PageHeader } from '../layout/PageHeader.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
-import { appAddressSegment } from '../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey } from '../utils/appRoute.js';
 import { useExpressionContext } from '../providers/ExpressionProvider.js';
 import { useNavMemberGates } from '../hooks/useNavMemberGates.js';
 import { useRecentItems } from '../context/RecentItemsProvider.js';
@@ -220,11 +220,11 @@ export function AppReportIndexView() {
                 </p>
                 <ul className="flex flex-wrap justify-center gap-2">
                   {otherApps.map((other) => (
-                    <li key={String(other.name)}>
+                    <li key={appIdentityKey(metadataApps, other)}>
                       <Link
                         to={`/apps/${appAddressSegment(metadataApps, other) ?? String(other.name)}/reports`}
                         className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        data-testid={`report-index-other-app-${String(other.name)}`}
+                        data-testid={`report-index-other-app-${appIdentityKey(metadataApps, other)}`}
                       >
                         <BarChart3 className="h-4 w-4 text-muted-foreground" aria-hidden />
                         {appLabel({ ...other, name: String(other.name) })}
@@ -262,7 +262,7 @@ export function AppReportIndexView() {
             </div>
             <div className="relative w-full sm:max-w-xs">
               <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
                 aria-hidden
               />
               <Input
@@ -271,7 +271,7 @@ export function AppReportIndexView() {
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={t('console.reportIndex.searchPlaceholder', { defaultValue: 'Search reports…' })}
                 aria-label={t('console.reportIndex.searchLabel', { defaultValue: 'Search reports' })}
-                className="pl-8"
+                className="ps-8"
                 data-testid="report-index-search"
               />
             </div>
@@ -315,7 +315,7 @@ function ReportSectionView({
           aria-expanded={!collapsed}
           aria-controls={listId}
           onClick={onToggle}
-          className="flex w-full items-center gap-2 bg-muted/40 px-4 sm:px-6 py-2 text-left text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:bg-muted"
+          className="flex w-full items-center gap-2 bg-muted/40 px-4 sm:px-6 py-2 text-start text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:bg-muted"
         >
           <Chevron className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0 truncate">{label}</span>
@@ -375,7 +375,7 @@ function ReportRow({
         </span>
       )}
       <span
-        className="hidden sm:block w-48 shrink-0 truncate text-right text-xs text-muted-foreground"
+        className="hidden sm:block w-48 shrink-0 truncate text-end text-xs text-muted-foreground"
         data-testid={`report-index-opened-${entry.name}`}
         title={openedText || undefined}
       >

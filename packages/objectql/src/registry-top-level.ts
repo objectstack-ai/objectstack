@@ -1825,12 +1825,24 @@ export function shadowedCodeArtifact(collection: ReadonlyMap<string, unknown>, b
 /**
  * The cold-boot Collision warning for a stored row that shadows `shadowed`
  * ({@link shadowedCodeArtifact}). [#32692] With `rowPackage` (the row took
- * that package's overlay slot and shadows that package's own definition),
- * only the reads of the name in that package serve the row: another package
- * shipping the name keeps its own, so the line names the row's package and
- * never says every read serves it.
+ * that package's overlay slot) and `ownDefinition` (it shadows that package's
+ * own definition), only the reads of the name in that package serve the row:
+ * another package shipping the name keeps its own, so the line names the row's
+ * package and never says every read serves it. [#42847] With `rowPackage`
+ * alone the definition is another package's: the row replaces it at no read
+ * that names a package (`SchemaRegistry#getItem`, prefer-local), and only a
+ * read by the bare name meets both.
  */
-export function storedRowCollisionWarning(type: string, baseName: string, shadowed: { _packageId?: unknown }, rowPackage?: string): string {
+export function storedRowCollisionWarning(type: string, baseName: string, shadowed: { _packageId?: unknown }, rowPackage?: string, ownDefinition = false): string {
+  if (rowPackage !== undefined && !ownDefinition) {
+    return `[Registry] Collision: ${type}/${baseName} is shipped by package ` +
+      `'${shadowed._packageId}' and a runtime-authored row of the same name bound to ` +
+      `package '${rowPackage}' has just been registered from sys_metadata. Both ` +
+      `stay, and a read of ${type}/${baseName} that names one of the two packages ` +
+      `serves that package's item. A read by the bare name cannot tell them apart: ` +
+      `it is refused as ambiguous, or serves the stored row. If the two were not ` +
+      `meant to share a name, rename one of them.`;
+  }
   if (rowPackage !== undefined) {
     return `[Registry] Collision: ${type}/${baseName} is shipped by package ` +
       `'${rowPackage}' and a runtime-authored row bound to that package has ` +
@@ -2065,6 +2077,15 @@ function overlaySlotKey(packageId: string, bareKey: string): string {
   return `${OVERLAY_SLOT_MARK}${packageId}${OVERLAY_SLOT_MARK}${bareKey}`;
 }
 
+/**
+ * [#42847] A log line with every package overlay slot key in it written as
+ * `package:name (stored row)`: the raw key holds NULs, and one NUL makes a
+ * search tool read the whole log file as binary.
+ */
+export function withReadableSlotKeys(line: string): string {
+  return line.replace(/\u0000([^\u0000]+)\u0000([^\s,]+)/g, '$1:$2 (stored row)');
+}
+
 /** The package and the bare key of a package overlay slot key, or `undefined` for any other key. */
 function parseOverlaySlotKey(key: string): { packageId: string; bareKey: string } | undefined {
   if (!key.startsWith(OVERLAY_SLOT_MARK)) return undefined;
@@ -2133,6 +2154,43 @@ function packagelessActionSlotEntriesOf(collection: Map<string, any>, name: stri
     if (sep > 0 && key.slice(sep + 1) === name) out.push({ key, item });
   }
   return out;
+}
+
+/**
+ * [ADR-0150 D4] `com.acme.sales:approve` + `deal` → the slot of that package's
+ * `approve` bound to `deal`, kept beside the one in the package's primary slot
+ * `com.acme.sales:approve` (`ItemsFacet.placePackageAction` says which action
+ * holds which). The slot opens with its package's prefix, so a removal by
+ * package takes it, and never ends `:name`, so it adds no package holder and
+ * the by-name reads answer the primary slot's action.
+ */
+function packageActionSlotKey(primaryKey: string, ownerKey: string): string {
+  return `${primaryKey}${PACKAGELESS_ACTION_SLOT_MARK}${ownerKey}`;
+}
+
+/** [ADR-0150 D4] The slots beside a package's primary action slot ({@link packageActionSlotKey}), in the store's order. */
+function packageActionSlotEntriesOf(collection: Map<string, any>, primaryKey: string): BundleEntry[] {
+  const prefix = packageActionSlotKey(primaryKey, '');
+  const out: BundleEntry[] = [];
+  for (const [key, item] of collection) if (key.startsWith(prefix)) out.push({ key, item });
+  return out;
+}
+
+/** [ADR-0150 D4] The primary slots with another slot beside them ({@link packageActionSlotKey}), in one pass over the store. */
+function pairedActionSlotsOf(collection: Map<string, any>): Set<string> {
+  const out = new Set<string>();
+  for (const key of collection.keys()) {
+    const mark = key.indexOf(PACKAGELESS_ACTION_SLOT_MARK);
+    if (mark > 0) out.add(key.slice(0, mark));
+  }
+  return out;
+}
+
+/** [ADR-0150 D4] Every action package `packageId` holds under `name`, one per object it binds: its primary slot's first. */
+function packageActionsOf(collection: Map<string, any>, name: string, packageId: string): any[] {
+  const primary = `${packageId}:${name}`;
+  const beside = packageActionSlotEntriesOf(collection, primary).map(({ item }) => item);
+  return collection.has(primary) ? [collection.get(primary), ...beside] : beside;
 }
 
 /** Is `key` a package-less action's owner-key slot ({@link packagelessActionSlotKey})? */
@@ -2332,8 +2390,8 @@ export {
   declaresTenantIndex, displayKeyOverridesPackagedBase, entriesOfMember, fieldNamesOf, fieldPatchYieldKey,
   indexKeysOf, isLeftOutExtension, isPackagelessActionSlotKey, isPlainRecord, isStoredActionRow, leavesExtensionsOut,
   mergeValidationsByName, optionByValue, overlaySlotEntriesOf, overlaySlotKey, ownFieldNamesOf, ownFieldsTarget,
-  packageBodySlot, packagedAddedFields, packagelessActionOwnerKey, packagelessActionSlotEntriesOf,
-  packagelessActionSlotKey, parseOverlaySlotKey, parsePackageAction, parsePackageObjectActions, pickBundleMember,
+  packageActionSlotEntriesOf, packageActionSlotKey, packageActionsOf, packageBodySlot, packagedAddedFields, packagelessActionOwnerKey, packagelessActionSlotEntriesOf,
+  packagelessActionSlotKey, pairedActionSlotsOf, parseOverlaySlotKey, parsePackageAction, parsePackageObjectActions, pickBundleMember,
   picklistReferrerOf, recordFieldOf, ruleNamesOf, sameActionDeclaration, sameHolder, sortActionsByOrder,
   stableStringify, storedRowPackageOf, storesObjectLessPackagelessRow, tenantRuleSettingsOf, toRecordManifest,
   validationRuleName, withArrivingMembers, withDeclaredFunctionEntries, withDiscriminator, withTenantRuleSettings,

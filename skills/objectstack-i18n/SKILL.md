@@ -21,23 +21,23 @@ metadata:
 ## First checks
 
 1. **Read first**: the stack's `i18n` block and `translations`, the declared names a key
-   must match, and the contract for any shape,
-   `node_modules/@objectstack/spec/src/system/translation.zod.ts`
+   must match, and the contract, `node_modules/@objectstack/spec/src/system/translation.zod.ts`
    ([references/_index.md](./references/_index.md)). Never recall a key.
 2. **Which language is which.** `defaultLocale` is what a user who has not chosen gets;
    `sourceLocale` (defaults to it) is the language inline labels are written in,
    read by `os lint`, `os i18n check`, `os i18n extract` and label serving;
-   write a table language's tag (`zh-Hans`, `ja`; `zh-CN` is a read alias);
-   `fallbackLocale` serves a missing translation. An app authored in English for Chinese
-   users declares `defaultLocale: 'zh-Hans', sourceLocale: 'en'`.
+   write a table language's tag (`zh-Hans`, `ja`; `zh-CN` is a read alias).
+   `fallbackLocale` serves a missing translation only in a package declaring `i18n`;
+   with no block, untranslated text reads as authored. English-authored for Chinese
+   users: `defaultLocale: 'zh-Hans', sourceLocale: 'en'`.
 3. **Verify**: `os i18n check` lists missing keys per locale (`--locales=zh-Hans`; CI:
    `--strict --threshold=95`); `os validate` refuses a key naming nothing the metadata
    declares, except a platform app's (`translation-target-unknown`).
 
 ## A bundle
 
-One `TranslationData` per locale, assembled by `defineTranslationBundle` and registered on
-the stack; nothing loads a directory.
+One `TranslationData` per locale, bundled and registered on the stack; nothing loads a
+directory.
 
 <!-- os:check -->
 ```typescript
@@ -65,7 +65,7 @@ export default defineStack({
 
 With no redeploy, the same groups plus a required `locale` are a **`translation` metadata
 item**, in Studio or the metadata API: author with `defineTranslation`
-(`TranslationItemSchema`). It loads at boot and on every publish, layered over the file
+(`TranslationItemSchema`). It loads at boot and on every publish, over the file
 bundles; delete it and the shipped value returns.
 
 ## Key map
@@ -91,7 +91,8 @@ objects.{object}: label, pluralLabel, description
 globalActions.{action}: the _actions keys (an action with no objectName)
 apps.{app}: label, description, navigation.{id}.{label,keywords[]} (at least one)
 picklists.{picklist}: label, description, options.{value} (options required, {} if none)
-reports, positions, datasets, permissions (as the stack's permissions[]):
+reports, positions, datasets, permissions (as the stack's permissions[]),
+queues (the stack's queues[], not a sys_queue row):
   {name}.label, {name}.description
 reports.{report}.blocks.{block_name}.label
 datasets.{dataset}.{dimensions,measures}.{member}
@@ -100,28 +101,29 @@ mappings.{mapping}.label, packages.{manifest.id}: name, description
 pages.{page}.components.{tabs_id}.items.{value}.label
 forms.{form}: label, description, title, submitBehavior.{title,message},
   sections.{section}: the _sections keys
-flows.{flow}: approvals.{node_id}.label, screens.{node_id}.title, nodes.{node_id}.label,
-  records.{node_id}.fields.{field}, {notices,refusals}.{node_id}.message
+flows.{flow}: label, successMessage, errorMessage, {approvals,nodes}.{node_id}.label,
+  {notices,refusals}.{node_id}.message, records.{node_id}.fields.{field}
+  screens.{node_id}: title, description,
+    fields.{field}.{label,placeholder,inlineHelpText,options.{value}}
 hooks.{hook}: texts.{key}.message, and refusals as under _actions
-messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCommon
+messages: flat dotted ids; dashboards, metadataForms, settingsCommon
 ```
 
 - `apps.setup` and `apps.account` translate the platform apps a stock runtime serves.
-  Their `navigation.{id}` ids come from the deployment's plugins, unjudged by `os validate`:
-  read them from the served app.
+  Their `navigation.{id}` ids come from the deployment's plugins: read them from the
+  served app.
 - A child table's titles are keys of the PARENT object: the field group placing it
-  (`relatedList`) heads its grid, at `_sections.{group}.label`; its related list is
-  below. The child's `fields.{field}.inlineTitle` / `.relatedListTitle` are retired
-  (in 19.1): `os migrate meta --from 19.0` moves each string to the parent's key.
+  (`relatedList`) heads its grid, at `_sections.{group}.label`. The child's
+  `fields.{field}.inlineTitle` / `.relatedListTitle` are retired (in 19.1):
+  `os migrate meta --from 19.0` moves each string to the parent's key.
 - A form's `sections` are read before `_sections`, key by key.
 - `columns` is a sibling of `fields`: a `format: 'table'` field's `path`, then a column's
-  (`resultDialog: { columns: { rows: { email: '邮箱', 'error.message': '原因' } } }`).
+  (`columns: { rows: { email: '邮箱', 'error.message': '原因' } }`).
   `preflight`: no `title`.
 - `_relatedLists.{list}` is on the parent, for a `relatedLists` entry that authors a `label`;
   one without has no key and shows the child's plural label.
-- A `books` group is keyed by its `key`, never by position; its pages localize through
-  `doc.translations`.
-- A flow step is keyed under `approvals`, `screens` or `nodes` (any other kind).
+- A `books` group is keyed by its `key`; its pages localize through `doc.translations`.
+- A flow step is keyed under `approvals`, `screens` or `nodes` (all others).
   `os i18n check` asks for a technical step (`script`, `http`, `connector_action`,
   `assignment`, `boundary_event`, `*_record`) only where a decision's branch leads to it.
 
@@ -129,21 +131,21 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
 
 1. **An option key is the stored `value`, never the label.** For
    `{ value: 'direct_mail', label: 'Direct Mail' }` write `options: { direct_mail: '直邮' }`;
-   `'Direct Mail'` and `'direct-mail'` resolve to nothing, only warn.
-2. **Double braces only.** `t()` fills `{{variable}}`; a single `{variable}` is left
-   as written (a milestone `summary` keeps its `{field}` tokens). No ICU
-   MessageFormat: pick the plural form in code before `t()`.
+   `'Direct Mail'` resolves to nothing, only warns.
+2. **Double braces only.** `t()` fills `{{variable}}`; a single `{variable}` stays as
+   written (a milestone `summary` keeps its `{field}` tokens). No ICU MessageFormat: pick
+   the plural form in code before `t()`.
 3. **`os i18n extract --locales=ja --out=./src/translations` writes `objects` /
-   `globalActions` only** (`--objects-only` defaults on) while `os i18n check` asks for
-   every group: pass `--no-objects-only` and author `messages` by hand.
+   `globalActions` only** while `os i18n check` asks for every group: pass
+   `--no-objects-only` and author `messages` by hand.
 4. **Coverage is not freshness.** A renamed label leaves `os i18n check` at 100% while a committed
    `*.generated.ts` goes stale; `os i18n extract … --out=… --check` only names stale files.
 5. **A generated module exports an `objects` subtree, not a `TranslationData`**: wrap it,
    and pass `withSourceFallback` (`@objectstack/platform-objects/apps`) the `--source-hashes`
-   companion 4th, or a leaf whose source moved serves the superseded fill under a green check.
+   companion 4th, or a leaf whose source moved serves the old fill under a green check.
    With `enSource = { objects: enObjects }`:
    `defineTranslationBundle({ en: enSource, 'zh-Hans': withSourceFallback({ objects: zhHansObjects }, enSource, undefined, zhHansGeneratedSourceHashes) })`.
-   A plugin that owns its objects loads its bundle from its own `kernel:ready` hook,
+   A plugin that owns its objects loads its bundle from its `kernel:ready` hook,
    `i18n.loadTranslations(locale, data)`, not on the stack.
 6. **Text the server writes is in the organization's language, never the caller's**: a
    `ctx.text` sentence (`texts`) and a flow field marked `{ dialect: 'template', source }`

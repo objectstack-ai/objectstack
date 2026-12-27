@@ -40,6 +40,10 @@ import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 const SHOWCASE = 'com.example.showcase';
 /** objectstack#36903 — the showcase's paired customization package, listed only where a case says so. */
@@ -143,25 +147,21 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   return { ...mod, useMetadataClient: () => mockClient, useMetadataTypes: () => ({ entries: registry.entries }) };
 });
 
-vi.mock('./packages-io', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('./packages-io')>();
-  return {
-    ...mod,
-    // The stock showcase: its one installed package is read-only.
-    fetchPackages: vi.fn(async () => [{ id: SHOWCASE, name: 'Showcase', writable: false, namespace: 'showcase' }]),
-    // objectstack#36903 — the same answer as the area reads it: a flow opens
-    // in the area now, whose courtesy gate reads the listed manifests.
-    fetchListedPackageManifests: vi.fn(
-      async () =>
-        new Map([
-          [SHOWCASE, { id: SHOWCASE, name: 'Showcase', writable: false, manifest: { scope: 'installed', version: '1.0.0' } }],
-          ...(listing.pair
-            ? [[PAIR, { id: PAIR, name: 'Showcase customizations', writable: true, manifest: { namespace: 'showcase_custom' } }] as const]
-            : []),
-        ]),
-    ),
-  };
-});
+vi.mock('./packageSummaryRead', () => ({
+  // objectstack#36903 — a flow opens in the area now, whose courtesy gate reads
+  // the listed packages.
+  fetchListedPackageSummaries: vi.fn(
+    async () =>
+      new Map([
+        [SHOWCASE, { id: SHOWCASE, name: 'Showcase', writable: false, manifest: { scope: 'installed', version: '1.0.0' } }],
+        ...(listing.pair
+          ? [[PAIR, { id: PAIR, name: 'Showcase customizations', writable: true, manifest: { namespace: 'showcase_custom' } }] as const]
+          : []),
+      ]),
+  ),
+  // The stock showcase: its one installed package is read-only.
+  fetchPackageSummaries: vi.fn(async () => [{ id: SHOWCASE, name: 'Showcase', writable: false, namespace: 'showcase' }]),
+}));
 
 vi.mock('@object-ui/react', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@object-ui/react')>();

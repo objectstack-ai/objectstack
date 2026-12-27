@@ -4,7 +4,7 @@
  *
  * The REAL surface on its Data tab, with the REAL `fetchPackages` and the REAL
  * `usePendingDrafts`, over a stubbed `fetch` that counts requests on the wire.
- * Two readers of `GET /api/v1/packages` mount here at once — the
+ * Two readers of `GET /api/v1/packages/summary` mount here at once — the
  * writability courtesy gate and `DataPillar`'s namespace lookup (the package
  * switcher was a third until objectstack#36501 removed it) — and the top bar reads the drafts ledger both from the hook and from its
  * own publish/draft-nonce effect. Each of those used to send its own request.
@@ -22,9 +22,13 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 const PACKAGE_ID = 'app.b2r4';
-const PACKAGES_URL = '/api/v1/packages';
+const PACKAGES_URL = '/api/v1/packages/summary';
 const DRAFTS_URL = `/api/v1/meta/_drafts?package=${PACKAGE_ID}`;
 
 vi.mock('sonner', () => ({

@@ -45,6 +45,9 @@ import '@objectstack/spec/api';
 import '@objectstack/spec/data';
 
 import { describe, it, expect, vi } from 'vitest';
+// Loaded at module top, so no clocked case pays the source's first dynamic import
+// (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/objectql';
 import { RestServer } from './rest-server';
 import { datasetSelectionRefusal } from './analytics-selection-door';
 
@@ -421,6 +424,16 @@ describe('#17058 §5 — a valid selection still passes, and passes through unch
         // Validation-only: the CALLER's object is what the service receives,
         // by identity — never a parse output that could carry a schema default.
         expect(queryDataset.mock.calls[0][1]).toBe(selection);
+    });
+
+    it('[#42847] a `timezone` that is no IANA zone answers 400 and never reaches the service, where it read as UTC', async () => {
+        const { res, queryDataset } = await post({
+            dataset: inlineDataset, selection: { measures: ['revenue'], timezone: 'Asia/Shangai' },
+        });
+        expect(res.statusCode).toBe(400);
+        expect(res.body.code ?? res.body.error?.code).toBe('VALIDATION_FAILED');
+        expect(JSON.stringify(res.body)).toContain('selection.timezone');
+        expect(queryDataset).not.toHaveBeenCalled();
     });
 
     it('the explicit `[start, end]` window arm is untouched by the closing', async () => {

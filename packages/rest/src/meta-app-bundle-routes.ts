@@ -56,11 +56,16 @@
  * falls back to its own reads. Views and objects are not addressed by package:
  * a read of one is never refused for its holders.
  *
+ * ## The order of an object's record pages (#43602)
+ *
  * The console's record route opens the first page that fits, so the order of
- * an object's record pages is part of the answer. In a bundle that holds a
- * shared page name each record page therefore stands where the page list has
- * that page, not where it has the first page of the name
- * ({@link inPageListOrder}); a bundle with no shared page name keeps its order.
+ * an object's record pages is part of the answer. In every bundle each record
+ * page of a served object therefore stands where the page list has that page:
+ * not at the front when the navigation names it, and not where the list has
+ * another package's page of the name ({@link inPageListOrder}). A record opens
+ * the same page from the bundle as from the page list. Every other page is
+ * read by its name alone, so its place decides nothing: one the navigation
+ * names stands at the front.
  *
  * ## Which items are members
  *
@@ -72,6 +77,15 @@
  * then answered through the item chain above. A list read that throws is the
  * whole answer — an enumeration that failed is never served as one that found
  * nothing.
+ *
+ * ## The members' stored rows (#44842)
+ *
+ * Each member's item read asks the store for that one name, so a build sent one
+ * statement for each member. The members are asked in two waves, the objects and
+ * then everything drawn on them; before each wave the build hands the protocol
+ * the names, and it reads their stored rows with one statement
+ * ({@link ItemRowsPrimer}). The answers do not change: every member is still the
+ * item read's own.
  *
  * ## The validator
  *
@@ -322,13 +336,13 @@ export function sharedPageAddress(
 }
 
 /**
- * [#43302] `members`, the served pages of a bundle that holds a shared page
- * name, with every record page of a served object at the position the page list
- * `pages` has THAT page at: its package's, not the first holder's of the name.
- * So for each object the record route finds the page it opens from the whole
- * list ahead of every other page that would fit, and opens it. A page the
- * navigation names that is no such record page is only read by its name, and
- * keeps its place at the front, in navigation order.
+ * [#43302, #43602] `members`, a bundle's served pages, with every record page
+ * of a served object at the position the page list `pages` has THAT page at: its
+ * package's, not the first holder's of the name, and not the navigation's. So
+ * for each object the record route finds the page it opens from the whole list
+ * ahead of every other page that would fit, and opens it. A page the navigation
+ * names that is no such record page is only read by its name, and keeps its
+ * place at the front, in navigation order.
  */
 export function inPageListOrder<T extends { envelope: unknown }>(
     pages: readonly any[],
@@ -347,6 +361,11 @@ export function inPageListOrder<T extends { envelope: unknown }>(
         .map((member) => ({ member, at: position(member) }))
         .sort((a, b) => a.at - b.at)
         .map(({ member }) => member);
+}
+
+/** [#44842] The protocol face a build reads its members' stored rows ahead through (`@objectstack/metadata-protocol`); optional. */
+interface ItemRowsPrimer {
+    primeItemRows?(request: { items: ReadonlyArray<{ type: string; name: string }> }): Promise<void>;
 }
 
 /** A member the chain could not judge: the whole request answers it. */
@@ -392,6 +411,10 @@ export const BUNDLE_MEMO_PORTS: {
     getObjectItem: { kinds: ['stamp'], by: 'the protocol readings (readServedAnswerStamp); RestServer provides none' },
     serviceProbe: { kinds: ['witness'], by: 'no counter; each probed service name is asked again on a hit' },
     navPruneLogged: { kinds: ['not-read'], by: 'a log de-duplication set' },
+    navDatasetReads: {
+        kinds: ['key', 'stamp'],
+        by: 'the app gate\'s dataset arm: the caller (key), the protocol readings, and the security service with the engine write epoch (readings); a host\'s own analytics admission hook is asked about the caller, and whatever else it reads stands for the age cap at most',
+    },
     isItemOfDisabledPackage: { kinds: ['stamp'], by: 'the protocol item read and registry.isPackageDisabled (enable/disablePackage move registry.revision)' },
     packagelessLayeredReadRefusal: { kinds: ['stamp'], by: 'the protocol readings (readServedAnswerStamp)' },
     requestLocale: { kinds: ['key', 'stamp'], by: 'the Accept-Language header and the resolved locale (key); the i18n default locale under the i18n revision' },
@@ -518,6 +541,13 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                     return answers.filter((a): a is Extract<MetaItemAnswer, { kind: 'serve' }> => a?.kind === 'serve');
                 };
 
+                /** [#44842] Read the stored rows of a wave's members with one statement; each `members` call then finds its own. */
+                const primeRows = async (wave: Readonly<Record<string, readonly string[]>>) => {
+                    await (p as ItemRowsPrimer).primeItemRows?.({
+                        items: Object.entries(wave).flatMap(([type, names]) => names.map((name) => ({ type, name }))),
+                    });
+                };
+
                 // The whole-type lists that NAME candidates: the object list
                 // through the read gate's own source (its execution face, which
                 // carries every field), the view and page lists through the
@@ -544,7 +574,9 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                     // points at another keeps its place in that list (#29680).
                     const listed = await objectList();
                     const inbound = inboundRelationObjects(listed, reach.objects);
-                    const objects = await members('object', inObjectListOrder(listed, [...reach.objects, ...inbound]));
+                    const objectNames = inObjectListOrder(listed, [...reach.objects, ...inbound]);
+                    await primeRows({ object: objectNames });
+                    const objects = await members('object', objectNames);
                     const served = new Set(objects.map((o) => String((o.envelope as { name?: unknown }).name)));
 
                     const viewNames = [...reach.views];
@@ -565,11 +597,9 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                         const { name, item } = o.envelope as { name?: unknown; item?: unknown };
                         return [String(name), packageOf(item)] as const;
                     }));
-                    const sharedPageNames = new Set<string>();
-                    const pageAddress = (name: string) => {
-                        sharedPageNames.add(name);
-                        return sharedPageAddress(pageList, name, { name: appId, packageId: appPackageId }, objectPackages);
-                    };
+                    const pageAddress = (name: string) =>
+                        sharedPageAddress(pageList, name, { name: appId, packageId: appPackageId }, objectPackages);
+                    await primeRows({ view: viewNames, page: pageNames, dashboard: reach.dashboards });
                     const [views, pages, dashboards] = await Promise.all([
                         members('view', viewNames),
                         members('page', pageNames, (type, name) => packagedAnswer(type, name, pageAddress)),
@@ -578,7 +608,7 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                     ]);
                     return {
                         kind: 'bundle', app, objects, views, dashboards,
-                        pages: sharedPageNames.size === 0 ? pages : inPageListOrder(pageList, pages, reach.pages, served),
+                        pages: inPageListOrder(pageList, pages, reach.pages, served),
                     };
                 }, 'Metadata reads');
 

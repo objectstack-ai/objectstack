@@ -48,6 +48,10 @@ vi.mock('../useMetadata', () => ({
 }));
 
 import { PageBlockInspector } from './PageBlockInspector';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 // The inspector's `engine.inspector.*` rows live in `@object-ui/i18n`'s `studio`
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
 // Resident before any case, so the zh rows below read synchronously.
@@ -389,8 +393,8 @@ describe('PageBlockInspector placeholders follow the locale — but only the pro
 
   it('translates element:text and element:button, prose sites no other case here renders', () => {
     renderInspector(pageDraft('element:text'), 'zh-CN');
-    expect(screen.getByPlaceholderText('文本…')).toBeTruthy();
-    expect(screen.queryByPlaceholderText('Text…')).toBeNull();
+    expect(screen.getByPlaceholderText('文本、**加粗**、*斜体*、[链接](/page)')).toBeTruthy();
+    expect(screen.queryByPlaceholderText('Text, **bold**, *italic*, [link](/page)')).toBeNull();
 
     // The second half rendered `ai:input` until objectui#8280 removed that
     // block's panel — the palette never offered it, so the hint it pinned sat

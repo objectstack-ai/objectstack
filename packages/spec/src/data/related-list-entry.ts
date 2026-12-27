@@ -147,8 +147,9 @@ export interface ObjectExtensionRelatedListEntryObject extends RelatedListEntryO
  * [#41411] The bare `relatedLists` entry `'*'`: "the remaining lists here, in
  * default order". It names no list of its own. Every related list the page
  * would show with NO `relatedLists` that no other entry names is drawn at its
- * position, in that default order (registration order, #41409), each as it
- * is drawn there: a group-placed `master_detail` table keeps its tab, a list
+ * position, in that default order (the lists a field group places first, then
+ * the rest, each part in registration order, #41409), each as it is drawn
+ * there: a group-placed `master_detail` table keeps its tab, a list
  * another package brings and does not place lands here. A built-in tab no
  * entry names keeps the position it has with no `relatedLists` (after the
  * related lists; attachments drawn where the object enables files). A record

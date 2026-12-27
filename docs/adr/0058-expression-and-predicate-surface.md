@@ -262,7 +262,7 @@
 > - **One read, reused (D7).** The row set is read once, with the composed AST
 >   the write binds, and serves validation (#3106), the `readonlyWhen` strip
 >   (#3042) and both per-row dispatches. The ruling forbids a second fetch in as
->   many words.
+>   many words. **→ Amended in Amendment II.4 below.**
 >
 > **Why per-row payload COPIES plus a reconciliation rule was rejected.** It is
 > the obvious alternative and it is defeated by a measured fact, so the evidence
@@ -521,6 +521,139 @@
 
 ---
 
+> **Amendment II.4 (2026-12, #44793, maintainer ruling `8050479091`): a
+> predicate write that stores an expression reads its matched rows a second
+> time, under a row lock, and finishes on that read.**
+> _Amends D7 in Addendum II above by ADDITION: the 2026-08 text is left
+> standing as the dated record of what was decided then, carrying a forward
+> pointer to here. This block RECORDS a decision already taken; it takes
+> none._
+>
+> **The ruling.** Record `8050479091` on card #44793 transcribes it: the
+> maintainer chose the option 「允许再读一次」. The predicate path mirrors the
+> by-id fix of #44638.
+>
+> **What D7 said, and why.** One read of the matched rows serves validation,
+> the `readonlyWhen` strip and both per-row dispatches, and a second fetch is
+> refused. The reason on record is cost. #5038 calls it a performance
+> guardrail: one more query for the batch, not one for each row. #5574 lists
+> it under the budget guardrail: the engine already reads the rows for
+> validation, so the hooks reuse them. No card gives another reason.
+>
+> **What was measured since.** The one read is taken before the hooks and
+> holds no lock. Another writer can change a matched row before the
+> statement runs. #44389 measured the first result: `after*` hooks ran for
+> rows the write did not change. #44793 measured the second: a stored
+> expression was worked out from an input the row no longer held. With one
+> matched row on PostgreSQL 16 that happened in 58 of 60 runs, and nothing
+> corrected the row until an input changed again.
+>
+> **The rule now.** D7's read is still the hooks' read. It is taken once,
+> before the first dispatch, with the composed AST the write binds. Beside
+> it, a predicate write may read its matched rows once more, just before its
+> statement, under a row lock. That read runs in the transaction the write
+> is in, or else in one opened for it. This second read has three uses and
+> no other.
+>
+> - **It says which rows the statement writes** (#44389). With `after*`
+>   hooks and several matched rows, the ids that still match are read again
+>   under the lock, and `after*` hooks run for those rows only. In this use
+>   the read carries ids. It feeds no hook, no rule and no stored value.
+> - **It becomes the image of the write when the payload stores an
+>   expression** (#44793). The gate is the final payload, after the hooks
+>   and both read-only strips: it names an input of a stored expression, or
+>   a stored expression field itself (`storesAnExpression`, the gate of the
+>   by-id path). Then the second read carries whole rows, and the rest of
+>   the write uses them: the stored expressions, with their refusal when
+>   rows compute different values, the home amounts, the row check, the
+>   validation rules (their `parent` excepted, below), the roll-up keys, the
+>   statement, and `previous` and `result` of the per-row `after*` dispatch.
+>   A rule that compares an expression with its inputs reads both from one
+>   row.
+> - **It names the rows a predicate delete removes when the delete walks a
+>   cascade** (#34373). This use is older than this amendment and is not
+>   changed by it. The read comes before the walk and carries ids, roll-up
+>   keys and secret columns. It holds the lock where the delete runs in a
+>   transaction on a driver that locks rows. The walk starts from the rows
+>   read, and the delete removes them by id.
+>
+> **Which rows.** The second read binds the same composed AST and the same
+> tenant scope as the first. Up to 500 ids, the most one statement binds, the
+> rows it keeps are among those the first read returned, and the statement
+> writes exactly those. It can drop a row and can never add one. A row that
+> stopped matching is not written and gets no `after*` hook, as #44389
+> already rules. Above 500 ids, and on a federated object, the condition runs
+> alone, as in #44389. A row that came to match before the second read is
+> then read and stored as well, so it is settled and judged with the others,
+> and it gets no hook. A row that comes to match after the second read is
+> not held, and a statement that runs by the condition alone writes it too,
+> with the value computed from the other rows. Its stored expression is then
+> not worked out from its own inputs, and this path leaves that open. A
+> first read that matched nothing is not repeated.
+>
+> **What stays on the first read.** `previous` in `before*`, the
+> `readonlyWhen` strip, the closed-state lock, the key-divergence refusal
+> of Amendment II.3, and the header of the parent each row hangs off. So a
+> rule that reads `parent` gets the header resolved for the row of the first
+> read, beside the row of the second. Where another writer moved a matched
+> row to another master in between, the rule does not see that master. The
+> per-row `after*` `result` is still composed from the row and the payload.
+> It is never read back after the write.
+>
+> **What runs while the rows are held.** Where the second read opens its
+> own transaction, that transaction is short: the `before*` hooks run before
+> it opens, and the `after*` hooks, the roll-up and the event run after it
+> commits. Two things do run under the lock. The write reads other objects
+> there, such as the related record of a rule, and those objects' find
+> hooks run inside the transaction. And a write inside an open transaction
+> locks the rows in that one and holds them until it ends, so its blocking
+> `after*` hooks and the roll-up run meanwhile. Such a transaction is a
+> caller's, or the unit the engine opens for a declared `before*` hook or a
+> declared `after*` hook that can abort the write.
+>
+> **What it costs.** A payload that stores no expression pays nothing: its
+> number of reads does not grow. With the gate open the write pays one more
+> read for the batch, never one for each row. Where #44389 already reads the
+> ids under the lock, that same read carries the rows, and no statement is
+> added. D6's ceiling bounds the read at 10 000 rows wherever per-row hooks
+> run.
+>
+> **Where no lock can be held.** The memory, MongoDB and OData drivers,
+> remote libSQL, a federated object, and an object whose write runs outside
+> a transaction that is open on another datasource. The whole-row read of
+> #44793 is still taken there, without a lock. That closes the time the
+> hooks take. It leaves the moment between that read and the statement. No
+> id read of #44389 follows it, so `after*` hooks run for every row of that
+> read when the count cannot say which were written. For the drivers named
+> and the federated object that is as before. For the last case it is new.
+> The engine admits that case for an append-only system ledger. On a driver
+> that locks rows, such a write took the id read in a transaction of its
+> own, and with a payload that stores an expression it no longer does.
+>
+> **Why the two designs that keep D7's words were not adopted.** The first
+> keeps the second read for the statement alone, compares the inputs with
+> the first read, and refuses the write with `409 CONCURRENT_UPDATE` when
+> one moved. It refuses a whole batch for one moved row. The by-id update of
+> the same row succeeds (#44638), so D5's list of four declared differences
+> would gain a fifth. And where the rows no longer agree, the caller who
+> retries meets the refusal that tells them to update by id anyway. The
+> second design settles the moved rows again from the locked read and leaves
+> the rules and the hooks on the first read. It stores the right value, and
+> it shows every rule and every `after*` hook a result beside inputs the row
+> no longer holds.
+>
+> **Where the contract text lives now.** D7 in
+> `packages/spec/src/data/bulk-write-hook-conformance.ts`, which carries the
+> same amendment. The three uses of the second read are
+> `packages/objectql/src/predicate-write-rows.ts` (#44389), the predicate
+> branch of `packages/objectql/src/engine-update.ts` with
+> `packages/objectql/src/stored-expression-fresh-row.ts` (#44793), and the
+> predicate branch of `packages/objectql/src/engine-delete-and-aggregate.ts`
+> (#34373). No other second read of the matched rows is admitted without a
+> further amendment.
+
+---
+
 ## TL;DR
 
 ObjectStack exposes **~50 authorable declarations** that hold an expression — formulas, visibility/required/readonly predicates, validation rules, hook conditions, flow/edge conditions, sharing-rule conditions, RLS `using`/`check`, action/view/app visibility, notification/ETL/export/sync/connector conditions — and they all funnel through **one authoring primitive** (`ExpressionInputSchema` → `{ dialect: 'cel', source }`, helpers `cel`/`F`/`P`). The authoring surface is already unified and clean.
@@ -645,6 +778,10 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 >   ([#40216](https://github.com/objectstack-ai/objectstack/issues/40216)).** A row an `edit` share or
 >   the record's queue gives that holder gets no stand-in. This bullet is kept in place, not rewritten,
 >   as the dated record; the note below says where it still holds.
+>   ⚠️ **Amended by the Note (2026-12-23) below
+>   ([#40217](https://github.com/objectstack-ai/objectstack/issues/40217)).** A row that holder owns
+>   gets no stand-in either, so the transfer this bullet says is refused is admitted, and the question
+>   it leaves open is ruled.
 >   That holder is kept out of the `allow` term and is admitted by the platform floor, an
 >   authored `using` or the owner term (`owner_id == current_user.id`). With no declared `check`, the
 >   holder's post-image is checked against the same three, floor OR authored `using` OR owner term: the
@@ -678,13 +815,22 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 >   is not held to a policy's `using`, as for a member holding that share or sitting in that queue, and
 >   as the first bullet above says of a row record access admitted. A declared `check` still bounds every
 >   row written.
-> - **The holder's other rows keep the stand-in that carries the owner term.** Any other update by that
+> - **The holder's other rows keep the stand-in that carries the owner term.** ⚠️ **Amended by the Note
+>   (2026-12-23) below ([#40217](https://github.com/objectstack-ai/objectstack/issues/40217)).** A row the
+>   holder owns is no longer one of these rows: it gets no stand-in. This bullet is kept in place, not
+>   rewritten, as the dated record; it still holds of a row the holder does not own.
+>   Any other update by that
 >   holder (a row they own or created, or one only the policy admits) is checked as the second bullet
 >   above says: with no declared `check`, the stored image must match a policy's `using` or remain a row
 >   the holder owns or created. A row the holder owns keeps the rule it had, so the boundary that bullet
 >   names for a transfer of such a row, and the open question on it
 >   ([#40217](https://github.com/objectstack-ai/objectstack/issues/40217)), stay as written.
-> - **An owner or queue change.** On a row only the share or the queue gives the holder, changing its
+> - **An owner or queue change.** ⚠️ **Amended by the Note (2026-12-23) below
+>   ([#40217](https://github.com/objectstack-ai/objectstack/issues/40217)).** On a row the holder owns, an
+>   owner change made under the transfer `modifyAllRecords` implies is no longer judged by the stand-in.
+>   This bullet is kept in place, not rewritten, as the dated record; it still holds of a row the holder
+>   does not own.
+>   On a row only the share or the queue gives the holder, changing its
 >   owner or its queue takes an explicit transfer grant (`allowTransfer`), as for the member. On a row
 >   the policy admits anyway, an owner or queue change made under the transfer `modifyAllRecords` implies
 >   is judged as before, the stand-in included.
@@ -694,6 +840,43 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 > `packages/plugins/plugin-security/src/record-access-beside-authored-update.ts#writeAllowAdmitsRow`.
 > Unchanged: insert, a `public_read_write` object, and a delegated write made for a holder, which gains
 > nothing from the share or the queue.
+>
+> **Note (2026-12-23, [#40217](https://github.com/objectstack-ai/objectstack/issues/40217); built by
+> [#42719](https://github.com/objectstack-ai/objectstack/pull/42719)) — a row a `modifyAllRecords` holder
+> owns gets no stand-in, so the holder may hand it to someone else, whoever created it.** D4 is left as
+> written, and so are the two notes above: the second bullet of the 2026-12-07 note and the second and
+> third bullets of the 2026-12-08 note are amended here by addition, and each carries a pointer to this
+> note. The question those bullets left open is ruled: record
+> [7879726543](https://github.com/objectstack-ai/objectstack/issues/40217#issuecomment-7879726543) on
+> #40217, maintainer sunhaolin, 2026-12-20, verbatim 「都按你的推荐」. The answer the record states: "A
+> Modify All holder may transfer a row they own but did not create, on an object with an authored
+> `update` policy and no check."
+>
+> - **A row the holder owns gets no stand-in.** On an `update` of a `private` or `public_read` object,
+>   the owner term still admits a row whose stored `owner_id` is the holder, as the 2026-12-07 note
+>   says. What changes is the check on its new image: it is no longer held to a policy's `using`, as for
+>   a plain owner and as the 2026-12-08 note says of a row a share or the queue gives the holder.
+> - **So the holder may hand that row to someone else.** The new image names another owner and need not
+>   match any `using`, and the transfer `modifyAllRecords` implies is enough: no explicit `allowTransfer`.
+>   Who created the row does not matter. Once it is handed over, the holder no longer owns it and writes
+>   it again only where something else admits them.
+> - **The holder's other rows keep the stand-in that carries the owner term.** A row they created and no
+>   longer own, or one only the policy admits: with no declared `check`, the stored image must match a
+>   policy's `using` or remain a row the holder owns or created, an owner or queue change included.
+>
+> Unchanged: a declared `check` still bounds every row written, an owned one included. A row only an
+> `edit` share or the queue gives the holder still takes an explicit `allowTransfer` for a change of
+> owner or queue. A row someone else owns, which nothing else admits the holder to, is still refused,
+> taken or handed on. A delegated write keeps the stand-in, whichever side the holder is on. `delete`
+> and insert are as they were. On an object whose declaration does not prove its owner column
+> (`packages/spec/src/data/injected-system-column-provenance.ts#isOwnerAnchorUnprovable`), no row counts
+> as owned here, and the holder keeps the stand-in.
+>
+> By id and by filter alike. Code:
+> `packages/plugins/plugin-security/src/security-plugin-sharing-verdicts.ts#resolveModifyAllRecordAccessBasis`
+> (by id), `packages/plugins/plugin-security/src/security-plugin-sharing-verdicts.ts#modifyAllRecordAccessIds`
+> (by filter), `packages/plugins/plugin-security/src/security-plugin-rls-filter.ts#computeWriteCheckFilter`,
+> `packages/plugins/plugin-security/src/modify-all-owner-delete-term.ts#modifyAllOwnerWriteTerm`.
 
 ### D5 — One fail-policy matrix for the whole expression surface
 

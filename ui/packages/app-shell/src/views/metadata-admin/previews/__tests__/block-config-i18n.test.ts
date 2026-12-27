@@ -77,7 +77,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { BLOCK_CONFIG, type BlockPropField, type PlaceholderSpec } from '../block-config';
+import { BLOCK_CONFIG, CLEARED_OPTION_LABEL, type BlockPropField, type PlaceholderSpec } from '../block-config';
 import { t } from '../../i18n';
 import { uiRoot } from '../../../../../../../scripts/ui-root.mjs';
 // `engine.inspector.pageBlock.*` lives in `@object-ui/i18n`'s `studio`
@@ -158,7 +158,8 @@ function labelSites(): { sites: LabelSite[]; placeholders: PlaceholderSite[] } {
       for (const o of options) {
         sites.push({
           family: 'option',
-          derived: `${PREFIX}.option.${f.name}.${o.value}`,
+          // An option without a value is no word of this field: it has one shared wording.
+          derived: o.value === '' ? CLEARED_OPTION_LABEL : `${PREFIX}.option.${f.name}.${o.value}`,
           stored: o.label,
           where: `${blockType}.${dotted} option=${o.value}`,
         });
@@ -338,8 +339,11 @@ describe('en-US labels are unchanged by the key migration (#3913)', () => {
     // Then SEVEN until objectui#8280: `…placeholder.ai:input.agentName` went
     // with the `ai:input` panel, removed because the palette never offered the
     // block. Same move, same reason — the key left both locale tables with it.
+    //
+    // `element:text.content` is no longer that literal: since objectstack#42846
+    // it shows the inline Markdown the block draws.
     'engine.inspector.pageBlock.placeholder.object-metric.icon': 'lucide icon name',
-    'engine.inspector.pageBlock.placeholder.element:text.content': 'Text…',
+    'engine.inspector.pageBlock.placeholder.element:text.content': 'Text, **bold**, *italic*, [link](/page)',
     'engine.inspector.pageBlock.placeholder.element:button.icon': 'lucide icon name',
     'engine.inspector.pageBlock.placeholder.record:details.sections.name': 'snake_case, e.g. contact_info',
     'engine.inspector.pageBlock.placeholder.record:alert.icon': 'lucide icon name',

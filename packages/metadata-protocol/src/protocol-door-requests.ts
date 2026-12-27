@@ -29,6 +29,15 @@ type SaveMetaItemRequest = {
      */
     inheritedGrantObjects?: readonly string[],
     /**
+     * [#45229] Every object extension the same request writes into the package:
+     * the install's file. An `object_extension` item is judged with them in
+     * place, the ones written after it too, so a roll-up may read a field that
+     * the file adds to the other object. Read by step 8c of
+     * `objectExtensionItemRefusal` and by `summaryReadSaveRefusal`. Set by server code only; no HTTP door
+     * forwards it.
+     */
+    requestObjectExtensions?: readonly unknown[],
+    /**
      * [ADR-0070 D1, ruling record 7408558495 (A2)] The `external.credentialsRef`
      * the datasource admin door has just minted for this write by sealing a
      * secret (`POST /api/v1/datasources`, its `PATCH` with a secret, and the
@@ -55,9 +64,10 @@ type SaveMetaItemRequest = {
     /**
      * This save writes back an item the same step removed from another
      * address (the package move-in), so it carries a definition over and
-     * creates none. Read by the held-name refusal alone
-     * (`protocol-held-name.ts`); every other judge still runs. Set by server
-     * code only; no HTTP door forwards it.
+     * creates none. Read by the held-name refusal (`protocol-held-name.ts`)
+     * and by the per-save announcement of a position, which stands down: the
+     * step runs in one transaction, and its door announces once after it. Every
+     * other judge still runs. Set by server code only; no HTTP door forwards it.
      */
     carriesDefinitionOver?: true,
     /**
@@ -197,16 +207,20 @@ type RollbackMetaItemRequest = {
     /**
      * [ADR-0150 D3/D4, #32905] The package whose row this rollback restores,
      * as the `/layers` read names its package (`?package=` on the REST door).
-     * Read for a type stored per `(package, name)` only (refused `400` on
-     * any other type): its own row, its `.custom` pair's declared override,
+     * Read for a type the history doors address by package only
+     * (`PACKAGE_ADDRESSED_HISTORY_META_TYPES`; refused `400` on any other
+     * type): its own row, its `.custom` pair's declared override,
      * or the package-less row its read falls back to; the version must be
      * that holder's — one attributed to no package, or to the environment,
      * only while it is the name's sole slot. Absent, a name two row slots
      * hold is refused `409` naming every holder, before anything is written,
      * except where the read naming no package serves the row-held base
      * ({@link packagelessRowHeldBaseAddress}): there the base's slot is
-     * restored, as naming the base restores it. A name the bare plain read
-     * refuses is refused `409` the same way. A name one holder holds, named
+     * restored, as naming the base restores it. For a type stored per
+     * `(package, name)`, a name the bare plain read refuses is refused `409`
+     * the same way. [#42948] So is a name an enabled
+     * package ships beside another package's own stored item of it
+     * ({@link refuseRollbackBesideOwnItemHolders}). A name one holder holds, named
      * bare, restores a version of that holder's slot (its own, the
      * environment's, or one attributed to no package); a version recorded as
      * another package's (a holder whose row was deleted) answers `404
@@ -256,6 +270,8 @@ type DeleteMetaItemRequest = {
      * row ({@link packagelessAddress}). [#42323] Beside a disabled package's
      * row, while an enabled package ships the item, it removes the
      * package-unbound row, not the disabled package's ({@link bareRemovalTakesEnvironmentRow}).
+     * [#43341] A disabled package's active row is otherwise never removed so:
+     * refused `409 RESOURCE_CONFLICT`, the remedy the enable.
      * [#23495] A draft discard naming none removes the draft a draft save
      * naming none writes ({@link packagelessDraftAddress}), the one the
      * per-item publish naming none promotes; [#42323] beside a disabled

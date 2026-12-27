@@ -65,12 +65,14 @@ import { isExitSignal } from '../../utils/format.js';
 import MigrateDuplicates, { collectDuplicateIdentifierReport } from './duplicates.js';
 // Paid at collection, not inside a clocked case: the command's schema-migration
 // boot reaches these through dynamic imports (check:test-source-alias).
+import '@objectstack/cloud-connection';
 import '@objectstack/driver-turso';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-security';
 import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This package's root, where oclif reads its own manifest from. */
@@ -262,6 +264,8 @@ describe('#8928 os migrate duplicates — against a really booted stack', () => 
         client,
         // The real pre-flight over the real booted seam — the same call
         // `MigrateDuplicates.run()` makes.
+        installedPackages: null,
+        incomplete: null,
         runtimeIndexPreflight: await collectRuntimeIndexPreflight(exec!, { client }),
       });
     } finally {
@@ -319,14 +323,16 @@ describe('#8928 os migrate duplicates — against a really booted stack', () => 
     // sees that something is blocked without reading every entry.
     expect(produced.summary.runtimeIndexesBlocked).toBe(1);
     expect(produced.summary.runtimeIndexBlockingRows).toBe(2);
-    // `sys_setting` is absent on this fixture; whatever each status, the seven
+    // `sys_setting` is absent on this fixture; whatever each status, the eight
     // indexes (the fifth is the activation ledger's package-less index, the
     // sixth the permission-set grant's, ADR-0150 D4, #32164, the seventh the
-    // connector connection's, ADR-0150 D4, #31699) are all accounted for.
-    expect(produced.runtimeIndexPreflight).toHaveLength(7);
+    // connector connection's, ADR-0150 D4, #31699, the eighth the position
+    // assignment's, #44073) are all accounted for.
+    expect(produced.runtimeIndexPreflight).toHaveLength(8);
     expect(produced.runtimeIndexPreflight.map((entry) => entry.migration)).toContain('ensureUserPermissionSetPackagelessIndex');
     expect(produced.runtimeIndexPreflight.map((entry) => entry.migration)).toContain('ensureConnectorConnectionPackagelessIndex');
-    expect(produced.reportVersion).toBe(2);
+    expect(produced.runtimeIndexPreflight.map((entry) => entry.migration)).toContain('ensureUserPositionUnitlessIndex');
+    expect(produced.reportVersion).toBe(3);
 
     // The whole run — boot included — wrote nothing. If a future change arms a
     // repair on this boot path, THIS is the assertion that says so, before an

@@ -73,14 +73,17 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  cn,
 } from '@object-ui/components';
 import {
   useSafeTranslate,
   declaredUserMessage,
   extractFieldErrors,
   extractWriteErrorMessage,
+  notExecutedSaveMessage,
 } from '@object-ui/react';
-import { isMissingForRequired } from '@object-ui/core';
+import { useObjectTranslation } from '@object-ui/i18n';
+import { isMissingForRequired, missingRequiredParts } from '@object-ui/core';
 import { FieldEditWidget } from './FieldEditWidget.js';
 import type { RequiredWhenPromptField } from './requiredWhenPrompt.js';
 
@@ -146,6 +149,11 @@ function refusalOf(err: unknown): { entries: Array<{ field: string; message: str
   return { entries, fallback: entries.length > 0 ? null : declaredUserMessage(err) ?? extractWriteErrorMessage(err) ?? null };
 }
 
+/** The parts an address field requires; `undefined` on any other field. */
+function requiredPartsOf(f: RequiredFieldsDialogField): readonly string[] | undefined {
+  return (f.def as { requiredParts?: readonly string[] }).requiredParts;
+}
+
 export function RequiredFieldsDialog({
   open,
   fields,
@@ -163,6 +171,7 @@ export function RequiredFieldsDialog({
   submitLabel,
 }: RequiredFieldsDialogProps): React.ReactElement {
   const tt = useSafeTranslate();
+  const { t } = useObjectTranslation();
   // Each change is its own collection, and that is enforced by MOUNTING rather
   // than by a reset effect: hosts render this component only while a change is
   // pending, so cancelling or saving unmounts it and the next change starts
@@ -176,6 +185,8 @@ export function RequiredFieldsDialog({
   const [serverErrors, setServerErrors] = React.useState<Record<string, string>>({});
   const [addedFields, setAddedFields] = React.useState<RequiredFieldsDialogField[]>([]);
   const [footLines, setFootLines] = React.useState<string[]>([]);
+  // The foot lines say "not submitted, try again", not a failure.
+  const [notExecuted, setNotExecuted] = React.useState(false);
   const [sending, setSending] = React.useState(false);
   const busy = !!submitting || sending;
   const submitRef = React.useRef<HTMLButtonElement>(null);
@@ -187,7 +198,10 @@ export function RequiredFieldsDialog({
     seen.add(f.name);
     shown.push(f);
   }
-  const missing = shown.filter((f) => isMissingForRequired(values[f.name]));
+  // An address is also incomplete while it lacks a part its field requires.
+  const isIncomplete = (f: RequiredFieldsDialogField) =>
+    isMissingForRequired(values[f.name]) || missingRequiredParts(requiredPartsOf(f), values[f.name]).length > 0;
+  const missing = shown.filter(isIncomplete);
   // The record every control here resolves its options against
   // (objectstack#37250): the record the prompt judged its fields on (the
   // stored record with the change merged in, carried on each field
@@ -200,7 +214,11 @@ export function RequiredFieldsDialog({
   const liveRecord = React.useMemo(() => ({ ...judged, ...values }), [judged, values]);
 
   const presentRefusal = (err: unknown) => {
-    const { entries, fallback } = refusalOf(err);
+    // The environment was still starting and executed nothing
+    // (objectstack#43218): the values stay, and the foot says so as a warning.
+    const starting = notExecutedSaveMessage(err, t, { button: submitLabel });
+    setNotExecuted(starting !== null);
+    const { entries, fallback } = starting !== null ? { entries: [], fallback: starting } : refusalOf(err);
     const byField: Record<string, string> = {};
     const added: RequiredFieldsDialogField[] = [];
     const lines: string[] = [];
@@ -295,9 +313,11 @@ export function RequiredFieldsDialog({
 
         <div className="flex flex-col gap-4 py-2">
           {shown.map((f) => {
-            const isMissing = isMissingForRequired(values[f.name]);
             const message = serverErrors[f.name]
-              ?? (showErrors && isMissing ? tt('common.required', 'Required') : undefined);
+              ?? (showErrors && isIncomplete(f) ? tt('common.required', 'Required') : undefined);
+            // The address control writes this dialog's own verdict under the
+            // inputs it is about; a server reason still shows below it.
+            const shownByControl = !serverErrors[f.name] && !!requiredPartsOf(f)?.length;
             return (
               // A wrapping `label` gives the control its accessible name
               // implicitly. `FieldEditWidget` does take an `id` (objectui#7009
@@ -311,7 +331,7 @@ export function RequiredFieldsDialog({
               <label key={f.name} className="flex flex-col gap-1.5" data-required-fields-field={f.name}>
                 <span className="text-sm font-medium">
                   {f.label}
-                  <span className="text-destructive ml-0.5" aria-hidden="true">*</span>
+                  <span className="text-destructive ms-0.5" aria-hidden="true">*</span>
                 </span>
                 <FieldEditWidget
                   field={f.def as never}
@@ -334,8 +354,11 @@ export function RequiredFieldsDialog({
                   // the same string as the visible hint below cannot
                   // double-display (objectui#7008).
                   error={message}
+                  // The dialog asks for every field it shows, so the listed
+                  // parts are needed before anything is typed.
+                  {...(requiredPartsOf(f)?.length ? { 'aria-required': true } : null)}
                 />
-                {message && (
+                {message && !shownByControl && (
                   <span className="text-xs text-destructive" data-required-fields-error={f.name}>
                     {message}
                   </span>
@@ -346,7 +369,16 @@ export function RequiredFieldsDialog({
         </div>
 
         {footLines.length > 0 && (
-          <div role="alert" className="flex flex-col gap-1 text-sm text-destructive" data-required-fields-refusal="">
+          <div
+            role="alert"
+            className={cn(
+              'flex flex-col gap-1 text-sm',
+              notExecuted
+                ? 'rounded-md border border-warning/40 bg-warning-subtle px-3 py-2 text-warning-subtle-foreground'
+                : 'text-destructive',
+            )}
+            data-required-fields-refusal=""
+          >
             {footLines.map((line) => <p key={line} className="break-words">{line}</p>)}
           </div>
         )}

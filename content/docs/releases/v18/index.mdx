@@ -90,7 +90,9 @@ Move to 18.0.0 first, then through each minor in order.
 - **Protocol 18.** `PROTOCOL_VERSION` is `18.0.0` for the whole line, so the
   handshake admits `engines.protocol: '^18'` and refuses `'^17'`. The line's
   registered ADR-0087 entries sit on the protocol-18 step, which
-  `os migrate meta --from 17` lists for your sources. Read
+  `os migrate meta --from 17` lists for your sources. Add `--write` only to an
+  app still on 17.x: on an app already on 18 it changes how some flows branch
+  ([why](/docs/releases/v18/18-1#migrate-meta-on-18)). Read
   [Upgrading](/docs/upgrading) before you move an app's declared range.
 - **Two npm channels.** `latest` carries each stable release. `next` carries
   a snapshot of `main`, versioned `0.0.0-next-YYYYMMDDHHMMSS`, proposed daily
@@ -127,22 +129,22 @@ its own upgrade checklist.
 - **[18.4.0](/docs/releases/v18/18-4)** — names held per namespace with
   exact addresses (ADR-0150), a recycle bin, one-way sync-in from a datasource,
   mobile push and declared field renames. 282 of its 1,252 entries are
-  declared breaking: 244 need you to act and 38 are converted by
-  `os migrate meta`. Its
+  declared breaking: 244 need you to act and 38 carry an
+  `os migrate meta` entry. Its
   [upgrade checklist](/docs/releases/v18/18-4#upgrade-checklist) moves an
   18.3.0 app to 18.4.0; it is compiled from the changesets, and its commands
   were run once, on one small app.
 - **[18.3.0](/docs/releases/v18/18-3)** — customization pairs for installed
   packages (ADR-0146), ownership queues, per-organization connector
   credentials and a whole-deployment export. 305 of its 1,379 entries are
-  declared breaking: 264 need you to act and 41 are converted by
-  `os migrate meta`. Its
+  declared breaking: 264 need you to act and 41 carry an
+  `os migrate meta` entry. Its
   [upgrade checklist](/docs/releases/v18/18-3#upgrade-checklist) moves an
   18.2.0 app to 18.3.0, and is compiled from the changesets, not walked.
 - **[18.2.0](/docs/releases/v18/18-2)** — the first release that ships the
   Console and the `@object-ui/*` packages from this repository, at one version
   with `@objectstack/*`. 59 of its 231 changesets are declared breaking: 52
-  need you to act and 7 are converted by `os migrate meta`. Its
+  need you to act and 7 carry an `os migrate meta` entry. Its
   [upgrade checklist](/docs/releases/v18/18-2#upgrade-checklist) moves an
   18.1.0 app to 18.2.0, and is compiled from the changesets, not walked.
 - **[18.1.0](/docs/releases/v18/18-1)** — the first minor, and a minor that

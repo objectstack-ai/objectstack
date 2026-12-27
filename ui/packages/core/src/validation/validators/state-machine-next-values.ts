@@ -149,3 +149,22 @@ export function stateMachineInitialValues(
   }
   return intersect(perRule);
 }
+
+/**
+ * Whether an active `state_machine` validation governs `fieldName`: the field
+ * holds the record's state (objectstack#43804).
+ *
+ * A copy of a record is a new record, so it starts its life over and does not
+ * carry the state the source reached. That holds for a machine that only warns
+ * and for one that judges updates alone, so unlike the two reads above this one
+ * asks neither `severity` nor `events`: it says what the field IS, not which
+ * write the server refuses.
+ */
+export function isStateMachineField(objectSchema: unknown, fieldName: string): boolean {
+  const rules = (objectSchema as { validations?: unknown } | null | undefined)?.validations;
+  if (!Array.isArray(rules)) return false;
+  return rules.some((rule) => {
+    const r = rule as { type?: unknown; field?: unknown; active?: unknown } | null;
+    return !!r && r.type === 'state_machine' && r.field === fieldName && r.active !== false;
+  });
+}

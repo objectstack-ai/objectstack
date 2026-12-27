@@ -175,7 +175,7 @@ describe('ListView record-detail overlay heading (objectui#3426)', () => {
     renderListIn('zh', {});
     await openOverlay();
 
-    expect(screen.getByText('Contacts详情')).toBeInTheDocument();
+    expect(screen.getByText('Contacts 详情')).toBeInTheDocument();
   });
 
   /**

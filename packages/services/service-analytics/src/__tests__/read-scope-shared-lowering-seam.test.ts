@@ -232,9 +232,10 @@ describe('[ADR-0053 D-D1 amended — #5930 step 3] the read scope lowers its fil
         sql: '"t"."signed_at" < ?',
         params: ['2026-03-16'],
       });
-      // The caller's calendar decides the day, and the bound is the day after it.
+      // The caller's calendar decides the day, and the bound is the instant the
+      // day after it starts there (ADR-0053 D-D1 item 11).
       const shanghai = { timezone: 'Asia/Shanghai' } as ExecutionContext;
-      expect(compileScopedFilterToSql(scope, ALIAS, { declaredValueShape, context: shanghai }).params).toEqual(['2026-03-17']);
+      expect(compileScopedFilterToSql(scope, ALIAS, { declaredValueShape, context: shanghai }).params).toEqual(['2026-03-16T16:00:00.000Z']);
     } finally {
       vi.useRealTimers();
     }

@@ -78,10 +78,14 @@ export { getSessionOwnerChangeCount, subscribeSessionOwnerChange } from './Activ
 // emit-only report of the hint `AuthProvider` adopts from (the emitter stays
 // package-internal). The action door (`@object-ui/app-shell`) raises the same
 // hint for a declared action aimed at one of them; it never copies the list.
+// objectstack#43980 — the same pair for the call that changes an organization's
+// name, slug or logo.
 export {
   ACTIVE_ORGANIZATION_MOVING_ENDPOINTS,
+  changesOrganizationDetails,
   movesActiveOrganization,
   notifyActiveOrganizationMayHaveMoved,
+  notifyOrganizationDetailsMayHaveChanged,
 } from './organization-change-events.js';
 export { getUserInitials, CREDENTIAL_PROVIDER_ID } from './types.js';
 export { LINK_PROVIDER_PARAM, refusalReturnURL } from './linkedAccounts.js';

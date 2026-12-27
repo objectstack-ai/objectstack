@@ -46,3 +46,43 @@ describe('validation: `field == null` on insert with omitted field (#1871)', () 
       .not.toThrow();
   });
 });
+
+/**
+ * [#44269] What the publish check credits: a `conditional`'s `when` that tests
+ * the record's own field decides whether the branch runs at all, so an
+ * operator on that field is never reached while it is empty. The check
+ * (`validate-expressions.ts` in `@objectstack/lint`) accepts these rules
+ * because of the readings below, and refuses the last two.
+ */
+describe('validation: a `conditional` whose `when` tests an own nullable field (#44269)', () => {
+  const over = { name: 'over', type: 'script', condition: 'record.a < 1', message: 'A must be at least 1' };
+  const quiet = { name: 'quiet', type: 'script', condition: 'false', message: 'never' };
+  const verdict = (when: string, branches: Record<string, unknown>, data: Record<string, unknown>) => {
+    const rule = { name: 'g', type: 'conditional', message: 'x', when, ...branches };
+    try {
+      evaluateValidationRules({ fields: { a: { type: 'number' } }, validations: [rule] } as any, data, 'insert', {});
+      return 'saved';
+    } catch (e) {
+      const [field] = (e as { fields: Array<{ code: string; message: string; constraint?: { reason?: string } }> }).fields;
+      return field!.constraint?.reason === 'unevaluable' ? 'unevaluable' : field!.message;
+    }
+  };
+
+  for (const [when, branches] of [
+    ['record.a != null', { then: over }],
+    ['!isBlank(record.a)', { then: over }],
+    ['record.a == null', { then: quiet, otherwise: over }],
+  ] as const) {
+    it(`\`${when}\`: an empty field is saved, 0 is refused by the rule itself`, () => {
+      expect(verdict(when, branches, {})).toBe('saved');
+      expect(verdict(when, branches, { a: null })).toBe('saved');
+      expect(verdict(when, branches, { a: 0 })).toBe('A must be at least 1');
+      expect(verdict(when, branches, { a: 5 })).toBe('saved');
+    });
+  }
+
+  it('the other branch, and a test of the optional read, still reach the operator with null', () => {
+    expect(verdict('record.a != null', { then: quiet, otherwise: over }, {})).toBe('unevaluable');
+    expect(verdict('!isBlank(record.?a)', { then: over }, {})).toBe('unevaluable');
+  });
+});

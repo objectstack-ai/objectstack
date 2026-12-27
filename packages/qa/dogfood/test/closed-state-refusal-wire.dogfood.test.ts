@@ -193,6 +193,8 @@ describe('[ADR-0162 D8, D10] the closed-state refusal on the wire', () => {
       expect(a.body.userMessage, `userMessage carries ${value}`).not.toContain(value);
       expect(a.body.error, `error carries ${value}`).not.toContain(value);
     }
+    // [#44310] The fixture closes on `settled`: the sentence does not call that "closed".
+    expect(a.body.userMessage).not.toMatch(/closed/i);
     return a.body.userMessage as string;
   };
 

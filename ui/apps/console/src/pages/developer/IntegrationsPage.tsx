@@ -288,7 +288,7 @@ function IntegrationsPageBody() {
           />
         </CardHeader>
         <CardContent>
-          <pre className="overflow-x-auto rounded bg-muted p-3 font-mono text-xs leading-relaxed">{curl}</pre>
+          <pre dir="ltr" className="overflow-x-auto rounded bg-muted p-3 font-mono text-xs leading-relaxed">{curl}</pre>
         </CardContent>
       </Card>
     </ConsoleColumnPage>

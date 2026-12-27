@@ -58,7 +58,7 @@ const FIRST_SENTENCE =
   + 'built with it could not load them.';
 const FIX = 'Delete the key: `bundled` is the default and the only strategy';
 const MIGRATE_SENTENCE =
-  'Run `os migrate meta --from 17` to list the mechanical edits for the stack manifest case;';
+  'Run `os migrate meta --from 18.2` to list the mechanical edits for the stack manifest case;';
 
 const legal = () => ({
   id: 'com.example.probe',

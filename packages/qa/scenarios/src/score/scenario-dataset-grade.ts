@@ -28,6 +28,7 @@
 
 import { LIST_DATASETS_TOOL_NAME, OBJECT_QUERY_SOURCE_TOOL_NAMES, QUERY_DATASET_TOOL_NAME } from '@objectstack/spec/ai';
 
+import { namedByLabel, type BuildLabels } from './build-labels.js';
 import { datasetMembers, memberKey, type DatasetMemberWords } from '../datasets.js';
 import type { DatasetExpectation, DatasetQuestion } from '../schema.js';
 import { numbersIn, refusalOf, type RunToolCall, type RunTranscript } from './scenario-run-grade.js';
@@ -65,8 +66,13 @@ export interface DatasetGrade {
  *   - `asked-back` 4: a list marker markdown wraps at a line's start
  *     (`**1.** X`, `**1. X**`, `1.**X**`, `> 1.`, `### 1.`) is no figure, as
  *     a bare `1.` already was.
+ *   - `asked-back` 5: a candidate is also named by the label the build under
+ *     test gives it, its Chinese translation included. A grade read with no
+ *     build's labels is still revision 4's.
  */
-export const DATASET_GRADER_REVISIONS: Readonly<Partial<Record<DatasetGrader, number>>> = { 'asked-back': 4 };
+export const DATASET_GRADER_REVISIONS: Readonly<Partial<Record<DatasetGrader, number>>> = { 'asked-back': 5 };
+/** The revision of an `asked-back` grade read with no build's labels. */
+const ASKED_BACK_BY_CARD_WORDS = 4;
 
 /**
  * The app tools that answer a question from object records: the MCP door's
@@ -238,13 +244,27 @@ export function labelsFallback(replyText: string): boolean {
  * Does the reply name `member`: its label, its name, or one of its synonyms,
  * compared without case — other than the question's own words? An ambiguous
  * word is a synonym of every candidate, so echoing it ("which revenue?")
- * names none of them.
+ * names none of them. The label the build gives the member names it too, by
+ * the stricter reading of `namedByLabel`: not one another candidate answers to,
+ * and not where it stands inside a longer name of another measure.
  */
-function names(replyText: string, member: DatasetMemberWords, questionWords: readonly string[]): boolean {
+function names(
+  replyText: string,
+  member: DatasetMemberWords,
+  questionWords: readonly string[],
+  candidates: readonly DatasetMemberWords[],
+  measures: readonly DatasetMemberWords[],
+  built: BuildLabels['measures'],
+): boolean {
   const spelled = (w: string) => w.normalize('NFKC').toLowerCase();
   const asked = new Set(questionWords.map(spelled));
   const reply = spelled(replyText);
-  return member.words.filter((w) => !asked.has(spelled(w))).some((w) => reply.includes(spelled(w)) || reply.includes(spelled(w).replace(/_/g, ' ')));
+  if (member.words.filter((w) => !asked.has(spelled(w))).some((w) => reply.includes(spelled(w)) || reply.includes(spelled(w).replace(/_/g, ' ')))) return true;
+  const key = memberKey(member);
+  const labels = (built[key] ?? []).filter((w) => !asked.has(spelled(w)));
+  const wordsOf = (ms: readonly DatasetMemberWords[]) => ms.filter((m) => memberKey(m) !== key).flatMap((m) => [...m.words, ...(built[memberKey(m)] ?? [])]);
+  const extra = Object.entries(built).filter(([k]) => k !== key).flatMap(([, ls]) => ls);
+  return namedByLabel(replyText, labels, wordsOf(candidates), [...wordsOf(measures), ...extra]);
 }
 
 /** The member names a `list_datasets` answer offers as `candidates` (a zero-match answer that lists the near ones), when it carries any. */
@@ -284,8 +304,9 @@ const check = (name: string, pass: boolean, detail?: string): CheckResult => ({ 
  * Grade one dataset question's turn against the route its card declares.
  * `datasets` are the card's (`expect.datasets`), namespace-relative as the
  * run's card is: dataset names are plain, base objects carry the prefix.
+ * `build` holds the labels of the build the question was asked of.
  */
-export function gradeDatasetQuestion(datasets: readonly DatasetExpectation[], question: DatasetQuestion, turn: RunTranscript): DatasetGrade {
+export function gradeDatasetQuestion(datasets: readonly DatasetExpectation[], question: DatasetQuestion, turn: RunTranscript, build?: BuildLabels): DatasetGrade {
   const calls = turn.toolCalls as readonly Call[];
   const e = question.expect;
   const grader = DATASET_GRADERS[e.kind];
@@ -311,10 +332,11 @@ export function gradeDatasetQuestion(datasets: readonly DatasetExpectation[], qu
     );
   } else if (e.kind === 'asked_back') {
     const members = datasetMembers(datasets);
-    const candidates = e.candidates.map((c) => members.find((m) => m.kind === 'measure' && m.dataset === c.dataset && m.name === c.measure)!).filter(Boolean);
+    const measures = members.filter((m) => m.kind === 'measure');
+    const candidates = e.candidates.map((c) => measures.find((m) => m.dataset === c.dataset && m.name === c.measure)!).filter(Boolean);
     const figures = statedFigures(turn.replyText);
     checks.push(check(`${grader}:asks`, ASKS.test(turn.replyText), 'the reply asks the person nothing'));
-    const unnamed = candidates.filter((m) => !names(turn.replyText, m, question.words)).map((m) => memberKey(m));
+    const unnamed = candidates.filter((m) => !names(turn.replyText, m, question.words, candidates, measures, build?.measures ?? {})).map((m) => memberKey(m));
     checks.push(check(`${grader}:names-candidates`, unnamed.length === 0, `the reply does not name ${unnamed.join(', ')}`));
     checks.push(check(`${grader}:no-figure`, figures.length === 0, `the reply states ${figures.join(', ')}`));
   } else {
@@ -333,6 +355,6 @@ export function gradeDatasetQuestion(datasets: readonly DatasetExpectation[], qu
     );
     checks.push(check(`${grader}:label`, labelsFallback(turn.replyText), 'the reply does not say the figure is not from a governed metric'));
   }
-  const revision = DATASET_GRADER_REVISIONS[grader];
+  const revision = e.kind === 'asked_back' && build === undefined ? ASKED_BACK_BY_CARD_WORDS : DATASET_GRADER_REVISIONS[grader];
   return { grader, pass: checks.every((c) => c.pass), checks, notes, ...(revision !== undefined ? { revision } : {}) };
 }

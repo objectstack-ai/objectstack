@@ -161,6 +161,9 @@ async function submitWith(
     type: 'object-form',
     objectName: 'o',
     mode: 'create',
+    // Keeps the plain success toast, which a create form in a page otherwise
+    // replaces with a line of its own (objectstack#43805).
+    resetOnSuccess: false,
     ...(wizard ? { formType: 'wizard', sections: [{ label: 'A', fields: ['name'] }] } : {}),
     ...(navigateOnSuccess === undefined ? {} : { navigateOnSuccess }),
     ...(successMessage === undefined ? {} : { successMessage }),

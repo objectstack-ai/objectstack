@@ -23,21 +23,14 @@ import {
   SheetDescription,
   Button,
   cn,
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogFooter,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogAction,
-  AlertDialogCancel,
   Skeleton,
   toast,
+  ComputedDefaultsContext,
 } from '@object-ui/components';
 import { Loader2 } from 'lucide-react';
 
 import { SchemaRenderer, useSafeFieldLabel, usePreviewMode } from '@object-ui/react';
-import { createSafeTranslation, useLocalization } from '@object-ui/i18n';
+import { createSafeTranslation, useLocalization, useObjectTranslation } from '@object-ui/i18n';
 import { MasterDetailForm } from './MasterDetailForm';
 import { buildSectionFields as buildSectionFieldsShared } from './sectionFields';
 import { buildFlatFields } from './flatFields';
@@ -67,6 +60,7 @@ import { seedCreateValues } from './schemaDefaults';
 import { createWritePayload } from './writePayload';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
+import { useComputedDefaultsSource } from './useComputedDefaultsSource';
 import { OCC_SAVE_KEPT_EDITING, useOccSave } from './occSave';
 import {
   NO_LOAD_FAILURES,
@@ -79,8 +73,9 @@ import {
 } from './loadFailure';
 import { hasInlineFieldSource, noSubmitTargetError } from './submitTarget';
 import { useRecordInvalidation } from './recordInvalidation';
-import { FormDirtyReportContext } from './formDirtyReport';
-import { useInitialFieldFocus } from './initialFieldFocus';
+import { FormDirtyReportContext, SaveUnknownReportContext } from './formDirtyReport';
+import { CloseGuardAlert } from './CloseGuardAlert';
+import { useRecordFormFocus } from './initialFieldFocus';
 
 // Localized strings for the unsaved-changes guard and, since objectui#11039,
 // the form's own chrome (the default submit and cancel labels, the loading
@@ -220,7 +215,7 @@ export interface DrawerFormSchema {
    */
   submitHandler?: ObjectFormSchema['submitHandler'];
 
-  onSuccess?: (data: any) => void | Promise<void>;
+  onSuccess?: (data: any, outcome?: { openSaved?: boolean }) => void | Promise<void>;
   onError?: (error: Error) => void;
   onCancel?: () => void;
   className?: string;
@@ -277,6 +272,8 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   const uploadGate = useUploadGate();
   const previewMode = usePreviewMode();
   const [objectSchema, setObjectSchema] = useState<any>(null);
+  // The expression defaults a create shows while it is open (objectstack#44589).
+  const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
   const [formData, setFormData] = useState<Record<string, any>>({});
   /**
    * The ONE field-gate step every layout draws through (`gateFormFields`,
@@ -314,6 +311,8 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   // dialog shown when the user tries to close a dirty form.
   const [isDirty, setIsDirty] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  // The master-detail body's save got no answer: every close asks first, Cancel too.
+  const [saveUnknown, setSaveUnknown] = useState(false);
   // OCC-guarded edit save + its conflict dialog (see occSave.tsx).
   const { saveWithOcc, conflictDialog } = useOccSave();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -321,7 +320,12 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   const confirmOnDiscard = schema.confirmOnDiscard !== false;
 
   const isOpen = schema.open !== false;
-  const side = schema.drawerSide || 'right';
+  const { direction } = useObjectTranslation();
+  // A sheet's left and right turn with the page. A side the form names is the side its
+  // author asked for, in every language, so it is turned back.
+  const side = direction === 'rtl' && (schema.drawerSide === 'left' || schema.drawerSide === 'right')
+    ? (schema.drawerSide === 'left' ? 'right' : 'left')
+    : schema.drawerSide || 'right';
 
   // Stable form id so the footer's external submit button can target the
   // inner <form> via the `form` attribute (actions live in the footer, not
@@ -331,8 +335,9 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   // objectui#13219 — the drawer opens on its first editable field, not on the
   // sheet's Close button: the body loads after the sheet content mounts, so
   // Radix's own first-tabbable pick found only Close. The same pair the
-  // record dialog takes (objectui#13130); see `initialFieldFocus.ts`.
-  const initialFieldFocus = useInitialFieldFocus();
+  // record dialog takes (objectui#13130), which also gives focus back to the
+  // control that opened the form (objectstack#44279); see `initialFieldFocus.ts`.
+  const formFocus = useRecordFormFocus(isOpen);
 
   // Per-section LIVE collapse state, keyed by section name or index. Unseeded
   // on purpose: an untoggled section falls back to its declared `collapsed`
@@ -714,12 +719,18 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   // instead of discarding the user's input. `viaCancel` marks the Cancel button.
   const attemptClose = useCallback((viaCancel: boolean) => {
     cancelIntentRef.current = viaCancel;
-    if (confirmOnDiscard && isDirty) {
+    if (saveUnknown || (confirmOnDiscard && isDirty)) {
       setDiscardOpen(true);
     } else {
       finalizeClose();
     }
-  }, [confirmOnDiscard, isDirty, finalizeClose]);
+  }, [confirmOnDiscard, isDirty, saveUnknown, finalizeClose]);
+
+  // Cancel of the master-detail body.
+  const closeMasterDetail = useCallback(() => {
+    if (saveUnknown) attemptClose(false);
+    else schema.onOpenChange?.(false);
+  }, [saveUnknown, attemptClose, schema]);
 
   // Browser-native "leave site?" prompt on tab close / reload while the form
   // is dirty. The in-app guard above only covers Radix close paths (backdrop,
@@ -973,6 +984,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   const subforms = (schema as any).subforms as any[] | undefined;
   const drawerBody = subforms?.length && schema.mode !== 'view' ? (
     <FormDirtyReportContext.Provider value={setIsDirty}>
+    <SaveUnknownReportContext.Provider value={setSaveUnknown}>
     <MasterDetailForm
       schema={{
         type: 'object-master-detail-form',
@@ -984,17 +996,20 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
         submitText: schema.submitText,
         cancelText: cancelLabel,
         details: subforms as any,
-        onSuccess: async (rec: any) => { await schema.onSuccess?.(rec); schema.onOpenChange?.(false); },
+        onSuccess: async (...saved: [any, { openSaved?: boolean }?]) => { await schema.onSuccess?.(...saved); schema.onOpenChange?.(false); },
         onError: schema.onError,
-        onCancel: () => schema.onOpenChange?.(false),
+        onCancel: closeMasterDetail,
       }}
       dataSource={dataSource}
     />
+    </SaveUnknownReportContext.Provider>
     </FormDirtyReportContext.Provider>
   ) : (
     <>
       {closedAffordanceNotice}
-      {renderContent()}
+      <ComputedDefaultsContext.Provider value={computedDefaults}>
+        {renderContent()}
+      </ComputedDefaultsContext.Provider>
     </>
   );
 
@@ -1028,8 +1043,8 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
     >
       <SheetContent
         side={side}
-        onOpenAutoFocus={initialFieldFocus.onOpenAutoFocus}
-        onCloseAutoFocus={initialFieldFocus.onCloseAutoFocus}
+        onOpenAutoFocus={formFocus.onOpenAutoFocus}
+        onCloseAutoFocus={formFocus.onCloseAutoFocus}
         className={cn('overflow-y-auto', className, schema.className)}
         style={widthStyle}
       >
@@ -1096,7 +1111,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
                   disabled={isSubmitting || uploadGate.uploading}
                   className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
                 >
-                  {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                   {uploadGate.uploading ? uploadGate.busyLabel : submitLabel}
                 </Button>
               )}
@@ -1110,24 +1125,14 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
             so the still-open drawer swallowed its button clicks and "Keep
             editing" did nothing. Nesting lets Radix stack the two overlays
             correctly: the alert becomes the topmost layer and its buttons work. */}
-        <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t('form.discardTitle')}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t('form.discardMessage')}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel onClick={() => { cancelIntentRef.current = false; }}>
-                {t('form.keepEditing')}
-              </AlertDialogCancel>
-              <AlertDialogAction onClick={finalizeClose}>
-                {t('form.discard')}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <CloseGuardAlert
+          open={discardOpen}
+          onOpenChange={setDiscardOpen}
+          saveUnknown={saveUnknown}
+          t={t}
+          onKeep={() => { cancelIntentRef.current = false; }}
+          onClose={finalizeClose}
+        />
         {/* Same nesting rationale as the discard guard above: inside
             SheetContent the conflict alert stacks as the topmost Radix layer,
             so its buttons receive clicks while the drawer stays open. */}
@@ -1157,7 +1162,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
  *
  * So the drawer owns its body's wait: the header and the sheet stay, the body
  * shows this placeholder, and the sheet keeps focus until the first field
- * lands (`useInitialFieldFocus`). Distinct from the record READ's loading
+ * lands (`useRecordFormFocus`). Distinct from the record READ's loading
  * line, which `renderContent` draws while the drawer has nothing to draw.
  */
 function DrawerFormBodyPending() {

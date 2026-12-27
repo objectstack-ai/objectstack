@@ -48,6 +48,10 @@
  * keeps the edit staged, with the editor open and Save live for a retry.
  */
 
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act, cleanup } from '@testing-library/react';
@@ -333,6 +337,7 @@ describe('the report builder\'s Save (objectstack#36374, ReportView)', () => {
     await screen.findByTestId('report-builder');
     fireEvent.click(screen.getByTestId('stub-builder-edit'));
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     await waitFor(() => expect(screen.queryByTestId('report-builder')).toBeNull());
     expect(client.value.save).not.toHaveBeenCalled();
   });

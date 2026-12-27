@@ -40,6 +40,9 @@
  *     (S14) mount the shared impact panel, fed with the row the write would
  *     leave, unsaved (the access-impact door a fetch double, down unless a case
  *     serves it); with the door unavailable each dialog still saves.
+ *  9. objectstack#44011 / #44076 — 「添加权限」 puts a new supplemental set in
+ *     「组织定制」 (set up on the first save, never a package question), and a
+ *     colleague's write in between is said in the reader's words.
  *  8. objectstack#42649 — 「添加权限」 offers the hierarchy record scopes only
  *     when discovery says they are enforced, and words the publish gate's
  *     refusal of a stored one.
@@ -62,6 +65,8 @@ import type { AccessImpactAnswer, AccessImpactPerson } from '@objectstack/spec/s
 import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
 import { fill, positionsCopy } from './positionsCopy.js';
+import { ACCESS_WORD_FALLBACK, scopeWordValues } from '../accessVocabularyWords.js';
+import { i18nWithServedMessages, SCOPES_REWORDED } from '../__tests__/accessVocabularyServed.js';
 import { draftPublishDoor, type DraftPublishDoor } from '../../__tests__/draftPublishDoor-37440';
 
 const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN', fetch: vi.fn(), objects: [] as unknown[] }));
@@ -668,6 +673,70 @@ describe('全体成员 and the app suggestions', () => {
   });
 });
 
+describe('an accepted app suggestion an upgrade took out of 全体成员 (objectstack#45238)', () => {
+  /** The definition names the baseline set only: the withheld set is on the record alone. */
+  const withheld = (over: Partial<SuggestedBinding>) =>
+    suggestion({ id: 'w1', status: 'confirmed', deployment_decision: true, in_force: false, ...over });
+
+  it('keeps a card that says it is not in effect and why, and Remove revokes it without claiming anyone loses anything', async () => {
+    api.listSuggestedBindings.mockResolvedValue([withheld({ not_in_force: { kind: 'not_default' } })]);
+    await mount('/everyone/sets');
+    const section = screen.getByTestId('position-suggestions-not-in-force');
+    expect(section).toHaveTextContent(ZH['sets.withheld.title']);
+    const card = within(section).getByTestId('position-set-card');
+    expect(card).toHaveAttribute('data-set', 'crm_export');
+    expect(card).toHaveAttribute('data-in-force', 'false');
+    expect(card).toHaveTextContent('数据导出');
+    expect(within(card).getByTestId('position-set-not-in-force')).toHaveTextContent(ZH['sets.withheld.notDefault']);
+
+    fireEvent.click(within(card).getByTestId('position-set-remove'));
+    const dialog = await screen.findByTestId('position-remove-set-confirm');
+    expect(dialog).toHaveTextContent(ZH['remove.bodyNotInForce']);
+    expect(dialog).not.toHaveTextContent(ZH['remove.whoEveryone']);
+    fireEvent.click(screen.getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(api.dismissSuggestedBinding).toHaveBeenCalledWith('w1'));
+  });
+
+  it('its app switched off while the definition still names the set: one card, under the section that says why', async () => {
+    catalog.positions = POSITIONS.map((p) =>
+      p.name === 'everyone'
+        ? { ...p, permissionSets: ['member_default', 'crm_export'], _grantedPermissionSets: [{ name: 'member_default' }] }
+        : p,
+    );
+    api.listSuggestedBindings.mockResolvedValue([withheld({ not_in_force: { kind: 'not_served' } })]);
+    await mount('/everyone/sets');
+    const cards = screen.getAllByTestId('position-set-card');
+    expect(cards.map((card) => card.getAttribute('data-set'))).toEqual(['member_default', 'crm_export']);
+    expect(screen.getByTestId('position-suggestions-not-in-force')).toContainElement(cards[1]);
+    expect(screen.getAllByTestId('position-set-remove')).toHaveLength(1);
+  });
+
+  it('CONTROL: an acceptance in force draws no such card', async () => {
+    api.listSuggestedBindings.mockResolvedValue([withheld({ in_force: true })]);
+    await mount('/everyone/sets');
+    expect(screen.queryByTestId('position-suggestions-not-in-force')).toBeNull();
+  });
+
+  it.each<[string, SuggestedBinding['not_in_force'], string]>([
+    ['system functions', { kind: 'forbidden_bit', bit: { kind: 'system_permissions', tokens: ['manage_users'] } }, ZH['sets.withheld.system']],
+    ['view or modify all', { kind: 'forbidden_bit', bit: { kind: 'view_modify_all', object: '*' } }, ZH['sets.withheld.viewModifyAll'].replace('{obj}', ZH['ops.allObjects'])],
+    ['all fields', { kind: 'forbidden_bit', bit: { kind: 'view_all_fields', object: 'obj_x' } }, ZH['sets.withheld.viewAllFields'].replace('{obj}', 'obj_x')],
+    ['delete', { kind: 'forbidden_bit', bit: { kind: 'delete_transfer', object: 'obj_x' } }, ZH['sets.withheld.deleteTransfer'].replace('{obj}', 'obj_x')],
+    ['export', { kind: 'forbidden_bit', bit: { kind: 'export', object: 'obj_x' } }, ZH['sets.withheld.export'].replace('{obj}', 'obj_x')],
+    ['a set no app serves', { kind: 'not_served' }, ZH['sets.withheld.notServed']],
+    ['another app', { kind: 'other_package', package_id: 'com.example.unlisted' }, ZH['sets.withheld.otherApp'].replace('{app}', 'com.example.unlisted')],
+    ['no app', { kind: 'other_package', package_id: null }, ZH['sets.withheld.noApp']],
+    ['a refused name', { kind: 'name_refused' }, ZH['sets.withheld.nameRefused']],
+    ['no cause', undefined, ZH['sets.withheld.unknown']],
+    ['a cause this console does not know', { kind: 'later_kind' } as never, ZH['sets.withheld.unknown']],
+  ])('words the cause: %s', async (_what, cause, sentence) => {
+    api.listSuggestedBindings.mockResolvedValue([withheld({ not_in_force: cause })]);
+    await mount('/everyone/sets');
+    const card = within(screen.getByTestId('position-suggestions-not-in-force')).getByTestId('position-set-card');
+    expect(within(card).getByTestId('position-set-not-in-force')).toHaveTextContent(sentence);
+  });
+});
+
 describe('the read-only admin', () => {
   beforeEach(() => {
     held.canWrite = false;
@@ -1238,6 +1307,24 @@ describe('[#41800] an app position adjusted in place', () => {
     expect(door.calls.filter(([d, type]) => type === 'position_extension' && d !== 'getDraft' && d !== 'layered')).toEqual([]);
   });
 
+  it('[#45294] a save that breaks an approval step says so in its one toast, in the server\'s words', async () => {
+    catalog.positions = withAdjustment(none);
+    const finding = {
+      rule: 'flow-decider-write-ungranted', path: 'flows.f.nodes[2]', where: 'flow "f"', message: 'm', hint: 'h',
+      severity: 'warning', userMessage: '「请求审批」的审批人没有编辑权限',
+    };
+    adjustDoor.submit = async () => ({ kind: 'published', advisories: [finding] });
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.warning).mockClear();
+    await mount('/sales_rep/sets');
+    fireEvent.click(screen.getByTestId('position-set-remove'));
+    fireEvent.click(within(await screen.findByTestId('position-save-confirm')).getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(screen.queryByTestId('position-save-confirm')).toBeNull());
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(toast.warning).mock.calls[0][1]).toMatchObject({ description: finding.userMessage });
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it('a refused save stays open with the server\'s sentence', async () => {
     catalog.positions = withAdjustment(none);
     adjustDoor.submit = async () => ({
@@ -1559,7 +1646,7 @@ describe('[#42649] 「添加权限」 offers only the record scopes this deploym
     fireEvent.change(scopeSelect(), { target: { value: 'unit' } });
     add();
     await waitFor(() => expect(adjustDoor.sent).toHaveLength(1));
-    expect(door.liveOf('permission', EXTRA, CUSTOM)).toMatchObject({ objects: { crm_lead: { allowRead: true, readScope: 'unit' } } });
+    expect(door.liveOf('permission', EXTRA, ORG)).toMatchObject({ objects: { crm_lead: { allowRead: true, readScope: 'unit' } } });
   });
 
   it.each<[string, (() => Promise<unknown>) | null]>([
@@ -1579,8 +1666,139 @@ describe('[#42649] 「添加权限」 offers only the record scopes this deploym
     add();
     const copy = positionsCopy(locale);
     const set = fill(copy['single.label'], { position: '销售代表' });
-    expect((await screen.findByTestId('position-single-error')).textContent).toBe(fill(copy['single.scopeNotEnforced'], { set }));
+    const sentence = fill(copy['single.scopeNotEnforced'], { ...scopeWordValues(ACCESS_WORD_FALLBACK), set });
+    await waitFor(() => expect(screen.getByTestId('position-single-error').textContent).toBe(sentence));
     expect(adjustDoor.sent).toEqual([]);
+  });
+
+  it.each(['zh-CN', 'en-US'])('[#43150] the options and the refusal say each scope in the served word (%s)', async (locale) => {
+    held.locale = locale;
+    i18nWithServedMessages(locale, SCOPES_REWORDED);
+    await openDialog(enforced(true));
+    expect([...scopeSelect().options].slice(1).map((o) => o.textContent)).toEqual(['S1', 'S2', 'S3', 'S4', 'S5']);
+    refusePublish('hierarchy-scope-capability-required');
+    add();
+    await waitFor(() => expect(screen.getByTestId('position-single-error').textContent).toMatch(/S2.*S3.*S4.*S1.*S5/));
+    expect(screen.getByTestId('position-single-error').textContent).not.toMatch(/\{|Own|epartment|organization”|本人|本部门|全组织/);
+  });
+
+  describe('[#44011] the supplemental set lands in 「组织定制」, never behind a package question', () => {
+    it('a deployment without the package: it is set up on the save, the set goes there, nobody is asked', async () => {
+      await openDialog(enforced(false));
+      add();
+      await waitFor(() => expect(adjustDoor.sent).toHaveLength(1));
+      expect(env.ensureOrg).toHaveBeenCalledTimes(1);
+      expect(env.ask).not.toHaveBeenCalled();
+      expect(door.liveOf('permission', EXTRA, ORG)).toMatchObject({ objects: { crm_lead: { allowRead: true } } });
+      expect(door.liveOf('permission', EXTRA, CUSTOM)).toBeUndefined();
+    });
+
+    it('the package listed writable: it is used as listed, no ensure', async () => {
+      env.packages = [...PACKAGES, { id: ORG, name: '组织定制', writable: true }];
+      await openDialog(enforced(false));
+      add();
+      await waitFor(() => expect(adjustDoor.sent).toHaveLength(1));
+      expect(env.ensureOrg).not.toHaveBeenCalled();
+      expect(env.ask).not.toHaveBeenCalled();
+      expect(door.liveOf('permission', EXTRA, ORG)).toBeDefined();
+    });
+
+    it('an existing supplemental set stays in its package', async () => {
+      catalog.sets = [...SETS, { name: EXTRA, label: '销售代表 · 补充权限', _packageId: CUSTOM, objects: {} }];
+      door.seedLive('permission', EXTRA, CUSTOM, { name: EXTRA, label: '销售代表 · 补充权限', objects: {} });
+      await openDialog(enforced(false));
+      add();
+      await waitFor(() => expect(adjustDoor.sent).toHaveLength(1));
+      expect(env.ensureOrg).not.toHaveBeenCalled();
+      expect(door.liveOf('permission', EXTRA, CUSTOM)).toMatchObject({ objects: { crm_lead: { allowRead: true } } });
+      expect(door.liveOf('permission', EXTRA, ORG)).toBeUndefined();
+    });
+
+    it.each(['zh-CN', 'en-US'])('the package read-only: nothing written, said in the reader\'s words (%s)', async (locale) => {
+      held.locale = locale;
+      env.packages = [...PACKAGES, { id: ORG, name: '组织定制', writable: false }];
+      await openDialog(enforced(false));
+      add();
+      const copy = positionsCopy(locale);
+      await waitFor(() => expect(screen.getByTestId('position-single-error').textContent).toBe(copy['single.whereReadOnly']));
+      expect(env.ask).not.toHaveBeenCalled();
+      expect(door.liveOf('permission', EXTRA, ORG)).toBeUndefined();
+      expect(adjustDoor.sent).toEqual([]);
+    });
+
+    it('the ensure door refused: its sentence is said, nothing written', async () => {
+      env.ensureOrg = vi.fn(async () => {
+        throw new Error('Setting up packages requires the studio.access permission.');
+      });
+      await openDialog(enforced(false));
+      add();
+      const sentence = fill(ZH['single.whereRefused'], { reason: 'Setting up packages requires the studio.access permission.' });
+      await waitFor(() => expect(screen.getByTestId('position-single-error').textContent).toBe(sentence));
+      expect(env.ask).not.toHaveBeenCalled();
+      expect(adjustDoor.sent).toEqual([]);
+    });
+  });
+
+  describe('[#44076] a colleague\'s write in between is said in the reader\'s words', () => {
+    /** The server's first-write pin sentence, hash and all, as the card quotes it. */
+    const PIN_SENTENCE =
+      'permission/position_sales_rep_extra: this save asserted that no draft row exists (the first-write pin, If-None-Match: * on the REST door), but one does (current is hmac-sha256:47cd3e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1). Send that version as If-Match to save over it, or re-read the item to merge first.';
+
+    it.each(['zh-CN', 'en-US'])('the set write meets a conflict: re-read, the choice kept, no raw sentence (%s)', async (locale) => {
+      held.locale = locale;
+      await openDialog(enforced(false));
+      door.client.save = async () => {
+        throw Object.assign(new Error(PIN_SENTENCE), { status: 409, code: 'METADATA_CONFLICT' });
+      };
+      const readsBefore = listReads.mock.calls.length;
+      fireEvent.change(screen.getByTestId('position-single-object'), { target: { value: 'crm_lead' } });
+      fireEvent.click(screen.getByTestId('position-single-op-edit'));
+      fireEvent.click(screen.getByTestId('position-single-confirm'));
+      const copy = positionsCopy(locale);
+      await waitFor(() => expect(screen.getByTestId('position-single-error').textContent).toBe(copy['single.conflict']));
+      expect(screen.getByTestId('position-single-error').textContent).not.toContain('hmac-sha256');
+      await waitFor(() => expect(listReads.mock.calls.length).toBeGreaterThan(readsBefore));
+      expect((screen.getByTestId('position-single-object') as HTMLSelectElement).value).toBe('crm_lead');
+      expect(screen.getByTestId('position-single-op-edit')).toHaveAttribute('data-state', 'checked');
+      expect(screen.getByTestId('position-single-confirm')).toBeEnabled();
+      expect(adjustDoor.sent).toEqual([]);
+    });
+
+    it('the reference write meets a conflict: the partial sentence says it in words and offers the retry', async () => {
+      await openDialog(enforced(false));
+      adjustDoor.submit = async () => ({
+        kind: 'refused',
+        error: Object.assign(new Error('position_extension/sales_rep changed after it was read'), {
+          status: 409,
+          code: 'RESOURCE_CONFLICT',
+          reason: 'changed_meanwhile',
+        }),
+      });
+      add();
+      const set = fill(ZH['single.label'], { position: '销售代表' });
+      const sentence = fill(ZH['single.partial'], { set, reason: ZH['write.conflict'] });
+      await waitFor(() => expect(screen.getByTestId('position-single-error').textContent).toBe(sentence));
+      expect(screen.getByTestId('position-single-retry')).toBeInTheDocument();
+    });
+
+    it('CONTROL — another refusal keeps the server\'s sentence', async () => {
+      await openDialog(enforced(false));
+      door.client.save = async () => {
+        throw Object.assign(new Error('the set could not be stored'), { status: 500, code: 'INTERNAL_ERROR' });
+      };
+      add();
+      await waitFor(() => expect(screen.getByTestId('position-single-error')).toHaveTextContent('the set could not be stored'));
+    });
+
+    it('a long unbroken word wraps inside the dialog, never widens it', async () => {
+      await openDialog(enforced(false));
+      door.client.save = async () => {
+        throw Object.assign(new Error(PIN_SENTENCE), { status: 500, code: 'INTERNAL_ERROR' });
+      };
+      add();
+      await waitFor(() => expect(screen.getByTestId('position-single-error').textContent).toContain('hmac-sha256'));
+      expect(screen.getByTestId('position-single-error').className).toContain('[overflow-wrap:anywhere]');
+    });
   });
 
   it('CONTROL — a refusal that names another rule as well keeps the server\'s sentence', async () => {

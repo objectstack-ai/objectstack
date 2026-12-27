@@ -62,6 +62,7 @@ import {
 } from '@object-ui/components';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { actionErrorDetail } from '@object-ui/core';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter } from '@object-ui/react';
 import { toast } from 'sonner';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
@@ -77,12 +78,14 @@ import {
   SETUP_POSITIONS_TYPE,
   holdsAccessDirectoryCapability,
 } from '../accessDirectory.js';
+import { HeaderAssistantGroup } from '../HeaderAssistantGroup.js';
 import { useSetupPositions } from '../positions/useSetupPositions.js';
 import { positionLabelOf, setLabelOf, sourceLabel } from '../positions/positionsUi.js';
 import { adjustmentOf, sourceOf } from '../positions/positionsModel.js';
-import { usePositionsCopy } from '../positions/positionsCopy.js';
+import { sentenceGap, usePositionsCopy } from '../positions/positionsCopy.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
 import { showRefusal } from '../positions/ConfirmWriteDialog.js';
+import { SetupAccessFrame, joinNames } from '../positions/setupAccessWords.js';
 import { useAccessOverviewCopy } from './accessOverviewCopy.js';
 import { UpgradeNoticeLink } from '../upgradeNotices/UpgradeNoticeBanner.js';
 import { useUpgradeFindings } from '../upgradeNotices/useUpgradeFindings.js';
@@ -102,6 +105,7 @@ import {
   wideningCopyKind,
   masterOf,
   overviewRows,
+  sharedLabelSources,
   sharingCopyKey,
   unavailabilityCopyKey,
   visibleRows,
@@ -164,7 +168,16 @@ export function positionWhatPath(position: string): string {
   return `${ACCESS_DIRECTORY_PATH}/${SETUP_POSITIONS_TYPE}/${encodeURIComponent(position)}/what`;
 }
 
+/** The page, once the words of the console's language are here. */
 export function AccessOverviewPage(): React.ReactElement {
+  return (
+    <SetupAccessFrame>
+      <AccessOverviewGate />
+    </SetupAccessFrame>
+  );
+}
+
+function AccessOverviewGate(): React.ReactElement {
   const { c } = useAccessOverviewCopy();
   const { systemPermissions } = usePermissions();
   if (!holdsAccessDirectoryCapability(systemPermissions)) {
@@ -181,6 +194,7 @@ export function AccessOverviewPage(): React.ReactElement {
 
 function AccessOverview(): React.ReactElement {
   const { c } = useAccessOverviewCopy();
+  const { t } = useObjectTranslation();
   const adapter = useAdapter() as ObjectStackAdapter | null;
   const canWrite = useCanAuthorMetadata();
   const positionsData = useSetupPositions({ canWrite: false });
@@ -310,10 +324,20 @@ function AccessOverview(): React.ReactElement {
     const el = document.querySelector<HTMLElement>(`[data-testid="access-overview-row"][data-object="${CSS.escape(focus)}"]`);
     el?.scrollIntoView?.({ block: 'center' });
   }, [focus, focusAt]);
-  const labelOf = React.useCallback(
-    (object: string) => rows.find((r) => r.object === object)?.label,
-    [rows],
+  // objectstack#44018 — an object's name wherever its app is not beside it: the
+  // label, with the app's name when another object has the same label.
+  const labelSources = React.useMemo(
+    () => sharedLabelSources(rows, (row) => appLabel(row.packageId, row)),
+    [rows, appLabel],
   );
+  const nameOf = (row: AccessOverviewRow): string => {
+    const source = labelSources.get(row.object);
+    return source === undefined ? row.label : c('object.source', { object: row.label, source });
+  };
+  const labelOf = (object: string): string | undefined => {
+    const row = rows.find((r) => r.object === object);
+    return row && nameOf(row);
+  };
   const goToMaster = (master: string) => {
     setQuery('');
     setFilter('all');
@@ -328,7 +352,7 @@ function AccessOverview(): React.ReactElement {
       const entry = answer.ok ? defaultVisibilityEntryOf(answer.json) : undefined;
       if (entry) {
         applyEntry(entry);
-        toast.success(c('owd.restored', { object: row.label, owd: c(sharingCopyKey(entry.effective)) }));
+        toast.success(c('owd.restored', { object: nameOf(row), owd: c(sharingCopyKey(entry.effective)) }));
       } else {
         toast.error(c('owd.saveFailed', { reason: actionErrorDetail(answer.json, `HTTP ${answer.status}`) }));
       }
@@ -353,7 +377,7 @@ function AccessOverview(): React.ReactElement {
 
   let body: React.ReactNode;
   if (!adapter || read.state === 'loading') {
-    body = <Skeleton className="h-40 w-full" data-testid="access-overview-loading" aria-label={c('loading')} />;
+    body = <Skeleton className="h-40 w-full" data-testid="access-overview-loading" aria-label={t('common.loading', { defaultValue: 'Loading…' })} />;
   } else if (read.state === 'unserved') {
     body = <p className="text-sm text-muted-foreground" data-testid="access-overview-unserved">{c('unserved')}</p>;
   } else if (read.state === 'failed') {
@@ -361,7 +385,7 @@ function AccessOverview(): React.ReactElement {
       <div className="space-y-2" data-testid="access-overview-failed">
         <p className="text-sm text-destructive">{c('failed', { reason: read.message })}</p>
         <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
-          {c('retry')}
+          {positionsC('list.retry')}
         </Button>
       </div>
     );
@@ -370,11 +394,11 @@ function AccessOverview(): React.ReactElement {
     body = (
       <div className="overflow-x-auto rounded-md border">
         <table className="w-full min-w-[640px] text-sm" data-testid="access-overview-table">
-          <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
+          <thead className="bg-muted/40 text-xs text-muted-foreground">
             <tr>
-              <th className="w-[26%] px-3 py-2 font-medium">{c('col.object')}</th>
-              <th className="px-3 py-2 font-medium">{c('col.who')}</th>
-              <th className="w-[26%] px-3 py-2 font-medium">{c('col.default')}</th>
+              <th className="w-[26%] px-3 py-2 text-start font-medium">{c('col.object')}</th>
+              <th className="px-3 py-2 text-start font-medium">{c('col.who')}</th>
+              <th className="w-[26%] px-3 py-2 text-start font-medium">{c('col.default')}</th>
             </tr>
           </thead>
           <tbody>
@@ -442,12 +466,12 @@ function AccessOverview(): React.ReactElement {
                     onClick={() => setSystemOpen((v) => !v)}
                     data-testid="access-overview-system-toggle"
                   >
-                    {systemOpen ? '▾' : '▸'} {c('system.more', { n: folded.length })}
+                    <span className="rtl:inline-block rtl:-scale-x-100">{systemOpen ? '▾' : '▸'}</span> {c('system.more', { count: folded.length })}
                   </button>
                   {systemOpen ? (
                     <div className="mt-1 space-y-1" data-testid="access-overview-system-list">
                       <p className="text-xs text-muted-foreground">{c('system.hint')}</p>
-                      <p className="text-xs text-muted-foreground">{folded.map((r) => r.label).join('、')}</p>
+                      <p className="text-xs text-muted-foreground">{joinNames(folded.map((r) => r.label), c('list.sep'))}</p>
                     </div>
                   ) : null}
                 </td>
@@ -466,17 +490,16 @@ function AccessOverview(): React.ReactElement {
   const optionLabel = (p: (typeof positionOptions)[number]): string => {
     const label = positionLabelOf(p);
     const n = holderCountOf(p.name);
-    if ((labelCounts.get(label) ?? 0) > 1) {
-      const source = sourceLabel(sourceOf(p, positionsData.packages, { position: true }), positionsC);
-      return n === null ? c('byPosition.source', { position: label, source }) : c('byPosition.optionSource', { position: label, source, n });
-    }
-    return n === null ? label : c('byPosition.option', { position: label, n });
+    const name = (labelCounts.get(label) ?? 0) > 1
+      ? c('object.source', { object: label, source: sourceLabel(sourceOf(p, positionsData.packages, { position: true }), positionsC) })
+      : label;
+    return n === null ? name : c('positionOption', { position: name, count: n });
   };
   // objectstack#41687 — the picker groups as the table classifies: the apps,
   // then the platform objects the table shows, then the ones it folds, last.
   const explainObjects: ExplainObjectOption[] = (() => {
     const groups = explainPickerGroups(rows, (row) => appLabel(row.packageId, row), c('app.none'));
-    const option = (app: string) => (row: AccessOverviewRow) => ({ name: row.object, label: row.label, app });
+    const option = (app: string) => (row: AccessOverviewRow) => ({ name: row.object, label: nameOf(row), app });
     return [
       ...groups.apps.flatMap(({ app, rows: list }) => list.map(option(app))),
       ...groups.platform.map(option(c('app.platform'))),
@@ -514,13 +537,14 @@ function AccessOverview(): React.ReactElement {
         ) : null}
         <div className="flex flex-wrap items-start gap-2">
           {renderSidebarExpand ? <div className="shrink-0">{renderSidebarExpand()}</div> : null}
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-56">
             <h1 className="text-lg font-semibold">{c('title')}</h1>
             <p className="text-sm text-muted-foreground">{c('subtitle')}</p>
           </div>
           <Button variant="outline" size="sm" onClick={() => setExplainOpen(true)} data-testid="access-overview-explain">
-            {c('explain')}
+            {c('explain.title')}
           </Button>
+          <HeaderAssistantGroup className="flex h-9 shrink-0 items-center" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Input
@@ -545,7 +569,7 @@ function AccessOverview(): React.ReactElement {
             ))}
           </div>
           <select
-            className="h-8 rounded-md border bg-background px-2 text-sm sm:ml-auto"
+            className="h-8 rounded-md border bg-background px-2 text-sm sm:ms-auto"
             value=""
             onChange={(e) => e.target.value && openPosition(e.target.value)}
             data-testid="access-overview-by-position"
@@ -572,14 +596,14 @@ function AccessOverview(): React.ReactElement {
         <DefaultVisibilityDialog
           open
           onOpenChange={(open) => !open && setEditing(null)}
-          objectLabel={editingRow.label}
+          objectLabel={nameOf(editingRow)}
           entry={editingRow.visibility}
           details={detailsOf(servedObjects, editingRow.object).map((d) => labelOf(d.name) ?? d.label ?? '').filter(Boolean)}
           impactLabels={{ object: (name) => labelOf(name) ?? name, position: positionLabel, set: setLabel }}
           onSaved={(entry) => {
             applyEntry(entry);
             setEditing(null);
-            toast.success(c('owd.saved', { object: editingRow.label, owd: c(sharingCopyKey(entry.effective)) }));
+            toast.success(c('owd.saved', { object: nameOf(editingRow), owd: c(sharingCopyKey(entry.effective)) }));
           }}
         />
       ) : null}
@@ -638,17 +662,17 @@ function WhoCell({
           >
             {positionLabel(position)}
             {adjusted(position) ? (
-              <span className="ml-1 text-violet-700 dark:text-violet-300" data-testid="access-overview-chip-adjusted">
-                {c('chip.adjusted')}
+              <span className="ms-1 [unicode-bidi:isolate] text-violet-700 dark:text-violet-300" data-testid="access-overview-chip-adjusted">
+                {c('adjusted')}
               </span>
             ) : null}
-            {n !== null ? <span className="ml-1 text-muted-foreground">{n}</span> : null}
+            {n !== null ? <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">{n}</span> : null}
           </Link>
         );
       })}
       {row.exceptionHolderCount ? (
         <span className="text-xs text-muted-foreground" data-testid="access-overview-exceptions">
-          {c('exceptions', { n: row.exceptionHolderCount })}
+          {c('exceptions.some', { n: row.exceptionHolderCount })}
         </span>
       ) : null}
     </div>
@@ -692,7 +716,7 @@ function DefaultCell({
       reason = master && label ? (
         <button
           type="button"
-          className="text-left text-xs text-primary underline decoration-dotted underline-offset-2 hover:decoration-solid"
+          className="text-start text-xs text-primary underline decoration-dotted underline-offset-2 hover:decoration-solid"
           onClick={() => onGoToMaster(master)}
           data-testid="access-overview-owd-reason"
           data-reason={entry.reason}
@@ -729,11 +753,11 @@ function DefaultCell({
             className="border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-300"
             data-testid="access-overview-owd-adjusted"
           >
-            {c('owd.adjusted')}
+            {c('adjusted')}
           </Badge>
         ) : null}
         {canChange && entry?.adjustable ? (
-          <Button size="sm" variant="outline" className="ml-auto h-7 px-2 text-xs" onClick={onEdit} data-testid="access-overview-owd-edit">
+          <Button size="sm" variant="outline" className="ms-auto h-7 px-2 text-xs" onClick={onEdit} data-testid="access-overview-owd-edit">
             {c('owd.edit')}
           </Button>
         ) : null}
@@ -746,7 +770,7 @@ function DefaultCell({
               {' · '}
               <button
                 type="button"
-                className="text-left text-primary hover:underline disabled:opacity-50"
+                className="text-start text-primary hover:underline disabled:opacity-50"
                 disabled={restoring}
                 onClick={onRestore}
                 data-testid="access-overview-owd-restore"
@@ -794,7 +818,7 @@ export function DefaultVisibilityDialog({
   impactLabels?: Partial<ImpactLabels>;
   onSaved: (entry: DefaultVisibilityEntry) => void;
 }): React.ReactElement {
-  const { c } = useAccessOverviewCopy();
+  const { c, locale } = useAccessOverviewCopy();
   const [choice, setChoice] = React.useState<string>(entry.effective);
   const [confirmed, setConfirmed] = React.useState(false);
   const [serverAsked, setServerAsked] = React.useState(false);
@@ -871,7 +895,7 @@ export function DefaultVisibilityDialog({
           body.current?.querySelector('input')?.focus();
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('owd.dialog.title', { object: objectLabel })}</DialogTitle>
           <DialogDescription>{c('owd.dialog.intro')}</DialogDescription>
         </DialogHeader>
@@ -906,8 +930,8 @@ export function DefaultVisibilityDialog({
                 />
                 <span className="min-w-0">
                   <span className="font-medium">{c(sharingCopyKey(value))}</span>
-                  {entry.effective === value ? <span className="ml-2 text-xs text-muted-foreground">{c('owd.current')}</span> : null}
-                  {entry.appDefault === value ? <span className="ml-2 text-xs text-muted-foreground">{c('owd.appDefaultTag')}</span> : null}
+                  {entry.effective === value ? <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{c('owd.current')}</span> : null}
+                  {entry.appDefault === value ? <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{c('owd.appDefaultTag')}</span> : null}
                   <span className="block text-xs text-muted-foreground">
                     {c(value === 'private' ? 'owd.desc.private' : value === 'public_read' ? 'owd.desc.public_read' : 'owd.desc.public_read_write')}
                   </span>
@@ -928,13 +952,14 @@ export function DefaultVisibilityDialog({
             >
               <p>
                 {widensCurrent ? <b>{c('owd.widening')}</b> : null}
+                {widensCurrent ? sentenceGap(locale) : null}
                 {sentences
                   .filter((key) => key !== 'owd.change.external')
-                  .map((key) => c(key, { object: objectLabel }))
-                  .join(' ')}
+                  .map((key) => c(key, { object: objectLabel, owd: c(sharingCopyKey(choice)) }))
+                  .join(sentenceGap(locale))}
               </p>
               {details.length > 0 ? (
-                <p>{c(widensCurrent ? 'owd.change.detailsWiden' : 'owd.change.detailsTighten', { details: details.join(c('explain.list')), object: objectLabel })}</p>
+                <p>{c(widensCurrent ? 'owd.change.detailsWiden' : 'owd.change.detailsTighten', { details: joinNames(details, c('list.sep')), object: objectLabel })}</p>
               ) : null}
               {sentences.includes('owd.change.external') ? <p>{c('owd.change.external')}</p> : null}
             </div>

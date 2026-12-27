@@ -25,6 +25,8 @@
  *   (the same turn with a part that parses) draws the card.
  * - A turn without the part renders as before.
  * - The part is not kept for a history or cache rebuild (live only).
+ * - objectstack#45717 — a redraw that gives the answer another id keeps each
+ *   row's result, for the version that was published and in its own turn.
  */
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -329,5 +331,41 @@ describe('objectstack#38983 — Publish on the card, pinned to the version the t
       fireEvent.click(within(invoice).getByTestId('draft-review-publish'));
     });
     expect(within(invoice).getByTestId('draft-review-publish-result')).toHaveTextContent('Not published (NETWORK_ERROR): Network down');
+  });
+});
+
+describe('objectstack#45717 — a redraw of the thread keeps what was published', () => {
+  const draft = (version: string) => ({ ...LIST.drafts[0], version });
+  const answer = (id: string, turnId: string, version = 'v1') => ({
+    ...turn([draftReviewPart({ drafts: [draft(version)] })]),
+    id,
+    turnId,
+  });
+  const offered = () => screen.queryAllByTestId('draft-review-publish').length;
+  const results = () => screen.queryAllByTestId('draft-review-publish-result').map((r) => r.getAttribute('data-result'));
+
+  it('a publish still running when the answer is drawn anew ends on the new card', async () => {
+    let done = (_result: DraftReviewPublishResult) => {};
+    const onPublishDraft = vi.fn(() => new Promise<DraftReviewPublishResult>((resolve) => { done = resolve; }));
+    const { rerender } = render(<ChatbotEnhanced messages={[question, answer('live', 't1')]} onPublishDraft={onPublishDraft} />);
+    fireEvent.click(screen.getByTestId('draft-review-publish'));
+    rerender(<ChatbotEnhanced messages={[question, answer('stored', 't1')]} onPublishDraft={onPublishDraft} />);
+    expect(screen.getByTestId('draft-review-publish')).toBeDisabled();
+    await act(async () => done({ kind: 'published' }));
+    expect(results()).toEqual(['published']);
+    expect(offered()).toBe(0);
+  });
+
+  it('a newer version of the draft, and the same draft in another turn, are offered', async () => {
+    const onPublishDraft = vi.fn(async () => ({ kind: 'published' }) as const);
+    const { rerender } = render(<ChatbotEnhanced messages={[question, answer('a1', 't1')]} onPublishDraft={onPublishDraft} />);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('draft-review-publish'));
+    });
+    expect(results()).toEqual(['published']);
+    rerender(<ChatbotEnhanced messages={[question, answer('a1', 't1', 'v2')]} onPublishDraft={onPublishDraft} />);
+    expect([results(), offered()]).toEqual([[], 1]);
+    rerender(<ChatbotEnhanced messages={[question, answer('a1', 't1'), answer('b1', 't2')]} onPublishDraft={onPublishDraft} />);
+    expect([results(), offered()]).toEqual([['published'], 1]);
   });
 });

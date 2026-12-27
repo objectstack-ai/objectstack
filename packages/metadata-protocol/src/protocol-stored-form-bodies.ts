@@ -40,6 +40,7 @@
 
 import { PROJECTED_FORM_SOURCE_KEY } from '@objectstack/spec/ui';
 import { containerRelease, correctedFormSteps, type StoredFormPlace, type StoredFormServing } from './protocol-form-reads.js';
+import type { ShippedFormPair } from './protocol-shipped-form-pair.js';
 import type { StoredFormAddress, StoredFormAddressPlan, StoredFormDestination, StoredFormRowRef } from './protocol-stored-form-migration.js';
 import { servedInvalidVerdict } from './protocol-stored-view-selection.js';
 
@@ -184,7 +185,7 @@ function doorOf(type: string, name: string, packageId: string | undefined): stri
 
 function actionFor(
     plan: StoredFormAddressPlan & { outcome: 'move' | 'keep' }, path: string, object: unknown, lists: readonly string[],
-    serving: StoredFormServing, readOnly: boolean,
+    serving: StoredFormServing, readOnly: boolean, shipped: ShippedFormPair | undefined,
 ): string {
     const row = plan.served;
     if (plan.outcome === 'keep' && row.type === 'form') {
@@ -213,6 +214,7 @@ function actionFor(
     const steps = correctedFormSteps({
         name: row.name,
         ...(row.packageId !== undefined ? { packageId: row.packageId, readOnly } : {}),
+        ...(shipped !== undefined ? { shipped } : {}),
         holds: row.grain === 'expansion' ? 'container' : 'item',
         ...(typeof object === 'string' && object !== '' ? { object } : {}),
         lists: lists.length > 0,
@@ -236,12 +238,15 @@ function listsOf(place: StoredFormPlace): string[] {
  * caller knows of the server that will take each printed action.
  * `readOnly`: whether a row's package takes no save, which decides how a
  * container keeps its list views; without it, every package is taken to take one.
+ * `shippedForm`: the pair a corrected form of a name goes into where an
+ * installed package ships that name (`shippedFormPairOf`).
  */
 export function storedFormBodyRefusals(
     forms: readonly StoredFormAddressPlan[],
     places: readonly StoredFormPlace[],
     serving: StoredFormServing = 'unknown',
     readOnly: (row: StoredFormRowRef) => boolean = () => false,
+    shippedForm: (name: string) => ShippedFormPair | undefined = () => undefined,
 ): StoredFormBodyRefusal[] {
     const out: StoredFormBodyRefusal[] = [];
     const seen = new Set<string>();
@@ -267,7 +272,7 @@ export function storedFormBodyRefusals(
             path: verdict.path,
             message: verdict.message,
             action: actionFor(plan, verdict.path, (body as Record<string, unknown> | undefined)?.object, listsOf(place),
-                serving, readOnly(row)),
+                serving, readOnly(row), shippedForm(row.name)),
         });
     }
     return out;

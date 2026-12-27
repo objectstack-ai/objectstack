@@ -336,6 +336,7 @@ export type {
   ChatSource as ChatbotEnhancedSource,
   ChatbotLabels,
   ChatTable,
+  ToolDecisionSentence,
   ToolDecisionState,
 } from './ChatbotEnhanced';
 

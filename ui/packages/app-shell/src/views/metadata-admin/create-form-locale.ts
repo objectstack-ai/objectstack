@@ -6,8 +6,8 @@
  *
  * ## The gap
  *
- * A type that registers a `createSchema` (`./anchors.ts`: `hook`, `page`,
- * `view`, `action`) renders its new-item form from that flat schema, with no
+ * A type that registers a `createSchema` (`./anchors.ts`: `hook`, `webhook`,
+ * `page`, `view`, `action`) renders its new-item form from that flat schema, with no
  * form layout. Its field titles, help lines and select options were English
  * literals in the schema, so a zh admin opening Studio → 页面 → 新建 read
  * "Object", "Kind", "Human-readable page title." and the raw page types
@@ -27,7 +27,8 @@
  * THAT name, so the two cannot disagree ({@link SHARED_OPTION_NAMES}): the page
  * type reads the page EDIT form's own option names (`getPageForm`, the spec's
  * `pageForm` under this console's zh overlay), and a view's list layout reads
- * the view-type names every view control shares (`viewTypeLabel`).
+ * the view-type names every view control shares (`viewTypeLabel`). A webhook's
+ * HTTP method is a protocol word, so its value is its name in every language.
  *
  * in `en` AND `zh`: the console owns these words, so English is a catalogue
  * row like any other, and the schema in `./anchors.ts` keeps only the shape
@@ -42,7 +43,7 @@
  *    schema (the issue banner's field names, the machine-name hint) sees what
  *    it saw before;
  *  - `formField` — the row's presentation in the reader's language: `label`,
- *    `helpText`, and `options` for an enum. `SchemaForm`'s flat rows read it
+ *    `helpText`, and `options` for an enum or an array of one. `SchemaForm`'s flat rows read it
  *    through `./flat-row-field-spec.ts`, as they read the property's `widget`.
  *    Its source label is stamped with the English title
  *    (`./field-source-label.ts`), so the machine-name hint is judged on the
@@ -83,11 +84,18 @@ export const SHARED_OPTION_NAMES: Readonly<
 > = {
   'page.type': (value, locale) => pageFormOptionName('type', value, locale),
   'view.kind': (value, locale) => viewTypeLabel(value, locale),
+  'webhook.method': (value) => value,
 };
 
 /** The catalogue key of one create-form string. */
 export function createFormKey(type: string, field: string, leaf: 'label' | 'help' | `option.${string}`): string {
   return `engine.createForm.${type}.${field}.${leaf}`;
+}
+
+/** The values `prop` offers: a select's own `enum`, or a multi-select's `items.enum`. */
+export function createFormOptionValues(prop: JsonProp): string[] {
+  const own = prop.enum ?? (prop.items as JsonProp | undefined)?.enum;
+  return Array.isArray(own) ? own.map(String) : [];
 }
 
 /** One property, localized: English in `title`/`description`, the reader's words in `formField`. */
@@ -96,7 +104,7 @@ function localizeProperty(type: string, field: string, prop: JsonProp, locale: s
   const sourceHelp = tOptional(createFormKey(type, field, 'help'), 'en') ?? (prop.description as string | undefined);
   const label = tOptional(createFormKey(type, field, 'label'), locale) ?? sourceLabel;
   const helpText = tOptional(createFormKey(type, field, 'help'), locale) ?? sourceHelp;
-  const values = Array.isArray(prop.enum) ? (prop.enum as unknown[]).map(String) : [];
+  const values = createFormOptionValues(prop);
   const shared = SHARED_OPTION_NAMES[`${type}.${field}`];
   const named = values.map((value) => ({
     value,

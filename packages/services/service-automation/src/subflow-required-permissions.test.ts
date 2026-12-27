@@ -78,7 +78,7 @@ const ELEVATED_CHILD_PARENT = parentOf('srp_elevated_child_parent', { type: 'sub
 const GATED_USER_CHILD_PARENT = parentOf('srp_gated_user_child_parent', { type: 'subflow', config: { flowName: GATED_USER_CHILD.name } }, 'system');
 const ELEVATED_CHILD_MAP_PARENT = parentOf('srp_elevated_child_map_parent', { type: 'map', config: { collection: ['a'], flowName: ELEVATED_CHILD.name } }, 'system');
 
-/** A parent that pauses on a timer before it starts the gated child, so the child starts in a resumed segment. */
+/** A parent that pauses on a signal before it starts the gated child, so the child starts in a resumed segment. */
 const PAUSING_PARENT = {
     name: 'srp_pausing_parent',
     label: 'Pausing parent',
@@ -86,7 +86,7 @@ const PAUSING_PARENT = {
     runAs: 'system',
     nodes: [
         { id: 'start', type: 'start', label: 'Start', config: {} },
-        { id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'timer', timerDuration: 'PT1H' } },
+        { id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'signal', signalName: 'released' } },
         { id: 'call', type: 'subflow', label: 'Call', config: { flowName: CHILD.name } },
         { id: 'end', type: 'end', label: 'End' },
     ],

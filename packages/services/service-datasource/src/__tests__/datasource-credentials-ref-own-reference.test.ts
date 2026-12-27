@@ -14,14 +14,18 @@
  *    it names, before anything is written. The credential arrives as `secret`
  *    and the door binds it; that reference is the only one a create stores.
  *  - **update** — the record keeps the reference it already holds unless a
- *    supplied `secret` rewraps it. A patch that names any other reference never
- *    reaches the stored record.
+ *    supplied `secret` rewraps it. A patch that names any other reference is
+ *    refused before anything is written ([#42847]: it used to be dropped under
+ *    a `200`); one that repeats the record's own is no change, and accepted.
  *
  * The harness is the service's own config seam, so each case reads exactly
  * what the door persisted, bound, removed and registered.
  */
 
 import { describe, expect, it } from 'vitest';
+// Loaded at module top, so no clocked case pays the source's first dynamic import
+// (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/driver-sql';
 import {
   DatasourceAdminService,
   type DatasourceAdminServiceConfig,
@@ -156,24 +160,50 @@ describe('#27722 — a create may not carry a stored credential reference', () =
 describe('#27722 — an update keeps its own reference and stores no other', () => {
   const OWN_REF = 'sys_secret:sec_own';
 
-  it('keeps the record\'s own reference when a patch names another', async () => {
+  it('refuses a patch that names another reference, and the record keeps its own', async () => {
     const { service, stored, secrets, ops } = makeHarness([
       { ...DRAFT, origin: 'runtime', external: { credentialsRef: OWN_REF } },
     ]);
 
-    await service.updateDatasource('reporting', { external: { credentialsRef: OTHER_REF } });
+    await expect(
+      service.updateDatasource('reporting', { external: { credentialsRef: OTHER_REF } }),
+    ).rejects.toMatchObject({ details: { reason: 'not_editable', keys: ['external.credentialsRef'] } });
 
+    expect(ops).toEqual([]);
     expect(stored('reporting')?.external?.credentialsRef).toBe(OWN_REF);
-    expect(ops).not.toContain(`removeSecret:${OTHER_REF}`);
     expect(secrets.get(OTHER_REF)).toBe('other-credential');
   });
 
-  it('stores no reference on a record that holds none when a patch names one', async () => {
+  it('refuses one on a record that holds no reference, and still stores none', async () => {
     const { service, stored } = makeHarness([{ ...DRAFT, origin: 'runtime' }]);
 
-    await service.updateDatasource('reporting', { external: { credentialsRef: OTHER_REF } });
+    await expect(
+      service.updateDatasource('reporting', { external: { credentialsRef: OTHER_REF } }),
+    ).rejects.toMatchObject({ details: { reason: 'not_editable' } });
 
     expect(stored('reporting')?.external?.credentialsRef).toBeUndefined();
+  });
+
+  it('answers the same whatever reference is named, and never echoes it', async () => {
+    const { service } = makeHarness([{ ...DRAFT, origin: 'runtime', external: { credentialsRef: OWN_REF } }]);
+    const answers = await Promise.all([OTHER_REF, 'sys_secret:sec_no_such_row', ''].map((ref) =>
+      service.updateDatasource('reporting', { external: { credentialsRef: ref } }).then(
+        () => 'accepted',
+        (err: Error & { details?: unknown }) => JSON.stringify([err.message, err.details]),
+      )));
+
+    expect(new Set(answers).size).toBe(1);
+    expect(answers[0]).not.toContain('sys_secret:');
+  });
+
+  it('accepts a patch that repeats the record\'s own reference: it asks for no change', async () => {
+    const { service, stored } = makeHarness([
+      { ...DRAFT, origin: 'runtime', external: { credentialsRef: OWN_REF } },
+    ]);
+
+    await service.updateDatasource('reporting', { label: 'Renamed', external: { credentialsRef: OWN_REF } });
+
+    expect(stored('reporting')).toMatchObject({ label: 'Renamed', external: { credentialsRef: OWN_REF } });
   });
 
   it('replaces its own reference only with the one a supplied secret is sealed under', async () => {
@@ -181,11 +211,14 @@ describe('#27722 — an update keeps its own reference and stores no other', () 
       { ...DRAFT, origin: 'runtime', external: { credentialsRef: OWN_REF } },
     ]);
 
-    await service.updateDatasource(
+    await expect(service.updateDatasource(
       'reporting',
       { external: { credentialsRef: OTHER_REF } },
       { value: 'rotated-credential' },
-    );
+    )).rejects.toMatchObject({ details: { reason: 'not_editable' } });
+    expect(ops).toEqual([]);
+
+    await service.updateDatasource('reporting', {}, { value: 'rotated-credential' });
 
     const ref = stored('reporting')?.external?.credentialsRef;
     expect(ref).toMatch(/^sys_secret:sec_minted_/);

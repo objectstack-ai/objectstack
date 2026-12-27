@@ -11,7 +11,8 @@ import { IN_APP_MESSAGE_ROUTE, IN_APP_MESSAGE_TOPIC_DESCRIPTOR, registerInAppMes
 import { MY_PREFERENCES_ROUTE, registerMyPreferencesRoutes } from './my-preferences-routes.js';
 import { NOTIFICATION_TEMPLATE_PREVIEW_ROUTE, registerNotificationTemplatePreviewRoutes } from './notification-template-preview-routes.js';
 import { resolveMessagingCaller, type MessagingCallerSources } from './messaging-request-caller.js';
-import type { PreferenceOptionsEngine } from './preference-options.js';
+import { flowTopicNameSources, readFlowTopicNames } from './flow-topic-names.js';
+import type { NotifyStep, PreferenceOptionsEngine } from './preference-options.js';
 import type { NotificationTopicI18n } from './notification-topic-registry.js';
 import { MessagingService } from './messaging-service.js';
 import type { MessagingChannel } from './channel.js';
@@ -47,6 +48,7 @@ import {
     type PlacementHookEngine,
 } from './notification-template-placement.js';
 import { NotificationTextRenderer, type NotificationTextI18n } from './notification-text.js';
+import { installInboxOrganizationReadGate, type InboxOrganizationReadGateEngine } from './inbox-organization-read-gate.js';
 import { installInboxReaderLocale, type InboxReaderLocaleEngine } from './inbox-reader-locale.js';
 import { convertWildcardPreferenceUsers } from './preference-user-conversion.js';
 import { convertLegacyNoneDigestsOnce } from './preference-digest-conversion.js';
@@ -86,6 +88,19 @@ import { SysNotification } from '@objectstack/platform-objects/audit';
  */
 function bootSchemaSyncSkipped(engine: IDataEngine): boolean {
     return (engine as unknown as { skipSchemaSync?: unknown }).skipSchemaSync === true;
+}
+
+/**
+ * Whether the engine's boot schema sync already covered `objectName`, so
+ * asking the driver again would only repeat its reads. `ObjectQLPlugin.init()`
+ * publishes the answer on the engine instance beside `skipSchemaSync`
+ * (`schemaSyncCovers`; `@objectstack/objectql`'s `schema-sync-coverage.ts`
+ * says when it is yes), and it is probed the same way: an engine nothing
+ * published it on covers nothing.
+ */
+function bootSchemaSyncCovered(engine: IDataEngine, objectName: string): boolean {
+    const { schemaSyncCovers } = engine as unknown as { schemaSyncCovers?: (name: string) => unknown };
+    return typeof schemaSyncCovers === 'function' && schemaSyncCovers(objectName) === true;
 }
 
 /**
@@ -555,6 +570,16 @@ export class MessagingServicePlugin implements Plugin {
             );
         }
 
+        // [ADR-0093 D8.1] A notice of an organization is served to a current
+        // member of it, at the data door as at the inbox door. See
+        // inbox-organization-read-gate.ts.
+        if (this.options.registerInbox && !installInboxOrganizationReadGate(engine as InboxOrganizationReadGateEngine | undefined)) {
+            ctx.logger.warn(
+                '[messaging] no ObjectQL engine with a middleware registry: a read of inbox rows at the data door is not '
+                + "narrowed to the organizations the reader is a member of; the inbox routes' reads are",
+            );
+        }
+
         // [#32240] A keyed inbox row reads in the READER's request language:
         // the same renderer delivery uses, re-rendering the row's stored keys
         // on a read that carries a locale. See inbox-reader-locale.ts.
@@ -827,6 +852,7 @@ export class MessagingServicePlugin implements Plugin {
                     soleWriter: this.options.dispatchSoleWriter,
                     logger: ctx.logger,
                     textRenderer,
+                    recipients: service.resolver,
                 });
                 this.dispatcher.start();
                 ctx.logger.info(
@@ -954,6 +980,8 @@ export class MessagingServicePlugin implements Plugin {
             },
             registeredTopics: (locale: string | undefined) =>
                 service.notificationTopics.render(optional<NotificationTopicI18n>('i18n'), locale),
+            flowTopicNames: (steps: readonly NotifyStep[], locale: string | undefined) =>
+                readFlowTopicNames(flowTopicNameSources(optional), steps, locale),
         };
         registerPreferenceOptionsRoutes(http, { ...callerSources, ...optionSources });
         ctx.logger.info(`[messaging] preference options list mounted at GET ${PREFERENCE_OPTIONS_ROUTE}`);
@@ -998,6 +1026,13 @@ export class MessagingServicePlugin implements Plugin {
      * Creating the tables at kernel:ready makes a new env consistent from the
      * start. Idempotent (the driver only creates a table when absent), so it is
      * safe on every boot; per-object failures are isolated.
+     *
+     * An object the engine's own boot sync covered in this boot
+     * (`bootSchemaSyncCovered`) is not synced again: the repeat changes nothing
+     * and, on a remote driver, costs three sequential round trips per object.
+     * What is left is what that sync missed: an object registered or extended
+     * after it, one a later datasource took over, and one whose DDL was
+     * refused, which is tried once more and reported if it is refused again.
      *
      * [#22985] A failed provision is reported at `error`, once per object
      * ({@link provisionFailureLine}): the boot completes and the deployment
@@ -1056,7 +1091,7 @@ export class MessagingServicePlugin implements Plugin {
         for (const obj of objects) {
             const name = (obj as { name: string }).name;
             try {
-                await sync.call(engine, name);
+                if (!bootSchemaSyncCovered(engine, name)) await sync.call(engine, name);
             } catch (err) {
                 // A DURABILITY degradation, so `error` (AGENTS.md "Degradation
                 // log levels"): the boot completes and the deployment looks

@@ -306,6 +306,9 @@ const OBJECT_LITERAL_CENSUS: ReadonlyArray<readonly [type: string, text: string,
   // objectstack#41947: a setting's key. `{}` names no key and no row carries a
   // `namespace` here, so it draws the text cell's face too.
   ['setting-ref', '[Object]', false],
+  // objectstack#45905: a job's stored name. `{}` names no job, so it draws the
+  // text cell's face too.
+  ['job-ref', '[Object]', false],
   // objectstack#31217: the sharing-rule object picker's key, the same default
   // text face as `object-ref`.
   ['shareable-object-ref', '[Object]', false],
@@ -384,6 +387,7 @@ const POPULATED_CENSUS: ReadonlyArray<readonly [type: string, value: unknown]> =
   ['queue-ref', 'weixiu_zu'],
   ['sharing-rule-ref', 'srule_eu_accounts'],
   ['setting-ref', 'fiscal_year_start'],
+  ['job-ref', 'sharing_passed_dates_recompute'],
   ['position-ref', 'sales_manager'],
   ['permission-ref', 'admin_full_access'],
   ['filter-condition', '{"priority":"urgent"}'],

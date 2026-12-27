@@ -9,6 +9,7 @@ export { ProjectDetailPage } from './project-detail.page.js';
 export { TaskWorkbenchPage } from './task-workbench.page.js';
 export { TaskTriagePage } from './task-triage.page.js';
 export { ActiveProjectsPage } from './active-projects.page.js';
+export { EmployeesPage } from './employees.page.js';
 export { TaskDetailPage } from './task-detail.page.js';
 export { InvoiceDocumentPage } from './invoice-document.page.js';
 export { ReviewQueuePage } from './review-queue.page.js';

@@ -12,7 +12,7 @@ import React, { useEffect } from 'react';
 import type { ObjectGridSchema, DataSource, DependsOnInput, ViewData } from '@object-ui/types';
 import { useDataInvalidation, type OwnWrites } from '@object-ui/react';
 import { recordCurrencyReadField } from '@object-ui/i18n';
-import { resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
+import { definitionsInHand, relatedReadFields, resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, ownRowDeleteField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
 import type { usePermissions } from '@object-ui/permissions';
 import { findParamsSignature } from './objectGridQuery';
 import { normalizeColumns } from './objectGridColumns';
@@ -91,7 +91,7 @@ export function useObjectGridRowLoad({
   groupingProjectionKey, predicateProjectionKey, schemaFilter, schemaFilterRefusal, schemaSort,
   schemaPagination, schemaPageSize, serverPage, setServerPage, headerSort, querySearchTerm,
   searchFieldsKey, serverGroupedFetch, groupingNeedsHeaderQuery, fetchWindow, setGroupRowQuery,
-  ownWrites,
+  ownWrites, relatedTargets,
 }: {
   schema: ObjectGridSchema;
   dataSource: DataSource | undefined;
@@ -132,6 +132,8 @@ export function useObjectGridRowLoad({
   setGroupRowQuery: GroupingDecisions['setGroupRowQuery'];
   /** objectstack#35685 — this grid's own cell saves, which redraw their row themselves. */
   ownWrites?: OwnWrites | null;
+  /** The objects the related columns read from: a save of their records re-reads the rows too. */
+  relatedTargets: readonly string[];
 }) {
   // objectui#10035 — the refresh input this grid had none of, so a host could
   // show it a write only by remounting it (AGENTS.md #8's corollary: refresh
@@ -145,7 +147,8 @@ export function useObjectGridRowLoad({
   // re-render for nothing.
   // objectstack#35685 — a cell save this grid redraws from its own answer is
   // not a reason to read every row again (`OwnWrites`).
-  const invalidationNonce = useDataInvalidation(hasInlineData ? undefined : objectName, undefined, ownWrites);
+  const invalidationNonce = useDataInvalidation(
+    hasInlineData || !objectName ? undefined : [objectName, ...relatedTargets], undefined, ownWrites);
 
   // --- Unified async data loading effect ---
   // Combines schema fetch + data fetch into a single async flow with AbortController.
@@ -546,12 +549,11 @@ export function useObjectGridRowLoad({
                   .filter((f) => passesProjectionGate(f))
               : [];
             // objectstack#37891 — the object's `highlightFields` (ADR-0085).
-            // A phone draws each row as a card whose amount and subtitle are
-            // those fields, in that order, whether or not a column shows them,
-            // so a list showing `unit_price` but not `total_price` still has
-            // the total to put in the amount slot. Asked whatever the viewport,
-            // like the name field: a width change must not refetch. Fetched,
-            // never drawn as columns. The same two gates as the name field.
+            // The phone card of a list that declares no columns reads them
+            // (objectstack#45792), and an empty `columns` still sends this
+            // projection. Asked whatever the viewport, like the name field: a
+            // width change must not refetch. The same two gates as the name
+            // field.
             const declaredHighlights = (resolvedSchema as { highlightFields?: unknown } | undefined)?.highlightFields;
             const highlightFields = declared && Array.isArray(declaredHighlights)
               ? declaredHighlights
@@ -559,9 +561,18 @@ export function useObjectGridRowLoad({
                   .filter((f) => isProjectableField(f, declared as Record<string, unknown>))
                   .filter((f) => passesProjectionGate(f))
               : [];
+            // ADR-0148 D2 — the owner, where the caller may delete only the rows
+            // they own: the row menu and the bulk Delete tell their rows by it.
+            // The same two gates as the harvests above.
+            const ownerField = ownRowDeleteField({ objectSchema: resolvedSchema, objectName, perms, userId: perms?.userId });
+            const ownerFields = ownerField && declared
+              ? [ownerField]
+                  .filter((f) => isProjectableField(f, declared as Record<string, unknown>))
+                  .filter((f) => passesProjectionGate(f))
+              : [];
             // A UNION, never an append: a grouping field that IS also a column
             // must not produce a duplicate `$select` entry.
-            const extraFields = [...predicateFields, ...groupingFields, ...concurrencyFields, ...rowColorFields, ...deadlineFields, ...lockOperandFields, ...referenceViaFields, ...dependsOnFields, ...nameFields, ...highlightFields, ...recordCurrencyFields, ...quantityUnitFields];
+            const extraFields = [...predicateFields, ...groupingFields, ...concurrencyFields, ...rowColorFields, ...deadlineFields, ...lockOperandFields, ...referenceViaFields, ...dependsOnFields, ...nameFields, ...highlightFields, ...recordCurrencyFields, ...quantityUnitFields, ...ownerFields];
             const withHarvestedFields = (list: any[]): any[] => {
               if (extraFields.length === 0) return list;
               const names = new Set(list.map((f: any) => columnIdentity(f)));
@@ -585,11 +596,12 @@ export function useObjectGridRowLoad({
             // carries this `$select`, and a server that refuses unknown select
             // keys answered INVALID_FIELD in every group. For a `fields` entry
             // that is already a name, `columnIdentity` hands it back unchanged.
+            //
+            // `columnRequestFields` is that reader plus the related column: a
+            // `<lookup>.<field>` entry asks for its lookup, which the `$expand`
+            // below resolves, and the gate judges the lookup.
             const projectFieldNames = (entries: unknown[]): string[] =>
-              entries
-                .filter(passesProjectionGate)
-                .map((entry) => columnIdentity(entry))
-                .filter((v): v is string => !!v);
+              columnRequestFields(entries, declared).filter(passesProjectionGate);
             // objectstack#34898 — a field only the DRAFT declares is never
             // asked of the door. Under the console's draft preview the object
             // definition carries it (marked `_draftOnly`), while the door judges
@@ -783,9 +795,9 @@ export function useObjectGridRowLoad({
             : [];
           // objectstack#34898: a draft-only relation is not expanded either —
           // the door judges `$expand` names against the published object too.
-          // objectstack#41073 — the fields a phone card draws whether or not a
-          // column shows them, its `highlightFields` body lines and its
-          // declared name-field title, are expanded as `$select` asks for them
+          // objectstack#41073 — the fields a phone card may draw beyond the
+          // columns handed over, the `highlightFields` of a list that declares
+          // none and its declared name-field title, are expanded as `$select` asks for them
           // above: a reference among them otherwise arrived as its bare id and
           // the card's lookup line read the id where the table read the name.
           // `ListView`'s `expandFields` carries the same arm.
@@ -800,6 +812,11 @@ export function useObjectGridRowLoad({
           ).filter(expandReadable).filter((f) => !refersToDraftOnly(f, draftOnly));
           if (expand.length > 0) {
             params.$expand = expand;
+            // Of each related record, only what the grid draws of it.
+            const expandFields = relatedReadFields({
+              objectDef: resolvedSchema, expand, columns: expandColumns, definitionOf: definitionsInHand(dataSource),
+            });
+            if (expandFields) params.$expandFields = expandFields;
           }
 
           // [objectui#7189] Server-grouped: no flat window is fetched. The

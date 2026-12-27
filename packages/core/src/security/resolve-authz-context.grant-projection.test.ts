@@ -350,10 +350,10 @@ describe('[#43392] the prelude\'s position read names the columns the resolver d
       ] },
   ];
 
-  it('the position read names exactly position, organization_id, valid_from and valid_until', async () => {
+  it('the position read names exactly position, organization_id, valid_from, valid_until and business_unit_id', async () => {
     const { projections } = await resolveBoth('u1', tablesWith([assignment('p_active')]), { tenantId: ORG_A, nowMs: T0 }, catalog);
     const reads = projections.filter((p) => p.object === 'sys_user_position').map((p) => [...(p.fields as string[])].sort());
-    expect(reads).toEqual([['organization_id', 'position', 'valid_from', 'valid_until']]);
+    expect(reads).toEqual([['business_unit_id', 'organization_id', 'position', 'valid_from', 'valid_until']]);
   });
 
   describe.each(POSITION_FIXTURES)('$name', ({ assignments, tenantId, held }) => {
@@ -395,7 +395,7 @@ describe('[#42697] the organization-wide sys_user_position reads name the column
     ],
   };
   const catalog = { ...definitions, positions: [{ name: 'sales_rep', permissionSets: ['tools'] }, { name: 'analyst', permissionSets: ['reports'] }] };
-  const COLUMNS = ['organization_id', 'position', 'user_id', 'valid_from', 'valid_until'];
+  const COLUMNS = ['business_unit_id', 'organization_id', 'position', 'user_id', 'valid_from', 'valid_until'];
   const projectionOf = (projections: Projections) =>
     projections.filter((p) => p.object === 'sys_user_position').map((p) => [...(p.fields as string[])].sort());
 

@@ -79,6 +79,12 @@ concurrency:
   group: docs-drift-check-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.after || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Every git transfer here is cut under 500000 bytes/s for 120 s, so checkout's own
+# retry runs. The reasons and the price: the header above lint.yml's `env:` block.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
+
 jobs:
   docs-drift:
     name: Flag docs affected by code changes

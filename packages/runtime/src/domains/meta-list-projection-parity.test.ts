@@ -225,6 +225,11 @@ const STORE: Record<string, any[]> = {
     field: [{ name: 'lead.score', label: 'Score', type: 'number' }, { name: 'rating', label: 'Rating', type: 'text' }],
     job: [{ name: 'lead_pull', label: 'Lead pull', pull: { mapping: 'lead_feed' } }, { name: 'sweep', label: 'Sweep' }],
     skill: [{ name: 'lead_skill', label: 'Lead skill', context: 'lead_brief', tools: ['get_record_context'], instructions: SKILL_SECRET }],
+    // Served to a caller `/packages` admits, each skill inside as the skill door serves it.
+    package: [{
+        name: 'com.example.crm', status: 'installed', enabled: true,
+        manifest: { id: 'com.example.crm', name: 'CRM', version: '1.0.0', type: 'app', skills: [{ name: 'lead_skill', label: 'Lead skill', instructions: SKILL_SECRET }] },
+    }],
     translation: [{ name: 'crm_zh', locale: 'zh-CN', objects: { lead: { label: '线索' } } }],
 };
 
@@ -274,6 +279,8 @@ const BUNDLE: Record<string, any> = {
         pages: { home: { label: '首页' } },
         positions: { sales_rep: { label: '销售代表' } },
         permissions: { crm_sales_user: { label: '销售用户' } },
+        // A declared queue's label.
+        queues: { intake: { label: '受理队列' } },
         reports: { opps_by_stage: { label: '各阶段商机' } },
         // [#26690] A doc book's title and section titles.
         books: { help_center: { label: '帮助中心', groups: { start: { label: '开始' } } } },
@@ -1108,6 +1115,7 @@ const ITEM_CELLS: readonly string[] = [
     '/meta/dashboard/ops', '/meta/dashboards/ops',
     '/meta/page/home', '/meta/action/close_case', '/meta/dataset/pipeline', '/meta/picklist/industry', '/meta/flow/on_lead', '/meta/api/crm_served',
     '/meta/position/sales_rep', '/meta/permission/crm_sales_user', '/meta/report/opps_by_stage',
+    '/meta/queue/intake', '/meta/queues/intake',
     '/meta/mapping/lead_feed', '/meta/mappings/lead_feed',
     '/meta/form/lead.web_intake', '/meta/forms/lead.web_intake',
     // [#40942] Served without its `instructions` to a caller holding neither
@@ -1116,6 +1124,8 @@ const ITEM_CELLS: readonly string[] = [
     // [#42472] Served without the names of the extended object the caller
     // cannot read (ADR-0106 D1).
     '/meta/object_extension/invoice_ext', '/meta/object_extensions/invoice_ext',
+    // A package: refused to a caller `/packages` refuses, one answer for the rest.
+    '/meta/package/com.example.crm',
 ];
 const ITEM_TYPE_AXIS = new Set(ITEM_CELLS.map((c) => singular(c.split('/')[2])));
 const ITEM_CALLERS = ['holder', 'non-holder', 'builder', 'author'] as const satisfies readonly CallerName[];

@@ -29,6 +29,9 @@ import '@objectstack/lint';
 import { MetadataClient } from '@object-ui/data-objectstack';
 import { createRuntimeMetadata, isRuntimeCreateNotSaved, viewEnvelope } from './runtime-metadata-persistence';
 import { useRuntimeCreateApp } from './objectViewViewCrud';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), {
@@ -57,7 +60,7 @@ function stubPageFetch(listed: boolean) {
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url === '/api/v1/packages') {
+      if (url === '/api/v1/packages/summary') {
         const packages = listed
           ? [{ manifest: { id: 'com.example.crm', name: 'CRM', version: '4.0.0', scope: 'project' }, writable: false }]
           : [];

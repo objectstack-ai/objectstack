@@ -43,7 +43,8 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { addAppEntryClick, useAddAppEntries, useMayAddApp, type AddAppEntry } from '../../hooks/useAddAppEntries.js';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
 import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
-import { appAddressSegment } from '../../utils/appRoute.js';
+import { isRightToLeft } from '../../layout/consoleSidebarRail.js';
+import { appAddressSegment, appIdentityKey } from '../../utils/appRoute.js';
 import { isProductApp } from '../../utils/homePath.js';
 import { isWorkbenchApp } from '../workbenchApp.js';
 import { LauncherAppIcon } from '../home/HomeAppsStrip.js';
@@ -87,10 +88,14 @@ export interface AllAppsCell {
   col: number;
 }
 
+/** Left and right swapped, for a grid laid out right to left. */
+const MIRRORED_KEY: Readonly<Record<string, string>> = { ArrowLeft: 'ArrowRight', ArrowRight: 'ArrowLeft' };
+
 /**
  * Where an arrow key moves from `at` in a grid whose rows are `rowLengths`
  * long (each group's tiles wrapped at {@link ALL_APPS_COLUMNS}, then one row
- * per 「Add app」 door). Left and Right walk the reading order across rows; Up
+ * per 「Add app」 door). Left and Right walk the reading order across rows (the
+ * caller swaps the two in a right-to-left page); Up
  * and Down keep the column, clamped to a shorter row. `null` means the move
  * leaves the grid: Up from the first row (back to the search field), or any
  * move past either end.
@@ -185,9 +190,11 @@ export function WorkbenchAllAppsPanelContent({
     if (!attr || !event.key.startsWith('Arrow')) return;
     event.preventDefault();
     const [row, col] = attr.split(':').map(Number);
-    const next = allAppsGridMove(rowLengths, { row, col }, event.key);
+    // Right to left, the next tile is on the left.
+    const key = isRightToLeft(event.currentTarget) ? (MIRRORED_KEY[event.key] ?? event.key) : event.key;
+    const next = allAppsGridMove(rowLengths, { row, col }, key);
     if (next) focusCell(next);
-    else if (event.key === 'ArrowUp' || (event.key === 'ArrowLeft' && row === 0 && col === 0)) searchRef.current?.focus();
+    else if (key === 'ArrowUp' || (key === 'ArrowLeft' && row === 0 && col === 0)) searchRef.current?.focus();
   };
 
   const appHref = (app: any) => `/apps/${appAddressSegment(routeApps as any[], app) ?? app.name}`;
@@ -197,14 +204,15 @@ export function WorkbenchAllAppsPanelContent({
       {apps.map((app, index) => {
         const label = appLabel(app);
         const cell = `${firstRow + Math.floor(index / ALL_APPS_COLUMNS)}:${index % ALL_APPS_COLUMNS}`;
+        const key = appIdentityKey(routeApps as any[], app);
         return (
-          <li key={app.name} className="min-w-0">
+          <li key={key} className="min-w-0">
             <Link
               to={appHref(app)}
               title={label}
               onClick={onNavigate}
               {...{ [CELL_ATTR]: cell }}
-              data-testid={`workbench-all-apps-app-${app.name}`}
+              data-testid={`workbench-all-apps-app-${key}`}
               className={cn(DOCK_TILE_CLASSES, 'w-full outline-none focus-visible:ring-2 focus-visible:ring-ring')}
             >
               <LauncherAppIcon app={app} boxClassName={DOCK_ICON_BOX_CLASSES} glyphClassName="size-[22px]" />

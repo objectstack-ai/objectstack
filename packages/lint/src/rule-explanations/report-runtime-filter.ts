@@ -27,6 +27,24 @@ export const REPORT_FILTER_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const REPORT_FILTER_FIELD_VIRTUAL_EXPLANATION: RuleExplanation = {
+  rule: 'report-filter-field-virtual',
+  covers: 'why a report cannot filter on a formula field',
+  paragraphs: [
+    'A `formula` field is computed when a record is read and has no stored column, so the dataset query ' +
+      'refuses a filter that names one (`400 INVALID_FIELD`). A report\'s `runtimeFilter` is part of that ' +
+      'query on every open, so every reader sees the error and no numbers.',
+    'An error at `os validate`, `os build` and the runtime publish door. Judged wherever ' +
+      '`report-filter-field-unknown` judges a key that resolves: the report\'s own `runtimeFilter` and each ' +
+      'joined block\'s, a bare key and a dotted path ending on a related object\'s formula. A bare key names ' +
+      'the object\'s field first, so a dimension of the same name does not make it filterable. An object of ' +
+      'another package that this stack does not carry is not judged.',
+    'To fix it, filter on the stored fields the formula reads, or keep the value in a stored field written ' +
+      'when its sources change and filter on that. When a dimension of the same name reads a stored field, ' +
+      'write that field\'s path as the key (`batch.expires_on`).',
+  ],
+};
+
 // The pairing rule lives in `@objectstack/spec/kernel`'s `customization-package.ts`
 // (`customizationNamespace`, `MAX_CUSTOMIZATION_BASE_NAMESPACE_LENGTH`,
 // `CUSTOMIZATION_NAMESPACE_SUFFIX`); `rule-explanations.test.ts` holds the
@@ -165,7 +183,8 @@ export const FIELD_LABEL_DUPLICATE_EXPLANATION: RuleExplanation = {
       '`owner_id` column the platform adds to every user-owned object (served as "Owner" in English and under ' +
       'its translated label in other languages).',
     'Compared: the fields the object serves, that is its own fields plus every `objectExtensions` field of the ' +
-      'same stack, and the columns the platform injects on it (`owner_id` and the `created_*` / `updated_*` ' +
+      'same stack, each under the label an extension\'s `fieldPatches` leave it with, and the columns the platform ' +
+      'injects on it (`owner_id` and the `created_*` / `updated_*` ' +
       'audit columns; the organization, business-unit and queue columns are hidden). A field you declare under ' +
       'one of those names replaces the injected column. A field with `hidden: true` is not compared, and a field ' +
       'with no label is drawn under its unique name and is not compared either.',
@@ -178,11 +197,11 @@ export const FIELD_LABEL_DUPLICATE_EXPLANATION: RuleExplanation = {
     'An error at `os build`, `os validate`, `os lint` and the metadata publish door. At the door a write of ' +
       'another object is never refused for a clash a stored object carries, while saving the object itself is ' +
       'refused until its clash is fixed. An `object_extension` publish is refused for a clash the fields it ' +
-      'adds create on the object it extends, two of its own fields included, judged on that object as it will be served, and never for one ' +
+      'adds or the labels it patches create on the object it extends, two of its own fields included, judged on that object as it will be served, and never for one ' +
       'the object already carried, nor for what is left of one after the extension took a field out of it. ' +
       'Nothing on the boot path runs the rule, so an installed app keeps ' +
       'loading. To fix it, give each ' +
-      'visible field its own label (in the translation bundle too, when only a translation clashes; the publish ' +
+      'visible field its own label (a patched one in the `fieldPatches` entry that sets it; in the translation bundle too, when only a translation clashes; the publish ' +
       'door reads no bundle, the build does), set ' +
       '`hidden: true` on the field readers should not see, or drop the duplicate and use the platform\'s column.',
   ],

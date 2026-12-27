@@ -10,7 +10,7 @@ import * as React from 'react';
 import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, LookupValuePicker, Skeleton } from '@object-ui/components';
 import { ChevronDown, X, Plus } from 'lucide-react';
 import type { ListViewSchema } from '@object-ui/types';
-import { isMultiValueField, normalizeFilterOperator } from '@objectstack/spec/browser-safe';
+import { isMultiValueField, isViewFilterFieldReference, normalizeFilterOperator } from '@objectstack/spec/browser-safe';
 import { ComponentRegistry } from '@object-ui/core';
 import { useSafeFieldLabel, useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 // THE GATE the maintainer ruled onto `@object-ui/fields`' surface
@@ -310,10 +310,34 @@ function normalizeTabPresets(tabs: any[]): Array<{ id: string; label: string; fi
 }
 
 /**
+ * The control styles a stored block can name. The AUTHORING type (ADR-0053)
+ * only admits dropdown/tabs; stored metadata still carries the spec-deprecated
+ * `toggle`, which must keep rendering (ADR-0047 §3.4a).
+ */
+type UserFilterElement = 'dropdown' | 'tabs' | 'toggle';
+
+/**
+ * The style of a block that names none: the default the spec declares on
+ * `UserFiltersSchema.element` and `ObjectUserFiltersSchema.element`. A view
+ * saved in Studio is served as it was stored, without the parse that would
+ * fill it in, so its readers apply it here (objectstack#43571). Written out,
+ * not read off the schema: `@objectstack/spec/ui` would put the schema graph
+ * on the list's first load. `user-filter-arity-spec-parity.test.tsx`
+ * holds it equal to both schemas.
+ */
+export const DEFAULT_USER_FILTER_ELEMENT = 'dropdown' satisfies UserFilterElement;
+
+/** A user-filter block's control style, every reader's one way to ask it. */
+function userFilterElement(config: UserFiltersProps['config']): UserFilterElement {
+  return (config.element as UserFilterElement | undefined) ?? DEFAULT_USER_FILTER_ELEMENT;
+}
+
+/**
  * UserFilters — Airtable Interfaces-style filter bar.
  *
- * Renders one of three modes based on `config.element`:
- * - **dropdown**: field-level dropdown selector badges
+ * Renders one of three modes based on the block's control style
+ * ({@link userFilterElement}):
+ * - **dropdown**: field-level dropdown selector badges, the default
  * - **tabs**: named filter preset tab bar
  * - **toggle**: on/off toggle buttons per field
  */
@@ -330,10 +354,7 @@ export function UserFilters({
   onSelectionsChange,
   ref,
 }: UserFiltersProps) {
-  // The AUTHORING type (ADR-0053) only admits dropdown/tabs; stored metadata
-  // still carries the spec-deprecated `toggle`, which must keep rendering
-  // (ADR-0047 §3.4a) — hence the wider comparand.
-  switch (config.element as 'dropdown' | 'tabs' | 'toggle') {
+  switch (userFilterElement(config)) {
     case 'dropdown':
       return (
         <DropdownFilters
@@ -404,7 +425,7 @@ function countRows(rows: any[] | undefined, field: string): ReadonlyMap<string, 
  * count.
  */
 export function countedFilterFields(config: UserFiltersProps['config'] | undefined, objectDef: any): string[] {
-  if (config?.element !== 'dropdown') return [];
+  if (!config || userFilterElement(config) !== 'dropdown') return [];
   const counted = (config.fields ?? []).filter(f => f.showCount);
   if (counted.length === 0) return [];
   const defs = objectDef?.fields;
@@ -633,6 +654,76 @@ function startingSelections(
 }
 
 /**
+ * A dropdown bar's selection as query conditions. Condition shape per control
+ * kind (#2942): a `range` lowers to >=/<= bounds, `text` to a contains query;
+ * option controls keep the historical `in` set.
+ */
+function dropdownConditions(
+  selection: DropdownSelection,
+  controlKinds: Map<string, (typeof FILTER_CONTROL_KINDS)[string] | undefined>,
+): Array<[string, string, unknown]> {
+  return Object.entries(selection).flatMap(([field, values]) => {
+    if (values.length === 0) return [];
+    switch (controlKinds.get(field)) {
+      case 'range': {
+        const [from, to] = values as [unknown?, unknown?];
+        const bounds: Array<[string, string, unknown]> = [];
+        if (from !== undefined && from !== '') bounds.push([field, '>=', from]);
+        if (to !== undefined && to !== '') bounds.push([field, '<=', to]);
+        return bounds;
+      }
+      case 'text': {
+        const query = String(values[0] ?? '').trim();
+        return query ? [[field, 'contains', query] as [string, string, unknown]] : [];
+      }
+      default:
+        return [[field, 'in', values] as [string, string, unknown]];
+    }
+  });
+}
+
+/** A toggle bar's pressed fields as query conditions. */
+function toggleConditions(fields: DropdownFiltersProps['fields'], active: Iterable<string>): any[] {
+  return Array.from(active).map(fieldName => {
+    const fieldDef = fields.find(fd => fd.field === fieldName);
+    return fieldDef?.defaultValues
+      ? [fieldName, 'in', fieldDef.defaultValues]
+      : [fieldName, '!=', null];
+  });
+}
+
+/** Authored control kind per field; see the note where the dropdown bar reads it. */
+function controlKindsOf(fields: DropdownFiltersProps['fields']) {
+  return new Map(fields.map(f => [f.field, FILTER_CONTROL_KINDS[f.type ?? '']]));
+}
+
+/**
+ * The conditions the bar applies before anyone touches it: the author's
+ * `defaultValues`, or the preset tab it opens on (objectstack#43728). A host
+ * compares them with what the bar reports to tell a reader's choice from the
+ * view's own.
+ */
+export function defaultUserFilterConditions(config: UserFiltersProps['config'] | undefined): any[] {
+  if (!config) return [];
+  switch (userFilterElement(config)) {
+    case 'dropdown': {
+      const kinds = controlKindsOf(config.fields || []);
+      return dropdownConditions(startingSelections(config.fields || [], undefined, kinds), kinds);
+    }
+    case 'toggle': {
+      const fields = config.fields || [];
+      return toggleConditions(fields, fields.filter(f => f.defaultValues && f.defaultValues.length > 0).map(f => f.field));
+    }
+    case 'tabs': {
+      const tabs = normalizeTabPresets(config.tabs || []);
+      return (tabs.find(t => t.default) ?? (config.showAllRecords === false ? tabs[0] : undefined))?.filters ?? [];
+    }
+    default:
+      return [];
+  }
+}
+
+/**
  * URL-restored values arrive as strings; coerce them against the resolved
  * option value types so the checkbox state (`selected.includes(opt.value)`)
  * matches typed options (numbers, booleans), and the query condition uses the
@@ -674,10 +765,7 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
   // config, not the resolved field: `resolveFields` back-fills `type` from
   // the object definition, and an inferred type must keep the historical
   // multi-check UX (#2941).
-  const controlKinds = React.useMemo(
-    () => new Map(fields.map(f => [f.field, FILTER_CONTROL_KINDS[f.type ?? '']])),
-    [fields],
-  );
+  const controlKinds = React.useMemo(() => controlKindsOf(fields), [fields]);
   const [selectedValues, setSelectedValues] = React.useState<DropdownSelection>(
     () => startingSelections(fields, initialSelections, controlKinds),
   );
@@ -706,28 +794,7 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
 
   const emitFilters = React.useCallback(
     (next: Record<string, (string | number | boolean)[]>) => {
-      // Condition shape per control kind (#2942): a `range` lowers to
-      // >=/<= bounds, `text` to a contains query; option controls keep the
-      // historical `in` set.
-      const conditions = Object.entries(next).flatMap(([field, values]) => {
-        if (values.length === 0) return [];
-        switch (controlKinds.get(field)) {
-          case 'range': {
-            const [from, to] = values as [unknown?, unknown?];
-            const bounds: Array<[string, string, unknown]> = [];
-            if (from !== undefined && from !== '') bounds.push([field, '>=', from]);
-            if (to !== undefined && to !== '') bounds.push([field, '<=', to]);
-            return bounds;
-          }
-          case 'text': {
-            const query = String(values[0] ?? '').trim();
-            return query ? [[field, 'contains', query] as [string, string, unknown]] : [];
-          }
-          default:
-            return [[field, 'in', values] as [string, string, unknown]];
-        }
-      });
-      onFilterChange(conditions);
+      onFilterChange(dropdownConditions(next, controlKinds));
     },
     [onFilterChange, controlKinds],
   );
@@ -918,7 +985,7 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
                 onChange={(value) => {
                   const arr = Array.isArray(value)
                     ? value
-                    : (value === undefined || value === null || value === '')
+                    : (value === undefined || value === null || value === '' || isViewFilterFieldReference(value))
                       ? []
                       : [value];
                   handleChange(f.field, arr);
@@ -1034,7 +1101,7 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
     <div className={cn('flex items-center gap-0.5 overflow-x-auto', className)} data-testid="user-filters-dropdown">
       {resolvedFields.length === 0 ? (
         <span className="text-xs text-muted-foreground" data-testid="user-filters-empty">
-          No filter fields
+          {tt('list.userFilters.noFields', 'No filter fields')}
         </span>
       ) : (
         <>
@@ -1097,6 +1164,7 @@ interface SessionTab {
 
 function TabFilters({ tabs, showAllRecords, allowAddTab, onFilterChange, className, initialTab, onSelectionsChange }: TabFiltersProps) {
   const tt = useSafeTranslate();
+  const { t } = useObjectTranslation();
   // The synthetic trailing tab's label (objectui#13405). Read into a string
   // here so the memo below keys on the translated value, never on the
   // identity of the per-render `tt` function (AGENTS.md #10).
@@ -1272,7 +1340,7 @@ function TabFilters({ tabs, showAllRecords, allowAddTab, onFilterChange, classNa
               type="button"
               data-testid={`filter-tab-${tab.id}`}
               onClick={() => handleTabChange(tab.id)}
-              className="inline-flex items-center h-7 pl-3 pr-1 text-xs font-medium rounded-l-md"
+              className="inline-flex items-center h-7 ps-3 pe-1 text-xs font-medium rounded-s-md"
             >
               {tab.label}
             </button>
@@ -1280,9 +1348,9 @@ function TabFilters({ tabs, showAllRecords, allowAddTab, onFilterChange, classNa
               type="button"
               data-testid={`filter-tab-remove-${tab.id}`}
               onClick={() => handleRemoveTab(tab.id)}
-              title="Remove tab"
-              aria-label={`Remove tab ${tab.label}`}
-              className="inline-flex items-center h-7 pl-0.5 pr-2 rounded-r-md opacity-60 hover:opacity-100"
+              title={tt('list.userFilters.removeTab', 'Remove tab')}
+              aria-label={t('list.userFilters.removeNamedTab', { label: tab.label, defaultValue: 'Remove tab {{label}}' })}
+              className="inline-flex items-center h-7 ps-0.5 pe-2 rounded-e-md opacity-60 hover:opacity-100"
             >
               <X className="h-3 w-3" />
             </button>
@@ -1306,14 +1374,17 @@ function TabFilters({ tabs, showAllRecords, allowAddTab, onFilterChange, classNa
               type="button"
               className="inline-flex items-center justify-center h-7 w-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted shrink-0"
               data-testid="filter-tab-add"
-              title="Add filter tab"
+              title={tt('list.userFilters.addFilterTab', 'Add filter tab')}
             >
               <Plus className="h-3.5 w-3.5" />
             </button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-64 p-2 space-y-2" data-testid="filter-tab-add-content">
             <p className="text-xs text-muted-foreground">
-              Name this tab. It keeps the filters applied right now, and lives in this session only.
+              {tt(
+                'list.userFilters.addTabHint',
+                'Name this tab. It keeps the filters applied right now, and lives in this session only.',
+              )}
             </p>
             <Input
               autoFocus
@@ -1325,7 +1396,7 @@ function TabFilters({ tabs, showAllRecords, allowAddTab, onFilterChange, classNa
                   handleAddTab();
                 }
               }}
-              placeholder="Tab name"
+              placeholder={tt('list.userFilters.tabName', 'Tab name')}
               className="h-7 text-xs"
               data-testid="filter-tab-add-input"
             />
@@ -1337,7 +1408,7 @@ function TabFilters({ tabs, showAllRecords, allowAddTab, onFilterChange, classNa
                 data-testid="filter-tab-add-confirm"
                 onClick={handleAddTab}
               >
-                Add tab
+                {tt('list.userFilters.addTab', 'Add tab')}
               </Button>
             </div>
           </PopoverContent>
@@ -1369,13 +1440,7 @@ function ToggleFilters({ fields, objectDefPending, onFilterChange, className, ha
 
   const emitFilters = React.useCallback(
     (active: Set<string>) => {
-      const conditions = Array.from(active).map(fieldName => {
-        const fieldDef = fields.find(fd => fd.field === fieldName);
-        return fieldDef?.defaultValues
-          ? [fieldName, 'in', fieldDef.defaultValues]
-          : [fieldName, '!=', null];
-      });
-      onFilterChange(conditions);
+      onFilterChange(toggleConditions(fields, active));
     },
     [fields, onFilterChange],
   );

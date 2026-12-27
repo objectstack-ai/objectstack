@@ -49,7 +49,7 @@
  * raw-engine spelling on the strength of the contract table alone.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 
@@ -277,4 +277,49 @@ describe('#7258 — app-crm `OpportunityStageHook` moves the persisted probabili
     expect(registered!.object).toBe('crm_opportunity');
     expect(registered!.events).toEqual(expect.arrayContaining(['beforeInsert', 'beforeUpdate']));
   });
+});
+
+describe('#43925 — `opp_close_date_not_past` allows today and refuses yesterday', () => {
+  // Mid-day, so the current moment is after the start of today: at midnight a
+  // rule written against `now()` would accept today as well.
+  const NOW = new Date('2026-03-10T15:30:00.000Z');
+  const TODAY = '2026-03-10';
+  const YESTERDAY = '2026-03-09';
+
+  // Only `Date` is faked: the driver's pool needs its real timers.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: NOW }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** Insert one opportunity through the real engine and rule set. */
+  async function insertDeal(values: Record<string, unknown>) {
+    const engine = await bootCrm();
+    const account: any = await engine.insert('crm_account', { name: 'Acme', industry: 'technology' }, ctx as never);
+    const created: any = await engine.insert(
+      'crm_opportunity',
+      { name: 'Deal', account: String(account.id), ...values },
+      ctx as never,
+    );
+    return (await engine.find('crm_opportunity', { where: { id: created.id } }, ctx as never))[0] as any;
+  }
+
+  it("an open opportunity with today's date is saved", async () => {
+    const stored = await insertDeal({ stage: 'prospecting', close_date: TODAY });
+    expect(stored.close_date).toBe(TODAY);
+  }, 30000);
+
+  it("an open opportunity with yesterday's date is refused with the rule's message", async () => {
+    await expect(insertDeal({ stage: 'prospecting', close_date: YESTERDAY })).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      message: 'Close Date must be today or a future date.',
+    });
+  }, 30000);
+
+  it.each([
+    ['no close date', { stage: 'prospecting' }],
+    ['a won deal closed yesterday', { stage: 'closed_won', close_date: YESTERDAY }],
+    ['a lost deal closed yesterday', { stage: 'closed_lost', close_date: YESTERDAY }],
+  ])('still exempt: %s', async (_label, values) => {
+    const stored = await insertDeal(values);
+    expect(stored.stage).toBe(values.stage);
+  }, 30000);
 });

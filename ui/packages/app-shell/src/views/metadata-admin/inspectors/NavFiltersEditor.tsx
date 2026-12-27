@@ -13,6 +13,10 @@ import type { MetadataInspectorProps } from '../inspector-registry.js';
 import { t } from '../i18n.js';
 import { useObjectFields } from '../previews/useObjectFields.js';
 import { InspectorComboField } from './InspectorComboField.js';
+import { OptionLiteralNotice, OptionValueSelect, choiceOptionsOf, optionLiteralMessage, optionLiteralVerdict } from './OptionValueField.js';
+
+/** A whole template variable (`{current_user_id}`), resolved when the entry is opened. */
+const TEMPLATE_RE = /^\{[^{}]+\}$/;
 
 /** Key/value rows editor for the `filters` landing mode (ADR-0055). */
 export function FiltersEditor({
@@ -51,8 +55,12 @@ export function FiltersEditor({
       <div className="text-[11px] font-medium text-muted-foreground">
         {t('engine.inspector.appNav.filters', locale)}
       </div>
-      {entries.map(([field, value], i) => (
-        <div key={`${field}-${i}`} className="flex items-center gap-1">
+      {entries.map(([field, value], i) => {
+        const options = choiceOptionsOf(fields.find((f) => f.name === field));
+        const verdict = options && !TEMPLATE_RE.test(value) ? optionLiteralVerdict(value, options) : undefined;
+        return (
+        <div key={`${field}-${i}`} className="space-y-1">
+        <div className="flex items-center gap-1">
           <div className="min-w-0 flex-1">
             <InspectorComboField
               // No visible per-row label — the `field = value` shape is read
@@ -68,14 +76,28 @@ export function FiltersEditor({
             />
           </div>
           <span className="text-xs text-muted-foreground">=</span>
-          <input
-            value={value}
-            onChange={(e) => update(i, field, e.target.value)}
-            placeholder={t('engine.inspector.appNav.filtersValue', locale)}
-            disabled={disabled}
-            className="h-7 w-0 min-w-0 flex-1 rounded border bg-background px-2 font-mono text-xs disabled:cursor-not-allowed disabled:opacity-50"
-            data-testid={`nav-filter-value-${field || 'new'}`}
-          />
+          {options ? (
+            <div className="min-w-0 flex-1">
+              <OptionValueSelect
+                value={value}
+                options={options}
+                onChange={(v) => update(i, field, v)}
+                disabled={disabled}
+                ariaLabel={t('engine.inspector.appNav.filtersValue', locale)}
+                className="h-8 text-xs"
+                testId={`nav-filter-value-${field}`}
+              />
+            </div>
+          ) : (
+            <input
+              value={value}
+              onChange={(e) => update(i, field, e.target.value)}
+              placeholder={t('engine.inspector.appNav.filtersValue', locale)}
+              disabled={disabled}
+              className="h-7 w-0 min-w-0 flex-1 rounded border bg-background px-2 font-mono text-xs disabled:cursor-not-allowed disabled:opacity-50"
+              data-testid={`nav-filter-value-${field || 'new'}`}
+            />
+          )}
           <button
             type="button"
             onClick={() => remove(i)}
@@ -87,7 +109,18 @@ export function FiltersEditor({
             <X className="h-3 w-3" />
           </button>
         </div>
-      ))}
+        {verdict && (
+          <OptionLiteralNotice
+            verdict={verdict}
+            message={optionLiteralMessage(verdict, value, locale)}
+            onUseValue={(v) => update(i, field, v)}
+            disabled={disabled}
+            testId={`nav-filter-value-warning-${field}`}
+          />
+        )}
+        </div>
+        );
+      })}
       <button
         type="button"
         onClick={() => onCommit({ ...filters, '': '' })}

@@ -405,7 +405,7 @@ describe('[#32517] the unscoped plural reads answer every package\'s item of an 
   // [#31985] `tool` joins with its narrowing; [#31699 PR 3] `connector` with its;
   // `ai_context` with the ADR-0150 addendum (packs are identified by package + name);
   // `knowledge_source` with ADR-0161 K4 (a source is held by package + name).
-  const UNBUNDLED = ['api', 'agent', 'skill', 'action', 'flow', 'permission', 'picklist', 'mapping', 'dataset', 'webhook', 'tool', 'connector', 'ai_context', 'knowledge_source'];
+  const UNBUNDLED = ['api', 'agent', 'skill', 'action', 'flow', 'permission', 'picklist', 'mapping', 'dataset', 'webhook', 'tool', 'connector', 'ai_context', 'knowledge_source', 'job'];
   const NAME = 'shared_item';
   const item = (packageId: string | undefined, extra: Record<string, unknown> = {}) => ({
     name: NAME,

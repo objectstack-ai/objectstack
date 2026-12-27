@@ -45,6 +45,12 @@
  * A non-2xx answer, a body that is not JSON, or a `path` that selects nothing
  * is `error`, with a sentence naming which; the value is never guessed.
  *
+ * That sentence is for the developer: it names the endpoint, in English, and
+ * goes to the console log. What the person who uses the page reads is decided
+ * from `failure` beside it: the sentence the server marked for them
+ * (`userMessage`), else one in the page's language for the failure's kind
+ * (`ElementApiDataSourcePanel`, objectstack#45350).
+ *
  * Concurrent elements that bind the same URL share ONE request: {@link
  * readElementApi} keeps a pending request per URL and forgets it the moment it
  * settles (the shape `readStorageUsage` uses).
@@ -110,6 +116,7 @@ import type { ElementApiDataSource } from '@objectstack/spec/ui';
 import { useSpecUiRenderSchemasWhen, type SpecUiRenderSchemas } from '../useSpecUiRenderSchemas.js';
 import { SchemaRendererContext, type ApiFetch } from '../context/SchemaRendererContext.js';
 import { isConfigBag } from '../utils/configBag.js';
+import { declaredUserMessage } from '../utils/error-message.js';
 import { subscribeDataChanges } from '../data-invalidation.js';
 
 /**
@@ -123,6 +130,26 @@ import { subscribeDataChanges } from '../data-invalidation.js';
  */
 export type ElementApiDataSourceStatus = 'absent' | 'refused' | 'loading' | 'ready' | 'error';
 
+/**
+ * Why a read failed, as far as the person who uses the page is concerned.
+ *
+ *  - `unauthorized`: the server answered 401, nobody is signed in.
+ *  - `forbidden`: it answered 403.
+ *  - `not-found`: it answered 404 or 410.
+ *  - `unreachable`: no answer came, or one that may differ on another try
+ *    (408, 429, any 5xx).
+ *  - `unreadable`: the server answered, and the answer cannot be used (any
+ *    other status, a body that is not JSON, a `path` that selects nothing).
+ */
+export type ElementApiFailureKind = 'unauthorized' | 'forbidden' | 'not-found' | 'unreachable' | 'unreadable';
+
+/** What a failed read tells the person; the developer's line is `error`. */
+export interface ElementApiFailure {
+  kind: ElementApiFailureKind;
+  /** The sentence the server marked for the person, shown word for word. */
+  userMessage?: string;
+}
+
 export interface UseElementApiDataSourceResult {
   status: ElementApiDataSourceStatus;
   /** The parsed binding, for every status but `absent` and `refused`. */
@@ -131,6 +158,8 @@ export interface UseElementApiDataSourceResult {
   data?: unknown;
   /** Author-facing explanation, set for `refused` and `error`. */
   error?: string;
+  /** What the person is told, set for `error`. */
+  failure?: ElementApiFailure;
 }
 
 /**
@@ -291,7 +320,10 @@ export function useElementApiOpen(): ElementApiOpen | null {
 
 /**
  * `GET url` through `doFetch`, resolving with the parsed JSON body. Rejects on
- * a network failure, a non-2xx answer or a body that is not JSON. Callers that
+ * a network failure, a non-2xx answer or a body that is not JSON. A refused
+ * answer's producer-marked `userMessage` rides on the rejection under the same
+ * name (`declaredUserMessage` reads it), and the status of any answer rides on
+ * it as `httpStatus`; a rejection without one got no answer. Callers that
  * ask while a read of the same URL is pending share it.
  *
  * Given the `open` the caller is in, a read that open has already asked for
@@ -338,6 +370,39 @@ async function releaseBody(res: Response): Promise<void> {
   }
 }
 
+/**
+ * The sentence a refused answer carries for the person: the producer-marked
+ * `userMessage` of its error envelope, or of a flat `{ code, message }` body.
+ * Only an answer that declares JSON is read; any other body is released.
+ */
+async function refusalSentence(res: Response): Promise<string | null> {
+  if (!/\bjson\b/i.test(res.headers?.get('Content-Type') ?? '')) {
+    await releaseBody(res);
+    return null;
+  }
+  try {
+    const body = (await res.json()) as { error?: unknown } | null;
+    return declaredUserMessage(body?.error) ?? declaredUserMessage(body);
+  } catch {
+    return null;
+  }
+}
+
+/** Read a rejection of {@link readElementApi} for the person: see {@link ElementApiFailure}. */
+function failureOf(error: unknown): ElementApiFailure {
+  const status = (error as { httpStatus?: unknown } | null | undefined)?.httpStatus;
+  const userMessage = declaredUserMessage(error);
+  return { kind: failureKind(status), ...(userMessage ? { userMessage } : {}) };
+}
+
+function failureKind(status: unknown): ElementApiFailureKind {
+  if (typeof status !== 'number') return 'unreachable';
+  if (status === 401) return 'unauthorized';
+  if (status === 403) return 'forbidden';
+  if (status === 404 || status === 410) return 'not-found';
+  return status === 408 || status === 429 || status >= 500 ? 'unreachable' : 'unreadable';
+}
+
 function requestElementApi(url: string, doFetch: ApiFetch): Promise<unknown> {
   const request: Promise<unknown> = doFetch(url, {
     method: 'GET',
@@ -346,13 +411,16 @@ function requestElementApi(url: string, doFetch: ApiFetch): Promise<unknown> {
   })
     .then(async (res): Promise<unknown> => {
       if (!res.ok) {
-        await releaseBody(res);
-        throw new Error(`GET ${url} answered ${res.status}.`);
+        const userMessage = await refusalSentence(res);
+        throw Object.assign(new Error(`GET ${url} answered ${res.status}.`), {
+          httpStatus: res.status,
+          ...(userMessage ? { userMessage } : {}),
+        });
       }
       try {
         return await res.json();
       } catch {
-        throw new Error(`GET ${url} did not answer JSON.`);
+        throw Object.assign(new Error(`GET ${url} did not answer JSON.`), { httpStatus: res.status });
       }
     })
     .finally(() => {
@@ -409,6 +477,18 @@ export function ElementApiRereadScope({ reread, children }: { reread: ElementApi
   return createElement(ElementApiRereadContext.Provider, { value: reread }, children);
 }
 
+/**
+ * The re-read signal of the page this component is on, or `null` outside an
+ * {@link ElementApiRereadScope}. For a block that runs a write itself and must
+ * have the page's bound elements read again when the host's own action runtime
+ * did not ask them to: compare `generation()` before and after the run, so the
+ * page reads again once, not twice (`row-table`'s object row actions,
+ * objectstack#41401).
+ */
+export function useElementApiReread(): ElementApiReread | null {
+  return useContext(ElementApiRereadContext);
+}
+
 const NO_REREAD_SUBSCRIBE = (): (() => void) => () => {};
 const NO_REREAD_GENERATION = (): number => 0;
 
@@ -454,12 +534,18 @@ export function useElementApiDataSource(schema: unknown): UseElementApiDataSourc
   // The re-read generation is not part of the key: a re-read keeps the answer
   // it replaces on screen until its own answer lands.
   const [settled, setSettled] = useState<
-    { key: string; ok: true; data: unknown } | { key: string; ok: false; error: string } | null
+    { key: string; ok: true; data: unknown } | { key: string; ok: false; error: string; failure: ElementApiFailure } | null
   >(null);
 
   useEffect(() => {
     if (!url) return;
     let cancelled = false;
+    // The developer's line goes to the console: the person's screen does not
+    // carry it (objectstack#45350).
+    const fail = (error: string, failure: ElementApiFailure) => {
+      console.warn(`[ObjectUI] API data source: ${error}`);
+      setSettled({ key: requestKey, ok: false, error, failure });
+    };
     // The open this read is asked in (objectui#13323). A change of open does
     // not re-read on its own: the read is asked when the binding asks, as
     // before, and the open only decides whether that ask reaches the network.
@@ -467,24 +553,18 @@ export function useElementApiDataSource(schema: unknown): UseElementApiDataSourc
       (body) => {
         if (cancelled) return;
         const selected = selectElementApiPath(body, path);
-        setSettled(
-          selected.found
-            ? { key: requestKey, ok: true, data: selected.value }
-            : {
-                key: requestKey,
-                ok: false,
-                error: `dataSource.path "${path}" selects nothing in the answer of GET ${url}: `
-                  + `it has no "${selected.segment}".`,
-              },
+        if (selected.found) {
+          setSettled({ key: requestKey, ok: true, data: selected.value });
+          return;
+        }
+        fail(
+          `dataSource.path "${path}" selects nothing in the answer of GET ${url}: it has no "${selected.segment}".`,
+          { kind: 'unreadable' },
         );
       },
       (error: unknown) => {
         if (cancelled) return;
-        setSettled({
-          key: requestKey,
-          ok: false,
-          error: error instanceof Error ? error.message : `GET ${url} failed.`,
-        });
+        fail(error instanceof Error ? error.message : `GET ${url} failed.`, failureOf(error));
       },
     );
     return () => {
@@ -497,6 +577,8 @@ export function useElementApiDataSource(schema: unknown): UseElementApiDataSourc
   if (judged.status === 'absent') return { status: 'absent' };
   if (judged.status === 'refused') return { status: 'refused', error: judged.error };
   if (settled?.key !== requestKey) return { status: 'loading', config: judged.config };
-  if (!settled.ok) return { status: 'error', config: judged.config, error: settled.error };
+  if (!settled.ok) {
+    return { status: 'error', config: judged.config, error: settled.error, failure: settled.failure };
+  }
   return { status: 'ready', config: judged.config, data: settled.data };
 }

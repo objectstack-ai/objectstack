@@ -86,6 +86,7 @@ import {
   saysNotAnInstant,
 } from './sql-driver-instant-order-federated.js';
 import { MSSQL_MAX_REQUEST_PARAMETERS } from './sql-driver-in-list-ceiling.js';
+import { orderByDeclaredOption } from './sql-driver-option-order.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /** One ORDER BY key: the declared field, its physical column, its direction. */
@@ -93,6 +94,8 @@ export interface InstantOrderKey {
   readonly field: string;
   readonly column: string;
   readonly direction: 'asc' | 'desc';
+  /** [#43735] The declared codes to order by, in place of the stored value (`sql-driver-option-order.ts`). */
+  readonly codes?: readonly string[];
 }
 
 /** A column stored finer than a read presents it: the SQL of its presented millisecond, each `??` the column. */
@@ -197,11 +200,15 @@ const MAX_PARAMETERS: Readonly<Record<string, number>> = {
 /** The parameters the cut adds to the filter's own, at most: row counts and the window. */
 const CUT_PARAMETERS = 6;
 
-/** Whether the cut fits one statement: PostgreSQL's repeats the filter of `read` three times, the federated one does not. */
-function cutFits(read: Knex.QueryBuilder): boolean {
+/**
+ * Whether the cut fits one statement: PostgreSQL's repeats the filter of `read`
+ * three times, the federated one does not, and both order by `keys` three times.
+ */
+function cutFits(read: Knex.QueryBuilder, keys: readonly InstantOrderKey[]): boolean {
   const { dialect } = read.client;
   const copies = isFederatedInstantDialect(dialect) ? 1 : 3;
-  return copies * read.clone().toSQL().bindings.length + CUT_PARAMETERS <= MAX_PARAMETERS[dialect];
+  const codes = keys.reduce((n, key) => n + (key.codes?.length ?? 0), 0);
+  return copies * read.clone().toSQL().bindings.length + 3 * codes + CUT_PARAMETERS <= MAX_PARAMETERS[dialect];
 }
 
 const BOUND = '__os_instant_bound';
@@ -224,9 +231,10 @@ export function orderAtPresentedInstant(
   options?: DriverOptions,
 ): Knex.QueryBuilder {
   const order = (builder: Knex.QueryBuilder, by: readonly InstantOrderKey[]): Knex.QueryBuilder => {
-    for (const { column, direction } of by) {
+    for (const { codes, column, direction } of by) {
       const instant = instants.get(column);
       if (instant !== undefined) builder.orderByRaw(overColumn(knex, instant.sql, column, ` ${direction}`));
+      else if (codes !== undefined) orderByDeclaredOption(builder, column, codes, direction);
       else builder.orderBy(column, direction);
     }
     return builder;
@@ -242,7 +250,7 @@ export function orderAtPresentedInstant(
   const [first, ...rest] = keys;
   const reach = Number(window.offset ?? 0) + Number(window.limit);
   const instant = instants.get(first.column);
-  if (wholeRead || instant === undefined || !Number.isSafeInteger(reach) || !(Number(window.limit) >= 1) || !cutFits(read)) {
+  if (wholeRead || instant === undefined || !Number.isSafeInteger(reach) || !(Number(window.limit) >= 1) || !cutFits(read, keys)) {
     return paged(order(read, keys));
   }
 

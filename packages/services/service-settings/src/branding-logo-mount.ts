@@ -19,11 +19,18 @@ import { UnknownKeyError, UnknownNamespaceError } from './settings-service.types
  * is the saved `branding.logo_url`, read per request.
  */
 
+/**
+ * What the door's sources read of a kernel: its services, and a logger when it
+ * has one. A host that mounts the door itself passes those of the environment
+ * it mounts it for.
+ */
+type BrandingLogoKernel = Pick<PluginContext, 'getService'> & Partial<Pick<PluginContext, 'logger'>>;
+
 const BRANDING_NAMESPACE = 'branding';
 const LOGO_KEY = 'logo_url';
 
 /** The storage service's standalone-image reader, or `undefined` when the kernel has none. */
-export function standaloneImageReaderOf(ctx: PluginContext): () => BrandingLogoImageReader | undefined {
+export function standaloneImageReaderOf(ctx: Pick<PluginContext, 'getService'>): () => BrandingLogoImageReader | undefined {
   return () => {
     try {
       const reader = ctx.getService<BrandingLogoImageReader>(STANDALONE_IMAGE_SERVICE_NAME);
@@ -51,8 +58,20 @@ export function offerBrandingLogo(ctx: PluginContext, service: SettingsService):
   ctx.registerService(BRANDING_LOGO_ADDRESS_SERVICE, createBrandingLogoAddressService(brandingLogoDoorOptions(ctx, service)));
 }
 
-/** The door's sources on this kernel. */
-export function brandingLogoDoorOptions(ctx: PluginContext, service: SettingsService): BrandingLogoDoorOptions {
+/**
+ * The door's sources on `ctx`'s kernel: the logo saved through `service`, and
+ * that kernel's storage reader. Exported for a host that mounts
+ * `registerBrandingLogoDoor` for an environment itself, so which row and which
+ * file the door may serve is decided here and in the door, never by a host's
+ * copy. A kernel with its own HTTP server needs no such mount: the settings
+ * plugin already made it.
+ *
+ * ⛔ The door is one fixed path and never looks at the hostname. Mount it only
+ * on a server, or a routed app, that no other environment's hostname reaches:
+ * mounted twice on one shared server, the first mount answers every hostname,
+ * with one environment's logo on another's sign-in page.
+ */
+export function brandingLogoDoorOptions(ctx: BrandingLogoKernel, service: SettingsService): BrandingLogoDoorOptions {
   return {
     async readLogo() {
       try {

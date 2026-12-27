@@ -31,8 +31,11 @@ import { DEFAULT_DATASOURCE_NAME, type DatasourceConnectionState } from './datas
 // admin service so every by-name door answers an unknown name alike.
 import { datasourceNotFoundError } from './datasource-admin-service.js';
 import { withRefusalDetails } from './datasource-refusal.js';
+import { fieldsWithDigits, newDigitLimits } from './external-import-digits.js';
+import { labelOfRemote, remoteColumnNames, remoteTableName, toFieldName, toLabel } from './remote-names.js';
 import { commentTextTs, propertyKeyTs, quoteTs } from './ts-source-text.js';
 import {
+  canonicalizeSqlType,
   suggestFieldTypeForSqlType,
   isCompatible,
   ExternalCatalogSchema,
@@ -69,7 +72,7 @@ export interface ObjectLike {
     columnMap?: Record<string, string>;
     ignoreColumns?: string[];
   };
-  fields?: Record<string, { type?: string; required?: boolean }>;
+  fields?: Record<string, { type?: string; required?: boolean; precision?: number; scale?: number }>;
 }
 
 export interface Logger {
@@ -364,6 +367,89 @@ function dottedTableNameError(
 }
 
 /**
+ * [#42847] The refusal for a draft or an import whose `includeColumns` names a
+ * column the remote table does not have. The name was ignored, so the object
+ * was saved without the column, or with no fields.
+ */
+function unknownColumnsError(
+  datasource: string,
+  remoteName: string,
+  columns: readonly string[],
+  door: FederationDoor,
+): Error {
+  const code = door === 'import' ? 'EXTERNAL_IMPORT_ERROR' : 'EXTERNAL_DATASOURCE_ERROR';
+  const err = new Error(
+    `Remote table '${remoteName}' on datasource '${datasource}' has no ` +
+      `${columns.length === 1 ? 'column' : 'columns'} ${columns.map((column) => `'${column}'`).join(', ')}.`,
+  ) as Error & { code?: string; status?: number };
+  err.code = code;
+  err.status = 400;
+  return withRefusalDetails(
+    err,
+    'column_not_found',
+    `Every name in includeColumns must be a column of the remote table, in the same upper and lower case.`,
+    { columns: [...columns] },
+  );
+}
+
+/** The remote table a binding names, spelled the way an import names one: `Sales.Customers`, `customers`. */
+function boundTableName(external: ObjectLike['external'], objectName: string): string {
+  const remoteName = external?.remoteName ?? objectName;
+  return external?.remoteSchema ? `${external.remoteSchema}.${remoteName}` : remoteName;
+}
+
+/**
+ * [#44000] The refusal for an import whose object name is held by an object
+ * that does not read the imported table. Saving it would point that object, and
+ * every view, flow and permission on it, at other data behind a success answer.
+ *
+ * `unresolved` marks an object that may read the imported table, where its
+ * binding does not say so for certain. Its way out is to state the binding, not
+ * to import beside it, so it gets its own words and `details.tableUnresolved`.
+ */
+function objectNameTakenError(
+  held: ObjectLike,
+  imported: { name: string; datasource: string; external: ObjectLike['external'] },
+  unresolved: boolean,
+): Error {
+  const heldDatasource = held.datasource ?? 'default';
+  const federated = held.external !== undefined || heldDatasource !== 'default';
+  const heldTable = federated ? boundTableName(held.external, held.name) : undefined;
+  const importedTable = boundTableName(imported.external, imported.name);
+  const door = `PUT /api/v1/meta/object/${imported.name}`;
+  const holder =
+    heldTable === undefined
+      ? 'and is not an external object.'
+      : unresolved
+        ? `and its binding '${heldTable}' on datasource '${heldDatasource}' does not tell which listed table it reads.`
+        : `and reads remote table '${heldTable}' on datasource '${heldDatasource}'.`;
+  const wayOut = unresolved
+    ? `If it reads '${importedTable}', state that in its \`external\` binding first; if not, import under another object name (\`name\`).`
+    : `Import '${importedTable}' under another object name (\`name\`).`;
+  const err = new Error(`Object '${imported.name}' already exists ${holder} ${wayOut}`) as Error & {
+    code?: string;
+    status?: number;
+  };
+  err.code = 'EXTERNAL_IMPORT_ERROR';
+  err.status = 400;
+  const { remoteSchema, remoteName } = imported.external ?? {};
+  return withRefusalDetails(
+    err,
+    'object_name_taken',
+    unresolved
+      ? `Save the object's definition once with ${door} and external: ` +
+          `${JSON.stringify({ ...(remoteSchema ? { remoteSchema } : {}), remoteName })}. The same import is then accepted.`
+      : `An import never changes which data an existing object reads. To change that on purpose, save the ` +
+          `object's definition with ${door}.`,
+    {
+      object: imported.name,
+      ...(heldTable === undefined ? {} : { boundTo: { datasource: heldDatasource, table: heldTable } }),
+      ...(unresolved ? { tableUnresolved: true } : {}),
+    },
+  );
+}
+
+/**
  * The schemas a listed remote table may belong to, from the two filters
  * `listRemoteTables` answers to: the caller's `?schema=` and the datasource's
  * `external.allowedSchemas`. `undefined` means neither filter is in force. An
@@ -447,42 +533,6 @@ function unattributedSchemaFilterError(args: {
 }
 
 /**
- * Normalise a remote table name into a snake_case object name: the name
- * itself when it already is one, else its snake_case spelling
- * ({@link toFieldName}'s rule) — an OData entity set is PascalCase
- * (`Products`, `OrderDetails` → `products`, `order_details`). [#27745] The
- * leading capital used to be prefixed before the name was lower-cased, so
- * `Products` drafted as `_products`.
- */
-function toObjectName(remoteName: string): string {
-  const { name } = parseQualified(remoteName);
-  return toFieldName(name);
-}
-
-/** The field-name grammar `ObjectSchema` admits (a snake_case machine name). */
-const FIELD_NAME = /^[a-z_][a-z0-9_]*$/;
-
-/**
- * A remote column's field name: the column's own name when it is already a
- * field name (the SQL path, unchanged), else its snake_case spelling —
- * `CustomerID` → `customer_id`, `FirstName` → `first_name`. An OData
- * property is PascalCase by convention, and `ObjectSchema` refuses a field
- * key that is not snake_case, so a draft that kept the remote spelling could
- * not be saved. The remote name survives in `external.columnMap`.
- */
-function toFieldName(column: string): string {
-  if (FIELD_NAME.test(column)) return column;
-  const snake = column
-    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
-    .replace(/[^a-zA-Z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .toLowerCase();
-  if (!snake) return '_';
-  return /^[0-9]/.test(snake) ? `_${snake}` : snake;
-}
-
-/**
  * The type vocabulary the matrix reads a driver's columns in, from the
  * introspection's `dialect`. A driver reports its own dialect name; the OData
  * driver adds its protocol version (`odata-4.0`), and every OData version
@@ -536,10 +586,53 @@ function navigationCandidates(table: IntrospectedTable): NavigationCandidate[] {
 
 /**
  * A field of a generated draft: a scalar, or a lookup over a foreign-key column.
- * `label` is derived from the field name by {@link toLabel}, the one derivation
- * the object's own label uses, so a synced object's forms read as sentences.
+ * `label` is derived by {@link labelOfRemote}, the one derivation the object's
+ * own label uses, so a synced object's forms read as sentences.
  */
 type DraftField = { type: FieldType; label: string; reference?: string };
+
+/** The most decimal places a field's `scale` admits. */
+const MAX_FIELD_SCALE = 100;
+
+/**
+ * The digits a numeric column declares: an integer has no decimal places, a
+ * decimal the ones it names. The producer reports them apart from the type or
+ * inside it (`decimal(12,2)`); a float, and a decimal reported with no digits,
+ * says nothing.
+ */
+function numberDigits(column: IntrospectedColumn, dialect: SqlDialect | undefined): NonNullable<ObjectDraft['digits']>[string] | undefined {
+  const canonical = canonicalizeSqlType(column.type, dialect);
+  if (canonical === 'integer' || canonical === 'bigint') return { scale: 0 };
+  if (canonical !== 'decimal') return undefined;
+  const spelled = /\(\s*(\d+)\s*,\s*(-?\d+)\s*\)/.exec(column.type);
+  const precision = column.numericPrecision ?? (spelled ? Number(spelled[1]) : undefined);
+  const scale = column.numericScale ?? (spelled ? Number(spelled[2]) : undefined);
+  return precision === undefined || scale === undefined ? undefined : { precision, scale };
+}
+
+/**
+ * Whether a field can declare these digits. SQLite keeps any spelling,
+ * `decimal(0,0)` too, and a field declares at least one digit. PostgreSQL
+ * admits a scale from -1000 to 1000 and Oracle up to 127.
+ */
+function fieldDeclares({ precision = 1, scale }: NonNullable<ObjectDraft['digits']>[string]): boolean {
+  return precision >= 1 && scale >= 0 && scale <= MAX_FIELD_SCALE;
+}
+
+/**
+ * The dialects whose `smallint` and `int` hold 16 and 32 bits. SQLite's hold 64
+ * whatever they are called, and other databases' may; nothing is claimed for a
+ * dialect that is not named here.
+ */
+const SIZED_INTEGERS: ReadonlySet<SqlDialect> = new Set<SqlDialect>(['postgres', 'mysql', 'mssql']);
+
+/** A number no value of a 16- or 32-bit integer column is below. */
+function lowestInteger(column: IntrospectedColumn, dialect: SqlDialect | undefined): number | undefined {
+  if (dialect === undefined || !SIZED_INTEGERS.has(dialect)) return undefined;
+  const type = column.type.trim().toLowerCase();
+  if (/^(smallint|int2|smallserial)\b/.test(type)) return -(2 ** 15);
+  return /^(int|integer|int4|serial)\b/.test(type) ? -(2 ** 31) : undefined;
+}
 
 /**
  * The org-wide default every generated federated object declares.
@@ -659,6 +752,63 @@ function importNameRefusedError(message: string): Error {
   return err;
 }
 
+/** The field the organization wall reads (ADR-0015 §10). */
+const ORGANIZATION_FIELD = 'organization_id';
+
+/**
+ * The field each column of `table` has on the object that already reads it. A
+ * field belongs to the column its `columnMap` names, so a column added since
+ * that merely spells the same (`usd` beside `金额USD`, which has the field
+ * `usd`) has none yet: it would take over the field, and every record, filter
+ * and formula that reads it. The organization field is left out: whose rows a
+ * table holds is what the import itself states, never what an earlier one did.
+ */
+function storedColumnNames(object: ObjectLike, table: IntrospectedTable): Map<string, string> {
+  const columnMap = object.external?.columnMap ?? {};
+  const mapped = new Map<string, string>();
+  for (const [column, field] of Object.entries(columnMap)) if (!mapped.has(field)) mapped.set(field, column);
+
+  const names = new Map<string, string>();
+  for (const { name: column } of table.columns) {
+    const field = columnMap[column] ?? column;
+    if ((mapped.get(field) ?? column) !== column) continue;
+    if (field === ORGANIZATION_FIELD || !Object.prototype.hasOwnProperty.call(object.fields ?? {}, field)) continue;
+    names.set(column, field);
+  }
+  return names;
+}
+
+/** The refusal of an `organizationScope` the import cannot apply, under the import route's own code. */
+function importScopeRefusedError(message: string): Error {
+  return Object.assign(new Error(message), { code: 'EXTERNAL_IMPORT_ERROR', status: 400 });
+}
+
+/**
+ * [#44402] Refuses an `organizationScope` the import cannot apply.
+ *
+ * The REST route passes the request body through as it came, so the shape is
+ * judged here: an unreadable scope is refused, never dropped, because the
+ * object would then be saved without the scope its author stated. So is a
+ * `rename` that gives the same column another field name.
+ */
+function assertOrganizationScope(scope: ImportObjectOpts['organizationScope'], rename: GenerateDraftOpts['rename']): void {
+  if (scope === undefined || scope === 'shared') return;
+  const column: unknown = scope !== null && typeof scope === 'object' ? scope.column : undefined;
+  if (typeof column !== 'string' || column === '') {
+    throw importScopeRefusedError(
+      `'organizationScope' is 'shared' (every organization reads the same rows) or { column } ` +
+        `(the remote column that holds each row's organization id).`,
+    );
+  }
+  const renamed = rename?.[column];
+  if (renamed !== undefined && renamed !== ORGANIZATION_FIELD) {
+    throw importScopeRefusedError(
+      `'organizationScope' imports column '${column}' as '${ORGANIZATION_FIELD}', but 'rename' names it '${renamed}'. ` +
+        `Leave it out of 'rename'.`,
+    );
+  }
+}
+
 /**
  * [#24772] The refusal every federation door answers for the platform's
  * primary datasource: listing its remote tables, drafting or importing one,
@@ -770,13 +920,15 @@ function notAFederationSourceError(datasource: string, ds: DatasourceLike, door:
   return withRefusalDetails(err, 'not_federation_source', `${rule} ${remedy}`);
 }
 
-/** snake_case → Title Case label. */
-function toLabel(name: string): string {
-  return name
-    .split('_')
-    .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
+/**
+ * The label of an import whose caller sent its own object name: that name
+ * without the landing package's prefix, which is an address and not a display
+ * name. A name that carries no such prefix (`sys_*`, or no namespace) is
+ * labelled whole, and so is one that is nothing but the prefix.
+ */
+function labelForOverride(name: string, namespace: string | undefined): string {
+  const prefix = namespace ? `${namespace}_` : '';
+  return (name.startsWith(prefix) && toLabel(name.slice(prefix.length))) || toLabel(name);
 }
 
 export class ExternalDatasourceService implements IExternalDatasourceService {
@@ -848,6 +1000,91 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     return table ?? Object.values(schema.tables).find(
       (t) => dottedOwnName(t) !== undefined && (t.name === remoteName || parseQualified(t.name).name === asked.name),
     );
+  }
+
+  /**
+   * [#44000] Whether `held`, an object on the listed datasource, reads the table
+   * the import binds. Judged on the listing, so one table spelled two ways is
+   * one. Unlike {@link findBoundTable}, a table of the same name in another
+   * schema never answers: a binding whose own table is not listed reads another.
+   *
+   * `unresolved` where the held binding fits the imported table and does not
+   * settle it: it names no schema and tables of several schemas have the name
+   * (it reads the login's default schema, not known here), or `remoteName` and
+   * `remoteSchema` both state one (`remoteSchema` then names a database, which
+   * is not listed).
+   */
+  private readsImportedTable(
+    schema: IntrospectedSchema,
+    held: ObjectLike,
+    external: ObjectLike['external'],
+    name: string,
+  ): 'same' | 'other' | 'unresolved' {
+    const listed = (binding: ObjectLike['external'], objectName: string) => {
+      const asked = parseQualified(binding?.remoteName ?? objectName);
+      return this.tablesNamed(
+        schema,
+        { name: asked.name, schemas: [asked.schema ?? binding?.remoteSchema] },
+        schemaOfTable,
+      );
+    };
+    const imported = listed(external, name);
+    const candidates = listed(held.external, held.name);
+    if (imported.length !== 1 || !candidates.includes(imported[0]!)) return 'other';
+    const statedTwice = Boolean(
+      held.external?.remoteSchema && parseQualified(held.external.remoteName ?? held.name).schema,
+    );
+    return candidates.length === 1 && !statedTwice ? 'same' : 'unresolved';
+  }
+
+  /**
+   * [#44000] Refuse an import whose object name an existing object holds,
+   * unless that object already reads the imported table: the save replaces the
+   * definition under the name, so it would rebind the object without a word.
+   * Importing the same table again is how an object takes up new columns, and
+   * stays an import, however either binding spells the schema.
+   */
+  private async assertImportKeepsBinding(
+    schema: IntrospectedSchema,
+    datasource: string,
+    name: string,
+    external: ObjectLike['external'],
+  ): Promise<void> {
+    const held = await this.config.getObject(name);
+    if (!held) return;
+    const reads =
+      (held.datasource ?? 'default') === datasource
+        ? this.readsImportedTable(schema, held, external, name)
+        : 'other';
+    if (reads === 'same') return;
+    throw objectNameTakenError(held, { name, datasource, external }, reads === 'unresolved');
+  }
+
+  /**
+   * The object an import refreshes: the one under the name the import saves,
+   * when it already reads the imported table. With no name asked for, that is
+   * the derived name, or else the one a table's ASCII spelling alone gives: an
+   * object imported before Chinese was romanised holds that one, and a second
+   * object beside it would leave the first behind with every link to it.
+   */
+  private async refreshedImport(
+    schema: IntrospectedSchema,
+    datasource: string,
+    askedName: string | undefined,
+    draft: ObjectDraft,
+    namespace: string | undefined,
+  ): Promise<ObjectLike | undefined> {
+    const external = draft.definition.external as NonNullable<ObjectLike['external']>;
+    const names =
+      askedName !== undefined
+        ? [askedName]
+        : [draft.name, applyNamespacePrefix(toFieldName(external.remoteName!), namespace)];
+    for (const name of new Set(names)) {
+      const held = await this.config.getObject(name);
+      if (!held || (held.datasource ?? DEFAULT_DATASOURCE_NAME) !== datasource) continue;
+      if (this.readsImportedTable(schema, held, external, name) === 'same') return { ...held, name };
+    }
+    return undefined;
   }
 
   /**
@@ -937,7 +1174,13 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
         }
         if (!admitted.has(tableSchema)) continue;
       }
-      tables.push({ schema: tableSchema, name, columnCount: table.columns.length });
+      const organizationColumn = table.columns.find((c) => toFieldName(c.name) === ORGANIZATION_FIELD)?.name;
+      tables.push({
+        schema: tableSchema,
+        name,
+        columnCount: table.columns.length,
+        ...(organizationColumn !== undefined ? { organizationColumn } : {}),
+      });
     }
     if (unattributed.length > 0) {
       throw unattributedSchemaFilterError({
@@ -1039,7 +1282,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     opts: GenerateDraftOpts = {},
   ): Promise<ObjectDraft> {
     await this.assertFederationSource(datasource, 'introspect');
-    return this.draftObject(datasource, remoteName, opts, 'introspect');
+    return this.draftObject(await this.config.introspect(datasource), datasource, remoteName, opts, 'introspect');
   }
 
   /**
@@ -1049,6 +1292,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
    * under its own code.
    */
   private async draftObject(
+    schema: IntrospectedSchema,
     datasource: string,
     remoteName: string,
     opts: GenerateDraftOpts,
@@ -1061,8 +1305,12 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
      * datasource's own package namespace is read.
      */
     landingNamespace?: { namespace: string | undefined },
+    /** The scope an import states, its shape already judged ({@link assertOrganizationScope}). */
+    organizationScope?: ImportObjectOpts['organizationScope'],
+    /** The object this import refreshes, whose columns keep the field names it gives them. */
+    refreshed?: ObjectLike,
   ): Promise<ObjectDraft> {
-    const schema = await this.config.introspect(datasource);
+    const organizationColumn = typeof organizationScope === 'object' ? organizationScope.column : undefined;
     const dotted = this.findDottedTable(schema, remoteName, opts.remoteSchema);
     if (dotted) throw dottedTableNameError(datasource, dotted, door);
     const asked = parseQualified(remoteName);
@@ -1087,6 +1335,8 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     const resolvedRemoteName = matched.name;
 
     const include = opts.includeColumns ? new Set(opts.includeColumns) : undefined;
+    const unknown = [...(include ?? [])].filter((name) => !table.columns.some((col) => col.name === name));
+    if (unknown.length > 0) throw unknownColumnsError(datasource, remoteName, unknown, door);
     const exclude = opts.excludeColumns ? new Set(opts.excludeColumns) : new Set<string>();
     const pkOverride = opts.primaryKey ? new Set(opts.primaryKey) : undefined;
 
@@ -1095,21 +1345,42 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     // there is no authorable field key to put it on — see
     // REMOTE_PRIMARY_KEY_COMMENT for the ruling and the measurements.
     const primaryKeyFields: string[] = [];
+    const digits: NonNullable<ObjectDraft['digits']> = {};
+    const lowest: Record<string, number> = {};
     const review: ObjectDraft['review'] = [];
     // remote column → local field, for every column whose field is named
     // differently: the binding the driver reads and Gate 2 inverts.
     const columnMap: Record<string, string> = {};
 
+    // Each name that is one column's and no other's, wherever that column is in the
+    // table: a stored object's, and the organization field of the column the caller named.
+    const storedNames = refreshed ? storedColumnNames(refreshed, table) : new Map<string, string>();
+    const ownerOf = new Map([...storedNames].map(([column, field]) => [field, column]));
+    if (organizationColumn !== undefined) ownerOf.set(ORGANIZATION_FIELD, organizationColumn);
+    // Settled over the whole table, so a column's name does not depend on which others are imported.
+    const derived = await remoteColumnNames(
+      table.columns.map((c) => c.name),
+      [ORGANIZATION_FIELD, ...storedNames.values()],
+    );
+    const derivedNames = new Set([...derived.values()].map((d) => d.name));
+
     for (const col of table.columns) {
       if (include && !include.has(col.name)) continue;
       if (exclude.has(col.name)) continue;
 
-      let fieldName = opts.rename?.[col.name] ?? toFieldName(col.name);
-      if (Object.prototype.hasOwnProperty.call(fields, fieldName)) {
+      const given = col.name === organizationColumn ? ORGANIZATION_FIELD : opts.rename?.[col.name];
+      const stored = given === undefined ? storedNames.get(col.name) : undefined;
+      const own = given === undefined && stored === undefined ? derived.get(col.name) : undefined;
+      if (own?.note) review.push({ column: col.name, remoteType: col.type, note: own.note });
+      let fieldName = given ?? stored ?? own?.name ?? toFieldName(col.name);
+      const owner = ownerOf.get(fieldName);
+      const taken = (name: string) =>
+        Object.prototype.hasOwnProperty.call(fields, name) || derivedNames.has(name) || ownerOf.has(name);
+      if ((owner !== undefined && owner !== col.name) || Object.prototype.hasOwnProperty.call(fields, fieldName)) {
         // Two remote columns that spell one field name (`OrderId`, `order_id`):
         // the later one is numbered, never merged into the earlier.
         let n = 2;
-        while (Object.prototype.hasOwnProperty.call(fields, `${fieldName}_${n}`)) n += 1;
+        while (taken(`${fieldName}_${n}`)) n += 1;
         review.push({
           column: col.name,
           remoteType: col.type,
@@ -1118,6 +1389,14 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
         fieldName = `${fieldName}_${n}`;
       }
       if (fieldName !== col.name) columnMap[col.name] = fieldName;
+      if (organizationScope === 'shared' && fieldName === ORGANIZATION_FIELD) {
+        // Saved as stated, and said: this column alone would have kept the organizations apart.
+        review.push({
+          column: col.name,
+          remoteType: col.type,
+          note: `this table has an organization column — saved shared by every organization, as stated`,
+        });
+      }
       const suggested = suggestFieldTypeForSqlType(col.type, dialect);
       const fieldType: FieldType = suggested ?? 'text';
       if (!suggested) {
@@ -1135,10 +1414,29 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       }
 
       const isPk = pkOverride ? pkOverride.has(col.name) : col.primaryKey;
-      // Labelled from the FIELD name (after rename and numbering), never the
-      // raw remote spelling: the same derivation as the object's label below.
-      fields[fieldName] = { type: fieldType, label: toLabel(fieldName) };
+      // Labelled from the FIELD name (after rename and numbering), as the
+      // object is below, unless that name lost what the column's own one says.
+      fields[fieldName] = { type: fieldType, label: given === undefined ? labelOfRemote(col.name, fieldName) : toLabel(fieldName) };
       if (isPk) primaryKeyFields.push(fieldName);
+      if (fieldType === 'number') {
+        const declared = numberDigits(col, dialect);
+        if (declared && fieldDeclares(declared)) digits[fieldName] = declared;
+        else if (declared) {
+          review.push({
+            column: col.name,
+            remoteType: col.type,
+            note: 'a field cannot declare the digits of this column, so it sets no limit — the database may round a longer value',
+          });
+        }
+        const floor = lowestInteger(col, dialect);
+        if (floor !== undefined) lowest[fieldName] = floor;
+      }
+    }
+    if (organizationColumn !== undefined && !Object.prototype.hasOwnProperty.call(fields, ORGANIZATION_FIELD)) {
+      throw importScopeRefusedError(
+        `'organizationScope' names column '${organizationColumn}', which is not one of the columns imported from ` +
+          `remote table '${table.name}' on datasource '${datasource}'.`,
+      );
     }
 
     // ADR-0028: every object a package defines must be named
@@ -1148,8 +1446,11 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     const namespace = normaliseNamespace(
       landingNamespace ? landingNamespace.namespace : await this.config.getNamespace?.(datasource),
     );
-    const shortName = toObjectName(resolvedRemoteName);
+    const { name: shortName, note: nameNote } = await remoteTableName(resolvedRemoteName);
     const name = applyNamespacePrefix(shortName, namespace);
+    if (nameNote && nameOverride === undefined) {
+      review.push({ column: resolvedRemoteName, remoteType: 'table', note: nameNote });
+    }
 
     await this.draftLookups({
       datasource,
@@ -1169,7 +1470,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       // requirement, not a display one, and keeping the label at 'Customers'
       // rather than 'Wh Customers' leaves this draft's human-facing text
       // exactly where it was before the prefix landed.
-      label: toLabel(shortName),
+      label: labelOfRemote(resolvedRemoteName, shortName),
       datasource,
       external: {
         ...(remoteSchema ? { remoteSchema } : {}),
@@ -1186,6 +1487,9 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       datasource,
       definition,
       source: renderObjectSource(definition, fields, review, namespace, primaryKeyFields),
+      primaryKey: primaryKeyFields,
+      ...(Object.keys(digits).length > 0 ? { digits } : {}),
+      ...(Object.keys(lowest).length > 0 ? { lowest } : {}),
       review,
     };
   }
@@ -1338,31 +1642,60 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       if (violation) throw importNameRefusedError(violation);
     }
 
+    assertOrganizationScope(opts.organizationScope, opts.rename);
+
     // Reuse the draft pipeline (type mapping, review notes, external binding).
-    const draft = await this.draftObject(datasource, remoteName, opts, 'import', opts.name, landingNamespace);
+    const schema = await this.config.introspect(datasource);
+    const drafted = (name: string | undefined, refreshed?: ObjectLike) =>
+      this.draftObject(
+        schema,
+        datasource,
+        remoteName,
+        opts,
+        'import',
+        name,
+        landingNamespace,
+        opts.organizationScope,
+        refreshed,
+      );
+    let draft = await drafted(opts.name);
+    // An object that already reads this table keeps its name and its fields': the
+    // rule that named them may have changed since, and a field that lost its name
+    // here would be a field dropped.
+    const refreshed = await this.refreshedImport(schema, datasource, opts.name, draft, landingNamespace.namespace);
+    if (refreshed) draft = await drafted(refreshed.name, refreshed);
 
     // Apply the runtime-persona overrides on top of the draft definition.
-    const name = opts.name ?? draft.name;
+    const name = opts.name ?? refreshed?.name ?? draft.name;
     const external = {
-      ...(draft.definition.external as Record<string, unknown>),
+      ...(draft.definition.external as NonNullable<ObjectLike['external']>),
       ...(opts.writable ? { writable: true } : {}),
     };
+    // [#45055] An import stores its columns' digits; a draft only names them.
+    const fields = fieldsWithDigits(draft);
     const definition: Record<string, unknown> = {
       ...draft.definition,
       name,
-      label: toLabel(name),
+      // The draft's own label, unless the caller asked for another name.
+      ...(opts.name === undefined || name === draft.name ? {} : { label: labelForOverride(name, landingNamespace.namespace) }),
       external,
+      fields,
+      ...(opts.organizationScope === 'shared' ? { tenancy: { enabled: false } } : {}),
     };
+    const columns = this.findBoundTable(schema, external.remoteName!, external.remoteSchema)?.columns ?? [];
+    const review = [...draft.review, ...newDigitLimits(refreshed?.fields, fields, columns, external.columnMap)];
+
+    await this.assertImportKeepsBinding(schema, datasource, name, external);
 
     await landing.prepare?.();
     await this.config.persistObject(name, definition, landing.packageId);
     this.logger?.info?.(`importObject: persisted '${name}' from ${datasource}.${remoteName}`, {
       writable: opts.writable === true,
-      review: draft.review.length,
+      review: review.length,
       package: landing.packageId ?? null,
     });
 
-    return { name, definition, review: draft.review };
+    return { name, definition, review };
   }
 
   /**

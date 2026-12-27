@@ -13,6 +13,7 @@ import type { FeedItem } from '@object-ui/types';
 import { useDetailTranslation } from '../useDetailTranslation';
 import { CommentAuthorAvatar } from '../CommentAuthorAvatar';
 import { formatCommentTime } from './commentTime';
+import { CommentText } from './CommentText';
 
 export interface CommentItemProps {
   item: FeedItem;
@@ -83,7 +84,7 @@ export const CommentItem: React.FC<CommentItemProps> = ({
       data-comment-id={String(item.id)}
       data-comment-target={targeted ? 'true' : undefined}
     >
-      <div className="flex min-h-5 items-center gap-2 pr-1">
+      <div className="flex min-h-5 items-center gap-2 pe-1">
         <CommentAuthorAvatar name={item.actor} avatarUrl={item.actorAvatarUrl} />
         <span className="truncate text-sm font-medium text-foreground">{item.actor}</span>
         <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground" data-comment-when="">
@@ -92,7 +93,7 @@ export const CommentItem: React.FC<CommentItemProps> = ({
         {item.edited && <span className="shrink-0 text-xs italic text-muted-foreground">{t('detail.edited')}</span>}
       </div>
       {actions}
-      <div className="pl-7">
+      <div className="ps-7">
         {editing && onSaveEdit ? (
           <CommentEditor
             initial={item.body ?? ''}
@@ -101,9 +102,9 @@ export const CommentItem: React.FC<CommentItemProps> = ({
           />
         ) : (
           item.body && (
-            <p className="mt-0.5 whitespace-pre-wrap break-words text-sm leading-5 text-foreground" data-comment-body="">
-              {item.body}
-            </p>
+            <div className="mt-0.5 whitespace-pre-wrap break-words text-sm leading-5 text-foreground" data-comment-body="">
+              <CommentText text={item.body} />
+            </div>
           )
         )}
         {reactions.length > 0 && (
@@ -147,6 +148,17 @@ const CommentEditor: React.FC<{
   onCancel: () => void;
 }> = ({ initial, onSave, onCancel }) => {
   const { t } = useDetailTranslation();
+  // Not `autoFocus`: it focuses while the sheet that Edit was pressed in still
+  // traps the focus, and the trap takes it back. The effect runs after the
+  // trap has let go.
+  const box = React.useRef<HTMLTextAreaElement>(null);
+  React.useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.focus();
+    // At the end of the comment: a box focused by script starts at its first letter.
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
   const [draft, setDraft] = React.useState(initial);
   const [saving, setSaving] = React.useState(false);
   const trimmed = draft.trim();
@@ -165,6 +177,7 @@ const CommentEditor: React.FC<{
   return (
     <div className="mt-1 space-y-1.5" data-testid="comment-editor">
       <Textarea
+        ref={box}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
@@ -179,7 +192,6 @@ const CommentEditor: React.FC<{
         }}
         aria-label={t('detail.editComment')}
         disabled={saving}
-        autoFocus
         className="min-h-[60px] text-sm"
       />
       <div className="flex items-center gap-1.5">

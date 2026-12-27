@@ -17,6 +17,7 @@ import {
   IMPORT_BOOLEAN_TRUE_TOKENS,
   IMPORT_BOOLEAN_FALSE_TOKENS,
   IMPORT_REFERENCE_TYPES,
+  IMPORT_REQUIRED_HEADER_MARK,
 } from './import-coercion';
 import { REFERENCE_VALUE_TYPES } from './field-value.zod';
 
@@ -50,5 +51,13 @@ describe('import reference types — exported from spec, not copied at each cons
     expect([...IMPORT_REFERENCE_TYPES].sort()).toEqual(
       [...REFERENCE_VALUE_TYPES, 'reference'].sort(),
     );
+  });
+});
+
+describe('the mark on a required column of the import template', () => {
+  it('survives the trim every header goes through, and has no letter case', () => {
+    expect(IMPORT_REQUIRED_HEADER_MARK).toBe(' *');
+    expect(`Code${IMPORT_REQUIRED_HEADER_MARK}`.trim()).toBe(`Code${IMPORT_REQUIRED_HEADER_MARK}`);
+    expect(IMPORT_REQUIRED_HEADER_MARK.toLowerCase()).toBe(IMPORT_REQUIRED_HEADER_MARK);
   });
 });

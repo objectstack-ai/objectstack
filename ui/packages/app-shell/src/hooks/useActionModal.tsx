@@ -28,7 +28,7 @@
  * the subtree, and use `resolveModalTarget` to ask — without opening anything —
  * whether a target names something this hook can render.
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   Button,
   Dialog,
@@ -42,6 +42,8 @@ import {
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
+  PageTitleHostContext,
+  RecordHeaderBarContext,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -49,8 +51,11 @@ import {
   SheetTitle,
   cn,
 } from '@object-ui/components';
-import { SchemaRenderer, useMetadata } from '@object-ui/react';
+import { actionRecordOf, servedPackageId, type ActionContext, type ActionDef } from '@object-ui/core';
+import { ActionRecordProvider, SchemaRenderer, useMetadata } from '@object-ui/react';
+import type { ActionRecord } from '@object-ui/types';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
+import { useActionDialogReturnFocus } from '../views/actionDialogReturnFocus.js';
 import { LazyModalForm } from '../views/lazyFormSurfaces.js';
 import { recordFormSubforms } from '../utils/recordFormNavigation.js';
 import { recordFormFieldNames } from '../utils/recordFormFields.js';
@@ -58,6 +63,12 @@ import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics.js';
 
 type Placement = 'center' | 'side' | 'bottom' | 'fullscreen';
 type ModalSize = 'sm' | 'default' | 'lg' | 'xl' | 'full';
+
+/**
+ * A sheet's `left` and `right` turn with the page. A side the action names is
+ * the side its author asked for, in every language, so it is turned back.
+ */
+const OTHER_SIDE = { left: 'right', right: 'left' } as const;
 
 export interface ModalDescriptor {
   placement?: Placement;
@@ -159,7 +170,12 @@ export function normalizeModalSchema(schema: any): ModalDescriptor {
 }
 
 export function useActionModal(dataSource?: any) {
-  const [state, setState] = useState<{ d: ModalDescriptor; resolve: (r: ActionResult) => void } | null>(null);
+  const [state, setState] = useState<{
+    d: ModalDescriptor;
+    /** The record the action was pressed on, as it stood at the press. */
+    from: ActionRecord | null;
+    resolve: (r: ActionResult) => void;
+  } | null>(null);
   // Object metadata — degrades to an empty list outside a MetadataProvider
   // (see useMetadata). Used to lay the create/edit modal out the way the
   // console's New/Edit dialog does: the object's field groups, its listed
@@ -177,8 +193,11 @@ export function useActionModal(dataSource?: any) {
   const metadata = useMetadata();
   const { getItem, ensureType } = metadata;
   // The object form's title when the descriptor names none (below).
-  const { t } = useObjectTranslation();
+  const { t, direction } = useObjectTranslation();
   const { objectLabel } = useObjectLabel();
+
+  // What had the focus when the bottom drawer opened (below).
+  const drawerOpener = useRef<Element | null>(null);
 
   const close = useCallback((r: ActionResult) => {
     setState((s) => {
@@ -213,9 +232,18 @@ export function useActionModal(dataSource?: any) {
    * objectstack#3959 removed that fallthrough from the console runtimes and
    * objectui#3320 removed the copy in `RecordDetailView`. This TSDoc still
    * described the pre-objectstack-ai/objectstack#3959 behaviour; corrected here.
+   *
+   * `packageId` is the package of the action whose target this is, when the
+   * caller knows it (`modalActionPackageId`, objectstack#43601). A page name is
+   * unique within its package only, and the bare read answers with whichever
+   * package's page the console holds, or is refused. So an answer that is not
+   * that package's page is asked for again at the package's own address, which
+   * is exact. A package that ships no such page targets one of a package it
+   * depends on: the bare answer stands. The bare read stays first because it is
+   * the cached one, so where one package ships the name nothing more is asked.
    */
   const resolveModalTarget = useCallback(
-    async (schema: any): Promise<ModalDescriptor | null> => {
+    async (schema: any, packageId?: string): Promise<ModalDescriptor | null> => {
       const d = normalizeModalSchema(schema);
       const targetName = d.targetName;
       if (!targetName) {
@@ -223,7 +251,11 @@ export function useActionModal(dataSource?: any) {
         return d.content || d.objectName ? d : null;
       }
 
-      const page = await getItem('page', targetName);
+      const named = await getItem('page', targetName);
+      const own = packageId && servedPackageId(named) !== packageId
+        ? await getItem('page', targetName, { packageId })
+        : null;
+      const page = own ?? named;
       if (!page) {
         // No object probe: a modal target that is not a page is refused, not
         // re-read as an object name (objectstack#6739).
@@ -242,9 +274,13 @@ export function useActionModal(dataSource?: any) {
     [getItem],
   );
 
+  // The runner hands over the action beside its target. An action started from
+  // the navigation, the command palette, the account menu or a dashboard comes
+  // through here, and opens the page of the package it carries
+  // (objectstack#43695).
   const modalHandler = useCallback(
-    async (schema: any): Promise<ActionResult> => {
-      const d = await resolveModalTarget(schema);
+    async (schema: any, context?: ActionContext, action?: ActionDef): Promise<ActionResult> => {
+      const d = await resolveModalTarget(schema, servedPackageId(action));
       if (!d) {
         const name = normalizeModalSchema(schema).targetName;
         // Wording lives in `utils/modalTargetDiagnostics` — the SAME source the
@@ -259,11 +295,15 @@ export function useActionModal(dataSource?: any) {
         await ensureType('object');
       }
       return new Promise<ActionResult>((resolve) => {
-        setState({ d, resolve });
+        setState({ d, from: actionRecordOf(context), resolve });
       });
     },
     [resolveModalTarget, ensureType],
   );
+
+  // The `Sheet` and the `Dialog` below open from the runner, with no trigger, so
+  // focus returns to the control that started the action (see the helper).
+  const returnFocus = useActionDialogReturnFocus(state !== null);
 
   let modalElement: React.ReactNode = null;
   if (state) {
@@ -329,8 +369,13 @@ export function useActionModal(dataSource?: any) {
       );
     } else {
       const placement: Placement = d.placement || 'center';
+      // The container that draws `d.title` below says so to the page in it, which
+      // then draws none; with no title the page draws its own, whatever the page
+      // behind was told (objectstack#45856).
       const body = d.content ? (
-        <SchemaRenderer schema={d.content} />
+        <PageTitleHostContext.Provider value={Boolean(d.title)}>
+          <SchemaRenderer schema={d.content} />
+        </PageTitleHostContext.Provider>
       ) : d.description ? (
         <p className="text-sm text-muted-foreground">{d.description}</p>
       ) : null;
@@ -338,7 +383,12 @@ export function useActionModal(dataSource?: any) {
       if (placement === 'side') {
         modalElement = (
           <Sheet open onOpenChange={onOpenChange}>
-            <SheetContent side={d.side || 'right'} className={cn('w-full overflow-y-auto', SIDE_SIZE_CLASS[d.size || 'default'])}>
+            <SheetContent
+              ref={returnFocus.contentRef}
+              onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+              side={direction === 'rtl' && d.side ? OTHER_SIDE[d.side] : d.side || 'right'}
+              className={cn('w-full overflow-y-auto', SIDE_SIZE_CLASS[d.size || 'default'])}
+            >
               {d.title && (
                 <SheetHeader>
                   <SheetTitle>{d.title}</SheetTitle>
@@ -352,7 +402,20 @@ export function useActionModal(dataSource?: any) {
       } else if (placement === 'bottom') {
         modalElement = (
           <Drawer open onOpenChange={onOpenChange}>
-            <DrawerContent>
+            {/* As in the authored `drawer` (objectstack#44072): vaul lets a drawer
+                take no focus, so its own element takes it, not a field that would
+                raise a phone's keyboard, and it goes back on close to where it was. */}
+            <DrawerContent
+              className="outline-none"
+              onOpenAutoFocus={(event) => {
+                drawerOpener.current = document.activeElement;
+                (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+              }}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                (drawerOpener.current as HTMLElement | null)?.focus({ preventScroll: true });
+              }}
+            >
               {d.title && (
                 <DrawerHeader>
                   <DrawerTitle>{d.title}</DrawerTitle>
@@ -367,6 +430,8 @@ export function useActionModal(dataSource?: any) {
         modalElement = (
           <Dialog open onOpenChange={onOpenChange}>
             <DialogContent
+              ref={returnFocus.contentRef}
+              onCloseAutoFocus={returnFocus.onCloseAutoFocus}
               className={cn(
                 placement === 'fullscreen'
                   ? 'h-[95vh] w-full max-w-[98vw] overflow-y-auto'
@@ -390,6 +455,18 @@ export function useActionModal(dataSource?: any) {
         );
       }
     }
+  }
+
+  // The modal lies over its host, so a page header inside it must not reach the
+  // host's record bar (objectstack#43736): with no bar it draws its own row.
+  // The page reads the record it was opened from here, not off the address
+  // (objectstack#45410).
+  if (state && modalElement) {
+    modalElement = (
+      <ActionRecordProvider record={state.from}>
+        <RecordHeaderBarContext.Provider value={null}>{modalElement}</RecordHeaderBarContext.Provider>
+      </ActionRecordProvider>
+    );
   }
 
   return { modalHandler, modalElement, closeModal: close, resolveModalTarget };

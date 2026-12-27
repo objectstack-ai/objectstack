@@ -89,8 +89,8 @@
  * `T-1`, since step `T` is still ahead of it. A value of the key that `T.0.0`
  * already refused keeps `T-1` (`guidanceFor` on {@link retiredKey}).
  * `retired-key-removal-version.pin.test.ts` derives the start from the
- * registry for every retirement after 19.0.0 that has a conversion; the texts
- * of the 17.x and 18.x lines, written before this rule, keep the major.
+ * registry for every retirement after 18.0.0 that has a conversion; the texts
+ * of the 17.x line, written before this rule, keep the major.
  *
  * ONE exception: a conversion that covers only PART of the value keeps the
  * two-clause form naming which part — "… to list the mechanical edits for

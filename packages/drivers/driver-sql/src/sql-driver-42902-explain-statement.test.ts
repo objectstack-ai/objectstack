@@ -34,7 +34,7 @@ const QUERIES: Array<[label: string, query: Partial<QueryAST>, options?: DriverO
   ['the tenant wall', { orderBy: [{ field: 'due_at', order: 'asc' }], limit: 5 }, { tenantId: 'org_a' } as DriverOptions],
 ];
 
-function measure(label: string, config: () => SqlDriverConfig): void {
+function measure(label: string, config: () => SqlDriverConfig, locksRows: boolean, windowsInstants: boolean): void {
   describe(`[#42902] explain asks for the plan of the statement find runs — ${label}`, () => {
     let driver: SqlDriver;
     const sent: Sent[] = [];
@@ -64,7 +64,60 @@ function measure(label: string, config: () => SqlDriverConfig): void {
       expect(asked.sql.replace(/^EXPLAIN (\(FORMAT JSON, ANALYZE\)|FORMAT=JSON|QUERY PLAN) /, '')).toBe(ran.sql);
       expect(asked.bindings).toEqual(ran.bindings);
     });
+
+    // [#39764] A plan returns no rows to keep still, so `explain` leaves the lock out.
+    it('takes no row lock, so it asks for no transaction', async () => {
+      const locking = await driver.explain(TABLE, { limit: 5 }, { ...BYPASS, lockRows: true }) as { sql: string; error?: string };
+      const plain = await driver.explain(TABLE, { limit: 5 }, BYPASS) as { sql: string };
+      expect(locking.error).toBeUndefined();
+      expect(locking.sql).toBe(plain.sql);
+    });
+
+    // [#39764] `lockRows` reads a page sorted by an instant whole, the plain way
+    // (`wholeRead`), not in the windowed shape. The plan keeps that order and
+    // leaves out only the lock.
+    it('with lockRows, explains the order find runs, without the lock', async () => {
+      const ast = { object: TABLE, orderBy: [{ field: 'due_at', order: 'asc' }], limit: 5 } as QueryAST;
+      const transaction = await driver.beginTransaction();
+      let ran: Sent;
+      try {
+        await driver.find(TABLE, ast, { ...BYPASS, transaction, lockRows: true } as DriverOptions);
+        ran = sent[sent.length - 1];
+      } finally {
+        await driver.commit(transaction);
+      }
+      const explained = await driver.explain(TABLE, ast, { ...BYPASS, lockRows: true }) as { error?: string; plan?: unknown };
+      const asked = sent[sent.length - 1];
+      expect(explained.error).toBeUndefined();
+      expect(explained.plan).toBeDefined();
+      const unlocked = ran.sql.replace(/ for (no key )?update$/i, '').replace(/ with \(updlock\)/i, '');
+      expect(asked.sql.replace(/^EXPLAIN (\(FORMAT JSON, ANALYZE\)|FORMAT=JSON|QUERY PLAN) /, '')).toBe(unlocked);
+      expect(asked.bindings).toEqual(ran.bindings);
+      // On PostgreSQL that order is not the one a plain read of the same page
+      // takes (the windowed shape of #42844), which is what the plan showed before.
+      if (windowsInstants) {
+        await driver.find(TABLE, ast, BYPASS);
+        expect(sent[sent.length - 1].sql).not.toBe(unlocked);
+      }
+    });
+
+    // SQLite takes no row lock, and its one connection belongs to the open transaction.
+    it.runIf(locksRows)('does not wait for the transaction of the caller, which holds the rows', async () => {
+      await driver.create(TABLE, { id: 'held', organization_id: 'org_a', owner_id: 'me' }, BYPASS);
+      const transaction = await driver.beginTransaction();
+      const options = { ...BYPASS, transaction, lockRows: true } as DriverOptions;
+      let answered: Promise<unknown> | undefined;
+      try {
+        expect(await driver.find(TABLE, {}, options)).toHaveLength(1);
+        answered = driver.explain(TABLE, {}, options);
+        const late = new Promise((resolve) => { setTimeout(resolve, 2000, 'still waiting'); });
+        expect(await Promise.race([answered, late])).toMatchObject({ plan: expect.anything() });
+      } finally {
+        await driver.commit(transaction);
+        await answered;
+      }
+    });
   });
 }
 
-for (const cell of DIALECT_CELLS) declareDialectCell(cell, 'explain and find send one statement', () => measure(cell.label, cell.config));
+for (const cell of DIALECT_CELLS) declareDialectCell(cell, 'explain and find send one statement', () => measure(cell.label, cell.config, cell.id !== 'sqlite', cell.id === 'pg'));

@@ -86,13 +86,13 @@ export function PasswordField({ value, onChange, field, readonly, className, ...
         onChange={(e) => onChange(e.target.value)}
         placeholder={config?.placeholder}
         disabled={readonly || domProps.disabled}
-        className={`pr-10 ${className || ''}`}
+        className={`pe-10 ${className || ''}`}
       />
       <Button
         type="button"
         variant="ghost"
         size="sm"
-        className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+        className="absolute end-0 top-0 h-full px-3 py-2 hover:bg-transparent"
         onClick={() => setShowPassword(!showPassword)}
         tabIndex={-1}
         aria-label={showPassword ? t('fields.password.hide') : t('fields.password.show')}

@@ -617,7 +617,7 @@ describe('[ADR-0111 D3] SharingService.canDelete — the verb boundary', () => {
   });
 
   it('Modify All (writeScope=org) may delete a record it does not own', async () => {
-    expect(await svc.canDelete('account', 'a1', { userId: 'admin', __writeScope: 'org' } as any)).toBe(true);
+    expect(await svc.canDelete('account', 'a1', { userId: 'admin', __writeScope: { scope: 'org' } } as any)).toBe(true);
   });
 
   it('a principal-less context may not delete a private record', async () => {
@@ -847,7 +847,7 @@ describe('buildSharingMiddleware (engine integration)', () => {
     const mw = buildSharingMiddleware(svc);
     let nextCalled = false;
     await mw(
-      { object: 'account', operation: 'delete', options: { where: { id: 'a2' } }, context: { userId: 'admin', __writeScope: 'org' } } as any,
+      { object: 'account', operation: 'delete', options: { where: { id: 'a2' } }, context: { userId: 'admin', __writeScope: { scope: 'org' } } } as any,
       async () => { nextCalled = true; },
     );
     expect(nextCalled).toBe(true);
@@ -1259,13 +1259,12 @@ describe('[ADR-0111 D7] no inert grants', () => {
   it('refuses non-user recipient types instead of persisting rows no gate reads', async () => {
     // Every non-`user` member of RecordShareRecipientType — no `as any`
     // needed since #4539 aligned the contract type to the storage select.
-    for (const recipientType of ['group', 'position', 'unit_and_subordinates'] as const) {
-      await expect(
-        svc.grant(
-          { object: 'account', recordId: 'a1', recipientId: 'g1', recipientType },
-          { userId: 'alice' },
-        ),
-      ).rejects.toThrow(/VALIDATION_FAILED/);
+    for (const recipientType of ['group', 'position', 'unit_and_subordinates', 'business_unit'] as const) {
+      for (const caller of [{ userId: 'alice' }, { isSystem: true }]) {
+        await expect(
+          svc.grant({ object: 'account', recordId: 'a1', recipientId: 'g1', recipientType }, caller),
+        ).rejects.toThrow(/VALIDATION_FAILED/);
+      }
     }
     expect(engine._tables.sys_record_share ?? []).toHaveLength(0);
   });
@@ -1299,11 +1298,12 @@ describe('[ADR-0111 D7] no inert grants', () => {
     // The pin the guest case above sets for its own value, for every value the
     // generic refusal answers. A rule spells `group` as `team` (the ADR-0090 D3
     // rename, recorded by the ADR-0087 entry `sharing-rule-recipient-reconcile`);
-    // the other two keep their own name.
+    // the others keep their own name.
     const RULE_ROUTES = {
       group: 'team',
       position: 'position',
       unit_and_subordinates: 'unit_and_subordinates',
+      business_unit: 'business_unit',
     } as const;
 
     const refusalFor = async (recipientType: string): Promise<string> => {
@@ -1343,8 +1343,8 @@ describe('[ADR-0111 D7] no inert grants', () => {
       const message = await refusalFor('group');
       expect(message).toMatch(/recipient type 'team', its name since the ADR-0090 D3 rename \(ADR-0111 D7\)$/);
       expect(message).not.toMatch(/recipient type 'group'/);
-      // The two values whose rule spelling is their own carry no rename clause.
-      for (const unchanged of ['position', 'unit_and_subordinates']) {
+      // The values whose rule spelling is their own carry no rename clause.
+      for (const unchanged of ['position', 'unit_and_subordinates', 'business_unit']) {
         expect(await refusalFor(unchanged)).not.toMatch(/rename/);
       }
     });
@@ -1715,7 +1715,7 @@ describe('[#5859] resolveOwnerScopeIds fills the AUTHORITATIVE organization', ()
     const base = await bootRequestContext({ userId: 'bob', activeOrganizationId: 'org_a' });
     // `__writeScope` is stamped by plugin-security's middleware onto a spread of
     // the request context (security-plugin.ts) — mirrored here exactly.
-    const bob: any = { ...base, __writeScope: 'unit_and_below' };
+    const bob: any = { ...base, __writeScope: { scope: 'unit_and_below' } };
 
     expect(await svc.canEdit('account', 'a1', bob)).toBe(true);   // alice, org_a
     expect(await svc.canEdit('account', 'b1', bob)).toBe(false);  // dana, org_b
@@ -1776,7 +1776,7 @@ describe('[#5859] resolveOwnerScopeIds fills the AUTHORITATIVE organization', ()
       // owner-only, never widened — and the resolver is not even asked, so an
       // out-of-tree implementation cannot answer for every org on its own.
       expect(await svc.canManageShares('account', 'a1', orgless)).toBe(false);
-      expect(await svc.canEdit('account', 'b1', { ...(orgless as any), __writeScope: 'unit' })).toBe(false);
+      expect(await svc.canEdit('account', 'b1', { ...(orgless as any), __writeScope: { scope: 'unit' } })).toBe(false);
       expect(seen).toHaveLength(0);
       expect(warn).toHaveBeenCalled();
       const [message, meta] = warn.mock.calls[0];
@@ -2414,7 +2414,7 @@ describe('[ADR-0057] a missing hierarchy-scope resolver is said once per boot', 
     const warn = vi.fn();
     const svc = new SharingService({ engine, securityService: () => MANAGER_PROBE, logger: { warn } });
     const bob = await bootRequestContext({ userId: 'bob', activeOrganizationId: 'org_a' });
-    const resolve = (s: any) => (svc as any).resolveOwnerScopeIds(bob, s);
+    const resolve = (scope: string) => (svc as any).resolveOwnerScopeIds(bob, { scope });
 
     expect(await resolve('unit_and_below')).toEqual(['bob']);
     expect(await resolve('own_and_reports')).toEqual(['bob']);
@@ -2434,7 +2434,7 @@ describe('[ADR-0057] a missing hierarchy-scope resolver is said once per boot', 
     const bob = await bootRequestContext({ userId: 'bob', activeOrganizationId: 'org_a' });
     for (let boot = 0; boot < 2; boot++) {
       const svc = new SharingService({ engine, logger: { warn } });
-      expect(await (svc as any).resolveOwnerScopeIds(bob, 'unit')).toEqual(['bob']);
+      expect(await (svc as any).resolveOwnerScopeIds(bob, { scope: 'unit' })).toEqual(['bob']);
     }
     expect(notices(warn)).toHaveLength(2);
   });
@@ -2443,8 +2443,8 @@ describe('[ADR-0057] a missing hierarchy-scope resolver is said once per boot', 
     const warn = vi.fn();
     const svc = new SharingService({ engine, logger: { warn } });
     const bob = await bootRequestContext({ userId: 'bob', activeOrganizationId: 'org_a' });
-    for (const scope of [undefined, 'own', 'org'] as const) {
-      expect(await (svc as any).resolveOwnerScopeIds(bob, scope)).toEqual(['bob']);
+    for (const scope of ['own', 'org'] as const) {
+      expect(await (svc as any).resolveOwnerScopeIds(bob, { scope })).toEqual(['bob']);
     }
     expect(await svc.canManageShares('account', 'a1', { userId: 'alice' })).toBe(true);
     expect(warn).not.toHaveBeenCalled();
@@ -2460,7 +2460,7 @@ describe('[ADR-0057] a missing hierarchy-scope resolver is said once per boot', 
       logger: { warn },
     });
     const bob = await bootRequestContext({ userId: 'bob', activeOrganizationId: 'org_a' });
-    expect(await (svc as any).resolveOwnerScopeIds(bob, 'unit_and_below')).toEqual(['bob', 'alice']);
+    expect(await (svc as any).resolveOwnerScopeIds(bob, { scope: 'unit_and_below' })).toEqual(['bob', 'alice']);
     expect(notices(warn)).toHaveLength(0);
   });
 
@@ -2468,8 +2468,8 @@ describe('[ADR-0057] a missing hierarchy-scope resolver is said once per boot', 
     const warn = vi.fn(() => { throw new Error('sink down'); });
     const svc = new SharingService({ engine, logger: { warn } });
     const bob = await bootRequestContext({ userId: 'bob', activeOrganizationId: 'org_a' });
-    expect(await (svc as any).resolveOwnerScopeIds(bob, 'unit')).toEqual(['bob']);
-    expect(await (svc as any).resolveOwnerScopeIds(bob, 'unit')).toEqual(['bob']);
+    expect(await (svc as any).resolveOwnerScopeIds(bob, { scope: 'unit' })).toEqual(['bob']);
+    expect(await (svc as any).resolveOwnerScopeIds(bob, { scope: 'unit' })).toEqual(['bob']);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });
@@ -2613,9 +2613,9 @@ const VERDICT_OBJECTS = [V_DEAL, V_OPEN, V_MEMO, V_PHANTOM, V_INERT, V_UNKNOWN, 
 /** The callers: each write authority, and each context a by-id gate treats specially. */
 const VERDICT_CALLERS: Record<string, Record<string, unknown>> = {
   member: { userId: ME, tenantId: VERDICT_ORG },
-  'member at unit depth': { userId: ME, tenantId: VERDICT_ORG, __writeScope: 'unit' },
+  'member at unit depth': { userId: ME, tenantId: VERDICT_ORG, __writeScope: { scope: 'unit' } },
   'Modify All holder': { userId: MODIFY_ALL, tenantId: VERDICT_ORG },
-  'Modify All holder at org depth': { userId: MODIFY_ALL, tenantId: VERDICT_ORG, __writeScope: 'org' },
+  'Modify All holder at org depth': { userId: MODIFY_ALL, tenantId: VERDICT_ORG, __writeScope: { scope: 'org' } },
   'member on behalf of the Modify All holder (delegated)': { userId: ME, tenantId: VERDICT_ORG, onBehalfOf: { userId: MODIFY_ALL } },
   'principal-less': { tenantId: VERDICT_ORG },
   guest: { tenantId: VERDICT_ORG, principalKind: 'guest' },

@@ -34,6 +34,8 @@ import { ObjectForm } from '@object-ui/plugin-form';
 import { SchemaRendererProvider, useAdapter, useMetadata } from '@object-ui/react';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../../../assistant/assistantBus.js';
+import { useDiscardQuestion } from '../../../chrome/DiscardQuestion.js';
+import { useRegisterUnsavedEdits } from '../../../chrome/unsavedEdits.js';
 import { t, tFormat, useMetadataLocale } from '../../metadata-admin/i18n.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { useMetadataAreaHost } from '../../metadata-admin/metadataAreaHost.js';
@@ -41,7 +43,8 @@ import { declaredOverrideOf, overrideDraftBody } from '../customizeOverride.js';
 import { formPreviewSource } from '../DataPillarHelpers.js';
 import { useWhenRomanizerLands } from '../../metadata-admin/romanizeHan.js';
 import { authorableForm } from '../../setup/publicForms.js';
-import { fetchListedPackageManifests, type ListedPackageManifest } from '../packages-io.js';
+import type { ListedPackageSummary } from '../packages-io.js';
+import { fetchListedPackageSummaries } from '../packageSummaryRead.js';
 import type { StudioBaseCustomization, StudioSavedDraft } from '../StudioPillarKit.js';
 import {
   addressHolderShownName,
@@ -60,6 +63,7 @@ import {
   removeFieldRefusal,
   requiredOnForm,
   slugFromTitle,
+  withAddress,
   takenAddresses,
   withField,
   withFieldMoved,
@@ -152,7 +156,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   /** The package that serves each published form. */
   const [owners, setOwners] = React.useState<ReadonlyMap<string, string | null> | null>(null);
   /** The package list (id → entry), for the display name an address clash names a package by; `null` until read or when unreadable. */
-  const [packageNames, setPackageNames] = React.useState<ReadonlyMap<string, ListedPackageManifest> | null>(null);
+  const [packageNames, setPackageNames] = React.useState<ReadonlyMap<string, ListedPackageSummary> | null>(null);
   const [listError, setListError] = React.useState<string | null>(null);
   const [listNonce, setListNonce] = React.useState(0);
   const [open, setOpen] = React.useState<OpenForm | null>(null);
@@ -196,7 +200,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
         const [published, drafts, packages] = await Promise.all([
           client.list<FormDoc>(FORM_TYPE),
           client.listDrafts({ type: FORM_TYPE }).catch(() => []),
-          fetchListedPackageManifests().catch(() => null),
+          fetchListedPackageSummaries().catch(() => null),
         ]);
         const items = (published ?? []).filter(isDoc);
         const seen = new Set(items.map((i) => i.name).filter((n): n is string => typeof n === 'string'));
@@ -292,6 +296,11 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     void openForm(name, owners.get(name) ?? null);
   }, [name, owners, openForm]);
 
+  // objectstack#44713 — leaving asks first while the page holds something the
+  // author entered: a new form's first step, or an edit not saved yet.
+  const entered = creating !== null && !!(creating.object || creating.title || creating.slug);
+  useRegisterUnsavedEdits(entered || open?.dirty === true, t('engine.edit.unsavedLeaveConfirm', locale));
+
   const edit = (next: PublicFormModel) => setOpen((o) => (o ? { ...o, model: next, dirty: true } : o));
 
   const hiddenOnPublic = open ? new Set(fieldsNotServedOn(open.model, notServed)) : new Set<string>();
@@ -378,7 +387,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
         hasDraft: true,
         dirty: false,
         base: target.body,
-        model: { ...open.model, enabled: saved.enabled, allowAnonymous: saved.allowAnonymous },
+        model: { ...open.model, addressOptional: saved.addressOptional, enabled: saved.enabled, allowAnonymous: saved.allowAnonymous },
       });
       onDraftSaved?.({ type: FORM_TYPE, name: open.model.name });
       toast.success(tFormat('engine.studio.publicForms.saved', locale, { name: open.model.title || open.model.name }));
@@ -419,8 +428,10 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   const discard = async () => {
     if (!open) return;
     if (!open.hasDraft) {
-      // Nothing saved: the buffer goes back to what was read.
+      // Nothing saved: the buffer goes back to what was read. A new form was
+      // never read, so nothing of it is left and the host goes back to the list.
       if (open.base) setOpen({ ...open, model: publicFormModelOf({ ...open.base, name: open.name }), dirty: false });
+      else props.onDeleted?.();
       return;
     }
     if (!open.at) return;
@@ -438,6 +449,21 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     } finally {
       setBusy(null);
     }
+  };
+
+  // objectstack#43645 — Discard asks first and says what goes: the edits not
+  // saved yet, and the saved draft with them where there is one. A form never
+  // published lives only in that draft, so it is deleted.
+  const discardQuestion = useDiscardQuestion();
+  const askDiscard = () => {
+    if (!open) return;
+    const lost: string[] = [];
+    if (open.dirty) lost.push(t('engine.studio.save.cancelLoses', locale));
+    if (open.hasDraft) {
+      const published = owners?.has(open.model.name) === true;
+      lost.push(t(published ? 'engine.studio.publicForms.discardDraft' : 'engine.studio.publicForms.discardDraftUnpublished', locale));
+    }
+    discardQuestion.ask({ lost, onDiscard: () => void discard() });
   };
 
   const remove = async () => {
@@ -537,7 +563,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
           {open ? open.model.title || open.model.name : t('engine.studio.publicForms.newTitle', locale)}
         </h2>
         {open && <span className="truncate font-mono text-xs text-muted-foreground">{open.model.name}</span>}
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <div className="ms-auto flex flex-wrap items-center gap-1.5">
           {open && (
             <>
               {open.hasDraft && !open.dirty && (
@@ -547,7 +573,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
               )}
               {canWrite && (
                 <>
-                  <button type="button" className={smallBtn} onClick={() => void discard()} disabled={busy !== null || (!open.dirty && !open.hasDraft)} data-testid="public-form-discard">
+                  <button type="button" className={smallBtn} onClick={askDiscard} disabled={busy !== null || (!open.dirty && !open.hasDraft)} data-testid="public-form-discard">
                     {t('engine.studio.publicForms.discard', locale)}
                   </button>
                   <button
@@ -644,7 +670,19 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                   {t('engine.studio.publicForms.create', locale)}
                 </button>
                 {props.onDeleted && (
-                  <button type="button" className={smallBtn} onClick={() => props.onDeleted?.()}>
+                  <button
+                    type="button"
+                    className={smallBtn}
+                    onClick={() =>
+                      entered
+                        ? discardQuestion.ask({
+                            lost: [t('engine.studio.save.cancelLoses', locale)],
+                            onDiscard: () => props.onDeleted?.(),
+                          })
+                        : props.onDeleted?.()
+                    }
+                    data-testid="public-form-create-cancel"
+                  >
                     {t('engine.studio.publicForms.cancel', locale)}
                   </button>
                 )}
@@ -701,7 +739,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                     data-testid="public-form-description"
                   />
                 </label>
-                {open.model.public && (
+                {(open.model.public || open.model.addressOptional) && (
                 <label className="block space-y-1">
                   <span className="text-xs font-medium">{t('engine.studio.publicForms.address', locale)}</span>
                   <div className="flex items-center gap-1">
@@ -710,7 +748,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                       className={input}
                       value={open.model.slug}
                       disabled={!editable}
-                      onChange={(e) => edit({ ...open.model, slug: e.target.value.trim() })}
+                      onChange={(e) => edit(withAddress(open.model, e.target.value.trim()))}
                       data-testid="public-form-address"
                     />
                   </div>
@@ -719,6 +757,11 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                       {problem === 'taken'
                         ? tFormat('engine.studio.publicForms.addressTakenBy', locale, { form: holderText(taken.get(open.model.slug)) })
                         : problemText(problem)}
+                    </span>
+                  )}
+                  {!open.model.public && (
+                    <span className="block text-2xs leading-4 text-muted-foreground" data-testid="public-form-address-optional">
+                      {t('engine.studio.publicForms.addressOptional', locale)}
                     </span>
                   )}
                 </label>
@@ -972,7 +1015,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
 
         {/* Live preview: the runtime form, as the person filling it in sees it. */}
         {open && (
-          <aside className="hidden w-[420px] shrink-0 flex-col overflow-auto border-l bg-sidebar p-4 lg:flex" data-testid="public-form-preview">
+          <aside className="hidden w-[420px] shrink-0 flex-col overflow-auto border-s bg-sidebar p-4 lg:flex" data-testid="public-form-preview">
             <span className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               {t('engine.studio.publicForms.preview', locale)}
             </span>
@@ -1006,6 +1049,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
           </aside>
         )}
       </div>
+      {discardQuestion.dialog}
     </div>
   );
 }

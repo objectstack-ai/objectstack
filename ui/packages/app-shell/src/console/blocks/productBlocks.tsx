@@ -82,7 +82,7 @@ import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { Check, CheckCircle2, Circle, Copy, Plus } from 'lucide-react';
 import { ComponentRegistry, formatDate, formatDateTime, getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
-import { SchemaRenderer, selectElementApiPath, useConfigBagEvaluator, type ElementApiPending } from '@object-ui/react';
+import { SchemaRenderer, selectElementApiPath, useConfigBagEvaluator, usePreviewMode, type ElementApiPending } from '@object-ui/react';
 import {
   Avatar,
   AvatarFallback,
@@ -108,6 +108,7 @@ import { getIcon } from '../../utils/getIcon.js';
 import { ICON_BOX_CLASSES, TILE_CLASSES, launcherTileColorClasses } from '../home/launcherTile.js';
 import { RowTableActionsCell, readRowTableActions } from './rowTableActions.js';
 import type { RowTableAction } from './rowTableActions.js';
+import { useRowTableObjectActions } from './rowTableObjectAction.js';
 
 /** The renderer props every block receives from `SchemaRenderer`. */
 interface BlockRendererProps {
@@ -145,9 +146,17 @@ function kindOf(value: unknown): string {
  * The binding's own error face and title (`SchemaRenderer`'s
  * `ElementApiDataSourcePanel`), drawn by a block that finds a list it cannot
  * read: the binding answered, but not with what the block was told to draw.
+ *
+ * As on that panel, the person who uses the page reads the title, in the page's
+ * language. `message` names the block's key and is for the person who builds the
+ * page: it goes to the console log, and only a design or preview surface draws it.
  */
 function BlockReadError({ message, className, testId }: { message: string; className?: string; testId: string }) {
   const { t } = useObjectTranslation();
+  const designing = usePreviewMode();
+  React.useEffect(() => {
+    console.warn(`[ObjectUI] ${message}`);
+  }, [message]);
   return (
     <div
       className={cn('my-2 rounded border border-red-500 bg-red-50 p-4 text-red-500', className)}
@@ -157,7 +166,7 @@ function BlockReadError({ message, className, testId }: { message: string; class
       <p className="font-medium">
         {t('element.component.apiUnreadable', { defaultValue: 'This component’s API data source could not be read' })}
       </p>
-      <p className="mt-1 text-sm">{message}</p>
+      {designing && <p className="mt-1 text-sm">{message}</p>}
     </div>
   );
 }
@@ -515,7 +524,7 @@ export function TileGridBlock({ schema, className }: BlockRendererProps) {
   const letterFallback = props.fallback === 'letter';
   return (
     <div
-      className={cn(gridClasses ? cn(gridClasses, 'gap-1') : '-ml-2 flex flex-wrap gap-1', className)}
+      className={cn(gridClasses ? cn(gridClasses, 'gap-1') : '-ms-2 flex flex-wrap gap-1', className)}
       data-testid="tile-grid-block"
     >
       {items.map((item, index) => {
@@ -845,6 +854,7 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
   // host declares another one.
   React.useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
   const read = readRowTable(props);
+  const objectActions = useRowTableObjectActions(read.ok ? read.actions : undefined);
   if (!read.ok) {
     return <BlockReadError className={className} testId="row-table-datasource-error" message={read.message} />;
   }
@@ -910,10 +920,10 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
               ))}
               {actions && (
                 <TableCell
-                  className={cn(OBJECT_GRID_COMPACT_CELL_CLASS, 'w-px text-right')}
+                  className={cn(OBJECT_GRID_COMPACT_CELL_CLASS, 'w-px text-end')}
                   data-testid={`row-table-actions-${rowIndex}`}
                 >
-                  <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} fallback={fallback} />
+                  <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} objectActions={objectActions} fallback={fallback} />
                 </TableCell>
               )}
             </TableRow>
@@ -935,13 +945,13 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
                 />
               </div>
               {actions && (
-                <div className="-my-2 -mr-2 shrink-0" data-testid={`row-table-card-actions-${rowIndex}`}>
-                  <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} fallback={fallback} face="card" part="menu" />
+                <div className="-my-2 -me-2 shrink-0" data-testid={`row-table-card-actions-${rowIndex}`}>
+                  <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} objectActions={objectActions} fallback={fallback} face="card" part="menu" />
                 </div>
               )}
             </div>
             {actions && fallback !== undefined && (
-              <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} fallback={fallback} face="card" part="fallback" />
+              <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} objectActions={objectActions} fallback={fallback} face="card" part="fallback" />
             )}
             {rest.length > 0 && (
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
@@ -1142,7 +1152,7 @@ ComponentRegistry.register('row-table', RowTableBlock, {
     { name: 'rows', type: ['array', 'string'], of: 'object', required: true, description: 'The rows, or a ${…} hole naming a list of them in the bound data. Every row is drawn, in order. A hole that resolves to anything but a list draws an error panel, never the empty state.' },
     { name: 'columns', type: 'array', of: 'object', required: true, description: 'The columns, in order: { path, label, format?, enum?, tones?, secondary? }. path is a dotted path into one row (owner.name); label is a string or an inline translation map. format is text (the default, drawn as written), date (a day) or datetime (an instant), both in the viewer\'s display locale and time zone, a date with no time being the day it names in every zone, enum (the value\'s label from enum: { value: label }; a value the map does not name is drawn as written) or badge (the value in a status chip: its label from the optional enum map as for enum, its colour from tones: { value: tone }, a tone being neutral, info, success, warning or danger; a value tones does not name is neutral). A field the row lacks, null or empty draws "—". secondary is a muted second line under the value: a list of 1 to 4 parts { path, label?, format? } joined by " · ", each a row value led by its optional word (a string or an inline translation map) and drawn as text, or with format date as a day, or with format datetime as an instant; a part whose value is missing is left out, and the line is drawn only when one part has a value. Below md (phone width) each row is a stacked card: the first column and the row\'s menu on top, then every other column as its label and value.' },
     { name: 'emptyLabel', type: ['string', 'object'], description: 'What the table says when there are no rows; "No rows to display" when omitted.' },
-    { name: 'rowActions', type: 'array', of: 'object', description: 'Actions on each row, drawn in a trailing "⋮" menu: { name, label, visible?, type, target, values?, bodyExtra?, confirmText?, successMessage?, resultMessage?, variant?, params? }. name is a snake_case id; label a string or an inline translation map. visible is a CEL predicate over the row as record (record.source == \'marketplace\'); a row it rejects does not offer the action, and a row that offers none draws no menu. type is url (open target) or api (send a request to target, POST, through the page\'s action runner). target may carry ${ctx.record.FIELD} tokens from the row: a url target is what a page button\'s url action opens (http(s)://, mailto:, or an in-app path starting with / or ./), an api target starts with / or http(s)://. values (api only) is the request body: { key: dotted row path }; a key opening with _ and recordId are refused. bodyExtra (api only) is constant body fields sent beside values: { key: value }, such as { status: \'paused\' }; a key that is also a values key or an input\'s name is refused, and so is a ${…} token (a row value goes in values). confirmText asks before running. successMessage (api only) is the success toast\'s text, a string or an inline translation map, its {{ record.FIELD }} holes filled from the row and its {{ result.FIELD }} holes from the answer; when omitted the toast names the action\'s label. resultMessage (api only) is a dotted path into the answer, such as adminAccessNote, from where a {{ result.FIELD }} hole reads: a string there is the success toast\'s text, shown as plain text; without one the toast says successMessage, else names the label. variant: danger (the object action\'s destructive mark, its one value taken here) draws the menu entry in the destructive colour and asks confirmText with a destructive confirm button. params (api only) are inputs the person fills in first, in one dialog headed by confirmText: { name, label, type, required?, placeholder?, helpText?, defaultFrom? }, type text (one line), textarea (several lines) or tags (a list of strings); name is the request key, sent beside values and bodyExtra and never a key of either; label, placeholder and helpText are strings or inline translation maps; defaultFrom is a dotted row path the input starts from. An empty required input holds the dialog open with a sentence naming it. On success the page\'s bound lists read again; a refusal shows the server\'s sentence. A key the block does not read is refused with an error panel naming it.' },
+    { name: 'rowActions', type: 'array', of: 'object', description: 'Actions on each row, drawn in a trailing "⋮" menu: { name, label, visible?, type, target, values?, bodyExtra?, confirmText?, successMessage?, resultMessage?, variant?, params? }. name is a snake_case id; label a string or an inline translation map. visible is a CEL predicate over the row as record (record.source == \'marketplace\'); a row it rejects does not offer the action, and a row that offers none draws no menu. type is url (open target), api (send a request to target, POST, through the page\'s action runner) or object_action (run an action an object declares; last below). target may carry ${ctx.record.FIELD} tokens from the row: a url target is what a page button\'s url action opens (http(s)://, mailto:, or an in-app path starting with / or ./), an api target starts with / or http(s)://. values (api only) is the request body: { key: dotted row path }; a key opening with _ and recordId are refused. bodyExtra (api only) is constant body fields sent beside values: { key: value }, such as { status: \'paused\' }; a key that is also a values key or an input\'s name is refused, and so is a ${…} token (a row value goes in values). confirmText asks before running. successMessage (api only) is the success toast\'s text, a string or an inline translation map, its {{ record.FIELD }} holes filled from the row and its {{ result.FIELD }} holes from the answer; when omitted the toast names the action\'s label. resultMessage (api only) is a dotted path into the answer, such as adminAccessNote, from where a {{ result.FIELD }} hole reads: a string there is the success toast\'s text, shown as plain text; without one the toast says successMessage, else names the label. variant: danger (the object action\'s destructive mark, its one value taken here) draws the menu entry in the destructive colour and asks confirmText with a destructive confirm button. params (api only) are inputs the person fills in first, in one dialog headed by confirmText: { name, label, type, required?, placeholder?, helpText?, defaultFrom? }, type text (one line), textarea (several lines) or tags (a list of strings); name is the request key, sent beside values and bodyExtra and never a key of either; label, placeholder and helpText are strings or inline translation maps; defaultFrom is a dotted row path the input starts from. An empty required input holds the dialog open with a sentence naming it. On success the page\'s bound lists read again; a refusal shows the server\'s sentence. An entry of type: object_action runs an action an object declares, and is { name, type, object, action, recordId, label?, visible? } alone: object and action name the declared action, recordId is a dotted row path to the id of the object record it runs on, and label defaults to the declared action\'s own. Its confirmation, inputs, result dialog, success message and permissions are the declared action\'s: a row offers it when visible admits the row, the row has an id there and the caller holds the action\'s requiredPermissions; at the click the record is read, and the action\'s own visible and disabled decide. A key the block does not read is refused with an error panel naming it.' },
     { name: 'rowActionsFallback', type: ['string', 'object'], description: 'Drawn in the actions cell of a row that offers no action, in place of the menu (on a phone card, on its own line under the title); nothing when omitted. Read only beside rowActions.' },
     API_BINDING_INPUT,
   ],

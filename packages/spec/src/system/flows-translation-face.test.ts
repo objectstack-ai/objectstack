@@ -42,7 +42,8 @@
  *  2. For every OTHER node contract the spec declares (the builtin executor
  *     contracts and the `approval` plugin contract), every text-bearing leaf
  *     whose NAME is a copy word (`label`, `title`, `message`, …), plus every
- *     server-rendered text slot of any node type (`FLOW_NODE_TEXT_SLOTS`).
+ *     server-rendered text slot of any node type (`FLOW_NODE_TEXT_SLOTS`)
+ *     and the slots of `SHOWN_BY_ANOTHER_NAME`.
  *     Region slots (`loop.body`, `parallel.branches`, `try_catch.try|catch`)
  *     hold `FlowNode`s and are judged by tier 1.
  */
@@ -66,9 +67,9 @@ import { TranslationDataSchema } from './translation.zod';
 // ── The dispositions ────────────────────────────────────────────────────────
 
 /**
- * A face path under `flows.<flow_name>`, with the three record positions
- * spelled `NODE` (a node id), `FIELD` (a screen field name) and `VALUE` (an
- * option value read as text).
+ * A face path under `flows.<flow_name>`, with the four record positions
+ * spelled `NODE` (a node id), `FIELD` (a screen field name), `VALUE` (an
+ * option value read as text) and `GROUP` (an approver's group).
  */
 type FacePath = string;
 
@@ -157,7 +158,6 @@ const RUNNER_SLOTS: Readonly<Record<string, Disposition>> = {
   ),
   'screen.fields[].name': noReader('the field name — the address of `fields.<field_name>`, and the variable the value binds'),
   'screen.fields[].label': keyed('screens.NODE.fields.FIELD.label'),
-  'screen.fields[].type': noReader('a widget token'),
   'screen.fields[].options[].value': noReader('the stored value — and the option\'s address as text, `options.<value>`'),
   'screen.fields[].options[].label': keyed('screens.NODE.fields.FIELD.options.VALUE', 'the select item'),
   'screen.fields[].defaultValue': noReader(
@@ -191,7 +191,10 @@ const RUNNER_SLOTS: Readonly<Record<string, Disposition>> = {
   // it. A bare string or a CEL envelope in the same map is a value, which the
   // one `fields.*` row covers: the key is read only for the text envelope.
   'create_record.objectName': noReader('an object name — the object the row is inserted into'),
-  'create_record.outputVariable': noReader('a variable name the created row binds'),
+  'create_record.outputVariable': noReader('a variable name the created row, or what became of a list, binds'),
+  'create_record.collection': noReader('the list to create from — a CEL expression or literal items, one row per item'),
+  'create_record.iteratorVariable': noReader('a variable name that holds the item a row is created for'),
+  'create_record.indexVariable': noReader('a variable name that holds the position of that item in the list'),
   'create_record.fields.*': keyed(
     'records.NODE.fields.FIELD',
     "a field value marked as text (a text envelope): the record keeps it for people to read, written in the "
@@ -222,10 +225,16 @@ const OTHER_NODE_SLOTS: Readonly<Record<string, Disposition>> = {
   },
   // [#19939] A rendered text slot that is not copy: the link a person follows.
   'notify.actionUrl': noReader('the link the notification points at — an app path with `{{ }}` holes, not copy'),
+  // Translated, one notification would have a key per language and be sent once for each.
+  'notify.dedupKey': noReader('the key a repeated send is recognised by — text with `{{ }}` holes, not copy'),
   'http.body': noReader('the request body sent to the endpoint'),
   // [#19939] Rendered text slots that are not copy: the request an endpoint receives.
   'http.url': noReader('the endpoint the request is sent to — a url with `{{ }}` holes, not copy'),
   'http.headers': noReader('the request headers sent to the endpoint — values with `{{ }}` holes, not copy'),
+  [`${APPROVAL_NODE_TYPE}.approvers[].group`]: keyed(
+    'approvals.NODE.groups.GROUP',
+    'the name an approval request shows beside each approver and on the group\'s tally',
+  ),
   [`${APPROVAL_NODE_TYPE}.decisionOutputs[].label`]: {
     owed:
       "the approver reads it as an input label in the approval decision dialog. The `approvals.<node_id>` group keys "
@@ -233,6 +242,9 @@ const OTHER_NODE_SLOTS: Readonly<Record<string, Disposition>> = {
       + 'for that dialog.',
   },
 };
+
+/** Tier-2 slots a person reads although their name is no copy word: an approver's group, on the request's tally. */
+const SHOWN_BY_ANOTHER_NAME: ReadonlySet<string> = new Set([`${APPROVAL_NODE_TYPE}.approvers[].group`]);
 
 /** The `owed` rows, pinned EXACTLY: a row leaves only by gaining a key or a route. */
 const OWED = [`${APPROVAL_NODE_TYPE}.decisionOutputs[].label`];
@@ -329,7 +341,8 @@ function otherNodeLeaves(): string[] {
     if (type === 'screen' || type === 'save_notice' || type === 'create_record' || type === 'update_record') continue; // tier 1
     const regions = new Set((FLOW_REGION_SLOTS_BY_TYPE.get(type) ?? []).map((slot) => slot.key));
     for (const leaf of textLeaves(schema, (p) => regions.has(p.split(/[.[]/)[0]!))) {
-      if (COPY_WORD.test(leaf.replace(/\[\]/g, '').replace(/\.\*/g, ''))) out.push(`${type}.${leaf}`);
+      const slot = `${type}.${leaf}`;
+      if (COPY_WORD.test(leaf.replace(/\[\]/g, '').replace(/\.\*/g, '')) || SHOWN_BY_ANOTHER_NAME.has(slot)) out.push(slot);
     }
   }
   return out;
@@ -343,11 +356,11 @@ function rowFor(ledger: Readonly<Record<string, Disposition>>, leaf: string): st
 }
 
 /** The face path with its record positions as `*` — the shape the face walk reports. */
-const facePattern = (path: FacePath) => path.replace(/\b(NODE|FIELD|VALUE)\b/g, '*');
+const facePattern = (path: FacePath) => path.replace(/\b(NODE|FIELD|VALUE|GROUP)\b/g, '*');
 
 /** A `flows.<flow>` entry carrying `'x'` at `path` (record positions filled). */
 function sampleEntry(path: FacePath): Record<string, unknown> {
-  const segments = path.split('.').map((s) => ({ NODE: 'n1', FIELD: 'f1', VALUE: 'v1' } as Record<string, string>)[s] ?? s);
+  const segments = path.split('.').map((s) => ({ NODE: 'n1', FIELD: 'f1', VALUE: 'v1', GROUP: 'g1' } as Record<string, string>)[s] ?? s);
   const root: Record<string, unknown> = {};
   let at = root;
   segments.forEach((segment, i) => {
@@ -359,7 +372,7 @@ function sampleEntry(path: FacePath): Record<string, unknown> {
 
 function readAt(value: unknown, path: FacePath): unknown {
   return path.split('.').reduce<unknown>((at, segment) => {
-    const key = ({ NODE: 'n1', FIELD: 'f1', VALUE: 'v1' } as Record<string, string>)[segment] ?? segment;
+    const key = ({ NODE: 'n1', FIELD: 'f1', VALUE: 'v1', GROUP: 'g1' } as Record<string, string>)[segment] ?? segment;
     return at && typeof at === 'object' ? (at as Record<string, unknown>)[key] : undefined;
   }, value);
 }
@@ -406,10 +419,10 @@ describe('the flows translation face covers every user-read flow slot (#22507)',
   });
 
   it('every `keyed` row names one slot exactly, and its key exists in the face — parsed and kept', () => {
-    const runner = new Set(runnerLeaves());
-    for (const [row, disposition] of Object.entries(RUNNER_SLOTS)) {
+    const slots = new Set([...runnerLeaves(), ...otherNodeLeaves()]);
+    for (const [row, disposition] of Object.entries({ ...RUNNER_SLOTS, ...OTHER_NODE_SLOTS })) {
       if (!('keyed' in disposition)) continue;
-      expect(runner.has(row), `keyed row ${row} must name a leaf exactly, not a sub-tree`).toBe(true);
+      expect(slots.has(row), `keyed row ${row} must name a leaf exactly, not a sub-tree`).toBe(true);
       for (const key of keysOf(disposition)) {
         const entry = sampleEntry(key);
         const result = TranslationDataSchema.safeParse({ flows: { f: entry } });
@@ -424,7 +437,7 @@ describe('the flows translation face covers every user-read flow slot (#22507)',
     // The face walk is a record over flow names; its leaves start `*.`.
     const keys = [...faceLeaves].map((leaf) => leaf.replace(/^\*\./, ''));
     const filled = new Set(
-      Object.values(RUNNER_SLOTS).flatMap((d) => keysOf(d).map(facePattern)),
+      Object.values({ ...RUNNER_SLOTS, ...OTHER_NODE_SLOTS }).flatMap((d) => keysOf(d).map(facePattern)),
     );
     expect(keys.sort()).toEqual([...filled].sort());
   });

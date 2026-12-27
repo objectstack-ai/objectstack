@@ -10,9 +10,9 @@ const imgs = [
   { url: '/api/v1/storage/files/c', name: 'c.png' },
 ];
 
-const renderLightbox = (props: ImageLightboxProps) =>
+const renderLightbox = (props: ImageLightboxProps, language = 'en') =>
   render(
-    <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+    <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
       <ImageLightbox {...props} />
     </I18nProvider>,
   );
@@ -49,5 +49,21 @@ describe('ImageLightbox', () => {
     renderLightbox({ images: imgs, index: 0, open: true, onOpenChange: () => {}, onIndexChange: (i) => seen.push(i) });
     fireEvent.click(screen.getByLabelText('Previous image'));
     expect(seen).toEqual([2]); // wrapped 0 -> 2
+  });
+
+  // The next button stands at the end of the line: right in English, left in
+  // Arabic. Each arrow key takes the side its button is on (objectstack#44164).
+  it.each([
+    ['en', 'ArrowRight', 'ArrowLeft'],
+    ['ar', 'ArrowLeft', 'ArrowRight'],
+  ])('in %s, %s shows the next image and %s the previous one', (language, next, previous) => {
+    const seen: number[] = [];
+    renderLightbox(
+      { images: imgs, index: 1, open: true, onOpenChange: () => {}, onIndexChange: (i) => seen.push(i) },
+      language,
+    );
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: next });
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: previous });
+    expect(seen).toEqual([2, 0]);
   });
 });

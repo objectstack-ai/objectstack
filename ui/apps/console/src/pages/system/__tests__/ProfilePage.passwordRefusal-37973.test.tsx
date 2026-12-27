@@ -21,7 +21,8 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const { ADAPTER, translate, auth } = vi.hoisted(() => ({
+const { ADAPTER, translate, auth, consoleLanguage } = vi.hoisted(() => ({
+  consoleLanguage: { tag: 'en' },
   ADAPTER: { findOne: async () => ({ id: 'usr_1' }), update: async () => ({}) },
   translate: vi.fn((key: string, options?: Record<string, unknown>) =>
     String(options?.defaultValue ?? key).replace(/\{\{(\w+)\}\}/g, (_hole, name: string) =>
@@ -66,7 +67,7 @@ vi.mock('@object-ui/fields', async (importOriginal) => ({
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useObjectTranslation: () => ({ t: translate, language: 'en', offerableLanguages: ['en'] }),
+  useObjectTranslation: () => ({ t: translate, language: consoleLanguage.tag, offerableLanguages: ['en'] }),
 }));
 
 vi.mock('@object-ui/react', async (importOriginal) => ({
@@ -100,6 +101,7 @@ afterEach(() => {
   auth.changePassword = async () => {};
   auth.setInitialPassword = async () => {};
   auth.servedConfig = {};
+  consoleLanguage.tag = 'en';
 });
 
 async function submit(kind: 'change' | 'set'): Promise<HTMLElement> {
@@ -146,6 +148,27 @@ describe('profile password card — RESOURCE_CONFLICT draws the password-door se
     await submit('set');
     expect(await screen.findByText('Set password failed with status 500')).toBeInTheDocument();
     expect(screen.queryByText(LOCALIZED)).not.toBeInTheDocument();
+  });
+});
+
+// The change-password request states the browser's language, not the console's
+// (`createAuthClient`), so the console's own sentence wins where it has one and
+// the server's `userMessage` covers the codes it does not map.
+describe('profile password card — a refusal in a console that is not in English', () => {
+  const WRONG = 'The password you entered is incorrect. Check it and try again.';
+  it.each([
+    ['ja', 'INVALID_PASSWORD', 'server sentence', WRONG],
+    ['ja', 'RESOURCE_CONFLICT', 'server sentence', LOCALIZED],
+    ['ja', 'PASSWORD_REUSE', 'server sentence', 'server sentence'],
+    ['ja', 'PASSWORD_REUSE', undefined, 'server text'],
+    // English reads as before, whatever language the browser asked in.
+    ['en', 'INVALID_PASSWORD', 'server sentence', 'server text'],
+    ['en', 'PASSWORD_REUSE', 'server sentence', 'server text'],
+  ])('%s console, %s, userMessage %s', async (language, code, userMessage, shown) => {
+    consoleLanguage.tag = language;
+    auth.changePassword = async () => { throw Object.assign(refusal('server text', code), { userMessage }); };
+    await submit('change');
+    expect(await screen.findByText(shown)).toBeInTheDocument();
   });
 });
 

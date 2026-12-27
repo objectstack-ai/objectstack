@@ -24,10 +24,10 @@
 
 import * as React from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import '@testing-library/jest-dom';
-import { useRelatedRecordActions } from '@object-ui/react';
+import { SchemaRendererProvider, useRelatedRecordActions } from '@object-ui/react';
 
 import { RelatedRecordActionsBridge } from '../RelatedRecordActionsBridge';
 import { RECORD_PAGE_PUSHED_STATE, isRecordPagePushed, recordPagePushState, useRecordPageScrollMemory } from '../recordPagePush';
@@ -233,6 +233,36 @@ describe('the phone header of a default record page (objectstack#27058, Target 4
       subtitle: 'Atlas',
       highlightFields: ['email'],
     });
+  });
+
+  it('a unit code reads by its unit name, declared or pointed at by a quantity (objectstack#44374)', async () => {
+    const unitDef = {
+      fields: {
+        unit: { type: 'text', unitConfig: { unitMode: 'code' } },
+        weight: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'weight_unit' } },
+        weight_unit: { type: 'text' },
+      },
+    };
+    const units = [
+      { code: 'BOX', label: 'Box of 12', retired: false, organization_id: 'org_a' },
+      { code: 'BOX', label: 'Box of 24', retired: false, organization_id: 'org_b' },
+      { code: 'OLD', label: 'Old box', retired: true, organization_id: 'org_a' },
+    ];
+    const dataSource = { find: async (object: string) => ({ data: object === 'sys_unit' ? units : [] }) };
+    const subtitleOf = (record: Record<string, unknown>) =>
+      phoneRecordHeader(unitDef, ['unit', 'weight_unit'], record).subtitle;
+    const line = (testId: string, record: Record<string, unknown>) => <p data-testid={testId}>{subtitleOf(record)}</p>;
+    render(
+      <SchemaRendererProvider dataSource={dataSource as never}>
+        {line('own', { unit: 'BOX', weight_unit: 'KGM', organization_id: { id: 'org_a', name: 'Acme' } })}
+        {line('other', { unit: 'BOX', weight_unit: 'NOPE', organization_id: 'org_b' })}
+        {line('retired', { unit: 'OLD', organization_id: 'org_a' })}
+      </SchemaRendererProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('own')).toHaveTextContent('Box of 12 · kilogram'));
+    expect(screen.getByTestId('other')).toHaveTextContent('Box of 24 · NOPE');
+    expect(screen.getByTestId('retired').textContent).toBe('OLD');
+    expect(subtitleOf({})).toBe('');
   });
 
   it('no declared highlights: no subtitle and no strip, as on any width (objectstack#28868)', () => {

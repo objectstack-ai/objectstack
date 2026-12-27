@@ -73,7 +73,7 @@ function isString(value: unknown): boolean {
 /**
  * The closed set of screen-field `type` members that are VALUE domains, each
  * with the predicate a present value must meet and the sentence a value that
- * fails it is refused with. Every other member is a widget hint and constrains
+ * fails it is refused with. Every other member names a control and constrains
  * nothing — see {@link validateScreenInputs} for why the set is closed.
  */
 const SCREEN_FIELD_VALUE_DOMAINS: ReadonlyMap<string, { admits: (value: unknown) => boolean; expected: string }> =
@@ -112,25 +112,39 @@ function isRecordLinkField(field: { type?: string }): boolean {
 }
 
 /**
- * Whether a screen surfaces a field contract worth enforcing.
+ * Whether a screen declares a field contract ({@link validateScreenInputs}).
  *
- * Two screens deliberately declare NOTHING and so keep the historical
- * pass-through, mirroring `enforceActionParams`' "an action with no `params`
- * is untouched":
+ * Two screens declare no fields; what they take is {@link unaskedVariableNames}'
+ * question:
  *
- *  - an **object-form** screen (`kind: 'object-form'`) — its `fields` is empty
+ *  - an **object-form** screen (`kind: 'object-form'`): its `fields` is empty
  *    by construction because the CLIENT renders the object's own form, persists
  *    the record through the normal write path (which enforces the object's
  *    `required` fields itself, ADR-0113) and resumes with only the saved id
- *    bound to `idVariable`. There is no flat field list to validate against,
- *    and validating the bag against `[]` would reject that id as undeclared.
- *  - a **message-only** screen (`waitForInput: true`, no fields) — a
- *    confirmation step. It declares no keys, so it constrains none.
+ *    bound to `idVariable`. It takes that one name;
+ *  - a **message-only** screen (no fields; it pauses when `waitForInput` is
+ *    `true`, or, unset, when it has a title or text on a run a person started,
+ *    #43807): a confirmation step. It asks for nothing, and a resume with
+ *    `values: {}` continues it.
  */
 export function screenDeclaresInputContract(screen: ScreenSpec | undefined): boolean {
   if (!screen) return false;
   if (screen.kind === 'object-form') return false;
   return Array.isArray(screen.fields) && screen.fields.length > 0;
+}
+
+/**
+ * The names in a resume's variables that the paused step does not ask for, at
+ * a step with no field contract ({@link screenDeclaresInputContract}): every
+ * name but an object-form screen's `idVariable`. `screen` is `undefined` for a
+ * step that shows none (a `wait`, an `approval`), which asks for nothing.
+ */
+export function unaskedVariableNames(
+  screen: ScreenSpec | undefined,
+  variables: Readonly<Record<string, unknown>> | undefined,
+): string[] {
+  const asked = screen?.kind === 'object-form' ? screen.idVariable : undefined;
+  return Object.keys(variables ?? {}).filter((name) => name !== asked);
 }
 
 /**
@@ -159,10 +173,10 @@ export function screenDeclaresInputContract(screen: ScreenSpec | undefined): boo
  *
  * Value SHAPE (`type`) is out of scope here except for one closed set, and
  * every member of it is a maintainer's ruling (`SCREEN_FIELD_VALUE_DOMAINS`):
- * a screen field's `type` is an open widget hint, so no member of it
- * constrains a value — EXCEPT the numeric kinds, `'file'` and the five string
- * kinds, whose meaning is not a rendering preference but a value domain. The
- * numeric kinds came first (ruling A′, 2026-09-13): their domain is the one
+ * a screen field's `type` names the control it draws (the closed
+ * `SCREEN_FIELD_TYPES`), so no member of it constrains a value — EXCEPT the
+ * numeric kinds, `'file'` and the five string kinds, whose meaning is not a
+ * rendering preference but a value domain. The numeric kinds came first (ruling A′, 2026-09-13): their domain is the one
  * the bound pair beside them already assumes. Ruling A′ named
  * `'number'`; `'currency'` and `'percent'` joined it under the same rule by a
  * later ruling (#30178), so the three numeric kinds the object protocol groups
@@ -220,9 +234,10 @@ export function screenDeclaresInputContract(screen: ScreenSpec | undefined): boo
  * reason (a length, an option, uniqueness) still ends the run; its exit is the
  * shape-4 operator restore, not this door.
  *
- * No other widget hint is read as a value domain — `rating`, `slider` and
- * `progress` included, which the console has no numeric input for: the set is
- * {@link SCREEN_FIELD_VALUE_DOMAINS}, and a member joins it by ruling.
+ * No other type is read as a value domain: the set is
+ * {@link SCREEN_FIELD_VALUE_DOMAINS}, and a member joins it by ruling. A word
+ * outside `SCREEN_FIELD_TYPES` (a run paused before that set was closed can
+ * still carry one) constrains nothing either.
  *
  * `'record_link'` is the one member that takes NO value (ruling B on the
  * screen-flow result screen). The field shows a record — the id its

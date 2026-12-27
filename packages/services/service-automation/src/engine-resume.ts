@@ -12,16 +12,20 @@
 // re-exports every name it exported before, so `index.ts` and every module
 // that imports `./engine.js` read what they read.
 
+import type { ServedOrganizations } from '@objectstack/core';
 import type { FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, ResumeSignal, ScreenSpec } from '@objectstack/spec/contracts';
+import type { HandedOverResult } from './handed-over-result.js';
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
 import { hasReservedVariableKeySegment } from './scope-key-segments.js';
 import type { StepLogEntry } from './engine-run-log.js';
 
 /**
  * The refusal codes {@link AutomationEngine.resumeInternal} answers for a
- * resume that NEVER RAN — the run is untouched, nothing executed, and the
- * identical call succeeds once its cause is corrected or has passed (#14379).
+ * resume that NEVER RAN — the run is untouched, nothing executed, and it can
+ * still go on once the cause is corrected or has passed (#14379). For
+ * `PERMISSION_DENIED` and `RESUME_CHILD_PENDING` that is by the door the
+ * refusal names.
  *
  * Read by the subflow delegation path, which forwards a parent's resume down
  * to the child the parent is parked on: a child answering one of these has
@@ -41,6 +45,8 @@ import type { StepLogEntry } from './engine-run-log.js';
 const RETRYABLE_RESUME_REFUSAL_CODES: ReadonlySet<string> = new Set([
     'INVALID_SCREEN_INPUT',
     'INVALID_SIGNAL',
+    'PERMISSION_DENIED',
+    'RESUME_CHILD_PENDING',
     'RESUME_IN_PROGRESS',
     'STORE_UNAVAILABLE',
 ] satisfies ReadonlyArray<NonNullable<AutomationResult['code']>>);
@@ -63,9 +69,26 @@ export function isRetryableResumeRefusal(code: AutomationResult['code']): boolea
  */
 export const ENGINE_BUILT_SIGNAL = Symbol('objectstack.automation.resume.engineBuilt');
 
-/** Tag a signal the engine constructed for its own continuation. */
-export function engineBuilt(signal: ResumeSignal): ResumeSignal {
-    return Object.assign(signal, { [ENGINE_BUILT_SIGNAL]: true });
+/** On an engine-built signal: the called run or `map` item whose end it tells. */
+const ENDED_RUN = Symbol('objectstack.automation.resume.endedRun');
+
+/**
+ * Tag a signal the engine constructed for its own continuation. `endedRunId`
+ * is the called run or `map` item whose end it tells: a resume goes on by it
+ * only from the pause that waits for that run ({@link tellsEndOf}).
+ */
+export function engineBuilt(signal: ResumeSignal, endedRunId?: string): ResumeSignal {
+    return Object.assign(signal, { [ENGINE_BUILT_SIGNAL]: true, ...(endedRunId ? { [ENDED_RUN]: endedRunId } : {}) });
+}
+
+/** Whether the engine built `signal` to tell the end of run `runId`. */
+export function tellsEndOf(signal: ResumeSignal, runId: string): boolean {
+    return isEngineBuilt(signal) && (signal as Record<symbol, unknown>)[ENDED_RUN] === runId;
+}
+
+/** Whether the engine built `signal` ({@link engineBuilt}). */
+export function isEngineBuilt(signal: ResumeSignal): boolean {
+    return (signal as Record<symbol, unknown>)[ENGINE_BUILT_SIGNAL] === true;
 }
 
 /**
@@ -261,6 +284,21 @@ export interface SuspendedRun {
     correlation?: string;
     /** Screen the run paused on (screen-flow runtime), for re-fetch + UI render. */
     screen?: ScreenSpec;
+    /**
+     * On a pause kept for a restore, or put back by one: the result the run it
+     * waited for had handed over when a later step failed. The next resume of
+     * the restored pause takes it, once. Absent when no result was handed over
+     * (the run it waited for failed or was cancelled), and on every other
+     * pause. A host store returns it as it was saved; where it does not, the
+     * resume after a restore is refused, not given an empty result.
+     */
+    handedOver?: HandedOverResult;
+    /**
+     * The organization the stored row names, set by a store that read it off
+     * one ({@link SuspendedRunStore.organizationOf} answers it). Absent on a
+     * run no store read back, and where the row names none.
+     */
+    organizationId?: string;
 }
 
 /**
@@ -634,7 +672,8 @@ export interface SubflowParentStrand {
  *  - `'RUN_SUSPENDED'` — a live suspension already exists. The run is already
  *    resumable, so there is nothing to restore; this is also what a second
  *    restore of an already-restored run answers, in this process or after a
- *    restart.
+ *    restart, or by a restore in another process at the same moment, over a
+ *    store that parks only-if-absent.
  *  - `'STORE_UNAVAILABLE'` — the durable store could not be read, so whether a
  *    suspension is live is UNKNOWN. Refused rather than guessed: reading an
  *    outage as "no suspension" is the one mistake that mints a second pause.
@@ -839,8 +878,31 @@ export interface SuspendedRunStore {
     save(run: SuspendedRun): Promise<void>;
     /** Load a suspended run by id, or `null` if not stored. */
     load(runId: string): Promise<SuspendedRun | null>;
+    /**
+     * [#43126] The suspended runs stored under these ids, in one read; an id
+     * with no stored run has no entry in the answer. An implementation MUST
+     * answer every such run or throw, as {@link listByFlow} does: a run left
+     * out reads as "not suspended", and the engine drops its own held copy of
+     * that run, as it does after a {@link load} that answers `null`.
+     *
+     * OPTIONAL: a store without it is asked through {@link load}, once per run.
+     */
+    loadMany?(runIds: readonly string[]): Promise<SuspendedRun[]>;
     /** Remove a suspended run's durable record (idempotent). */
     delete(runId: string): Promise<void>;
+    /**
+     * The organization this store files `run` under, `null` when it names
+     * none: the value of the row's own organization column, answered from the
+     * run without a read. The doors that continue a paused run check the
+     * caller's membership against it.
+     *
+     * The run log asks it of a finished run's context too, whose terminal row
+     * the store stamps from the same inputs.
+     *
+     * OPTIONAL: a store that stamps no organization leaves it out, and the
+     * run's acting tenant (`context.tenantId`) answers instead.
+     */
+    organizationOf?(run: Pick<SuspendedRun, 'context' | 'organizationId'>): string | null;
     /** List all currently-stored suspended runs. */
     list(): Promise<SuspendedRun[]>;
     /**
@@ -856,6 +918,16 @@ export interface SuspendedRunStore {
      * instead of enumerating every run in the deployment.
      */
     listByFlow?(flowNames: readonly string[]): Promise<SuspendedRun[]>;
+    /**
+     * The newest `limit` paused runs of one flow whose row names one of
+     * `organizations`; a `null` among them stands for the rows that name none.
+     * What the run history serves a bounded reader
+     * (`./run-organization-scope.ts`, which judges every row again).
+     *
+     * OPTIONAL: a store without it is read through {@link listByFlow}, else
+     * {@link list}, and the rows are narrowed there.
+     */
+    listPausedWithin?(flowName: string, limit: number, organizations: ServedOrganizations): Promise<SuspendedRun[]>;
     /**
      * [#14333] CONDITIONALLY consume a suspension: remove the durable record
      * only if it is still parked where the caller read it — "delete only if
@@ -889,8 +961,14 @@ export interface SuspendedRunStore {
      * `paused`, and deleted on completion) so the two lifecycles never collide.
      */
     recordTerminal?(record: RunRecord): Promise<void>;
-    /** Newest terminal run-history records for a flow (for the Runs tab). */
-    listHistory?(flowName: string, limit: number): Promise<RunRecord[]>;
+    /**
+     * Newest terminal run-history records for a flow (for the Runs tab). With
+     * `organizations`, the newest whose row names one of them; a `null` among
+     * them stands for the rows that name none. A store that ignores the
+     * argument is still read correctly, at the price of wider windows: the reader judges every record again and asks for more until its
+     * page is full (`./run-organization-scope.ts`).
+     */
+    listHistory?(flowName: string, limit: number, organizations?: ServedOrganizations): Promise<RunRecord[]>;
     /**
      * Load one terminal run-history record by its raw `runId`, or `null` when
      * none is stored. Backs {@link AutomationEngine.getRun}'s durable fallback

@@ -214,7 +214,7 @@ function JsonBlock({ value, max = 320 }: { value: unknown; max?: number }) {
   const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
   if (text == null || text === '') return <EmptyValue className="text-xs" />;
   return (
-    <pre
+    <pre dir="ltr"
       className="bg-muted/40 rounded text-xs p-2 overflow-auto whitespace-pre-wrap break-all"
       style={{ maxHeight: max }}
     >{text}</pre>
@@ -402,7 +402,7 @@ export function AiPendingActionsInbox({
           disabled={isLoading}
           data-testid="ai-inbox-refresh"
         >
-          <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 me-1.5 ${isLoading ? 'animate-spin' : ''}`} />
           {t('common.refresh')}
         </Button>
       </div>
@@ -500,7 +500,7 @@ export function AiPendingActionsInbox({
                 <TableHead className="w-[120px]">{t('aiApprovals.colObject')}</TableHead>
                 <TableHead className="w-[110px]">{t('aiApprovals.colStatus')}</TableHead>
                 <TableHead className="w-[110px]">{t('aiApprovals.colProposed')}</TableHead>
-                <TableHead className="w-[260px] text-right">{t('aiApprovals.colDecision')}</TableHead>
+                <TableHead className="w-[260px] text-end">{t('aiApprovals.colDecision')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -518,7 +518,7 @@ export function AiPendingActionsInbox({
                         <Clock className="h-3 w-3" /> {formatRelative(row.proposed_at, t, displayLocale)}
                       </span>
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-end">
                       <div className="inline-flex gap-1.5">
                         <Button
                           size="sm"
@@ -526,7 +526,7 @@ export function AiPendingActionsInbox({
                           onClick={() => setOpenId(row.id)}
                           data-testid={`ai-inbox-view-${row.id}`}
                         >
-                          <Eye className="h-3.5 w-3.5 mr-1" /> {t('aiApprovals.view')}
+                          <Eye className="h-3.5 w-3.5 me-1" /> {t('aiApprovals.view')}
                         </Button>
                         {isPending ? (
                           <>
@@ -537,7 +537,7 @@ export function AiPendingActionsInbox({
                               onClick={() => void handleApprove(row.id)}
                               data-testid={`ai-inbox-approve-${row.id}`}
                             >
-                              <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                              <CheckCircle2 className="h-3.5 w-3.5 me-1" />
                               {isBusy ? t('aiApprovals.working') : t('aiApprovals.approve')}
                             </Button>
                             <Button
@@ -547,7 +547,7 @@ export function AiPendingActionsInbox({
                               onClick={() => { setRejectFor(row.id); setRejectReason(''); }}
                               data-testid={`ai-inbox-reject-${row.id}`}
                             >
-                              <XCircle className="h-3.5 w-3.5 mr-1" />
+                              <XCircle className="h-3.5 w-3.5 me-1" />
                               {t('aiApprovals.reject')}
                             </Button>
                           </>
@@ -591,7 +591,7 @@ export function AiPendingActionsInbox({
                         onClick={() => void handleApprove(row.id)}
                         data-testid={`ai-inbox-card-approve-${row.id}`}
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                        <CheckCircle2 className="h-3.5 w-3.5 me-1" />
                         {isBusy ? t('aiApprovals.working') : t('aiApprovals.approve')}
                       </Button>
                       <Button
@@ -602,7 +602,7 @@ export function AiPendingActionsInbox({
                         onClick={() => { setRejectFor(row.id); setRejectReason(''); }}
                         data-testid={`ai-inbox-card-reject-${row.id}`}
                       >
-                        <XCircle className="h-3.5 w-3.5 mr-1" />
+                        <XCircle className="h-3.5 w-3.5 me-1" />
                         {t('aiApprovals.reject')}
                       </Button>
                     </>
@@ -614,7 +614,7 @@ export function AiPendingActionsInbox({
                     onClick={() => setOpenId(row.id)}
                     data-testid={`ai-inbox-card-view-${row.id}`}
                   >
-                    <Eye className="h-3.5 w-3.5 mr-1" /> {t('aiApprovals.view')}
+                    <Eye className="h-3.5 w-3.5 me-1" /> {t('aiApprovals.view')}
                   </Button>
                 </div>
               </div>
@@ -751,7 +751,7 @@ export function AiPendingActionsInbox({
                     onClick={() => void handleApprove(selected.id)}
                     disabled={busyId === selected.id}
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                    <CheckCircle2 className="h-3.5 w-3.5 me-1" />
                     {t('aiApprovals.approveAndExecute')}
                   </Button>
                   <Button
@@ -760,7 +760,7 @@ export function AiPendingActionsInbox({
                     onClick={() => { setRejectFor(selected.id); setRejectReason(''); }}
                     disabled={busyId === selected.id}
                   >
-                    <XCircle className="h-3.5 w-3.5 mr-1" />
+                    <XCircle className="h-3.5 w-3.5 me-1" />
                     {t('aiApprovals.reject')}
                   </Button>
                 </div>
@@ -796,7 +796,7 @@ export function AiPendingActionsInbox({
                 disabled={!rejectFor || busyId === rejectFor}
                 data-testid="ai-inbox-reject-confirm"
               >
-                <XCircle className="h-3.5 w-3.5 mr-1" />
+                <XCircle className="h-3.5 w-3.5 me-1" />
                 {t('aiApprovals.reject')}
               </Button>
             </div>

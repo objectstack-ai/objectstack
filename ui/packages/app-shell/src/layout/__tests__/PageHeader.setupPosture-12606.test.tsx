@@ -11,7 +11,7 @@
  * the console page header draws its Setup posture: a 32px icon tile, the title
  * with the kind chip after it, the description on its own line UNDER the
  * title, Refresh as an icon button and the primary action rightmost. Outside
- * Setup the same component keeps objectui#12423's one row.
+ * Setup the same component draws the page bar (objectstack#43766).
  *
  * The posture is read off the route's `:appName`, so each case mounts the
  * header under `/apps/:appName/*` and only the segment changes.
@@ -82,13 +82,12 @@ describe('the console page header’s Setup posture (objectui#12606)', () => {
     },
   );
 
-  it('CONTROL — outside Setup the same header keeps the one row', () => {
+  it('CONTROL — outside Setup the same header is the one-line page bar', () => {
     const { header } = mount('crm');
     expect(header.getAttribute('data-posture')).toBe('row');
     const h1 = within(header).getByRole('heading', { level: 1 });
-    // The description is a sibling of the title in its one row.
-    const line = within(header).getByText('Everyone who can sign in.');
-    expect(line.parentElement).toBe(h1.parentElement);
+    // No description line under the title: its info icon is a sibling of the title.
+    expect(within(header).getByTestId('page-header-info').parentElement).toBe(h1.parentElement);
     expect(screen.queryByTestId('page-header-description')).toBeNull();
     // The kind chip and the primary action still draw.
     expect(within(header).getByTestId('kind-chip').parentElement).toBe(h1.parentElement);

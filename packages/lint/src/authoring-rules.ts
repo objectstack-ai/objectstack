@@ -113,9 +113,10 @@ import { validateDashboardWidgetOptions } from './validate-dashboard-widget-opti
 import { validateFilterTokens } from './validate-filter-tokens.js';
 import { validatePresetComparands } from './validate-preset-comparands.js';
 import { validateEmptyCombinators } from './validate-empty-combinators.js';
-import { validateReferenceIntegrity } from './reference-integrity-suite.js';
+import { REFERENCE_INTEGRITY_RULES, validateReferenceIntegrity } from './reference-integrity-suite.js';
 import { validateComponentProps } from './validate-component-props.js';
 import { validateComponentTypes } from './validate-component-types.js';
+import { validateNestedComponentNodes } from './validate-nested-component-nodes.js';
 import { validatePrintPageBlocks } from './validate-print-page-blocks.js';
 import { validatePageVariables } from './validate-page-variables.js';
 import { validatePagePredicateBounds } from './validate-page-predicate-bounds.js';
@@ -142,6 +143,7 @@ import { validateFormConsumers, validateFormPublicAddresses } from './validate-f
 import { validateThankYouRecordFields } from './validate-thank-you-record-fields.js';
 import { validateAssignmentRules } from './validate-assignment-rules.js';
 import { validateAiContext } from './validate-ai-context.js';
+import { validateSourcedMapping } from './validate-sourced-mapping.js';
 import { validateKnowledgeSource } from './validate-knowledge-source.js';
 import { validateAiToolRecords } from './validate-ai-tool-records.js';
 import { validateAgentWriteBack } from './validate-agent-write-back.js';
@@ -164,6 +166,10 @@ import { validateRuleCompilability } from './validate-rule-compilability.js';
 import { validateActionBodyCompiles } from './validate-action-body-compiles.js';
 import { validateActionBodyCapabilities } from './validate-action-body-capabilities.js';
 import { validateBodyUpdateOptions } from './validate-body-update-options.js';
+import { validateBodyDeleteOptions } from './validate-body-delete-options.js';
+import { validateAsyncHookResultWrites } from './validate-async-hook-result-writes.js';
+import { validateHookInsertResults } from './validate-hook-insert-results.js';
+import { validateBodyUnrunnableWrites } from './validate-body-unrunnable-writes.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
 import { validateHookAndJobBodyCompiles } from './validate-hook-body-compiles.js';
@@ -174,8 +180,10 @@ import { validateObjectActionLayout } from './validate-object-action-layout.js';
 import { validateActionObjectBinding } from './validate-action-object-binding.js';
 import { validateActionVisibleOnlyGuard } from './validate-action-visible-only-guard.js';
 import { validateActionDeleteConfirmation } from './validate-action-delete-confirmation.js';
+import { validateClearedReferenceRuleReads } from './validate-cleared-reference-rule-reads.js';
 import { validateFlowNodeExecutors } from './validate-flow-node-executors.js';
 import { validateFlowNotifyChannels } from './validate-flow-notify-channels.js';
+import { validateFlowVariableNames } from './validate-flow-variable-names.js';
 import { validateInertObjectDeclarations } from './validate-inert-object-declarations.js';
 import { lintFlowPatterns } from './lint-flow-patterns.js';
 import { lintFlowCredentialLiterals } from './lint-flow-credential-literals.js';
@@ -202,6 +210,7 @@ import {
   type OptionColorPicklist,
 } from './data-model-rules.js';
 import { objectExtensionsByTarget, objectsAsServed } from './object-graph.js';
+import { subjectCollection, subjectExtensions } from './subject-reads.js';
 
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { UserTextParams } from './finding-user-text.js';
@@ -445,7 +454,7 @@ export interface AuthoringRuleContext {
   /**
    * [#32666] Set by the runtime gate on its SUBJECT pass only, which judges
    * the subject collections it withholds from every other pass
-   * (`RuntimeStackContext.flows` on an object write). Read by the
+   * (`RuntimeStackContext.flows` on an object or a permission-set write). Read by the
    * reference-integrity suite, the one entry whose members declare a subject;
    * the gate runs no other entry on that pass.
    */
@@ -522,15 +531,28 @@ export interface AuthoringRuleContext {
    * [#24668] a list view bound to it is refused `list-view-object-unknown`
    * (the reference-integrity suite reads a set `runtimeWriteType` beside an
    * absent `packageScope` as that whole collection). Read
-   * by three rules: `validateListViewFieldRefs` (through the reference-integrity
+   * by, among others: `validateListViewFieldRefs` (through the reference-integrity
    * suite), which refuses a list view bound outside the closure instead of
-   * skipping it, [#24669] `validateFlowTriggerReadiness`, which refuses a
+   * skipping it, [#44031] `validatePageObjectBindings` (through the same
+   * suite), which refuses a page, or a block on it, bound outside the closure,
+   * [#24669] `validateFlowTriggerReadiness`, which refuses a
    * flow whose trigger object is outside it instead of advising, and
    * [#30172] `validateEmailTemplateHoleGrammar`, which refuses an
    * `option:object.field` hole naming an object outside it with the closure
    * verdict and the declare-the-dependency remedy, not as an unknown object.
    */
   packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
+  /**
+   * [#44031] The name of every object the deployment holds, read off the
+   * host's whole collection before the package-closure narrowing: with
+   * `packageScope`, it tells an object nobody installed from one the package
+   * does not declare. Set by the runtime publish gate on a `page` write under
+   * a closure only; ABSENT everywhere else. Read by
+   * `validatePageObjectBindings` only (through the reference-integrity suite),
+   * which on a record page leaves a related list and a reference rail entry on
+   * an object nobody installed alone, as the Console leaves them out there.
+   */
+  deploymentObjectNames?: ReadonlySet<string>;
   /**
    * [#25234] The deployment's membership-key owners: the keys the registered
    * `rls-membership-resolver` declares (`IRlsMembershipResolver.keys`, empty
@@ -615,6 +637,26 @@ export interface AuthoringRule {
   runtimeTypes?: readonly string[];
   /** REQUIRED when `surfaces` omits `'runtime-publish'`: why the runtime gate does not run it. */
   surfaceReason?: string;
+  run: (stack: AnyRec, ctx: AuthoringRuleContext) => readonly AuthoringFinding[];
+  /**
+   * An entry that is itself a registry: its members, in order. `run` reports
+   * exactly what they report. `os lint --item` judges an item member by member.
+   */
+  members?: readonly AuthoringRulePart[];
+  /**
+   * Passes of `run` that are also run by themselves, each reporting a subset of
+   * what `run` reports. Where the whole entry cannot judge one item,
+   * `os lint --item` reports the passes that can.
+   */
+  passes?: readonly AuthoringRulePart[];
+}
+
+/** One part of an {@link AuthoringRule} that runs by itself. */
+export interface AuthoringRulePart {
+  /** Unique within its entry. */
+  name: string;
+  /** The singular metadata types it judges; absent = whichever it reads. */
+  itemTypes?: readonly string[];
   run: (stack: AnyRec, ctx: AuthoringRuleContext) => readonly AuthoringFinding[];
 }
 
@@ -750,6 +792,44 @@ const RUNTIME_REFUSED_BY_THE_DOOR_PARSE =
  * one here so `os lint --json` and the docs can name it like any other.
  */
 export const EXPRESSION_INVALID = 'expression-invalid';
+
+/** The write types {@link runStackExpressionPasses} runs a narrower set of passes for, or judges whole. */
+const STACK_EXPRESSION_WRITE_TYPES = [
+  'flow', 'action', 'hook', 'object', 'view', 'page', 'object_extension', 'translation',
+] as const;
+
+/** `validateStackExpressions` in this registry's finding shape. */
+function stackExpressionFindings(stack: AnyRec, ctx: AuthoringRuleContext): AuthoringFinding[] {
+  return runStackExpressionPasses(stack, {
+    runtimeWriteType: ctx.runtimeWriteType,
+    ...(ctx.storedObjectExtensions !== undefined ? { storedObjectExtensions: ctx.storedObjectExtensions } : {}),
+  }).map((i) => ({
+    severity: i.severity ?? 'error',
+    // [#32529, #32554] The stored-expression input member names its own
+    // two ids; every other finding of the pass is `expression-invalid`.
+    rule: i.rule ?? EXPRESSION_INVALID,
+    where: i.where,
+    // [#26858] The slot's key path where the pass spells one (a flow edge's
+    // `condition`, #27828 a flow node's config value), so a draft's
+    // `_diagnostics` can address the field.
+    path: i.path ?? i.where,
+    // [#22161] The authored source is a QUOTE of what the author wrote, not
+    // a fix, so it rides the verdict — `— source: \`…\`` is the spelling
+    // the flow engine's runtime refusals already use — and reaches the CLI
+    // text face and the runtime 422 issue alike. `hint` is the `fix:` line:
+    // an `ExprIssue` carries no fix of its own (its message prescribes the
+    // rewrite where there is one, e.g. "Write `record.status`"), so there is
+    // none to print rather than a quote dressed as one.
+    message: i.source.trim() ? `${i.message} — source: \`${i.source}\`` : i.message,
+    hint: '',
+  }));
+}
+
+/** `stack.objects` as the data-model rules take it, read to judge each object by itself. */
+function subjectObjects(stack: AnyRec): unknown[] {
+  const objects = subjectCollection(stack, 'objects');
+  return Array.isArray(objects) ? objects : [];
+}
 
 // ─── The registry ───────────────────────────────────────────────────
 
@@ -983,31 +1063,15 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // message and its two translations, reworded in the same change; 0 carry
     // a `{{ }}` hole.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['flow', 'action', 'hook', 'object', 'view', 'page', 'object_extension', 'translation'],
-    run: (stack, ctx) =>
-      runStackExpressionPasses(stack, {
-        runtimeWriteType: ctx.runtimeWriteType,
-        ...(ctx.storedObjectExtensions !== undefined ? { storedObjectExtensions: ctx.storedObjectExtensions } : {}),
-      }).map((i) => ({
-        severity: i.severity ?? 'error',
-        // [#32529, #32554] The stored-expression input member names its own
-        // two ids; every other finding of the pass is `expression-invalid`.
-        rule: i.rule ?? EXPRESSION_INVALID,
-        where: i.where,
-        // [#26858] The slot's key path where the pass spells one (a flow edge's
-        // `condition`, #27828 a flow node's config value), so a draft's
-        // `_diagnostics` can address the field.
-        path: i.path ?? i.where,
-        // [#22161] The authored source is a QUOTE of what the author wrote, not
-        // a fix, so it rides the verdict — `— source: \`…\`` is the spelling
-        // the flow engine's runtime refusals already use — and reaches the CLI
-        // text face and the runtime 422 issue alike. `hint` is the `fix:` line:
-        // an `ExprIssue` carries no fix of its own (its message prescribes the
-        // rewrite where there is one, e.g. "Write `record.status`"), so there is
-        // none to print rather than a quote dressed as one.
-        message: i.source.trim() ? `${i.message} — source: \`${i.source}\`` : i.message,
-        hint: '',
-      })),
+    runtimeTypes: STACK_EXPRESSION_WRITE_TYPES,
+    run: stackExpressionFindings,
+    // The passes the publish gate runs on one written item, each by the gate's
+    // own switch, so the split is the one the door already makes.
+    passes: STACK_EXPRESSION_WRITE_TYPES.map((type) => ({
+      name: `${type} write passes`,
+      itemTypes: [type],
+      run: (stack, ctx) => stackExpressionFindings(stack, { ...ctx, runtimeWriteType: type }),
+    })),
   },
   // ADR-0053 — `userFilters`/`quickFilters` on an object list view ("views"
   // mode). NOT "silently dropped" any more: since #4001 `ObjectListViewSchema`
@@ -1048,9 +1112,14 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // 0 refusals / 75 real object declarations (authored config-file metadata,
     // so a lower bound — see RUNTIME_OBJECT_ADVISORY_VOLUME's note); the six
     // advisory-tier object rules deliberately do NOT ride.
+    //
+    // [#43823] And the WEBHOOK write door: an active webhook with no
+    // `triggers` saves, looks armed and never fires. A switched-off one is
+    // judged by the commands only: at the door it is a finished edit, while a
+    // declared one can still be switched on in Setup with nobody editing it.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['object'],
-    run: (stack) => validateFunctionalCompleteness(stack),
+    runtimeTypes: ['object', 'webhook'],
+    run: (stack, ctx) => validateFunctionalCompleteness(stack, { activeWebhooksOnly: ctx?.runtimeWriteType === 'webhook' }),
   },
   // [#7521, via cloud#1225] A managed object advertising a generic write verb
   // in `enable.apiMethods` that its own resolved affordances refuse. Every key
@@ -1555,11 +1624,13 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // a snapshot of served objects cannot see. `hook` stays out: no member
     // judges a hook write.
     // [#30023] `page` joins, NARROW by the same mechanism: a page write reaches
-    // exactly `validateSortableFields`, the one member that declares `page`,
-    // so a stored page sort naming a field the list door refuses
+    // only the members that declare `page`. `validateSortableFields` refuses a
+    // stored page sort naming a field the list door refuses
     // (`sortable: false`, a `formula`, and since #30093 a field the object
-    // does not have, as `page-field-unknown`) is refused at publish rather
-    // than at its first fetch. Every other member keeps its declaration.
+    // does not have, as `page-field-unknown`) at publish rather than at its
+    // first fetch. [#41401] `validateRowTableActionRefs` reports, as an
+    // advisory, a `row-table` row action naming an action its object does not
+    // declare. Every other member keeps its declaration.
     // [#38623] `translation` joins, NARROW by the same mechanism and ADVISORY
     // by the member's own save-door reading: a translation write reaches
     // exactly `validateTranslationReferences`, which at this door judges only
@@ -1582,9 +1653,14 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // it is never cancelled; no context collection is added. Measured before
     // crossing: at 19.0.0 this door ran no suite and stored a group naming no
     // inbound relationship, which drew nothing (a narrowing).
+    // `permission` joins, NARROW by the same mechanism and ADVISORY: a
+    // permission-set write reaches exactly `validateDeciderWriteUngranted`,
+    // which judges the package's live approval flows, carried as subjects,
+    // against the written set and never refuses.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action', 'translation', 'object_extension'],
+    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action', 'translation', 'object_extension', 'permission'],
     run: (stack, ctx) => validateReferenceIntegrity(stack, ctx),
+    members: REFERENCE_INTEGRITY_RULES,
   },
   // ADR-0078 / #5068 — the SDUI component-props gate. `PageComponent.properties`
   // is `z.record(z.string(), z.unknown())` and ADR-0089 D3a strictness does not
@@ -1669,7 +1745,25 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // loading and serving; only their next save is judged.
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['page'],
-    run: (stack) => validateComponentTypes(stack),
+    run: (stack, ctx) => validateComponentTypes(stack, ctx.sduiManifest),
+  },
+  // #45095: the NODE half for a component inside another one. The page parse
+  // refuses a misspelled or retired key on a component directly in a region or
+  // a slot; a nested one stands in a `z.array(z.unknown())` slot that no parse
+  // judges. Advisory: a project's own widget can read a key from its nested
+  // node today, so a refusal would be a narrowing the maintainer decides.
+  // `normalized`, as for its two siblings above.
+  {
+    name: 'validateNestedComponentNodes',
+    tier: 'advisory',
+    input: 'normalized',
+    commands: ALL,
+    source: 'packages/lint/src/validate-nested-component-nodes.ts',
+    // Page-local: it reads the written page and nothing else, so the per-write
+    // `page` snapshot carries its whole input.
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['page'],
+    run: (stack) => validateNestedComponentNodes(stack),
   },
   // #22158, card ① of the ruling of record on #8346 (letter B′): a page that
   // declares `print` is a document, and every block in it must come from the
@@ -2301,6 +2395,26 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
         wholeCollection: ctx.runtimeWriteType !== undefined && !ctx.packageScope,
       }),
   },
+  // [ADR-0153 D1–D4, #32062] A mapping that names a source, judged at the
+  // metadata door in the words `defineStack` refuses it with. It reads
+  // `mappings` and `objects`; the written mapping is the sole member of its
+  // collection, and `objects` is what the host serves, or the write's package
+  // closure. An object outside that is a warning, never an error: it may be
+  // published later, or sit in a package this one does not declare.
+  {
+    name: 'validateSourcedMapping',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-sourced-mapping.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['mapping'],
+    run: (stack, ctx) =>
+      validateSourcedMapping(stack, {
+        atDoor: ctx.runtimeWriteType !== undefined,
+        ...(ctx.packageScope ? { packageScope: ctx.packageScope } : {}),
+      }),
+  },
   // [ADR-0109 amendment, the M2 lint row of "Who enforces what, by milestone"]
   // A tool record's binding judged against its target: the target exists and
   // is in the record's reach (own package; the pair's base app, A9), an
@@ -2723,6 +2837,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     runtimeTypes: ['flow'],
     run: (stack, ctx) => validateFlowNotifyChannels(stack, ctx.notifyChannelRoster),
   },
+  // [#43647] A flow that binds a variable under a name no `{{ }}` hole can read
+  // (`金额`, `a b`): refused where the name is written, at every authoring door,
+  // by the hole's own reading (`isTemplateReadableName`). Not in `FlowSchema`:
+  // a stored flow may read such a name through CEL `vars["…"]` or a script, and
+  // has to keep loading. The publish gate reports the names the live flow already
+  // binds as advisories (`heldFlowVariableNames`), so a flow in use stays editable.
+  {
+    name: 'validateFlowVariableNames',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-flow-variable-names.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['flow'],
+    run: (stack) => validateFlowVariableNames(stack),
+  },
   // A credential typed as a LITERAL into a flow position every flow reader is
   // served — an `http` node's `headers` or `url` query, a node's
   // `connectorConfig.input` — named at every authoring door, with the
@@ -2992,7 +3122,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_ONLY,
     surfaceReason: RUNTIME_REFUSED_BY_THE_DOOR_PARSE,
     run: (stack) =>
-      lintUnscopedDeclaredIndexes(Array.isArray(stack.objects) ? (stack.objects as unknown[]) : []).map((f) => ({
+      lintUnscopedDeclaredIndexes(subjectObjects(stack)).map((f) => ({
         severity: f.severity === 'suggestion' ? ('info' as const) : f.severity,
         rule: f.rule,
         where: f.where,
@@ -3078,10 +3208,10 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['object', 'object_extension'],
     run: (stack) => {
-      const extensions = [...objectExtensionsByTarget(stack).entries()].flatMap(([target, list]) =>
+      const extensions = [...objectExtensionsByTarget(subjectExtensions(stack)).entries()].flatMap(([target, list]) =>
         list.map((ext) => ({ target, path: ext.path, fields: ext.fields })),
       );
-      return lintFieldReferenceShapes(Array.isArray(stack.objects) ? (stack.objects as unknown[]) : [], extensions).map(
+      return lintFieldReferenceShapes(subjectObjects(stack), extensions).map(
         (f) => ({
           severity: f.severity === 'suggestion' ? ('info' as const) : f.severity,
           rule: f.rule,
@@ -3120,12 +3250,12 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['object', 'object_extension'],
     run: (stack) => {
-      const extensions = [...objectExtensionsByTarget(stack).entries()].flatMap(([target, list]) =>
+      const extensions = [...objectExtensionsByTarget(subjectExtensions(stack)).entries()].flatMap(([target, list]) =>
         list.map((ext) => ({ target, path: ext.path, fields: ext.fields })),
       );
       const picklists: OptionColorPicklist[] = [];
       const collect = (key: 'picklists' | 'picklistExtensions', nameKey: 'name' | 'extend', noun: string) => {
-        const entries = (stack as AnyRec)[key];
+        const entries = subjectCollection(stack, key);
         if (!Array.isArray(entries)) return;
         entries.forEach((entry: AnyRec, i: number) => {
           const name = typeof entry?.[nameKey] === 'string' ? (entry[nameKey] as string) : '';
@@ -3136,7 +3266,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
       collect('picklists', 'name', 'picklist');
       collect('picklistExtensions', 'extend', 'picklist extension of');
       return lintOptionColors(
-        Array.isArray(stack.objects) ? (stack.objects as unknown[]) : [],
+        subjectObjects(stack),
         extensions,
         picklists,
       ).map((f) => ({
@@ -3698,6 +3828,33 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     runtimeTypes: ['action', 'object', 'hook'],
     run: (stack) => validateBodyUpdateOptions(stack),
   },
+  // The same question of `ctx.api` `delete` (`body-delete-options-invalid`):
+  // `delete(id)`, `delete({ id })` and the other arguments that are no options
+  // bag naming a record. Gating, read and dispatched as the row above, for the
+  // same reasons.
+  {
+    name: 'validateBodyDeleteOptions',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-body-delete-options.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['action', 'object', 'hook'],
+    run: (stack) => validateBodyDeleteOptions(stack),
+  },
+  // A `ctx.api` write method no script can run (`body-unrunnable-write`):
+  // `upsert`, `updateMany`, `deleteMany`, `deleteById`. Gating, read and
+  // dispatched as the two rows above, for the same reasons.
+  {
+    name: 'validateBodyUnrunnableWrites',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-body-unrunnable-writes.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['action', 'object', 'hook'],
+    run: (stack) => validateBodyUnrunnableWrites(stack),
+  },
   // The same compile check over an L2 hook body and an L2 job body, in the
   // wrapper the runtime runs both in (`(async (ctx) => { SOURCE })`, built from
   // the same function the rule compiles inside). Gating for the action rule's
@@ -3721,6 +3878,40 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['hook'],
     run: (stack, ctx) => validateHookAndJobBodyCompiles(stack, ctx),
+  },
+  // An `async: true` hook on an `after*` event whose L2 body changes
+  // `ctx.result` (`hook-async-result-write`): the caller does not wait for the
+  // hook, so the change is not used. Advisory: the hook runs, and its other work
+  // may be all it is for. The body is PARSED, and the source parsers load at no
+  // runtime door, so this is the CLI's alone; a hook published without it says
+  // the same once at run time.
+  {
+    name: 'validateAsyncHookResultWrites',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-async-hook-result-writes.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason:
+      'The rule parses the body with the TypeScript compiler, which loads at no runtime door; the runtime itself warns ' +
+      'once per hook when a run of an async hook changed the result.',
+    run: (stack, ctx) => validateAsyncHookResultWrites(stack, ctx),
+  },
+  // An `afterInsert` hook whose L2 body sets `ctx.result` to a value that is no
+  // record (`hook-insert-result-not-record`): the caller gets the stored record
+  // instead. Advisory: the insert succeeds. The CLI's alone for the reason above;
+  // the engine warns at run time.
+  {
+    name: 'validateHookInsertResults',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-hook-insert-results.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason:
+      'The rule parses the body with the TypeScript compiler, which loads at no runtime door; the engine itself warns ' +
+      'on every insert whose hooks left no record.',
+    run: (stack, ctx) => validateHookInsertResults(stack, ctx),
   },
   // #5178 — the residual half of #5029, which registering `ajv-formats` does
   // NOT close: under `strict: false` a MISSPELLED format name (`emial`) is
@@ -3969,10 +4160,11 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // `deleteMany` in its script body, an `api` action's `method: 'DELETE'`,
   // `mode: 'delete'`) without `ai.requiresConfirmation: true`: `run_action`
   // runs it without holding the call for a person. ADVISORY: a delete that
-  // needs no person is legitimate. Reads nothing but the actions,
-  // so it runs on the runtime `action` door and on the `object` door, whose
-  // write carries inline `actions[]`; that is what puts it in a draft's publish
-  // verdict, the one an agent building over MCP reads.
+  // needs no person is legitimate. Runs on the runtime `action` door and on
+  // the `object` door, whose write carries inline `actions[]`; that is what puts
+  // it in a draft's publish verdict, the one an agent building over MCP reads.
+  // A tool record that binds such an action opens it too; no write at those
+  // doors carries `tools`, so that half is judged by the CLI commands.
   {
     name: 'validateActionDeleteConfirmation',
     tier: 'advisory',
@@ -3982,6 +4174,20 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['action', 'object'],
     run: (stack) => validateActionDeleteConfirmation(stack),
+  },
+  // A reference a delete clears, on an object with a validation rule that reads
+  // through a reference: the engine gives the rule no related record on that
+  // clear and refuses the delete. ADVISORY: every other write works, and an app
+  // may never delete the referenced records.
+  {
+    name: 'validateClearedReferenceRuleReads',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-cleared-reference-rule-reads.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason: RUNTIME_OBJECT_ADVISORY_VOLUME,
+    run: (stack) => validateClearedReferenceRuleReads(stack),
   },
 ];
 

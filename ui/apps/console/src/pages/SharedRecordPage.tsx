@@ -41,6 +41,7 @@ import {
   toUIMessages,
   type RawAiMessageRow,
 } from '@object-ui/app-shell';
+import { humanizeLabel } from '@object-ui/core';
 import { ChatbotEnhanced } from '@object-ui/plugin-chatbot';
 import { useObjectTranslation } from '@object-ui/i18n';
 
@@ -214,7 +215,7 @@ export default function SharedRecordPage() {
   if (loading) {
     return (
       <div className="flex h-svh w-full items-center justify-center bg-background text-muted-foreground">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+        <Loader2 className="me-2 h-4 w-4 animate-spin" />
         {t('common.loading', { defaultValue: 'Loading…' })}
       </div>
     );
@@ -302,7 +303,7 @@ export default function SharedRecordPage() {
               {conv.title ?? t('sharedRecord.sharedConversation', { defaultValue: 'Shared conversation' })}
             </h1>
             <p className="truncate text-xs text-muted-foreground">
-              Read-only · Shared via ObjectStack
+              {t('sharedRecord.readOnlyShared', { defaultValue: 'Read-only · Shared via ObjectStack' })}
             </p>
           </div>
           <Badge variant="outline" className="text-xs capitalize">
@@ -312,7 +313,7 @@ export default function SharedRecordPage() {
         <main className="flex min-h-0 flex-1 flex-col">
           {messages == null ? (
             <div className="flex flex-1 items-center justify-center py-12 text-sm text-muted-foreground">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              <Loader2 className="me-2 h-4 w-4 animate-spin" />
               {t('sharedRecord.loadingMessages', { defaultValue: 'Loading messages…' })}
             </div>
           ) : messages.length === 0 ? (
@@ -331,7 +332,7 @@ export default function SharedRecordPage() {
           )}
         </main>
         <footer className="border-t bg-muted/30 px-4 py-2 text-center text-xs text-muted-foreground">
-          Powered by ObjectStack
+          {t('publicForm.poweredBy', { defaultValue: 'Powered by ObjectStack' })}
         </footer>
       </div>
     );
@@ -356,7 +357,9 @@ export default function SharedRecordPage() {
           <p className="mt-2 text-xs text-muted-foreground">
             {t('sharedRecord.redactedFields', {
               defaultValue: 'Some fields are hidden by the owner: {{fields}}',
-              fields: data.redactedFields.join(', '),
+              // The answer describes no redacted field, so its name is worded as
+              // `SharedRecordFields` words a field with no label.
+              fields: data.redactedFields.map(humanizeLabel).join(', '),
             })}
           </p>
         )}

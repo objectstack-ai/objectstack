@@ -80,7 +80,7 @@ import {
   TooltipTrigger,
   cn,
 } from '@object-ui/components';
-import { MessageSquareText, Hammer, Store } from 'lucide-react';
+import { Hammer, Store } from 'lucide-react';
 import { usePendingDrafts } from '../../preview/usePendingDrafts.js';
 import { usePublishAllDrafts } from '../../preview/usePublishAllDrafts.js';
 import { fetchPackageSummaries } from '../../views/studio-design/packageSummaryRead.js';
@@ -88,6 +88,7 @@ import { resolveAiApiBase } from '../../hooks/useAiSurface.js';
 import { isAiStudioEnabled, isMarketplaceEnabled } from '../../runtime-config.js';
 import { useNewPackageDoor } from '../../hooks/useNewPackageDoorPath.js';
 import { useAskAiEntry } from '../../layout/AssistantTopBarButton.js';
+import { AssistantIcon } from '../../layout/assistantIcon.js';
 import { isProductApp } from '../../utils/homePath.js';
 import { addAppEntryClick, useAddAppEntries, useMayAddApp } from '../../hooks/useAddAppEntries.js';
 import { catalogServesBuild } from '../../hooks/surfaceAgent.js';
@@ -273,7 +274,7 @@ function NoAppsAddActions() {
           className="max-sm:h-11"
         >
           <Link to={entry.to} onClick={addAppEntryClick(entry)} data-testid={`home-no-apps-${entry.key}`}>
-            <entry.icon className="mr-2 h-4 w-4" />
+            <entry.icon className="me-2 h-4 w-4" />
             {entry.label}
           </Link>
         </Button>
@@ -327,7 +328,7 @@ export function HomeAiActions({
         className={buttonClass}
         data-testid="home-ask-ai"
       >
-        <MessageSquareText className="mr-2 h-4 w-4" />
+        <AssistantIcon className="me-2 h-4 w-4" />
         {t('home.askAI', { defaultValue: 'Ask AI' })}
       </Button>
     </div>
@@ -569,7 +570,7 @@ export function HomePage({ checklist }: HomePageProps = {}) {
   const launcherApps = setupApp ? launcher.apps.filter((app) => app !== setupApp) : launcher.apps;
   // When each tile's app was last open — the recent-items store's newest entry
   // inside it (objectui#12601; the reading is `lastOpenedByApp`'s).
-  const lastOpened = lastOpenedByApp(launcherApps, recentItems);
+  const lastOpened = lastOpenedByApp(apps, recentItems);
 
   // The visually hidden reasons the withheld builder chips are described by
   // (objectui#12303). Rendered once each: both chips can share the first.

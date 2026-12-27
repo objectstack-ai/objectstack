@@ -61,6 +61,7 @@
 
 import {
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
+    ObjectStoreMetadataActivationStore, type MetadataActivationRow,
 } from '@objectstack/core';
 import { readNamespacePositionSegment } from '@objectstack/spec/kernel';
 // [ADR-0029 D9.6] The ONE "does a code package ship this?" reading, which the
@@ -170,6 +171,15 @@ function isActionActivationWrite(parts: string[], method: string): boolean {
  *     touching its projection. The row names the package that ships the
  *     action, and no package when none does ({@link shippingPackageOf}).
  *
+ * [#43524] **Switching ON a name whose stored row is off** passes the two
+ * refusals of a shared name, step 3's and step 4's: a row stops every action of
+ * its name, so clearing it returns each to what its package ships and takes
+ * nothing from anyone. Without this, a second package that takes the name after
+ * the administrator switched it off left no request that switches it on. Every
+ * other step still answers (authority, body, an unanswerable or missing
+ * declaration, the off-origin arm where one declaration resolved), and the row
+ * keeps the package it names ({@link storedOffSwitch}).
+ *
  * ⛔ It does not require the action to be PACKAGED. An action the environment
  * authored through the metadata door is switched exactly like a shipped one,
  * and its row names no package. The flow toggle draws the other line — it
@@ -245,11 +255,11 @@ async function handleActionActivationWrite(
     // [ADR-0150 D3/D5, #32689] A name two holders declare on this route's key
     // resolves to no one declaration: the reading carries the refusal naming
     // every candidate, and this door answers it as the execution door does
-    // (`409 RESOURCE_CONFLICT`, the candidates in the envelope) — in both
-    // directions, before the "no declaration" branch below, which would read
-    // the ambiguity as absence. Nothing is written.
-    if (declaration.refusal) return refusedNameAnswer(deps, declaration.refusal);
-    if (!declaration.action) {
+    // (`409 RESOURCE_CONFLICT`, the candidates in the envelope), and nothing is
+    // written. The "no declaration" branch below must not read that ambiguity
+    // as absence. [#43524] The refusal is answered at step 4: switching ON a
+    // name whose stored row is off needs no one declaration.
+    if (!declaration.refusal && !declaration.action) {
         return {
             handled: true,
             response: deps.error(
@@ -264,15 +274,29 @@ async function handleActionActivationWrite(
     // An api action whose `target` is on ANOTHER origin has no dispatch on
     // this server, so a ledger row for it would be a switch nothing consults.
     // Refused in both directions — there is nothing to switch on either.
-    const unswitchable = actionExec.offOriginApiActivationRefusal(declaration.action, objectName);
+    const unswitchable = declaration.refusal
+        ? null
+        : actionExec.offOriginApiActivationRefusal(declaration.action, objectName);
     if (unswitchable) return { handled: true, response: deps.error(unswitchable, 409) };
 
-    // ── 4. ambiguity ────────────────────────────────────────────────────────
-    const ambiguity = await refuseAmbiguousActionActivation(deps, context, actionName, objectName);
-    if (ambiguity) return ambiguity;
+    // ── 4. a shared name ────────────────────────────────────────────────────
+    let off: MetadataActivationRow | undefined;
+    if (enabled) {
+        try {
+            off = await storedOffSwitch(ql, actionName);
+        } catch (err: unknown) {
+            // A ledger that does not answer says nothing about the row.
+            return { handled: true, response: deps.errorFromThrown(err, 503) };
+        }
+    }
+    if (!off) {
+        if (declaration.refusal) return refusedNameAnswer(deps, declaration.refusal);
+        const ambiguity = await refuseAmbiguousActionActivation(deps, context, { ql, declaration, actionName, objectName, enabled });
+        if (ambiguity) return ambiguity;
+    }
 
     // ── 5. the durable write ────────────────────────────────────────────────
-    const packageId = shippingPackageOf(declaration);
+    const packageId = off ? off.packageId : shippingPackageOf(declaration);
     if (typeof ql.setActionActive !== 'function') {
         // An engine too old to carry the projection cannot make this durable,
         // and a 200 here would report a switch that never existed.
@@ -360,29 +384,71 @@ function shippingPackageOf(declaration: { action: unknown; obj: unknown }): stri
  * path. `RESOURCE_CONFLICT` is the standard-catalog member for it — ⛔ no new
  * error code is minted for a case that already has one.
  *
- * Best-effort by construction: the collection needs a metadata service, and a
- * deployment without one cannot enumerate declarations at all. It then flips
- * the row the caller asked for rather than inventing a conflict — the same
+ * ## What is counted
+ *
+ * The declarations the METADATA SERVICE holds, as before [#43414]: a name they
+ * put on two objects is refused, whoever owns them.
+ *
+ * Then what the server SERVES (the `protocol` service's merged object and
+ * action listings, which the invocation doors resolve from), because that
+ * service misses declarations: no package door writes an installed package's
+ * standalone action there, so a switch answered 200 and its one row stopped the
+ * other package's action too. A served declaration counts only where it has
+ * ANOTHER owner than the action being switched ({@link otherOwnersObjects}).
+ * One owner's action on several of its own objects keeps the metadata service's
+ * answer: on a kernel with an `environmentId` that is 200 for the platform's
+ * `invite_user`, whose objects that service holds no copy of.
+ *
+ * A declaration the listings withhold, a disabled package's or one that
+ * launches into a disabled package, adds nothing and keeps the metadata
+ * service's answer.
+ *
+ * Best-effort where nothing CAN enumerate: a deployment with neither source
+ * flips the row the caller asked for rather than inventing a conflict, the
  * posture `resolveActionByName` takes when it cannot see a second declaration.
+ * A listing that exists and THROWS is an outage and answers 503, as step 3 does.
  */
 async function refuseAmbiguousActionActivation(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
-    actionName: string,
-    objectName: string,
+    flip: {
+        ql: any;
+        declaration: actionExec.RouteActionDeclaration;
+        actionName: string;
+        objectName: string;
+        enabled: boolean;
+    },
 ): Promise<HttpDispatcherResult | undefined> {
-    let declarations: Array<{ action: any; objectName: string }> = [];
+    const { declaration, actionName, objectName, enabled } = flip;
+    let owners: string[] = [];
     try {
         const meta = await deps.resolveService(context, 'metadata', context?.environmentId);
-        if (!meta) return undefined;
-        declarations = await actionExec.collectActionDeclarations(deps, meta);
+        if (meta) {
+            const held = await actionExec.collectActionDeclarations(deps, meta);
+            owners = [...new Set(held.filter((d) => d.action?.name === actionName).map((d) => d.objectName))];
+        }
     } catch {
-        return undefined; // cannot enumerate → no conflict can be asserted
+        owners = []; // that service cannot enumerate → it asserts no conflict
     }
-    const owners = [...new Set(
-        declarations.filter((d) => d.action?.name === actionName).map((d) => d.objectName),
-    )];
-    if (owners.length < 2) return undefined;
+    if (owners.length < 2) {
+        const own = declaration.ownerKey ?? objectName;
+        let others: string[];
+        try {
+            others = await otherOwnersObjects(deps, context, { ql: flip.ql, declaration, actionName, own });
+        } catch (err: any) {
+            return {
+                handled: true,
+                response: deps.error(
+                    `Cannot verify which packages declare an action named '${actionName}' — the metadata plane is ` +
+                    `unavailable (${err?.message ?? String(err)}). Refusing rather than writing an activation row that may ` +
+                    `switch an action you did not name.`,
+                    503,
+                ),
+            };
+        }
+        if (others.length === 0) return undefined;
+        owners = [...new Set([own, ...owners, ...others])];
+    }
 
     return {
         handled: true,
@@ -390,11 +456,108 @@ async function refuseAmbiguousActionActivation(
             `Action '${actionName}' is declared on ${owners.length} objects (${owners.map((o) => `'${o}'`).join(', ')}), ` +
             `and the activation ledger addresses an action by its machine name (ADR-0126 §4) — one row would switch ` +
             `every one of them, not just the one on '${objectName}'. Refusing rather than changing artifacts you did ` +
-            `not name. Give the actions distinct machine names, or leave them armed.`,
+            `not name. ` +
+            // Each half names only a request this door answers.
+            (enabled
+                ? `No stored switch turns this name off, so there is nothing to switch on.`
+                : `To switch one of them alone, give the actions distinct machine names. If the name is already ` +
+                  `switched off, { "enabled": true } switches it on again.`),
             409,
             { code: 'RESOURCE_CONFLICT' },
         ),
     };
+}
+
+/** The owner of an action the environment authored, where every other owner is a package id. */
+const ENVIRONMENT_OWNER = Symbol('environment');
+
+/**
+ * [#43414] The objects, other than `own`, on which the server serves an action
+ * of this name that belongs to ANOTHER owner than the one being switched. Empty
+ * where the host serves no merged listing.
+ *
+ * An owner is a package (the platform's own objects are a package's too), or
+ * the environment. It is read as {@link actionExec.collectActionDeclarations}
+ * files the row: the declaration's own package, else, for one written inside an
+ * object, the object's. A customization of a package's action is served under
+ * that package, so it is never another owner.
+ *
+ * A declaration with NO package (`'sys_metadata'` is a stored row's stamp, not
+ * a package) is the environment's only where the environment's store holds its
+ * row ({@link actionExec.environmentStoredActionNames}): the listing serves an
+ * action that host code registered with no package in the same shape. The owner
+ * of such an action cannot be told, so it neither counts nor is counted against.
+ */
+async function otherOwnersObjects(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+    args: { ql: any; declaration: actionExec.RouteActionDeclaration; actionName: string; own: string },
+): Promise<string[]> {
+    const { ql, declaration, actionName, own } = args;
+    let protocol: any;
+    try {
+        protocol = await deps.resolveService(context, 'protocol', context?.environmentId);
+    } catch {
+        return []; // no such service: there is no listing to ask
+    }
+    let elsewhere: Awaited<ReturnType<typeof actionExec.collectActionDeclarations>>;
+    try {
+        const objects = await actionExec.readMergedItems(protocol, 'object');
+        const actions = await actionExec.readMergedItems(protocol, 'action');
+        if (!objects || !actions) return [];
+        elsewhere = (await actionExec.collectActionDeclarations(deps, undefined, objects, actions))
+            .filter((d) => d.action?.name === actionName && d.objectName !== own);
+    } catch (err: unknown) {
+        if (metadataStoreAbsent(err)) return [];
+        throw err;
+    }
+    if (elsewhere.length === 0) return [];
+
+    const ownerOf = async (packageId: string | undefined, key: string) => {
+        if (packageId !== undefined && packageId !== 'sys_metadata') return packageId;
+        const stored = await actionExec.environmentStoredActionNames(ql, { actionName, objectName: key })?.();
+        const held = `${key}:${actionName}`;
+        return stored?.actions.has(held) || stored?.embedded.has(held) ? ENVIRONMENT_OWNER : undefined;
+    };
+    const switched = await ownerOf(actionExec.actionDeclaringPackage(declaration.action, declaration.obj), own);
+    if (switched === undefined) return [];
+    const others: string[] = [];
+    for (const d of elsewhere) {
+        const owner = await ownerOf(d.packageId, d.objectName);
+        if (owner !== undefined && owner !== switched) others.push(d.objectName);
+    }
+    return others;
+}
+
+/**
+ * Does a listing's failure say the engine registers no `sys_metadata` object, so
+ * the listing is not served at all? Step 3 draws the same line, in
+ * `../action-execution.ts` (`listingNotServed`, not exported): a bare engine
+ * judges nothing, and every other failure is an outage.
+ */
+function metadataStoreAbsent(err: unknown): boolean {
+    for (let at: any = err, depth = 0; at && depth < 8; at = at.cause, depth++) {
+        if (at.code === 'OBJECT_NOT_FOUND' && String(at.message ?? '').includes('sys_metadata')) return true;
+    }
+    return false;
+}
+
+/**
+ * [#43524] The ledger row that switches this action name off, or `undefined`
+ * where the name has none. Read from the ledger itself, not from the engine's
+ * projection: the row is what the switch changes, and it names the package the
+ * write must keep. A read that throws travels to the caller.
+ *
+ * Where a name holds more than one row (rows an older release wrote), the one
+ * that names a package is answered first: the store then refuses the switch
+ * naming both rows, where a row naming none stands beside it.
+ */
+async function storedOffSwitch(ql: any, actionName: string): Promise<MetadataActivationRow | undefined> {
+    // No ledger attached (`getDisabledActions` answers `undefined`): no row.
+    if (typeof ql?.find !== 'function') return undefined;
+    if (typeof ql.getDisabledActions === 'function' && ql.getDisabledActions() === undefined) return undefined;
+    const off = (await new ObjectStoreMetadataActivationStore(ql, 'action').listNamed(actionName)).filter((row) => !row.active);
+    return off.find((row) => row.packageId !== undefined) ?? off[0];
 }
 
 export function createActionsDomain(deps: DomainHandlerDeps): DomainRoute {

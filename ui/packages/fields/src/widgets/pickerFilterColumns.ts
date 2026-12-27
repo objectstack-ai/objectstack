@@ -21,7 +21,6 @@ import {
   NUMERIC_VALUE_TYPES,
   SINGLE_OPTION_TYPES,
 } from '@objectstack/spec/browser-safe';
-import { fieldToLabel } from './lookupColumnDisplay.js';
 import type { LookupFilterEntry } from './lookupRecordReference.js';
 import type { RecordPickerFilterColumn } from './RecordPickerDialog.js';
 
@@ -85,14 +84,26 @@ function optionsWithinLimit(options: FilterOption[], entries: readonly LookupFil
 }
 
 /**
+ * Does the entry only leave one record out by its id, as an edit form does for
+ * a `tree` field's own record? It says which record may not be picked, not
+ * what the rest can be narrowed by, so the panel draws no control for it. The
+ * query still carries it.
+ */
+function leavesOneRecordOut({ field, operator, value }: LookupFilterEntry): boolean {
+  return field === 'id' && operator === 'ne' && !Array.isArray(value);
+}
+
+/**
  * One filter column per COLUMN the entries name: the panel holds one value per
- * column, so a from/to range is one control.
+ * column, so a from/to range is one control. A column whose entries all only
+ * leave one record out ({@link leavesOneRecordOut}) gets none.
  *
  * An `in` list decides the control, because its members are the only values
  * that can match. Otherwise the field's type does, and while the metadata is
  * missing (it arrives after the first render) the column's first entry stands
  * in. A dropdown never offers a value the limit leaves out, and a column with
- * no options to offer takes a text input instead of an empty dropdown.
+ * no options to offer takes a text input instead of an empty dropdown. The
+ * dialog names each column (`lookupColumnHeading`).
  */
 export function filterColumnsFromLimit(
   lookupFilters: readonly LookupFilterEntry[],
@@ -105,8 +116,9 @@ export function filterColumnsFromLimit(
     if (held) held.push(entry);
     else byColumn.set(entry.field, [entry]);
   }
-  return [...byColumn].map(([field, entries]) => {
-    const column = { field, label: fieldToLabel(field) };
+  const drawn = [...byColumn].filter(([, entries]) => !entries.every(leavesOneRecordOut));
+  return drawn.map(([field, entries]) => {
+    const column = { field };
     const lead = entries.find((entry) => entry.operator === 'in') ?? entries[0];
     const listed = Array.isArray(lead.value) && lead.operator !== 'notIn' ? listedOptions(lead.value) : undefined;
     const type = listed ? 'select' : controlForField(fieldsMeta?.[field]) ?? controlForEntry(lead);

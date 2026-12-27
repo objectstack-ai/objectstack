@@ -9,7 +9,7 @@
 /**
  * objectstack#35876 — under `GridHeaderMenu` every column header opens the
  * column menu (sort ascending, sort descending, hide; a header that does not
- * sort offers hide alone) and never sorts by itself; the keyboard reaches the
+ * sort offers no sort) and never sorts by itself; the keyboard reaches the
  * same menu from the focused header. Without the provider the header still
  * sorts on a click.
  */
@@ -66,7 +66,7 @@ describe('data-table — the header opens the column menu (objectstack#35876)', 
     expect(header('name')).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(header('status'));
-    expect(within(menu()!).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Sort ascending', 'Sort descending', 'Hide column']);
+    expect(within(menu()!).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Sort ascending', 'Sort descending', 'Move left', 'Hide column']);
     expect(header('status')).toHaveAttribute('aria-expanded', 'true');
     expect(onSortChange).not.toHaveBeenCalled();
 
@@ -120,12 +120,12 @@ describe('data-table — the header opens the column menu (objectstack#35876)', 
     await waitFor(() => expect(th).toHaveFocus());
   });
 
-  it('a header that does not sort opens a menu with Hide column alone, and changes no sort', () => {
+  it('a header that does not sort opens a menu without sort entries, and changes no sort', () => {
     const { onSortChange } = renderManual({ headerMenu: true, statusSortable: false });
     expect(header('status')).toHaveAttribute('tabindex', '0');
     expect(header('status')).toHaveAttribute('aria-haspopup', 'menu');
     fireEvent.click(header('status'));
-    expect(within(menu()!).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Hide column']);
+    expect(within(menu()!).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Move left', 'Hide column']);
     expect(onSortChange).not.toHaveBeenCalled();
   });
 
@@ -135,10 +135,44 @@ describe('data-table — the header opens the column menu (objectstack#35876)', 
     await userEvent.keyboard('{Enter}');
     const items = within(menu()!).getAllByRole('menuitem');
     await waitFor(() => expect(items[0]).toHaveFocus());
-    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
     expect(header('name')).toBeNull();
     await waitFor(() => expect(header('status')).toHaveFocus());
     expect(onSortChange).not.toHaveBeenCalled();
+  });
+
+  it('「Filter by this column」 is there where the host offers it, and runs once focus is back on the header', async () => {
+    // objectstack#43834
+    let focused: Element | null = null;
+    const filter = vi.fn(() => { focused = document.activeElement; });
+    render(
+      <GridHeaderMenuProvider value>
+        <DataTable
+          schema={{
+            type: 'data-table', data: ROWS, pagination: false,
+            columns: [{ header: 'Name', accessorKey: 'name' }, { header: 'Status', accessorKey: 'status' }],
+            onColumnFilter: (key: string) => (key === 'status' ? filter : undefined),
+          }}
+        />
+      </GridHeaderMenuProvider>,
+    );
+    fireEvent.click(header('name'));
+    expect(within(menu()!).queryByText('Filter by this column')).toBeNull();
+    fireEvent.click(header('name'));
+
+    fireEvent.click(header('status'));
+    expect(within(menu()!).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Sort ascending', 'Sort descending', 'Filter by this column', 'Move left', 'Hide column']);
+    fireEvent.click(within(menu()!).getByText('Filter by this column'));
+    await waitFor(() => expect(filter).toHaveBeenCalledTimes(1));
+    expect(menu()).toBeNull();
+    expect(focused).toBe(header('status'));
+
+    // Shut without a choice, the menu runs nothing.
+    fireEvent.click(header('status'));
+    fireEvent.keyDown(menu()!, { key: 'Escape' });
+    await waitFor(() => expect(menu()).toBeNull());
+    await waitFor(() => expect(header('status')).toHaveFocus());
+    expect(filter).toHaveBeenCalledTimes(1);
   });
 
   it('without the provider the header still sorts on a click and draws no menu', () => {

@@ -37,7 +37,9 @@ derived from your own metadata:
   on the detail, and its edit of the master MEASURED by an empty update of the
   master. A detail that declares
   `sharing.controlledByParent.writeRequiresMasterRead: true` needs read on its
-  master instead of edit, measured by the persona's own read of it.
+  master instead of edit, measured by the persona's own read of it. On one that
+  declares `sharing.controlledByParent.ownerMayEdit: true`, the owner's edit of
+  a record is judged by read on the master, every other write by edit.
 - **Dashboard date windows** (opt-in) — *every widget a dashboard's `dateRange`
   binds counts, under each preset of the picker, the rows that window selects*:
   per bound widget and measure (a count, a sum, or a derived measure over
@@ -71,7 +73,8 @@ don't exercise, silently breaks at runtime." Point this at *your* app.
 
 > Posture: development / in-memory. The harness forces `NODE_ENV=development` to
 > provision a known dev admin, and its own database is an in-memory one it
-> creates for the run. Datasources the app declares are connected the way
+> creates for the run, or a schema it creates and drops on the PostgreSQL
+> server a test names ([below](#several-users-at-once-postgresql)). Datasources the app declares are connected the way
 > `objectstack dev` connects them, so reads of an object bound to one reach that
 > datasource. Verify's own writes never reach an object on an EXTERNAL
 > datasource: every derived write family leaves it out, even one whose write
@@ -173,16 +176,20 @@ with the caller's context): there a refusal keeps the object and operation it
 names, while the REST envelope names the route's object whatever was refused.
 A detail that declares `writeRequiresMasterRead: true` is judged by read on its
 master, not edit, so the persona that reads the root and may not edit it is
-expected to be admitted. All three verifier personas read every root master, so
-an app with such a detail gets a fourth, `master-unreadable`: every verb on the
-details that declare the key, and nothing on the root. It runs only then, writes
-only those details, and every write that names a master is expected refused.
+expected to be admitted. On a detail that declares `ownerMayEdit: true`, the
+owner's edit of a record is judged by read on the master, every other write by
+edit. All three verifier personas read every root master, so an app with a
+detail that declares either key gets a fourth, `master-unreadable`: every verb
+on those details, and nothing on the root. It runs only then, writes only those
+details, and every write it is probed with that names a master is expected
+refused: every verb under `writeRequiresMasterRead`, the edit of a record it
+owns under `ownerMayEdit`.
 A refusal holds only as the platform's `403 PERMISSION_DENIED` naming the
-detail and the operation, or, for an edit or a delete under that key, as
-`404 RECORD_NOT_FOUND` where the persona's own read of the detail returned no row;
+detail and the operation, or, for an edit or a delete judged by read on the
+master, as `404 RECORD_NOT_FOUND` where the persona's own read of the detail returned no row;
 any other refusal (a rule, a hook's own code, a refusal on another object) is
 `unattributed`. The system door bypasses authorization and is not asked. A
-detail two levels below its root master, with the key declared nowhere in the
+detail two levels below its root master, with neither key declared anywhere in the
 chain, is answered the same way: its write is admitted exactly when the caller
 holds the verb on the detail and may update the middle master directly, which
 also needs edit access to the root, and refused otherwise, so the family
@@ -230,6 +237,21 @@ Exit code is **non-zero** on real failures (`create-failed`, `read-failed`,
 with `--dashboard-windows` a widget `contradicted` or `failed`) so
 it drops straight into a CI gate. Inconclusive
 verdicts (`needs-fixture`, `skipped`, `member-visible`) are warnings and exit 0.
+
+What the app declares is no failure, and the report names it:
+
+| The app declares | The object's row |
+|---|---|
+| `managedBy: 'engine-owned'`, `'append-only'` or another bucket whose create the server refuses, `enable.apiEnabled: false`, or `enable.apiMethods` without `create` | `skipped`, with that declaration as the reason. The create is still sent: any answer other than the refusal that declaration gives, an admitted create included, is `create-failed` |
+| a field with `requiredPermissions` the signed-in administrator does not hold | the field is not written, and the row says so; `skipped` when the field is required |
+| `refusals` on a `beforeInsert` or `afterInsert` hook, and the create is refused with one of them | `needs-fixture`, naming the hook and the code |
+| a `beforeInsert` hook that changes a value before it is stored | `verified`, naming the value written and the value stored. A value other than the one the hooks left is still a `fidelity-gaps` |
+| `demoStaff` | the accounts exist before the seed runs, so a seed record that names one of these people is written |
+
+A refusal the app does not declare stays a failure, whatever its status. A
+refusal declared under one of the platform's own error codes cannot be told
+from the platform's refusal, so it stays a failure too: declare it under a code
+of the app's own.
 
 ## Programmatic (embed in your own test runner)
 
@@ -428,6 +450,20 @@ await stack.stop();
   one module, under vitest `isolate: false`, and never `stop()` a stack other
   files still use.
 
+### The seed is in when `bootStack` returns
+
+`bootStack` returns the stack once every row the app seeds is written, with its
+owner, however long that takes. A server gives an app's seed a few seconds and
+then starts while it goes on; a test boot does the same and waits at its end.
+The log says once what it waits for. There is no limit of its own, so give a
+suite with a large seed a `beforeAll` timeout that fits it. Nothing to set.
+
+- A seed that drops rows or fails is reported as before, in the `[Seeder]`
+  lines and by `readSeedOutcome(stack)`; it does not fail the boot.
+- A multi-tenant boot runs no seed at boot, so there is nothing to wait for:
+  the rows are written when an organization is created.
+- A kernel that stops while the boot waits fails the boot.
+
 ### What the build ships: boot the compiled artifact
 
 `objectstack build` lowers each inline hook `handler` and action `target` it
@@ -455,6 +491,12 @@ await expect(shipped.hooks.run('crm_lead', 'insert', { last_name: 'Ada' }, { sys
   the sandbox's `SandboxError`, which carries a `code` and `status` the body
   declared on its throw; a body that crashes (a `TypeError`) has none, and REST
   answers it `500` `INTERNAL_ERROR`.
+- A body that fails is logged with its place: `at` names the body, line and
+  column, and `sourceLine` holds the text of that line. For a `handler` from
+  `logic/`, `source` names the file and line it was written on, read from the
+  source maps the build keeps in `body-maps/` beside the artifact. A crash prints at the
+  default level; for a refusal (a thrown business error, a refused write) run
+  the test with `OS_LOG_LEVEL=info`. The rejected error itself does not hold it.
 - A callable the build could not lower is bundled into
   `objectstack-runtime.*.mjs`, which a local artifact boot merges, so it runs
   in-process here as under `objectstack start`. `objectstack build
@@ -486,8 +528,18 @@ await expect(shipped.hooks.run('crm_lead', 'insert', { last_name: 'Ada' }, { sys
 | `verified` | every asserted field round-tripped |
 | `fidelity-gaps` | wrote a value, read back a different shape/type **(failure)** |
 | `create-failed` / `read-failed` | the write or read errored **(failure)** |
-| `needs-fixture` | the app's own validation rejected the auto-derived record (supply a fixture) |
-| `skipped` | object has a required field that can't be auto-synthesized (e.g. a required lookup) |
+| `needs-fixture` | the app's own validation refused the sample record verify wrote, so the object was not exercised; a field required only in one state (`requiredWhen`) is named with its condition |
+| `skipped` | object has a required field verify has no value for (an image, a location), or one that references an object it cannot create (the reason names it) |
+
+Verify writes these records itself: no flag or file hands it one. A required
+reference to a user (a `user` field, or a `lookup` to `sys_user`) names the
+signed-in caller, the dev admin in `os verify`, and never the persona an RLS
+probe runs as. A field whose `requiredWhen` holds on the sample record is filled
+where verify has a value for its type. To exercise an object reported
+`needs-fixture` or `skipped`, write its record in a test of your own, through the
+[in-process handle](#the-in-process-handle-drive-the-real-engine-from-a-test).
+The RLS family also probes a row the app seeds, when the admin's own create of
+that object is refused.
 
 **Authorization** (`runRlsProofs`):
 
@@ -542,12 +594,13 @@ exactly when the persona's effective grant on the detail (`/auth/me/permissions`
 folded by `objectPermissionGrants`) holds the verb and the persona's empty
 update of the master was admitted — or, for a detail that declares
 `writeRequiresMasterRead: true`, the persona's own read of the master returned
-it:
+it. For a detail that declares `ownerMayEdit: true`, the edit of a record the
+persona owns is judged by that read, every other write by the edit:
 
 | status | meaning |
 | --- | --- |
-| `proven` | every write met that conjunction: admitted where both halves hold, refused with `403 PERMISSION_DENIED` naming the detail and the operation (or, under the key, the `404` of a detail record the persona cannot read) where either does not |
-| `contradicted` | a write met the other answer — refused where the persona holds the verb and edits the master (reads it, under the key), admitted where it does not, or refused while the record shows it landed **(failure)** |
+| `proven` | every write met that conjunction: admitted where both halves hold, refused with `403 PERMISSION_DENIED` naming the detail and the operation (or, where the write is judged by read on the master, the `404` of a detail record the persona cannot read) where either does not |
+| `contradicted` | a write met the other answer — refused where the persona holds the verb and edits the master (reads it, where the write is judged by read), admitted where it does not, or refused while the record shows it landed **(failure)** |
 | `failed` | a door faulted **(failure)** |
 | `inconclusive` | a refusal was not the platform's authorization refusal of this write (a rule, a hook's own code, a refusal on another object), a fixture could not be written, or the persona's edit or read of a master could not be measured (the reason is reported) |
 | `excluded` | the declaration names no one master: no `master_detail` field, two of them, a master the app does not declare, a cycle, or a chain at the write gate's depth bound |
@@ -557,7 +610,8 @@ A master chain a persona cannot read is outside its reach and is counted, not
 probed (a write to a record the caller cannot read is the RLS family's
 subject) — except for a detail that declares `writeRequiresMasterRead: true`,
 where an unreadable master is the refusal the rule makes, so every write is
-probed and expected refused. A persona whose `/auth/me/permissions` answer
+probed and expected refused, and for one that declares `ownerMayEdit: true`,
+where the owner's edit alone is. A persona whose `/auth/me/permissions` answer
 names no permission set is reported not run: that empty answer is also the
 endpoint's when it could not compute one, so it is not read as "no grant
 anywhere". `summary.hardFailures` is `contradicted + failed` objects plus
@@ -632,19 +686,63 @@ run" must never read like "nothing to find".
   dataset, object and count measures, or why it is unbound or not compared; `runDashboardWindowProofs(stack, token,
   config)` → `DashboardWindowReport` (`presets` names what each preset handed the door and how it resolved;
   `summary.hardFailures` is what a gate reads); `formatDashboardWindowReport(report)`.
+- `runItem(config, { kind, name, input?, record?, as?, hostRoot? })` → `ItemRunReport`: boots the app and runs one hook,
+  action or job once, as `os run` does. `verdict` is `completed`, `refused`, `failed` or `not_run`; the report has the
+  result or the error, the place it was thrown at, the log lines and the writes.
 
 `bootStack` options: `admin`, `authSecret`, `security` (a custom `SecurityPlugin`
 for owner-scoped fixtures), `multiTenant` (also what decides the posture
 `tenancy()` reports), `automation` (register the automation service so
 `flows.*` and `automation.evaluateCondition` have something to drive; an app
 that declares `requires: ['automation']` gets it without this), `orgContext`,
-`databaseFile`, `extraPlugins`, `artifact` (boot the compiled artifact as the
-app, so hooks and actions run their lowered `body`).
+`databaseFile`, `databaseDriver` and `databaseUrl` (the next section),
+`extraPlugins`, `artifact` (boot the compiled artifact as the app, so hooks and
+actions run their lowered `body`).
 
 The `config` `bootStack` takes is `defineStack` output, as every example above
 passes it: a raw object literal registers its fields as authored, without the
 spec's parse defaults, so an `autonumber` that authors no `unique` gets no
 unique scope and no index.
+
+### Several users at once: PostgreSQL
+
+The default in-memory engine runs writers one after another, so a test for
+overselling a balance, a quota or a seat count passes on it whether the app is
+right or wrong. Boot that test on PostgreSQL:
+
+```ts
+const stack = await bootStack(config, {
+  databaseDriver: 'postgres',
+  databaseUrl: 'postgres://postgres:test@localhost:5433/app_tests',
+});
+const tokens = await Promise.all(names.map((name) => stack.signUp(`${name}@example.com`)));
+const answers = await Promise.all(
+  tokens.map((token) =>
+    stack.apiAs(token, 'POST', '/actions/shop_stock/shop_issue', { params: { stock: id, quantity: 3 } }),
+  ),
+);
+```
+
+With 50 in stock and 40 users taking 3 each, an action that reads the quantity
+and then writes it serves more than the 16 the stock allows. One that updates
+only where the quantity still is what it read, and reads again when it is not,
+serves 16.
+
+- **The database must be empty.** One that holds a table, view or sequence is
+  refused with `RESOURCE_CONFLICT` (409), so a URL that names a real database by
+  mistake is never written to. The role needs the right to create a schema.
+- **The URL is the only source.** It must name the host and the database. No
+  environment variable is read in its place.
+- **Each boot has a schema of its own**, `os_verify_…`, and `stop()` drops it, as
+  a failed boot does. Many test files can share one database; their boots take
+  turns while they create tables. Call `stop()`: a process that ends without it,
+  a `bootStackOnce` boot nobody stops included, leaves its schema behind, and
+  `DROP SCHEMA "os_verify_…" CASCADE` removes it.
+- **The rest of the stack is as on the default engine**: the same handle, and
+  in-memory stand-ins for the managed datasources the app declares and for the
+  knowledge store.
+- 40 requests at once are not 40 open transactions: the stack shares 5 database
+  connections among them, or the number `OS_DATABASE_POOL_MAX` sets.
 
 ## Known limitations
 
@@ -663,5 +761,5 @@ unique scope and no index.
   fan-out is never N× the reach.
 - **The auto-derived sweep is coarser than a hand-written matrix.** It exercises
   one synthesized record per object and skips fields it can't synthesize
-  (required lookups / master-detail, media, computed). It's a broad runtime
+  (media, structured values, computed). It's a broad runtime
   smoke test, not a substitute for targeted golden tests of specific behavior.

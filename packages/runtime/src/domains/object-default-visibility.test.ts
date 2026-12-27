@@ -613,7 +613,7 @@ describe('[ADR-0168 D3.1] the generic doors do not move an object\'s default vis
         const res = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' });
         expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
 
-        const revert = await rig.protocol.revertCommit({ commitId, packageId: PAIR });
+        const revert = await rig.protocol.revertCommit({ commitId, packageId: PAIR, laterEdits: 'replace' });
 
         expect(revert.success).toBe(false);
         expect(revert.reverted).toEqual([]);

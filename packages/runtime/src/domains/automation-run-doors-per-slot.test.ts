@@ -52,6 +52,10 @@ interface HarnessOptions {
     getRunBlind?: boolean;
     /** [#33386] Packages disabled in the registry: the served holder read leaves them out (the caller's own holding stays). */
     disabled?: string[];
+    /** [ADR-0093 D8.1] The organization each run is of; given, the engine answers `runReadsWithin`. */
+    organizations?: Record<string, string>;
+    /** The runs that are no longer paused: `suspendedRunOrganization` answers `null` for them. */
+    ended?: string[];
 }
 
 function harness(options: HarnessOptions = {}) {
@@ -81,6 +85,18 @@ function harness(options: HarnessOptions = {}) {
         listSuspendedRuns: vi.fn(() => Object.entries(runs).map(([runId, flowName]) => ({ runId, flowName, nodeId: 'collect' }))),
         listRunsPage: vi.fn(async () => ({ runs: [], hasMore: false })),
     };
+    const organizations = options.organizations;
+    if (organizations) {
+        automation.suspendedRunOrganization = vi.fn(async (runId: string) =>
+            (known(runId) && !options.ended?.includes(runId) ? { organizationId: organizations[runId] ?? null } : null));
+        automation.runReadsWithin = vi.fn((within: string[]) => ({
+            listRunsPage: vi.fn(async (flowName: string) => ({
+                runs: Object.keys(runs).filter((id) => runs[id] === flowName && within.includes(organizations[id])).map((id) => ({ id, flowName: runs[id] })),
+                hasMore: false,
+            })),
+            getRun: vi.fn(async (runId: string) => (known(runId) && within.includes(organizations[runId]) ? { id: runId, flowName: runs[runId], status: 'paused' } : null)),
+        }));
+    }
     if (!options.noSlots) {
         Object.assign(automation, {
             flowSlotKey: vi.fn((pkg: string | null, name: string) => keyOf(pkg, name)),
@@ -95,7 +111,7 @@ function harness(options: HarnessOptions = {}) {
         (type === 'flow' && name === NAME ? [CRM, HR] : [])
             .filter((id) => read?.includeDisabledPackages === true || id === caller || !disabled.has(id));
     const registry = {
-        getNamespaceOwners: (ns: string) => Object.keys(namespaces).filter((id) => namespaces[id] === ns),
+        getNamespaceAddressOwners: (ns: string) => Object.keys(namespaces).filter((id) => namespaces[id] === ns),
         packageScopedHoldersOf: holdersOf,
         isPackageDisabled: (id: string) => disabled.has(id),
         getPackageScopedItem: (type: string, name: string, packageId: string) =>
@@ -314,6 +330,88 @@ describe('[#33386] the run doors while a holder is disabled', () => {
                 for (const runId of ['r-crm', 'r-hr']) await expectNobodysWhile([CRM, HR], door, '/send_digest', runId);
                 if (WRITES.has(door.verb)) expect(h.automation[door.verb]).not.toHaveBeenCalled();
             });
+        });
+    }
+});
+
+describe('[ADR-0093 D8.1] the run reads of a shared name, for a member of the runs\' organization', () => {
+    const ORGANIZATIONS = { 'r-crm': 'org_a', 'r-hr': 'org_a', 'r-other': 'org_a', 'r-unfiled': 'org_a' };
+    const read = async (h: ReturnType<typeof harness>, path: string, ...organizations: string[]) => {
+        const context = { request: {}, executionContext: { userId: 'u1', accessible_org_ids: organizations } } as unknown as HttpProtocolContext;
+        const { response } = await h.dispatcher.handleAutomation(path, 'GET', undefined, context, {});
+        return { status: (response as any)?.status ?? 200, body: (response as any)?.body };
+    };
+
+    it('is served its own slot\'s run, addressed and bare, named as the flow', async () => {
+        for (const path of [`/crm/${NAME}/runs/r-crm`, `/${NAME}/runs/r-crm`]) {
+            const answer = await read(harness({ organizations: ORGANIZATIONS }), path, 'org_a');
+            expect([answer.status, answer.body?.data], path).toEqual([200, { id: 'r-crm', flowName: NAME, status: 'paused' }]);
+        }
+        const list = await read(harness({ organizations: ORGANIZATIONS }), `/crm/${NAME}/runs`, 'org_a');
+        expect(list.body?.data).toEqual({ runs: [{ id: 'r-crm', flowName: NAME }], hasMore: false });
+    });
+
+    it('a member of another organization is answered as for a run nobody holds, addressed and bare', async () => {
+        for (const prefix of [`/crm/${NAME}`, `/${NAME}`]) {
+            const h = harness({ organizations: ORGANIZATIONS });
+            const foreign = await read(h, `${prefix}/runs/r-crm`, 'org_b');
+            const nobody = await read(harness({ organizations: ORGANIZATIONS }), `${prefix}/runs/r-nobody`, 'org_b');
+            expect(JSON.stringify(foreign).split('r-crm').join('RUNID'), prefix).toBe(JSON.stringify(nobody).split('r-nobody').join('RUNID'));
+            expect(foreign.status, prefix).toBe(prefix.startsWith('/crm') ? 404 : 409);
+            expect(h.automation.getRun).not.toHaveBeenCalled();
+            expect(h.automation.listSuspendedRuns).not.toHaveBeenCalled();
+        }
+        const list = await read(harness({ organizations: ORGANIZATIONS }), `/crm/${NAME}/runs`, 'org_b');
+        expect(list.body?.data).toEqual({ runs: [], hasMore: false });
+    });
+
+    it('an engine without `runReadsWithin` serves a member none, under the address too', async () => {
+        const run = await read(harness(), `/crm/${NAME}/runs/r-crm`, 'org_a');
+        expect([run.status, codeOf(run)]).toEqual([404, 'RUN_NOT_FOUND']);
+        const list = await read(harness(), `/crm/${NAME}/runs`, 'org_a');
+        expect([list.status, codeOf(list)]).toEqual([501, 'NOT_IMPLEMENTED']);
+    });
+});
+
+describe('[ADR-0093 D8.1] the screen and the resume of a shared name find the slot for whom the run is served', () => {
+    const ORGANIZATIONS = { 'r-crm': 'org_a', 'r-hr': 'org_a', 'r-other': 'org_a', 'r-unfiled': 'org_a' };
+    /** The run's own starter (`usr_admin`, no platform standing), a member of `organizations`. */
+    const ask = async (h: ReturnType<typeof harness>, door: Door, runId: string, ...organizations: string[]) => {
+        const context = { request: {}, executionContext: { userId: 'usr_admin', accessible_org_ids: organizations } } as unknown as HttpProtocolContext;
+        const { response } = await h.dispatcher.handleAutomation(`/${NAME}/runs/${runId}${door.tail}`, door.method, door.body, context, {});
+        return { status: (response as any)?.status ?? 200, body: (response as any)?.body };
+    };
+
+    for (const door of DOORS.filter(({ verb }) => verb === 'resume' || verb === 'getSuspendedScreen')) {
+        it(`${door.label}: a member of the run's organization is served, also where the suspended-run list alone names it`, async () => {
+            for (const getRunBlind of [false, true]) {
+                const h = harness({ organizations: ORGANIZATIONS, getRunBlind });
+                // With `getRun` blind nobody is the starter, so the grant half answers: no security service here admits.
+                expect((await ask(h, door, 'r-crm', 'org_a')).status, String(getRunBlind)).toBe(200);
+            }
+        });
+
+        it(`${door.label}: a member of another organization, and of none, is answered as for a run nobody holds`, async () => {
+            for (const organizations of [['org_b'], []]) {
+                for (const ended of [[], ['r-crm']]) {
+                    const h = harness({ organizations: ORGANIZATIONS, ended });
+                    const foreign = await ask(h, door, 'r-crm', ...organizations);
+                    const nobody = await ask(harness({ organizations: ORGANIZATIONS }), door, 'r-nobody', ...organizations);
+                    expect(JSON.stringify(foreign).split('r-crm').join('RUNID')).toBe(JSON.stringify(nobody).split('r-nobody').join('RUNID'));
+                    expect([foreign.status, candidatesOf(foreign)?.length]).toEqual([409, 2]);
+                    expect(h.automation.resume).not.toHaveBeenCalled();
+                    expect(h.automation.getRun).not.toHaveBeenCalled();
+                }
+            }
+        });
+
+        it(`${door.label}: a run that ended still finds its slot for a member`, async () => {
+            const h = harness({ organizations: ORGANIZATIONS, ended: ['r-crm'] });
+            expect((await ask(h, door, 'r-crm', 'org_a')).status).not.toBe(409);
+        });
+
+        it(`${door.label}: a service that cannot say a run's organization keeps the 409 for whom the rule bounds`, async () => {
+            expect((await ask(harness(), door, 'r-crm', 'org_a')).status).toBe(409);
         });
     }
 });

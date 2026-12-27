@@ -207,7 +207,7 @@ describe('[ADR-0086 D3] the lock never reads a set\'s body `packageId` as its pa
  * the code and status are the refusal's identity and must not move, and the
  * marked text is what this block is about. The text itself is not pinned word
  * for word — what is pinned is what the end user must and must not be shown:
- * the guidance (clone it), and none of the diagnostic's machine names, package
+ * the guidance (adjust it or clone it), and none of the diagnostic's machine names, package
  * ids or API paths (the console's friendly-copy rule, objectstack#3821).
  */
 describe('the lock refusal carries its guidance as `userMessage` on the wire envelope', () => {
@@ -224,7 +224,7 @@ describe('the lock refusal carries its guidance as `userMessage` on the wire env
     expect(text, 'userMessage must not carry an API path').not.toMatch(/\/api\//);
   };
 
-  it('a save of a package-declared set: 403 NOT_OVERRIDABLE with the clone guidance in `userMessage`', async () => {
+  it('a save of a package-declared set: 403 NOT_OVERRIDABLE with the adjust-or-clone guidance in `userMessage`', async () => {
     const gate = lockGate(makeQl([shippedArtifact()]));
     const rejection = await gate({ type: 'permission', name: SET_NAME, body: packagedSet() })
       .then(() => null, (e: any) => e);
@@ -234,14 +234,14 @@ describe('the lock refusal carries its guidance as `userMessage` on the wire env
     expect(resolved.status).toBe(403);
     expect(resolved.code).toBe('NOT_OVERRIDABLE');
     expectEndUserCopy(resolved.userMessage, SET_NAME, PACKAGE_ID);
-    expect(String(resolved.userMessage)).toMatch(/clone it instead/i);
+    expect(String(resolved.userMessage)).toMatch(/open it in Setup and use "Adjust".*Or clone it/);
     // The diagnostic channel is untouched: it still names the set and the
     // package for logs and developers. The mark never replaces `message`.
     expect(String(rejection.message)).toContain(SET_NAME);
     expect(String(rejection.message)).toContain(PACKAGE_ID);
   });
 
-  it('the fail-closed sibling (provenance unknown): 403 NOT_OVERRIDABLE with retry-or-clone guidance, and no diagnostic reason', async () => {
+  it('the fail-closed sibling (provenance unknown): 403 NOT_OVERRIDABLE with retry, adjust or clone guidance, and no diagnostic reason', async () => {
     const ql = makeQl([]);
     ql.registry = { listItems: () => { throw new Error('registry unavailable'); } };
     const gate = lockGate(ql, async () => { throw new Error('metadata store unavailable'); });
@@ -256,7 +256,7 @@ describe('the lock refusal carries its guidance as `userMessage` on the wire env
       resolved.userMessage, 'unknown_provenance', 'registry unavailable', 'metadata store unavailable',
     );
     expect(String(resolved.userMessage)).toMatch(/try again/i);
-    expect(String(resolved.userMessage)).toMatch(/clone/i);
+    expect(String(resolved.userMessage)).toMatch(/"Adjust".*clone/);
     // The reason stays where it was: the diagnostic channel.
     expect(String(rejection.message)).toContain('registry unavailable');
   });
@@ -281,7 +281,7 @@ describe('the lock refusal carries its guidance as `userMessage` on the wire env
     const floor = await refuse(['tlh', 'tlh']);
     const unstated = await refuse();
     expect(floor.userMessage).toBe(unstated.userMessage);
-    expect(String(unstated.userMessage)).toMatch(/clone it instead/i);
+    expect(String(unstated.userMessage)).toMatch(/open it in Setup and use "Adjust".*Or clone it/);
     // Only the user's half moves: code, status and the diagnostic are the same in every language.
     for (const r of [zh, ja, workspace, floor]) {
       expect(r.code).toBe('NOT_OVERRIDABLE');
@@ -449,6 +449,25 @@ describe('the lock refusals name the clone control by its common name', () => {
     ru: '«Сохранить как»',
     ar: '"حفظ باسم"',
   };
+  /**
+   * [#43562] The adjustment (ADR-0168 D3.3): the Setup app by its label
+   * (`packages/platform-objects/src/apps/translations`), and the "Adjust"
+   * control on an app's set there (`adj.adjust`, `en` and `zh`), by that
+   * language's plain word elsewhere.
+   */
+  const ADJUST_NAME: Readonly<Record<string, readonly [setup: string, adjust: string]>> = {
+    en: ['Setup', '"Adjust"'],
+    'zh-Hans': ['“系统设置”', '“调整”'],
+    'zh-Hant': ['「系統設定」', '「調整」'],
+    ja: ['「セットアップ」', '「調整」'],
+    ko: ['"설정"', '"조정"'],
+    es: ['«Configuración»', '«Ajustar»'],
+    fr: ['« Configuration »', '« Ajuster »'],
+    de: ['„Setup“', '„Anpassen“'],
+    'pt-BR': ['"Configuração"', '"Ajustar"'],
+    ru: ['«Настройка»', '«Скорректировать»'],
+    ar: ['"الإعداد"', '"ضبط"'],
+  };
   const refusals = (locale: string) => [
     new PackagedPermissionSetLockedError('crm_sales', 'com.example.crm', 'update', [locale]),
     new PackagedPermissionSetProvenanceUnknownError('crm_sales', 'registry unavailable', [locale]),
@@ -464,11 +483,45 @@ describe('the lock refusals name the clone control by its common name', () => {
         expect(refusal.userMessage).not.toMatch(/Clone action|“克隆”|「複製」動作|「複製」アクション|Clonar|Cloner|„Klonen“|«Клонировать»|복제 작업/);
       }
     });
+
+    it(`[#43562] ${locale}: both texts name the adjustment in Setup first, then the clone`, () => {
+      const [setup, adjust] = ADJUST_NAME[locale]!;
+      const places = refusals(locale).map(({ userMessage }) => [setup, adjust, name].map((part) => userMessage.indexOf(part)));
+      for (const at of places) {
+        expect(at.every((i) => i >= 0), `${locale}: ${at}`).toBe(true);
+        expect(at).toEqual([...at].sort((a, b) => a - b));
+      }
+    });
   }
+
+  it('[#43562] an app\'s set and a platform set reach one refusal, and its text is true for both', async () => {
+    const sets = [
+      packagedSet({ name: 'crm_sales', _packageId: 'com.example.crm', _provenance: 'package' }),
+      packagedSet({ name: 'member_default', _packageId: 'com.objectstack.plugin-security', _provenance: 'package' }),
+    ];
+    const gate = lockGate(makeQl(sets));
+    const [app, platform] = await Promise.all(sets.map(({ name }) =>
+      gate({ type: 'permission', name, body: {} }).then(() => null, (e: any) => e)));
+    for (const [refusal, name] of [[app, 'crm_sales'], [platform, 'member_default']] as const) {
+      expect(refusal).toBeInstanceOf(PackagedPermissionSetLockedError);
+      expect({ code: refusal.code, status: refusal.status }).toEqual({ code: 'NOT_OVERRIDABLE', status: 403 });
+      expect(refusal.message).toContain(`Permission set '${name}'`);
+      expect(refusal.message).toContain('Adjust it in Setup (PUT /api/v1/security/permission-sets/:name/adjustment; not a platform set), or clone it');
+    }
+    expect(app.userMessage).toBe(platform.userMessage);
+    expect(app.userMessage).toContain('If an app provides it');
+    expect(app.userMessage).toContain('a platform permission set can\'t be adjusted');
+  });
+
+  it('[#43562] the diagnostic arrives whole at the REST door: under 500 characters', () => {
+    // A 60-character package id and an 88-character name, the bound every sealed sentence is held to.
+    const { message } = new PackagedPermissionSetLockedError(`crm_${'x'.repeat(84)}`, `com.example.${'x'.repeat(48)}`, 'update');
+    expect(message.length).toBeLessThan(500);
+  });
 
   it('the diagnostic names the same control', () => {
     const [locked] = refusals('en');
-    expect(locked.message).toContain('the "Save as new" action on the permission set, or POST /api/v1/security/permission-sets/crm_sales/clone');
+    expect(locked.message).toContain('the "Save as new" action on the permission set, or POST /api/v1/security/permission-sets/:name/clone)');
     expect(locked.message).not.toContain('"Clone" action');
   });
 });

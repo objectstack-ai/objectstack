@@ -57,6 +57,7 @@ import { t, tFormat, translateMetadataType } from '../metadata-admin/i18n.js';
 import { envelopeData, envelopeRefused } from '../setup/packagedFlows.js';
 import { apiBase } from '../../utils/apiBase.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
+import { flowDoorPath } from './packages-io.js';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -91,18 +92,20 @@ export function flowCloneNoticeText(copy: Pick<FlowCopied, 'notice' | 'noticeCod
 type FlowNewSimilarOutcome = { ok: true; copy: FlowCopied } | { ok: false; message: string };
 
 /**
- * `POST /automation/<name>/clone` with EXACTLY the members the clone body
+ * `POST /automation/<flow>/clone`, the flow addressed by its package
+ * ({@link flowDoorPath}), with EXACTLY the members the clone body
  * declares (`CloneFlowRequestSchema`, closed): `name`, `label`, and `package`
  * only when the pillar names a target. Never throws: a refusal comes back as
  * the server's sentence, read by `actionErrorDetail` like the toggle door's.
  */
 async function requestFlowNewSimilar(
-  source: string,
+  source: { name: string; packageId: string | undefined },
   body: { name: string; label: string; package?: string },
   fallbacks: { http: (status: number) => string; network: string },
 ): Promise<FlowNewSimilarOutcome> {
   try {
-    const res = await authFetch(`${apiBase()}/automation/${encodeURIComponent(source)}/clone`, {
+    const path = await flowDoorPath(source.name, source.packageId);
+    const res = await authFetch(`${apiBase()}/automation/${path}/clone`, {
       method: 'POST',
       credentials: 'include',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -154,12 +157,14 @@ export interface FlowItemMenu {
 }
 
 /**
- * `label` is the flow's display label; `disabled` holds the menu's actions
+ * `packageId` is the package whose flow is open, `label` the flow's display
+ * label; `disabled` holds the menu's actions
  * while a save is in flight. `onDelete` draws Delete flow (a writable
  * package's flow); `newSimilar` draws New similar.
  */
-export function useFlowItemMenu({ name, label, locale, disabled, onDelete, newSimilar }: {
+export function useFlowItemMenu({ name, packageId, label, locale, disabled, onDelete, newSimilar }: {
   name: string;
+  packageId: string;
   label: string;
   locale: string;
   disabled?: boolean;
@@ -189,7 +194,7 @@ export function useFlowItemMenu({ name, label, locale, disabled, onDelete, newSi
     if (!newSimilar) return;
     setCopy({ ...draft, busy: true, refusal: null });
     const outcome = await requestFlowNewSimilar(
-      name,
+      { name, packageId },
       { name: draft.name.trim(), label: draft.label.trim(), ...(newSimilar.target ? { package: newSimilar.target } : {}) },
       {
         http: (status) => tFormat('engine.studio.auto.newSimilar.failedHttp', locale, { status }),
@@ -216,7 +221,7 @@ export function useFlowItemMenu({ name, label, locale, disabled, onDelete, newSi
             aria-describedby={newSimilar.blocked !== null ? reasonId : undefined}
             onSelect={openNewSimilar}
           >
-            <Copy className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+            <Copy className="me-2 h-3.5 w-3.5" aria-hidden="true" />
             {t('engine.studio.auto.newSimilar.action', locale)}
           </DropdownMenuItem>
         )}
@@ -226,7 +231,7 @@ export function useFlowItemMenu({ name, label, locale, disabled, onDelete, newSi
           <p
             id={reasonId}
             data-testid="auto-item-new-similar-reason"
-            className="max-w-64 pb-1.5 pl-10 pr-2 text-xs leading-snug text-muted-foreground"
+            className="max-w-64 pb-1.5 ps-10 pe-2 text-xs leading-snug text-muted-foreground"
           >
             {newSimilar.blocked}
           </p>
@@ -238,7 +243,7 @@ export function useFlowItemMenu({ name, label, locale, disabled, onDelete, newSi
             className="text-destructive focus:text-destructive"
             onSelect={() => setConfirming(true)}
           >
-            <Trash2 className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+            <Trash2 className="me-2 h-3.5 w-3.5" aria-hidden="true" />
             {t('engine.studio.auto.deleteFlow', locale)}
           </DropdownMenuItem>
         )}
@@ -317,7 +322,7 @@ export function useFlowItemMenu({ name, label, locale, disabled, onDelete, newSi
                 disabled={!copyValid || !!copy?.busy}
                 onClick={() => copy && void submit(copy)}
               >
-                {copy?.busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />}
+                {copy?.busy && <Loader2 className="me-1 h-4 w-4 animate-spin" aria-hidden="true" />}
                 {t('engine.studio.auto.newSimilar.submit', locale)}
               </Button>
             </DialogFooter>

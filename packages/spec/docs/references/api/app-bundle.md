@@ -42,10 +42,9 @@ caller is served (navigation already pruned to that caller):
   to an object in `objects` by its `object`.
 - `dashboards` — every dashboard a `dashboard` navigation entry names.
 
-A name appears once per list, at its first position; when several packages
-ship a page's name, the record pages of the objects in `objects` keep the page
-list's own order. Items outside the bundle stay on their own
-`GET /meta/{type}/{name}` read.
+A name appears once per list, at its first position, except that the record
+pages of the objects in `objects` keep the page list's own order. Items
+outside the bundle stay on their own `GET /meta/{type}/{name}` read.
 
 The response carries a weak `ETag` that identifies the body served to
 THIS caller, under `Cache-Control: private, no-cache` (the item reads' own

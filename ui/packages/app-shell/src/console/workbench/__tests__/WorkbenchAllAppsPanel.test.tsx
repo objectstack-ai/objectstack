@@ -8,6 +8,8 @@
  * template entry, and no language pack carries the retired label.
  */
 
+// The source loads these on demand; loading them here keeps that out of a test's time limit.
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
@@ -184,6 +186,20 @@ describe('WorkbenchAllAppsPanelContent', () => {
     expect(screen.getByTestId('workbench-all-apps-add-marketplace')).toHaveFocus();
     for (let i = 0; i < 5; i++) fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
     expect(search).toHaveFocus();
+  });
+});
+
+describe('the tiles in a right-to-left page (objectstack#44676)', () => {
+  afterEach(() => document.documentElement.removeAttribute('dir'));
+
+  it('ArrowLeft moves to the next tile, ArrowRight back', () => {
+    document.documentElement.setAttribute('dir', 'rtl');
+    renderContent([WORKBENCH, ...products(5), SETUP]);
+    fireEvent.keyDown(screen.getByTestId('workbench-all-apps-search'), { key: 'ArrowDown' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    expect(screen.getByTestId('workbench-all-apps-app-p2')).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(screen.getByTestId('workbench-all-apps-app-p1')).toHaveFocus();
   });
 });
 

@@ -29,7 +29,7 @@ import '@testing-library/jest-dom/vitest'
 import * as React from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { I18nProvider } from '@object-ui/i18n'
+import { I18nProvider, interpolateNames } from '@object-ui/i18n'
 import { en, zh } from '@object-ui/i18n/locales'
 import KanbanBoard from '../KanbanImpl'
 import type { KanbanColumn } from '../types'
@@ -50,7 +50,7 @@ const columns = (lang: Lang): KanbanColumn[] => [
 
 /** Fill `{{name}}` holes the way the packs spell them. */
 const fill = (template: string, values: Record<string, string>) =>
-  template.replace(/\{\{(\w+)\}\}/g, (_, k: string) => values[k] ?? '')
+  interpolateNames(template, values)
 
 async function renderBoard(lang: Lang, swimlaneField?: string) {
   render(
@@ -99,7 +99,7 @@ describe('the kanban board names its card lists and its drag overlay from the pa
   it('under zh, the lane list is named by the zh sentence with the column interpolated', async () => {
     await renderBoard('zh')
     expect(screen.getByRole('list', { name: laneListName('zh') })).toBeInTheDocument()
-    expect(laneListName('zh')).toBe('待规划 的卡片')
+    expect(laneListName('zh')).toBe('待规划的卡片')
     expect(screen.queryByRole('list', { name: `${COLUMN.zh} cards` })).toBeNull()
   })
 
@@ -115,7 +115,7 @@ describe('the kanban board names its card lists and its drag overlay from the pa
     expect(overlay()?.getAttribute('aria-label') ?? null).toBeNull()
     pickUp('zh')
     expect(overlay()).toHaveAttribute('aria-label', overlayName('zh'))
-    expect(overlayName('zh')).toBe('正在拖动 内容待办')
+    expect(overlayName('zh')).toBe('正在拖动内容待办')
   })
 
   describe('CONTROL: under en the three names read exactly as before', () => {

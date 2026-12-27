@@ -28,8 +28,11 @@
  *    publish. Its count is the tab's badge.
  *  - **发布历史 Publish history**: the package's publishes, newest first, read
  *    from the commit list the build timeline reads (`fetchCommits`), and
- *    "Revert to last publish" with the confirmation it has always had. A list
- *    and that one revert, nothing more: an entry has no revert of its own here.
+ *    "Revert to last publish" with its confirmation. A list and that one
+ *    revert, nothing more: an entry has no revert of its own here. The revert
+ *    drops the package's unpublished drafts and touches nothing live, and a
+ *    change saved live makes no entry in the list; the confirmation, the
+ *    revert's answer and the list's note say so (objectstack#43589).
  *    Who published is named: a publish records its actor's user id, and the
  *    entry shows that user's name once the directory answers with one
  *    (`useHistoryActorNames`, the read an item's history names its actors
@@ -83,6 +86,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
+import { subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 import { fetchCommits, isCommitStoreUnreachable, type CommitEntry } from '../../preview/commitHistory.js';
 import { useHistoryActorNames } from '../item-tools/historyActors.js';
 import { AppMark, type AppMarkApp } from '../../layout/AppMark.js';
@@ -189,27 +193,29 @@ type HistoryRead =
 /**
  * The publishes of `target`, newest first as the server lists them. Read while
  * `enabled` (the history tab is open) and again whenever `refreshKey` changes;
- * a list already read stays on screen during the re-read.
+ * a list already read stays on screen during the re-read. A failed read is
+ * read again on the pulse the connection notice's Retry sends.
  */
 function usePublishHistory(target: string, refreshKey: unknown, enabled: boolean): HistoryRead {
   const [read, setRead] = React.useState<{ target: string; read: HistoryRead } | null>(null);
+  const [again, setAgain] = React.useState(0);
+  const failed = enabled && read?.read.state === 'failed';
+  React.useEffect(() => (failed ? subscribeMetadataRefresh(() => setAgain((n) => n + 1)) : undefined), [failed]);
   React.useEffect(() => {
     if (!enabled) return;
-    let cancelled = false;
-    fetchCommits(target).then(
+    const gone = new AbortController();
+    fetchCommits(target, gone.signal).then(
       (commits) => {
-        if (!cancelled) setRead({ target, read: { state: 'read', commits } });
+        if (!gone.signal.aborted) setRead({ target, read: { state: 'read', commits } });
       },
       (e: unknown) => {
-        if (cancelled) return;
+        if (gone.signal.aborted) return;
         const error = e instanceof Error ? e.message : String(e);
         setRead({ target, read: { state: 'failed', error, unreachable: isCommitStoreUnreachable(e) } });
       },
     );
-    return () => {
-      cancelled = true;
-    };
-  }, [target, refreshKey, enabled]);
+    return () => gone.abort();
+  }, [target, refreshKey, enabled, again]);
   // Another package's answer is never shown as this one's.
   return read !== null && read.target === target ? read.read : { state: 'loading' };
 }
@@ -470,7 +476,7 @@ export function StudioPackageOverviewPage({
                     if (!beforeNavigate()) return;
                     navigate(appHomePath(packageAppSegment(packageId, apps, firstApp)));
                   }}
-                  className="text-left underline underline-offset-2 hover:text-foreground/80"
+                  className="text-start underline underline-offset-2 hover:text-foreground/80"
                 >
                   {navItemLabelText(firstApp.label, locale) || firstApp.name}
                 </button>,
@@ -531,7 +537,7 @@ export function StudioPackageOverviewPage({
               {t('engine.studio.packageMenu.revert', locale)}
             </button>
             {revertReason !== null && (
-              <p id={revertReasonId} data-testid="studio-overview-revert-reason" className="max-w-xs text-right text-xs text-muted-foreground">
+              <p id={revertReasonId} data-testid="studio-overview-revert-reason" className="max-w-xs text-end text-xs text-muted-foreground">
                 {revertReason}
               </p>
             )}
@@ -681,7 +687,17 @@ export function StudioPackageOverviewPage({
         <AlertDialogContent data-testid="studio-overview-revert-dialog">
           <AlertDialogHeader>
             <AlertDialogTitle>{tFormat('engine.studio.packageMenu.revertTitle', locale, { name: packageName })}</AlertDialogTitle>
-            <AlertDialogDescription>{t('engine.studio.packageMenu.revertDescription', locale)}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {shownPending === null
+                ? t('engine.studio.packageMenu.revertDescriptionUncounted', locale)
+                : tFormat(
+                    shownPending === 1
+                      ? 'engine.studio.packageMenu.revertDescriptionOne'
+                      : 'engine.studio.packageMenu.revertDescription',
+                    locale,
+                    { count: shownPending },
+                  )}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel data-testid="studio-overview-revert-cancel">{t('engine.cancel', locale)}</AlertDialogCancel>

@@ -4,8 +4,9 @@
  * The packaged-flow ledger switch the console offers in two places (ADR-0146
  * D4): Setup › Packaged automation, the deployment-wide overview, and Studio's
  * Automations pillar, on a read-only package's open flow. It is
- * `POST /api/v1/automation/<name>/toggle`, the ADR-0126 §7.2 activation
- * ledger's switch, the bit `GET /automation/_status` reports as `enabled`.
+ * `POST /api/v1/automation/<namespace>/<name>/toggle`, the ADR-0126 §7.2
+ * activation ledger's switch, the bit `GET /automation/_status` reports as
+ * `enabled` on the flow's own package's row.
  *
  * One copy of the request, so the two surfaces cannot drift on the body they
  * send or on how a refusal reaches the operator: VERBATIM, through
@@ -22,6 +23,7 @@ import type { TenancyPosture } from '@object-ui/auth';
 import { actionErrorDetail } from '@object-ui/core';
 import { postureHasOrgWall, useTenancyPosture } from '../../hooks/useTenancyPosture.js';
 import { apiBase } from '../../utils/apiBase.js';
+import { flowDoorPath } from '../studio-design/packages-io.js';
 import { envelopeData, envelopeRefused } from './packagedFlows.js';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
@@ -51,18 +53,20 @@ function thrownMessage(e: unknown, fallback: string): string {
 }
 
 /**
- * `POST …/toggle`. Never throws: a refusal comes back as the server's
- * sentence. The posture gate (403) and the subflow guard (409, which names the
+ * `POST …/toggle`, the flow addressed by its package ({@link flowDoorPath}):
+ * two packages may each hold a flow of one name, and the bare name is then
+ * refused (409). Never throws: a refusal comes back as the server's sentence. The posture gate (403) and the subflow guard (409, which names the
  * callers that would break) both carry the whole of what the operator needs in
  * that string, and nothing on the client could reconstruct it.
  */
 export async function requestFlowToggle(
-  name: string,
+  flow: { name: string; packageId: string | undefined },
   enabled: boolean,
   fallbacks: FlowDoorFallbacks,
 ): Promise<FlowToggleOutcome> {
   try {
-    const res = await authFetch(`${apiBase()}/automation/${encodeURIComponent(name)}/toggle`, {
+    const path = await flowDoorPath(flow.name, flow.packageId);
+    const res = await authFetch(`${apiBase()}/automation/${path}/toggle`, {
       method: 'POST',
       credentials: 'include',
       headers: JSON_HEADERS,

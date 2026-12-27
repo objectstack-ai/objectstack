@@ -42,6 +42,7 @@ import {
 
 import { AppContent, ConsolePermissionsRequest, ConsolePermissionsScope } from './AppContent';
 import { FirstRunChecklist, type FirstRunChecklistPlacement } from './pages/settings/FirstRunChecklist';
+import { FirstRunChecklistSourceWatch } from './pages/settings/firstRunChecklistState';
 import { publishAuthState } from './i18nSession';
 import { FaviconSync } from './components/FaviconSync';
 import { RootLandingRedirect } from './components/RootLandingRedirect';
@@ -326,6 +327,9 @@ export function App() {
       {/* After the toaster, so it is listening when a held link refusal is shown. */}
       <LinkRefusalNotice />
       <MetadataHmrReloader />
+      {/* objectstack#42699: above every route, because colleagues are invited and
+          assistants authorized on routes that mount no checklist. */}
+      <FirstRunChecklistSourceWatch />
       <BrowserRouter basename={BASENAME}>
         <FaviconSync />
         <UploadProvider adapter={uploadAdapter}>
