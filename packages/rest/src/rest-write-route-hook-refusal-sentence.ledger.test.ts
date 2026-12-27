@@ -190,8 +190,8 @@ function boot(error: () => Error, protocol: Record<string, Fn> = {}): Booted {
         transaction: async (fn: Fn) => fn({}),
         getConfigs: () => ({ [OBJECT]: { name: OBJECT, fields: { owner_id: { type: 'lookup', reference: 'sys_user' } } } }),
         find: async (object: string, query?: { where?: { id?: unknown } }) => {
-            // [#44086] A row a `beforeFind` hook refuses to read.
-            if (query?.where?.id === 'r_refused') { calls.push('engine.find'); throw error(); }
+            // [#44086] A row, or the tree of units, a `beforeFind` hook refuses to read.
+            if (query?.where?.id === 'r_refused' || object === 'sys_business_unit') { calls.push('engine.find'); throw error(); }
             return object === 'sys_user'
                 ? [{ id: 'u2', banned: false }]
                 : [{ id: 'r1', mz_amount: 5, organization_id: 'org_mz', mz_uom: 'kg', mz_weight: 5 }];
@@ -490,6 +490,7 @@ const ANSWERS_THE_SENTENCE: Record<string, Driver> = {
     },
     'POST /api/v1/data/:object/move-company/preview': { called: 'engine.find', body: { ids: ['r_refused'] } },
     'POST /api/v1/data/:object/move-company/default': { called: 'engine.defaultOwningCompany', body: { record: {} } },
+    'POST /api/v1/data/sys_business_unit/company-change/preview': { called: 'engine.find', body: { changes: [{ unitId: 'bu1', kind: 'company' }] } },
     // [#30237] The recycle bin's write doors: the engine's verb is what the refusal reaches.
     'POST /api/v1/data/:object/recycle-bin/:entryId/restore': { called: 'engine.restore' },
     'DELETE /api/v1/data/:object/recycle-bin/:entryId': { called: 'engine.purge' },

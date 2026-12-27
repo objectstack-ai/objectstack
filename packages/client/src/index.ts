@@ -462,6 +462,35 @@ export interface MoveToCompanyPreview {
   details: MoveToCompanyDetailPreview[];
 }
 
+/** [#44086] A business unit as a save would leave it. A member that is left out does not change. */
+export interface UnitCompanyChange {
+  unitId: string;
+  kind?: string;
+  /** The unit above, `null` for none. */
+  parentId?: string | null;
+}
+
+/** [#44086] One difference such a save makes to the company of people and of records. */
+export interface UnitCompanyGroup {
+  /** `unit`: `from` is no company any more, and every record of it is meant. `people`: the records those people own in `from` are. */
+  reason: 'unit' | 'people';
+  from: CompanyOption | null;
+  /** The company after, `null` for none. */
+  to: CompanyOption | null;
+  people: number;
+  /** For `people` alone. */
+  userIds?: string[];
+  /** The records that are meant, by object; `along` names what goes with them and is not counted. */
+  objects: Array<{ object: string; label: string; count: number; along: Array<{ object: string; label: string }> }>;
+}
+
+/** [#44086] `data.previewUnitCompanyChange`'s answer. */
+export interface UnitCompanyPreview {
+  /** The companies after the save. */
+  companies: CompanyOption[];
+  groups: UnitCompanyGroup[];
+}
+
 /** [#44086] `data.defaultCompany`'s answer. */
 export interface DefaultCompany {
   companyId: string | null;
@@ -9289,6 +9318,22 @@ export class ObjectStackClient {
             { method: 'POST', body: JSON.stringify({ record }) },
         );
         return this.unwrapResponse<DefaultCompany>(res);
+    },
+
+    /**
+     * [#44086] What saving another kind or another parent of business units
+     * would do to the company of people and of records:
+     * `POST /data/sys_business_unit/company-change/preview`. Writes nothing.
+     * Every count is of what the caller can read. The records keep their company
+     * until somebody moves them with `moveToCompany`.
+     */
+    previewUnitCompanyChange: async (changes: UnitCompanyChange[]): Promise<UnitCompanyPreview> => {
+        const route = this.getRoute('data');
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/sys_business_unit/company-change/preview`,
+            { method: 'POST', body: JSON.stringify({ changes }) },
+        );
+        return this.unwrapResponse<UnitCompanyPreview>(res);
     },
 
     /**

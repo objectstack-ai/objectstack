@@ -326,7 +326,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** What did not go as asked: how many moved, and every one that did not, by name, in the server's words. */
-function MoveCompanyReportView({ report, company, recordName, detailLabels }: {
+export function MoveCompanyReportView({ report, company, recordName, detailLabels }: {
   report: MoveCompanyReport;
   company: string;
   recordName: (id: string) => string;
