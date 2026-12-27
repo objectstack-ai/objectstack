@@ -4554,6 +4554,12 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // `false` and shows none of the overflow cues.
   const bodyTableDrawn = bodyTable && !enlargedFace && !collapsed && !isEmpty && !loadFailure
     && !(loading && relatedData.length === 0);
+  // The reader's columns are the table's own, so they go when it does (folded,
+  // or a phone's row cards in its place): it comes back with every column.
+  const bodyTableMounted = bodyTableDrawn && !isMobile;
+  React.useEffect(() => {
+    if (!bodyTableMounted) setReaderColumns(null);
+  }, [bodyTableMounted]);
   React.useLayoutEffect(() => {
     const host = bodyTableDrawn ? bodyTableHostRef.current : null;
     if (!host) {

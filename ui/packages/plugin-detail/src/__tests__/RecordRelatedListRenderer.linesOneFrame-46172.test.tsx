@@ -168,6 +168,33 @@ describe('the lines of a document on an authored page (objectstack#46172)', () =
     expect(screen.getByTestId('data-table-summary-amount')).toHaveTextContent('65');
   });
 
+  it('folded and opened again, the table has every column back and the word stands beside the figure', async () => {
+    mount();
+    await waitFor(() => expect(screen.getByTestId('data-table-summary-amount')).toHaveTextContent('65'));
+    fireEvent.contextMenu(head('quantity')!);
+    fireEvent.click(await screen.findByText('Hide column'));
+    await waitFor(() => expect(head('quantity')).toBeNull());
+    const fold = document.querySelector('[data-related-list-head]')!;
+    fireEvent.click(fold);
+    await waitFor(() => expect(document.querySelector('table')).toBeNull());
+    fireEvent.click(fold);
+    await waitFor(() => expect(head('quantity')).not.toBeNull());
+    expect(document.querySelector('[data-body-table-total-label]')!.closest('td')).toBe(screen.getByTestId('data-table-summary-amount').previousElementSibling);
+  });
+
+  it('the sort mark stands before the name of every number column, one with a width of its own included', async () => {
+    mount({ props: { columns: ['product', { field: 'quantity', width: 120, type: 'number' }, 'amount'] } });
+    await screen.findByText('Anvil');
+    await waitFor(() => expect(head('amount')).toHaveClass('text-right'));
+    // CONTROL — the authored width is what drops the table's own width key.
+    expect(head('quantity')!.querySelector('[data-auto-width-key]')).toBeNull();
+    expect(head('amount')!.querySelector('[data-auto-width-key]')).not.toBeNull();
+    // The rule as the browser reads it: the class's own selector, on the root that carries it.
+    const rule = lineRoot().map((c) => /^\[&_(.+)\]:flex-row-reverse$/.exec(c)?.[1].replace(/_/g, ' ')).find(Boolean)!;
+    const nameRow = (key: string) => head(key)!.querySelector('span.truncate')!.parentElement!;
+    expect([...document.querySelectorAll(rule)]).toEqual([nameRow('quantity'), nameRow('amount')]);
+  });
+
   it('no line of its own above what follows the table', async () => {
     mount({ props: { limit: 1 }, find: async () => ({ data: ROWS.slice(0, 1), total: 2 }) });
     await screen.findByText('Anvil');
