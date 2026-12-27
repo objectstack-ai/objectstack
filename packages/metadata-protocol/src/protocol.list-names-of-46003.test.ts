@@ -74,7 +74,7 @@ const matches = (r: Row, where: Row = {}): boolean => Object.entries(where).ever
 function make(environmentId: string | undefined, { code = CODE, rows = ROWS, shipped = true }: { code?: Record<string, Row[]>; rows?: Row[]; shipped?: boolean } = {}) {
     /** Each name the read looked an artifact up for: the work the list does per item. */
     const lookedUp: string[] = [];
-    const artifacts = (type: string, name: string) => (shipped ? code[type] ?? [] : []).filter((it) => it.name === name);
+    const artifacts = (type: string, name: string) => (shipped ? code[type] ?? [] : []).filter((it) => it.name === name && it._packageId !== undefined);
     const engine = {
         manifests: new Map(),
         registry: {
@@ -124,6 +124,15 @@ describe.each([
             expect(await list(protocol, { type, names: [name] }, GATE), `names: ${name}`).toEqual(expected);
             expect(await list(protocol, { type }, { ...GATE, namesOf: () => new Set([name]) }), `namesOf: ${name}`).toEqual(expected);
         }
+    });
+
+    it('folds two package-less actions of one name into one, as the whole list does, beside a stored row of another name', async () => {
+        const code = { ...CODE, action: [...CODE.action!, action('twice', { label: 'On one' }), action('twice', { label: 'On another', objectName: 'qa_customized' })] };
+        const { protocol } = make(environmentId, { code, rows: [row('action', 'authored', action('authored'))] });
+        const expected = (await list(protocol, { type: 'action' }, GATE)).filter((it) => it.name === 'twice');
+        expect(expected.map((it) => it.label), 'the whole list folds the two (anti-vacuity)').toEqual(['On another']);
+        expect(await list(protocol, { type: 'action', names: ['twice'] }, GATE), 'by `names`').toEqual(expected);
+        expect(await list(protocol, { type: 'action' }, { ...GATE, namesOf: () => new Set(['twice']) }), 'by `namesOf`').toEqual(expected);
     });
 
     it('keeps every holder of a kept name, the lock of its row, and the stored body over the code item', async () => {

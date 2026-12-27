@@ -116,9 +116,10 @@ export interface ServedListOptions {
      *
      * The items are to be read, never changed or served: nothing is hidden or
      * redacted yet. A throw fails the read. ⛔ Never set from a request: it is
-     * code of this process. A `form` or `view` list ignores it and answers
-     * every item, as a protocol that does not know it does; a `doc` list adds
-     * the environment's own docs to the kept ones, as it does with `names`.
+     * code of this process. A `form` or `view` list, and the `skill` list at the
+     * platform's own address, ignore it and answer every item, as a protocol
+     * that does not know it does; a `doc` list adds the environment's own docs
+     * to the kept ones, as it does with `names`.
      */
     readonly namesOf?: (merged: readonly unknown[]) => ReadonlySet<string>;
 }
@@ -328,8 +329,10 @@ const NARROWED_AT_THE_ROWS: ReadonlySet<string> = new Set(['object', 'action']);
 /**
  * [#46003] The stored rows that can hold an item of `names`: the merge lists a
  * row under the `name` its body states, else under the row's own, and keeps
- * its lock by the row's own. A body that cannot be read throws, whatever its
- * name, as the whole list does: which item it holds is unknown.
+ * its lock by the row's own. A body that cannot be parsed throws, whatever its
+ * name, as the whole list does: which item it holds is unknown. A row of
+ * another name whose body parses is left out before it is converted, so a
+ * conversion that fails on it fails the whole list and not this one.
  */
 function rowsNaming(rows: readonly any[], names: ReadonlySet<string>): any[] {
     return rows.filter((row) => {
@@ -490,7 +493,9 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         // [#46003] A list of named objects or actions parses and merges the
         // rows of those names alone ({@link rowsNaming}) where the rows go no
         // further. On a kernel with no `environmentId` every row read here is
-        // also registered below, so there the list keeps them all.
+        // also registered below, so there the list keeps them all. Whether
+        // the merge runs is asked of the rows read, not of the rows kept: it
+        // also folds the package-less code items of one name into one.
         const records = request.names !== undefined && !packageId && host.environmentId !== undefined
             && NARROWED_AT_THE_ROWS.has(request.type)
             ? rowsNaming(read, new Set(request.names))
@@ -511,7 +516,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         const overrideRows = pairsOfScope.length > 0
             ? lockRows.filter((row) => pairsOfScope.includes(row?.package_id))
             : [];
-        if ((records && records.length > 0) || standInRows.length > 0 || overrideRows.length > 0) {
+        if ((read && read.length > 0) || standInRows.length > 0 || overrideRows.length > 0) {
             const isView = pluralToSingular(request.type) === 'view';
             const overlays = host.storedOverlayEntries(request, records);
             // [#36894] Each parsed row's change time, carried into the merge
