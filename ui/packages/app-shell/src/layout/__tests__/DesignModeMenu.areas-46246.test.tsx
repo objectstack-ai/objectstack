@@ -531,6 +531,21 @@ describe('the areas themselves under the design mode (objectstack#46246)', () =>
     expect(await names()).toEqual(['stock', 'spare']);
   });
 
+  it('a new area that is still empty is there again after the save and a fresh start of the design mode', async () => {
+    await design('/apps/com.acme.erp/item');
+    fireEvent.click(within(await panel()).getByTestId('design-area-add'));
+    await nameArea('Quality');
+    await save();
+    // Stored with nothing in it; people are served the areas they were.
+    const { areas } = savedApp() as { areas: Array<{ id: string; navigation: unknown[] }> };
+    expect(areas.at(-1)).toMatchObject({ label: 'Quality', navigation: [] });
+    state.stored = { ...state.stored, areas };
+    cleanup();
+    await design('/apps/com.acme.erp/item', { areas: AREAS.slice(0, 2) }, { areas });
+    expect(await names()).toEqual(areas.map((area) => area.id));
+    expect(screen.getByTestId(`design-area-${areas.at(-1)!.id}`)).toHaveAttribute('title', expect.stringContaining('This area is empty.'));
+  });
+
   it('「Cancel」 after a mix of these leaves the areas as they were', async () => {
     await design('/apps/com.acme.erp/item');
     await areaAct('stock', 'Move later');
