@@ -26,9 +26,10 @@
  *
  * The people of a department are read by id before their records are counted. A
  * condition on the owner's department (`{ owner_id: { primary_business_unit_id } }`)
- * would leave that to the database, but the engine compiles none for `sys_user`:
- * the session cache holds a middleware on it, which a subquery would skip. It
- * reads the ids itself then, again for every object, and refuses more than 1000.
+ * would leave that to the database, but the engine compiles none for `sys_user`
+ * while the session cache (on by default) holds a middleware on it, which a
+ * subquery would skip. It reads the ids itself then, again for every object, and
+ * refuses more than 1000.
  * So the ids stay in here, once per group, and the answer names departments.
  *
  * An organization that has fewer than two companies gets no groups, also where

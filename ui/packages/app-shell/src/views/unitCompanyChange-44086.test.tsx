@@ -249,6 +249,22 @@ describe('people whose company changes', () => {
 });
 
 describe('a move of many records', () => {
+  it('reaches what more than a thousand people own', async () => {
+    const users = Array.from({ length: 1200 }, (_, index) => `u${String(index).padStart(4, '0')}`);
+    const { client, save } = rig({
+      previewUnitCompanyChange: vi.fn(async () => PEOPLE),
+      // One project each, with the id of its owner.
+      query: vi.fn(async (_object: string, { where, limit }: { where: { id?: { $gt: string }; owner_id?: { $in: string[] } }; limit: number }) =>
+        ({ records: (where.owner_id?.$in ?? users).filter((id) => !where.id || id > where.id.$gt).slice(0, limit).map((id) => ({ id })) })),
+    });
+    void save([{ id: 'team', data: { parent_business_unit_id: 'c_south' } }]);
+    await asked();
+    fireEvent.click(screen.getByTestId('unit-company-tick'));
+    fireEvent.click(await asked());
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('console.unitCompany.moved {"count":1200}'));
+    expect(client.moveToCompany.mock.calls.flatMap(([, ids]) => ids)).toEqual(users);
+  });
+
   it('reads the next page after the last id, so that a refused record is not read twice', async () => {
     const all = Array.from({ length: 501 }, (_, index) => `p${String(index).padStart(4, '0')}`);
     const { client, save } = rig({
