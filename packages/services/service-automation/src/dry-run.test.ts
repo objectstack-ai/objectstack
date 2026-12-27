@@ -610,7 +610,7 @@ describe('dryRun — a write targets exactly the rows the engine dispatch names'
     });
 });
 
-describe('dryRun — no authored key in an outbound payload reaches a prototype', () => {
+describe('dryRun — an authored key in an outbound payload reaches no prototype, and no list position past the end', () => {
     const scriptRun = (inputs: Record<string, unknown>) => {
         const h = harness();
         h.engine.registerNodeExecutor({ type: 'script', async execute() { return { success: true, output: {} }; } });

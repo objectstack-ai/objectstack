@@ -1058,4 +1058,49 @@ describe('the names an approver expression reads are the ones a condition reads'
     expect(second.pending_approvers).toBe('u2');
     expect(JSON.parse(second.payload_json)).toEqual({ ...record, first: 'u1', second: 'u2' });
   });
+
+  it('an approval step reads the names assigned after a pause that is no approval', async () => {
+    const automation = new AutomationEngine(noopLogger as any);
+    const fake = makeFakeEngine();
+    const service = new ApprovalService({ engine: fake as any, logger: noopLogger });
+    service.attachAutomation(automation);
+    registerApprovalNode(automation, service, noopLogger);
+    automation.registerNodeExecutor({
+      type: 'hold',
+      descriptor: { type: 'hold', supportsPause: true, resumeAuthority: 'any' },
+      async execute() { return { success: true, suspend: true, correlation: 'hold' }; },
+    } as any);
+    automation.registerNodeExecutor({
+      type: 'mark',
+      async execute(_node: any, variables: Map<string, unknown>) {
+        variables.set('record.band', 'u2');
+        return { success: true };
+      },
+    } as any);
+    automation.registerFlow('after_hold', {
+      name: 'after_hold', label: 'After hold', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'hold', type: 'hold', label: 'Hold' },
+        { id: 'assign', type: 'mark', label: 'Assign' },
+        { id: 'step', type: 'approval', label: 'Step', config: { approvers: [{ type: 'expression', value: 'trigger.band' }] } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'hold' },
+        { id: 'e2', source: 'hold', target: 'assign' },
+        { id: 'e3', source: 'assign', target: 'step' },
+        { id: 'e4', source: 'step', target: 'end', label: 'approve' },
+      ],
+    });
+    const started = await automation.execute('after_hold', { object: 'crm_deal', record: { id: 'd1', band: 'u1' }, userId: 'u9' });
+    expect(started.status, JSON.stringify(started)).toBe('paused');
+    expect(await fake.find('sys_approval_request')).toHaveLength(0);
+
+    const resumed = await automation.resume(started.runId!);
+    expect(resumed.status, JSON.stringify(resumed)).toBe('paused');
+    const [request] = await fake.find('sys_approval_request');
+    expect(request.pending_approvers).toBe('u2');
+    expect(JSON.parse(request.payload_json)).toEqual({ id: 'd1', band: 'u2' });
+  });
 });
