@@ -20,4 +20,4 @@ Now such a refusal says "a disabled package", and says to enable that package fi
 
 No status, no code and no accepted request changes. The shorter `details.candidates` is not a narrowing: it corrects a list that named a package holding no name for such a request (ADR-0150 D3, note of 2026-12-18), and removes no capability a caller could rely on.
 
-Unchanged texts: every refusal while no package is disabled; a request that names a package; the reads; `422 NAMESPACE_CONFLICT`, which still names the holder; the list of writable packages in `422 WRITABLE_PACKAGE_REQUIRED`; and a `.custom` package whose disabled base does not hold the name, which is a holder like any other.
+Unchanged texts: every refusal while no package is disabled; a request that names a package; the reads, except the history and the diff (`46211-history-and-diff-name-no-disabled-package`); `422 NAMESPACE_CONFLICT`, which still names the holder; the list of writable packages in `422 WRITABLE_PACKAGE_REQUIRED`; and a `.custom` package whose disabled base does not hold the name, which is a holder like any other.

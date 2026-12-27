@@ -1388,6 +1388,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
     //   limit=<n>           (at most `EXPORT_MAX_ROWS`; absent: every matching row up
     //                        to that many)
     //   page=<n>            (driver chunk size, default 500, max 5000)
+    //   fileNamePrefix=<text> (the first part of the file's name, in the label's
+    //                        place; the stamp and the ending stay)
     //   template=true       (an xlsx IMPORT template instead of the data — see
     //                        `answerImportTemplate`; `false` or absent is the export)
     //
@@ -1430,7 +1432,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
     // (`EXPORT_MAX_BYTES` bounds it).
     // Filename suggests `${objectLabel}-${YYYYMMDD}-${HHMMSS}.${ext}` for
     // browsers (localized label via RFC 5987 `filename*`, ASCII fallback
-    // from the API name — see exportContentDisposition).
+    // from the API name — see exportContentDisposition). `fileNamePrefix=`
+    // takes the label's place.
     //
     // xlsx only: select / radio cells are coloured with their option's
     // `color` as the font colour (white cell background) when the effective
@@ -1520,7 +1523,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     return;
                 }
                 if (refuseRepeatedQueryParams(req, res,
-                    ['format', 'header', 'limit', 'page', 'filter', 'search', 'orderby', 'template', 'mappingName'])) return;
+                    ['format', 'header', 'limit', 'page', 'filter', 'search', 'orderby', 'template', 'mappingName', 'fileNamePrefix'])) return;
                 const q = req.query ?? {};
                 // [#18386] `?template=true` answers the import template and
                 // returns before a single export header is set, so without it
@@ -1834,7 +1837,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // filename's stamp and the file's contents must not read
                 // two different clocks. `undefined` keeps the historical
                 // process-local stamp (NOT UTC — see the function's doc).
-                res.header('Content-Disposition', exportContentDisposition(objectName, objectLabel, format, timezone));
+                res.header('Content-Disposition', exportContentDisposition(objectName, objectLabel, format, timezone, undefined, q.fileNamePrefix));
                 res.header('X-Export-Format', format);
                 res.header('X-Export-Limit', String(limit));
                 res.header('Cache-Control', 'no-store');

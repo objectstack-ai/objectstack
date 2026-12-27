@@ -572,9 +572,9 @@ async function readLeftBehind(
   olds: ReadonlySet<string>,
   notRead: Array<{ object: string; error: string }>,
 ): Promise<LeftBehindReferences[]> {
-  const out: LeftBehindReferences[] = [];
-  for (const source of REFERENCE_SOURCES) {
-    if (!registers(engine, source.object)) continue;
+  // One table each and no writes, so side by side: a start waits for this.
+  const read = await Promise.all(REFERENCE_SOURCES.map(async (source): Promise<LeftBehindReferences | { object: string; error: string } | undefined> => {
+    if (!registers(engine, source.object)) return undefined;
     // Counted a page at a time: a table read in full (pending requests and
     // invitations are filtered by status only) is never held in memory.
     const byName: Record<string, { rows: number; organizations: string[] }> = {};
@@ -590,10 +590,15 @@ async function readLeftBehind(
         }
       }
     } catch (e: unknown) {
-      notRead.push({ object: source.object, error: e instanceof Error ? e.message : String(e) });
-      continue;
+      return { object: source.object, error: e instanceof Error ? e.message : String(e) };
     }
-    if (Object.keys(byName).length > 0) out.push({ object: source.object, column: source.column, byName });
+    return Object.keys(byName).length > 0 ? { object: source.object, column: source.column, byName } : undefined;
+  }));
+  const out: LeftBehindReferences[] = [];
+  for (const answer of read) {
+    if (!answer) continue;
+    if ('error' in answer) notRead.push(answer);
+    else out.push(answer);
   }
   return out;
 }
@@ -716,32 +721,34 @@ async function judgeRenames(
   if (claimsByOld.size === 0) return { carried, refused, failed, leftBehind: [], notRead };
 
   const olds = [...claimsByOld.keys()];
-  const switchedOff = deps.switchedOff
-    ? await deps.switchedOff(olds)
-    : (await readDisabledCatalogNames(engine, olds, [])).positions;
+  // Every boot judges every claim, and once carried an old name has no holder:
+  // `held` says which still have one. A name a claim takes is no standing
+  // position, so no carry of this run adds holders to it. Three reads, none of
+  // which decides what another asks.
+  const [switchedOff, ownerRows, held] = await Promise.all([
+    deps.switchedOff
+      ? deps.switchedOff(olds)
+      : readDisabledCatalogNames(engine, olds, []).then((names) => names.positions),
+    registers(engine, ACTIVATION_LEDGER_OBJECT)
+      ? readAll(engine, ACTIVATION_LEDGER_OBJECT, { metadata_type: 'position', name: { $in: olds } }, ['id', 'name', 'package_id'])
+      : [],
+    heldNames(engine, olds),
+  ]);
   // [condition 2] The only stored record of who owned a name that is no position
   // now: the activation ledger's `package_id` (ADR-0150 D8 row R4).
   const recordedOwners = new Map<string, Set<string>>();
-  if (registers(engine, ACTIVATION_LEDGER_OBJECT)) {
-    const rows = await readAll(engine, ACTIVATION_LEDGER_OBJECT, { metadata_type: 'position', name: { $in: olds } }, ['id', 'name', 'package_id']);
-    for (const row of rows) {
-      const name = text(row.name);
-      const raw = text(row.package_id);
-      // A row naming no package is no evidence (it may predate the column). A
-      // row carrying the environment's sentinel is: the environment authored
-      // the old name, so no package may claim it.
-      const pkg = raw === null ? null : raw === OVERLAY_PROVENANCE_SENTINEL ? ENVIRONMENT_OWNER : raw;
-      if (name === null || pkg === null) continue;
-      const at = recordedOwners.get(name) ?? new Set<string>();
-      at.add(pkg);
-      recordedOwners.set(name, at);
-    }
+  for (const row of ownerRows) {
+    const name = text(row.name);
+    const raw = text(row.package_id);
+    // A row naming no package is no evidence (it may predate the column). A
+    // row carrying the environment's sentinel is: the environment authored
+    // the old name, so no package may claim it.
+    const pkg = raw === null ? null : raw === OVERLAY_PROVENANCE_SENTINEL ? ENVIRONMENT_OWNER : raw;
+    if (name === null || pkg === null) continue;
+    const at = recordedOwners.get(name) ?? new Set<string>();
+    at.add(pkg);
+    recordedOwners.set(name, at);
   }
-
-  // Every boot judges every claim, and once carried an old name has no holder:
-  // one read says which still have one. A name a claim takes is no standing
-  // position, so no carry of this run adds holders to it.
-  const held = await heldNames(engine, olds);
 
   // The old names a carry ran for: the only ones whose other references are left behind by it.
   const carriedOlds = new Set<string>();

@@ -241,6 +241,7 @@ function StudioMenuGroupSection({
   searching,
   isMobile,
   testId,
+  holdsCurrent,
   children,
 }: {
   label: string;
@@ -248,6 +249,7 @@ function StudioMenuGroupSection({
   searching: boolean;
   isMobile: boolean;
   testId: string;
+  holdsCurrent: boolean;
   children: React.ReactNode;
 }): React.ReactElement {
   const [open, setOpen] = React.useState(true);
@@ -258,6 +260,7 @@ function StudioMenuGroupSection({
       open={open || searching}
       onOpenChange={searching ? ignoreOpenChange : setOpen}
       isMobile={isMobile}
+      holdsCurrent={holdsCurrent}
       data-testid={testId}
     >
       {children}
@@ -473,6 +476,7 @@ function StudioMenuBody({
         labelId={`${searchId}-${tier}-${group}`}
         searching={searching}
         isMobile={isMobile}
+        holdsCurrent={entries.some((entry) => entry.key === current)}
         testId={tier === 'advanced' ? `studio-menu-advanced-group-${group}` : `studio-menu-group-${group}`}
       >
         {entries.map((entry) => renderEntry(entry, group))}

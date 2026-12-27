@@ -514,10 +514,12 @@ export function InboxPage({ dataSource }: InboxPageProps) {
         : appSegment;
     const target = resolveNotificationTarget(lead.action_url, recordHost);
     // A record opens at its canonical address, whichever form the link took
-    // (`/OBJECT/ID` would only bounce through the shorthand redirect).
+    // (`/OBJECT/ID` would only bounce through the shorthand redirect), with the
+    // link's query: a comment notice names its comment there (objectstack#46129).
+    const linkQuery = /\?[^#]*/.exec(lead.action_url ?? '')?.[0] ?? '';
     const openFull =
       subject?.kind === 'record'
-        ? () => leaveTo(`/apps/${recordHost}/${subject.objectName}/record/${encodeURIComponent(subject.recordId)}`)
+        ? () => leaveTo(`/apps/${recordHost}/${subject.objectName}/record/${encodeURIComponent(subject.recordId)}${linkQuery}`)
         : target
           ? () => (target.kind === 'external' ? window.open(target.url, '_blank', 'noopener,noreferrer') : leaveTo(target.path))
           : undefined;

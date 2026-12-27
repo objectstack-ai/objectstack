@@ -476,20 +476,6 @@ function refuseLegacyRemoteSequencesTable(table: string): never {
   throw err;
 }
 
-/**
- * A table, field or tenant column interpolated into a sequence statement,
- * spelled the way the transport spells a table it does not own
- * (`RemoteTransport.tableSql`): double-quoted, any embedded quote doubled, so
- * nothing inside the name can close the quoting and continue as grammar. Not
- * held to the bare-identifier shape, because a federated object's
- * `external.remoteName` is authored as any string and the local face reads
- * such a table through Knex's own quoting — the counter must bootstrap from
- * the same table on this face.
- */
-function quoteSequenceName(name: string): string {
-  return `"${name.replace(/"/g, '""')}"`;
-}
-
 // ── Remote transactions: refused, never decorative ───────────────────────────
 
 /**
@@ -3288,11 +3274,11 @@ export class TursoDriver extends SqlDriver {
     tenantId: string | null,
     suffix: string,
   ): Promise<number> {
-    const col = quoteSequenceName(field);
-    let sql = `SELECT ${col} FROM ${quoteSequenceName(tableName)} WHERE ${col} LIKE ? ESCAPE '\\' AND ${col} IS NOT NULL`;
+    const col = quoteSqliteIdentifier(field);
+    let sql = `SELECT ${col} FROM ${quoteSqliteIdentifier(tableName)} WHERE ${col} LIKE ? ESCAPE '\\' AND ${col} IS NOT NULL`;
     const args: unknown[] = [`${this.escapeLikePrefix(prefix)}%`];
     if (tenantField && tenantId !== null) {
-      sql += ` AND ${quoteSequenceName(tenantField)} = ?`;
+      sql += ` AND ${quoteSqliteIdentifier(tenantField)} = ?`;
       args.push(tenantId);
     }
     const rows = await this.remoteSequenceRows(transport, sql, args);
@@ -3335,11 +3321,11 @@ export class TursoDriver extends SqlDriver {
     const holders = this.ownRows(reservation.tenantField, reservation.tenantId).filter((row) => row[reservation.field] === reservation.value).length;
     if (own && holders > (own.index < own.rows.length ? 0 : 1)) return true;
     const transport = this.transportFor({ transaction: queryRunner === this.knex ? undefined : queryRunner });
-    const col = quoteSequenceName(reservation.field);
-    let sql = `SELECT ${col} FROM ${quoteSequenceName(reservation.tableName)} WHERE ${col} = ?`;
+    const col = quoteSqliteIdentifier(reservation.field);
+    let sql = `SELECT ${col} FROM ${quoteSqliteIdentifier(reservation.tableName)} WHERE ${col} = ?`;
     const args: unknown[] = [reservation.value];
     if (reservation.tenantField && reservation.tenantId !== null) {
-      sql += ` AND ${quoteSequenceName(reservation.tenantField)} = ?`;
+      sql += ` AND ${quoteSqliteIdentifier(reservation.tenantField)} = ?`;
       args.push(reservation.tenantId);
     }
     sql += ' LIMIT 1';

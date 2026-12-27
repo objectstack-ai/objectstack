@@ -326,7 +326,6 @@ async function seedArticles(n: Node): Promise<Row[]> {
 }
 
 describe('one record per source, the same on every node', () => {
-  // Four kernel boots over one file, three seeded syncs, two rebuilds: 1.28 s worst measured under doubled suite load, x20 headroom.
   it('a rebuild through node A reads identically on node B while it runs and after it ends — an index already current included — and after both restart', async () => {
     const file = freshFile();
     const store = makeStore();
@@ -385,9 +384,8 @@ describe('one record per source, the same on every node', () => {
     expect((await a2.status()).build).toEqual(current);
     expect((await b2.status()).build).toEqual(current);
     expect(await a2.stateRows()).toHaveLength(1);
-  }, 26_000);
+  });
 
-  // Two kernel boots over one file, three seeded syncs, a rebuild and a restart: 0.77 s worst measured under doubled suite load, x20 headroom.
   it('a build whose node stopped mid-walk reads running until the next boot, then interrupted', async () => {
     const file = freshFile();
     const store = makeStore();
@@ -403,9 +401,8 @@ describe('one record per source, the same on every node', () => {
     expect(after.build).toMatchObject({ status: 'interrupted', trigger: 'operator' });
     expect(after.build?.finishedAt).toBeDefined();
     expect(after.build?.message).toContain('stopped before it ended');
-  }, 16_000);
+  });
 
-  // Three kernel boots over one file, three seeded syncs, a rebuild: 0.81 s worst measured under doubled suite load, x20 headroom.
   it("over a cluster lock: a boot leaves a build whose lease another node holds; once its lease runs out the next boot or the next lease holder closes it interrupted", async () => {
     const file = freshFile();
     const store = makeStore();
@@ -426,9 +423,8 @@ describe('one record per source, the same on every node', () => {
     expect((await c.status()).build).toMatchObject({ status: 'interrupted', startedAt });
     expect((await b.status()).build).toMatchObject({ status: 'interrupted', startedAt });
     expect(cluster.held.size).toBe(0);
-  }, 17_000);
+  });
 
-  // Two kernel boots over one file, three seeded syncs, three rebuild calls: 0.46 s worst measured under doubled suite load, x20 headroom.
   it('the next lease holder closes the build a stopped node left running before it starts its own', async () => {
     const file = freshFile();
     const store = makeStore();
@@ -460,7 +456,7 @@ describe('one record per source, the same on every node', () => {
     expect((await a.status()).build).toMatchObject({ status: 'running', startedAt: takenAt });
     release();
     await vi.waitFor(async () => expect((await a.status()).build?.status).toBe('done'), { timeout: 5000, interval: 20 });
-  }, 10_000);
+  });
 });
 
 describe('sync failures: one per dead letter, cleared by the reconcile that repairs them', () => {
@@ -557,7 +553,6 @@ describe('sync failures: one per dead letter, cleared by the reconcile that repa
     expect(store.docs.size).toBe(2);
   });
 
-  // One kernel boot and a hundred writes in a row: 0.90 s worst measured under doubled suite load, x20 headroom.
   it('the first failure asks for one reconcile of the source; a hundred ask for one', async () => {
     const store = makeStore();
     const n = await bootNode({ file: freshFile(), store });
@@ -573,7 +568,7 @@ describe('sync failures: one per dead letter, cleared by the reconcile that repa
     expect(arm).toHaveBeenCalledTimes(1);
     expect(arm.mock.calls[0]![0]).toBe('kb');
     expect((n.service as unknown as { pendingReconciles: Map<string, unknown> }).pendingReconciles.size).toBe(1);
-  }, 19_000);
+  });
 
   it('index_status adds the record syncs waiting on the queue', async () => {
     const store = makeStore();

@@ -640,6 +640,7 @@
     "hasReservedComponentNamespace (function)",
     "isActionParamValuePresent (function)",
     "isAggregatedViewContainer (function)",
+    "isBrowserTimeZoneName (function)",
     "isColumnSummaryCompatibleWithFieldType (function)",
     "isExpressionBindableTextKey (function)",
     "isKnownComponentType (function)",

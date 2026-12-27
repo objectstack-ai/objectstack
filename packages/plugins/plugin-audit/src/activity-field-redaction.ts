@@ -210,7 +210,8 @@
  */
 
 import type { ISecurityService, SecurityContext } from '@objectstack/spec/contracts';
-import { SEARCH_COMPANION_FIELD, referenceTargetOf, resolveDisplayField } from '@objectstack/spec/data';
+import { SEARCH_COMPANION_FIELD, isPlatformOwningCompanyColumn, referenceTargetOf, resolveDisplayField } from '@objectstack/spec/data';
+import { SystemFieldName } from '@objectstack/spec/system';
 import {
   ACTIVITY_CHANGED_FIELDS_COLUMN,
   ACTIVITY_KIND_KEY,
@@ -966,20 +967,37 @@ export function isPlatformMaintainedColumn(key: string, field: unknown): boolean
 }
 
 /**
+ * [#44086, ADR-0117] The company a record belongs to (`owning_company_id`),
+ * the one platform-maintained column a person does change: an edit cannot reach
+ * it, moving the record to another company does. So the entry of that change
+ * keeps it, with both companies by id. No text names them, which is why it is
+ * still a column of {@link isPlatformMaintainedColumn} to everything that asks
+ * what a text can name: a text is searched, and a search is refused to a reader
+ * who may not see the title of a record it can name.
+ */
+function isCompanyColumn(key: string, field: unknown): boolean {
+  return key === SystemFieldName.OWNING_COMPANY_ID && isPlatformOwningCompanyColumn(field);
+}
+
+/**
  * `record` without its platform-maintained columns ({@link isPlatformMaintainedColumn}),
  * judged against `fields` (the object's field map). A copy; `null` stays `null`.
  * The CRUD mirror takes the activity row's `{ old, new }` through this before
  * it composes the summary from them, so the change, its code, its sentence and
  * the stamped `changed_fields` agree. The compliance ledger keeps the column.
+ * One of them is a change where the record was moved, in the entry of an update
+ * (`ofChange`): the company ({@link isCompanyColumn}).
  */
 export function omitPlatformMaintainedColumns(
   record: Record<string, any> | null,
   fields: Record<string, unknown> | null | undefined,
+  ofChange = false,
 ): Record<string, any> | null {
   if (!record) return record;
   const out: Record<string, any> = {};
   for (const [key, value] of Object.entries(record)) {
-    if (!isPlatformMaintainedColumn(key, fields?.[key])) out[key] = value;
+    const field = fields?.[key];
+    if (!isPlatformMaintainedColumn(key, field) || (ofChange && isCompanyColumn(key, field))) out[key] = value;
   }
   return out;
 }

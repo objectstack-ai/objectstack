@@ -84,6 +84,11 @@ function putBackIsDue(requests: readonly Row[], newest: Row, abandoned: boolean)
 export async function approvalsBeside(
   host: OverlapHost, request: Row, since?: unknown,
 ): Promise<{ others: Beside[]; own: Row[]; partial: boolean }> {
+  return besideIn(host, request, await requestsOnRecord(host, request, since));
+}
+
+/** The requests on `request`'s record, those opened after `since` where it is given, newest first, at most {@link RECORD_SCAN_LIMIT}. */
+async function requestsOnRecord(host: OverlapHost, request: Row, since?: unknown): Promise<Row[]> {
   const found = await host.engine.find('sys_approval_request', {
     where: {
       object_name: request.object_name, record_id: request.record_id,
@@ -95,9 +100,14 @@ export async function approvalsBeside(
     ],
     orderBy: [{ field: 'created_at', order: 'desc' }], limit: RECORD_SCAN_LIMIT, context: host.systemContext,
   });
+  return Array.isArray(found) ? found : [];
+}
+
+/** {@link approvalsBeside} for the requests `found`, newest first. */
+async function besideIn(host: OverlapHost, request: Row, found: readonly Row[]): Promise<{ others: Beside[]; own: Row[]; partial: boolean }> {
   const groups = new Map<string, Row[]>();
   const own: Row[] = [];
-  for (const r of (Array.isArray(found) ? [...found].reverse() : []) as Row[]) {
+  for (const r of [...found].reverse()) {
     if (!isOfAnotherApproval(r, request)) own.push(r);
     else groups.set(approvalKeyOf(r), [...(groups.get(approvalKeyOf(r)) ?? []), r]);
   }
@@ -114,18 +124,35 @@ export async function approvalsBeside(
       endedWithNoDecision, putBackDue: endedWithNoDecision && putBackIsDue(requests, newest, abandoned.has(newest)),
     };
   }));
-  return { others, own, partial: Array.isArray(found) && found.length >= RECORD_SCAN_LIMIT };
+  return { others, own, partial: found.length >= RECORD_SCAN_LIMIT };
 }
 
 /**
  * What the other approvals on `request`'s record leave to it, as
- * {@link LeftToOthers} says. `firstOpenedAt` is when its own approval opened
- * its first request. A `pending` request writes its own field: none opens
- * beside it.
+ * {@link LeftToOthers} says: those opened since its own approval opened its
+ * first request. A `pending` request writes its own field: none opens beside
+ * it. That first request is found in the one read of the record's requests.
+ * Where the record has more than one read takes, it may be older than all of
+ * them, and is asked for by itself.
  */
-export async function leftToOthers(host: OverlapHost, request: Row, firstOpenedAt: unknown): Promise<LeftToOthers> {
+export async function leftToOthers(host: OverlapHost, request: Row): Promise<LeftToOthers> {
+  const own = request.root_run_id ? { root_run_id: request.root_run_id }
+    : request.flow_run_id ? { flow_run_id: request.flow_run_id } : { id: request.id };
+  const [column, key] = Object.entries(own)[0];
+  let found = await requestsOnRecord(host, request);
+  const mine = found.filter((r) => String(r[column] ?? '') === String(key));
+  let first: Row | undefined = mine[mine.length - 1];
+  if (found.length >= RECORD_SCAN_LIMIT) {
+    const oldest = await host.engine.find('sys_approval_request', {
+      where: { object_name: request.object_name, record_id: request.record_id, ...own }, fields: ['id', 'created_at'],
+      orderBy: [{ field: 'created_at', order: 'asc' }], limit: 1, context: host.systemContext,
+    });
+    first = Array.isArray(oldest) ? oldest[0] : undefined;
+  }
+  const since = timeOf(first?.created_at ?? request.created_at);
   // Newest first: where the read is partial, what is missing opened before all it holds.
-  const { others } = await approvalsBeside(host, request, firstOpenedAt);
+  if (!Number.isNaN(since)) found = found.filter((r) => timeOf(r.created_at) > since);
+  const { others } = await besideIn(host, request, found);
   const left: LeftToOthers = {
     open: others.some((a) => a.open), statusFields: new Map(),
     over: others.some((a) => a.endedWithNoDecision && a.requests.some((r) => timeOf(r.created_at) >= timeOf(request.completed_at))),
@@ -153,8 +180,6 @@ export interface PutBackGround {
   taken: boolean;
   /** The put-back was made once already; what is left of it is tried again. */
   again: boolean;
-  /** Another approval's outcome is on its way to the record, or landed there since the put-back was made once. */
-  beside: boolean;
   /** What the note of the put-back says for the request's timeline: why the approval ended, and what became of the field. */
   told?: { why: string; status: string };
 }
@@ -183,12 +208,11 @@ export async function putBackGround(host: OverlapHost, request: Row, field: stri
   });
   const note = parseJson<Row>((Array.isArray(stored) ? stored[0] : undefined)?.node_config_json, {})?.[ABANDONED_KEY];
   const again = note?.put_back_at != null;
-  const outcomes = others.filter((a) => !a.open && !a.endedWithNoDecision
+  const onField = others.filter((a) => !a.open && !a.endedWithNoDecision && statusFieldOf(a.newest) === field
     && (a.requests.some(isMarked) || (again && timeOf(a.newest.updated_at) >= timeOf(request.created_at))));
-  const onField = outcomes.filter((a) => statusFieldOf(a.newest) === field);
   const moved = again && 'left' in note && !sameHeldValue(note.left, held);
   return {
-    held, again, beside: outcomes.length > 0, taken: onField.some((a) => moved || sameHeldValue(a.newest.status, held)),
+    held, again, taken: onField.some((a) => moved || sameHeldValue(a.newest.status, held)),
     ...(typeof note?.reason === 'string' && typeof note.status === 'string' ? { told: { why: note.reason, status: note.status } } : {}),
   };
 }

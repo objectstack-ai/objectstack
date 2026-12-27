@@ -310,6 +310,7 @@ export const DETAIL_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // objectstack#36290 — the per-field lines under an activity entry.
   'detail.fieldChangeLabel': '{{field}}:',
   'detail.fieldChangeEmpty': 'Empty',
+  'detail.companyNotShown': 'Company not shown',
   'detail.fieldChangeExpand': 'Show all',
   'detail.fieldChangeCollapse': 'Show less',
   // objectstack#36290 — one field's change-history card: its entry point's

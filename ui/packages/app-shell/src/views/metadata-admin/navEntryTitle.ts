@@ -13,8 +13,10 @@
 
 import { resolveActiveNavItem, resolveHref, resolveNavItemLabel } from '@object-ui/layout';
 import type { NavigationItem } from '@object-ui/types';
+import { navigationOnAppAddress } from '../../utils/appRoute.js';
 
 export function navEntryTitle(
+  apps: Parameters<typeof navigationOnAppAddress>[0],
   app: unknown,
   basePath: string,
   pathname: string,
@@ -24,7 +26,9 @@ export function navEntryTitle(
 ): string | undefined {
   const navigation = app && typeof app === 'object' ? (app as { navigation?: unknown }).navigation : undefined;
   if (!Array.isArray(navigation)) return undefined;
-  const item = resolveActiveNavItem(navigation as NavigationItem[], pathname, search, basePath);
+  // Read on the app's own address, as the sidebar reads it (objectstack#46233).
+  const entries = navigationOnAppAddress(apps, app as Parameters<typeof navigationOnAppAddress>[1], navigation as NavigationItem[]);
+  const item = resolveActiveNavItem(entries, pathname, search, basePath);
   if (!item || resolveHref(item, basePath).href.split(/[?#]/)[0] !== pathname) return undefined;
   const label = resolveNavItemLabel(item, t, undefined, locale);
   return label.trim() !== '' ? label : undefined;

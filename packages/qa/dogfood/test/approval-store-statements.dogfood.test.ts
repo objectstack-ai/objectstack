@@ -36,7 +36,7 @@ import { AuditPlugin } from '@objectstack/plugin-audit';
 import type { VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
 
-const MOST_STATEMENTS = { submit: 74, recall: 77 } as const;
+const MOST_STATEMENTS = { submit: 67, recall: 64 } as const;
 
 const SYSTEM = { context: { isSystem: true } } as const;
 const REPORT = 'showcase_expense_report';

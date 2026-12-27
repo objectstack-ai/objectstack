@@ -1,10 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * What the list page's two comment surfaces share: the desktop column
- * (`objectViewCommentsColumn.tsx`) and the phone page
- * (`objectViewCommentsPage.tsx`). One copy each of the mention roster and of
- * the record discussion a thread is drawn from, so the two surfaces cannot
+ * What the comment surfaces away from the record page share: the list page's
+ * desktop column (`objectViewCommentsColumn.tsx`) and phone page
+ * (`objectViewCommentsPage.tsx`), and an attachment's comments
+ * (`AttachmentComments.tsx`, objectstack#46129). One copy each of the mention roster and of
+ * the record discussion a thread is drawn from, so the surfaces cannot
  * drift apart in what they read or offer.
  *
  * Private to this package, and loaded only with a surface that is opened.
@@ -84,6 +85,10 @@ export interface ViewRecordDiscussionProps {
   objectName: string;
   /** The object name the write verdicts are asked for. */
   verdictObjectName: string;
+  /** The record those verdicts are asked of, when it is not `recordId` (`useRecordDiscussion`). */
+  verdictRecordId?: string;
+  /** Whether a new top-level comment can be written here. The list's surfaces do not offer it. */
+  composes?: boolean;
   /** The served object definitions the write gates read each object's policy from. */
   objects: readonly unknown[] | undefined;
   currentUser: ViewCommentsUser;
@@ -102,8 +107,8 @@ export interface ViewRecordDiscussionProps {
 /**
  * A record's discussion, read and written by the record page's own unit
  * (`useRecordDiscussion`) and handed to its children as the record page hands
- * it (`DiscussionContextProvider`). No `onAddComment` is handed on: neither
- * list surface writes a new top-level comment. The comments and their
+ * it (`DiscussionContextProvider`). `onAddComment` is handed on only where
+ * the surface `composes`: neither list surface writes a new top-level comment. The comments and their
  * reactions are read as one answer, once the deployment's reaction store is
  * known, and read again on a retry or for another record.
  */
@@ -112,6 +117,8 @@ export function ViewRecordDiscussion({
   dataSource,
   objectName,
   verdictObjectName,
+  verdictRecordId,
+  composes = false,
   objects,
   currentUser,
   confirmHandler,
@@ -125,8 +132,9 @@ export function ViewRecordDiscussion({
     objectName,
     recordId,
     verdictObjectName,
+    verdictRecordId,
     currentUser,
-    // Both surfaces are offered only where the object's discussion is on.
+    // Every surface is offered only where the object's discussion is on.
     feedsEnabled: true,
     objects,
     t,
@@ -166,6 +174,7 @@ export function ViewRecordDiscussion({
       // which would send the same read.
       commentsFailed={verdict === 'failed' || verdict === 'declined'}
       onRetryFeed={verdict === 'failed' ? () => setReads((n) => n + 1) : undefined}
+      onAddComment={composes ? (discussion.onAddComment as DiscussionContextValue['onAddComment']) : undefined}
       onAddReply={discussion.onAddReply as DiscussionContextValue['onAddReply']}
       onEditComment={discussion.onEditComment}
       onDeleteComment={discussion.onDeleteComment}

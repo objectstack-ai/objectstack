@@ -42,7 +42,7 @@ async function serve(installAnswer: { status: number; body: unknown }) {
   vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: { method?: string }) => {
     const path = new URL(String(input), 'http://console.test').pathname;
     const method = (init?.method ?? 'GET').toUpperCase();
-    if (path === '/api/v1/packages') return reply(200, { success: true, data: { packages: [] } });
+    if (path === '/api/v1/packages/summary') return reply(200, { success: true, data: { packages: [] } });
     if (path === '/api/v1/cloud-connection/installed') return reply(404, {});
     if (path === '/api/v1/marketplace/install-local' && method === 'GET') return reply(200, { success: true, data: { items: [] } });
     if (path === '/api/v1/marketplace/install-local' && method === 'POST') return reply(installAnswer.status, installAnswer.body);
