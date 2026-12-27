@@ -41,7 +41,9 @@ import { ActionParamDialog, type ParamDialogState } from './ActionParamDialog.js
 import { resolveParamDialogCompanion } from './actionDialogCompanion.js';
 import { ActionResultDialog, type ResultDialogState } from './ActionResultDialog.js';
 import { ChangeOwnerDialog } from './ChangeOwnerDialog.js';
+import { MoveCompanyDialog } from './MoveCompanyDialog.js';
 import { useRecordChangeOwnerOffer } from './changeOwner.js';
+import { useRecordMoveCompanyOffer } from './moveCompany.js';
 import { FlowRunner, type ScreenSpec } from './FlowRunner.js';
 import { useScreenFlowQueue } from '../hooks/useScreenFlowQueue.js';
 import { FlowRefusalNotice, type FlowRefusalState } from './FlowRefusalNotice.js';
@@ -2816,6 +2818,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // the record page's one read below (`explain: ['transfer']`).
   const changeOwnerOffer = useRecordChangeOwnerOffer(objectDef, pureRecordId, pageRecord);
   const [changeOwnerOpen, setChangeOwnerOpen] = useState(false);
+  // objectstack#44086 — Move to Another Company, on the same verdict: offered
+  // where the record's company is shown (an organization with two or more).
+  const moveCompanyOffer = useRecordMoveCompanyOffer(objectDef, pureRecordId, pageRecord);
+  const [moveCompanyOpen, setMoveCompanyOpen] = useState(false);
   // objectstack#43804 — Duplicate, offered where New is and the object lets its records be copied.
   const recordDuplicate = useRecordDuplicate({ object: objectDef, recordId: pureRecordId, record: loadedRecord, objects, dataSource, perms });
 
@@ -2883,9 +2889,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     if (objectDef?.name && !deleteOffByObject && !deletesThroughOwnDoor) explain.push('delete');
     // Claim asks a transfer verdict only of a record sitting in a queue; the
     // payload asks it of every record of an object that has the column, and
-    // of every record of an object that offers Change Owner (objectstack#35403).
+    // of every record of an object that offers Change Owner (objectstack#35403)
+    // or Move to Another Company (objectstack#44086).
     if (
       changeOwnerOffer.asks
+      || moveCompanyOffer.asks
       || (objectDef?.fields && Object.prototype.hasOwnProperty.call(objectDef.fields, 'queue'))
     ) explain.push('transfer');
     const relatedExpand = (child: string, field: string): string[] => {
@@ -2904,7 +2912,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       // a second read.
       dataLock: true,
     });
-  }, [hasPage, objectName, pureRecordId, dataSource, objectDef, editOffByObject, deleteOffByObject, deletesThroughOwnDoor, changeOwnerOffer.asks, pageRecordExpand, effectivePage, assignedPage, childRelations, objects, perms]);
+  }, [hasPage, objectName, pureRecordId, dataSource, objectDef, editOffByObject, deleteOffByObject, deletesThroughOwnDoor, changeOwnerOffer.asks, moveCompanyOffer.asks, pageRecordExpand, effectivePage, assignedPage, childRelations, objects, perms]);
   recordPagePlanRef.current = recordPagePlan;
   // The stream parts ride whichever payload the plan above asks; they never ask
   // one of their own. So they are read off a ref when the payload goes out, not
@@ -4939,6 +4947,20 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         onClick: onceRecordIsHere(() => setChangeOwnerOpen(true)),
       } as any);
     }
+    // objectstack#44086 — after Change Owner, by the same verdict.
+    if (moveCompanyOffer.offered) {
+      items.push({
+        name: 'sys_move_company',
+        label: t('console.moveCompany.title', { defaultValue: 'Move to Another Company' }),
+        icon: 'building-2',
+        type: 'script',
+        locations: ['record_page'],
+        variant: 'outline',
+        order: 113,
+        component: 'action:menu',
+        onClick: onceRecordIsHere(() => setMoveCompanyOpen(true)),
+      } as any);
+    }
     // objectstack#27545 — in a record pane, the way to this record's full page,
     // the last of the `⋯`'s host entries (the destructive band stays below it,
     // objectui#12529). The bar's `⤢` maximizes in place; it no longer routes.
@@ -6277,6 +6299,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         <ChangeOwnerDialog
           open={changeOwnerOpen}
           onOpenChange={setChangeOwnerOpen}
+          objectDef={objectDef as any}
+          records={[{ ...pageRecord, id: pureRecordId }]}
+        />
+      )}
+
+      {/* objectstack#44086 — the dialog Move to Another Company opens. */}
+      {moveCompanyOffer.offered && objectDef && pageRecord && (
+        <MoveCompanyDialog
+          open={moveCompanyOpen}
+          onOpenChange={setMoveCompanyOpen}
           objectDef={objectDef as any}
           records={[{ ...pageRecord, id: pureRecordId }]}
         />
