@@ -132,6 +132,18 @@ export type RowPredicate = readonly RowCondition[];
  */
 export type Anchor = OrganizationOwnershipAnchor;
 
+/** An anchor through the rows that hold this one. */
+export type HolderAnchor = Extract<Anchor, { kind: 'holder' }>;
+
+/**
+ * The objects whose `holder` anchors are ONE question instead of an order: a
+ * row takes an organization only when every stamped holder, of every kind the
+ * entry names, agrees on it. A stored file is held by attachments and by their
+ * versions alike, and service-storage's backfill judges the two together.
+ * Platform-only: a host's anchors are always tried in order.
+ */
+export const JOINTLY_HELD_OBJECTS: ReadonlySet<string> = new Set(['sys_file']);
+
 /**
  * A named row population the plan counts on a table: rows matching `where`
  * over the whole table, or with `conflictBy` the GROUPS of those rows holding
@@ -540,7 +552,7 @@ export const ORGANIZATION_OWNERSHIP_INVENTORY: readonly InventoryEntry[] = [
     object: 'sys_file',
     census: P1,
     fate: 'attribution',
-    citation: `${C7_FATE_3}; the shape of service-storage backfill-sys-file-organizations.ts (field reference, then attachment holders, then holders of an old attachment version)`,
+    citation: `${C7_FATE_3}; the shape of service-storage backfill-sys-file-organizations.ts (field reference, then attachment and attachment version holders together)`,
     anchors: [
       subject('ref_object', 'ref_id'),
       { kind: 'holder', holderObject: 'sys_attachment', holderKey: 'file_id' },

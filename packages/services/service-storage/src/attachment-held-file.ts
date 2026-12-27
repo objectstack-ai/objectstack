@@ -151,6 +151,9 @@ export async function findFilesNamedByAttachments(
  *
  * `limit` bounds each read by `file_id`. A version row whose attachment is gone
  * names no parent.
+ *
+ * The version rows are joined to their attachments here and not by the engine:
+ * `attachment_id` is a plain id, not a lookup, so there is no relation to expand.
  */
 export async function findAttachmentParentsOfFiles(
   engine: AttachmentHoldersEngine,

@@ -8,7 +8,9 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * One attachment stays one `sys_attachment` row, whose `file_id` names the
  * current file. The rows here name every file the attachment has had, the
  * current one included. An attachment with no row here is its own version 1,
- * so existing attachments need no backfill. Two rows of one attachment may name
+ * so existing attachments need no backfill. The upload of its second version
+ * writes the rows of the first and the second: the first file's row is what
+ * holds it once the attachment has moved on. Two rows of one attachment may name
  * the same file: restoring an old version adds a row, not a copy of the bytes.
  *
  * A row HOLDS its file (the third holder beside `sys_attachment` rows and the

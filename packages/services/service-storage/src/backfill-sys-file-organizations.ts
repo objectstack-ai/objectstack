@@ -494,7 +494,7 @@ async function readAttachmentHolders(
       // has no holder at all, and "no subject" would be reported where
       // "could not look" is the truth.
       notes.push(
-        `attachment lookup on 'sys_attachment' failed — ${String((err as Error)?.message ?? err)}. `
+        `attachment lookup on 'sys_attachment' / 'sys_attachment_version' failed — ${String((err as Error)?.message ?? err)}. `
         + 'Files held only through the attachments surface are reported as having no subject in this run.',
       );
     }

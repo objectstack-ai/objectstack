@@ -258,7 +258,11 @@ function usableCreatedAt(value: unknown): string | undefined {
   return undefined;
 }
 
-/** Count the version rows whose attachment is gone. Read-only. */
+/**
+ * Count the version rows whose attachment is gone. Read-only. Joined here, a
+ * page at a time: `attachment_id` is a plain id, so the engine has no relation
+ * to filter through.
+ */
 async function countVersionRowsWithoutAttachment(engine: StrandedOrphanInventoryEngine): Promise<number> {
   let count = 0;
   const walk = keysetWalk<Record<string, unknown>>(

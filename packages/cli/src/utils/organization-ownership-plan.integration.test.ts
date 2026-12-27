@@ -37,7 +37,7 @@ import {
   type PlanReader,
   type TablePlan,
 } from './organization-ownership-plan.js';
-import { inventoryEntryFor, ORGANIZATION_OWNERSHIP_INVENTORY } from './organization-ownership-inventory.js';
+import { inventoryEntryFor, JOINTLY_HELD_OBJECTS, ORGANIZATION_OWNERSHIP_INVENTORY } from './organization-ownership-inventory.js';
 
 let dir: string;
 let file: string;
@@ -452,21 +452,24 @@ describe('[#46141] a stored file only an attachment version names', () => {
   const seedFiles = (): void => {
     db.exec(`
       CREATE TABLE sys_file (id TEXT PRIMARY KEY, organization_id TEXT, ref_object TEXT, ref_id TEXT);
-      INSERT INTO sys_file VALUES ('file_old', NULL, NULL, NULL), ('file_split', NULL, NULL, NULL), ('file_free', NULL, NULL, NULL);
+      INSERT INTO sys_file VALUES ('file_old', NULL, NULL, NULL), ('file_split', NULL, NULL, NULL), ('file_free', NULL, NULL, NULL), ('file_agreed', NULL, NULL, NULL), ('file_crossed', NULL, NULL, NULL);
       CREATE TABLE sys_attachment (id TEXT PRIMARY KEY, organization_id TEXT, file_id TEXT, parent_object TEXT, parent_id TEXT);
       INSERT INTO sys_attachment VALUES
         ('att_1', 'org_b', 'file_now', 'crm_deal', 'deal_1'),
         ('att_2', 'org_b', 'file_split', 'crm_deal', 'deal_1'),
-        ('att_3', 'org_default', 'file_split', 'crm_deal', 'deal_1');
+        ('att_3', 'org_default', 'file_split', 'crm_deal', 'deal_1'),
+        ('att_4', 'org_b', 'file_agreed', 'crm_deal', 'deal_1'),
+        ('att_5', 'org_b', 'file_crossed', 'crm_deal', 'deal_1');
     `);
   };
 
-  it('the inventory asks its field, then its attachments, then their versions', () => {
+  it('the inventory asks its field, then its attachments and their versions together', () => {
     expect(inventoryEntryFor('sys_file')?.anchors).toEqual([
       { kind: 'subject', objectColumn: 'ref_object', idColumn: 'ref_id' },
       { kind: 'holder', holderObject: 'sys_attachment', holderKey: 'file_id' },
       { kind: 'holder', holderObject: 'sys_attachment_version', holderKey: 'file_id' },
     ]);
+    expect(JOINTLY_HELD_OBJECTS.has('sys_file')).toBe(true);
     expect(inventoryEntryFor('sys_attachment_version')).toMatchObject({
       fate: 'attribution', anchors: [{ kind: 'parent', childKey: 'attachment_id', parentObject: 'sys_attachment' }],
     });
@@ -479,14 +482,18 @@ describe('[#46141] a stored file only an attachment version names', () => {
       INSERT INTO sys_attachment_version VALUES
         ('ver_1', 'org_b', 'att_1', 'file_old'),
         ('ver_2', NULL, 'att_1', 'file_now'),
-        ('ver_3', 'org_b', 'att_2', 'file_split');
+        ('ver_3', 'org_b', 'att_2', 'file_split'),
+        ('ver_4', 'org_b', 'att_1', 'file_agreed'),
+        ('ver_5', 'org_default', 'att_3', 'file_crossed');
     `);
     const p = await plan('isolated');
-    expect(table(p, 'sys_file').attribution).toEqual({ 'holder:sys_attachment_version.file_id': 1 });
-    // Attachments of two organizations name file_split: its version row does not settle that.
+    expect(table(p, 'sys_file').attribution).toEqual({ 'holder:sys_attachment_version.file_id': 1, 'holder:sys_attachment.file_id': 1 });
+    // A version row does not settle what two attachments leave open (file_split),
+    // and an attachment does not settle what a version of another one contradicts (file_crossed).
     expect(table(p, 'sys_file').unattributable).toEqual([
-      { id: 'file_free', reason: 'no stamped sys_attachment_version holder' },
-      { id: 'file_split', reason: 'sys_attachment holders disagree (2 organizations)' },
+      { id: 'file_crossed', reason: 'sys_attachment and sys_attachment_version holders disagree (2 organizations)' },
+      { id: 'file_free', reason: 'no stamped sys_attachment holder' },
+      { id: 'file_split', reason: 'sys_attachment and sys_attachment_version holders disagree (2 organizations)' },
     ]);
     expect(table(p, 'sys_attachment_version')).toMatchObject({
       fate: 'attribution', attribution: { 'parent:attachment_id->sys_attachment': 1 }, unattributable: [],
@@ -496,8 +503,12 @@ describe('[#46141] a stored file only an attachment version names', () => {
   it('a database from before attachment versions plans as it did, and lists the table as absent', async () => {
     seedFiles();
     const p = await plan('isolated');
-    expect(table(p, 'sys_file').attribution).toEqual({});
-    expect(table(p, 'sys_file').unattributable.map((row) => row.id).sort()).toEqual(['file_free', 'file_old', 'file_split']);
+    expect(table(p, 'sys_file').attribution).toEqual({ 'holder:sys_attachment.file_id': 2 });
+    expect(table(p, 'sys_file').unattributable).toEqual([
+      { id: 'file_free', reason: 'no stamped sys_attachment holder' },
+      { id: 'file_old', reason: 'no stamped sys_attachment holder' },
+      { id: 'file_split', reason: 'sys_attachment holders disagree (2 organizations)' },
+    ]);
     expect(table(p, 'sys_attachment_version')).toMatchObject({ physical: 'absent', rows: null });
   });
 });
