@@ -1,11 +1,12 @@
 ---
-'@objectstack/plugin-webhooks': minor
+'@objectstack/plugin-webhooks': patch
 ---
 
 fix(plugin-webhooks)!: one webhook sends at most 5,000 notices of one kind about one record in 60 minutes
 
 Clause-②: no (narrowing)
 Metadata-protocol: none
+Skills-docs: updated here
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, public export or stored row changes; what narrows is how many notices one webhook sends about one record in 60 minutes -->
 
