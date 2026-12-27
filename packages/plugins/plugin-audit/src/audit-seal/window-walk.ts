@@ -80,3 +80,29 @@ export function rowsStillToSeal(
   if (comparands > MAX_COMPARANDS) return null;
   return { $and: [range, { $or: arms }] };
 }
+
+/**
+ * Whether a store takes two spellings of a chain for one, as a MySQL table
+ * created with a collation that ignores case does. There {@link rowsStillToSeal}
+ * can miss a chain that differs from a sealed one only so, while the sealer
+ * itself compares chains exactly.
+ *
+ * It takes a row of [`from`, `to`) and asks for it again by other spellings of
+ * its own chain: in the other case, with a space after it, and with a
+ * zero-width space after it. The three between them show each collation that
+ * folds letters, drops trailing spaces or passes over characters.
+ */
+export async function takesSpellingsForOne(
+  chainField: string,
+  from: number,
+  to: number,
+  firstOf: (where: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>,
+): Promise<boolean> {
+  const row = await firstOf({ $and: [{ created_at: { $gte: iso(from), $lt: iso(to) } }, { [chainField]: { $null: false } }] });
+  const chain = row?.[chainField];
+  if (row === undefined || typeof chain !== 'string') return false;
+  const upper = chain.toUpperCase();
+  const otherCase = upper === chain ? chain.toLowerCase() : upper;
+  const others = [otherCase, `${chain} `, `${chain}\u200b`].filter((spelling) => spelling !== chain);
+  return (await firstOf({ $and: [{ id: row.id }, { [chainField]: { $in: others } }] })) !== undefined;
+}

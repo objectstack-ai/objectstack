@@ -58,7 +58,7 @@ import {
   type AuditSealPassLocks,
 } from './seal-lock.js';
 import { anchoredPublicKeyOf, SigningKeyTrust } from './verifier.js';
-import { isOrderedElsewhere, rowsStillToSeal } from './window-walk.js';
+import { isOrderedElsewhere, rowsStillToSeal, takesSpellingsForOne } from './window-walk.js';
 
 /**
  * ADR-0154 D3 — the sealer: after a settle lag, one window at a time, under
@@ -756,8 +756,6 @@ class ObjectPass {
   private floor: number | null = null;
   /** S4: each chain's own cursor, the start of the window after its last `window` checkpoint. */
   private readonly cursors = new Map<string, number>();
-  /** Whether the late pass read a row at or past its chain's cursor, which the window walk seals. */
-  private metUnsealed = false;
   /** S4: the chains a chain-local fault put out for the rest of this pass, and the window each stays unsealed from. */
   readonly skipped = new Map<string, ChainSkip>();
   /** The windows this pass sealed late, by chain. */
@@ -931,7 +929,7 @@ class ObjectPass {
   private async sealLate(lastWindow: number): Promise<void> {
     const from = windowOf(this.now - AUDIT_SEAL_LATE_HORIZON_MS);
     const to = lastWindow + AUDIT_SEAL_WINDOW_MS;
-    // Without the id and hash lists, which grow with every row of the horizon: a window that differs reads its own.
+    // The id and hash lists grow with the rows, so they are read only for a window that differs.
     const listed = await this.checkpoints.find(AUDIT_CHECKPOINT_OBJECT, {
       where: { sealed_object: this.plan.name, window_start: { $gte: iso(Math.min(from, lastWindow)), $lt: iso(to) } },
       fields: ['id', 'chain_key', 'window_start', 'leaf_count'],
@@ -963,11 +961,8 @@ class ObjectPass {
           this.skip(String(holder.chain_key), err, start); // S4: a malformed checkpoint of its chain
         }
       }
-      const chains = await this.readWindow(start, (row) => {
-        if (start < this.cursorOf(chainKeyOf(chainValueOf(row, this.plan.chainField)))) return !ids.has(rowIdOf(row));
-        this.metUnsealed = true; // the window walk's
-        return false;
-      });
+      const chains = await this.readWindow(start, (row) =>
+        !ids.has(rowIdOf(row)) && start < this.cursorOf(chainKeyOf(chainValueOf(row, this.plan.chainField))));
       await this.writeChains(chains, start, 'late', this.watermark ?? start);
     }
   }
@@ -979,23 +974,24 @@ class ObjectPass {
    * depend on this answer. A chain skipped for a fault (S4) has no checkpoint
    * past its rows, so they are rows to seal, and the walk meets them again.
    *
-   * It answers `false` where one read cannot tell:
-   *  - the late pass read a row the walk has to seal ({@link metUnsealed}). The
-   *    late pass compares chains here; a database that compares text without
-   *    case may take a new chain for a sealed one;
-   *  - there are more chains than one read can name.
+   * Where a read cannot tell, the answer is `false` and the pass walks: there
+   * are more chains than one read can name, or the database takes two
+   * spellings of a chain for one ({@link takesSpellingsForOne}).
    */
   private async nothingToSeal(sealedTo: number, due: number): Promise<boolean> {
-    if (this.floor === null || this.metUnsealed) return false;
+    if (this.floor === null) return false;
+    const { chainField } = this.plan;
     const cursors = new Map<string | null, number>();
     for (const [key, cursor] of this.cursors) if (cursor > this.floor) cursors.set(chainOfKey(key), cursor);
-    const where = rowsStillToSeal(this.plan.chainField, this.floor, sealedTo, due, cursors);
+    const where = rowsStillToSeal(chainField, this.floor, sealedTo, due, cursors);
     if (where === null) return false;
     await this.lock.renew(LOCK_TTL_MS);
     for (const store of this.stores()) {
-      // Ordered, so a database reads the hours by their index: unordered, PostgreSQL read the whole table for one row.
-      const query = { where, orderBy: [{ field: 'created_at', order: 'asc' }], fields: ['id'], limit: 1 };
-      if ((await this.find(store, query)).length > 0) return false;
+      // Ordered, so a database reads these hours by their index: unordered, PostgreSQL read the whole table for one row.
+      const firstOf = async (which: Row): Promise<Row | undefined> =>
+        (await this.find(store, { where: which, orderBy: [{ field: 'created_at', order: 'asc' }], fields: ['id', chainField], limit: 1 }))[0];
+      if ((await firstOf(where)) !== undefined) return false;
+      if (await takesSpellingsForOne(chainField, this.floor, due, firstOf)) return false;
     }
     return true;
   }

@@ -23,7 +23,7 @@ const LEDGER = {
 };
 
 type Row = Record<string, unknown>;
-type Query = { where?: Row; limit?: number; fields?: string[] };
+type Query = { where?: Row; limit?: number; fields?: string[]; orderBy?: unknown[] };
 const row = (id: string, created: string, tenant: string | null = 'org_a'): Row => ({ id, created_at: created, action: 'update', tenant_id: tenant, payload: `{"v":"${id}"}` });
 
 /**
@@ -32,12 +32,12 @@ const row = (id: string, created: string, tenant: string | null = 'org_a'): Row 
  * table made before the platform named a collation does.
  */
 function readable(where: Row, foldCase: boolean): Row {
-  const fold = (v: unknown) => (foldCase && typeof v === 'string' ? v.toLowerCase() : v);
+  const spellings = (list: unknown[]) => (foldCase ? list.flatMap((v) => (typeof v === 'string' ? [v, v.toLowerCase(), v.toUpperCase()] : [v])) : list);
   return Object.fromEntries(Object.entries(where).map(([field, cond]) => {
     if (field === '$and' || field === '$or') return [field, (cond as Row[]).map((w) => readable(w, foldCase))];
-    const { $nin: list, ...rest } = (cond ?? {}) as { $nin?: unknown[] };
-    if (list === undefined) return [field, cond];
-    return [field, { ...rest, $in: { some: (is: (v: unknown) => boolean) => !list.some((v) => is(v) || (foldCase && is(String(fold(v)).toUpperCase()))) } }];
+    const { $nin, $in } = (cond ?? {}) as { $nin?: unknown[]; $in?: unknown[] };
+    if ($nin !== undefined) return [field, { $in: { some: (is: (v: unknown) => boolean) => !spellings($nin).some(is) } }];
+    return [field, $in !== undefined ? { $in: spellings($in) } : cond];
   }));
 }
 
@@ -50,7 +50,7 @@ function setup({ always = false, foldCase = false, noCount = false, maxLeaves }:
   const logger = recordingLogger();
   const signer = new LocalCheckpointSigner({ engine: store.engine, crypto });
   const clock = { now: DAY0 + 12 * H + 30 * 60_000 }; // windows up to 11:00–12:00 are due
-  const read = { rows: 0, finds: 0 };
+  const read = { rows: 0, finds: 0, unordered: 0 };
   /** A text a row's `created_at` reads back as, in the place its own value sorts to. */
   const spelt = new Map<unknown, string>();
   for (const one of [store.hot, store.archive] as MemoryStore[]) {
@@ -60,7 +60,8 @@ function setup({ always = false, foldCase = false, noCount = false, maxLeaves }:
       if (always && query.limit === 1 && query.fields !== undefined) return [{ id: 'any' }];
       const rows = await find(object, { ...query, where: readable(query.where ?? {}, foldCase) });
       read.finds += 1;
-      read.rows += rows.length;
+      if (query.limit !== 1) read.rows += rows.length;
+      else if (query.orderBy === undefined) read.unordered += 1;
       return rows.map((r) => (spelt.has(r.id) ? { ...r, created_at: spelt.get(r.id) } : r));
     };
     if (noCount) (one as { count?: unknown }).count = undefined;
@@ -72,7 +73,7 @@ function setup({ always = false, foldCase = false, noCount = false, maxLeaves }:
     cold: store.archive.table(LEDGER.name),
     checkpoints: () => store.hot.table('sys_audit_checkpoint').map((r) => checkpointBodyFromRow(r)),
     errors: () => logger.lines.filter((l) => l.level === 'error').map((l) => l.message),
-    /** One pass, and how many rows of the ledger it read. */
+    /** One pass, and how many rows of the ledger it read but by reads for one row. */
     async pass() {
       read.rows = 0;
       read.finds = 0;
@@ -92,17 +93,18 @@ type Setup = ReturnType<typeof setup>;
 const sealed = (s: Setup, from = 0) => s.checkpoints().slice(from).map((c) => [c.kind, c.window_start, c.tenant_id, c.row_ids]);
 
 describe('a pass with nothing to seal reads no row of a sealed window', () => {
-  it('whatever the newest window holds: one read a store, which finds nothing', async () => {
+  it('whatever the newest window holds: three reads a store, of one row at most', async () => {
     const s = setup();
     for (let i = 0; i < 1_200; i++) s.ledger.push(row(`r${String(i).padStart(4, '0')}`, new Date(DAY0 + 11 * H + i * 1_000).toISOString(), ['org_a', 'org_b', null][i % 3]));
     s.cold.push(row('cold', at(11, 40), 'org_c'));
     expect((await s.pass()).written).toBe(4);
-    expect(await s.pass()).toEqual({ written: 0, rows: 0 });
-    expect(s.read.finds).toBe(2); // the hot store and the archive
-    s.clock.now += 3 * H; // and no row since
-    expect(await s.pass()).toEqual({ written: 0, rows: 0 });
-    s.clock.now += 30 * 24 * H; // the window is older than the late horizon
-    expect(await s.pass()).toEqual({ written: 0, rows: 0 });
+    // Now; three hours later, with no row since; and once the window is older than the late horizon.
+    for (const later of [0, 3 * H, 30 * 24 * H]) {
+      s.clock.now += later;
+      expect(await s.pass()).toEqual({ written: 0, rows: 0 });
+      expect(s.read.finds).toBe(6); // a store: any row to seal, a row's chain, that row by another spelling
+    }
+    expect(s.read.unordered).toBe(0); // a database reads the hour by its index only when it is asked for the first row
     expect(s.errors()).toEqual([]);
   });
 
@@ -176,14 +178,14 @@ describe('each row still to seal is found on the very next pass', () => {
     expect(sealed(s, held)).toEqual(then);
   });
 
-  it('a new chain a database that compares text without case takes for a sealed one: the late pass met its row', async () => {
+  it('a new chain a database that compares text without case takes for a sealed one, hidden by count: there every pass walks', async () => {
     const s = setup({ foldCase: true });
-    s.ledger.push(row('a', at(11, 10), 'site-a'));
+    s.ledger.push(row('a', at(11, 10), 'site-a'), row('b', at(11, 20), 'site-a'));
     await s.pass();
-    expect(await s.pass()).toEqual({ written: 0, rows: 0 });
-    s.ledger.push(row('b', at(11, 20), 'SITE-A'));
+    s.remove('b');
+    s.ledger.push(row('new', at(11, 30), 'SITE-A'));
     expect((await s.pass()).written).toBe(1);
-    expect(sealed(s, 1)).toEqual([['window', at(11, 0), 'SITE-A', ['b']]]);
+    expect(sealed(s, 1)).toEqual([['window', at(11, 0), 'SITE-A', ['new']]]);
   });
 
   it('a chain a stopped pass never reached (S4), and a window whose newest part is not final (S7)', async () => {
@@ -203,6 +205,21 @@ describe('each row still to seal is found on the very next pass', () => {
       ]);
       expect(await s.pass()).toEqual({ written: 0, rows: 0 });
     }
+  });
+
+  it('the only chain there is, its newest part not final (S7)', async () => {
+    const s = setup({ maxLeaves: 2 });
+    s.ledger.push(...['b1', 'b2', 'b3'].map((id, i) => row(id, at(11, 20 + i))));
+    const insert = s.engine.insert.bind(s.engine);
+    let n = 0;
+    s.engine.insert = async (object, r, o) => {
+      if (object === 'sys_audit_checkpoint' && ++n === 2) throw new Error('connection reset');
+      return insert(object, r, o);
+    };
+    await s.pass();
+    s.remove('b1'); // so the window counts what its one part lists
+    expect((await s.pass()).written).toBe(1);
+    expect(sealed(s, 1)).toEqual([['window', at(11, 0), 'org_a', ['b3']]]);
   });
 
   it('a chain skipped by a fault: its rows are met on every pass, and reported again after an hour', async () => {
