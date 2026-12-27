@@ -3543,6 +3543,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "Taille (octets)"
       },
+      version_number: {
+        label: "Version",
+        help: "Numéro de version du fichier actuel. Vide tant qu’une deuxième version n’a pas été envoyée."
+      },
       uploaded_by: {
         label: "Téléversé par"
       },
