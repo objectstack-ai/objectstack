@@ -206,10 +206,6 @@ describe('an organization that has more keeps them', () => {
     await change(engine, 'three', { kind: 'department' });
     await refused(change(engine, 'three', { kind: 'company' }), { reason: 'company_limit', allowed: 1, current: 2 });
   });
-
-  it('business units never go to the recycle bin, so nothing comes back from there', () => {
-    expect((SysBusinessUnit as any).enable?.trash ?? false).toBe(false);
-  });
 });
 
 describe('rows written together', () => {

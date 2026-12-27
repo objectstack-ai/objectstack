@@ -103,6 +103,16 @@ describe('one company in an organization, at every door', () => {
     expect((await call('PATCH', `/data/${UNIT}/${acme}`, { name: 'Acme Ltd', active: false })).status).toBe(200);
     expect((await call('PATCH', `/data/${UNIT}/${acme}`, { active: true })).status).toBe(200);
   });
+
+  it('a deleted company is not kept in the recycle bin, so none comes back from there', async () => {
+    const ql: any = await stack.kernel.getServiceAsync('objectql');
+    const acme = await idOf('ACME');
+    expect((await call('DELETE', `/data/${UNIT}/${acme}`)).status).toBe(200);
+    expect(await ql.find('sys_recycle_bin', { where: {}, context: { isSystem: true } })).toEqual([]);
+    expect((await call('GET', `/data/${UNIT}/recycle-bin`)).status, 'no unit is ever there').toBe(400);
+    // The place it left may be taken.
+    expect((await call('POST', `/data/${UNIT}`, { code: 'GLOBEX', name: 'Globex', kind: 'company', parent_business_unit_id: await idOf('GROUP') })).status).toBe(201);
+  });
 });
 
 describe('a stack that says its organization has several companies', () => {
