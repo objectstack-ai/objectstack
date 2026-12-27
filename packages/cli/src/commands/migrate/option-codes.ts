@@ -621,9 +621,9 @@ export default class MigrateOptionCodes extends Command {
         databaseUrl: flags['database-url'],
         warn: (line) => logger.warn(line),
         walk: ({ engine, stack: walked, apply, objects, rehearsal }) => migrateOptionCodes(viewOf(engine, walked), rehearsal ? QUIET : logger, {
-            apply,
-            objects: objects ?? flags.object,
-            maxRecordsPerObject: flags['max-records'],
+          apply,
+          objects: objects ?? flags.object,
+          maxRecordsPerObject: flags['max-records'],
         }),
       });
       stack = this.own.stack;

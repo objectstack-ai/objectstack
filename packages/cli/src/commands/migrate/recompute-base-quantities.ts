@@ -249,12 +249,12 @@ export default class MigrateRecomputeBaseQuantities extends Command {
         plugins: { audit: true },
         warn: (line) => logger.warn(line),
         walk: ({ engine, apply, rehearsal }) => recomputeBaseQuantities(engine, rehearsal ? QUIET : logger, {
-            object: flags.object,
-            field: flags.field,
-            organizationId: flags.org,
-            apply,
-            maxRecords: flags['max-records'],
-            source: 'os migrate recompute-base-quantities',
+          object: flags.object,
+          field: flags.field,
+          organizationId: flags.org,
+          apply,
+          maxRecords: flags['max-records'],
+          source: 'os migrate recompute-base-quantities',
         }),
       });
       stack = this.own.stack;

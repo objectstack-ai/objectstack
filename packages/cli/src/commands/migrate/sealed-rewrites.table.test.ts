@@ -55,17 +55,25 @@ const NEEDS_NONE: Record<string, string> = {
   apply: 'converts how a column is stored: measured on PostgreSQL, a sealed value reads back the same',
   'multi-value-columns': 'converts how a column is stored: measured on PostgreSQL, a sealed value reads back the same',
   'organization-ownership': 'upgrades a 17.x database, which holds no seal',
-  'owning-companies': 'fills a column that is empty on rows older than the seal',
+  'stored-references/bind': PLATFORM_TABLE,
+  'stored-references/index': NO_RECORD,
 };
 
-const commands = readdirSync(HERE)
+/** [#46314] Rewrites a sealed row with no amendment today. ⛔ Not a place for a new command: this list only gets shorter. */
+const OPEN_GAPS: Record<string, string> = {
+  'owning-companies': 'fills a company column that was sealed empty; a row sealed before the column existed is not affected',
+};
+
+const commands = readdirSync(HERE, { recursive: true, encoding: 'utf8' })
+  .map((file) => file.split('\\').join('/'))
   .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.endsWith('.d.ts'))
   .map((file) => file.slice(0, -'.ts'.length));
 
 describe('every os migrate command and a sealed row', () => {
   it('lists each command once: a new one is added here with its seam, or with why it needs none', () => {
-    const listed = [...Object.values(THROUGH_THE_SEAL).flat(), ...Object.keys(NEEDS_NONE)];
+    const listed = [...Object.values(THROUGH_THE_SEAL).flat(), ...Object.keys(NEEDS_NONE), ...Object.keys(OPEN_GAPS)];
     expect(listed.sort()).toEqual(commands.sort());
+    expect(Object.keys(OPEN_GAPS)).toEqual(['owning-companies']);
   });
 
   it.each(Object.entries(THROUGH_THE_SEAL).flatMap(([seam, names]) => names.map((name) => [name, seam])))(

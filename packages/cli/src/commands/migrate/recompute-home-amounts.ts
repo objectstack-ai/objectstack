@@ -293,13 +293,13 @@ export default class MigrateRecomputeHomeAmounts extends Command {
         plugins: { audit: true },
         warn: (line) => logger.warn(line),
         walk: ({ engine, apply, rehearsal }) => recomputeHomeAmounts(engine, rehearsal ? QUIET : logger, {
-            object: flags.object,
-            field: flags.field,
-            since: flags.since,
-            organizationId: flags.org,
-            apply,
-            maxRecords: flags['max-records'],
-            source: 'os migrate recompute-home-amounts',
+          object: flags.object,
+          field: flags.field,
+          since: flags.since,
+          organizationId: flags.org,
+          apply,
+          maxRecords: flags['max-records'],
+          source: 'os migrate recompute-home-amounts',
         }),
       });
       stack = this.own.stack;

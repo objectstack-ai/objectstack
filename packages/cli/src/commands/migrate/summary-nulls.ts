@@ -282,12 +282,12 @@ export default class MigrateSummaryNulls extends Command {
         databaseUrl: flags['database-url'],
         warn: (line) => logger.warn(line),
         walk: ({ engine, apply, objects, rehearsal }) => backfillSummaryNulls(engine, rehearsal ? QUIET : logger, {
-            apply,
-            objects: objects ?? flags.object,
-            recomputeUndefinedOnEmpty: flags['recompute-undefined-on-empty']
-                // Each half is handed the names of its own objects; the rehearsal before it judged them all.
-                ?.filter((name) => objects === undefined || objects.includes(name.split('.')[0])),
-            maxRecordsPerObject: flags['max-records'],
+          apply,
+          objects: objects ?? flags.object,
+          recomputeUndefinedOnEmpty: flags['recompute-undefined-on-empty']
+              // Each half is handed the names of its own objects; the rehearsal before it judged them all.
+              ?.filter((name) => objects === undefined || objects.includes(name.split('.')[0])),
+          maxRecordsPerObject: flags['max-records'],
         }),
       });
       stack = this.own.stack;

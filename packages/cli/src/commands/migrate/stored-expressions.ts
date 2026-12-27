@@ -246,11 +246,11 @@ export default class MigrateStoredExpressions extends Command {
         databaseUrl: flags['database-url'],
         warn: (line) => logger.warn(line),
         walk: ({ engine, apply, objects, rehearsal }) => backfillStoredExpressions(engine, rehearsal ? QUIET : logger, {
-            apply,
-            objects: objects ?? flags.object,
-            field: flags.field,
-            changed: flags.changed,
-            maxRecordsPerObject: flags['max-records'],
+          apply,
+          objects: objects ?? flags.object,
+          field: flags.field,
+          changed: flags.changed,
+          maxRecordsPerObject: flags['max-records'],
         }),
       });
       stack = this.own.stack;

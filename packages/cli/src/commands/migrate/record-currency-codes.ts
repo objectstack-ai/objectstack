@@ -329,13 +329,13 @@ export default class MigrateRecordCurrencyCodes extends Command {
         databaseUrl: flags['database-url'],
         warn: (line) => logger.warn(line),
         walk: ({ engine, apply, rehearsal }) => backfillRecordCurrencyCodes(engine, rehearsal ? QUIET : logger, {
-            object: flags.object,
-            field: flags.field,
-            code: flags.code,
-            apply,
-            organizationId: flags.org,
-            ...(flags['all-organizations'] ? { allOrganizations: true } : {}),
-            maxRecords: flags['max-records'],
+          object: flags.object,
+          field: flags.field,
+          code: flags.code,
+          apply,
+          organizationId: flags.org,
+          ...(flags['all-organizations'] ? { allOrganizations: true } : {}),
+          maxRecords: flags['max-records'],
         }),
       });
       stack = this.own.stack;
