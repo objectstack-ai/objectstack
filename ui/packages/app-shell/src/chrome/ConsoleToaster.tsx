@@ -387,10 +387,12 @@ export function ConsoleToaster(props: ToasterProps) {
           //
           // NOT split per intent ("errors may persist"): sonner has no per-type
           // duration on `Toaster`, so the only way to say it is a `duration` at
-          // each of the ~100 `toast.error(...)` call sites. The one refusal
-          // that is split is an action's (objectstack#46050): `ActionRunner`
-          // sends it with `duration: Infinity`, so it stays until the person
-          // closes it. `closeButton` gives every toast a manual exit.
+          // each of the ~100 `toast.error(...)` call sites. The refusals
+          // that are split are an action's (objectstack#46050) and those of a
+          // delete, a restore and a screen-flow step (objectstack#46108):
+          // `ActionRunner` and `refusalToast` send them with
+          // `duration: Infinity`, so they stay until the person closes them.
+          // `closeButton` gives every toast a manual exit.
           duration: 4000,
           // objectstack#39802 — the close button's accessible name, in the
           // reader's language: sonner's own default is the English "Close

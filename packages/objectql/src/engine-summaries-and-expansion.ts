@@ -53,6 +53,7 @@ import { rowsSavedTogether, RowsToldApartError, type WriteBeside } from './inser
 import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, hookMatchesObject, hookNamesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
+import { isKernelPackageScope } from './engine-actions.js';
 import { hooksAndFunctionsHost } from './engine-facet-hosts.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
@@ -748,6 +749,11 @@ export class SummariesAndExpansionFacet {
       hooksOn: (event) => hooks.get(event) ?? [],
       readByRules: (except) => ruleReadsOf(this, except).read,
       hasOwnMiddleware: (name) => this.facade.hasObjectMiddleware(name),
+      isPlatformObject: (name) => {
+        if (name.startsWith('sys_')) return true;
+        const owner = this._registry.getObjectOwner(name)?.packageId;
+        return owner !== undefined && isKernelPackageScope(this._registry.getPackage(owner)?.manifest);
+      },
     });
   }
 

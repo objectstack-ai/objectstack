@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const frObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "Version de pièce jointe",
+    pluralLabel: "Versions de pièces jointes",
+    description: "Les fichiers qu’a eus une pièce jointe, une ligne par version",
+    fields: {
+      id: {
+        label: "ID de version de pièce jointe"
+      },
+      attachment_id: {
+        label: "Pièce jointe",
+        help: "La ligne sys_attachment à laquelle appartient cette version"
+      },
+      version_number: {
+        label: "Version",
+        help: "Augmente à partir de 1 au sein d’une même pièce jointe"
+      },
+      file_id: {
+        label: "Fichier",
+        help: "La ligne sys_file qui contient cette version"
+      },
+      file_name: {
+        label: "Nom du fichier"
+      },
+      mime_type: {
+        label: "Type MIME"
+      },
+      size: {
+        label: "Taille (octets)"
+      },
+      uploaded_by: {
+        label: "Téléversé par"
+      },
+      note: {
+        label: "Note",
+        help: "Ce qui a changé dans cette version, écrit par la personne qui l’a envoyée"
+      },
+      created_at: {
+        label: "Créé le"
+      }
+    }
+  },
   sys_file: {
     label: "Fichier système",
     pluralLabel: "Fichiers système",

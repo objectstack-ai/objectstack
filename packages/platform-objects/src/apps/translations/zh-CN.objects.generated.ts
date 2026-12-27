@@ -3543,6 +3543,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "大小（字节）"
       },
+      version_number: {
+        label: "版本",
+        help: "当前文件是第几个版本。上传第二个版本之前为空。"
+      },
       uploaded_by: {
         label: "上传人"
       },

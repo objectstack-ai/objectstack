@@ -3543,6 +3543,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "Tamanho (bytes)"
       },
+      version_number: {
+        label: "Versão",
+        help: "Qual versão é o arquivo atual. Vazio até que uma segunda versão seja enviada."
+      },
       uploaded_by: {
         label: "Enviado por"
       },

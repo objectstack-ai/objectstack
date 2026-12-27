@@ -3543,6 +3543,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "Размер (байт)"
       },
+      version_number: {
+        label: "Версия",
+        help: "Какой версией является текущий файл. Пусто, пока не загружена вторая версия."
+      },
       uploaded_by: {
         label: "Кем загружено"
       },

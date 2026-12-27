@@ -10,7 +10,9 @@
  *
  * SQLite runs always. PostgreSQL and MySQL run where `OS_TEST_POSTGRES_URL` and
  * `OS_TEST_MYSQL_URL` name a server and are a named skip otherwise;
- * `OS_EXPECT_LIVE_DIALECT_MATRIX=1` turns that skip into a failure.
+ * `OS_EXPECT_LIVE_DIALECT_MATRIX=1` turns that skip into a failure. Each live
+ * cell has a database of its own: an import reads every table of the database, so
+ * in a shared one it is refused when another test file drops a table (#46118).
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -21,15 +23,16 @@ import type { Plugin, PluginContext } from '@objectstack/core';
 import { SqlDriver, type SqlDriverConfig } from '@objectstack/driver-sql';
 import { ExternalDatasourceServicePlugin } from '@objectstack/service-datasource';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { ownMysqlDatabase, ownPostgresDatabase, type OwnDatabase } from './live-database.testkit.js';
 
 const DATASOURCE = 'erp_45055';
 const TABLE = 'fed45055_invoices';
 
 /** The digits of the bare `free numeric` column: MySQL gives it its own default, `decimal(10,0)`. */
-const DIALECTS: ReadonlyArray<{ id: string; env?: string; free: object; config(dir: string): SqlDriverConfig }> = [
+const DIALECTS: ReadonlyArray<{ id: string; live?: { env: string; own: typeof ownPostgresDatabase }; free: object; config(at: string): SqlDriverConfig }> = [
   { id: 'sqlite', free: {}, config: (dir) => ({ client: 'better-sqlite3', connection: { filename: join(dir, 'remote.db') }, useNullAsDefault: true, schemaMode: 'external' }) },
-  { id: 'postgres', env: 'OS_TEST_POSTGRES_URL', free: {}, config: () => ({ client: 'pg', connection: process.env.OS_TEST_POSTGRES_URL!, schemaMode: 'external' }) },
-  { id: 'mysql', env: 'OS_TEST_MYSQL_URL', free: { precision: 10, scale: 0 }, config: () => ({ client: 'mysql2', connection: process.env.OS_TEST_MYSQL_URL!, schemaMode: 'external' }) },
+  { id: 'postgres', live: { env: 'OS_TEST_POSTGRES_URL', own: ownPostgresDatabase }, free: {}, config: (url) => ({ client: 'pg', connection: url, schemaMode: 'external' }) },
+  { id: 'mysql', live: { env: 'OS_TEST_MYSQL_URL', own: ownMysqlDatabase }, free: { precision: 10, scale: 0 }, config: (url) => ({ client: 'mysql2', connection: url, schemaMode: 'external' }) },
 ];
 
 /** The driver under the datasource's own name, which is how the engine resolves a plugin-registered one. */
@@ -38,16 +41,18 @@ class RemoteDriver extends SqlDriver {
 }
 
 for (const dialect of DIALECTS) {
-  if (dialect.env && !process.env[dialect.env]) {
+  const { live } = dialect;
+  if (live && !process.env[live.env]) {
     const declare = process.env.OS_EXPECT_LIVE_DIALECT_MATRIX === '1' ? it : it.skip;
-    declare(`[#45055] ${dialect.id}: ${dialect.env} names no server, the cell did not run`, () => {
-      expect.fail(`OS_EXPECT_LIVE_DIALECT_MATRIX=1 but ${dialect.env} is unset`);
+    declare(`[#45055] ${dialect.id}: ${live.env} names no server, the cell did not run`, () => {
+      expect.fail(`OS_EXPECT_LIVE_DIALECT_MATRIX=1 but ${live.env} is unset`);
     });
     continue;
   }
 
   describe(`[#45055] a writable imported table keeps to the digits of its columns: ${dialect.id}`, () => {
     const dir = mkdtempSync(join(tmpdir(), 'fed-45055-'));
+    let database: OwnDatabase | undefined;
     let remote: SqlDriver;
     let stack: VerifyStack;
     let token = '';
@@ -72,9 +77,9 @@ for (const dialect of DIALECTS) {
     };
 
     beforeAll(async () => {
-      remote = new RemoteDriver(dialect.config(dir));
+      if (live) database = await live.own(process.env[live.env]!, import.meta.url);
+      remote = new RemoteDriver(dialect.config(database?.url ?? dir));
       await remote.connect();
-      await raw(`DROP TABLE IF EXISTS ${TABLE}`);
       await raw(`CREATE TABLE ${TABLE} (id varchar(40) NOT NULL PRIMARY KEY, title varchar(40), amount numeric(12,2), whole numeric(10,0), free numeric, qty integer)`);
       const driverPlugin: Plugin = {
         name: 'com.dogfood.driver-erp-45055',
@@ -96,9 +101,9 @@ for (const dialect of DIALECTS) {
     }, 180_000);
 
     afterAll(async () => {
-      try { await raw(`DROP TABLE ${TABLE}`); } catch { /* the server is the runner's */ }
       await stack?.stop?.();
       await remote?.disconnect().catch(() => undefined);
+      await database?.drop();
       rmSync(dir, { recursive: true, force: true });
     });
 

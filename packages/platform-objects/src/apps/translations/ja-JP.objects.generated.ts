@@ -3543,6 +3543,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "サイズ（バイト）"
       },
+      version_number: {
+        label: "バージョン",
+        help: "現在のファイルが何番目のバージョンか。2 番目のバージョンがアップロードされるまでは空です。"
+      },
       uploaded_by: {
         label: "アップロード者"
       },

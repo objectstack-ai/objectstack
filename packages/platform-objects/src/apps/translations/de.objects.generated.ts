@@ -3543,6 +3543,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "Größe (Bytes)"
       },
+      version_number: {
+        label: "Version",
+        help: "Welche Version die aktuelle Datei ist. Leer, bis eine zweite Version hochgeladen wird."
+      },
       uploaded_by: {
         label: "Hochgeladen von"
       },

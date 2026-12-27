@@ -3543,6 +3543,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "크기(바이트)"
       },
+      version_number: {
+        label: "버전",
+        help: "현재 파일이 몇 번째 버전인지 나타냅니다. 두 번째 버전을 업로드하기 전에는 비어 있습니다."
+      },
       uploaded_by: {
         label: "업로드한 사람"
       },

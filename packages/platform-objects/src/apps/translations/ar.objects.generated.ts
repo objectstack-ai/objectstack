@@ -3543,6 +3543,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "الحجم (بايت)"
       },
+      version_number: {
+        label: "الإصدار",
+        help: "رقم إصدار الملف الحالي. يبقى فارغًا حتى يُرفع إصدار ثانٍ."
+      },
       uploaded_by: {
         label: "رفعه"
       },

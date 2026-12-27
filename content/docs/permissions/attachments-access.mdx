@@ -296,6 +296,9 @@ record, and issue a **short-lived signed URL**:
 | `AUTH_REQUIRED` | 401 | Anonymous download of any file not marked `acl: 'public_read'` (see below), or a credential the organization wall refuses |
 | `ATTACHMENT_DOWNLOAD_DENIED` | 403 | The caller is neither the file's owner nor able to read any record it is attached to |
 
+A file that is an old version of an attachment is judged by the record that
+attachment is on, as the current file is.
+
 **The 401 is the generic "unauthenticated" answer, and it has always covered
 more than a missing credential** — an unknown, revoked or expired API key reads
 the same way. Under a wall-enforcing
@@ -355,7 +358,9 @@ can be shared across records). Reclamation is handled by the platform LifecycleS
 reap guards:
 
 - **`sys_file`** — when the last `sys_attachment` referencing an
-  attachments-scope file is deleted, the file is tombstoned; a reap guard
+  attachments-scope file is deleted, the file is tombstoned, unless an
+  attachment version names it (a `sys_attachment_version` row, which counts as a
+  reference and goes with its attachment); a reap guard
   re-verifies zero references at sweep time and deletes the storage bytes
   before the row is reaped (abandoned `pending` uploads are reaped too).
   **A tombstone is recoverable state, not a delete — and every reader treats it

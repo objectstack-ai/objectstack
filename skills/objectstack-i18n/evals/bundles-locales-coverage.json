@@ -253,6 +253,18 @@
         "must_not_contain": [],
         "must_not_contain_in_code": ["vip_desk: {", "vip_desk:{", "\"vip_desk\": {", "'vip_desk': {", "queues.vip_desk"]
       }
+    },
+    {
+      "id": 24,
+      "prompt": "Our flow `expense_approval` has one approval step, node id `finance_review`, with `behavior: 'per_group'`. Its `approvers` are `{ type: 'position', value: 'finance_manager', group: 'finance' }` and `{ type: 'expression', value: 'record.cost_center_ids', resolveAs: 'department', group: 'cost_center' }`. The step sets `onEmptyApprovers: 'fallback'`, and its `fallbackApprovers` hold `{ type: 'position', value: 'cfo', group: 'executive' }`. Our zh-Hans bundle already translates the step's label, yet Chinese approvers read `finance` and `executive` beside the approvers and on the sign-off tallies of a request; they should read 财务 and 管理层. A colleague asks us to ship 成本中心 for `cost_center` in the same place. Write what the bundle gains, and answer the colleague.",
+      "expected_output": "The zh-Hans `TranslationData` gains `groups` under the step's own `approvals` key, each group keyed by the text the flow writes in an approver's `group`: `flows: { expense_approval: { approvals: { finance_review: { groups: { finance: '财务', executive: '管理层' } } } } }`, beside the `label` already there. Each value is a plain string, not an object with a `label`. `executive` has a key although only a `fallbackApprovers` entry carries it: the request opens on those approvers when the first list resolves to nobody. `cost_center` has no key. An `expression` approver with `resolveAs: 'department'` forms one group per department it returns, so the written text names none of them, and `os validate` refuses a `groups` key that names no group of the step. The colleague is told that no bundle key reaches those groups. It does not write the names under `nodes`, `screens` or `messages`, and it does not key a group by its Chinese name.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["finance_review"],
+        "must_contain_any": [["groups: {", "groups:{", "\"groups\": {", "approvals.finance_review.groups"], ["finance: '", "finance: \"", "\"finance\": \"", "groups.finance"], ["executive: '", "executive: \"", "\"executive\": \"", "groups.executive"]],
+        "must_not_contain": [],
+        "must_not_contain_in_code": ["cost_center: '", "cost_center: \"", "\"cost_center\": \"", "'cost_center': '", "groups.cost_center", "finance: {", "finance:{", "\"finance\": {"]
+      }
     }
   ]
 }
