@@ -73,6 +73,7 @@ import {
   STANDARD_UNITS,
   UNIT_DIMENSIONS,
   UNIT_DIMENSION_BASE_CODES,
+  isExpressionEnvelopeDefault,
   isMultiValueField,
   standardUnitName,
   type UnitDimension,
@@ -82,7 +83,7 @@ import type { ISecurityService, SecurityContext } from '@objectstack/spec/contra
 // From core, where they live, not through `./export-format.js`'s re-export:
 // that module reads `templateText` from here (#24945), and the two modules do
 // not import each other.
-import { buildFieldMetaMap, isEmptyForRequired, type ExportFieldMeta } from '@objectstack/core';
+import { buildFieldMetaMap, isEmptyForRequired, missingRequiredParts, type ExportFieldMeta } from '@objectstack/core';
 import { loadExcelJs, type Workbook, type Worksheet } from './xlsx-module.js';
 
 // ── the column rule ─────────────────────────────────────────────────
@@ -281,6 +282,19 @@ function isEmptyAfterDefault(def: TemplateFieldDef): boolean {
 }
 
 /**
+ * Whether the default an insert fills a blank address with is itself refused,
+ * because it leaves out a part `requiredParts` lists. The parts are judged by
+ * `missingRequiredParts` of `@objectstack/core`, the rule the insert itself
+ * asks. An expression default is evaluated at insert time, so its envelope is
+ * not an address to judge.
+ */
+function defaultMissesRequiredPart(def: TemplateFieldDef): boolean {
+  const value = templateInsertDefault(def);
+  if (!Array.isArray(def.requiredParts) || isExpressionEnvelopeDefault(value)) return false;
+  return missingRequiredParts({ type: valueShapeDef(def).type, requiredParts: def.requiredParts }, value).length > 0;
+}
+
+/**
  * Whether a column is marked required (`*`) in the template: exactly when an
  * insert that leaves it blank is refused. So a `required` field is NOT marked
  * when the engine fills it from a default ({@link templateInsertDefault}:
@@ -289,11 +303,14 @@ function isEmptyAfterDefault(def: TemplateFieldDef): boolean {
  * reachable here only through an explicit `?fields=`). A default the required
  * check itself counts as empty (`''`, `[]` on a multi-valued field, or an address
  * with no filled part) fills nothing, so its field stays marked.
+ *
+ * An address is also marked when its default leaves out a part `requiredParts`
+ * lists ({@link defaultMissesRequiredPart}). The insert refuses that default
+ * whatever the field's own `required` says, so an optional field is marked too.
  */
 export function isTemplateRequired(def: TemplateFieldDef | undefined): boolean {
-  if (def?.required !== true) return false;
-  if (def.system === true || def.readonly === true || def.type === 'autonumber') return false;
-  return isEmptyAfterDefault(def);
+  if (!def || def.system === true || def.readonly === true || def.type === 'autonumber') return false;
+  return (def.required === true && isEmptyAfterDefault(def)) || defaultMissesRequiredPart(def);
 }
 
 // ── the code columns: units and currencies ──────────────────────────

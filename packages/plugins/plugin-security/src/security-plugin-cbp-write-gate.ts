@@ -86,6 +86,12 @@
  * and every shape the gate judges reaches its masters through that walk, so
  * each follows by construction. A detail that does not declare it is answered
  * byte for byte as before.
+ *
+ * [#45973] A by-id write whose READ question comes back empty reads the
+ * caller's own detail once more, as the system: a transaction that deleted the
+ * detail together with its master between the gate's two reads is answered
+ * `404 RECORD_NOT_FOUND` of the detail, not a refusal
+ * ({@link masterReadFoundNoRow}).
  */
 
 import type { SecurityPlugin } from './security-plugin.js';
@@ -176,6 +182,21 @@ export function masterGateRefusalUserCopyOf(
   const named = MASTER_DENIAL_NAMED_MASTER.get(e);
   if (!named) return undefined;
   return { question: MASTER_DENIAL_QUESTION.get(e) ?? 'edit', master: named.master };
+}
+
+/**
+ * [#45973] Is `e` this gate's refusal of a READ question whose read came back
+ * EMPTY: the master row is hidden from the principal, or absent (#7505, one
+ * answer)? Only {@link assertMasterRowReadable} raises it. A read that was
+ * REFUSED is the `object_permission` leg and answers no, as does every refusal
+ * of an EDIT question.
+ */
+function masterReadFoundNoRow(e: unknown): boolean {
+  return (
+    e instanceof PermissionDeniedError &&
+    MASTER_EDIT_DENIAL_LEG.get(e) === 'row_level_security' &&
+    MASTER_DENIAL_QUESTION.get(e) === 'read'
+  );
 }
 
 /**
@@ -579,6 +600,33 @@ async function judgeControlledByParentWrite(
     return denial;
   };
 
+  let detailRecordId: unknown;
+  /** The stored detail row a by-id write addresses, for the walk and the owner leg below; `null` on every other shape. */
+  let detailRow: Record<string, unknown> | null = null;
+
+  // The walk of a master this write involves: the stored one (an insert's: the
+  // one its body names), or another one the body of an update names.
+  //
+  // [#45973] Its READ question may come back empty because a transaction
+  // deleted the master, and the detail with it, after this pass read the
+  // detail. A hidden and an absent master stay one answer (#7505), so what is
+  // asked is the caller's OWN detail, once more, as the system. Gone, it is
+  // answered as the first read answers a row that is not there, and nothing is
+  // said about the master. Still there, the refusal stands as raised. Every
+  // other refusal, and a write that addresses no stored row (an insert, a
+  // predicate write), costs no read. A store fault on this read propagates.
+  const assertInvolvedMaster = async (id: unknown): Promise<void> => {
+    try {
+      await this.assertControlledByParentChainEditable(
+        permissionSets, object, rel, id, context, opCtx, masterEditDenied, denyMasterEdit,
+      );
+    } catch (e) {
+      if (detailRow === null || !masterReadFoundNoRow(e)) throw e;
+      if (await this.readRowById(object, detailRecordId, { isSystem: true })) throw e;
+      throw new DetailRecordNotFoundError(object, operation, detailRecordId);
+    }
+  };
+
   // [ADR-0055 §3 · #25044] Every master the write involves is asked, not one
   // of them. A body that names a master reference involves that master too,
   // so once the masters `judged` (the stored ones) have been asked, the SAME
@@ -614,17 +662,12 @@ async function judgeControlledByParentWrite(
       throw new MasterReferenceMissingError(object, operation, rel.fk);
     }
     if (judged.includes(named)) return;
-    await this.assertControlledByParentChainEditable(
-      permissionSets, object, rel, named, context, opCtx, masterEditDenied, denyMasterEdit,
-    );
+    await assertInvolvedMaster(named);
   };
 
   // Resolve the master id: from the incoming body on insert, else from the
   // target row (read as system — we only need its FK value).
   let masterId: unknown;
-  let detailRecordId: unknown;
-  /** The stored detail row a by-id write addresses, for the owner leg below; `null` on every other shape. */
-  let detailRow: Record<string, unknown> | null = null;
   if (operation === 'insert') {
     const data = opCtx.data;
     if (Array.isArray(data)) {
@@ -900,9 +943,7 @@ async function judgeControlledByParentWrite(
     }
   }
 
-  await this.assertControlledByParentChainEditable(
-    permissionSets, object, rel, masterId, context, opCtx, masterEditDenied, denyMasterEdit,
-  );
+  await assertInvolvedMaster(masterId);
   // [#25044] An insert's master was read from its body, so it is the one
   // just asked and is not asked again.
   await askBodyNamedMaster([masterId]);
