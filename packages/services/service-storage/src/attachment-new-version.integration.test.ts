@@ -323,6 +323,7 @@ describe('a new version of an attachment, at the completion door', () => {
   });
 
   it('version 101 removes version 1 and tombstones its file', async () => {
+    expect(MAX_ATTACHMENT_VERSIONS).toBe(100);
     const { attachmentId, first } = await attached();
     await fillTo(attachmentId, first, MAX_ATTACHMENT_VERSIONS);
     const upload = await seed('past');
@@ -439,7 +440,7 @@ describe.each([
             },
           });
           const a = newVersion(ALICE, attachmentId, fileA);
-          await atA.reached;
+          await Promise.race([atA.reached, a]);
           const b = newVersion(BOB, attachmentId, fileB);
           // B may be refused before it gets to its hold.
           await Promise.race([atB.reached, b]);
@@ -453,6 +454,23 @@ describe.each([
       }
     }, 60_000);
   } else {
+    it('an attachment that came back to the file a call read, at another version, is refused to that call', async () => {
+      const { attachmentId } = await starting(true);
+      const current = String((await attachmentRow(attachmentId))?.file_id);
+      const upload = await seed('late');
+      const real = stack.engine.transaction.bind(stack.engine) as (...args: any[]) => Promise<unknown>;
+      vi.spyOn(stack.engine, 'transaction').mockImplementationOnce((async (...args: any[]) => {
+        // Version 9 names the file of version 2 again.
+        await stack.engine.insert(VERSION, { attachment_id: attachmentId, version_number: 9, file_id: current, file_name: 'back.docx' }, { context: { isSystem: true, tenantId: ORG } });
+        await stack.engine.update('sys_attachment', { version_number: 9 }, { where: { id: attachmentId }, context: SYS });
+        return real(...args);
+      }) as never);
+      expect(refusal(await newVersion(ALICE, attachmentId, upload))).toEqual({ status: 409, code: 'ATTACHMENT_VERSION_CHANGED' });
+      expect(await attachmentRow(attachmentId)).toMatchObject({ file_id: current, version_number: 9 });
+      expect(await numbersOf(attachmentId)).toEqual([1, 2, 9]);
+      expect(await statusOf(upload)).toBe('pending');
+    });
+
     it.each([false, true])('two completions that read the same version: the second to write is refused (versioned: %s)', async (versioned) => {
       // One connection writes at a time here, so the only place to meet is
       // between the reads of one call and its transaction.
