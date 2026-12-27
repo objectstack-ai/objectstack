@@ -100,7 +100,7 @@ import {
     refuseUnreadableFlowStartRecords,
     type FlowStartRecordKeys,
 } from '../action-execution.js';
-import { withShippedActions } from '../shipped-action-declarations.js';
+import { withShippedFlowStarters } from '../shipped-action-declarations.js';
 // [#43185] The records a screen's answer names, read as the caller at resume.
 import { isRunReadyToContinue, READY_TO_CONTINUE_MESSAGE } from '../run-ready-to-continue.js';
 import { refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
@@ -3406,9 +3406,9 @@ async function resolveSlotAsActionsDoorReads(
  * listing reports a loader that failed and answers the other loaders' rows,
  * and those rows are what is judged.
  *
- * [ADR-0109 A9 G-a] Beside them stand the actions the enabled packages ship,
- * read from the registry: a confirmation one of them declares is its package's
- * rule, and a customization drops none ({@link withShippedActions}).
+ * [ADR-0109 A9 G-a] Beside them stand the actions by which the enabled packages
+ * ship a confirmation with a flow, read from the registry: it is its package's
+ * rule, and a customization drops none ({@link withShippedFlowStarters}).
  *
  * The declared-endpoint door reads the same rows, through
  * `HttpDispatcher.flowStartActionDeclarations` (`../endpoint-executor.ts`), so
@@ -3426,7 +3426,7 @@ export async function servedActionDeclarations(
         const objects = await readMergedItems(protocol, 'object');
         const actions = await readMergedItems(protocol, 'action');
         const merged = await collectActionDeclarations(deps, undefined, objects, actions);
-        return withShippedActions(merged, (await engineOf())?.registry);
+        return withShippedFlowStarters(merged, (await engineOf())?.registry);
     }
     const rows: Array<{ action: unknown; objectName: string }> = [];
     // The engine the `/actions` door's `getObjectQL` reads. A slot that no step
@@ -3445,7 +3445,7 @@ export async function servedActionDeclarations(
         const actions: unknown[] = typeof metadata.loadMany === 'function' ? (await metadata.loadMany('action')) ?? [] : [];
         rows.push(...await collectActionDeclarations(deps, undefined, objects, actions));
     }
-    return withShippedActions(rows, registry);
+    return withShippedFlowStarters(rows, registry);
 }
 
 /**

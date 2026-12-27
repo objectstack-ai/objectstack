@@ -96,7 +96,7 @@ interface Harness {
     noGetFlow?: boolean;
     /**
      * The gated action is what a package ships, and a declared customization of it, which starts
-     * {@link OTHER_FLOW}, is in force: `served` by the listing, or `withheld` from every one.
+     * {@link OTHER_FLOW}, is in force: `served` by the merged listing, or `withheld` from it. The registry holds both.
      */
     customized?: 'served' | 'withheld';
 }
@@ -122,11 +122,12 @@ function makeDoors(opts: Harness = {}) {
         },
     };
     const action = customized ? { ...shipped, target: OTHER_FLOW, _packageId: BASE, overrides: { package: BASE } } : shipped;
+    const listed = customized ? [{ ...shipped, _packageId: BASE }, action] : [action];
     const served = customized === 'withheld' ? [] : [action];
     const objectDef = { name: OBJECT, actions: source === 'object' ? served : [] };
     const standalone = source === 'standalone' ? served : [];
     const registryItems = (type: string): unknown[] =>
-        type === 'object' ? [{ name: OBJECT, actions: [] }] : type === 'action' ? [action] : [];
+        type === 'object' ? [{ name: OBJECT, actions: [] }] : type === 'action' ? listed : [];
     const schemaOf = (n: string) => (n === OBJECT ? objectDef : undefined);
     const ql: any = {
         executeAction: vi.fn(async () => ({ ran: 'script' })),
@@ -134,7 +135,7 @@ function makeDoors(opts: Harness = {}) {
         registry: {
             getObject: schemaOf,
             getItem: () => undefined,
-            getPackageOwnActions: (name: string, packageId: string) => (name === GATED_ACTION && packageId === BASE ? [shipped] : []),
+            getPackageOwnActions: (name: string, packageId: string) => (name === GATED_ACTION && packageId === BASE ? listed.slice(0, 1) : []),
             ...(source === 'registry' || customized ? { listItems: registryItems } : {}),
         },
         find: vi.fn(async () => []),
@@ -220,9 +221,9 @@ describe('an AI service account does not start, by name, a flow that a confirmat
             });
         }
 
-        for (const customized of ['served', 'withheld'] as const) for (const source of ['object', 'standalone', 'merged', 'registry'] as const) {
-            it(`${route}: the confirmation a package's action declares stays with its flow under a customization that starts another (${customized}, ${source} listing)`, async () => {
-                const { trigger, execute } = makeDoors({ source, customized });
+        for (const customized of ['served', 'withheld'] as const) {
+            it(`${route}: the confirmation a package's action declares stays with its flow under a customization that starts another (${customized})`, async () => {
+                const { trigger, execute } = makeDoors({ source: 'merged', customized });
 
                 expectConfirmationRefusal(await trigger(route, ACCOUNT_EC, { confirm: true }), execute);
             });

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The actions the enabled packages ship, beside the ones an environment serves
- * (ADR-0109 A9 G-a, ADR-0151 D3 rule 3).
+ * The confirmations the enabled packages ship with a flow, beside the action
+ * declarations an environment serves (ADR-0109 A9 G-a, ADR-0151 D3 rule 3).
  *
  * A confirmation a package's action declares is a rule of that package, and it
  * travels with the flow the action starts (`flow-start-admission.ts`, rule 2b).
@@ -12,45 +12,46 @@
  * drawn, listed and run as it is served.
  */
 
+import { isCodeArtifactBody } from '@objectstack/metadata-core';
 import { standaloneActionOwnerKey } from '@objectstack/objectql';
-import type { FlowStartActionDeclaration } from './flow-start-admission.js';
+import { startsFlowOnConfirmation, type FlowStartActionDeclaration } from './flow-start-admission.js';
 
-/** What is read of a registry: every action and object it holds for the enabled packages, and each as its package shipped it. */
+interface Contribution { packageId?: string; definition?: { actions?: unknown; _provenance?: unknown } }
+
+/** What is read of a registry. */
 interface ShippedActionSource {
     listItems?(type: string): unknown[];
     getPackageOwnActions?(name: string, packageId: string): unknown[];
-    getArtifactItem?(type: string, name: string): unknown;
-    isActionWithheldByDisabledPackage?(action: unknown): boolean;
+    getObjectContributors?(name: string): Contribution[];
+    isPackageDisabled?(packageId?: string): boolean;
 }
 
-interface Named { name?: unknown; _packageId?: unknown; actions?: unknown }
-
 /**
- * `rows`, followed by every action an enabled package ships, as a standalone
- * item or inside an object. One that launches into a disabled package is left
- * out, as a served one is.
+ * `rows`, followed by every action that asks a confirmation and starts a flow
+ * ({@link startsFlowOnConfirmation}) which an enabled code package ships, as an
+ * item of its own or inside an object. The state of the package that ships it
+ * decides, and nothing else does: not what is served in its place, nor what it
+ * launches into.
  *
  * A registry read that throws travels, so the caller refuses. A host with no
  * registry, or one that holds no such listing, ships nothing this can read:
  * `rows` alone are judged there.
  */
-export function withShippedActions(rows: readonly FlowStartActionDeclaration[], registry: unknown): FlowStartActionDeclaration[] {
+export function withShippedFlowStarters(rows: readonly FlowStartActionDeclaration[], registry: unknown): FlowStartActionDeclaration[] {
     const source = registry as ShippedActionSource | null | undefined;
     const shipped: FlowStartActionDeclaration[] = [];
-    const add = (action: unknown, objectName: string): void => {
-        if (source?.isActionWithheldByDisabledPackage?.(action) !== true) shipped.push({ action, objectName });
-    };
-    const read = new Set<string>();
-    for (const { name, _packageId: packageId } of (source?.listItems?.('action') ?? []) as Named[]) {
-        const key = `${String(packageId)}\u0000${String(name)}`;
-        if (typeof name !== 'string' || typeof packageId !== 'string' || read.has(key)) continue;
-        read.add(key);
-        for (const own of source?.getPackageOwnActions?.(name, packageId) ?? []) add(own, standaloneActionOwnerKey(own));
+    // The listing holds a stored row beside the action it stands over, both under the package's id.
+    for (const action of source?.listItems?.('action') ?? []) {
+        if (!startsFlowOnConfirmation(action) || !isCodeArtifactBody(action)) continue;
+        const { name, _packageId } = action as { name: string; _packageId: string };
+        if (source?.getPackageOwnActions?.(name, _packageId).includes(action)) shipped.push({ action, objectName: standaloneActionOwnerKey(action) });
     }
-    for (const { name } of (source?.listItems?.('object') ?? []) as Named[]) {
-        if (typeof name !== 'string') continue;
-        const actions = (source?.getArtifactItem?.('object', name) as Named | null | undefined)?.actions;
-        for (const own of Array.isArray(actions) ? actions : []) add(own, name);
+    for (const { name } of (source?.listItems?.('object') ?? []) as Array<{ name: string }>) {
+        for (const { packageId, definition } of source?.getObjectContributors?.(name) ?? []) {
+            if (!Array.isArray(definition?.actions) || source?.isPackageDisabled?.(packageId) === true) continue;
+            if (!isCodeArtifactBody({ _packageId: packageId, _provenance: definition._provenance })) continue;
+            for (const action of definition.actions) if (startsFlowOnConfirmation(action)) shipped.push({ action, objectName: name });
+        }
     }
     return [...rows, ...shipped];
 }

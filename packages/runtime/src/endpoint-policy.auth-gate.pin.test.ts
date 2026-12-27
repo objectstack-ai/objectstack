@@ -137,8 +137,8 @@ const GATED_STARTER = {
 };
 
 /** [ADR-0109 A9 G-a] An action its package ships on an object, and the declared customization of it, which starts another flow. */
-const SHIPPED_STARTER = { ...GATED_STARTER, name: 'escalate_from_record', objectName: 'showcase_inquiry' };
 const STARTER_PACKAGE = 'com.showcase.inquiries';
+const SHIPPED_STARTER = { ...GATED_STARTER, name: 'escalate_from_record', objectName: 'showcase_inquiry', _packageId: STARTER_PACKAGE };
 const CUSTOMIZED_STARTER = { ...SHIPPED_STARTER, target: 'showcase_inquiry_other', overrides: { package: STARTER_PACKAGE } };
 
 const TASK_ROWS = [{ id: 'tsk_1', name: 'gate-pin-row-marker', status: 'open' }];
@@ -172,7 +172,7 @@ const observed = {
     actionListReads: 0,
     /** The standalone action listing throws. */
     failActionList: false,
-    /** The standalone action listing, when not {@link GATED_STARTER} alone. */
+    /** The protocol's merged action listing; while unset the host has none, and the metadata service's is read. */
     actionList: undefined as unknown[] | undefined,
 };
 
@@ -188,7 +188,7 @@ function fakeMetadataPlugin(): Plugin {
                     if (type !== 'action') return [];
                     observed.actionListReads++;
                     if (observed.failActionList) throw new Error('action listing unavailable');
-                    return observed.actionList ?? [GATED_STARTER];
+                    return [GATED_STARTER];
                 },
                 matchEndpoint: async (q: { path: string; method: string }): Promise<ApiEndpointMatch | undefined> => {
                     const hit = DECLARED.find(
@@ -228,7 +228,7 @@ function servicesPlugin(): Plugin {
                 registry: {
                     getObject: () => null,
                     getRegisteredTypes: () => [],
-                    listItems: (type: string) => (type === 'action' ? [{ ...SHIPPED_STARTER, _packageId: STARTER_PACKAGE }] : []),
+                    listItems: (type: string) => (type === 'action' && observed.actionList ? [SHIPPED_STARTER] : []),
                     getPackageOwnActions: (name: string, packageId: string) =>
                         name === SHIPPED_STARTER.name && packageId === STARTER_PACKAGE ? [SHIPPED_STARTER] : [],
                 },
@@ -265,6 +265,12 @@ function servicesPlugin(): Plugin {
                         return TASK_ROWS;
                     }
                     return [];
+                },
+            });
+            ctx.registerService('protocol', {
+                get getMetaItems() {
+                    const items = observed.actionList;
+                    return items && (async ({ type }: { type: string }) => ({ type, items: type === 'action' ? items : [] }));
                 },
             });
             ctx.registerService('automation', {

@@ -718,7 +718,10 @@ describe('[ADR-0146 D9] a declared customization is the action in force wherever
         // [ADR-0109 A9 G-a, ADR-0151 D3 rule 3] What an AI service account's start of a flow by name is judged by.
         it('the confirmation a package\'s action declares stays with the flow it starts, in every state of its customization, after a restart too, and goes with its package', async () => {
             const FLOW = 'shipped_flow', NEIGHBOUR = { id: SIDE, name: 'side', namespace: 'side', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' }, flows: [{ name: 'side_flow', label: 'Side', type: 'autolaunched', nodes: [], edges: [] }] };
-            const shipped = [NEIGHBOUR, ...packages('2.0.0', { type: 'flow', target: FLOW, body: undefined, ai: { exposed: true, description: 'Starts the shipped flow, for this test of its confirmation.', requiresConfirmation: true } })];
+            const shipped: any[] = [NEIGHBOUR, ...packages('2.0.0', { type: 'flow', target: FLOW, body: undefined, ai: { exposed: true, description: 'Starts the shipped flow, for this test of its confirmation.', requiresConfirmation: true } })];
+            // Written inside the app's own object alone: no item of its own, and no name of the object on it.
+            const inline = { name: 'shop_inline', label: 'Inline', type: 'flow', target: FLOW, ai: { exposed: true, description: 'Starts the shipped flow from inside the object, for this test.', requiresConfirmation: true } };
+            shipped.find(({ id }) => id === APP).objects[0].actions.push(inline);
             const onObjects = BOUND.filter(({ on }) => on !== NONE);
             const expectGated = async (at: Rig, state: string, by: readonly Bound[] = onObjects) => {
                 const rows = await at.dispatcher.flowStartActionDeclarations({ request: {}, environmentId: 'env_local', executionContext: MEMBER } as any);
@@ -726,6 +729,7 @@ describe('[ADR-0146 D9] a declared customization is the action in force wherever
                     const own = rows.filter(({ action, objectName }) => (action as any).name === each.name && objectName === each.on);
                     expect(confirmationGatedStarterOf(own, FLOW) !== undefined, `${state}, ${each.name}`).toBe(by.includes(each));
                 }
+                expect(rows.some(({ action }) => (action as any).name === inline.name), `${state}, ${inline.name}`).toBe(by.some(({ pkg }) => pkg === APP));
             };
             const served = async (at: Rig) => (await at.protocol.getMetaItems({ type: 'action' })).items.map(({ name }: { name: string }) => name).filter((name: string) => onObjects.some((each) => each.name === name)).sort();
             const at = await customized(environmentId, 'installed');
