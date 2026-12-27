@@ -81,12 +81,14 @@ export function readCommentBlocks(source: string): CommentBlock[] {
 }
 
 /**
- * Where a mark of `size` stars opened before `from` closes on its line, or -1.
+ * Where a mark of `size` stars opened before `from` closes on its line, or -1,
+ * and `end`, how far the text was read to answer that.
  * Stars inside a code span are the code's. A single star closes only right
  * after a character (`2 * 3 * 4` is no mark), and never as half of a `**`.
  */
-function closingStars(text: string, from: number, size: 1 | 2, lastTick: number): number {
-  for (let i = from; i < text.length && text[i] !== '\n'; i++) {
+function closingStars(text: string, from: number, size: 1 | 2, lastTick: number): { close: number; end: number } {
+  let i = from;
+  for (; i < text.length && text[i] !== '\n'; i++) {
     if (text[i] === '`' && i < lastTick) {
       i = text.indexOf('`', i + 1);
       continue;
@@ -98,20 +100,38 @@ function closingStars(text: string, from: number, size: 1 | 2, lastTick: number)
     if (size === 2 ? run >= 2 : run !== 2 && !isSpace(text[i - 1])) {
       // `***both***`: the outer mark takes the run's last stars.
       const close = end - size;
-      if (text.slice(from, close).trim() !== '') return close;
+      if (text.slice(from, close).trim() !== '') return { close, end };
     }
     i = end - 1;
   }
-  return -1;
+  return { close: -1, end: i };
 }
+
+/**
+ * How many bold and italic marks may sit inside one another. Within the
+ * innermost one a star is text, so a line reads in time linear in its length
+ * and what is drawn from it is never deeper than this.
+ */
+const MAX_MARK_DEPTH = 10;
 
 /** Running text cut into plain, code, bold and italic pieces. */
 export function readCommentInline(text: string): CommentInlineNode[] {
+  return readInline(text, 0);
+}
+
+/** {@link readCommentInline} of a text that sits inside `depth` marks. */
+function readInline(text: string, depth: number): CommentInlineNode[] {
   const nodes: CommentInlineNode[] = [];
   const lastTick = text.lastIndexOf('`');
   let plain = 0;
   // The line end up to which a mark of 1 or 2 stars is known not to close.
   const openUntil = { 1: -1, 2: -1 };
+  // How far a failed search for each mark's close has read, by whether the
+  // backticks before its start are even or odd in number. Two searches that
+  // start alike skip the same code spans, so one that starts within what
+  // another has read ends where that one did.
+  const readTo = { 1: [-1, -1], 2: [-1, -1] };
+  let ticksBefore: 0 | 1 = 0;
   const take = (upTo: number, node: CommentInlineNode, next: number) => {
     if (upTo > plain) nodes.push({ kind: 'text', text: text.slice(plain, upTo) });
     nodes.push(node);
@@ -126,10 +146,11 @@ export function readCommentInline(text: string): CommentInlineNode[] {
         i = close + 1;
         continue;
       }
+      ticksBefore = ticksBefore === 0 ? 1 : 0;
       i += 1;
       continue;
     }
-    if (text[i] !== '*') {
+    if (text[i] !== '*' || depth >= MAX_MARK_DEPTH) {
       i += 1;
       continue;
     }
@@ -138,12 +159,13 @@ export function readCommentInline(text: string): CommentInlineNode[] {
     const size = run >= 2 ? 2 : 1;
     const from = i + size;
     if (i > openUntil[size] && (size === 2 || !isSpace(text[from]))) {
-      const close = closingStars(text, from, size, lastTick);
+      const { close, end } = from <= readTo[size][ticksBefore] ? { close: -1, end: -1 } : closingStars(text, from, size, lastTick);
       if (close >= 0) {
-        take(i, { kind: size === 2 ? 'bold' : 'italic', children: readCommentInline(text.slice(from, close)) }, close + size);
+        take(i, { kind: size === 2 ? 'bold' : 'italic', children: readInline(text.slice(from, close), depth + 1) }, close + size);
         i = close + size;
         continue;
       }
+      readTo[size][ticksBefore] = Math.max(readTo[size][ticksBefore], end);
       const lineEnd = text.indexOf('\n', from);
       openUntil[size] = lineEnd < 0 ? text.length : lineEnd;
     }

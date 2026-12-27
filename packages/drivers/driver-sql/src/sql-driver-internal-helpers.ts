@@ -196,6 +196,18 @@ export class InternalHelpersFacet {
    * (`fixedInnerReadPredicates`), every value bound. On Oracle, which stores
    * `''` as NULL, the guard is `IS NOT NULL` alone.
    *
+   * - **PostgreSQL's spelling of `record_id <> ''` (#45995).** There the guard's
+   *   second half is `NULLIF(record_id, ?) = record_id`: true for the same rows,
+   *   with the same one bound value. It is spelled so for the planner. PostgreSQL
+   *   tests `id IN (SELECT …)` against a hash table only while it expects the ids
+   *   to fit in `work_mem` times `hash_mem_multiplier`; past that it walks the
+   *   whole list for every record of the outer table, and a count does not come
+   *   back. It knows that nearly every row passes `<> ''`, so at the default
+   *   settings a person with about 170,000 grants on one object crossed that line.
+   *   For a comparison of two expressions it has no statistics and takes a fixed
+   *   guess (0.5 percent), so the line moves about 200 times further out. ⛔ Do not
+   *   simplify it back to `<>`: `fixed-read-leaf-many-shares-45995.test.ts` reads
+   *   the plan. The hash table itself is built in memory whatever was expected.
    * - **No tenant scope (ADR-0155 ① ruled A).** ⛔ No `applyTenantScope` on
    *   this builder: today's read of the table carries none, and the subquery
    *   carries none either. `scripts/check-tenant-chokepoint.mjs` records the
@@ -263,7 +275,11 @@ export class InternalHelpersFacet {
     for (const [column, value] of read.equals) inner.where(column, value);
     for (const [column, values] of read.memberOf) inner.whereIn(column, [...values]);
     inner.whereNotNull(read.column);
-    if (read.notEmpty) inner.where(read.column, '<>', '');
+    if (read.notEmpty) {
+      // [#45995] The same rows on PostgreSQL, spelled so that its planner keeps hashing the ids (docblock above).
+      if ((this.knex.client as { dialect?: string }).dialect === 'postgresql') inner.whereRaw('NULLIF(??, ?) = ??', [read.column, '', read.column]);
+      else inner.where(read.column, '<>', '');
+    }
     return inner;
   }
 

@@ -26,6 +26,14 @@
  * (read-only) package's app reads 「View in Studio」 there, behind an eye.
  * Each row keeps its own gate.
  *
+ * objectstack#46242 — an app that has areas (two or more this viewer sees)
+ * carries them: the first row reads 「App / Area」, and in the menu they stand
+ * under the app's row as a grid. The open app's are shown, another app's open
+ * in place from the arrow at the end of its row. Pressing one opens the page
+ * last open in it. In a menu that offers such an app the list opens when a
+ * mouse rests on the first row, too, except in the design mode. An app without
+ * areas, and a menu of such apps alone, are as they were.
+ *
  * The list is `useLauncherApps`', the list Home's tiles and the phone's app
  * sheet draw, so every place offers the same apps. The phone keeps
  * `AppSwitcher`'s bottom sheet in its own top bar.
@@ -44,8 +52,9 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   Input,
+  cn,
 } from '@object-ui/components';
-import { BookOpen, Check, ChevronDown, Eye, Pencil, PencilRuler, Plus } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, ChevronRight, Eye, Pencil, PencilRuler, Plus } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useAuth } from '@object-ui/auth';
 import { useMetadata } from '../providers/MetadataProvider.js';
@@ -53,17 +62,25 @@ import { matchAppBySegment } from '../utils/index.js';
 import { appAddressSegment, appIdentityKey, appStudioDesignPath, isSameApp } from '../utils/appRoute.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
-import { appSwitcherOrder } from '../console/workbenchApp.js';
+import { appSwitcherOrder, isSetupApp } from '../console/workbenchApp.js';
 import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import { addAppEntryClick, useAddAppEntries, useMayAddApp, type AddAppEntry } from '../hooks/useAddAppEntries.js';
 import { AppMark } from './AppMark.js';
-import { useDesignMode } from './designMode.js';
+import { useDesignMode, useDesignModeActive } from './designMode.js';
+import { AppAreaGrid, AppAreaName, MenuAppAreas, useAreaLabel, type AreasOf } from './MenuAppAreas.js';
+import { declaresAreas, hasAreas, offersAreas, type AppAreaGates, type OpenAppAreas } from './appAreas.js';
+import { onAppMenuKeyDown } from './appMenuKeys.js';
+import { useAreaNavigation, type AreaNavigation } from './useAreaNavigation.js';
+import { useHoverMenu } from './useHoverMenu.js';
 import { useAppStudioEntry } from './ShellPageActions.js';
 import type { StudioEntry } from '../hooks/useStudioDesignGate.js';
 import { postureHasOrgWall, useTenancyPosture } from '../hooks/useTenancyPosture.js';
 
 /** The app count above which the menu draws a search field over the list. */
 export const APP_MENU_SEARCH_FROM = 8;
+
+/** The menu is 16 rem wide; where an app declares areas it takes the list's width, which an open grid widens. */
+const contentWidth = (apps: readonly object[]) => (apps.some(declaresAreas) ? 'w-auto' : 'w-64');
 
 /**
  * What 「Design mode」 does for this viewer, or `null` where it is not
@@ -169,16 +186,30 @@ function AppMenuList({
   apps,
   launcherApps,
   activeApp,
+  areasOf,
+  activeAreaId = null,
   query,
   onQueryChange,
   onAppChange,
+  expanded,
+  onExpandedChange,
+  areaNavigation: { openArea, openLastArea },
+  autoFocusSearch,
 }: {
   apps: NonNullable<ReturnType<typeof useMetadata>['apps']>;
   launcherApps: ReturnType<typeof useLauncherApps>['apps'];
   activeApp?: Parameters<typeof isSameApp>[0];
+  areasOf: AreasOf;
+  /** The open app's area on screen. */
+  activeAreaId?: string | null;
   query: string;
   onQueryChange: (query: string) => void;
   onAppChange: (segment: string) => void;
+  /** The apps whose areas the reader opened or closed, by app key; the open app's start open. */
+  expanded: Readonly<Record<string, boolean>>;
+  onExpandedChange: (key: string, open: boolean) => void;
+  areaNavigation: AreaNavigation;
+  autoFocusSearch: boolean;
 }) {
   const { t } = useObjectTranslation();
   const { appLabel } = useServedAppLabel();
@@ -188,13 +219,36 @@ function AppMenuList({
   // workbench first, the way back to it from any app; Setup last; the rest
   // in their order (objectstack#39886).
   const ordered = appSwitcherOrder(launcherApps);
-  const listed = searchable && needle
-    ? ordered.filter((app: any) => appLabel(app).toLocaleLowerCase().includes(needle))
-    : ordered;
+  const areaLabel = useAreaLabel();
+  const baseId = React.useId();
+  const listRef = React.useRef<HTMLDivElement | null>(null);
+  const searching = searchable && needle !== '';
+  const matches = (text: string) => text.toLocaleLowerCase().includes(needle);
+  const withAreas = ordered.some((app: any) => areasOf(app) !== null);
+  // A search finds areas too: an app is listed for its own name, or for the
+  // areas that match, which are then the ones shown under it.
+  const listed = ordered.flatMap((app: any) => {
+    const view = areasOf(app);
+    const hits = searching ? (view?.areas ?? []).filter((area) => matches(areaLabel(area))) : [];
+    return !searching || hits.length > 0 || matches(appLabel(app)) ? [{ app, view, hits }] : [];
+  });
+  // With a grid open the menu is as wide as five areas need.
+  const gridOpen = listed.some(
+    ({ app, view, hits }) =>
+      view !== null && (hits.length > 0 || (expanded[appIdentityKey(apps, app) ?? app.name] ?? isSameApp(app, activeApp))),
+  );
   return (
     <>
       {searchable && (
-        <div className="p-1" onKeyDown={(event) => event.stopPropagation()}>
+        <div
+          className="p-1"
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (!withAreas || event.key !== 'ArrowDown') return;
+            event.preventDefault();
+            listRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+          }}
+        >
           <Input
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
@@ -202,17 +256,78 @@ function AppMenuList({
             aria-label={t('layout.appSwitcher.searchApps', { defaultValue: 'Search apps…' })}
             data-testid="sidebar-app-menu-search"
             className="h-8"
-            autoFocus
+            autoFocus={autoFocusSearch}
           />
         </div>
       )}
-      <div className="max-h-[min(60vh,28rem)] overflow-y-auto">
-        {listed.map((app: any) => {
+      <div
+        ref={listRef}
+        className={cn(
+          'overflow-y-auto',
+          launcherApps.some(declaresAreas)
+            ? cn('max-h-[min(70vh,40rem)]', gridOpen ? 'w-[362px]' : 'w-[246px]')
+            : 'max-h-[min(60vh,28rem)]',
+        )}
+        onKeyDownCapture={withAreas ? onAppMenuKeyDown : undefined}
+      >
+        {listed.map(({ app, view, hits }) => {
           const isActive = isSameApp(app, activeApp);
-          const key = appIdentityKey(apps, app);
+          const key = appIdentityKey(apps, app) ?? app.name;
+          if (view) {
+            const areasOpen = hits.length > 0 || (expanded[key] ?? isActive);
+            const label = appLabel(app);
+            const gridId = `${baseId}-${key}`;
+            const areasLabel = t('layout.appSwitcher.areasOf', { defaultValue: 'Areas of {{app}}', app: label });
+            return (
+              <div key={key} data-app-row="">
+                <div className="flex items-center">
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      if (!isActive && !openLastArea(view)) onAppChange(appAddressSegment(apps, app) ?? app.name);
+                    }}
+                    className={cn('flex min-w-0 flex-1 items-center gap-2.5 py-2', isActive && 'font-semibold')}
+                    aria-current={isActive ? 'true' : undefined}
+                    data-testid={`sidebar-app-menu-row-${key}`}
+                  >
+                    <AppMark app={app} size="sm" />
+                    <span className="flex-1 truncate">{label}</span>
+                  </DropdownMenuItem>
+                  {/* What a search found is shown as found: there is nothing to close. */}
+                  {hits.length === 0 && (
+                    <DropdownMenuItem
+                      data-area-toggle=""
+                      aria-label={areasLabel}
+                      aria-expanded={areasOpen}
+                      aria-controls={areasOpen ? gridId : undefined}
+                      onSelect={(event) => {
+                        event.preventDefault();
+                        onExpandedChange(key, !areasOpen);
+                      }}
+                      className="size-9 shrink-0 justify-center p-0 text-muted-foreground"
+                      data-testid={`sidebar-app-menu-toggle-${key}`}
+                    >
+                      {areasOpen ? <ChevronDown aria-hidden /> : <ChevronRight className="rtl:rotate-180" aria-hidden />}
+                    </DropdownMenuItem>
+                  )}
+                </div>
+                {areasOpen && (
+                  <AppAreaGrid
+                    variant="menu"
+                    id={gridId}
+                    label={areasLabel}
+                    areas={hits.length > 0 ? hits : view.areas}
+                    activeAreaId={isActive ? activeAreaId : null}
+                    onPick={(areaId) => openArea(view, areaId)}
+                    testIdPrefix={`sidebar-app-menu-${key}`}
+                  />
+                )}
+              </div>
+            );
+          }
           return (
+            <React.Fragment key={key}>
+            {withAreas && !searching && isSetupApp(app) && <DropdownMenuSeparator />}
             <DropdownMenuItem
-              key={key}
               onSelect={() => {
                 if (!isActive) onAppChange(appAddressSegment(apps, app) ?? app.name);
               }}
@@ -223,6 +338,7 @@ function AppMenuList({
               <span className="flex-1 truncate">{appLabel(app)}</span>
               {isActive && <Check className="size-3.5 shrink-0 text-primary" aria-hidden />}
             </DropdownMenuItem>
+            </React.Fragment>
           );
         })}
         {listed.length === 0 && (
@@ -235,14 +351,40 @@ function AppMenuList({
   );
 }
 
+/** What the list keeps while the menu is open, and forgets when it closes. */
+function useAppMenuList() {
+  const [query, setQuery] = React.useState('');
+  const [expanded, setExpanded] = React.useState<Record<string, boolean>>({});
+  // Out here, not in the list: an answer can come after the menu has closed.
+  const areaNavigation = useAreaNavigation();
+  const reset = () => {
+    setQuery('');
+    setExpanded({});
+  };
+  return {
+    reset,
+    listProps: {
+      query,
+      onQueryChange: setQuery,
+      expanded,
+      onExpandedChange: (key: string, open: boolean) => setExpanded((prev) => ({ ...prev, [key]: open })),
+      areaNavigation,
+    },
+  };
+}
+
 export interface SidebarAppMenuProps {
   /** The open app's key (`appIdentityKey`) or route segment. */
   activeAppName: string;
   /** Opens the app at this address segment (the host asks first about unsaved edits). */
   onAppChange: (segment: string) => void;
+  /** The open app's areas, as the sidebar shows them. */
+  openAreas?: OpenAppAreas | null;
+  /** The sidebar's gates; without them the menu does not open by the mouse. */
+  gates?: AppAreaGates;
 }
 
-export function SidebarAppMenu({ activeAppName, onAppChange }: SidebarAppMenuProps) {
+export function SidebarAppMenu({ activeAppName, onAppChange, openAreas = null, gates }: SidebarAppMenuProps) {
   const { appLabel } = useServedAppLabel();
   const { apps: metadataApps } = useMetadata();
   const apps = metadataApps || [];
@@ -254,7 +396,12 @@ export function SidebarAppMenu({ activeAppName, onAppChange }: SidebarAppMenuPro
   const offerAddApp = mayAddApp && addAppEntries.length > 0;
   const enterDesignMode = useEnterDesignMode(apps, activeAppName);
   const studioEntry = useAppStudioEntry(true, activeAppName).entry;
-  const [query, setQuery] = React.useState('');
+  const areaLabel = useAreaLabel();
+  const { reset, listProps } = useAppMenuList();
+  // The design mode's own menu is opened by a press: a menu that opened under
+  // a dragged entry would take the drop.
+  const designing = useDesignModeActive();
+  const menu = useHoverMenu({ enabled: !designing && !!gates && offersAreas(launcherApps, openAreas, gates), onClose: reset });
 
   // The route may name an app the launcher does not offer (a direct URL to an
   // app the viewer's permission sets hide): the row still names where they are.
@@ -263,30 +410,45 @@ export function SidebarAppMenu({ activeAppName, onAppChange }: SidebarAppMenuPro
   const activeApp = matchAppBySegment(apps.filter((a: any) => a.active !== false), activeAppName);
   if (!activeApp) return null;
   const activeLabel = appLabel(activeApp);
+  const activeArea =
+    openAreas && hasAreas(openAreas.areas)
+      ? openAreas.areas.find((area) => area.id === openAreas.activeAreaId)
+      : undefined;
+  const activeAreaLabel = activeArea && areaLabel(activeArea);
 
   return (
-    <DropdownMenu onOpenChange={(open) => { if (!open) setQuery(''); }}>
-      <DropdownMenuTrigger asChild>
+    <DropdownMenu open={menu.open} onOpenChange={menu.onOpenChange} modal={menu.modal}>
+      <DropdownMenuTrigger asChild {...menu.triggerProps}>
         <button
           type="button"
           data-testid="sidebar-app-menu-trigger"
-          title={activeLabel}
+          title={activeAreaLabel ? `${activeLabel} / ${activeAreaLabel}` : activeLabel}
           className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-start text-sm font-medium text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent"
         >
           <AppMark app={activeApp} size="sm" />
-          <span className="min-w-0 truncate">{activeLabel}</span>
+          {activeAreaLabel ? (
+            <AppAreaName app={activeLabel} area={activeAreaLabel} />
+          ) : (
+            <span className="min-w-0 truncate">{activeLabel}</span>
+          )}
           <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" sideOffset={4} className="w-64" data-testid="sidebar-app-menu">
-        <AppMenuList
-          apps={apps}
-          launcherApps={launcherApps}
-          activeApp={activeApp}
-          query={query}
-          onQueryChange={setQuery}
-          onAppChange={onAppChange}
-        />
+      <DropdownMenuContent align="start" sideOffset={4} className={contentWidth(launcherApps)} {...menu.contentProps} data-testid="sidebar-app-menu">
+        <MenuAppAreas apps={apps} listed={launcherApps} open={openAreas}>
+          {(areasOf) => (
+            <AppMenuList
+              apps={apps}
+              launcherApps={launcherApps}
+              activeApp={activeApp}
+              areasOf={areasOf}
+              activeAreaId={openAreas?.activeAreaId}
+              onAppChange={onAppChange}
+              autoFocusSearch={!menu.byHover}
+              {...listProps}
+            />
+          )}
+        </MenuAppAreas>
         {(enterDesignMode || studioEntry || offerAddApp) && <DropdownMenuSeparator />}
         {enterDesignMode && <DesignLayoutItem onEnter={enterDesignMode} />}
         {studioEntry && <StudioAppItem entry={studioEntry} />}
@@ -304,7 +466,7 @@ export function SidebarAppMenu({ activeAppName, onAppChange }: SidebarAppMenuPro
  * app-scoped rows (「Design mode」, 「Edit app」) are not drawn: there is no
  * app here for them to act on. Choosing an app opens it.
  */
-export function SidebarDocsPortalMenu({ onAppChange }: { onAppChange: (segment: string) => void }) {
+export function SidebarDocsPortalMenu({ onAppChange, gates }: Pick<SidebarAppMenuProps, 'onAppChange' | 'gates'>) {
   const { t } = useObjectTranslation();
   const { apps: metadataApps } = useMetadata();
   const apps = metadataApps || [];
@@ -314,11 +476,12 @@ export function SidebarDocsPortalMenu({ onAppChange }: { onAppChange: (segment: 
   // (and no separator for it) when there is nothing to offer.
   const addAppEntries = useAddAppEntries();
   const offerAddApp = mayAddApp && addAppEntries.length > 0;
-  const [query, setQuery] = React.useState('');
+  const { reset, listProps } = useAppMenuList();
+  const menu = useHoverMenu({ enabled: !!gates && offersAreas(launcherApps, null, gates), onClose: reset });
   const label = t('help.documentation', { defaultValue: 'Documentation' });
   return (
-    <DropdownMenu onOpenChange={(open) => { if (!open) setQuery(''); }}>
-      <DropdownMenuTrigger asChild>
+    <DropdownMenu open={menu.open} onOpenChange={menu.onOpenChange} modal={menu.modal}>
+      <DropdownMenuTrigger asChild {...menu.triggerProps}>
         <button
           type="button"
           data-testid="sidebar-docs-portal-menu-trigger"
@@ -332,17 +495,22 @@ export function SidebarDocsPortalMenu({ onAppChange }: { onAppChange: (segment: 
           <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" sideOffset={4} className="w-64" data-testid="sidebar-docs-portal-menu">
+      <DropdownMenuContent align="start" sideOffset={4} className={contentWidth(launcherApps)} {...menu.contentProps} data-testid="sidebar-docs-portal-menu">
         <div className="px-2 pb-1 pt-1.5 text-xs font-medium text-muted-foreground">
           {t('layout.appSwitcher.yourApps', { defaultValue: 'Your apps' })}
         </div>
-        <AppMenuList
-          apps={apps}
-          launcherApps={launcherApps}
-          query={query}
-          onQueryChange={setQuery}
-          onAppChange={onAppChange}
-        />
+        <MenuAppAreas apps={apps} listed={launcherApps} open={null}>
+          {(areasOf) => (
+            <AppMenuList
+              apps={apps}
+              launcherApps={launcherApps}
+              areasOf={areasOf}
+              onAppChange={onAppChange}
+              autoFocusSearch={!menu.byHover}
+              {...listProps}
+            />
+          )}
+        </MenuAppAreas>
         {offerAddApp && <DropdownMenuSeparator />}
         {offerAddApp && <AddAppSubmenu entries={addAppEntries} />}
       </DropdownMenuContent>

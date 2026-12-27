@@ -220,7 +220,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objekt",
-        help: "Kurzer Objektname des geteilten Datensatzes (z. B. ai_conversation, contracts_contract)"
+        help: "Das Objekt, zu dem der freigegebene Datensatz gehört."
       },
       record_id: {
         label: "Datensatz",

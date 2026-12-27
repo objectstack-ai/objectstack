@@ -351,7 +351,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Origen",
-        help: "Ámbito de procedencia, p. ej. 'webhook' | 'flow'. UNIQUE(source, dedup_key)."
+        help: "Qué envió la solicitud, por ejemplo un webhook o un flujo."
       },
       ref_id: {
         label: "ID de referencia",
@@ -359,7 +359,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "Clave de deduplicación",
-        help: "UNIQUE(source, dedup_key) para poner en cola una vez como máximo"
+        help: "Garantiza que una misma solicitud entre en la cola una sola vez. Única dentro de cada «Origen»."
       },
       label: {
         label: "Etiqueta",
@@ -401,7 +401,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "Partición",
-        help: "hash(ref_id) mod partitionCount; se calcula de antemano para que el WHERE sea barato"
+        help: "La parte de la cola a la que pertenece esta entrega. Se calcula de antemano para que cada proceso encuentre rápido sus entregas."
       },
       status: {
         label: "Estado",

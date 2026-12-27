@@ -379,28 +379,20 @@ describe('批 20, unknown keys refused — curation is anchored to the sibling c
       expect(msg).toContain('business_unit');
     });
 
-    it('`systemFields.ownership` names BOTH ownership anchors — since the unit anchor is injected, the property governs `owning_business_unit_id` too', () => {
+    it('`systemFields.ownership` names the columns the top-level property decides', () => {
       const msg = rejectOnObject({ systemFields: { tenant: true, ownership: 'none' } });
       expect(msg).toContain('TOP-LEVEL');
-      expect(msg).toContain('owner_id');
-      expect(msg).toContain('owning_business_unit_id');
+      for (const column of ['owner_id', 'owning_company_id', 'queue']) expect(msg).toContain(column);
+      expect(msg).not.toContain('owning_business_unit_id');
 
-      // The claim, against the authority: on three of the four tiers the two
-      // anchors move together — injected under `'user'`/omitted, withheld under
-      // `'org'`/`'none'`.
-      for (const ownership of [undefined, 'user', 'org', 'none'] as const) {
+      // The claim, against the authority: the three move together, injected
+      // under `'user'`/omitted and withheld under every other value.
+      for (const ownership of [undefined, 'user', 'business_unit', 'org', 'none'] as const) {
         const plan = resolveInjectedSystemColumns({ ...OBJ, ownership });
-        expect(plan.owningBusinessUnit, `ownership: ${String(ownership)}`).toBe(plan.owner);
+        const user = ownership === undefined || ownership === 'user';
+        expect([plan.owner, plan.owningCompany, plan.queue], `ownership: ${String(ownership)}`).toEqual([user, user, user]);
       }
-
-      // …and ADR-0117 D1's fourth tier is the one case that SPLITS them. Since
-      // #5678 that split is a shape an author can actually reach, not a latent
-      // engine row — which is precisely why the guidance above has to name BOTH
-      // anchors rather than treating them as one lever.
       accept(ObjectSchema, { ...OBJ, ownership: 'business_unit' });
-      const unitOwned = resolveInjectedSystemColumns({ ...OBJ, ownership: 'business_unit' });
-      expect(unitOwned.owner).toBe(false);
-      expect(unitOwned.owningBusinessUnit).toBe(true);
     });
 
     it('`external.allowWrites` names the DOUBLE opt-in — the datasource half and the object half', () => {

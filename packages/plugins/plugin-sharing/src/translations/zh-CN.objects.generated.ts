@@ -220,7 +220,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "对象",
-        help: "所共享记录的对象短名称（例如 ai_conversation、contracts_contract）"
+        help: "被共享记录所属的对象。"
       },
       record_id: {
         label: "记录",

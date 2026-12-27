@@ -61,11 +61,18 @@
  * relationship and the reason is logged once — the same "empty and loud beats
  * wider and quiet" posture `RelatedList`'s raw-URL fallback takes for the same
  * grammar. Losing the affordance there is the COST of the repair.
+ *
+ * ## On a design or preview surface nothing links
+ *
+ * Both links are written for the record page's route. In the Studio page editor
+ * the rows are a sample record's, and following one would leave the editor for
+ * an address that route does not serve. So there a row is its name as plain
+ * text, and the card draws no "View All".
  */
 
 import React from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useRecordContext, useSafeFieldLabel, subscribeDataChanges, dataChangeMatches, sameRelatedRows, useRelatedReader } from '@object-ui/react';
+import { useRecordContext, useSafeFieldLabel, subscribeDataChanges, dataChangeMatches, sameRelatedRows, useRelatedReader, usePreviewMode } from '@object-ui/react';
 import { cn, Card, CardHeader, CardTitle, CardContent, Badge, Skeleton, RelatedCountStore, WithheldFieldsNotice } from '@object-ui/components';
 import {
   composeParentScopeFilter,
@@ -295,6 +302,7 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
   const { designer } = splitDesigner(props);
   const routeParams = useParams<{ appName?: string }>();
   const appName = routeParams.appName;
+  const previewing = usePreviewMode();
 
   const entries: ReferenceRailEntry[] = Array.isArray(schema.entries)
     ? schema.entries
@@ -774,7 +782,7 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
         // objectstack#44330 — the relationship this card is built around is
         // withheld: no rows, no count, no "View All", just the sentence.
         const entryWithheldHere = isEntryWithheld(entry);
-        const suppressViewAll = entryWithheldHere || isMultiValueRelationship(
+        const suppressViewAll = previewing || entryWithheldHere || isMultiValueRelationship(
           entryFields[key],
           entry.relationshipField,
         );
@@ -821,7 +829,7 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
                   {state.items.map((item) => {
                     const id = item.id || item._id;
                     const name = pickDisplayName(item, entry.displayField, entryNameFields[key]);
-                    const href = id
+                    const href = id && !previewing
                       ? `../${entry.objectName}/record/${encodeURIComponent(String(id))}`
                       : undefined;
                     return (

@@ -182,6 +182,7 @@ const fr = {
     parallelFailed: 'Une ou plusieurs actions parallèles ont échoué',
     serverFault: 'L’action n’a pas abouti en raison d’une erreur sur le serveur. Réessayez. Si le problème persiste, contactez votre administrateur.',
     recordStillLoading: 'Cet enregistrement est en cours de chargement. Réessayez dans un instant.',
+    notRunInPreview: 'Les actions ne s’exécutent que sur la page réelle, pas dans cet aperçu.',
     serviceUnavailable: 'Cette action nécessite un service qui n’est pas disponible dans ce système. Contactez votre administrateur.',
     printInBrowser: 'L’impression dans un fichier n’est pas configurée ici, cette page s’est donc ouverte : imprimez-la depuis votre navigateur.',
     selectExactlyOneRow: 'Cette action porte sur un seul enregistrement — sélectionnez exactement une ligne.',
@@ -4528,6 +4529,7 @@ const fr = {
       settings: "Paramètres",
       productHome: "Accueil {{product}}",
       addApp: 'Ajouter une application',
+      areasOf: 'Zones de {{app}}',
     },
     activityFeed: {
       title: "Activité récente",

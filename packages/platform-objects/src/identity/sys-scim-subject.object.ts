@@ -80,7 +80,7 @@ export const SysScimSubject = ObjectSchema.create({
       label: 'Profile Source',
       required: false,
       maxLength: 255,
-      description: 'The sys_scim_user projection currently sourcing this user\'s profile',
+      description: "The SCIM user this user's profile currently comes from.",
       group: 'Identity',
     }),
 

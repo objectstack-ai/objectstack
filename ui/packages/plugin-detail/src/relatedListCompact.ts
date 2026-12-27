@@ -76,12 +76,17 @@ export const RELATED_CARD_DROP_LINE =
   'data-[related-drop=before]:shadow-[0_-3px_0_0_var(--color-primary)] data-[related-drop=after]:shadow-[0_3px_0_0_var(--color-primary)]';
 
 /**
- * The relationship ids the synthesized default record page draws as the
- * record's BODY tables (objectstack#27055, Target 8) — the related lists its
- * Details tab places among the field sections. A list whose id is in the set
- * takes the body face: collapsible, ⤢ to enlarge, a totals line under its
- * numeric columns, no 「查看全部」. Set by the record page host from the page
- * itself (`bodyTableIdsOf`); empty anywhere else.
+ * The relationship ids drawn as the record's BODY tables (objectstack#27055,
+ * Target 8). A list whose id is in the set takes the body face: the edit
+ * grid's look, collapsible, ⤢ to enlarge, a totals line under its numeric
+ * columns, no 「查看全部」.
+ *
+ * Filled in two places. The record page host names the lists the page places
+ * among the field sections (`bodyTableIdsOf`). `record:related_list` adds its
+ * own id when the list is a master-detail child of the record it hangs from
+ * (objectstack#46172), so the lines of a document look the same wherever an
+ * author puts them. The second is a look only: which tables Edit opens in
+ * place is the host's own reading of the page (objectstack#42946).
  */
 export const RecordBodyTablesContext = React.createContext<ReadonlySet<string>>(new Set());
 

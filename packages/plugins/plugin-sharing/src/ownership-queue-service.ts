@@ -107,7 +107,7 @@ import { resolveInjectedColumnProvenance } from '@objectstack/spec/data';
 import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import type { SharingEngine } from './sharing-service.js';
-import { TeamGraphService, readMembershipToCompletion, teamHasMember } from './team-graph.js';
+import { TeamGraphService, readMembershipToCompletion, teamHasMember, teamsHoldingUser, type HeldBy } from './team-graph.js';
 import { PositionGraphService } from './position-graph.js';
 import { BusinessUnitGraphService } from './business-unit-graph.js';
 import {
@@ -396,22 +396,67 @@ export class OwnershipQueueService implements IOwnershipQueueService {
   async queuesOf(userId: string, organizationId: string | null): Promise<string[]> {
     const engine = this.engine();
     if (!engine || !userId) return [];
-    const declared = await this.activeDeclaredQueues();
-    const authored = await this.authoredQueueNames(engine, organizationId, new Set(this.declaredItems().map((q) => q.name)));
+    // [#46325] Asked under the write lock by every save of a person whose reads
+    // sharing narrows, where each wait is a round trip. So reads that do not
+    // need each other's answers go together, and none is asked per queue or per
+    // specification: three waits, plus a business unit's climb.
+    const [declared, authored] = await Promise.all([
+      this.activeDeclaredQueues(),
+      this.authoredQueueNames(engine, organizationId, new Set(this.declaredItems().map((q) => q.name))),
+    ]);
     const names = [...new Set([...declared.map((q) => q.name), ...authored])].sort();
     if (names.length === 0) return [];
     const memberRows = await this.authoredMemberSpecs(engine, names, organizationId);
     const declaredByName = new Map(declared.map((q) => [q.name, q] as const));
-    const pass = newPass();
-    const out: string[] = [];
-    for (const name of names) {
-      const specs = [
-        ...(declaredByName.has(name) ? declaredMemberSpecs(declaredByName.get(name)!) : []),
-        ...(memberRows.get(name) ?? []),
-      ];
-      if (await this.specsReachUser(specs, userId, organizationId, pass)) out.push(name);
-    }
-    return out;
+    const specsOf = new Map(names.map((name) => [name, [
+      ...(declaredByName.has(name) ? declaredMemberSpecs(declaredByName.get(name)!) : []),
+      ...(memberRows.get(name) ?? []),
+    ]] as const));
+    const reaches = await this.specsReaching(engine, [...specsOf.values()].flat(), userId, organizationId);
+    return names.filter((name) => specsOf.get(name)!.some(reaches));
+  }
+
+  /**
+   * [#46325] {@link specReachesUser} for many specifications at once: one read
+   * per table behind them, all asked at the same time. The posture is the one
+   * of `'nobody'`: a specification behind a failed read contributes nobody,
+   * logged once, and the others keep their answer.
+   */
+  private async specsReaching(
+    engine: OwnershipQueueEngine,
+    specs: readonly QueueMemberSpec[],
+    userId: string,
+    organizationId: string | null,
+  ): Promise<(spec: QueueMemberSpec) => boolean> {
+    const named = (type: QueueMemberSpec['type']): string[] => [...new Set(specs.filter((s) => s.type === type && s.value).map((s) => s.value))];
+    const [positions, teams, direct, subtree] = [named('position'), named('team'), named('business_unit'), named('unit_and_subordinates')];
+    const none: HeldBy = () => false;
+    /** A read that refuses says so for each value it is asked about. */
+    const orRefusal = (read: Promise<HeldBy>): Promise<HeldBy> => read.catch((err) => () => { throw err; });
+    const [off, heldPositions, heldTeams, units] = await Promise.all([
+      this.switchedOff('position', positions),
+      positions.length === 0 ? none : orRefusal(new PositionGraphService({ engine, organizationId }).positionsHeld(userId, positions, organizationId ?? undefined)),
+      teams.length === 0 ? none : orRefusal(teamsHoldingUser(engine, teams, userId)),
+      direct.length + subtree.length === 0
+        ? { direct: none, subtree: none }
+        : new BusinessUnitGraphService({ engine, organizationId }).unitsReaching(userId, { direct, subtree }),
+    ]);
+    const held: Record<QueueMemberSpec['type'], HeldBy> = {
+      user: (value) => value === userId,
+      team: heldTeams,
+      position: (value) => !off.has(value) && heldPositions(value),
+      business_unit: units.direct,
+      unit_and_subordinates: units.subtree,
+    };
+    return (spec) => {
+      if (!spec.value) return false;
+      try {
+        return held[spec.type](spec.value);
+      } catch (err: any) {
+        this.warnUnreadHolder(spec, err);
+        return false;
+      }
+    };
   }
 
   /**
@@ -795,11 +840,15 @@ export class OwnershipQueueService implements IOwnershipQueueService {
       return await check();
     } catch (err: any) {
       if (pass.refuse) throw err;
-      this.warnOnce(`holds::${spec.type}::${spec.value}`, '[queue] a member specification could not be read for a holder check — it contributes nobody until it can', {
-        type: spec.type, value: spec.value, error: err?.message,
-      });
+      this.warnUnreadHolder(spec, err);
       return false;
     }
+  }
+
+  private warnUnreadHolder(spec: QueueMemberSpec, err: any): void {
+    this.warnOnce(`holds::${spec.type}::${spec.value}`, '[queue] a member specification could not be read for a holder check — it contributes nobody until it can', {
+      type: spec.type, value: spec.value, error: err?.message,
+    });
   }
 
   // ── Reads ──────────────────────────────────────────────────────────────────

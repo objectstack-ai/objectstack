@@ -196,7 +196,7 @@ function IdentityImportNotSaved({ serverResult, objectFields }: { serverResult?:
     switchedOff: t('console.identityImport.notSaved.switchedOff', 'the business unit is switched off'),
     membershipEnded: t('console.identityImport.notSaved.membershipEnded', 'the user was in it before and that membership has ended; change its Effective To date to place them again'),
     unitNotAssigned: t('console.identityImport.notSaved.unitNotAssigned', 'the business unit was not assigned'),
-    heldElsewhere: t('console.identityImport.notSaved.heldElsewhere', 'already held in another business unit'),
+    heldElsewhere: t('console.identityImport.notSaved.heldElsewhere', 'not added: until the database is updated with “os migrate apply”, a user can hold a position in one business unit only; already held in another business unit'),
     heldWithoutUnit: t('console.identityImport.notSaved.heldWithoutUnit', 'already held, with no business unit'),
   };
   const partText = (part: IdentityNotSavedPart): string => {

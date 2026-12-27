@@ -12,6 +12,7 @@
 export {
   loadHanRomanizer,
   romanizeHan,
+  romanizeHanByCharacter,
   romanizerPending,
   useHanRomanizer,
   useWhenRomanizerLands,

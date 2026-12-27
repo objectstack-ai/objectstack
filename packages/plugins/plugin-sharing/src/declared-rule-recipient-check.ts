@@ -18,9 +18,11 @@
  * ({@link DeclaredRuleRecipientCheckPort.reachAcross}): the reads grow with
  * holders, never with organizations. A `queue` recipient is the exception. An
  * organization may author its own queue, or its own members of a declared one,
- * so each organization that has holders costs one expansion there. A delete
- * follows per 200 holders to withdraw from. A `field` rule's recipients are
- * named on each record and follow that record's own writes, and a `user` rule's
+ * so each organization that has holders costs one expansion there. A withdrawal
+ * follows per 200 holders to withdraw from: a read of the ids it takes, and a
+ * delete, or several where they hold many grants (`delete-in-parts.ts`). A
+ * `field` rule's recipients are named on each record and follow that record's
+ * own writes, and a `user` rule's
  * recipient is part of its version, so neither's holders are judged. Both kinds
  * name people, so a row of theirs that names a business unit (ADR-0170) is no
  * grant of the rule: one grouped read asks for such rows, and they are removed.

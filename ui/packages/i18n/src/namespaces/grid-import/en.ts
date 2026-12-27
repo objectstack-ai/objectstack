@@ -264,7 +264,7 @@ const en = {
         switchedOff: 'the business unit is switched off',
         membershipEnded: 'the user was in it before and that membership has ended; change its Effective To date to place them again',
         unitNotAssigned: 'the business unit was not assigned',
-        heldElsewhere: 'already held in another business unit',
+        heldElsewhere: 'not added: until the database is updated with “os migrate apply”, a user can hold a position in one business unit only; already held in another business unit',
         heldWithoutUnit: 'already held, with no business unit',
         unreadable: 'the cell could not be read',
       },

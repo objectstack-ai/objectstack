@@ -28,6 +28,7 @@ import { ConsoleNotificationBanners } from './ConsoleNotificationBanners.js';
 import { UnifiedSidebar } from './UnifiedSidebar.js';
 import { PhoneAppNavBar, isPhoneTabRoute, phoneTabOf } from './PhoneAppNavBar.js';
 import { PhoneAppHomeSlotProvider } from './PhoneAppHome.js';
+import { OpenAppAreasProvider } from './OpenAppAreasContext.js';
 import { PhonePageBarProvider } from './PhonePageBar.js';
 import { SidebarDocsNavSlotProvider } from './sidebarDocsNavSlot.js';
 import { useLastApp } from '../context/LastAppProvider.js';
@@ -352,6 +353,8 @@ export function ConsoleLayout({
     {/* objectstack#35881 — the phone app home's slot, shared by the sidebar
         (which draws the menu into it) and the route (which holds it). */}
     <PhoneAppHomeSlotProvider>
+    {/* objectstack#46242 — the open app's areas, from the sidebar to the phone's app switcher. */}
+    <OpenAppAreasProvider>
     {/* objectstack#35883 — a page's own phone top row, drawn by the app bar. */}
     <PhonePageBarProvider>
     {/* objectstack#37150 — the sidebar's place for an app's docs navigation,
@@ -500,6 +503,7 @@ export function ConsoleLayout({
     </DesignModeProvider>
     </SidebarDocsNavSlotProvider>
     </PhonePageBarProvider>
+    </OpenAppAreasProvider>
     </PhoneAppHomeSlotProvider>
     </CommandPaletteProvider>
     </ChatDockControlProvider>

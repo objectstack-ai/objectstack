@@ -428,7 +428,9 @@ export const SysOauthApplication = ObjectSchema.create({
       label: 'Client Discovery ID',
       required: false,
       maxLength: 255,
-      description: 'Opaque identifier the provider uses to look this client up on the discovery path, kept apart from the public `client_id`',
+      description:
+        'Identifier the provider uses to find this client during discovery. It is not the public “Client ' +
+        'ID”.',
       group: 'Credentials',
     }),
 
@@ -510,7 +512,10 @@ export const SysOauthApplication = ObjectSchema.create({
       label: 'Token Endpoint Auth Method',
       required: false,
       maxLength: 64,
-      description: 'e.g. client_secret_basic, client_secret_post, none',
+      description:
+        'How the client proves who it is when it asks for a token, for example with its secret in the ' +
+        'request header (`client_secret_basic`), with its secret in the request body ' +
+        '(`client_secret_post`), or not at all (`none`).',
       group: 'Credentials',
     }),
 
@@ -543,7 +548,8 @@ export const SysOauthApplication = ObjectSchema.create({
       label: 'Client-Credentials Scopes',
       required: false,
       description:
-        'JSON-serialized list of scopes the client may request on the client_credentials grant, where there is no user to consent — kept apart from `scopes`, which governs user-delegated grants',
+        'Scopes the client may request when it signs in as itself, with no user to consent, as a JSON list. ' +
+        'What it may request on behalf of a user is in “Allowed Scopes”.',
       group: 'Credentials',
     }),
 
@@ -558,14 +564,16 @@ export const SysOauthApplication = ObjectSchema.create({
     jwks: Field.textarea({
       label: 'JWKS',
       required: false,
-      description: 'Client JSON Web Key Set (for private_key_jwt / signed-request verification)',
+      description:
+        "The client's public keys (JWKS), used to check what the client signs: its requests and its proof " +
+        'of identity.',
       group: 'Credentials',
     }),
 
     jwks_uri: Field.url({
       label: 'JWKS URI',
       required: false,
-      description: 'URL of the client JSON Web Key Set',
+      description: 'Web address where the client publishes its public keys (JWKS).',
       group: 'Credentials',
     }),
 

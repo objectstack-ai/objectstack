@@ -15,14 +15,14 @@ Metadata-protocol: none
 - Nobody is added to a unit that is switched off: the row is refused and says so. An active unit with the same code or name is taken instead.
 - A person who already belongs to the unit is `already_assigned`, also when it was switched off since or when their membership only begins later. A membership that has ended is not one: the row is refused and says to change its end date. The import never changes a membership's dates.
 - The membership is written under the importing administrator's own access, so the standard permissions decide, and an external member is refused as in Setup.
-- The row's `positions` are held in that unit (`sys_user_position.business_unit_id`). A row that names no unit writes them with no unit, as before. A row whose unit was not assigned gets no position either. A position the person already holds keeps the unit it has.
+- The row's `positions` are held in that unit (`sys_user_position.business_unit_id`). A row that names no unit writes them with no unit, as before. A row whose unit was not assigned gets no position either. A position the person already holds keeps the unit it has; one they hold in other units only is added in the row's unit too (see the note on the user import and a second business unit in this release).
 - A problem with the unit never costs the row its user.
 
 The answer gains, additively:
 
 - `rows[].businessUnit`: `{ businessUnit?, outcome, code?, cause? }`, where `outcome` is `assigned`, `already_assigned`, `unresolved`, `ambiguous`, `unreadable` or `refused`, and `code` is the refusal's own error code. `cause` is `business_unit_switched_off` on a unit refused because it is switched off, or `business_unit_membership_ended`, with no `code`, on one the person was in before.
 - `rows[].positions[].businessUnit`: `{ id, code?, name? }`, the unit the person now holds the position in. Absent when they hold it with no unit.
-- `rows[].positions[].outcome` can also be `held_elsewhere`: the person already holds the position in another unit than the one the row names. `summary.positions` counts it under `alreadyAssigned`.
+- `rows[].positions[].outcome` can also be `held_elsewhere`: the person holds the position in another unit than the one the row names, and the database refused a second one because it still allows one assignment of a position per person. `summary.positions` counts it under `refused`.
 - `rows[].positions[].cause`: `business_unit_not_assigned`, on a `refused` position that was not written because the row's unit was not assigned.
 - `summary.businessUnits`: `{ assigned, alreadyAssigned, unresolved, ambiguous, refused }`. An `unreadable` cell counts under `unresolved`. Zeros on a dry run, which places nobody.
 

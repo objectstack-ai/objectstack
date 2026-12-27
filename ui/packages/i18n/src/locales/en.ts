@@ -229,6 +229,8 @@ const en = {
     // A link action whose address reads a field of the page's record, pressed
     // while that record is still being read: nothing opens (objectstack#44417).
     recordStillLoading: 'This record is still loading. Try again in a moment.',
+    // Any action pressed in a design or preview surface: it does not run (objectstack#46307).
+    notRunInPreview: 'Actions run only on the real page, not in this preview.',
     // A `type: 'api'` action whose backing service this deployment does not
     // run or cannot reach (503 SERVICE_UNAVAILABLE, 501 NOT_IMPLEMENTED, a route
     // miss), shown instead of the server's operator prose (objectstack#36840).
@@ -5249,6 +5251,7 @@ const en = {
       settings: 'Settings',
       productHome: '{{product}} home',
       addApp: 'Add app',
+      areasOf: 'Areas of {{app}}',
     },
     systemNav: {
       systemSettings: 'System Settings',

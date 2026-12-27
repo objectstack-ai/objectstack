@@ -16,9 +16,8 @@ import { fieldStaticallyReadOnlyByHand } from '@object-ui/core';
  * The framework's `applySystemFields` stamps these columns onto every business
  * object — record identity, audit provenance (`created_*` / `updated_*`), and
  * the reassignable ownership / tenancy FKs (`owner_id`,
- * `owning_business_unit_id`, `organization_id`, `tenant_id`, `company_id`,
- * `space`). They are not author-declared business data, and a form may never
- * echo one back.
+ * `organization_id`, `tenant_id`, `company_id`, `space`). They are not
+ * author-declared business data, and a form may never echo one back.
  *
  * One of them is also a value a user may set: the record's owner. The spec
  * declares `owner_id` `system` but NOT `readonly`, because ownership is
@@ -28,8 +27,8 @@ import { fieldStaticallyReadOnlyByHand } from '@object-ui/core';
  * read ({@link dirtyEditPayload}, objectui#12205), and a CREATE only when the
  * user picked it against the values the form opened with
  * ({@link createOwnerPayload}, objectui#12359). The rest of the family is
- * not reassignable from a form: the spec declares the business-unit and tenant
- * anchors `readonly`, so they stay refused even when they differ.
+ * not reassignable from a form: the spec declares the tenant anchor `readonly`,
+ * so it stays refused even when it differs.
  *
  * ## Why one roster, and why it is THIS roster
  *
@@ -61,6 +60,10 @@ import { fieldStaticallyReadOnlyByHand } from '@object-ui/core';
  * form was asked to persist, which is the failure direction this module must
  * not take.
  *
+ * `owning_business_unit_id` is not here either: the platform adds it to no
+ * object (ADR-0117), so a field of that name is the author's own and a form
+ * sends what the user entered.
+ *
  * ⚠️ A name list alone cannot close the class: the NEXT injected column the
  * platform adds will not be in it. {@link sanitizeFormData} therefore branches
  * on the spec `system` flag first whenever a field definition is available —
@@ -79,7 +82,6 @@ export const SERVER_OWNED_FIELD_NAMES: ReadonlySet<string> = new Set<string>([
   'deleted_at', 'deletedAt',
   // Ownership / tenancy — the transfer-grant family (objectui#10108)
   'owner', 'owner_id', 'ownerId',
-  'owning_business_unit_id', 'owningBusinessUnitId',
   'organization_id', 'organizationId', 'org_id', 'orgId',
   'tenant_id', 'tenantId', 'company_id', 'companyId', 'space',
 ]);

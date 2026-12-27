@@ -5997,6 +5997,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-sharing/src/withdrawal-failure.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/withdrawal-failure.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-sharing/src/write-denial-user-copy.test.ts",
       "verb": "delete",
       "pinned": 1

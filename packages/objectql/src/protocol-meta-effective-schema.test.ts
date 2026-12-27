@@ -12,7 +12,7 @@
  *
  * ```
  * registry-backed fields: [amount, created_at, created_by, organization_id,
- *                          owner_id, owning_business_unit_id, owning_company_id,
+ *                          owner_id, owning_company_id,
  *                          updated_at, updated_by]
  * overlay-backed  fields: [amount]
  * ```
@@ -229,7 +229,7 @@ describe.each([true, false])('[#6562] /meta object read — effective schema (mu
             'amount',
             'created_at', 'created_by',
             'organization_id',
-            'owner_id', 'owning_business_unit_id', 'owning_company_id',
+            'owner_id', 'owning_company_id',
             'queue',
             'updated_at', 'updated_by',
         ]);
@@ -275,7 +275,7 @@ describe.each([true, false])('[#6562] /meta object read — effective schema (mu
         expect(overlayBacked.fields.owner_id).toMatchObject({
             type: 'lookup', reference: 'sys_user', readonly: false, system: true,
         });
-        expect(overlayBacked.fields.owning_business_unit_id).toMatchObject({
+        expect(overlayBacked.fields.owning_company_id).toMatchObject({
             type: 'lookup', reference: 'sys_business_unit', readonly: true, system: true, hidden: true,
         });
     });
