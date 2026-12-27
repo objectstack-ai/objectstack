@@ -81,8 +81,8 @@ import { isOrderedElsewhere, rowsStillToSeal, takesSpellingsForOne } from './win
  *     oldest row, it seals every window that ended at least
  *     {@link AUDIT_SEAL_SETTLE_MS} ago and holds a row. An empty window writes
  *     nothing. The hot store and the `archive` datasource are both read, so a
- *     backlog that is partly archived is sealed whole. Before the walk, one read
- *     a store asks for a row still to seal ({@link rowsStillToSeal}): with
+ *     backlog that is partly archived is sealed whole. Before the walk, each
+ *     store is asked for one row still to seal ({@link rowsStillToSeal}): with
  *     none, the pass ends there and reads no sealed window again.
  *
  * Each checkpoint carries the sealed-through watermark: the end of the last
