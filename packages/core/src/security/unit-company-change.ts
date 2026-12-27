@@ -22,8 +22,14 @@
  * door every move takes. Nothing here writes, and nothing here allows anything.
  *
  * Every read is the CALLER's: the units, the people and each count are what they
- * can read, and the database counts: people and their records are asked for by
- * department, so no person's id is read or answered.
+ * can read.
+ *
+ * The people of a department are read by id before their records are counted. A
+ * condition on the owner's department (`{ owner_id: { primary_business_unit_id } }`)
+ * would leave that to the database, but the engine compiles none for `sys_user`:
+ * the session cache holds a middleware on it, which a subquery would skip. It
+ * reads the ids itself then, again for every object, and refuses more than 1000.
+ * So the ids stay in here, once per group, and the answer names departments.
  *
  * An organization that has fewer than two companies gets no groups, also where
  * this change gives it the second: nothing about companies was shown there, and
@@ -196,11 +202,11 @@ class RecordCount {
     return this.count(this.objects, [{ [COMPANY_FIELD]: company }], () => []);
   }
 
-  /** What the people of `unitIds` own in `company` (`null`: in none), with what is under it. */
-  ofPeople(company: string | null, unitIds: readonly string[]): Promise<UnitCompanyRecords[]> {
+  /** What `owners` own in `company` (`null`: in none), with what is under it. */
+  ofOwners(company: string | null, owners: readonly string[]): Promise<UnitCompanyRecords[]> {
     return this.count(
       this.objects.filter((def) => !this.details.has(def.name) && resolveInjectedSystemColumns(def).owner),
-      [...chunks(unitIds)].map((ids) => ({ [OWNER_FIELD]: { [PRIMARY_UNIT_FIELD]: { $in: ids } }, [COMPANY_FIELD]: company })),
+      [...chunks(owners)].map((ids) => ({ [OWNER_FIELD]: { $in: ids }, [COMPANY_FIELD]: company })),
       (object) => companyDetailsOf(this.engine, object).map((detail) => ({ object: detail.object, label: detail.label })),
     );
   }
@@ -274,15 +280,18 @@ export async function previewUnitCompanyChange(
     groups.push({ reason: 'unit', from: targetOf(from), to: targetOf(after.get(from) ?? null), people, objects });
   }
   for (const { from, to, unitIds } of moved.values()) {
-    const people = await peopleIn(unitIds);
-    if (people === 0) continue;
+    const owners: string[] = [];
+    for (const ids of chunks(unitIds)) {
+      owners.push(...(await readAll(engine, USER_OBJECT, { [PRIMARY_UNIT_FIELD]: { $in: ids } }, ['id'], context)).map((row) => String(row.id)));
+    }
+    if (owners.length === 0) continue;
     groups.push({
       reason: 'people',
       from: targetOf(from),
       to: targetOf(to),
-      people,
+      people: owners.length,
       unitIds,
-      objects: to === null || (from !== null && lost.has(from)) ? [] : await records.ofPeople(from, unitIds),
+      objects: to === null || (from !== null && lost.has(from)) ? [] : await records.ofOwners(from, owners),
     });
   }
   return { companies, groups };

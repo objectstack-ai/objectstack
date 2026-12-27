@@ -31,8 +31,8 @@ export type UnitCompanyGroup = UnitCompanyPreview['groups'][number];
 
 /** How many records one page of a move holds: what one call of the move takes. */
 const PAGE = 500;
-/** How many departments one filter names. */
-const UNITS = 200;
+/** How many ids one filter names. */
+const IDS = 200;
 /** How many records that did not move are shown by name. */
 export const NAMED_FAILURES = 50;
 
@@ -96,10 +96,40 @@ export function movedInFull({ report }: UnitMoveOutcome): boolean {
   return report.stopped === undefined && report.failed === 0 && !report.details?.some((outcome) => outcome.failed > 0 || outcome.remaining > 0 || outcome.readFailure);
 }
 
+/** So many of `ids` at a time. */
+const chunks = (ids: string[]): string[][] =>
+  Array.from({ length: Math.ceil(ids.length / IDS) }, (_, index) => ids.slice(index * IDS, (index + 1) * IDS));
+
+/** The ids `where` matches, a page at a time in their order, each page after the last id. */
+async function* idPages(data: ClientData, object: string, where: Record<string, unknown>): AsyncGenerator<string[]> {
+  let last: string | undefined;
+  for (;;) {
+    const { records } = await data.query<{ id: string }>(object, {
+      where: last === undefined ? where : { ...where, id: { $gt: last } },
+      fields: ['id'], orderBy: [{ field: 'id', order: 'asc' }], limit: PAGE,
+    });
+    const ids = records.map((record) => String(record.id));
+    if (ids.length > 0) yield ids;
+    if (ids.length < PAGE) return;
+    last = ids[ids.length - 1];
+  }
+}
+
+/** The records a group means, as filters: by company, or by its people too. The server's preview says why their ids are read first. */
+async function filtersOf(data: ClientData, { reason, from, unitIds = [] }: UnitCompanyGroup): Promise<Array<Record<string, unknown>>> {
+  const company = { [COMPANY_FIELD]: from?.id ?? null };
+  if (reason === 'unit') return [company];
+  const owners: string[] = [];
+  for (const units of chunks(unitIds)) {
+    for await (const ids of idPages(data, 'sys_user', { [PRIMARY_UNIT_FIELD]: { $in: units } })) owners.push(...ids);
+  }
+  return chunks(owners).map((ids) => ({ [OWNER_FIELD]: { $in: ids }, ...company }));
+}
+
 /**
- * Move the records a group means to `company`. They are read again here, a page
- * at a time in the order of their ids: a moved one stops matching and a refused
- * one does not, so a page starts after the last id and never at an offset.
+ * Move the records a group means to `company`. They are read again here: a moved
+ * one stops matching and a refused one does not, so a page starts after the last
+ * id and never at an offset.
  *
  * A call that fails ends the move: the last outcome then says so (`stopped`), and
  * holds what had moved of its object by then.
@@ -111,30 +141,17 @@ export async function moveGroup(
   onProgress: (records: number) => void,
 ): Promise<UnitMoveOutcome[]> {
   const { data } = adapter.getClient();
-  const from = group.from?.id ?? null;
-  const units = group.reason === 'people' ? group.unitIds ?? [] : [];
-  const filters: Array<Record<string, unknown>> = [];
-  if (group.reason === 'unit') filters.push({ [COMPANY_FIELD]: from });
-  for (let at = 0; at < units.length; at += UNITS) {
-    filters.push({ [OWNER_FIELD]: { [PRIMARY_UNIT_FIELD]: { $in: units.slice(at, at + UNITS) } }, [COMPANY_FIELD]: from });
-  }
+  let filters: Array<Record<string, unknown>> | undefined;
   const out: UnitMoveOutcome[] = [];
   for (const { object, label, along } of group.objects) {
     let report: MoveCompanyReport | undefined;
     try {
-      for (const filter of filters) {
-        let last: string | undefined;
-        while (report?.stopped === undefined) {
-          const { records } = await data.query<{ id: string }>(object, {
-            where: last === undefined ? filter : { ...filter, id: { $gt: last } },
-            fields: ['id'], orderBy: [{ field: 'id', order: 'asc' }], limit: PAGE,
-          });
-          const ids = records.map((record) => String(record.id));
-          if (ids.length === 0) break;
-          last = ids[ids.length - 1];
+      filters ??= await filtersOf(data, group);
+      move: for (const filter of filters) {
+        for await (const ids of idPages(data, object, filter)) {
           report = plus(report, await moveInFull((o, some, request) => data.moveToCompany(o, some, request), object, ids, company.id, along.map((detail) => detail.object)));
           onProgress(ids.length);
-          if (ids.length < PAGE) break;
+          if (report.stopped !== undefined) break move;
         }
       }
     } catch (err) {

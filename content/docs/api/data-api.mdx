@@ -926,9 +926,7 @@ primary department is among `unitIds`: its `objects` count the records they own 
 the `details` of a move. They are empty where a `unit` group counts the same
 records. `from` is `null` for people who had no company. `to` is `null` where
 there is none after the save. An organization that has fewer than two companies
-gets two empty lists, also where these changes give it the second one. On a
-database whose driver runs no subquery (MongoDB), changes that would move people
-from one company to another are refused `400 INVALID_FILTER`.
+gets two empty lists, also where these changes give it the second one.
 
 The save itself moves no record. To move the ones a group counts, save the units
 and send their ids to [`move-company`](#post-dataobjectmove-company).

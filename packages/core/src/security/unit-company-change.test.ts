@@ -21,11 +21,9 @@ const SCHEMAS: Record<string, any> = Object.fromEntries([
 const CALLER = { userId: 'u_admin', tenantId: 'org_1' };
 
 function fakeEngine(tables: Record<string, Row[]>, refuseRead: string[] = []) {
-  const matches = (r: Row, where: Row | undefined): boolean => Object.entries(where ?? {}).every(([k, v]) => {
+  const matches = (r: Row, where: Row | undefined) => Object.entries(where ?? {}).every(([k, v]) => {
     if (v !== null && typeof v === 'object') {
       const [[op, operand], ...more] = Object.entries(v as Row);
-      // A condition on the related record, as the engine serves it.
-      if (k === 'owner_id' && !op.startsWith('$')) return (tables.sys_user ?? []).some((user) => user.id === r[k] && matches(user, v));
       if (more.length > 0 || (op !== '$in' && op !== '$gt')) throw new Error('mock find: only $in and $gt are implemented');
       return op === '$gt' ? String(r[k]) > operand : operand.includes(r[k]);
     }
@@ -134,6 +132,13 @@ describe('[#44086] previewUnitCompanyChange', () => {
     const left = await preview([{ unitId: 'suzhou', parentId: 'group' }]);
     // Their records stay in East, which is still a company: there is nothing to offer.
     expect(left.groups).toMatchObject([{ reason: 'people', from: { id: 'east' }, to: null, people: 2, objects: [] }]);
+  });
+
+  it('counts what more than a thousand people own', async () => {
+    const people = Array.from({ length: 1500 }, (_, index) => person(`p${String(index).padStart(4, '0')}`, 'suzhou'));
+    const tables = { ...scene(), sys_user: people, account: people.map(({ id }) => row(`a_${id}`, 'east', id)) };
+    const [group] = (await preview([{ unitId: 'suzhou', kind: 'company' }], tables)).groups;
+    expect(group).toMatchObject({ people: 1500, unitIds: ['suzhou', 'suzhou_a'], objects: [{ object: 'account', count: 1500 }] });
   });
 
   it('judges several changes as one', async () => {

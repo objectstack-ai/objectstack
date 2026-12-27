@@ -229,7 +229,10 @@ describe('the first company under a group', () => {
 
 describe('people whose company changes', () => {
   it('shows their records without a tick, and moves them with their details when ticked', async () => {
-    const { client, save } = rig({ previewUnitCompanyChange: vi.fn(async () => PEOPLE) });
+    const { client, save } = rig({
+      previewUnitCompanyChange: vi.fn(async () => PEOPLE),
+      query: vi.fn(async (object: string) => ({ records: object === 'sys_user' ? [{ id: 'u1' }, { id: 'u2' }] : [{ id: 'p1' }, { id: 'p2' }] })),
+    });
     const { outcome } = save([{ id: 'team', data: { parent_business_unit_id: 'c_south' } }]);
     expect((await asked()).textContent).toBe('console.unitCompany.save');
     expect(screen.getByText('console.unitCompany.change {"count":2,"from":"East","to":"South"}')).toBeTruthy();
@@ -237,7 +240,10 @@ describe('people whose company changes', () => {
     fireEvent.click(await asked());
     await outcome;
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
-    expect(client.query.mock.calls[0][1]).toMatchObject({ where: { owner_id: { primary_business_unit_id: { $in: ['team'] } }, owning_company_id: 'c_east' } });
+    expect(client.query.mock.calls).toMatchObject([
+      ['sys_user', { where: { primary_business_unit_id: { $in: ['team'] } }, fields: ['id'] }],
+      ['project', { where: { owner_id: { $in: ['u1', 'u2'] }, owning_company_id: 'c_east' }, fields: ['id'] }],
+    ]);
     expect(client.moveToCompany.mock.calls[0][2 as never]).toMatchObject({ companyId: 'c_south', details: ['task'] });
   });
 });

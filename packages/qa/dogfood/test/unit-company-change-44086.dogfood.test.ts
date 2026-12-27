@@ -134,10 +134,11 @@ describe('[#44086] a business unit gets another kind or another parent', () => {
 
     await call(admin, 'PATCH', `${UNIT}/ucc_east_sales`, { parent_business_unit_id: 'ucc_south' });
     // How the Console reads the records the group counted, after the save.
-    const { records } = await call(admin, 'POST', `${ACCOUNT}/query`, {
-      where: { owner_id: { primary_business_unit_id: { $in: groups[0].unitIds } }, [COLUMN]: groups[0].from.id }, fields: ['id'], limit: 500,
-    });
-    expect(records.map((record: { id: string }) => record.id)).toEqual([account]);
+    const idsOf = async (of: string, where: Record<string, unknown>): Promise<string[]> =>
+      (await call(admin, 'POST', `${of}/query`, { where, fields: ['id'], limit: 500 })).records.map((record: { id: string }) => record.id);
+    const owners = await idsOf('sys_user', { primary_business_unit_id: { $in: groups[0].unitIds } });
+    expect(owners).toEqual([zhangId]);
+    expect(await idsOf(ACCOUNT, { owner_id: { $in: owners }, [COLUMN]: groups[0].from.id })).toEqual([account]);
     // The save moved nothing; what the person creates from then on is of the company it said.
     expect(await companyOf(ACCOUNT, account)).toBe('ucc_east');
     expect(await companyOf(ACCOUNT, await create(ACCOUNT, {}))).toBe('ucc_south');
