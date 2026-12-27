@@ -23,7 +23,7 @@
  */
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import { Button, Dialog, DialogDescription, DialogHeader, DialogTitle, MobileDialogContent, cn } from '@object-ui/components';
+import { Button, DIALOG_VIEWPORT_GUTTER, Dialog, DialogDescription, DialogHeader, DialogTitle, MobileDialogContent, cn } from '@object-ui/components';
 import { CloseGuardAlert } from './CloseGuardAlert';
 import { isSubmitShortcut } from './createMore';
 import { useFormChromeTranslation } from './formChrome';
@@ -150,7 +150,7 @@ export const LineDialog: React.FC<LineDialogProps> = ({
           event.stopPropagation();
           if (!held) applyThen('close');
         }}
-        className="flex h-[100dvh] flex-col gap-0 overflow-hidden p-0 sm:h-auto sm:max-h-[90vh] sm:max-w-3xl sm:p-0"
+        className={cn('flex h-[100dvh] flex-col gap-0 overflow-hidden p-0 sm:h-auto sm:max-h-[90vh] sm:max-w-3xl sm:p-0', DIALOG_VIEWPORT_GUTTER)}
         data-testid="md-row-form"
       >
         <DialogHeader className="shrink-0 border-b px-4 pb-3 pe-12 pt-4 text-start sm:px-5 sm:pe-12">

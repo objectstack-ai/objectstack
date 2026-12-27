@@ -28,7 +28,9 @@ function pressOf(event: Event): Press | null {
     const { key } = event as KeyboardEvent;
     return PRESS_KEYS.includes(key) ? { key } : null;
   }
-  const { clientX: x, clientY: y } = event as PointerEvent;
+  const { clientX: x, clientY: y, button } = event as PointerEvent;
+  // Only the main button presses, and only it is followed by a click.
+  if (button) return null;
   // No place at all: made by assistive technology, which presses once.
   return x || y ? { x, y } : null;
 }
@@ -70,15 +72,15 @@ export function useRepeatedPressGuard(open: boolean): void {
       const now = performance.now();
       const press = pressOf(event);
       const before = turned.current;
-      const repeats = before !== null && now < before.until && isSame(before.press, press);
-      if (event.type === 'pointerdown') taking = repeats;
+      const repeats = before !== null && isSame(before.press, press)
+        // A key held down repeats for as long as it is held.
+        && (now < before.until || (event as KeyboardEvent).repeat === true);
+      taking = repeats && event.type === 'pointerdown';
       if (!repeats) {
         last.current = press;
         turned.current = null;
         return;
       }
-      // A key held down repeats for as long as it is held.
-      if ((event as KeyboardEvent).repeat) before.until = now + REPEAT_MS;
       take(event);
     };
     const onRest = (event: Event) => {

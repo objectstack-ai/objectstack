@@ -66,7 +66,7 @@ const mount = ({ host = 'page', stored, detail, child = LINE, perms }: Mounted =
     await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
     return (batchTransaction.mock.calls[0][0] as Array<{ object: string; id?: string; data: Record<string, unknown> }>).filter((op) => op.object === 'quote_line');
   };
-  return { save, onOpenChange };
+  return { save, onOpenChange, batchTransaction };
 };
 
 const line = () => screen.queryByTestId('md-row-form');
@@ -262,6 +262,23 @@ describe('the way on from an open line (objectstack#46173)', () => {
     await onRow(1, 'One');
     expect(screen.queryByTestId('md-row-add-another')).toBeNull();
     expect((screen.getByTestId('md-row-next') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('no way out takes a new line away while the document is being saved', async () => {
+    let saved!: (value: unknown) => void;
+    const { batchTransaction } = mount({ stored: STORED });
+    batchTransaction.mockImplementationOnce(() => new Promise((resolve) => { saved = resolve as typeof saved; }));
+    fireEvent.click(await screen.findByTestId('line-items-add'));
+    await open(2);
+    await onRow(3, '');
+    fireEvent.change(document.querySelector('[data-field="title"] input')!, { target: { value: 'Second' } });
+    fireEvent.click(screen.getByTestId('md-form-submit'));
+    await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect((screen.getByTestId('md-row-cancel') as HTMLButtonElement).disabled).toBe(true));
+    escape();
+    fireEvent.click(within(line()!).getByRole('button', { name: 'Close' }));
+    expect(title()).toMatch(/row 3$/);
+    saved({ results: [{ id: 'q1' }] });
   });
 
   it('while a file goes up nothing applies or moves on, and leaving asks first', async () => {

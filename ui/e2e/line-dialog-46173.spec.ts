@@ -309,6 +309,35 @@ test.describe("a line's dialog over its document (objectstack#46173)", () => {
     });
   }
 
+  test('a key held down closes the line and nothing more, however late it starts to repeat', async ({ page }) => {
+    await mount(page, { width: 1280, lines: 3 });
+    await open(page, 1);
+    await nameField(page).focus();
+    await page.keyboard.down('Escape');
+    await page.waitForTimeout(700);
+    // Down again without an up between: the browser reports a repeat.
+    await page.keyboard.down('Escape');
+    await page.keyboard.down('Escape');
+    await page.keyboard.up('Escape');
+    await expectDocumentUntouched(page, 3);
+  });
+
+  test('the dialog keeps its distance to the sides of the window', async ({ page }) => {
+    await mount(page, { width: 1280, lines: 3 });
+    await open(page, 1);
+    for (const width of [640, 700, 768, 800, 1024]) {
+      await page.setViewportSize({ width, height: 800 });
+      // Its place follows the window with a transition.
+      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+      const box = (await line(page).boundingBox())!;
+      expect(Math.min(box.x, width - box.x - box.width), `at ${width} px`).toBeGreaterThanOrEqual(15);
+    }
+    // The whole screen on a phone.
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+    expect(await line(page).boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 800 });
+  });
+
   for (const lang of ['de', 'fr', 'ru']) {
     test(`${lang}: every button of the line is whole at every width`, async ({ page }) => {
       await mount(page, { width: 1280, lines: 3, lang });
