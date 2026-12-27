@@ -22,14 +22,18 @@
  *
  * CI runs both cells on live servers. What needs no server, the lock request
  * itself, is in `cross-object-batch-expected-version.test.ts`.
+ *
+ * [#46331] The same cells also pin `installDefaultOrganization`: the live files
+ * of one CI step share a database and call it at the same moment. It is pinned
+ * here because this file has a schema and a database of its own to empty.
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { RestServer } from './rest-server';
-import { installDefaultOrganization } from './default-organization.testkit.js';
+import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 
 const NAMESPACE = 'os_43202_batch_version_lock';
 const OVERLAP_MS = 400;
@@ -225,6 +229,89 @@ for (const cell of CELLS) {
       const unguarded = (memo: string) => [{ object: 'bvl_invoice', action: 'update', id: 'inv-1', data: { memo } }];
       const answers = await Promise.all([batch(unguarded('A')), batch(unguarded('B'))]);
       expect(answers.map((a) => a.status)).toEqual([200, 200]);
+    });
+  });
+
+  describe(`[#46331] two engines install the default organization at once (${cell.label})`, { timeout: 60_000 }, () => {
+    type Engine = Parameters<typeof installDefaultOrganization>[0];
+    type Driver = NonNullable<ReturnType<Engine['getDriverForObject']>>;
+    const WHERE = { where: { id: DEFAULT_ORGANIZATION_ID } };
+    let admin: SqlDriver;
+    let engines: ObjectQL[] = [];
+
+    beforeEach(async () => {
+      admin = new SqlDriver(cell.admin() as any);
+      await admin.execute(cell.drop);
+      await admin.execute(cell.create);
+      engines = [];
+      for (let i = 0; i < 2; i++) {
+        const engine = new ObjectQL();
+        engine.registerDriver(new SqlDriver(cell.config() as any), true);
+        await engine.init();
+        engines.push(engine);
+      }
+      // The table is there before the race: creating it is not the kit's step.
+      await installDefaultOrganization(engines[0] as any);
+      await driverOf(engines[0]!).deleteMany('sys_organization', { where: {} });
+    });
+
+    afterEach(async () => {
+      for (const engine of engines) await engine.destroy();
+      await admin.execute(cell.drop);
+      await admin.disconnect();
+    });
+
+    const driverOf = (engine: ObjectQL) => (engine as any).getDriverForObject('sys_organization') as SqlDriver;
+    /** `engine` as the kit sees it, with `over` in place of those calls of its driver. */
+    const withDriver = (engine: ObjectQL, over: Partial<Driver>): Engine => ({
+      registry: engine.registry as any,
+      getSchema: (object) => engine.getSchema(object),
+      syncSchemas: () => engine.syncSchemas(),
+      getDriverForObject: () => ({
+        create: (object, data) => driverOf(engine).create(object, data),
+        findOne: (object, query) => driverOf(engine).findOne(object, query as any),
+        ...over,
+      }),
+    });
+    const stored = async () => (await driverOf(engines[0]!).find('sys_organization', { where: {} } as any)).map((row: any) => row.id);
+
+    it('both read "not there" before either inserts: both return, and one row is stored', async () => {
+      const firstReads: unknown[] = [];
+      let release!: () => void;
+      const bothRead = new Promise<void>((resolve) => { release = resolve; });
+      const held = (engine: ObjectQL) => {
+        let first = true;
+        return withDriver(engine, {
+          findOne: async (object, query) => {
+            const row = await driverOf(engine).findOne(object, query as any);
+            if (!first) return row;
+            first = false;
+            firstReads.push(row ?? null);
+            if (firstReads.length === 2) release();
+            await bothRead;
+            return row;
+          },
+        });
+      };
+      const calls = await Promise.allSettled(engines.map((engine) => installDefaultOrganization(held(engine))));
+      expect(firstReads).toEqual([null, null]);
+      expect(calls).toEqual([{ status: 'fulfilled', value: undefined }, { status: 'fulfilled', value: undefined }]);
+      expect(await stored()).toEqual([DEFAULT_ORGANIZATION_ID]);
+    });
+
+    it('an insert the database refuses for another reason still fails the setup, with that error', async () => {
+      const engine = engines[0]!;
+      let refusal: unknown;
+      const refused = withDriver(engine, {
+        create: (object, data) => driverOf(engine).create(object, { ...data, no_such_column: 1 }).catch((error) => {
+          refusal = error;
+          throw error;
+        }),
+      });
+      const failure = await installDefaultOrganization(refused).then(() => 'returned', (error) => error);
+      expect(refusal).toBeInstanceOf(Error);
+      expect(failure).toBe(refusal);
+      expect(await driverOf(engine).findOne('sys_organization', WHERE as any)).toBeFalsy();
     });
   });
 }
