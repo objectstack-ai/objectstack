@@ -11,7 +11,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { IRealtimeService, RealtimeEventHandler, RealtimeEventPayload } from '@objectstack/spec/contracts';
@@ -20,7 +20,7 @@ import { AutoEnqueuer } from './auto-enqueuer.js';
 import { DeclaredWebhookSource, declaredWebhookRefId } from './declared-webhooks.js';
 import { SysWebhook } from './sys-webhook.object.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
-import { WEBHOOK_RECORD_LIMIT } from './webhook-record-rate.js';
+import { WEBHOOK_RECORD_LIMIT, WEBHOOK_RECORD_READ_WAIT_MS } from './webhook-record-rate.js';
 
 const SYSTEM = { context: { isSystem: true } };
 const MINUTE = 60_000;
@@ -43,7 +43,7 @@ const hook = (name: string) => ({
 });
 
 let teardown: (() => Promise<void>) | undefined;
-afterEach(async () => { await teardown?.(); teardown = undefined; });
+afterEach(async () => { vi.useRealTimers(); await teardown?.(); teardown = undefined; });
 
 /** The chain, with one stored `probe_task` and what the enqueuer did about its creation out of the way. */
 async function boot(hooks = [hook('first')]) {
@@ -87,9 +87,9 @@ async function boot(hooks = [hook('first')]) {
     const create = async (): Promise<string> => {
         const { id } = (await engine.insert('probe_task', { title: 'seed' })) as { id: string };
         writing += 1;
-        for (let i = 0; i < 200 && (await rows({ label: 'data.record.created' })).length < writing * hooks.length; i++) {
-            await new Promise((r) => setTimeout(r, 10));
-        }
+        await vi.waitFor(async () => {
+            expect(await rows({ label: 'data.record.created' })).toHaveLength(writing * hooks.length);
+        }, { timeout: 2_000, interval: 10 });
         await driver.execute("update sys_http_delivery set status = 'success', attempts = 1");
         return id;
     };
@@ -176,8 +176,9 @@ describe('the notices one webhook sends about one record', () => {
         expect((await settled(other, 1)).map((r) => r.status)).toEqual(['pending']);
         expect((await settled(id, 1, 'second')).map((r) => r.status)).toEqual(['pending']);
         await engine.delete('probe_task', { where: { id } });
-        for (let i = 0; i < 200 && (await rows({ label: 'data.record.deleted' })).length < 2; i++) await new Promise((r) => setTimeout(r, 10));
-        expect((await rows({ label: 'data.record.deleted' })).map((r) => r.status)).toEqual(['pending', 'pending']);
+        await vi.waitFor(async () => {
+            expect((await rows({ label: 'data.record.deleted' })).map((r) => r.status)).toEqual(['pending', 'pending']);
+        }, { timeout: 2_000, interval: 10 });
     });
 
     it('count only when they were sent: a recorded refusal does not', async () => {
@@ -189,6 +190,46 @@ describe('the notices one webhook sends about one record', () => {
         expect((await settled(id, 1)).map((r) => r.status)).toEqual(['pending']);
         await change(id, 'the first one that does not');
         expect(refused(await settled(id, 2))).toHaveLength(1);
+    });
+
+    it('are counted for this record and no other', async () => {
+        const { settled, create, change, earlier } = await boot();
+        const id = await create();
+        await earlier(id, WEBHOOK_RECORD_LIMIT - 1, 20);
+        await earlier(`${id}:updated:5`, WEBHOOK_RECORD_LIMIT, 10);
+        await earlier(`${id}:updated:${new Date(Date.now() - 5 * MINUTE).toISOString()}`, 5, 5);
+        await change(id, 'the last one that goes out');
+        expect((await settled(id, 1)).map((r) => r.status)).toEqual(['pending']);
+        await change(id, 'the first one that does not');
+        expect(refused(await settled(id, 2))).toHaveLength(1);
+    });
+
+    it('are counted for their own organization and no other', async () => {
+        const { settled, create, change, earlier } = await boot();
+        const id = await create();
+        await earlier(id, WEBHOOK_RECORD_LIMIT, 10, { organization_id: 'another' });
+        await change(id, 'free');
+        expect((await settled(id, 1)).map((r) => r.status)).toEqual(['pending']);
+    });
+
+    it('are read once for a refusal that holds, and again when the count has room', async () => {
+        const { engine, settled, create, change, earlier } = await boot();
+        const id = await create();
+        await earlier(id, WEBHOOK_RECORD_LIMIT, 50);
+        const find = vi.spyOn(engine, 'find');
+        const reads = () => find.mock.calls.filter(([object, query]) => object === 'sys_http_delivery' && query?.where?.dedup_key?.$gte).length;
+        await change(id, 'a');
+        await settled(id, 1);
+        const first = reads();
+        expect(first).toBeGreaterThan(0);
+        await change(id, 'b');
+        await change(id, 'c');
+        expect(refused(await settled(id, 3))).toHaveLength(3);
+        expect(reads()).toBe(first);
+
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 11 * MINUTE });
+        await change(id, 'd');
+        expect(sent(await settled(id, 4))).toHaveLength(1);
     });
 
     it('go out when the count cannot be read, and the server log says so once', async () => {
@@ -204,5 +245,89 @@ describe('the notices one webhook sends about one record', () => {
         await change(id, 'b');
         expect(sent(await settled(id, 2))).toHaveLength(2);
         expect(said.filter((m) => m.includes('without the limit'))).toHaveLength(1);
+    });
+});
+
+/** The enqueuer alone, over an engine whose count answers when the test says so. */
+describe('a notice that waits for its count', () => {
+    const at = (second: number) => `2026-12-27T00:00:0${second}.000Z`;
+    const update = (recordId: string, second = 0): RealtimeEventPayload => ({
+        type: 'data.record.updated', object: 'probe_task', timestamp: at(second), payload: { recordId, organizationId: 'org_a' },
+    });
+
+    async function start() {
+        const counts: Array<{ query: any; options: any; answer: (rows: unknown[]) => void }> = [];
+        const engine = {
+            find: (object: string, query: unknown, options: unknown) => (object === 'sys_http_delivery'
+                ? new Promise<unknown[]>((answer) => { counts.push({ query, options, answer }); })
+                : Promise.resolve([{
+                    id: 'wh_1', name: 'first', object_name: 'probe_task', url: 'https://receiver.example/hook',
+                    triggers: ['update', 'bulk_update'], active: true, organization_id: 'org_a',
+                }])),
+        };
+        const realtime = new InProcessRealtime();
+        const enqueued: EnqueueHttpInput[] = [];
+        const warned: string[] = [];
+        const enqueuer = new AutoEnqueuer(engine as never, realtime, async (input) => { enqueued.push(input); return 'd'; }, {
+            refreshIntervalMs: 0, logger: { info() {}, error() {}, debug() {}, warn: (m: string) => { warned.push(m); } } as never,
+        });
+        await enqueuer.start();
+        return { counts, realtime, enqueued, warned, enqueuer };
+    }
+    const order = (enqueued: EnqueueHttpInput[]) => enqueued.map((i) => (i.payload as { recordId?: string }).recordId ?? 'bulk');
+    const turn = () => new Promise((r) => setTimeout(r, 10));
+
+    it('keeps its place before the later changes, a bulk change included', async () => {
+        const { counts, realtime, enqueued, enqueuer } = await start();
+        await realtime.publish(update('a'));
+        await realtime.publish(update('b'));
+        await realtime.publish({
+            type: 'data.records.updated', object: 'probe_task', timestamp: at(1), payload: { id: 'bulk_1', matched: 2, organizationId: 'org_a' },
+        });
+        expect(counts).toHaveLength(2);
+        counts[1].answer([]);
+        await turn();
+        expect(order(enqueued)).toEqual([]);
+        counts[0].answer([]);
+        await turn();
+        expect(order(enqueued)).toEqual(['a', 'b', 'bulk']);
+        await enqueuer.stop();
+    });
+
+    it('is counted under the system context, and not at all when its key is a digest', async () => {
+        const { counts, realtime, enqueued, enqueuer } = await start();
+        await realtime.publish(update('a'));
+        expect(counts.map((c) => c.options)).toEqual([{ context: { isSystem: true } }]);
+        counts[0].answer([]);
+        await realtime.publish(update('x'.repeat(200)));
+        await turn();
+        expect(counts).toHaveLength(1);
+        expect(enqueued.map((i) => [i.dedupKey.startsWith('sha256:'), i.undeliverableReason])).toEqual([[false, undefined], [true, undefined]]);
+        await enqueuer.stop();
+    });
+
+    it('goes out without the limit when the count does not answer in time, and the server log says so once', async () => {
+        const { realtime, enqueued, warned, enqueuer } = await start();
+        vi.useFakeTimers();
+        await realtime.publish(update('a'));
+        await realtime.publish(update('b'));
+        await vi.advanceTimersByTimeAsync(WEBHOOK_RECORD_READ_WAIT_MS - 1);
+        expect(order(enqueued)).toEqual([]);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(order(enqueued)).toEqual(['a', 'b']);
+        expect(warned.filter((m) => m.includes('without the limit'))).toHaveLength(1);
+        await enqueuer.stop();
+    });
+
+    it('is written before stop() is done', async () => {
+        const { counts, realtime, enqueued, enqueuer } = await start();
+        await realtime.publish(update('a'));
+        let stopped = false;
+        const stopping = enqueuer.stop().then(() => { stopped = true; });
+        await turn();
+        expect(stopped).toBe(false);
+        counts[0].answer([]);
+        await stopping;
+        expect(order(enqueued)).toEqual(['a']);
     });
 });

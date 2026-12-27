@@ -38,7 +38,7 @@ import {
     WEBHOOK_COMPANY_FIELD,
     eventOwningCompanyId,
 } from './webhook-owning-company.js';
-import { WebhookRecordRate } from './webhook-record-rate.js';
+import { WEBHOOK_RECORD_READ_WAIT_MS, WebhookRecordRate, answeredWithin } from './webhook-record-rate.js';
 
 /**
  * [#21913] The execution context the subscription cache refresh
@@ -443,6 +443,8 @@ export class AutoEnqueuer {
     private readonly recordRate: WebhookRecordRate;
     /** [#44090] The last enqueue that waits for a read, see {@link inOrder}. */
     private waiting: Promise<void> | undefined;
+    /** The rows being written, which {@link stop} waits for. */
+    private readonly writing = new Set<Promise<void>>();
 
     constructor(
         private readonly engine: IDataEngine,
@@ -563,6 +565,26 @@ export class AutoEnqueuer {
         this.subIdLedger = undefined;
         this.refreshTimer = undefined;
         this.unbindCryptoListener = undefined;
+        await this.drain();
+    }
+
+    /** Let the notices of changes already made reach their rows, for as long as one may wait for its count. */
+    private async drain(): Promise<void> {
+        const rest = (async () => {
+            while (this.waiting) await this.waiting;
+            await Promise.all(this.writing);
+        })();
+        if (await answeredWithin(WEBHOOK_RECORD_READ_WAIT_MS, rest)) return;
+        this.logger?.warn?.(
+            '[webhook-auto-enqueuer] stopped while notices of changes already made still waited for the database; ' +
+                'they may have no delivery row',
+        );
+    }
+
+    /** Start one write and keep hold of it until it is done. `outcome` never rejects. */
+    private write(outcome: Promise<void>): void {
+        this.writing.add(outcome);
+        void outcome.finally(() => this.writing.delete(outcome));
     }
 
     /**
@@ -1581,6 +1603,8 @@ export class AutoEnqueuer {
                 ? this.recordRate.refusal({
                     webhook: sub.name,
                     recordId,
+                    refId: sub.id,
+                    organizationId: input.organizationId,
                     kind: `${sub.id}:${event.object}:${recordId}:${action}:`,
                     timestamp: event.timestamp,
                     dedupKey: input.dedupKey,
@@ -1588,10 +1612,10 @@ export class AutoEnqueuer {
                 : sub.parkedReason;
             this.inOrder(Promise.all([name, refusal]), ([owningCompanyName, undeliverableReason]) => {
                 if (owningCompanyName !== undefined) body.owningCompanyName = owningCompanyName;
-                void this.enqueue({ ...input, undeliverableReason }).then(
+                this.write(this.enqueue({ ...input, undeliverableReason }).then(
                     () => this.recordedWrite(sub),
                     (err) => this.reportWriteFailure(sub, eventId, err, 'enqueue'),
-                );
+                ));
             });
         }
     }
@@ -1605,7 +1629,8 @@ export class AutoEnqueuer {
      * it. The write never waits.
      *
      * One chain for the whole enqueuer: while one read is out, the enqueues of
-     * every organization behind it wait.
+     * every organization behind it wait, for at most
+     * {@link WEBHOOK_RECORD_READ_WAIT_MS} where that read is the count.
      */
     private inOrder<T>(ready: T | Promise<T>, enqueue: (value: T) => void): void {
         if (!(ready instanceof Promise) && !this.waiting) {
@@ -1765,10 +1790,10 @@ export class AutoEnqueuer {
             };
             // A bulk event names no company; it only keeps its place, see `inOrder`.
             this.inOrder(undefined, () => {
-                void this.enqueue(input).then(
+                this.write(this.enqueue(input).then(
                     () => this.recordedWrite(sub),
                     (err) => this.reportWriteFailure(sub, eventId, err, 'bulk enqueue'),
-                );
+                ));
             });
         }
     }
