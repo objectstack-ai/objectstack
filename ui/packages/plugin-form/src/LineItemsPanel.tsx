@@ -901,7 +901,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       // replace the stored total (objectstack#44800).
       const amountField = servedAmountField(schema.amountField, {
         objectName: schema.childObject, objectSchema: childSchema, perms,
-      });
+      }, original);
       const canRollup = !!(parentObject && schema.totalField && amountField);
       // With no parent object / rollup to write, the batch carries no parent
       // operation at all.
@@ -1135,7 +1135,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // same-named keys carry different values (objectui#11070 round 8).
         // No column is summed for its name (objectstack#41466), and none this
         // reader has no values for (objectstack#44800).
-        totalField: servedAmountField(schema.amountField, served),
+        totalField: servedAmountField(schema.amountField, served, original),
         minRows: schema.minRows,
         maxRows: schema.maxRows,
         // The parent's hand lock withholds add (and Duplicate), remove and
@@ -1149,7 +1149,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       } satisfies Partial<GridFieldMetadata>) as GridFieldMetadata;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `booleanLabel` keyed on its WORDS, see above
-    [schema, visibleColumns, childSchema, perms, lineAddGranted, lineRemoveGranted, parentHandLocked, pickerHeader, booleanTrueWord, booleanFalseWord],
+    [schema, visibleColumns, childSchema, original, perms, lineAddGranted, lineRemoveGranted, parentHandLocked, pickerHeader, booleanTrueWord, booleanFalseWord],
   );
 
   // The summed column, worked out when `columns` leaves it out (objectstack#45096), and the fields an edit

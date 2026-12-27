@@ -2250,6 +2250,7 @@
     "api/Session:expiresAt",
     "api/Session:id",
     "api/Session:ipAddress",
+    "api/Session:screenWatermark",
     "api/Session:token",
     "api/Session:userAgent",
     "api/Session:userId",

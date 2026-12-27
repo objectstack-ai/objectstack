@@ -231,6 +231,14 @@ This schema accepts one of the following structures:
 | **ipAddress** | `string` | optional |  |
 | **userAgent** | `string` | optional |  |
 | **userId** | `string` | ✅ |  |
+| **screenWatermark** | `{ name?: string; account: string }` | optional | What the console draws over every signed-in page. Present on `GET /auth/get-session` only while the organization has the screen watermark on, on an edition that offers it. In an impersonation session it names the administrator who started it. |
+
+### Nested Shape: `Session.screenWatermark`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **name** | `string` | optional | The name of the person at the keyboard; absent when they have none beside the account. |
+| **account** | `string` | ✅ | Their email; else their phone number, its middle digits starred; else the last characters of their user id. |
 
 
 ---
