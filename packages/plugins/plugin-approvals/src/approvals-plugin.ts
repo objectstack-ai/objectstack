@@ -822,8 +822,9 @@ export class ApprovalsServicePlugin implements Plugin {
     if (typeof (ctx as any).hook === 'function') {
       (ctx as any).hook('kernel:ready', wireEscalationClock);
       (ctx as any).hook('kernel:ready', mountActionPages);
-      (ctx as any).hook('kernel:ready', backfillApproverIndex);
-      (ctx as any).hook('kernel:ready', backfillSlots);
+      // [#46223] The index reads the requests and the slots pass the actions; neither
+      // needs the other's answer, so the boot waits for both at once.
+      (ctx as any).hook('kernel:ready', async () => { await Promise.all([backfillApproverIndex(), backfillSlots()]); });
       (ctx as any).hook('kernel:ready', backfillDisplayLabels);
       // Flows are registered up to and during `kernel:ready`; one registered
       // later is told of when its approval step opens.

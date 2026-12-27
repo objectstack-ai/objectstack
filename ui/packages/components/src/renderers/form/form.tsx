@@ -1550,9 +1550,10 @@ const CREATE_AUTOFILL_WIDGET_TYPES: ReadonlySet<string> = new Set([
 /**
  * The registered widgets that read the record's other values and query
  * nothing: the working calendar's code box derives the code from the name
- * the person is typing (objectstack#40331).
+ * the person is typing (objectstack#40331); a new record's company follows
+ * the records it points at (objectstack#44086).
  */
-const SIBLING_READING_WIDGET_TYPES: ReadonlySet<string> = new Set(['work-calendar-code']);
+const SIBLING_READING_WIDGET_TYPES: ReadonlySet<string> = new Set(['work-calendar-code', 'record-company']);
 
 /**
  * The registered widgets that fire `onInvalidInputChange`: the date picker's two

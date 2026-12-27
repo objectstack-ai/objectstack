@@ -3757,7 +3757,9 @@ export class ActionRunner {
       },
       // objectstack#41301 — the viewer's IANA zone (`Asia/Singapore`), so a
       // page action can hand it to its target (`?timezone=${ctx.browserTimeZone}`).
-      // `''` when the browser reports none, like every other unfilled member.
+      // `''` when the browser reports none, or one not shaped like an IANA name
+      // (`+01:00`), like every other unfilled member: the target's endpoint gets
+      // an empty value and judges it.
       // A target the action door forwards is filled there instead, from the
       // `browserTimeZone` member of the door's body (`apiActionDoor`).
       browserTimeZone: readBrowserTimeZone() ?? '',

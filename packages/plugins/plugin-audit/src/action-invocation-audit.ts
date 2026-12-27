@@ -24,7 +24,8 @@
  * once each call has cleared the door's admission gates and reached its
  * branch, whether the branch then succeeds or refuses. The run-again door
  * (`POST /jobs/run-again`, #45722) calls it too: one row per press that the job
- * service answered. That row names no surface, a word for the action doors, and
+ * service answered, except a press answered 501 (the service cannot run a job
+ * again), which writes none. That row names no surface, a word for the action doors, and
  * is told by its `run_again`. The doors resolve this writer through the `audit` service slot (beside `recordAuthEvent`) and
  * hand over an EVENT, never a row: the row shape is this package's, for the
  * reason `auth-event-audit.ts` gives ("a second package hand-assembling

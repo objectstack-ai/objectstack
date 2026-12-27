@@ -258,8 +258,17 @@ export type SettingsOrganizationSource = () => Promise<SystemWriteOrganizationDe
  * A value recorded in the database for one key, answered above its cascade
  * ({@link SettingsService.registerRecordedValue}); `undefined` where nothing
  * is recorded for the caller, so the cascade answers.
+ *
+ * `organization` is the organization the cascade reads this caller's stored
+ * rows as ({@link organizationReachRowOwner}): an id, `null` where the
+ * composition has no organization object, `undefined` where none can be named
+ * (none yet, several, or a wall). Asked on demand and never remembered: a
+ * second organization changes the answer.
  */
-export type SettingsRecordedValue = (ctx: SettingsContext) => Promise<ResolvedSettingValue | undefined>;
+export type SettingsRecordedValue = (
+  ctx: SettingsContext,
+  organization: () => Promise<string | null | undefined>,
+) => Promise<ResolvedSettingValue | undefined>;
 
 /**
  * The capability a namespace's read requires when its manifest declares no
@@ -2288,7 +2297,9 @@ export class SettingsService {
   /** The recorded answer for one key, where one is registered and answers. */
   private recordedValueOf(namespace: string, key: string, ctx: SettingsContext): Promise<ResolvedSettingValue | undefined> {
     const provider = this.recordedValues.get(`${namespace}.${key}`);
-    return provider ? provider(ctx) : Promise.resolve(undefined);
+    return provider
+      ? provider(ctx, async () => organizationReachRowOwner(await this.organizationReachOf(ctx)))
+      : Promise.resolve(undefined);
   }
 
   /**

@@ -27,6 +27,7 @@ import {
   installedPackagesOf,
   printInstalledPackages,
   refuseObjectOutOfReach,
+  refuseWithoutAppObjects,
   rewritingBoot,
   REWRITE_SKIPPED_SCHEMA_SYNC_NOTE,
   skippedSchemaSyncField,
@@ -273,12 +274,7 @@ export default class MigrateUnitCodes extends Command {
         throw new Error('No ObjectQL engine on this stack — cannot read the object declaration.');
       }
       const loadedObjects: string[] = typeof engine.getConfigs === 'function' ? Object.keys(engine.getConfigs()) : [];
-      if (!loadedObjects.some((name) => !name.startsWith('sys_'))) {
-        throw new Error(
-          'No app objects are loaded, so the walk would examine nothing. ' +
-            'Run "os build" in your project root first (the migration reads dist/objectstack.json), then re-run.',
-        );
-      }
+      refuseWithoutAppObjects(stack.composition, loadedObjects, 'walk');
       // What this boot could not read: an installed app, or the host config that says which apps there are.
       const unloadable = describeUnloadableHostConfig(stack.composition);
       // [#21644] A name this boot does not declare, or an installed app's object it cannot reach, is refused

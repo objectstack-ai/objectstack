@@ -290,6 +290,12 @@ export interface FlowStartActionDeclaration {
     objectName?: string;
 }
 
+/** Does `action` start a flow and ask a person's confirmation first (`type: 'flow'`, `ai.requiresConfirmation: true`)? */
+export function startsFlowOnConfirmation(action: unknown): boolean {
+    const declared = action as { type?: unknown; ai?: { requiresConfirmation?: unknown } } | null | undefined;
+    return declared?.type === 'flow' && declared.ai?.requiresConfirmation === true;
+}
+
 /**
  * The action declaration that makes a start of `flowName` confirmation-gated
  * (rule 2b), or `undefined`: an action of `type: 'flow'` whose `target` is the
@@ -305,10 +311,7 @@ export function confirmationGatedStarterOf(
     declarations: readonly FlowStartActionDeclaration[],
     flowName: string,
 ): FlowStartActionDeclaration | undefined {
-    const gated = declarations.filter((row) => {
-        const action = row?.action as { type?: unknown; target?: unknown; ai?: { requiresConfirmation?: unknown } } | null | undefined;
-        return action?.type === 'flow' && action.target === flowName && action.ai?.requiresConfirmation === true;
-    });
+    const gated = declarations.filter((row) => startsFlowOnConfirmation(row?.action) && (row.action as { target?: unknown }).target === flowName);
     const keyOf = (row: FlowStartActionDeclaration): string =>
         `${row.objectName ?? ''}\u0000${String((row.action as { name?: unknown }).name ?? '')}`;
     return gated.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0))[0];

@@ -163,6 +163,7 @@
  * the approvals tab keeps the full history.
  */
 
+import { readAccountRow } from '@objectstack/core';
 import { createFieldPresenceProbe } from '@objectstack/metadata-core';
 import type { ApprovalActionKind } from '@objectstack/spec/contracts';
 import { itemOwnerPackageId, translateObject, type ObjectLike } from '@objectstack/spec/system';
@@ -562,6 +563,39 @@ function restoredFieldNames(raw: unknown): string[] {
   return fields ? Object.keys(fields).filter((field) => fields[field] === 'restored') : [];
 }
 
+/** What a writer of the decision log knows of the request a row belongs to. */
+interface RequestInHand {
+  /** The flow the request runs, `null` where it names none. */
+  readonly flow: string | null;
+  /** `false` where the request is known to be the first of its approval on its record. */
+  readonly laterStep?: false;
+}
+
+/** How many requests {@link noteRequestOfActionRow} keeps per engine, the latest. */
+const REQUESTS_IN_HAND = 200;
+
+const requestsInHand = new WeakMap<object, Map<string, RequestInHand>>();
+
+/**
+ * The request a decision-log row is about to be written for, as its writer
+ * holds it, so that the producer does not read it back for the row. Said again
+ * at every write, from the request as that write read it. A row written by
+ * anybody else is served by the producer's own reads.
+ *
+ * Only what never changes on a stored request is kept: the flow it runs, and
+ * that it opened as its approval's first.
+ */
+export function noteRequestOfActionRow(engine: object, request: any, opened?: { laterStep: false }): void {
+  if (request?.id == null || typeof request.process_name !== 'string') return;
+  const held: Map<string, RequestInHand> = requestsInHand.get(engine) ?? new Map();
+  requestsInHand.set(engine, held);
+  const id = String(request.id);
+  const known = held.get(id);
+  held.delete(id);
+  held.set(id, { flow: flowNameOfProcess(request.process_name) ?? null, ...(opened ?? (known?.laterStep === false ? { laterStep: false } : {})) });
+  if (held.size > REQUESTS_IN_HAND) held.delete(held.keys().next().value!);
+}
+
 /**
  * Bind the producer: one `sys_activity` row per approval step written to
  * `sys_approval_action` (see the header).
@@ -580,13 +614,8 @@ export function bindApprovalActivityFeed(engine: ApprovalActivityEngine, logger?
         : has('sys_user', 'name') ? 'name' : null;
       const avatarField = has('sys_user', 'image') ? 'image' : null;
       if (!titleField && !avatarField) return none;
-      const rows = await engine.find('sys_user', {
-        where: { id: userId },
-        fields: ['id', ...(titleField ? [titleField] : []), ...(avatarField ? [avatarField] : [])],
-        limit: 1,
-        context: { isSystem: true },
-      });
-      const row: any = Array.isArray(rows) ? rows[0] : undefined;
+      // The account as the request's own authorization read it, where it did.
+      const row: any = await readAccountRow(engine, userId);
       if (!row) return none;
       return {
         name: titleField ? text(row[titleField]) : null,
@@ -644,6 +673,7 @@ export function bindApprovalActivityFeed(engine: ApprovalActivityEngine, logger?
   /** Whether a `submit` row is a later step's opening, which no person submitted (see the header). */
   const opensLater = async (action: Record<string, unknown>, transaction: unknown): Promise<boolean> => {
     if (text(action.action) !== SUBMIT_ACTION_KIND || action.request_id == null) return false;
+    if (requestsInHand.get(engine)?.get(String(action.request_id))?.laterStep === false) return false;
     try {
       return await opensLaterStep(engine as Pick<ApprovalEngine, 'find'>, String(action.request_id), transaction);
     } catch (err: any) {
@@ -657,6 +687,8 @@ export function bindApprovalActivityFeed(engine: ApprovalActivityEngine, logger?
   /** The flow a request runs (`process_name` without `flow:`), the key its step label is translated by. */
   const flowOf = async (requestId: unknown, transaction: unknown): Promise<string | null> => {
     if (requestId == null) return null;
+    const known = requestsInHand.get(engine)?.get(String(requestId));
+    if (known) return known.flow;
     try {
       const rows = await engine.find(APPROVAL_ACTIVITY_SOURCE_OBJECT, {
         where: { id: String(requestId) },

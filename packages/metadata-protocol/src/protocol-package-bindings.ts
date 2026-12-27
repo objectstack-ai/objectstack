@@ -20,6 +20,7 @@ import {
 import { boundObjectOf, storedItemPackageId } from '@objectstack/metadata/stored-item-package';
 import { isServedOverrideRowOf } from './served-override.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
+import type { HiddenHolderOf } from './protocol-hidden-rows.js';
 
 /**
  * [#21803] The packages that can ship an item of one type, read once from the
@@ -63,6 +64,8 @@ type ViewContainerWrite =
  * (`ObjectStackProtocolImplementation.unboundOwnerPackageRefusal`).
  */
 interface UnboundOwnerRefusalState {
+    /** [ADR-0150 D3] Stated where the request named no package: what the refusal of a package's owner may not name. */
+    hidden?: HiddenHolderOf | undefined;
     /** The save's mode; a draft save registers nothing. */
     mode?: 'draft' | 'publish';
     /**

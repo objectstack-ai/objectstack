@@ -680,8 +680,9 @@ describe('[#40874] `_env` of a row stamped to a package that is not installed, b
  * the package is enabled or not. Where a package-less row or draft is stored
  * there and every holder is disabled, that row is the hidden customization: the
  * pair write the close prescribes would succeed unseen and replace it on the
- * next enable, so the sentence gives the enable and names no pair. Every other
- * cell keeps the close's own sentence.
+ * next enable, so the sentence gives the enable and names no pair. In every
+ * other cell over the disabled base the sentence gives the enable too, and
+ * names neither the package nor its pair: the request names no package.
  */
 describe('[#42036] the ADR-0146 D11 close over a disabled base, where a package-less row or draft is stored', () => {
     const PAIR = `${PKG}.custom`;
@@ -700,6 +701,14 @@ describe('[#42036] the ADR-0146 D11 close over a disabled base, where a package-
     /** Every stored row, whole, as the store holds it. */
     const storedRows = (stores: Stores) => JSON.stringify(Array.from(stores.get('sys_metadata')?.entries() ?? []));
     const refusalOf = (pending: Promise<unknown>): Promise<any> => pending.then(() => undefined, (error: unknown) => error);
+    /** The close's sentence over a disabled base whose hidden customization is not at the address: the enable, and no id of `packageId` or its pair. */
+    const expectShipsInDisabled = (refused: any, packageId: string) => {
+        const message = String(refused?.message);
+        expect(message).toContain('ships in a disabled package');
+        expect(message).toContain('PATCH /api/v1/packages/:id/enable');
+        expect(`${message} ${JSON.stringify({ ...refused })}`).not.toContain(packageId);
+        expect(message.length).toBeLessThanOrEqual(CLIENT_MESSAGE_MAX);
+    };
     const seeded = async (states: readonly ('active' | 'draft')[]) => {
         const stores: Stores = new Map();
         const { engine, protocol } = await boot(stores);
@@ -743,24 +752,27 @@ describe('[#42036] the ADR-0146 D11 close over a disabled base, where a package-
         expect(storedRows(stores)).toBe(before);
     });
 
-    it.each(DOORS)('CONTROL — %s with nothing stored: the sentence is the enabled one, unchanged', async (_door, _verb, write) => {
+    it.each(DOORS)('%s with nothing stored: the same 403 gives the enable as the remedy, and names neither the package nor its pair', async (_door, verb, write) => {
         const { stores, engine, protocol } = await seeded([]);
         const enabled = await refusalOf(write(protocol));
         engine.registry.disablePackage(PKG);
         const refused = await refusalOf(write(protocol));
-        expect([refused?.status, refused?.code, refused?.message]).toEqual([403, 'NOT_OVERRIDABLE', enabled?.message]);
-        expect(String(refused?.message)).toContain(`?package=${PAIR}`);
+        expect([enabled?.status, enabled?.code]).toEqual([403, 'NOT_OVERRIDABLE']);
+        expect(String(enabled?.message)).toContain(`?package=${PAIR}`);
+        expect([refused?.status, refused?.code]).toEqual([403, 'NOT_OVERRIDABLE']);
+        expectShipsInDisabled(refused, PKG);
+        expect(String(refused?.message)).toContain(verb === 'delete' ? 'Nothing was deleted.' : 'Nothing was written.');
         expect(storedRows(stores)).toBe('[]');
     });
 
-    it('CONTROL — a package-less row at another member only is not the row the write addresses: the sentence is unchanged', async () => {
+    it('a package-less row at another member only is not the row the write addresses: the sentence is that of nothing stored', async () => {
         const { stores, engine, protocol } = await seeded([]);
         await seedPackagelessRow(protocol, template('fr-FR', 'ENV fr'));
         engine.registry.disablePackage(PKG);
         const before = storedRows(stores);
         const refused = await refusalOf(DOORS[0][2](protocol));
         expect([refused?.status, refused?.code]).toEqual([403, 'NOT_OVERRIDABLE']);
-        expect(String(refused?.message)).toContain(`?package=${PAIR}`);
+        expectShipsInDisabled(refused, PKG);
         expect(storedRows(stores)).toBe(before);
     });
 
@@ -841,16 +853,17 @@ describe('[#42036] the ADR-0146 D11 close over a disabled base, where a package-
 
     // The disabled-holders judgment is asked of the types the registry reads by
     // package, and these two are not among them: a write naming no package of
-    // either is not judged by it at any door yet (#42953). The close asks that
-    // one judgment, so its sentence follows when those types join it.
-    it.each(['view', 'translation'] as const)('CONTROL — a %s, a row stored: the close keeps its own sentence, as the disabled-holders judgment does not cover the type (#42953)', async (type) => {
+    // either is not judged by it at any door yet (#42953). So the close does not
+    // say that the stored row is hidden; it gives the enable, and no id.
+    it.each(['view', 'translation'] as const)('a %s, a row stored: the disabled-holders judgment does not cover the type (#42953), and the close still gives the enable and no id', async (type) => {
         const { stores, engine, save } = await seededOther(type);
         const enabled = await save();
         engine.registry.disablePackage(CATALOG);
         const before = storedRows(stores);
         const refused = await save();
-        expect([refused?.status, refused?.code, refused?.message]).toEqual([403, 'NOT_OVERRIDABLE', enabled?.message]);
-        expect(String(refused?.message)).toContain(`?package=${CATALOG}.custom`);
+        expect(String(enabled?.message)).toContain(`?package=${CATALOG}.custom`);
+        expect([refused?.status, refused?.code]).toEqual([403, 'NOT_OVERRIDABLE']);
+        expectShipsInDisabled(refused, CATALOG);
         expect(storedRows(stores)).toBe(before);
     });
 });

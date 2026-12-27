@@ -24,11 +24,8 @@
  *    read: the reads serve the packages' and not it (ADR-0150 D4).
  */
 
-import { appAutomationOwnerOf } from '@objectstack/core';
 import { isOwnPackageItem } from '@objectstack/metadata-protocol';
-
-/** The provenance sentinel of a rehydrated row no package holds. */
-const NO_PACKAGE_SENTINEL = 'sys_metadata';
+import { authoredHookPackageOf } from './hook-package-switch.js';
 
 /** The hooks each source answered; `null` for a source that could not be read. */
 export interface AuthoredHookSources {
@@ -46,17 +43,6 @@ export interface AuthoredHookSelection {
 }
 
 /**
- * The package a hook belongs to: the owner stamped off its row, where it has
- * one (never the body's `_packageId`, a value its author wrote); else the
- * stamp the metadata service's loader put on it. `undefined` for none.
- */
-function hookPackageOf(hook: any): string | undefined {
-  const owner = appAutomationOwnerOf(hook);
-  const packageId = owner === undefined ? hook._packageId : owner.packageId;
-  return typeof packageId === 'string' && packageId !== '' && packageId !== NO_PACKAGE_SENTINEL ? packageId : undefined;
-}
-
-/**
  * The runtime-authored hooks to bind, of what the sources answered.
  * `isShipped` answers whether an installed code package ships a hook of a name.
  */
@@ -69,7 +55,7 @@ export function selectAuthoredHooks(
   const heldByPackage = new Set<string>();
   for (const hook of [...(sources.service ?? []), ...(sources.stored ?? [])]) {
     if (!hook || typeof hook.name !== 'string') continue;
-    const packageId = hookPackageOf(hook);
+    const packageId = authoredHookPackageOf(hook);
     if (packageId !== undefined) heldByPackage.add(hook.name);
     byIdentity.set(JSON.stringify([packageId ?? null, hook.name]), { hook, name: hook.name, packageId });
   }

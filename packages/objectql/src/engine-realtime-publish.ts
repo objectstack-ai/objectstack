@@ -71,6 +71,8 @@ import { TenantLayer0VerdictSchema } from '@objectstack/spec/security';
 // [#27884] The one row of capability-gated stored metadata types — the row the
 // `/meta` type gate and the engine's stored-row read gate read.
 import { isCapabilityGatedStoredMetadataType } from '@objectstack/metadata-core';
+import { SystemFieldName } from '@objectstack/spec/system';
+import { carriesOwningCompany } from './owning-company-stamp.js';
 import { stripSearchCompanion } from './search-companion.js';
 import { resolveTenantFieldName, carriesOrganization } from './tenancy/system-write-organization.js';
 import type { ObjectQL } from './engine.js';
@@ -266,6 +268,18 @@ function eventOrganizationId(objectSchema: unknown, row: unknown): string | unde
 }
 
 /**
+ * [ADR-0117] `DataEvent.owningCompanyId`: the company the RECORD belongs to, off
+ * the row {@link eventOrganizationId} reads, with no read of its own. Only where
+ * the column is the platform's ({@link carriesOwningCompany}): on any other
+ * object a column of that name is the author's own fact. `undefined` means "omit
+ * the key", for the reasons given there.
+ */
+function eventOwningCompanyId(objectSchema: unknown, row: unknown): string | undefined {
+  if (!carriesOwningCompany(objectSchema)) return undefined;
+  return eventRecordId(eventRecordBody(row)?.[SystemFieldName.OWNING_COMPANY_ID]);
+}
+
+/**
  * The ONE coercion an organization value goes through before it becomes an
  * event's `organizationId` — shared by the per-record producer
  * ({@link eventOrganizationId}, which reads the row's column) and the bulk
@@ -426,6 +440,7 @@ export async function publishDataEvent(
      * `previous` is what every other delete-side consumer already falls back
      * to). Passed explicitly rather than inferred from `after` so the delete
      * path, the one with no `after`, cannot silently publish the key absent.
+     * [ADR-0117] Its `owningCompanyId` is read off the same row.
      */
     organizationRow?: unknown;
     context?: ExecutionContext;
@@ -465,6 +480,7 @@ export async function publishDataEvent(
     // {@link eventOrganizationId}; omitted, never `''`/`undefined`, because
     // absence has exactly one spelling in the schema.
     const organizationId = eventOrganizationId(schema, input.organizationRow);
+    const owningCompanyId = eventOwningCompanyId(schema, input.organizationRow);
     const event: DataEvent = DataEventSchema.parse({
       id: generateEventUuid(),
       type: `data.record.${action}`,
@@ -474,6 +490,7 @@ export async function publishDataEvent(
       ...(after !== undefined ? { after } : {}),
       ...(userId !== undefined ? { userId } : {}),
       ...(organizationId !== undefined ? { organizationId } : {}),
+      ...(owningCompanyId !== undefined ? { owningCompanyId } : {}),
       timestamp,
     });
 

@@ -45,6 +45,7 @@ import type { AppAutomationOwner, EngineTransactionInfo, EngineTransactionOption
 import { rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
 import { beginUnit } from './begin-unit.js';
+import { warmContextTimezone } from './context-timezone.js';
 import { beginShortUnit, endedEarly, opensShortUnit } from './short-unit.js';
 import { closeTrioTransactionScope, recordTrioTransactionScope, trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { redactPropagatedDriverFault } from '@objectstack/types';
@@ -276,6 +277,8 @@ export class ScopedContextFacet {
       return callback(this.facade, { owned: false });
     }
 
+    // [#46215] Read before the lock is held, not under it.
+    if (shortUnit) await warmContextTimezone(engine, this.executionContext);
     const trx = shortUnit ? await beginShortUnit(driver) : await beginUnit(driver);
     const trxCtx = this.derive({ ...this.executionContext, transaction: trx });
     // Publish this transaction into the engine's ambient store so internal
@@ -389,6 +392,7 @@ export class ScopedContextFacet {
       // only short transactions (ADR-0119 D4).
       driver = engine?.defaultDriver ? engine.drivers?.get(engine.defaultDriver) : undefined;
       if (!opensShortUnit(driver)) return null;
+      await warmContextTimezone(engine, this.executionContext);
       trx = await beginShortUnit(driver);
     }
     // [#33760] The `async` after-hooks dispatched in this unit wait for the

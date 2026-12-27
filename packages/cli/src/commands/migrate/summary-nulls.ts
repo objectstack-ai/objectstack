@@ -21,6 +21,7 @@ import {
   flushBeforeWriting,
   installedPackagesOf,
   printInstalledPackages,
+  refuseWithoutAppObjects,
   rewritingBoot,
   verifiedRunIncomplete,
   withoutCleanAnswer,
@@ -217,8 +218,8 @@ export default class MigrateSummaryNulls extends Command {
       // `--apply` holds its DDL back and runs it before it writes: the tables
       // must exist then (`rewritingBoot`). The deployment's composition with
       // the apps installed on it, whose datasources are connected as `os
-      // serve` connects them; without a config or a compiled artifact it
-      // composes nothing (`plan`'s rule).
+      // serve` connects them; without a config or a compiled artifact
+      // the installed apps are composed alone.
       stack = await flushBeforeWriting(await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
@@ -246,12 +247,7 @@ export default class MigrateSummaryNulls extends Command {
       // database the walk never looked at.
       const loadedObjects: string[] =
         typeof engine.getConfigs === 'function' ? Object.keys(engine.getConfigs()) : [];
-      if (!loadedObjects.some((name) => !name.startsWith('sys_'))) {
-        throw new Error(
-          'No app objects are loaded, so the walk would examine nothing. ' +
-            'Run "os build" in your project root first (the migration reads dist/objectstack.json), then re-run.',
-        );
-      }
+      refuseWithoutAppObjects(stack.composition, loadedObjects, 'walk');
       // [#21644] The walk keeps only the candidates owning a roll-up, so a name
       // this registry does not declare would be dropped without a word and the
       // run would report "nothing to backfill". Refused before any row is read.
