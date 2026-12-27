@@ -11,10 +11,11 @@
  */
 import '@testing-library/jest-dom/vitest';
 import type { ReactElement } from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
-import { I18nProvider } from '@object-ui/i18n';
+import { toast } from 'sonner';
+import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { MetadataCtx, useAction } from '@object-ui/react';
 import { useAuth } from '@object-ui/auth';
 // Reached through dynamic imports: loaded here, their first load is paid at
@@ -69,36 +70,44 @@ function signIn(id: string | null) {
 
 const settled = vi.fn();
 
-function RunButton() {
+function RunButton({ action }: { action: Record<string, unknown> }) {
   const { execute } = useAction();
-  return <button onClick={() => void execute(ACTION as never).then(settled)}>Make bill</button>;
+  return <button onClick={() => void execute(action as never).then(settled)}>Make bill</button>;
 }
 
-/** A page that owns its action runtime, as a list page does. */
-function ListPage() {
+/** A page that owns its action runtime and reads the served locale, as a list page does. */
+function ListPage({ action }: { action: Record<string, unknown> }) {
   return (
-    <ConsoleActionRuntimeProvider dataSource={{}} objects={[]}>
-      <h1>Receipts</h1>
-      <RunButton />
-    </ConsoleActionRuntimeProvider>
+    <LocalizationProvider value={{ locale: 'en-GB', timezone: 'UTC' }}>
+      <ConsoleActionRuntimeProvider dataSource={{}} objects={[]}>
+        <h1>Receipts</h1>
+        <RunButton action={action} />
+      </ConsoleActionRuntimeProvider>
+    </LocalizationProvider>
   );
 }
 
-/** Leaves the app, as an action or the browser's Back can while the dialog is open. */
-function LeaveApp() {
+/** Leaves the page: to another app, and the way the browser's Back does. */
+function Leave() {
   const navigate = useNavigate();
-  return <button onClick={() => void navigate('/apps/finance')}>Leave</button>;
+  return (
+    <>
+      <button onClick={() => void navigate('/apps/finance')}>Leave</button>
+      <button onClick={() => void navigate(-1)}>Back</button>
+    </>
+  );
 }
 
-function console_(): ReactElement {
+function console_(action: Record<string, unknown> = ACTION): ReactElement {
   return (
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <MetadataCtx.Provider value={METADATA}>
-        <MemoryRouter initialEntries={['/apps/buying/receipt']}>
+        <MemoryRouter initialEntries={['/apps/buying', '/apps/buying/receipt']} initialIndex={1}>
           <ConsoleShell>
-            <LeaveApp />
+            <Leave />
             <Routes>
-              <Route path="/apps/buying/receipt" element={<ListPage />} />
+              <Route path="/apps/buying" element={<h1>Buying home</h1>} />
+              <Route path="/apps/buying/receipt" element={<ListPage action={action} />} />
               <Route path="/apps/buying/bill/record/:id" element={<h1>Bill page</h1>} />
               <Route path="/apps/finance" element={<h1>Finance app</h1>} />
             </Routes>
@@ -116,6 +125,9 @@ beforeEach(() => {
   settled.mockReset();
   signIn('u1');
 });
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('a result dialog beside a same-tab redirect (objectstack#46181)', () => {
   it('opens the document and still shows the result over it', async () => {
@@ -123,9 +135,10 @@ describe('a result dialog beside a same-tab redirect (objectstack#46181)', () =>
     render(console_());
     fireEvent.click(await screen.findByRole('button', { name: 'Make bill' }));
 
-    const dialog = await screen.findByRole('dialog', { name: 'Bills made' });
+    await screen.findByRole('dialog', { name: 'Bills made' });
     await heading('Bill page');
     expect(screen.queryByText('Receipts')).not.toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Bills made' });
     expect(settled).not.toHaveBeenCalled();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
@@ -178,4 +191,81 @@ describe('a result dialog beside a same-tab redirect (objectstack#46181)', () =>
       expect(settled).not.toHaveBeenCalled();
     },
   );
+
+  it('closes a result that cannot be drawn, and leaves the page standing', async () => {
+    const error = vi.spyOn(toast, 'error').mockReturnValue(1);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    answers({ bills: [{ number: 'B-1' }] }, { code: 'two' });
+    // A stored row is not parsed again, so it can hold what the contract refuses.
+    const broken = { title: 'Bills made', fields: [{ path: 'bills', format: 'table', columns: 'number' }] };
+    const { rerender } = render(console_({ ...ACTION, resultDialog: broken }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Make bill' }));
+
+    await waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+    expect(error).toHaveBeenCalledWith('Something went wrong', { description: expect.any(String) });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Receipts' })).toBeInTheDocument();
+
+    rerender(console_());
+    fireEvent.click(screen.getByRole('button', { name: 'Make bill' }));
+    expect(await screen.findByRole('dialog', { name: 'Bills made' })).toBeInTheDocument();
+  });
+
+  it('draws a date in the locale of the page that ran the action', async () => {
+    answers({ ...TO_BILL, due: '2026-07-04T10:00:00Z' });
+    render(console_({
+      ...ACTION,
+      resultDialog: { title: 'Bills made', fields: [{ path: 'due', label: 'Due', format: 'datetime' }] },
+    }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Make bill' }));
+    await heading('Bill page');
+    expect(within(screen.getByRole('dialog', { name: 'Bills made' })).getByText(/^4 Jul 2026/)).toBeInTheDocument();
+  });
+
+  it('keeps the result after Back, and then the action goes no further', async () => {
+    answers({ code: 'one' });
+    render(console_({ ...ACTION, onSuccess: { navigate: '/apps/finance' } }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Make bill' }));
+    await screen.findByRole('dialog', { name: 'Bills made' });
+
+    fireEvent.click(screen.getByText('Back'));
+    await heading('Buying home');
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Bills made' })).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing happens after the close
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(settled).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Buying home' })).toBeInTheDocument();
+  });
+
+  it('goes on to the next step when the page that ran the action still stands', async () => {
+    answers({ code: 'one' });
+    render(console_({ ...ACTION, onSuccess: { navigate: '/apps/finance' } }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Make bill' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(await heading('Finance app')).toBeInTheDocument();
+  });
+
+  it('fades out the dialog it showed instead of replacing it', async () => {
+    const read = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      const style = read(element, pseudo);
+      if (!element.hasAttribute('data-state')) return style;
+      // Read live, as the browser's own style is.
+      return new Proxy(style, {
+        get: (target, key) => {
+          if (key === 'animationName') return element.getAttribute('data-state') === 'open' ? 'enter' : 'exit';
+          const value = Reflect.get(target, key, target) as unknown;
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    });
+    answers({ code: 'one' });
+    render(console_());
+    fireEvent.click(await screen.findByRole('button', { name: 'Make bill' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Bills made' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(dialog).toHaveAttribute('data-state', 'closed'));
+    expect(dialog).toBeInTheDocument();
+  });
 });
