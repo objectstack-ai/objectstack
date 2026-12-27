@@ -1,5 +1,5 @@
 ---
-"@objectstack/driver-turso": minor
+"@objectstack/driver-turso": patch
 ---
 
 Clause-②: no
