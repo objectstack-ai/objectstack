@@ -852,7 +852,7 @@ describe('the names an approver expression reads: no name reaches a prototype', 
     expect(inherited()).toBeUndefined();
   });
 
-  it('a run whose record has such a key opens its step, and the approver expression reads the ordinary names', async () => {
+  it('a run holding such a name opens its step, and the approver expression reads the ordinary names', async () => {
     const automation = new AutomationEngine(noopLogger as any);
     const fake = makeFakeEngine();
     const service = new ApprovalService({ engine: fake as any, logger: noopLogger });
