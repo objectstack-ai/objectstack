@@ -69,7 +69,7 @@ const DOORS: Doors = {
   'packages/metadata-protocol/src/seed-loader.ts': [5, 'seed', "an app's sample rows, at install and at a replay; loaded before the organization has a company, a row that names none stays empty"],
   'packages/metadata-protocol/src/sys-metadata-repository.ts': [1, 'platform', 'the history of a metadata item'],
   'packages/metadata/src/loaders/database-loader.ts': [1, 'platform', 'a metadata item'],
-  'packages/objectql/src/engine-insert.ts': [2, 'engine', '`insertMany`, and the record an assignment rule makes, under the context of the write that fired it'],
+  'packages/objectql/src/engine-insert.ts': [2, 'engine', '`insertMany`, under the context of the write; and the cursor of a round-robin assignment, a platform row with no company'],
   'packages/objectql/src/engine-object-repository.ts': [2, 'engine', "`ctx.api.object(x).insert` and its `create`: the context the api was derived for, an app's hook's with the record that fired it"],
   'packages/objectql/src/engine.ts': [2, 'engine', 'two members lent to the facets, which call the insert itself'],
   'packages/plugins/plugin-auth/src/ensure-default-organization.ts': [1, 'platform', 'the default organization, its member and its grants'],

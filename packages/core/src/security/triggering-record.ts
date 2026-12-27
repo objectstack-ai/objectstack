@@ -13,17 +13,18 @@
  * ## Who sets it
  *
  *  - a flow run's system context (`resolveRunDataContext`, service-automation):
- *    the record the run was started on, by a write, by a time-relative sweep or
- *    by an action on a record its caller could read, or the item record of a
- *    `map` step;
+ *    the record that set the run off, by a write, by a time-relative sweep or
+ *    by an action on a record its caller could read. The runs it starts keep
+ *    that record: a `map` step's items are never it (`root-run.ts` there);
  *  - the api of an app-authored hook (`APP_AUTHORED_HOOK_API`, objectql): the
- *    record whose write fired the hook, in place of the one the write's own
- *    context carried. A hook that runs before its record is created keeps that
- *    outer one: its own record has no company yet.
+ *    record whose write fired the hook, as stored, in place of the one the
+ *    write's own context carried. A hook that runs before its record is created
+ *    keeps that outer one, because its own record has no company yet, and so
+ *    does a hook with `batch: true` that runs for several records at once.
  *
- * A job runs for no record and carries none, nor does a run whose record is a
- * request's own words: an inbound webhook's body, or the record id a caller
- * sends to the trigger route.
+ * A job runs for no record and carries none, nor does a run that starts before
+ * its record is created, nor one whose record is a request's own words: an
+ * inbound webhook's body, or the record id a caller sends to the trigger route.
  *
  * Within one automation it rides every derivation of the context, so a write
  * its write sets off is made for the same record until a hook of an app or
@@ -45,7 +46,8 @@ export interface TriggeringRecord {
   readonly id: string;
   /**
    * The company the record had, where the automation runs because the record was
-   * deleted. Read only when the record is not in the store any more.
+   * deleted. Read where the store answers none: the record is gone, or it is
+   * there again with an empty column.
    */
   readonly deletedCompany?: string;
 }

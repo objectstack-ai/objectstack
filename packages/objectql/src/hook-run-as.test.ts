@@ -56,6 +56,8 @@ import {
   hookRunAs,
   recordFiringHook,
 } from './hook-run-as.js';
+import { openBatchContext } from './batch-hooks.js';
+import { keepStoredHookRow } from './hook-stored-row.js';
 import { assertEngineDeleteDispatch } from './engine-delete-dispatch.js';
 import { assertEngineUpdateDispatch } from './engine-update-dispatch.js';
 // [#26049] The published face, loaded with the file rather than inside the
@@ -772,6 +774,33 @@ describe('[ADR-0117] the record that fired an app-authored hook', () => {
     ['afterUpdate', { input: { data: {} } }],
   ])('none for %s: %j', (event, ctx) => {
     expect(recordFiringHook({ object: 'contract', event, ...ctx } as unknown as HookContext)).toBeUndefined();
+  });
+
+  /** The context `event` is dispatched with, after an earlier hook left `shape` on it. */
+  const reshaped = (event: string, stored: Record<string, unknown>, shape: Record<string, unknown>) => {
+    const ctx = { object: 'contract', event, input: { id: 'c1', data: {} }, ...stored } as unknown as HookContext;
+    keepStoredHookRow(event, ctx);
+    return Object.assign(ctx, shape);
+  };
+  it.each([
+    ['afterInsert', { input: { data: {} }, result: contract }, { result: { ok: true } }, { object: 'contract', id: 'c1' }],
+    ['afterInsert', { input: { data: {} }, result: contract }, { result: null }, { object: 'contract', id: 'c1' }],
+    ['afterUpdate', { result: contract, previous: contract }, { input: { id: 'c2' }, result: { id: 'c2' }, previous: { id: 'c2' } }, { object: 'contract', id: 'c1' }],
+    ['beforeUpdate', { previous: contract }, { input: { id: 'c2' }, previous: { id: 'c2' } }, { object: 'contract', id: 'c1' }],
+    ['afterDelete', { result: true, previous: contract }, { previous: { id: 'c1', owning_company_id: 'south' } }, { object: 'contract', id: 'c1', deletedCompany: 'east' }],
+  ])('%s: the record as stored, not what an earlier hook left on the context (%#)', (event, stored, shape, expected) => {
+    expect(recordFiringHook(reshaped(event, stored, shape))).toEqual(expected);
+  });
+
+  describe('with `batch: true`', () => {
+    const row = (id: string) => ({ object: 'contract', event: 'afterInsert', input: { data: {} }, result: { id } }) as unknown as HookContext;
+    it('the record of a batch of one', () => {
+      expect(recordFiringHook(openBatchContext('afterInsert', [row('c1')]))).toEqual({ object: 'contract', id: 'c1' });
+    });
+    it('none for a batch of more, nor before the insert', () => {
+      expect(recordFiringHook(openBatchContext('afterInsert', [row('c1'), row('c2')]))).toBeUndefined();
+      expect(recordFiringHook(openBatchContext('beforeInsert', [row('c1')]))).toBeUndefined();
+    });
   });
 });
 

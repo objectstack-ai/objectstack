@@ -474,6 +474,49 @@ describe('[ADR-0117] the company of a new record', () => {
       await create('order', { name: 'so2', owner_id: 'zhang' }, withTriggeringRecord(SYSTEM, { object: 'order', id: south }));
       expect(made).toEqual(['east', 'south']);
     });
+
+    it('takes the record as stored, whatever an earlier hook left on the context', async () => {
+      bindHooksToEngine(engine, [{ name: 'shapes', object: 'order', events: ['afterInsert'], priority: 10,
+        handler: async (ctx: any) => { ctx.result = { ok: true }; } }] as any, { packageId: 'other_app' });
+      const made = hooked('afterInsert', 'order');
+      await create('order', { name: 'so', owner_id: 'chen' }, as('chen'));
+      expect(made).toEqual(['south']);
+    });
+
+    describe('with `batch: true`', () => {
+      const batchHooked = (work: (ctx: any) => Promise<unknown> = async () => undefined) => {
+        const sizes: number[] = [];
+        bindHooksToEngine(engine, [{ name: 'batch', object: 'order', events: ['afterInsert'], runAs: 'system', batch: true,
+          handler: async (ctx: any) => { sizes.push(ctx.records.length); await work(ctx); } }] as any, { packageId: 'app' });
+        return sizes;
+      };
+      const makes = (ctx: any) => ctx.api.object('opportunity').insert({ name: 'made', owner_id: 'zhang' });
+      const madeOnes = () => [...d.storeFor('opportunity').values()].map((r) => r.owning_company_id ?? null);
+      const two = [{ name: 'a', owner_id: 'chen' }, { name: 'b', owner_id: 'chen' }];
+
+      it('a hook that creates nothing runs, for one record and for more, and the insert is stored', async () => {
+        const sizes = batchHooked();
+        await create('order', { name: 'one', owner_id: 'chen' }, as('chen'));
+        await engine.insert('order', two as any, { context: as('chen') } as any);
+        expect(sizes).toEqual([1, 2]);
+        expect(d.storeFor('order').size).toBe(3);
+      });
+
+      it('a batch of one: the company of its record', async () => {
+        batchHooked(makes);
+        await create('order', { name: 'one', owner_id: 'chen' }, as('chen'));
+        expect(madeOnes()).toEqual(['south']);
+      });
+
+      it('a batch of more names no one record: the owner\'s, and under a flow\'s write the flow\'s record', async () => {
+        const order = (await create('order', { name: 'so', owner_id: 'chen' }, as('chen'))).id;
+        batchHooked(makes);
+        await engine.insert('order', two as any, { context: as('chen') } as any);
+        expect(madeOnes()).toEqual(['east']);
+        await engine.insert('order', two as any, { context: withTriggeringRecord(SYSTEM, { object: 'order', id: order }) } as any);
+        expect(madeOnes()).toEqual(['east', 'south']);
+      });
+    });
   });
 
   describe('a company the write names', () => {

@@ -49,6 +49,8 @@
 import type { AppAutomationOwner, TriggeringRecord } from '@objectstack/core';
 import type { HookContext } from '@objectstack/spec/data';
 import { SystemFieldName } from '@objectstack/spec/system';
+import { batchHookRows } from './batch-hooks.js';
+import { storedHookRow, storedPreImage } from './hook-stored-row.js';
 import type {
   EngineTransactionInfo,
   EngineTransactionOptions,
@@ -323,15 +325,24 @@ const FIRED_BY_STORED_RECORD: ReadonlySet<string> = new Set(['afterInsert', 'bef
  * [ADR-0117] The record whose write fired a hook, which a record that the hook
  * creates as the system takes its company from (`triggering-record.ts`,
  * `@objectstack/core`). `undefined` for a read, for an insert that is not
- * stored yet and for a write by condition that names no one record: the api
- * then keeps the record its own context was derived for.
+ * stored yet, for a hook with `batch: true` that runs for several records and
+ * for a write by condition that names no one record: the api then keeps the
+ * record its own context was derived for.
+ *
+ * The record as stored, never what an earlier hook left on the context
+ * (`hook-stored-row.ts`). A `before*` hook of a write by condition is the one
+ * exception: nothing but its context names the row it runs for.
  */
-export function recordFiringHook(ctx: Pick<HookContext, 'object' | 'event' | 'input' | 'result' | 'previous'>): TriggeringRecord | undefined {
+export function recordFiringHook(ctx: HookContext): TriggeringRecord | undefined {
   if (!ctx.object || !FIRED_BY_STORED_RECORD.has(ctx.event)) return undefined;
-  const previous = ctx.previous as Record<string, unknown> | undefined;
+  // A batch hook's context has no record of its own; each of its records has one.
+  const rows = batchHookRows(ctx);
+  if (rows) return rows.length === 1 ? recordFiringHook(rows[0]!) : undefined;
+  const after = ctx.event.startsWith('after') ? storedHookRow(ctx) : undefined;
+  const previous = (after ? after.previous : storedPreImage(ctx, ctx.previous as Record<string, unknown>)) as Record<string, unknown> | undefined;
   const id = ctx.event === 'afterInsert'
-    ? (ctx.result as { id?: unknown } | null | undefined)?.id
-    : (ctx.input as { id?: unknown } | undefined)?.id ?? previous?.id;
+    ? (after?.result as { id?: unknown } | null | undefined)?.id
+    : previous?.id ?? (ctx.input as { id?: unknown } | undefined)?.id;
   if ((typeof id !== 'string' || id === '') && typeof id !== 'number') return undefined;
   const company = ctx.event === 'afterDelete' ? previous?.[SystemFieldName.OWNING_COMPANY_ID] : undefined;
   return { object: ctx.object, id: String(id), ...(typeof company === 'string' && company !== '' ? { deletedCompany: company } : {}) };
