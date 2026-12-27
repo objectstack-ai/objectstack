@@ -16,13 +16,15 @@
  *    order, as ever;
  * 2. `rounds`: some conversions, then the expressions that read them, as often
  *    as the declarations chain (`net`, `net_home`, `tax`, `tax_home`, `total`);
- * 3. `finish`: the conversions no expression waits for.
+ * 3. `finish`: the conversions of the last round: no expression waits for them.
  *
  * `first` and `rounds` run before the write reports the values it replaced
  * (`stored_expression`) and refuses them under `strictReadonlyWrites`, because
  * the values to compare with are known only then. `finish` runs after, where
  * every conversion ran before. An object on which no expression reads a
- * converted value has no `rounds`, so its write is what it was, step by step.
+ * converted value has no `rounds`: all its conversions are in `finish`, and its
+ * write is what it was, step by step. On any other object a conversion runs in
+ * the earliest round it can, so one that nothing reads may run in the first.
  *
  * An expression that reads the conversion of its own result (`amount` reads
  * `amount_home`) has no such order. It keeps the one it always had: it reads
