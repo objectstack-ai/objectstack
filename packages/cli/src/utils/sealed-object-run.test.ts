@@ -22,6 +22,7 @@ import '@objectstack/service-datasource';
 import '@objectstack/service-settings';
 import '@objectstack/service-storage';
 import '@objectstack/spec/migrations';
+import { assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { migrateOptionCodes } from '../commands/migrate/option-codes.js';
 import { migrateTextScalars } from '../commands/migrate/text-scalars.js';
 import { OwnBoot, QUIET, runWithSealedObjects, type SealedRunPass } from './sealed-object-run.js';
@@ -60,7 +61,8 @@ function deployment() {
     find,
     registerMiddleware: (fn: (typeof middlewares)[number]) => { middlewares.push(fn); },
     insert: async () => ({}),
-    async update(object: string, data: Row) {
+    async update(object: string, data: Row, options?: Row) {
+      assertEngineUpdateDispatch(data, options);
       const context: any = { object, operation: 'update', data };
       const settle = async (): Promise<void> => {
         if (rule) throw new Error(rule);
