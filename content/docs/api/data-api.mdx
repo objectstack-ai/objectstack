@@ -813,8 +813,9 @@ GET /api/v1/data/invoice_line/export?fileNamePrefix=Bills%202026-11&filter={"she
 This one arrives as `Bills 2026-11-20261127-093017.csv`. The date, the time and
 the ending are always added. A character that a file name cannot hold
 (`\ / : * ? " < > |`, a line break) becomes `_`, and at most 80 characters are
-kept. When nothing usable is left, the label is used. It is the word a list view's
-and a report's `exportOptions` use for the same thing.
+kept. When nothing usable is left, the label is used. With `template=true` it names
+the import template in the same way. It is the word a list view's and a report's
+`exportOptions` use for the same thing.
 
 ### `POST /data/:object/export`
 
