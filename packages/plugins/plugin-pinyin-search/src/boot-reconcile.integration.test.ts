@@ -404,7 +404,7 @@ describe('#46336 the walk since the last completed one', () => {
   const complete = { objects: { [PROBE]: { sources: ['title'], since: at(0) } } };
 
   async function readReceipt(f: FixturePlugin): Promise<{ row: any; details: any }> {
-    const row = await f.engine.findOne('sys_migration', {
+    const row: any = await f.engine.findOne('sys_migration', {
       where: { id: SEARCH_COMPANION_RECONCILE_MIGRATION_ID }, context: SYSTEM,
     });
     return { row, details: JSON.parse(row.details) };
