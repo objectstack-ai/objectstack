@@ -79,6 +79,7 @@ import {
   actorAddresses,
   addressedPosition,
   equivalentApproverAddresses,
+  heldPositionAt,
   heldSlot,
   isPlatformAdminAddress,
   withoutPlatformAdminAddress,
@@ -243,6 +244,7 @@ import {
 } from './approval-service/held-readings-store.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
+import { BY_COMPANY_SNAPSHOT_KEY, groupedBy, subjectOfRequest, type ApprovalSubject } from './approval-service/approver-company-levels.js';
 import { linkMayDecideFor, personOfLinkSlot } from './approval-service/action-link-slot.js';
 import { approvalOrgScope, type ApprovalOrgScope } from './approval-service/organization-scope.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
@@ -389,6 +391,13 @@ export { runStoredLabel } from './approval-service/run-step-record.js';
  * provoked it.
  */
 const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
+
+/** What a participant probe reads beside the request id: whom the row names, and the organization of a slot. */
+const PROBE_SLOT_COLUMNS: Record<ParticipantProbe['object'], readonly string[]> = {
+  sys_approval_approver: ['approver', 'organization_id'],
+  sys_approval_request: [],
+  sys_approval_action: ['actor_id', 'acted_as', 'organization_id'],
+};
 
 /**
  * The stored row request `requestId` names inside `tenantOrg` (every
@@ -785,7 +794,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         if (!who) return [];
         const scope = this.orgScopeOf(context, who);
         if (scope.empty) return [];
-        return (await this.approverRequestIds(actingAddresses(who), scope)) ?? [];
+        return (await this.approverRequestIds(actingAddresses(who), scope, who)) ?? [];
       },
     });
   }
@@ -3803,6 +3812,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const requestOrg = subjectOrg ?? ctxOrg;
     const resolvedFrom: Record<string, unknown> = {};
     const exprCtx = { trigger: input.record ?? null, vars: input.variables ?? null, timezone: input.timezone };
+    // [ADR-0117 D6] The record, whose company a position's holders are looked up by.
+    const subject: ApprovalSubject = { object: input.object, recordId: input.recordId, record: liveRecord };
     // [ADR-0150 D3] The package this step is declared in — its flow's — which
     // every slate below reads a `queue` approver's name from. [#31696] Read
     // from the run's own slot, whose package the request records (D8 R7).
@@ -3867,7 +3878,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         now: nowDate.getTime(), substitutions, groups, origins, originLabels,
         exprCtx,
         resolvedFrom,
-        callerPackageId,
+        callerPackageId, subject,
       },
     ), 'approvers', groups);
 
@@ -3930,7 +3941,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
               now: nowDate.getTime(), substitutions, groups, origins, originLabels,
               exprCtx,
               resolvedFrom: fallbackResolvedFrom,
-              callerPackageId,
+              callerPackageId, subject,
             },
           ), 'fallback', groups);
           // Keep the primary slate's resolution inputs (they explain WHY the
@@ -4108,6 +4119,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       configSnapshot.__resolvedFrom = resolvedFrom;
     }
     if (adminRescueNote) configSnapshot[ADMIN_RESCUE_NOTE_SNAPSHOT_KEY] = adminRescueNote;
+    // [ADR-0117 D6] Its positions were looked up by company, so the step is not looked up again.
+    delete configSnapshot[BY_COMPANY_SNAPSHOT_KEY];
+    if (subject.byCompany) configSnapshot[BY_COMPANY_SNAPSHOT_KEY] = true;
     // [#34218] Whether a `platform_admin` step opened the platform
     // administrators' slot: the record the doors honour the slot on
     // ({@link pendingSlateOf}). Written here alone, from this judgement alone.
@@ -4497,6 +4511,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // [ADR-0150 D3] The step's flow is the row's `flow:<name>` process,
           // [#31696] read from the request's own slot.
           callerPackageId: this.runs.flowPackageOf(await this.runs.requestFlowKey(row)),
+          subject: subjectOfRequest(row),
         },
       );
     return {
@@ -4583,6 +4598,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     outputs: Record<string, unknown>,
     defs: ReturnType<typeof normalizeDecisionOutputs>,
     organizationId: string | null,
+    subject: ApprovalSubject,
   ): Promise<void> {
     const problems: string[] = [];
     for (const def of defs) {
@@ -4626,7 +4642,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         continue;
       }
       for (const v of seen) {
-        const why = await this.decisionOutputValueRefusal(kind, v, organizationId);
+        const why = await this.decisionOutputValueRefusal(kind, v, organizationId, subject);
         if (why) problems.push(`${path}: '${v}' ${why}`);
       }
     }
@@ -4650,7 +4666,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *    {@link ApproverHolders.businessUnitIsLive}, the seed check of the department expansion.
    *  - `team`: a `sys_team` row ({@link ApproverHolders.readTeamRow}) not owned by another
    *    organization.
-   *  - `position`: a machine name someone in the organization holds —
+   *  - `position`: a machine name someone the request's record routes to holds —
    *    {@link ApproverHolders.expandPositionUsers}, which matches `sys_user_position.position`
    *    by name. A `sys_position` id names no holder there, so it is refused.
    *
@@ -4661,6 +4677,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     kind: string,
     value: string,
     organizationId: string | null,
+    subject: ApprovalSubject,
   ): Promise<string | undefined> {
     try {
       if (kind === 'user') {
@@ -4679,8 +4696,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           ? 'is a team of another organization' : undefined;
       }
       if (kind === 'position') {
-        return (await this.holders.expandPositionUsers(value, organizationId)).length
-          ? undefined : 'is not a position anyone holds in this request\'s organization (a position is named by its machine name)';
+        if ((await this.holders.expandPositionUsers(value, organizationId, organizationId, subject)).length) return undefined;
+        return `is not a position anyone holds in ${subject.byCompany
+          ? 'the company of this request\'s record or above it' : 'this request\'s organization'} (a position is named by its machine name)`;
       }
     } catch {
       return undefined;
@@ -4730,7 +4748,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // hold no slot — the escape hatch for an approval routed to an unstaffed
     // position or to approvers who have all left.
     const isOverride = this.actors.isOverrideActor(context, raw.organization_id ?? null, pendingApprovers);
-    const slot = await this.actors.takenSlot(pendingApprovers, actorId, context);
+    const slot = await this.slotTakenOn(raw, actorId, context);
     const isSlotHolder = slot !== undefined;
     if (!isSlotHolder && !isOverride) {
       throw new Error(`FORBIDDEN: actor '${actorId}' is not a pending approver`);
@@ -4882,7 +4900,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // reads it. On a reject too: the outputs ride the reject's resume and the
     // `__decisionOutputs` snapshot just as they ride an approve's.
     if (acceptedOutputs) {
-      await this.assertDecisionOutputsMatchDeclarations(acceptedOutputs, declaredDefs, org);
+      await this.assertDecisionOutputsMatchDeclarations(acceptedOutputs, declaredDefs, org, subjectOfRequest(raw));
     }
 
     // A decision attaches only files its caller uploaded, refused before any write.
@@ -5921,8 +5939,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     refuseDelegatedSendBack(context);
     const actorId = await this.actors.resolveActor(input?.actorId, context);
     const raw = await this.loadPendingRow(requestId, context);
-    const pending = pendingSlateOf(raw);
-    const slot = await this.actors.takenSlot(pending, actorId, context);
+    const slot = await this.slotTakenOn(raw, actorId, context);
     if (!context.isSystem && slot === undefined) {
       throw new Error(`FORBIDDEN: actor '${actorId}' is not a pending approver`);
     }
@@ -6338,7 +6355,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const caller = await this.actors.actingCaller(context);
     // The slot the actor takes (`takenSlot`) — and, when `from` is not named,
     // the slot being handed over.
-    const slot = await this.actors.takenSlot(pending, actorId, context, caller);
+    const [open] = await this.slatesOpenTo([raw], caller);
+    const slot = await this.actors.takenSlot(open!, actorId, context, caller);
     // #4466 — same rule as `decideNode`: the marker records that the actor was
     // admitted only by the privileged branch, holding no slot themselves. A
     // reassign is the other action #3424 lets an admin take over a slate they
@@ -6372,7 +6390,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // slot test reads; an omitted `actorId` names the caller). Moving any
       // other slot is the system's or the override's (`isOverride` admits the
       // system), never a fellow approver's.
-      if (!isOverride && !actorAddresses(actorId, caller).includes(from)) {
+      if (!isOverride && !(actorAddresses(actorId, caller).includes(from) && open!.includes(from))) {
         throw new Error(
           `FORBIDDEN: actor '${actorId}' may move only a slot it holds, and does not hold '${from}': `
           + `that slot moves only for its holder, an administrator, or the system`,
@@ -6390,7 +6408,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // #25485 — the new slot must name someone who can take it. Asked only
     // AFTER the authorization branches above, so a caller who may not move
     // this slot learns nothing about the directory from the answer.
-    await this.assertReassignTargetResolves(to, raw.organization_id ?? null);
+    await this.assertReassignTargetResolves(to, raw);
     await this.assertReassignTargetIsNotSubmitter(raw, to, viaOverride, context);
     const now = this.clock.now().toISOString();
     // The tally counts against the open-time snapshot, so every slot this call
@@ -6462,9 +6480,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *     (`peopleOutsideOrganization`, `approval-service/current-members.ts`),
    *     which judges nobody for a request with no organization or in a
    *     deployment that keeps no memberships;
-   *   - `position:<p>` — someone holds `p` in the request's organization
+   *   - `position:<p>` — someone the request's record routes to holds `p`
    *     ({@link ApproverHolders.expandPositionUsers}, the routing read a position approver
-   *     opens on);
+   *     opens on, by the record's company);
    *   - any other `type:value` literal — never: no actor takes a `team:` /
    *     `department:` / `org_membership_level:` / stored `role:` address
    *     (`approver-address.ts`), so such a slot is the stranded slate itself.
@@ -6474,8 +6492,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * `sys_user` read propagates — the caller is told, and nothing moved — while
    * an unreadable `sys_member` judges nobody, as in every slate screen.
    */
-  private async assertReassignTargetResolves(to: string, organizationId: string | null): Promise<void> {
-    const why = await this.holders.reassignTargetRefusal(to, organizationId);
+  private async assertReassignTargetResolves(to: string, raw: any): Promise<void> {
+    const why = await this.holders.reassignTargetRefusal(to, raw.organization_id ?? null, subjectOfRequest(raw));
     if (why === undefined) return;
     throw new Error(
       `VALIDATION_FAILED: cannot reassign to '${to}' — ${why} The request and its approvers are unchanged. `
@@ -6527,7 +6545,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const actorIsSubmitter = viaOverride && overrideApprovesOwnRequest(raw, recordedActor(context));
     const position = addressedPosition(to);
     const holders = position !== undefined
-      ? await this.holders.expandPositionUsers(position, raw.organization_id ?? null)
+      ? await this.holders.expandPositionUsers(
+        position, raw.organization_id ?? null, raw.organization_id ?? null, subjectOfRequest(raw),
+      )
       : [];
     const handsBack = position !== undefined
       ? holders.every((holder) => slotsName(submitterSlots, holder))
@@ -6997,8 +7017,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const actorId = await this.actors.resolveActor(input?.actorId, context);
     if (!input?.comment?.trim()) throw new Error('VALIDATION_FAILED: comment is required');
     const raw = await this.loadPendingRow(requestId, context);
-    const pending = pendingSlateOf(raw);
-    const slot = await this.actors.takenSlot(pending, actorId, context);
+    const slot = await this.slotTakenOn(raw, actorId, context);
     if (!context.isSystem && slot === undefined) {
       throw new Error(`FORBIDDEN: actor '${actorId}' is not a pending approver`);
     }
@@ -7041,7 +7060,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const isSubmitter = raw.submitter_id && String(raw.submitter_id) === String(actorId);
     // The submitter speaks as themselves; anyone else speaks from the slot
     // they take (`takenSlot`).
-    const slot = isSubmitter ? undefined : await this.actors.takenSlot(pending, actorId, context);
+    const slot = isSubmitter ? undefined : await this.slotTakenOn(raw, actorId, context);
     if (!context.isSystem && !isSubmitter && slot === undefined) {
       throw new Error(`FORBIDDEN: actor '${actorId}' is not on this request`);
     }
@@ -8652,7 +8671,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let literalTarget = false;
     if (escalateTo) {
       try {
-        escalatees = withoutPlatformAdminAddress(await this.holders.expandPositionUsers(escalateTo, raw.organization_id ?? null));
+        escalatees = withoutPlatformAdminAddress(await this.holders.expandPositionUsers(
+          escalateTo, raw.organization_id ?? null, raw.organization_id ?? null, subjectOfRequest(raw),
+        ));
       } catch { escalatees = []; }
       if (!escalatees.length) { escalatees = [escalateTo]; literalTarget = true; }
     }
@@ -8664,7 +8685,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `notify` branch), and the audit row says why. A failed `sys_user` read
     // throws before the audit row, so the next sweep retries the request.
     const unresolved = action === 'reassign' && literalTarget
-      ? await this.holders.reassignTargetRefusal(escalateTo!, raw.organization_id ?? null)
+      ? await this.holders.reassignTargetRefusal(escalateTo!, raw.organization_id ?? null, subjectOfRequest(raw))
       : undefined;
     if (unresolved !== undefined) escalatees = [];
     // [#25573] A step that sets `excludeSubmitter: true` is never escalated
@@ -9315,15 +9336,19 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * literal a slot opened on an unstaffed position stores, is the one spelling
    * (a stored 15.x-era `role:<p>` row is no position address, ADR-0090 D3, and
    * matches only itself). ⛔ Never a second fold written here.
+   *
+   * [ADR-0117 D6] A slot addressed to a position `caller` holds counts only
+   * where they may take it ({@link requestsAt}).
    */
   private async approverRequestIds(
     targets: string[],
     scope: ApprovalOrgScope,
+    caller: ActingCaller | null,
   ): Promise<string[] | null> {
     const where = this.approverIndexWhere(targets, scope);
     if (!where) return null;
     const rows = await this.engine.find('sys_approval_approver', {
-      where, fields: ['request_id'],
+      where, fields: ['request_id', 'approver', 'organization_id'],
       limit: ApprovalService.APPROVER_INDEX_CAP, context: SYSTEM_CTX,
     });
     const list: any[] = Array.isArray(rows) ? rows : [];
@@ -9332,7 +9357,71 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         cap: ApprovalService.APPROVER_INDEX_CAP, targets: targets.length,
       });
     }
-    return [...new Set<string>(list.map(r => String(r.request_id)))];
+    return [...await this.requestsAt(list.map((r) => ({ ...r, slot: String(r.approver ?? '') })), caller)];
+  }
+
+  /**
+   * [ADR-0117 D6] The request ids of `rows`, each a slot of a request: all of
+   * them, less those reached only by the address of a position `caller` holds
+   * and may not take there. In an organization with several companies such a
+   * slot is for the people the position is looked up to for the record
+   * ({@link ApproverHolders.positionSlotsOpenTo}); with fewer, for every holder.
+   */
+  private async requestsAt(
+    rows: readonly { request_id?: unknown; organization_id?: unknown; slot: string }[], caller: ActingCaller | null,
+  ): Promise<Set<string>> {
+    const ids = new Set<string>();
+    const asked: Array<{ id: string; org: string; position: string }> = [];
+    for (const row of rows) {
+      const position = heldPositionAt(row.slot, caller);
+      if (position === undefined) ids.add(String(row.request_id));
+      else asked.push({ id: String(row.request_id), org: String(row.organization_id ?? ''), position });
+    }
+    const open = asked.filter(({ id }) => !ids.has(id));
+    for (const [org, slots] of groupedBy(open, (slot) => slot.org)) {
+      if (!await this.holders.companyLevels(org)) {
+        for (const { id } of slots) ids.add(id);
+        continue;
+      }
+      const wanted = [...new Set(slots.map(({ id }) => id))];
+      const requests = new Map<string, any>();
+      for (let at = 0; at < wanted.length; at += 500) {
+        const found = await this.engine.find('sys_approval_request', {
+          where: { id: { $in: wanted.slice(at, at + 500) } }, fields: ['id', 'organization_id', 'object_name', 'record_id'],
+          limit: 500, context: SYSTEM_CTX,
+        });
+        for (const request of found ?? []) requests.set(String(request.id), request);
+      }
+      const located = slots.flatMap(({ id, position }) => (requests.has(id) ? [{ request: requests.get(id), position }] : []));
+      for (const { request } of await this.holders.positionSlotsOpenTo(caller!.userId, located)) ids.add(String(request.id));
+    }
+    return ids;
+  }
+
+  /**
+   * [ADR-0117 D6] The pending slate of each request, less the slots addressed to
+   * a position `caller` holds and may not take there ({@link requestsAt} is the
+   * same rule for a list of ids). What a slot is compared with the caller on.
+   */
+  private async slatesOpenTo(raws: readonly any[], caller: ActingCaller | null): Promise<string[][]> {
+    const slates = raws.map(pendingSlateOf);
+    const asked = slates.flatMap((slate, at) => slate.flatMap((address) => {
+      const position = heldPositionAt(address, caller);
+      return position === undefined ? [] : [{ request: raws[at], at, address, position }];
+    }));
+    if (!asked.length) return slates;
+    const open = new Set(await this.holders.positionSlotsOpenTo(caller!.userId, asked));
+    const closed = asked.filter((slot) => !open.has(slot));
+    return slates.map((slate, at) => slate.filter((address) => !closed.some((slot) => slot.at === at && slot.address === address)));
+  }
+
+  /** The slot `actorId` takes on the request ({@link ApprovalActors.takenSlot}), of those open to the caller. */
+  private async slotTakenOn(
+    raw: any, actorId: string, context: ExecutionContext,
+  ): Promise<string | undefined> {
+    const caller = await this.actors.actingCaller(context);
+    const [open] = await this.slatesOpenTo([raw], caller);
+    return this.actors.takenSlot(open!, actorId, context, caller);
   }
 
   /**
@@ -9468,9 +9557,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const ids = new Set<string>();
     const cap = ApprovalService.APPROVER_INDEX_CAP;
+    const slots: Array<{ request_id: string; organization_id?: unknown; slot: string }> = [];
     const add = (rows: unknown, { object, key }: ParticipantProbe) => {
       const list: any[] = Array.isArray(rows) ? rows : [];
-      for (const r of list) if (r?.[key] != null) ids.add(String(r[key]));
+      for (const r of list) {
+        if (r?.[key] == null) continue;
+        // The submitter, and who acted, are so by their person; anyone else by a slot.
+        if (object === 'sys_approval_request' || r.actor_id === who.userId) ids.add(String(r[key]));
+        else slots.push({ request_id: String(r[key]), organization_id: r.organization_id, slot: String(r.approver ?? r.acted_as ?? '') });
+      }
       if (list.length >= cap) {
         this.logger?.warn?.(
           '[approvals] participant-visibility probe hit its window — some requests may be hidden from a legitimate participant',
@@ -9488,11 +9583,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       for (const probe of this.participantProbes(who, scope)) {
         add(
           await this.engine.find(probe.object, {
-            where: probe.where, fields: [probe.key], limit: cap, context: SYSTEM_CTX,
+            where: probe.where, fields: [probe.key, ...PROBE_SLOT_COLUMNS[probe.object]], limit: cap, context: SYSTEM_CTX,
           }),
           probe,
         );
       }
+      for (const id of await this.requestsAt(slots.filter(({ request_id }) => !ids.has(request_id)), who)) ids.add(id);
     } catch (err) {
       // Never widen on error: a failed probe yields whatever was collected.
       this.logger?.warn?.('[approvals] participant-visibility probe failed', {
@@ -9709,8 +9805,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     targets: string[],
     scope: ApprovalOrgScope,
     pending: ReadonlySet<string>,
+    caller: ActingCaller | null,
   ): Promise<string[] | null> {
-    const ids = await this.approverRequestIds(targets, scope);
+    const ids = await this.approverRequestIds(targets, scope, caller);
     if (!ids || pending.size === 0 || !filterAsksForPlatformSlot(targets)) return ids;
     return [...new Set([...ids, ...pending])];
   }
@@ -9735,7 +9832,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Every filter now pushes into the engine (issue #1745): approver via
     // the normalized index, status arrays via $in — so the page window is
     // always engine-side and correct at any table size.
-    const ids = await this.approverIdsWithinReach(approverTargets, scope, reach.pending);
+    const ids = await this.approverIdsWithinReach(approverTargets, scope, reach.pending, caller);
     if (ids) {
       if (ids.length === 0) return [];
       where.id = ids.length === 1 ? ids[0] : { $in: ids };
@@ -9776,7 +9873,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const labels = this.display.readerLabels(context);
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
     const raws = Array.isArray(rows) ? rows : [];
-    this.attachViewers(list, context, caller, raws, await supersededReturnedIds(this.engine, raws));
+    this.attachViewers(
+      list, context, caller, raws, await supersededReturnedIds(this.engine, raws), await this.slatesOpenTo(raws, caller),
+    );
     // [#43126] The runs behind the rows, read once for the page.
     const page = await this.runs.readPage(askedToSendBack(list, raws));
     await attachCanSendBack(list, raws, (r, node) => this.runs.assertReviseEdge(r, node, undefined, page));
@@ -9791,7 +9890,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const { where, scope, approverTargets, reach } = await this.platformSlotScope(filter, context, caller);
     if (scope.empty) return 0;
 
-    const ids = await this.approverIdsWithinReach(approverTargets, scope, reach.pending);
+    const ids = await this.approverIdsWithinReach(approverTargets, scope, reach.pending, caller);
     if (ids) {
       if (ids.length === 0) return 0;
       where.id = ids.length === 1 ? ids[0] : { $in: ids };
@@ -10087,7 +10186,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (labels) localizeRequestLabels(row, labels);
     await this.attachFlowSteps(row, labels, raw);
     await this.attachDecisionProgress(row, labels, raw);
-    this.attachViewers([row], context, caller, [raw], await supersededReturnedIds(this.engine, [raw]));
+    this.attachViewers(
+      [row], context, caller, [raw], await supersededReturnedIds(this.engine, [raw]), await this.slatesOpenTo([raw], caller),
+    );
     await attachCanSendBack([row], [raw], (r, node) => this.runs.assertReviseEdge(r, node));
     return row;
   }
@@ -10214,6 +10315,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     caller: ActingCaller | null,
     raws: readonly any[],
     superseded: ReadonlySet<string>,
+    openSlates: readonly string[][],
   ): void {
     const uid = context?.userId != null ? String(context.userId) : null;
     const person = recordedActor(context);
@@ -10221,7 +10323,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const pending = row.pending_approvers ?? [];
       const canOverride = row.status === 'pending'
         && this.actors.isOverrideActor(context, (row as any).organization_id ?? null, pending);
-      const canAct = row.status === 'pending' && !!caller && heldSlot(pending, caller.userId, caller) !== undefined;
+      const canAct = row.status === 'pending' && !!caller && heldSlot(openSlates[i]!, caller.userId, caller) !== undefined;
       const refusedUserId = reassignRefusedUserIdOf(raws[i], { canAct, canOverride });
       (row as any).viewer = {
         can_act: canAct,
@@ -10623,9 +10725,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       let hit: unknown;
       try {
         const rows = await this.engine.find(probe.object, {
-          where, fields: [probe.key], limit: 1, context: SYSTEM_CTX,
+          where, fields: [probe.key, ...PROBE_SLOT_COLUMNS[probe.object]], limit: 1, context: SYSTEM_CTX,
         });
-        hit = Array.isArray(rows) ? rows[0]?.[probe.key] : undefined;
+        const row = Array.isArray(rows) ? rows[0] : undefined;
+        hit = row?.[probe.key];
+        // [ADR-0117 D6] A slot of a position they hold may not be theirs to
+        // take: the door's own answer then says whether any request is.
+        const slot = String(row?.approver ?? row?.acted_as ?? '');
+        if (hit != null && row.actor_id !== who.userId && heldPositionAt(slot, who) !== undefined
+          && await this.holders.companyLevels(row.organization_id)) {
+          return ((await this.visibleRequestIds(context, scope, undefined, who))?.size ?? 1) > 0;
+        }
       } catch (err) {
         // Never widen on error, and ask no further fact: the door's probe
         // stops collecting at the first failure too.
