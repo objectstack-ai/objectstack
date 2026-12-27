@@ -15,6 +15,7 @@ import {
   AUTHZ_STORE_UNAVAILABLE_STATUS,
   publicOriginService,
   runAfterBoot,
+  storedHookRow,
   type RequestAuthService,
 } from '@objectstack/core';
 import { registerAuthBaseUrl } from './auth-public-origin.js';
@@ -2318,7 +2319,8 @@ export class AuthPlugin implements Plugin {
         engine.registerHook('afterInsert', async (hookCtx: any) => {
           try {
             if (hookCtx?.object !== 'sys_account') return;
-            const acct: any = hookCtx.result ?? {};
+            // The account row as stored.
+            const acct: any = storedHookRow(hookCtx).result ?? {};
             const providerId = acct.provider_id ?? acct.providerId;
             const userId = acct.user_id ?? acct.userId;
             // Only federated/SCIM accounts mark the user managed; a local
