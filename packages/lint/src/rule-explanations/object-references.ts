@@ -12,8 +12,9 @@ const OBJECT_REFERENCE_SITES =
   '`optionsFrom.object`; a dataset\'s base `object`; a nav entry\'s `requiresObject`, with ' +
   'the `objectName` of an entry that carries one; and the object a seed dataset (`data[].object`), a ' +
   'flow `get_record` / `create_record` / `update_record` / `delete_record` / object-form `screen` node ' +
-  '(`config.objectName`) or a standalone action (`objectName`) is bound to, where an object the stack ' +
-  'extends (`objectExtensions`) also resolves. Interpolated names (`${…}`) resolve at render ' +
+  '(`config.objectName`) or a standalone action (`objectName`) is bound to, and the one an action\'s ' +
+  '`resultDialog` or `preflight` value opens a record of (`recordLink.object`, on a field or a table ' +
+  'column), where an object the stack extends (`objectExtensions`) also resolves. Interpolated names (`${…}`) resolve at render ' +
   'time and are skipped.';
 
 /** The resolution ladder — both object-reference ids. Held to `PLATFORM_OBJECT_PREFIXES` by the rule's test. */
@@ -42,7 +43,9 @@ const OBJECT_REFERENCE_MISS_COST =
   'the build-time check, so it is verified only here. A seed dataset: the seed load finds no object ' +
   'and loads none of its records. A flow node: when no installed package defines the object either, ' +
   'the step asks the engine for an object that is not there and fails the run every time it executes. ' +
-  'A standalone action: it registers against no object, so no list or record page carries it.';
+  'A standalone action: it registers against no object, so no list or record page carries it. ' +
+  'A `recordLink`: the value draws as plain text for every reader, as it does for one who may not open ' +
+  'the record.';
 
 export const OBJECT_REFERENCE_UNKNOWN_EXPLANATION: RuleExplanation = {
   rule: 'object-reference-unknown',
@@ -60,7 +63,7 @@ export const OBJECT_REFERENCE_UNKNOWN_EXPLANATION: RuleExplanation = {
       'runtime save door it is an error: a write into a package is judged against that package\'s ' +
       'closure, and a write that names no package against every object the deployment serves, so a ' +
       'name outside either exists nowhere the run can reach. A stack that defines no object at all is ' +
-      'not judged at the seed, flow-node and action sites, nor is a door write when the host hands ' +
+      'not judged at the seed, flow-node, action and `recordLink` sites, nor is a door write when the host hands ' +
       'over no objects.',
     OBJECT_REFERENCE_MISS_COST,
     'To fix it, point the reference at an object this stack or its artifact defines, or at a platform ' +

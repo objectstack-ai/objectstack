@@ -73,6 +73,34 @@ function isIsoInstant(value: unknown): value is string {
   return match !== null && isRealCalendarDate(match[1]);
 }
 
+/**
+ * The fields an answer draws, each with its value. A field whose path does not
+ * resolve is left out: the value is response-shape dependent (e.g.
+ * `temporaryPassword` only exists when the server generated one), and a
+ * labelled `undefined` row helps nobody.
+ */
+export function answeredFields(
+  fields: readonly ResultDialogFieldSpec[],
+  data: unknown,
+): Array<{ field: ResultDialogFieldSpec; value: unknown }> {
+  return fields
+    .map((field) => ({ field, value: field.path === '' ? data : readPath(data, field.path) }))
+    .filter(({ field, value }) => field.path === '' || value !== undefined);
+}
+
+/** The formats of a value the user must keep now, because the server does not show it again. */
+const ONE_TIME_FORMATS: ReadonlySet<FieldFormat> = new Set(['secret', 'qrcode', 'code-list']);
+
+/** Whether an answer draws a value that is shown once, in a field or in a table's column. */
+export function holdsOneTimeValue(
+  fields: ReadonlyArray<{ field: ResultDialogFieldSpec }>,
+  defaultFormat: FieldFormat | undefined,
+): boolean {
+  return fields.some(({ field }) =>
+    [field.format ?? defaultFormat, ...(field.columns ?? []).map((column) => column.format)]
+      .some((format) => format !== undefined && ONE_TIME_FORMATS.has(format)));
+}
+
 /** A plain object: the only element a column `path` is read in. */
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

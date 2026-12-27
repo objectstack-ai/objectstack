@@ -43,6 +43,7 @@ import { isActionParamValuePresent } from './action-params.zod';
 // reaches only `shared/` + `data/`, so it cannot close a cycle back to `ui/`.
 import { BulkActionExecutionSchema } from './bulk-action.zod';
 import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
+import { SNAKE_CASE_IDENTIFIER_PATTERN } from '../shared/snake-case-identifier';
 import { EvaluatedExpressionInputSchema, ExpressionSchema } from '../shared/expression.zod';
 import { evaluatedExpressionUnionRefusal } from '../shared/evaluated-slot-union';
 import { I18nLabelSchema, InlineLocaleMapSchema } from './i18n.zod';
@@ -1133,15 +1134,122 @@ function actionAnswerScalarFormat(tableRefusal: string) {
   });
 }
 
+/** The keys an answer row (a field, a table column) names by another word. */
+const ACTION_ANSWER_ROW_ALIASES = {
+  key: 'path', field: 'path', name: 'path', title: 'label', display: 'format', render: 'format',
+  link: 'recordLink', href: 'recordLink', openRecord: 'recordLink', reference: 'recordLink',
+} as const;
+
+/** What a `recordLink` that leaves out one of its two members is told: the member, and what to write. */
+const RECORD_LINK_OBJECT_REQUIRED =
+  '`recordLink` needs `object`, the name of the object whose record the value opens (e.g. '
+  + "`object: 'crm_invoice'`). Without it there is no record page to open.";
+const RECORD_LINK_RECORD_ID_REQUIRED =
+  '`recordLink` needs `recordId`, the dotted path of the record\'s id in the same answer `path` is read '
+  + "against: one element of the array for a table column (e.g. `recordId: 'id'`), the answer itself for a "
+  + 'field. Without it there is no record to open.';
+
+/** What a `recordLink.recordId` outside the dotted-path grammar is told. */
+const RECORD_LINK_RECORD_ID_PATH =
+  '`recordLink.recordId` is a dotted path to the id in the answer, such as `id` or `invoice.id`: segments of '
+  + 'letters, digits, `_` or `-` joined by single dots. It is not a template and not an id: write `id`, '
+  + 'never `${row.id}`.';
+
+/**
+ * [#46181] The record a shown value stands for. `path` stays the text the
+ * reader sees; `recordLink` makes that text open the record. Two members, both
+ * required: the target `object` (whether anything defines it is the lint
+ * rule `object-reference-unknown`'s question, not this shape's) and
+ * `recordId`, a dotted path read exactly where `path` is read.
+ */
+const ActionAnswerRecordLinkSchema = strictObject({
+  surface: 'this record link',
+  history: ACTION_HISTORY,
+  aliases: {
+    reference: 'object', objectName: 'object', targetObject: 'object',
+    id: 'recordId', idPath: 'recordId', recordIdPath: 'recordId', path: 'recordId',
+  },
+}, {
+  object: z.string({ error: (issue) => (issue.input === undefined ? RECORD_LINK_OBJECT_REQUIRED : undefined) })
+    .regex(SNAKE_CASE_IDENTIFIER_PATTERN, {
+      error: () => '`recordLink.object` is an object\'s name in lowercase snake_case, such as `crm_invoice`. It is '
+        + 'fixed for every row: a template or a path into the answer is not read here.',
+    })
+    .describe('Name of the object whose record the value opens (e.g. "crm_invoice").'),
+  recordId: z.string({ error: (issue) => (issue.input === undefined ? RECORD_LINK_RECORD_ID_REQUIRED : undefined) })
+    .regex(API_RESPONSE_PATH_RE, { error: () => RECORD_LINK_RECORD_ID_PATH })
+    .describe('Dotted path of the record\'s id, read where `path` is read: in one element of the array for a table column, in the answer for a field (e.g. "id", "invoice.id").'),
+});
+
+/** The formats that draw a value as plain text, so the text can be the link. */
+const RECORD_LINK_FORMATS: readonly string[] = ['text', 'datetime'];
+
+/** What a `recordLink` beside a format that cannot carry it is told. */
+function recordLinkFormatRefusal(format: string): string {
+  if (format === 'table') {
+    return '`recordLink` makes one value open one record, and a `table` field draws many rows. Put `recordLink` '
+      + 'on the column whose cell opens the row\'s record: `columns: [{ path, recordLink: { object, recordId } }]`.';
+  }
+  return `\`recordLink\` makes the shown text open a record, and \`${format}\` does not draw its value as a line of `
+    + 'text. Write `format: \'text\'` (or `\'datetime\'`) here, or drop `recordLink`.';
+}
+
+/**
+ * [#46181] Refuse a `recordLink` its row's format cannot carry. `format` is the
+ * row's OWN format; `fallback` is what an omitted one resolves to where the
+ * caller knows it (a cell is `text`, a preflight field `json`). A result dialog
+ * field's fallback is the dialog's own `format`, which the row cannot see, so
+ * that caller passes none and the dialog judges it
+ * ({@link refuseDefaultFormatRecordLinks}).
+ */
+function refuseRecordLinkFormat(
+  row: { format?: string; recordLink?: unknown },
+  ctx: z.core.$RefinementCtx,
+  fallback?: string,
+): void {
+  if (row.recordLink === undefined) return;
+  const format = row.format ?? fallback;
+  if (format === undefined || RECORD_LINK_FORMATS.includes(format)) return;
+  ctx.addIssue({
+    code: 'custom',
+    path: ['recordLink'],
+    message: row.format === undefined
+      ? `This field has no \`format\`, so it draws as \`${format}\`. ${recordLinkFormatRefusal(format)}`
+      : recordLinkFormatRefusal(format),
+  });
+}
+
+/**
+ * [#46181] The dialog half of {@link refuseRecordLinkFormat}: a result dialog
+ * field without its own `format` draws in the dialog's, and in `json` when the
+ * dialog declares none. The refusal stands on the field, where the fix goes.
+ */
+function refuseDefaultFormatRecordLinks(
+  dialog: { format?: string; fields?: ReadonlyArray<{ format?: string; recordLink?: unknown }> },
+  ctx: z.core.$RefinementCtx,
+): void {
+  dialog.fields?.forEach((field, index) => {
+    if (field.recordLink === undefined || field.format !== undefined) return;
+    const format = dialog.format ?? 'json';
+    if (RECORD_LINK_FORMATS.includes(format)) return;
+    ctx.addIssue({
+      code: 'custom',
+      path: ['fields', index, 'recordLink'],
+      message: `This field has no \`format\`, so it draws in the dialog's, \`${format}\``
+        + `${dialog.format === undefined ? ' when the dialog declares none' : ''}. ${recordLinkFormatRefusal(format)}`,
+    });
+  });
+}
+
 /**
  * One column of a `table` field: a dot `path` into ONE element of the array,
- * an optional header `label`, an optional cell `format`. It reuses the field
- * row's alias map where it applies.
+ * an optional header `label`, an optional cell `format`, an optional
+ * `recordLink`. It reuses the field row's alias map where it applies.
  */
 const ActionAnswerTableColumnSchema = strictObject({
   surface: 'this table column',
   history: ACTION_HISTORY,
-  aliases: { key: 'path', field: 'path', name: 'path', title: 'label', display: 'format', render: 'format' },
+  aliases: ACTION_ANSWER_ROW_ALIASES,
 }, {
   path: z.string().describe('Dot path into one element of the array (e.g. "email", "result.reason").'),
   label: I18nLabelSchema.optional().describe('Column header. Omitted, the header is the column `path`.'),
@@ -1150,7 +1258,8 @@ const ActionAnswerTableColumnSchema = strictObject({
     + 'nest. Drop `format` (a cell value that does not fit its format, an object or an array included, draws as compact JSON text), or '
     + "write `format: 'json'`.",
   ).optional().describe('Cell format: the field formats minus `table`; omitted, `text`. A value that does not fit the cell\'s format, whatever it is (an object or an array under `text`, a number under `secret`), draws as compact JSON text; a missing or `null` value draws an empty cell. Inside a cell, `text`, `code-list` and `datetime` draw the value alone with no copy control, while `secret` keeps its mask, reveal and copy and `qrcode` keeps its code and copy.'),
-});
+  recordLink: ActionAnswerRecordLinkSchema.optional().describe("The record this cell opens: `{ object, recordId }`, `recordId` a dotted path read in the same element of the array. The cell keeps the text at `path` and draws it as a link to the record's page. A row whose id is missing or empty, or an object the reader cannot open, draws the plain text. Only on a `text` or `datetime` cell."),
+}).superRefine((column, ctx) => refuseRecordLinkFormat(column, ctx, 'text'));
 
 /**
  * [#34391] The cross-key refusals of one answer row — `columns` belongs to
@@ -1198,22 +1307,29 @@ function refuseTableColumnContradictions(
 /**
  * One row of the fields an action shows from a server answer: a dot `path`
  * into the answer, an optional `label`, an optional `format` override, and —
- * for `format: 'table'` only — its `columns`.
+ * for `format: 'table'` only — its `columns`, or a `recordLink` on a field that
+ * draws as a line of text.
  * `resultDialog.fields` and `preflight.fields` are built from this one row
  * (#31840), so the row's keys, aliases and format set cannot drift between
  * them; each caller names its own surface and what `path` is read against.
+ * `defaultFormat` is the format an omitted `format` draws in, given only by a
+ * caller whose container has no `format` of its own to answer it.
  */
-function actionAnswerFieldRow(surface: string, pathDescription: string) {
+function actionAnswerFieldRow(surface: string, pathDescription: string, defaultFormat?: string) {
   return strictObject({
     surface,
     history: ACTION_HISTORY,
-    aliases: { key: 'path', field: 'path', name: 'path', title: 'label', display: 'format', render: 'format' },
+    aliases: ACTION_ANSWER_ROW_ALIASES,
   }, {
     path: z.string().describe(pathDescription),
     label: I18nLabelSchema.optional(),
     format: ActionAnswerFieldFormatSchema.optional().describe('Per-field format override. `table` draws an array as rows and requires `columns`. `datetime` asks the renderer to draw an ISO 8601 instant (a date and time with `Z` or a `±hh:mm` offset) in the workspace time zone and the display language; any other value draws as `json`.'),
     columns: z.array(ActionAnswerTableColumnSchema).optional().describe("The cells of a `format: 'table'` field, in order: `[{ path, label?, format? }]`, `path` read in ONE element of the array. Required by `table` (never guessed from the element's keys) and refused beside any other format."),
-  }).superRefine(refuseTableColumnContradictions);
+    recordLink: ActionAnswerRecordLinkSchema.optional().describe("The record this value opens: `{ object, recordId }`, `recordId` a dotted path read in the same answer as `path`. The field keeps the text at `path` and draws it as a link to the record's page; with no id, or an object the reader cannot open, it draws the plain text. Only on a field that draws as `text` or `datetime`, the container's default format counted; on a `table` field it goes on a column."),
+  }).superRefine((row, ctx) => {
+    refuseTableColumnContradictions(row, ctx);
+    refuseRecordLinkFormat(row, ctx, defaultFormat);
+  });
 }
 
 export const ActionAiSchema = strictObject({
@@ -2311,6 +2427,21 @@ const actionObject = () => strictObject({
    *   from the element's keys), `columns` is refused beside any other format,
    *   and neither the dialog-level `format` nor a cell takes `table`.
    *
+   * `recordLink: { object, recordId }` (#46181), on a column or on a field that
+   * draws as `text` or `datetime`, names the record the value stands for. The
+   * renderer keeps drawing the value at `path` and makes it a link to that
+   * record's page; `recordId` is read where `path` is read (one element of the
+   * array, or the answer). It draws the plain value when the id is missing,
+   * `null` or empty, when the reader is not served the object or its records
+   * one at a time, and when the row's value does not fit its format. Following
+   * the link SHOULD NOT lose the dialog: the console keeps it as a small panel
+   * beside the record, from which it opens again in full, until the reader
+   * closes it. A press that asks for a new tab (Ctrl, Cmd or the middle button)
+   * leaves the dialog as it is. A record opens in a new tab wherever the values
+   * could not stay beside it: from a `preflight` panel, whose dialog holds what
+   * the user typed, and from a dialog that also shows a `secret`, a `qrcode` or
+   * a `code-list`, which the server does not show again.
+   *
    * The dialog SHOULD set `refreshAfter` to true on close (separate from
    * the existing `refreshAfter` flag, which fires immediately on success).
    */
@@ -2330,8 +2461,8 @@ const actionObject = () => strictObject({
     fields: z.array(actionAnswerFieldRow(
       'this result dialog field',
       'Dot path into result.data (e.g. "totpURI", "client.client_secret").',
-    )).optional().describe('Which fields from result.data to render. Omit to dump full JSON. A field with `format: \'table\'` draws an array of objects as rows, one cell per entry of its `columns`, in order; the columns are never guessed from the elements\' keys.'),
-  }).optional().describe('Render API response in a one-shot reveal dialog (suppresses successMessage when set).'),
+    )).optional().describe('Which fields from result.data to render. Omit to dump full JSON. A field with `format: \'table\'` draws an array of objects as rows, one cell per entry of its `columns`, in order; the columns are never guessed from the elements\' keys. A `recordLink` on a column, or on a field that draws as text, makes the shown value open a record.'),
+  }).superRefine(refuseDefaultFormatRecordLinks).optional().describe('Render API response in a one-shot reveal dialog (suppresses successMessage when set).'),
   /**
    * [#31840] Preflight read — one same-origin `GET` the param dialog sends
    * before submit, whose answer it shows above the params and from which it
@@ -2444,6 +2575,7 @@ const actionObject = () => strictObject({
     fields: z.array(actionAnswerFieldRow(
       'this preflight field',
       'Dot path into the selected answer (e.g. "findings", "verdict.summary").',
+      'json',
     )).optional().describe('Which values of the selected answer the panel shows, in `resultDialog.fields`\' row and format set — `table` and its `columns` included, drawn by the same renderer contract. Omit to show the selected answer as JSON.'),
     seed: z.array(strictObject({
       surface: 'this preflight seed',

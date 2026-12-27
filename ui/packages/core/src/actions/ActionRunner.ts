@@ -912,6 +912,8 @@ export interface ResultDialogFieldSpec {
    * `[{ path, label?, format? }]`, `path` read in one element of the array.
    */
   columns?: SpecResultDialogField['columns'];
+  /** Derived, like `format`: the record the shown value opens, `{ object, recordId }` (objectstack#46181). */
+  recordLink?: SpecResultDialogField['recordLink'];
 }
 export interface ResultDialogSpec {
   /** Derived `I18nLabel` — see `ResultDialogFieldSpec.label` on resolving it. */

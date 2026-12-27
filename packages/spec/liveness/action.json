@@ -452,7 +452,7 @@
     },
     "resultDialog": {
       "status": "live",
-      "note": "objectui one-shot result reveal {title,description,acknowledge,format,fields}. `fields[].format: 'table'` and its `columns` (#34391) are LIVE since the console reader #33187 (see `preflight.fields.columns`, the same row): the spec refuses the contradictions at parse, and the console's `ResultField` draws a `table` row as a table, one row per element and one cell per column."
+      "note": "objectui one-shot result reveal {title,description,acknowledge,format,fields}. `fields[].format: 'table'` and its `columns` (#34391) are LIVE since the console reader #33187 (see `preflight.fields.columns`, the same row): the spec refuses the contradictions at parse, and the console's `ResultField` draws a `table` row as a table, one row per element and one cell per column. `recordLink` (#46181), on a field or on a column, is LIVE by the same renderer (see `preflight.fields.recordLink`)."
     },
     "preflight": {
       "status": "live",
@@ -501,6 +501,24 @@
               "verifiedAt": "2026-11-09",
               "note": "Live with its container `preflight.fields`: the row's display format, from resultDialog's format set."
             },
+            "recordLink": {
+              "status": "live",
+              "verifiedAt": "2026-12-27",
+              "evidence": "ui/packages/app-shell/src/views/AnswerRecordLinks.tsx#AnswerRecordLink (the value as a link, or as text when there is no record to open); ui/packages/app-shell/src/views/answerRecordRoutes.ts#answerRecordPath (`recordId` read in the answer or in one element of the array) and #useAnswerRecordRoutes (whether this reader is served `object`, and in which app its records open); ui/packages/app-shell/src/views/ActionResultDialog.tsx#ResultField (the field and the table cell that draw it)",
+              "note": "LIVE (#46181). The record a shown value opens, `{ object, recordId }`, on a field that draws as `text` or `datetime` and on such a column of a `table` field, from the row builder `resultDialog.fields` shares. Enforced at parse: a missing member, an id that is not a dotted path, and a format that draws no line of text are refused (packages/spec/src/ui/action.zod.ts#refuseRecordLinkFormat, #refuseDefaultFormatRecordLinks). An `object` nothing defines is the lint rule `object-reference-unknown`. The result dialog shrinks to a panel beside the record (ui/packages/app-shell/src/views/ActionResultPanel.tsx); a preflight panel, and a dialog that holds a `secret`, `qrcode` or `code-list`, opens it in a new tab. The paper and the exported file keep the text.",
+              "children": {
+                "object": {
+                  "status": "live",
+                  "verifiedAt": "2026-12-27",
+                  "note": "Live with its container `recordLink`: the object whose record opens; one the reader is not served draws the plain text."
+                },
+                "recordId": {
+                  "status": "live",
+                  "verifiedAt": "2026-12-27",
+                  "note": "Live with its container `recordLink`: the dotted path of the id, read where `path` is read; no id draws the plain text."
+                }
+              }
+            },
             "columns": {
               "status": "live",
               "verifiedAt": "2026-11-17",
@@ -521,6 +539,23 @@
                   "status": "live",
                   "verifiedAt": "2026-11-17",
                   "note": "Live with its container `preflight.fields.columns`: the cell format, the field formats minus `table` (refused at parse: a table does not nest); omitted, `text`. A value that does not fit the cell's format, whatever it is, draws as compact JSON text, and a missing or `null` value draws an empty cell (the `table` bullet of the `resultDialog` renderer contract)."
+                },
+                "recordLink": {
+                  "status": "live",
+                  "verifiedAt": "2026-12-27",
+                  "note": "Live with its container `preflight.fields.columns`: the record the cell opens, `recordId` read in the same element of the array; see `preflight.fields.recordLink`.",
+                  "children": {
+                    "object": {
+                      "status": "live",
+                      "verifiedAt": "2026-12-27",
+                      "note": "Live with its container: the object whose record opens."
+                    },
+                    "recordId": {
+                      "status": "live",
+                      "verifiedAt": "2026-12-27",
+                      "note": "Live with its container: the dotted path of the id, in ONE element of the array."
+                    }
+                  }
                 }
               }
             }
