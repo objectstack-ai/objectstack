@@ -511,12 +511,12 @@ field-level `unique` and `IndexSchema.unique`:
 > company at create gets the same refusal. `'organization'` tells as much today about the whole organization, and a
 > company is recorded on the record, not walled off (ADR-0117, rule 5).
 >
-> **Note of the same date (group topic [#43915](https://github.com/objectstack-ai/objectstack/issues/43915), ruling record [`8115276143`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8115276143)).**
-> The last clause above describes stage 1. From stage 2 an organization can keep its companies apart (ADR-0117,
-> notes of 2026-12-27 under D6 and D8). Nothing of this amendment changes with it: the refusal names no record, no
-> owner and no other company. With the bound on, a writer who names a company that none of his positions covers is
-> refused for that reason before uniqueness is judged (ADR-0117 D2, note of 2026-12-27; proposed there), so "gets the
-> same refusal" then holds only for a company he may write to.
+> **Note of the same date (group topic [#43915](https://github.com/objectstack-ai/objectstack/issues/43915), ruling records [`8115276143`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8115276143) and [`8122363706`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8122363706)).**
+> The last clause above describes stage 1. From stage 2 the company marked on a record can decide who reads and
+> changes it (ADR-0117 D6, note of 2026-12-27). Nothing of this amendment changes with it: the refusal names no
+> record, no owner and no other company. In an organization with two or more companies, a writer who names at create
+> a company he does not reach is refused for that reason, before uniqueness is judged (ADR-0117 D2, note of
+> 2026-12-27, proposed there). So "gets the same refusal" then holds only for a company he reaches.
 >
 > **Changing a declaration.** From `true`, `'organization'` or `'global'` to `'company'` is a relaxation: two records
 > that collide on the new key already collided on the old one. It goes the way the existing relaxing replacements go
@@ -534,9 +534,12 @@ field-level `unique` and `IndexSchema.unique`:
 > **Note of the same date: MongoDB later.** The paragraph above lets the spec accept the word only when all three
 > drivers enforce it. This one part is proposed anew: the SQL and memory drivers enforce the word in that wave, and
 > the MongoDB driver refuses it, because no live MongoDB server could be reached to prove its index. There an object
-> that declares `'company'` is not served: every read and write of it is refused with a sentence that says why. No
-> unique goes unenforced in silence. [#46239](https://github.com/objectstack-ai/objectstack/issues/46239) lifts the
-> refusal after a live run.
+> that declares `'company'` is not served: every read and write of it is refused with a sentence that says why.
+> Matrix invariant 1 (Acceptance tests) knows two outcomes for a spelling, an enforcing index or a rejection at
+> validate, and forbids a silent third. This is a third outcome, and it is not silent: the declaration validates, no
+> index is built, and the object answers nothing but the refusal. What the invariant protects holds, because no unique
+> goes unenforced in silence. Read invariant 1 with this note for `'company'` on MongoDB, until
+> [#46239](https://github.com/objectstack-ai/objectstack/issues/46239) lifts the refusal after a live run.
 
 Why not silently flip bare `true` to mean `'organization'` after conversion: external
 examples, old snippets, and AI training corpora still carry bare `true` with
