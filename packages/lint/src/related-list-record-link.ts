@@ -39,7 +39,9 @@ export function recordLinkRefusal(
     return `${at} '${field}' is not a field of '${child}', the child whose rows the list shows, so no row could lead to a record by it.`;
   }
   const type = typeof def.type === 'string' ? def.type : '';
-  if (!REFERENCE_VALUE_TYPES.has(type) || !referenceTargetOf(def as never)) {
+  // A `tree` written without `reference` points at its own object: the parse
+  // fills the target in, and a save judges the field before that.
+  if (!REFERENCE_VALUE_TYPES.has(type) || (type !== 'tree' && !referenceTargetOf(def as never))) {
     return `${at} '${field}' is a ${type || 'untyped'} field of '${child}', not a reference to a record, so no row could lead to a record by it.`;
   }
   if (isMultiValueField(def as never)) {

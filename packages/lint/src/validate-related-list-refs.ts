@@ -400,8 +400,7 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
 
   /**
    * [#46178] A list entry's `recordLink`: the lookup of the child whose record
-   * a row leads to (`recordLinkRefusal`). `hangsOn` is the relationship the
-   * list hangs on, when the entry names exactly one.
+   * a row leads to (`recordLinkRefusal`). `hangsOn` is `hangsOnOf`'s answer.
    */
   const judgeRecordLink = (child: string, entry: AnyRec, subject: string, where: string, path: string, hangsOn?: string): void => {
     const field = recordLinkFieldOf(entry);
@@ -509,6 +508,17 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
     const own = (inbound.get(parentName) ?? []).filter((r) => r.child === entry);
     return own.length > 0 ? own : pointers.filter((r) => r.child === entry);
   };
+  /**
+   * [#46178] The relationship the list of an entry hangs on: the one its
+   * `object.field` names, or the only one its bare child has to `parentName`.
+   * `undefined` where the child has several, one list each.
+   */
+  const hangsOnOf = (parentName: string, entry: string): string | undefined => {
+    if (entry.includes('.')) return entry.slice(entry.indexOf('.') + 1);
+    const named = namedByFor(parentName, entry);
+    return named.length === 1 ? named[0]!.field : undefined;
+  };
+
 
   /**
    * An entry naming no inbound relationship of `parentName`: refused when its
@@ -591,12 +601,11 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
         judge(name, `relatedLists[${i}]`, 'relatedLists', path);
         if (!isRec(entry)) return;
         // [#35899] The entry's own columns: fields of every child it names whose fields are known.
-        const named = namedBy(name);
-        for (const child of new Set(named.map((r) => r.child))) {
+        for (const child of new Set(namedBy(name).map((r) => r.child))) {
           const subject = `Object '${parentName}' relatedLists[${i}]`;
           const where = `object "${parentName}" › relatedLists`;
           if (Array.isArray(entry.columns)) judgeColumns(child, entry.columns, name, subject, where, path);
-          judgeRecordLink(child, entry, subject, where, path, named.length === 1 ? named[0]!.field : undefined);
+          judgeRecordLink(child, entry, subject, where, path, hangsOnOf(parentName, name));
         }
       });
     }
@@ -680,7 +689,7 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
           if (!isRec(entry) || name === undefined) return;
           judgeRecordLink(
             name.split('.', 1)[0]!, entry, `${owner} relatedLists[${i}]`, `object extension of "${target}" › relatedLists`,
-            `${at}objectExtensions[${j}].relatedLists[${i}]`, name.includes('.') ? name.slice(name.indexOf('.') + 1) : undefined,
+            `${at}objectExtensions[${j}].relatedLists[${i}]`, hangsOnOf(target, name),
           );
         });
       }
@@ -694,7 +703,7 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
         const path = `${at}objectExtensions[${j}].place[${k}]`;
         const where = `object extension of "${target}" › place`;
         if (Array.isArray(entry.columns)) judgeColumns(child, entry.columns, list, `${owner} place[${k}]`, where, path);
-        judgeRecordLink(child, entry, `${owner} place[${k}]`, where, path, list.includes('.') ? list.slice(list.indexOf('.') + 1) : undefined);
+        judgeRecordLink(child, entry, `${owner} place[${k}]`, where, path, hangsOnOf(target, list));
       });
     });
   }

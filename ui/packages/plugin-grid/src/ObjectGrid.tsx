@@ -5013,21 +5013,24 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           .filter((n): n is string => typeof n === 'string' && !!objectFields?.[n]))]
       : [];
     const followsHighlights = highlightNames.length > 0;
-    const listCardColumns = followsHighlights && hostCardFields === undefined
-      ? phoneCardListColumns(schema, bodyColumns, columnState.order)
-      : undefined;
     const cardColMap = new Map(colMap);
-    const highlightColumns = listCardColumns ? [] : highlightNames
-      .filter((n) => n !== titleKey)
-      .map((n) => {
-        const shown = colMap.get(n);
-        if (shown) return shown;
-        const drafted = synthesizeFieldColumn(n);
-        if (drafted) cardColMap.set(n, drafted);
-        return drafted;
-      })
-      .filter((c): c is ObjectGridColumnDraft => c !== null && c !== undefined);
-    const cardBodyColumns = listCardColumns ?? (followsHighlights ? highlightColumns : bodyColumns);
+    const cardBodyOf = (shownColumns: ObjectGridColumnDraft[], titledBy: string | undefined): ObjectGridColumnDraft[] => {
+      const listed = followsHighlights && hostCardFields === undefined
+        ? phoneCardListColumns(schema, shownColumns, columnState.order)
+        : undefined;
+      if (listed || !followsHighlights) return listed ?? shownColumns;
+      return highlightNames
+        .filter((n) => n !== titledBy)
+        .map((n) => {
+          const shown = colMap.get(n);
+          if (shown) return shown;
+          const drafted = synthesizeFieldColumn(n);
+          if (drafted) cardColMap.set(n, drafted);
+          return drafted;
+        })
+        .filter((c): c is ObjectGridColumnDraft => c !== null && c !== undefined);
+    };
+    const cardBodyColumns = cardBodyOf(bodyColumns, titleKey);
 
     const isMaskedCardColumn = (key: string) => cardColMap.get(key)?.masked === true
       || isMaskedGridColumn(cardColMap.get(key)?.type, objectFields?.[key]?.type, objectTypesPending);
@@ -5082,8 +5085,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // gets the whole body, uncut.
     const subtitleCandidates = cardBodyColumns
       .filter((c) => c.accessorKey !== statusKey && c !== amountCol && !titleReads.has(c.accessorKey));
+    // objectstack#46178 — a card titled by the record it leads to shows its own
+    // title nowhere, so the column that would have titled it, or that its
+    // title's formula reads, joins the line below.
+    const leadCandidates = rowRecordLink
+      ? cardBodyOf(cardColumns, undefined).filter((c) => (c.accessorKey !== statusKey || c === titleCol) && c !== amountCol)
+      : [];
     const subtitleColumnsOf = (titledBy: string | undefined) => {
-      const rest = titledBy === undefined ? subtitleCandidates : subtitleCandidates.filter((c) => c.accessorKey !== titledBy);
+      const rest = titledBy === undefined ? subtitleCandidates : leadCandidates.filter((c) => c.accessorKey !== titledBy);
       return cardShowsEveryField ? rest : rest.slice(0, followsHighlights ? 3 : 2);
     };
     const cardColumnLabel = (c: ObjectGridColumnDraft): string | undefined =>

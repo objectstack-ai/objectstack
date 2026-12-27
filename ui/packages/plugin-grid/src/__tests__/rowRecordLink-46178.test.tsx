@@ -48,10 +48,12 @@ const FIELDS = {
 };
 const hrefOf = (object: string, id: string | number) => `/apps/x/${object}/record/${id}`;
 
-function mount({ columns = ['bill', 'product', 'qty'], linked = true, edit = false }: { columns?: string[]; linked?: boolean; edit?: boolean } = {}) {
+function mount({ columns = ['bill', 'product', 'qty'], linked = true, edit = false, nameField = 'name', props = {} }: { columns?: string[]; linked?: boolean; edit?: boolean; nameField?: string | null; props?: Record<string, unknown> } = {}) {
   const open = vi.fn();
   const onRowClick = vi.fn();
-  const dataSource: any = { getObjectSchema: async (name: string) => ({ name, nameField: 'name', fields: FIELDS }) };
+  // `nameField: null`: a child nothing names, whose first shown column titles its card.
+  const { name: _name, ...unnamed } = FIELDS;
+  const dataSource: any = { getObjectSchema: async (name: string) => (nameField ? { name, nameField, fields: FIELDS } : { name, fields: unnamed }) };
   const rowRecordLink = (row: any): RowRecordLink | null => (row.bill
     ? { field: 'bill', objectName: 'bill', recordId: row.bill.id, label: row.bill.name, hint: `Bill: ${row.bill.name}`, open: (event) => open(row.bill.id, event) }
     : null);
@@ -65,6 +67,7 @@ function mount({ columns = ['bill', 'product', 'qty'], linked = true, edit = fal
             onRowClick={onRowClick}
             {...(linked ? { rowRecordLink } : {})}
             {...(edit ? { onEdit: vi.fn() } : {})}
+            {...props}
           />
         </RelatedRecordActionsProvider>
       </SchemaRendererProvider>
@@ -159,6 +162,22 @@ describe('[#46178] on a phone', () => {
     expect(onRowClick).not.toHaveBeenCalled();
     fireEvent.click(own);
     expect(onRowClick.mock.calls[0][0]).toMatchObject({ id: 'l2' });
+  });
+
+  it.each<[string, Parameters<typeof mount>[0], string]>([
+    ['the first column titles a child with no name', { columns: ['product', 'bill', 'qty'], nameField: null }, 'Paint'],
+    ['the name is a column', { columns: ['name', 'bill', 'qty'] }, 'LINE-2'],
+    ['the host names the title column', { columns: ['bill', 'product', 'qty'], props: { cardTitleField: 'product' } }, 'Paint'],
+  ])('a card titled by the bill keeps the column that would have titled it: %s', async (_name, how, own) => {
+    setWidth(390);
+    mount(how);
+    await waitFor(() => expect(titles()).toEqual(['PB-12', own]));
+    const [card, other] = screen.getAllByTestId('grid-mobile-card');
+    expect(card).toHaveTextContent(own === 'LINE-2' ? 'LINE-1' : 'Steel plate');
+    expect(card).toHaveTextContent('4');
+    expect(within(card).getAllByText('PB-12')).toHaveLength(1);
+    // A card titled by it does not repeat it.
+    expect(within(other).getAllByText(own)).toHaveLength(1);
   });
 
   it('its ⋮ opens the row itself, before Edit', async () => {

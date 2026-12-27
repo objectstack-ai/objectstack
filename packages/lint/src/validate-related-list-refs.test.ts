@@ -725,6 +725,8 @@ describe('[#46178] an entry\'s recordLink names a reference of the child that ho
       memo: { type: 'text', label: 'Memo' },
       about_id: { type: 'text', label: 'About', referenceVia: 'about_object' },
       about_object: { type: 'text', label: 'About object' },
+      // The documented way to write one: the parse fills the target in, a save judges the field before it.
+      parent_line: { type: 'tree', label: 'Parent line' },
     },
   };
   const judge = (stack: Record<string, unknown>) =>
@@ -735,7 +737,7 @@ describe('[#46178] an entry\'s recordLink names a reference of the child that ho
   const refused = (path: string, part: string) => [['error', RELATED_LIST_COLUMN_UNKNOWN, path, expect.stringContaining(part)]];
   const AT = 'objects[0].relatedLists[0].recordLink.recordId';
 
-  it.each(['bill', 'clerk', 'created_by'])('accepts %s (control)', (recordId) => {
+  it.each(['bill', 'clerk', 'created_by', 'parent_line'])('accepts %s (control)', (recordId) => {
     expect(judge(onObject(recordId))).toEqual([]);
   });
 
@@ -755,6 +757,18 @@ describe('[#46178] an entry\'s recordLink names a reference of the child that ho
     const extended = (ext: Record<string, unknown>) => ({ objects: [lead(), line, note], objectExtensions: [{ extend: 'rlo_lead', ...ext }] });
     expect(judge(extended({ place: [entry] }))).toEqual(refused('objectExtensions[0].place[0].recordLink.recordId', 'not a reference to a record'));
     expect(judge(extended({ relatedLists: [entry] }))).toEqual(refused('objectExtensions[0].relatedLists[0].recordLink.recordId', 'not a reference to a record'));
+  });
+
+  it('refuses the relationship the list hangs on wherever the entry stands, named by its child alone', () => {
+    const entry = { list: 'rlo_line', recordLink: { recordId: 'lead_id' } };
+    const extended = (ext: Record<string, unknown>) => ({ objects: [lead(), line, note], objectExtensions: [{ extend: 'rlo_lead', ...ext }] });
+    const part = 'the relationship this list hangs on';
+    expect(judge(onObject('lead_id'))).toEqual(refused(AT, part));
+    expect(judge(extended({ place: [entry] }))).toEqual(refused('objectExtensions[0].place[0].recordLink.recordId', part));
+    expect(judge(extended({ relatedLists: [entry] }))).toEqual(refused('objectExtensions[0].relatedLists[0].recordLink.recordId', part));
+    // With two relationships the bare name is two lists, and in one of them the field leads elsewhere.
+    const twice = { ...line, fields: { ...line.fields, other_lead: { type: 'lookup', label: 'Other lead', reference: 'rlo_lead' } } };
+    expect(judge({ objects: [lead(), twice, note], objectExtensions: [{ extend: 'rlo_lead', place: [entry] }] })).toEqual([]);
   });
 
   it('leaves a child outside the stack unjudged', () => {

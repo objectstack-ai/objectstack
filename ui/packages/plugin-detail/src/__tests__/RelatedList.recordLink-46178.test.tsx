@@ -52,6 +52,7 @@ const SCHEMAS: Record<string, any> = {
     fields: {
       number: { type: 'text', label: 'Number' },
       product: { type: 'text', label: 'Product' },
+      contact: { type: 'email', label: 'Contact' },
       order: { type: 'lookup', label: 'Order', reference: 'order' },
       bill: { type: 'lookup', label: 'Purchase bill', reference: 'bill' },
       bills: { type: 'lookup', label: 'Bills', reference: 'bill', multiple: true },
@@ -61,8 +62,8 @@ const SCHEMAS: Record<string, any> = {
 };
 /** The server's answer: `l3` keeps the bare id of a bill this reader may not open. */
 const ROWS = [
-  { id: 'l1', number: 'LINE-1', product: 'Steel plate', bill: { id: 'b1', number: 'PB-12' }, bills: [] },
-  { id: 'l2', number: 'LINE-2', product: 'Paint', bill: null, bills: [] },
+  { id: 'l1', number: 'LINE-1', product: 'Steel plate', contact: 'nora@northwind.example', bill: { id: 'b1', number: 'PB-12' }, bills: [] },
+  { id: 'l2', number: 'LINE-2', product: 'Paint', contact: 'paint@northwind.example', bill: null, bills: [] },
   { id: 'l3', number: 'LINE-3', product: 'Bolts', bill: 'b9', bills: [] },
 ];
 const hrefOf = (object: string, id: string | number) => `/apps/x/${object}/record/${id}`;
@@ -128,6 +129,26 @@ describe('[#46178] a related list table on a computer', () => {
     // The rows with no bill to open draw their value without the link.
     expect(screen.getAllByTestId('related-row-link')).toHaveLength(1);
     expect(opened()).toEqual({ other: [['bill', 'b1']], own: [] });
+  });
+
+  it('a first column that is a link of its own is the link to the bill alone; a row that opens itself keeps its own', async () => {
+    const { opened } = await mount({ columns: ['contact', 'product'] });
+    const link = await screen.findByTestId('related-row-link');
+    expect(link).toHaveTextContent('nora@northwind.example');
+    expect(link.querySelector('a, button')).toBeNull();
+    fireEvent.click(within(link).getByText('nora@northwind.example'));
+    expect(opened()).toEqual({ other: [['bill', 'b1']], own: [] });
+    expect(screen.getByRole('link', { name: 'paint@northwind.example' })).toHaveAttribute('href', 'mailto:paint@northwind.example');
+  });
+
+  it.each(['ctrlKey', 'metaKey'])('a press with %s on the row opens the bill in a new tab', async (key) => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const { opened } = await mount();
+    await screen.findByRole('link', { name: 'PB-12' });
+    fireEvent.click(screen.getByText('Steel plate'), { [key]: true });
+    expect(open.mock.calls).toEqual([[hrefOf('bill', 'b1'), '_blank']]);
+    expect(opened()).toEqual({ other: [], own: [] });
+    open.mockRestore();
   });
 
   it('a row with no bill, or one the reader may not open, opens itself', async () => {
@@ -211,10 +232,13 @@ describe('[#46178] the `record:related_list` block', () => {
 describe('[#46178] the compact card', () => {
   it('a compact card names the bill and opens it; one with none names the line', async () => {
     vi.stubGlobal('IntersectionObserver', InView);
-    const { opened } = await mount({ compact: true });
+    const { opened, dataSource } = await mount({ compact: true });
     fireEvent.click(await screen.findByRole('button', { name: 'PB-12' }));
     fireEvent.click(screen.getByRole('button', { name: 'LINE-2' }));
     fireEvent.click(screen.getByRole('button', { name: 'LINE-3' }));
     expect(opened()).toEqual({ other: [['bill', 'b1']], own: ['l2', 'l3'] });
+    // The card asks only for what it draws, the bill among it.
+    const request = dataSource.find.mock.calls.find(([object]: [string]) => object === 'bill_line')![1];
+    expect(request.$select).toContain('bill');
   });
 });

@@ -991,11 +991,15 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         // stringifying to `[object Object]`, objectui#12188) and otherwise
         // falls back to the object-level precedence, as before.
         // A list whose rows lead to another record titles each card by the
-        // record it opens (`rowRecordLink`).
+        // record it opens (`rowRecordLink`), or, where a row leads to itself,
+        // by its own name. A row with no name keeps the title of every other
+        // list, the view's `titleField`.
         const lead = props.rowRecordLink?.(item) ?? null;
-        const title = lead?.label ?? getRecordDisplayName(objectDef, item, props.rowRecordLink ? undefined : { titleField });
-        const titleContent = props.rowRecordLink ? title : renderTitleContent(item, title);
-        const titledBy = props.rowRecordLink ? lead?.field ?? resolveNameField(objectDef) : undefined;
+        const named = lead?.label ?? (props.rowRecordLink ? referencedRecordTitle(objectDef, item) : undefined);
+        const title = named ?? getRecordDisplayName(objectDef, item, { titleField });
+        const titleContent = named !== undefined ? title : renderTitleContent(item, title);
+        const titledBy = !props.rowRecordLink ? undefined
+            : lead?.field ?? (named !== undefined ? resolveNameField(objectDef) : titleField);
         const imageUrl = resolveCoverUrl(item, coverField);
         const placeholder = pickPlaceholderGradient(String(id) + '|' + title);
 

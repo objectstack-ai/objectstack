@@ -32,6 +32,7 @@ import {
 import { getRecordDisplayName, parentRelationshipFieldDef } from '@object-ui/core';
 import type { RelatedListRecordLink } from '@objectstack/spec/data';
 import { isMultiValueField, referenceTargetOf } from '@objectstack/spec/browser-safe';
+import { resolveCellRendererType } from '@object-ui/fields';
 import type { DataSource } from '@object-ui/types';
 
 /**
@@ -127,6 +128,15 @@ export function useRelatedRowLink({ field, fields, fieldLabel, lookupLabels, dat
       };
     };
   }, [field, target, targetSchema, names, host, fieldLabel]);
+}
+
+/** Cells that draw their value as a link of its own: an address, a number to call, a file to fetch. */
+const OWN_LINK_CELLS: ReadonlySet<string> = new Set(['email', 'url', 'phone', 'file', 'video', 'audio']);
+
+/** Whether a field's cell is a link itself; inside the row's link its value is plain text, as in a grid's first column. */
+export function drawsOwnLink(def: { type?: unknown; format?: unknown; widget?: unknown } | undefined): boolean {
+  if (typeof def?.type !== 'string') return false;
+  return OWN_LINK_CELLS.has(resolveCellRendererType(def as Parameters<typeof resolveCellRendererType>[0]) || def.type);
 }
 
 /**

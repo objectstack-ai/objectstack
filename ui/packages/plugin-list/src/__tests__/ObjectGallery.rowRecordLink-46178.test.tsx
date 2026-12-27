@@ -82,4 +82,31 @@ describe('[#46178] ObjectGallery rowRecordLink', () => {
     fireEvent.click(cards[0]);
     expect(onRowClick.mock.calls.map(([row]) => row.id)).toEqual(['l1']);
   });
+
+  it('a card with no name of its own that opens itself keeps the title every other list gives it', async () => {
+    const rows = [
+      { id: 'l1', product: { id: 'p1', name: 'Steel plate' }, bill: { id: 'b1', name: 'PB-12' }, qty: 4 },
+      { id: 'l2', product: { id: 'p2', name: 'Paint' }, bill: null, qty: 5 },
+    ];
+    const fields = { product: { type: 'lookup', label: 'Product', reference: 'product' }, bill: FIELDS.bill, qty: { type: 'number', label: 'Qty' } };
+    const dataSource = {
+      find: vi.fn(async () => ({ data: rows })),
+      getObjectSchema: vi.fn(async (name: string) => ({ name, fields: name === 'line' ? fields : { name: { type: 'text' } } })),
+    };
+    render(
+      <ObjectGallery
+        schema={{ type: 'object-gallery', objectName: 'line', data: rows, gallery: { titleField: 'product', visibleFields: ['product', 'bill', 'qty'] } } as never}
+        dataSource={dataSource as never}
+        onRowClick={vi.fn() as never}
+        rowRecordLink={(row: any) => (row.bill
+          ? { field: 'bill', objectName: 'bill', recordId: row.bill.id, label: row.bill.name, hint: '', open: vi.fn() }
+          : null)}
+      />,
+    );
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 }).map((el) => el.textContent)).toEqual(['PB-12', 'Paint']));
+    const [first, second] = screen.getAllByRole('listitem');
+    await waitFor(() => expect(first).toHaveTextContent('Steel plate'));
+    // The title is not repeated below it.
+    expect(within(second).getAllByText('Paint')).toHaveLength(1);
+  });
 });

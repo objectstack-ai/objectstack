@@ -53,7 +53,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { DataSource, FieldMetadata } from '@object-ui/types';
 import type { LookupFilterEntry, RelatedListRecordLink } from '@objectstack/spec/data';
 import type { ViewFilterElement } from '@objectstack/spec/ui';
-import { getCellRenderer, resolveCellRendererType, RecordPickerDialog, lookupFiltersToRecord, deriveLookupColumns, MaskedCellRenderer, RecordHoverCard, formatCurrency } from '@object-ui/fields';
+import { getCellRenderer, resolveCellRendererType, RecordPickerDialog, lookupFiltersToRecord, deriveLookupColumns, MaskedCellRenderer, RecordHoverCard, coerceToSafeValue, formatCurrency } from '@object-ui/fields';
 import {
   fieldStaticallyReadOnlyByHand,
   buildExpandFields,
@@ -142,7 +142,7 @@ import { dependsOnFromParent } from './relatedParentScope';
 import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { useRelatedCardTitleField } from './relatedCardTitle';
 import { useRelatedDeleteCopy } from './relatedDeleteCopy';
-import { RelatedRowLinkCell, resolveRelatedLookupLabel, rowLinkFieldOf, useRelatedRowLink } from './relatedRowLink';
+import { RelatedRowLinkCell, drawsOwnLink, resolveRelatedLookupLabel, rowLinkFieldOf, useRelatedRowLink } from './relatedRowLink';
 import { detectStatusField } from '@object-ui/types';
 
 export interface RelatedListProps {
@@ -4131,11 +4131,12 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       const key = index === 0 ? col?.accessorKey || columnIdentity(col) : undefined;
       if (!key || key === rowLinkField) return col;
       const own = col.cell;
+      const linksItself = drawsOwnLink(objectSchema?.fields?.[key]);
       return {
         ...col,
         cell: (value: any, row: any) => {
           const lead = rowRecordLink(row);
-          const drawn = own ? own(value, row) : String(value ?? '');
+          const drawn = own && !(lead && linksItself) ? own(value, row) : String(coerceToSafeValue(value) ?? '');
           return lead ? <RelatedRowLinkCell link={lead}>{drawn}</RelatedRowLinkCell> : drawn;
         },
       };
