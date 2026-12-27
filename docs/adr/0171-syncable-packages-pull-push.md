@@ -2,20 +2,17 @@
 
 **Status**: Proposed (2026-12-27). `docs/adr/**` is Tier H: the maintainer's approval and merge adopt it.
 
-- **Card**: [#45442](https://github.com/objectstack-ai/objectstack/issues/45442), under topic [#45433](https://github.com/objectstack-ai/objectstack/issues/45433). It replaces the text on PR [#45639](https://github.com/objectstack-ai/objectstack/pull/45639), never merged.
-- **Read against**: `main` at `dcefe50d`; PR [#45549](https://github.com/objectstack-ai/objectstack/pull/45549) at `a3193039`.
+- **Card**: [#45442](https://github.com/objectstack-ai/objectstack/issues/45442), under topic [#45433](https://github.com/objectstack-ai/objectstack/issues/45433).
+- **Read against**: `main` at `9d6d4eab`; PR [#45549](https://github.com/objectstack-ai/objectstack/pull/45549) at `a3193039`.
 
 ## Context
 
 An AI agent writes a simple app as files, and a person tunes it in Studio. Today the tune stays in the database.
 
-As in Salesforce DX, a tool moves metadata between an environment and files in [a format it owns](https://developer.salesforce.com/docs/platform/sfdx-dev/guide/sfdx-dev-source-file-format.html), and conflicts are resolved in source.
-
 **Measured** 2026-12-27 on platform 19.0.0, through Studio's doors:
 
-- An export carries 8 injected system fields per object and defaults nobody wrote, yet three edits changed three places between two exports.
-- A stale `If-Match` answered `409 METADATA_CONFLICT`, a dropped field `409 DESTRUCTIVE_CHANGE`.
-- A base made under a package's own id (`POST /api/v1/packages`) took and served D2's four types. `os start` on that database, with the id as code, refused nothing: object and app came from code, the list view from its stored row.
+- An export carries 8 injected fields per object and defaults nobody wrote, yet three edits changed exactly three places.
+- A base made under a package's own id (`POST /api/v1/packages`) took and served D2's four types.
 
 ## Whose words
 
@@ -40,67 +37,70 @@ Everything else is proposed here.
 
 ### D1 — The key
 
-- `syncable: true`, a new optional manifest key: a **syncable package**. 15:25Z settled the name.
-- In every environment, production too, it is a writable base under its own id, never registered as code, edited in Studio as a package made there. Under `group` and `isolated` it is refused, as an unmanaged copy is (`packages/metadata-protocol/src/package-unmanaged-install.ts#unmanagedInstallPostureRefusal`).
-- `os pull` and `os push` read the key. A server only stores and serves it, so a pull can tell: `packages/spec/src/kernel/manifest.zod.ts#ManifestSchema` gains it, and the create door reads its manifest through that (`packages/spec/src/api/package-api.zod.ts#PackageInstallManifestSchema`).
-- `installModes`, `--install-mode`, the marketplace and copies do not change, and nothing retires. For a syncable package 15:02Z is met: it declares, nobody chooses. Folding `installModes` into the key is a later decision.
-- The commands refuse a manifest with both keys: nothing installs a syncable package.
+- `syncable: true` (15:25Z), a new optional manifest key: a **syncable package**.
+- In every environment, production too, it is a writable base under its own id, never registered as code, edited in Studio as a package made there.
+- The commands hold no posture rule. A server keeps today's rule: the caller needs `manage_metadata` and, under `group` or `isolated`, must be the platform operator.
+- `os pull` and `os push` read the key. A server only stores and serves it: `packages/spec/src/kernel/manifest.zod.ts#ManifestSchema` gains it, and the create door reads its manifest through that (`packages/spec/src/api/package-api.zod.ts#PackageInstallManifestSchema`).
+- `installModes`, `--install-mode`, the marketplace and copies do not change. 15:02Z is met for a syncable package: it declares, nobody chooses. Nothing installs one, so the commands refuse a manifest with both keys.
 
 ### D2 — The synced form, and nothing else
 
-- `packages/ID/`: `index.ts`, `objects/NAME.object.ts`, `views/NAME.view.ts`, `apps/NAME.app.ts`, `translations/LOCALE.translation.ts`. One definition per file. The `index.ts` files are the blank template's config and barrels, cut to these folders.
+- `packages/ID/`: `index.ts`, `objects/NAME.object.ts`, `views/NAME.view.ts`, `apps/NAME.app.ts`, `translations/LOCALE.translation.ts`. One definition per file.
 - Data only, as `os generate` and AI authors write it: `ObjectSchema.create` (ruling `5644350230`), `Field.*`, `defineTranslationBundle`, comments. No other call, constant, spread or computed text.
+- Only an `index.ts`, the blank template's config or barrel cut to these folders, also holds `defineStack`, `exportsOf`, and barrel imports and exports.
 - First: objects with fields, list views, apps, translations. Refused: another type (`datasources` is one), code, sample rows, an extension or override of another package's items. It may refer to their objects.
 - A type enters by its round-trip gate: pushed twice, the same body; pushed and pulled, the same file; a Studio change arrives alone.
 
 ### D3 — The rules live in the two commands
 
-One check, in `os pull` and `os push`, holds every rule of D1 and D2 and names file and line (15:27Z). `os build`, `os validate` and the server hold none.
+One check, in `os pull` and `os push`, holds every rule of D1 and D2 and names file and line (15:27Z). `os build`, `os validate` and the server hold none. Before the first write it also puts the stack, without the key, through the stack schema and its cross-reference pass.
 
 `packages/ID/` is outside the project's config, so nothing loads it as code. Three checks keep it so:
 
-- `packages/spec/src/stack.zod.ts#defineStack` refuses a manifest with `syncable: true`, as it refuses the unknown key today, so no build, validate or boot takes one. The commands load `index.ts` as authored source, which hands the refused argument through (`packages/cli/src/utils/config.ts#loadConfig`).
-- The commands refuse while the project's `objectstack.config.ts`, if any, imports a file under `packages/ID/`.
-- The commands refuse a server that holds `ID` as anything but a writable base (`packages/metadata-protocol/src/package-writability.ts#isWritablePackage`).
+- The stack schema (`packages/spec/src/stack.zod.ts#ObjectStackDefinitionSchema`) gains a rule that refuses a manifest with `syncable: true`, so `defineStack`, `os build` and `os validate` refuse it. The commands load `index.ts` as authored source, which hands the refused argument through (`packages/cli/src/utils/config.ts#loadConfig`). `authoredSource` gains two readers, which changes its rule "Only the codemod is entitled to read past it".
+- They refuse while the project's `objectstack.config.ts`, if any, imports a file under `packages/ID/`.
+- They refuse a server that holds `ID` as anything but a writable base (`packages/metadata-protocol/src/package-writability.ts#isWritablePackage`), and a pair-shaped id (`BASE.custom`) by name. An unmanaged copy is allowed.
 
 ### D4 — Commands only
 
-- `os pull [ID]` and `os push [ID]`, on the developer's machine. The server writes no file and gains no door. `os dev`, `os start`, `os build` and `os deploy` are unchanged.
-- One pair for a local and a remote server: `-u/--url` and `-t/--token`, resolved as `os package install` does (`packages/cli/src/utils/runtime-target.ts#runtimeInstallTarget`).
-- Before writing to a server on another machine, a command prints its plan and waits for a yes. `--yes` answers in CI; it never stands for `--allow-data-loss` or `--replace`.
+- `os pull [ID]` and `os push [ID]`. The server writes no file and gains no door. `os dev`, `os start`, `os build`, `os deploy`, managed packages and HotCRM are unchanged.
+- One pair for local and remote servers: `-u/--url` and `-t/--token`, resolved as `os package install` does (`packages/cli/src/utils/runtime-target.ts#runtimeInstallTarget`).
+- Before writing to a server, a command prints its plan, naming the resolved server, and waits for a yes unless the address is loopback. `--yes` answers in CI, never for `--allow-data-loss` or `--replace`.
 
 ### D5 — `os push`
 
-1. After D3's check it reads the package's items, versions and pending drafts, and stops, writing nothing, on D7's conflict or a pending draft of an item it would change.
-2. An absent package is created under its own id, with the key (`POST /api/v1/packages`).
-3. Each changed file is saved whole, with a precondition: `PUT /api/v1/meta/:type/:name?package=ID` with `If-Match`, a new item with `If-None-Match: *`, a removed file by `DELETE` with `If-Match` (`packages/rest/src/meta-item-write-routes.ts`, `packages/rest/src/meta-save-request.ts#metaSaveRequestOptions`). Objects go first, deletes last.
-4. **It is not atomic.** The batch door, `POST /packages/:id/publish-drafts` (ADR-0067 D2), publishes other people's drafts too and stages no delete. Push stops at the first refusal, records what landed and prints the rest; a rerun continues.
-5. It never sends `?force=true` or `?dropStorage=true` unasked. A `409 DESTRUCTIVE_CHANGE` or a deleted object waits for `--allow-data-loss TYPE/NAME`; the table is kept.
+1. It reads the manifest, the items with their versions, and the pending drafts. A draft whose body equals the file's is taken as its own, left by an interrupted run. Any other stops it, named: the batch door publishes them all.
+2. An absent package is created, with the key (`POST /api/v1/packages`). Otherwise a changed `name`, `description`, `version` or `dependencies` goes first (`PATCH /api/v1/packages/:id`). That door takes no `If-Match`: push rereads just before. Id and namespace are fixed at creation.
+3. Each changed file is saved whole as a draft, unless step 1 took one: `PUT /api/v1/meta/:type/:name?package=ID&mode=draft` (`packages/rest/src/meta-save-request.ts#metaSaveRequestOptions`). A published item sends `If-Match: <published version>`: with no draft stored, that pins the published row; another draft still refuses. A new item sends `?createOnly=true`: a published row or draft of that name refuses. `409 DESTRUCTIVE_CHANGE` answers here, in either mode (`packages/metadata-protocol/src/protocol-save.ts`).
+4. On a refusal, push discards its own drafts and prints all refusals. No item went live. Step 2's write stays; a rerun continues.
+5. It rereads the published versions and draft list; any move stops it as in step 4. Then `POST /api/v1/packages/:id/publish-drafts`: all or nothing, one revertible commit (ADR-0067 D2).
+6. Removed files go last: `DELETE` with `If-Match` (`packages/rest/src/meta-item-write-routes.ts`), outside the batch like the manifest patch.
+7. It never sends `?dropStorage=true`, and `?force=true` only under `--allow-data-loss TYPE/NAME`. A `409 DESTRUCTIVE_CHANGE` or a deleted object waits for that flag; the table is kept.
+
+The batch door takes no version pins: a change after step 5's read is lost, or published with it.
 
 ### D6 — `os pull`
 
-1. It reads each published item with its version, names pending drafts and takes none.
-2. It writes the environment's change alone, the served body now against that of the last sync, so what the server added never enters a file.
-3. `main`'s writer writes it in place (`packages/cli/src/utils/authored-source-codemod.ts#planAuthoredSourceWrite`): it follows barrels, `ObjectSchema.create` and `Field.*`, and keeps comments and formatting. PR #45549's `literal-source.ts` refuses those calls and comments; only its `merge.ts` is reused.
+1. It reads the manifest and each published item with its version, names pending drafts and takes none.
+2. It writes the environment's change alone, the served body now against that of the last sync, so what the server added never enters a file. A served value is written as a literal only. A served name or locale is checked before it becomes a path, as `packages/cli/src/commands/package/export.ts#exportedPackagePath` checks a package id.
+3. `main`'s writer writes it in place (`packages/cli/src/utils/authored-source-codemod.ts#planAuthoredSourceWrite`) if stage 1's reading holds: it follows barrels, `ObjectSchema.create` and `Field.*`, and keeps comments and formatting. If the reading fails, it gains an entry for a stated change, with the same text edits. PR #45549's reader refuses `Field.*` and a comment inside a definition; only its `merge.ts` is reused.
 4. A change the writer cannot place is named with file and line; the item stays unpulled, so D7 stops a push.
-5. A new item becomes a file of plain data and an export line. A deleted item's file goes when unchanged since the last sync, and is otherwise kept and named.
-6. **A package made in Studio** is in the first version: a new item needs the same writer. With no `packages/ID/`, `os pull ID` writes the folder when `ID` is a writable base holding only the four types, and otherwise names what is in the way. It puts the key in `index.ts` and on the base, for which `PATCH /api/v1/packages/:id` (`packages/runtime/src/domains/packages.ts`) must take it (today: name, description, version, dependencies).
+5. A new item becomes a plain-data file and an export line. A deleted item's file goes when unchanged since the last sync, and is otherwise kept and named.
+6. **A package made in Studio** joins only when a person pulls it, in the first version. With no `packages/ID/`, `os pull ID` writes the folder if `ID` is a writable base holding only the four types; otherwise it names what is in the way. It puts the key in `index.ts` and on the base, so `PATCH /api/v1/packages/:id` (`packages/runtime/src/domains/packages.ts`) must take it.
 
 ### D7 — Sync state and conflict
 
-- State: per server and package, git-ignored under `.objectstack/`; per item the version, the served body and the file text.
-- With no state, a side that lacks the package is created from the other. If both hold it, both commands stop until `--replace` on one makes the other side equal, after showing the plan.
-- Push stops, writing nothing, when the environment holds a change not pulled.
-- Pull merges with `git merge-file`: base, the file text at the last sync; theirs, that text with the environment's change; ours, the file now.
-- The same place changed on both sides leaves git's conflict markers. Push refuses a file that holds them. Nobody is asked anything in Studio.
+- State, per server and package, git-ignored under `.objectstack/`: each item's version and served body, the manifest's synced values, and the text of the whole `packages/ID/` folder, `index.ts` and barrels included.
+- An item whose served body equals what the file would send is in sync, whatever its version.
+- With no state, a side that lacks the package is created from the other. If both hold it and differ, both commands stop until `--replace` on one makes the other side equal, after showing the plan.
+- Push stops, writing nothing, when the environment holds a change not pulled, or a file holds conflict markers.
+- Pull merges with `git merge-file`: base, the file text at the last sync; theirs, that text with the environment's change; ours, the file now. The same place changed on both sides leaves git's conflict markers. Nobody is asked anything in Studio.
+- The manifest's four keys follow the same rules: one changed on both sides stops a push, and a pull writes it to `index.ts` or leaves markers.
 
 ## Alternatives, and what would reopen each
 
 - **Studio edits any file, per property** (14:46Z), or **a managed app's `.custom` package pulled into its files** (14:54Z): a complex `src/` app to tune in Studio.
 - **A plain-data package loaded as code, with a server door that writes files** (PR #45549): a synced package that must ship in the artifact.
-- **Load at start**: `os dev` loads the project's package into the development database (15:24Z). It reaches no remote server (15:28Z): stage 3.
-- **Replacing `installModes` with the key now**, a retirement at a protocol major (ADR-0087 D2): D1's later decision.
-- **The names `editable: true` and `unmanaged`**: 15:25Z settled `syncable`.
 
 ## What this record amends
 
@@ -109,26 +109,31 @@ Dated notes on these records are owed in a later PR.
 - **ADR-0131 D2**, 「代码推送过来的元数据就只能在代码中修改；studio 界面上配置的元数据，保存在库中，可以在界面上修改」, and huangyiirene on #45433 (2026-12-25), 「代码中定义的元数据，按设计应该不进数据库的，所以你现在是改设计了吗」: a syncable package comes from files, is stored in the database and is edited in Studio. It is never loaded as code, so no item has two sources. Both stand elsewhere.
 - **The ruling on #41119**, 「按收窄版 (b)」, under which TypeScript write-back "would need its own ADR": this is it. The CLI writes; Studio does not.
 - **ADR-0008 §2.7**, "Optional opt-in `writeMode: 'patch'` for future "Studio writes back to source files"": closed.
+- **ADR-0087, Boundaries**, "source rewriting only happens via D3's explicit `migrate meta`": changes. `os pull` is a second explicit rewriter.
+- **ADR-0131 D6** stands: nothing installs a syncable package.
+- **ADR-0146 D2** stands: D2 here refuses overrides and extensions.
+- **ADR-0070 D2 and D4** stand: it is a writable base.
+- **ADR-0067 D2** stands: a push publishes through its batch door.
 
 ## Stages
 
-Each opens when the one before is accepted.
+Each opens when the one before is accepted; stage 4 opens after stage 2, not 3.
 
-1. **The loop by hand, on `main`**: the four types under the package's own id, through D5's doors and Studio's own screens, then a second server. Accepted by a table, per type, of what round-trips.
-2. **The key, the check, `os pull`, `os push`, conflict.** Accepted by the same walk with the commands, on two servers: a pull's `git diff` shows the person's change alone, both sides changing one place leaves markers, and a package made in Studio pushes back unchanged.
-3. **Automatic sync in a local `os dev`**, on the same two commands: a saved file is pushed; Studio's changes are pulled in batches, after a pause or at a publish, never at each save (15:26Z). A remote server always goes by command. No design yet. (huangyiirene, 2026-12-25: 「实际需求是我用 pnpm dev 启动一个开发项目，创建了软件包后，本地的文件可以自动更新？」)
+1. **The loop by hand, on `main`**: the four types under the package's own id, through D5's doors and Studio's own screens, then a second server, with the readings under [Not known](#not-known). `os meta register`, `os meta delete` and `os package export` do parts of it today; a pull writes such an export into source. Accepted by a table, per type, of what round-trips.
+2. **The key, the check, `os pull`, `os push`, conflict.** Accepted by the same walk with the commands, on two servers: a pull's `git diff` shows the person's change alone, both sides changing one place leaves markers, and a package made in Studio pushes back unchanged. PR #45549 then closes without merging, its `merge.ts` taken, and #45441 and #45802 with it.
+3. **Automatic sync in a local `os dev`**, built only if it makes the developer's experience better (15:26Z), on the same two commands: a saved file is pushed; Studio's changes are pulled in batches, never at each save. A remote server always goes by command. (huangyiirene, 2026-12-25: 「实际需求是我用 pnpm dev 启动一个开发项目，创建了软件包后，本地的文件可以自动更新？」)
 4. **More types**, each by its gate: forms, pages, dashboards, reports, flows; permission sets last, with their own confirmation.
 
-Later decisions, apart: folding `installModes` into the key, a refusal at boot, becoming managed (what each base then becomes is not known).
+Later decisions: folding `installModes` into the key, a refusal at boot, becoming managed.
 
 ## Known limits
 
-- State is local: a fresh clone or CI job facing a server that holds the package must choose `--replace`.
-- A boot is not checked: a database that holds the base, booted with that id as code, serves the mix in [Context](#context).
+- A boot is not checked. `os start` on a database that holds the base, with that id as code, refused nothing and served a mix of code and stored rows (measured; no raw record kept). `os serve` does not judge a stack it reads directly with `strict: false`.
 
 ## Not known
 
-- Translations: 19.0.0's export did not carry them. `main`'s writes them as `translations` bundles (`packages/runtime/src/package-export-content.ts`); not run.
-- Whether a pull of an item made in Studio, with no file to merge into, can leave out what the server added.
-- Whether the writer, built for `os migrate meta --write`, takes an environment's change as it takes a conversion's.
-- A list view: one container per object in the file, one item per view in the database.
+- Translations: 19.0.0's export did not carry them. `main`'s writes them as `translations` bundles (`packages/runtime/src/package-export-content.ts`); not run. Reading: one round trip.
+- Whether a pull of a Studio-made item, with no file to merge into, can leave out what the server added. Reading: one Studio-made object against its hand-written twin.
+- Whether the writer, built for `os migrate meta --write`, takes an environment's change. Reading: the walk's three edits and one reorder, put through the writer over a D2 layout.
+- A list view: one container per object in the file, one item per view in the database. Reading: one container against its items.
+- The order inside D5's draft batch. Reading: a dropped field with the view that named it; two new objects that look each other up.
