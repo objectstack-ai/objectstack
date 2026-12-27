@@ -136,7 +136,7 @@ declareDialectCell(PG_CELL, 'the lock of an object (#46292)', (cell) => {
     expect(await drivers[1]!.findOne(T, { where: { id: 'r' } }, { transaction: save })).toMatchObject({ status: 'new' });
   });
 
-  it('ends at its bound with an error that names what it waited for, and is had when it is sent again from the savepoint it was asked in', async () => {
+  it('ends at its bound with an error that names what it waited for, and is had when it is sent again after its savepoint was undone', async () => {
     const [rule, save] = [await begin(0), await begin(1)];
     await take(0, rule, 'exclusive');
     const started = Date.now();

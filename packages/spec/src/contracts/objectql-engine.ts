@@ -560,6 +560,9 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              * for the commit is dropped with it: an `async` hook, a flow, a
              * signal to a dispatcher. A list of updates in one call
              * (`updateEach`) runs in one savepoint as a whole.
+             * The savepoint is around the write and its hooks, not around the
+             * middlewares: one that throws after `next()` fails the call, and
+             * the write stays in the open transaction.
              *
              * A transaction whose handle takes no savepoint (the in-memory
              * driver's, MongoDB's) refuses such a write with
@@ -601,6 +604,9 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              *   unchanged. A `beforeUpdate` hook registered in code, or a
              *   middleware, added it: a hook on the object that asks with
              *   `requireTransaction: 'savepoint'` for every update prevents it.
+             *   (Where a middleware opened a transaction around an update that
+             *   the engine would have given its own, the engine decides again
+             *   as the write starts: a field added before that is covered.)
              * - A field with a stored `expression` is computed after the hooks,
              *   so it is refused in the same way. Do not name such a field:
              *   leave this member out.

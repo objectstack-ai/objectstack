@@ -804,6 +804,8 @@ export interface IDataEngine {
    *   the refusal and commits keeps what was written before it. Not where a hook
    *   on the object's updates asks with `requireTransaction: 'savepoint'`: there
    *   a refused entry undoes every entry of the call, and the caller keeps none.
+   *   Where the call is undone as a whole, a middleware that catches the error
+   *   of an entry does not change that: the call throws it at its end.
    * - **The order**, where the rows are read together: the permissions of all
    *   entries, the read of all rows, the before hooks and validation of all
    *   entries, the write, then the after hooks of all changed entries, each in

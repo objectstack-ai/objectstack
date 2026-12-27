@@ -32,7 +32,7 @@ const SYSTEM = { isSystem: true, positions: [], permissions: [] };
 const ROWS = 4000;
 const at = (sorted: number[], q: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))]!;
 const stats = (values: number[]) => {
-  const s = values.toSorted((a, b) => a - b);
+  const s = [...values].sort((a, b) => a - b);
   return { n: s.length, p50: at(s, 0.5), p95: at(s, 0.95), max: s.at(-1)! };
 };
 const sleep = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
@@ -164,7 +164,7 @@ export class UnitFieldBench {
     let i = 0;
     const warm = Math.max(2, Math.ceil(rounds / 10));
     for (let round = -warm; round < rounds; round++) {
-      for (const variant of round % 2 ? variants : variants.toReversed()) {
+      for (const variant of round % 2 ? variants : [...variants].reverse()) {
         bind(variant);
         for (let k = 0; k < perRound; k++) {
           this.sent = [];

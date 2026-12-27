@@ -25,6 +25,9 @@
  *    `async` after-hook, a record-change flow, a signal to a dispatcher. Released,
  *    it joins the queue of the transaction in the order it was left. Rolled back,
  *    it is dropped, so nothing is sent for a write that did not happen.
+ *  - **A batch goes on as one.** Inside `deferSummaryRecompute` the roll-ups of the
+ *    write are recomputed with the batch's. Rolled back, it takes no total of
+ *    another write with it (`summary-batch-owed.ts`).
  *
  * Rows about the write are written at once, in the savepoint, as in any other
  * (`openUnitOfWrite` answers nothing in one).
@@ -34,6 +37,7 @@
  */
 
 import { trioTransactionScopeOf } from './engine-execute-transactions.js';
+import type { SummaryBatchScope } from './engine-summaries-and-expansion.js';
 import type { ObjectQL } from './engine.js';
 import { rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
@@ -55,6 +59,7 @@ interface SavepointEngine {
   txStore: { getStore(): UnitEntry | undefined; run<R>(entry: UnitEntry, body: () => R): R };
   openedUnits: { get(handle: object): UnitEntry | undefined; set(handle: object, entry: UnitEntry): unknown };
   isClosedUnitHandle(handle: unknown): boolean;
+  summaryBatchStore: { getStore(): SummaryBatchScope | undefined };
   getDriver: ObjectQL['getDriver'];
   newTransactionScope: ObjectQL['newTransactionScope'];
 }
@@ -117,6 +122,8 @@ export class WriteSavepoint {
 
   async #run<T>(open: unknown, write: () => Promise<T>): Promise<T> {
     const { txStore, openedUnits } = this.#engine;
+    const batch = this.#engine.summaryBatchStore.getStore();
+    let rollUps: ReturnType<SummaryBatchScope['inSavepoint']> | undefined;
     const outer = this.#entryOf(open);
     const within = [open, ...outer.within ?? []];
     // No work is left for just before the commit in here: `openUnitOfWrite` answers nothing in a savepoint.
@@ -126,15 +133,18 @@ export class WriteSavepoint {
       result = await nestOf(open)!((nested) => {
         const entry: UnitEntry = { ...outer, transaction: nested, savepoint: true, commitQueue: queue, within, standsFor: within };
         openedUnits.set(nested, entry);
+        if (batch && !batch.closed) rollUps = batch.inSavepoint(open, nested);
         // Emptied when the write settles, as every unit's entry is.
         return txStore.run(entry, write).finally(() => {
           entry.transaction = entry.scope = entry.within = entry.standsFor = undefined;
         });
       });
     } catch (error) {
+      rollUps?.undone();
       settleUnitCommitQueue(queue, false);
       throw rolledBackRefusal(error);
     }
+    await rollUps?.released();
     if (!moveToOuterQueue(queue, outer.commitQueue)) {
       // Nobody tells this engine when that transaction ends, so what was left runs now, as it does there without a savepoint.
       settleUnitCommitQueue(queue, true, false);

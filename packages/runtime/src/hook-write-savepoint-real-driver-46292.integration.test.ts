@@ -232,6 +232,22 @@ for (const cell of CELLS) {
           expect(await stored()).toEqual([['x', 'y'], ['x', 'y']]);
         });
 
+        it.each([[true, true], [true, false], [false, true], [false, false]])('is undone as one also where a middleware catches the error of an entry (transaction open: %s, more than one entry: %s)', async (open, several) => {
+          await seed('a', 'b', 'c');
+          const engine = await boot(open ? 'savepoint' : false);
+          let caught = 0;
+          engine.registerMiddleware((async (op: any, next: () => Promise<void>) => {
+            await next().catch((error: Error) => { if (error.message !== REFUSED) throw error; caught += 1; });
+          }) as never, { object: ITEM });
+          const entries: Array<[string, string]> = several ? [['a', 'good'], ['b', 'bad'], ['c', 'later']] : [['b', 'bad']];
+          const call = () => expect(list(engine, ...entries)).rejects.toThrow(REFUSED);
+          await (open ? engine.transaction(call) : call());
+          expect(caught).toBe(1);
+          expect(await stored()).toEqual([['a', 'b', 'c'], []]);
+          expect(await list(engine, ['a', 'x'], ['b', 'y'])).toMatchObject({ changed: 2 });
+          expect(await stored()).toEqual([['c', 'x', 'y'], ['x', 'y']]);
+        });
+
         it('opens one savepoint for the call and none for an entry', async () => {
           await seed('a', 'b', 'c');
           /** How many savepoints a list of three opens: the driver has one of its own around the statement. */
@@ -261,6 +277,84 @@ for (const cell of CELLS) {
         });
         const [row] = await driver.find(PARENT, {} as never);
         expect(Number(row!.total)).toBe(3);
+      });
+
+      describe('in a batch that recomputes each total once', () => {
+        /** What each update of the parent stored as its total, in order. */
+        let totals: number[] = [];
+        let parentId: unknown;
+        const total = async () => Number((await driver.find(PARENT, {} as never))[0]!.total);
+
+        /** One parent with the lines `a`, `b` and `c`, 1 each. An update of a line runs in a savepoint; one to `read …` reads the total first, one to `… bad` is refused. */
+        const bootLines = async () => {
+          const engine = await boot('savepoint', []);
+          const parent: any = await engine.insert(PARENT, { title: 'p' });
+          for (const id of ['a', 'b', 'c']) await engine.insert(ITEM, { id, title: id, amount: 1, parent: parent.id });
+          parentId = parent.id;
+          totals = [];
+          engine.registerHook('afterUpdate', (async (ctx: any) => { totals.push(Number(ctx.result.total)); }) as never, { object: PARENT, packageId: PACKAGE });
+          engine.registerHook('afterUpdate', (async (ctx: any) => {
+            const title = String(ctx.input.data.title);
+            if (title.startsWith('read')) await ctx.api.object(PARENT).findOne({ where: { id: parent.id } });
+            if (title.startsWith('nest')) await expect(ctx.api.object(ITEM).update({ title: 'read bad' }, { where: { id: 'c' } })).rejects.toThrow(REFUSED);
+            if (title.startsWith('pass')) await ctx.api.object(ITEM).update({ title: 'read' }, { where: { id: 'c' } });
+            if (title.endsWith('bad')) throw new Error(REFUSED);
+          }) as never, { object: ITEM, packageId: PACKAGE, requireTransaction: 'savepoint' });
+          return engine;
+        };
+        const batch = (engine: ObjectQL, work: () => Promise<unknown>, readsCurrent = true) =>
+          engine.transaction(async () => { await engine.deferSummaryRecompute(work, { readsCurrent }); });
+        const line = (engine: ObjectQL, id: string, data: Record<string, unknown>) => engine.update(ITEM, data, { where: { id } } as never);
+
+        it.each(['read bad', 'nest bad', 'pass bad', 'nest'])('a savepoint that is undone after a read of the total takes no other write\'s total with it (%s)', async (title) => {
+          const engine = await bootLines();
+          await batch(engine, async () => {
+            await engine.insert(ITEM, { title: 'd', amount: 5, parent: parentId }); // In no savepoint: its total is owed.
+            const next = line(engine, 'b', { title, amount: 7 });
+            await (title.endsWith('bad') ? expect(next).rejects.toThrow(REFUSED) : next);
+          });
+          expect(await total()).toBe(title.endsWith('bad') ? 8 : 14);
+        });
+
+        it.each([false, true])('the total is written once for all the lines, and not for a refused one (reads are current: %s)', async (readsCurrent) => {
+          const engine = await bootLines();
+          await batch(engine, async () => {
+            await line(engine, 'a', { title: 'a', amount: 5 });
+            await expect(line(engine, 'b', { title: 'bad', amount: 7 })).rejects.toThrow(REFUSED);
+            await line(engine, 'c', { title: 'c', amount: 9 });
+          }, readsCurrent);
+          expect(totals).toEqual([15]);
+          expect(await total()).toBe(15);
+        });
+
+        it('only a refused line in it: no total is written', async () => {
+          const engine = await bootLines();
+          await batch(engine, () => expect(line(engine, 'a', { title: 'bad', amount: 7 })).rejects.toThrow(REFUSED));
+          expect(totals).toEqual([]);
+          expect(await total()).toBe(3);
+        });
+
+        it('a read after a line was saved in a savepoint finds the total with it', async () => {
+          const engine = await bootLines();
+          let read: unknown;
+          await batch(engine, async () => {
+            await line(engine, 'a', { title: 'a', amount: 5 });
+            read = await engine.findOne(PARENT, { where: { id: parentId } } as never);
+            await line(engine, 'b', { title: 'b', amount: 5 });
+          });
+          expect(Number((read as { total: unknown }).total)).toBe(7);
+          expect(totals).toEqual([7, 11]);
+        });
+
+        it('lines saved at once, some refused', async () => {
+          const engine = await bootLines();
+          await batch(engine, () => Promise.all([
+            line(engine, 'a', { title: 'read', amount: 5 }),
+            expect(line(engine, 'b', { title: 'read bad', amount: 7 })).rejects.toThrow(REFUSED),
+            line(engine, 'c', { title: 'c', amount: 9 }),
+          ]));
+          expect(await total()).toBe(15);
+        });
       });
 
       it('is refused, with nothing written, where the open transaction takes no savepoint, on each verb', async () => {
