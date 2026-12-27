@@ -14,7 +14,9 @@
  * the close of a request whose run the engine ended, an approval abandoned
  * between two steps). Never on an approve, a send-back or a cancel.
  *
- * What it writes (R4): every field of the approval's held set, with three
+ * What it writes (R4): every field of the approval's held set, at its value
+ * before that save ([#46056] also one first changed in a revise window, whose
+ * held value is the send-back's: `values-before-save.ts`), with three
  * exceptions, each recorded:
  *  - a value that MOVED: the field no longer holds what the record held as
  *    the request opened (its `opening_reading`). Tested for every request
@@ -23,6 +25,9 @@
  *  - a CLOSED value (R7): a prior value the object declares closed for that
  *    field (`closedStates`) is never written;
  *  - a value ALREADY THERE: not written, and counted as put back.
+ * [#46056] A number and the field that holds its unit or currency are one
+ * value where that unit has to go back: both are put back, or, where either
+ * moved or is closed, neither is, and both are recorded with that reason.
  * The comparisons are on canonical values (`stored-value-equality.ts`), so a
  * value a driver hands back in another spelling neither reads as moved nor is
  * written again.
@@ -86,6 +91,7 @@ import type { ApprovalEngine, ApprovalServiceOptions } from './options.js';
 import { overlappingApprovals, type OverlappingApprovals } from './overlapping-approvals.js';
 import { parseJson } from './parse-json.js';
 import { fieldTypesOf, sameFieldValue, type FieldValueDef } from './stored-value-equality.js';
+import { heldBeforeSave, putBackAt, unitGroupsOf, withUnits, type PutBackSet } from './values-before-save.js';
 
 /** The `sys_approval_action` column a `restore` row records its fields in. */
 export const RESTORE_OUTCOME_COLUMN = 'restore_outcome';
@@ -151,13 +157,13 @@ export function restoreSwitchedOff(request: Record<string, any>): boolean {
 }
 
 /** The requests of `request`'s approval on its record, oldest first, read as the system. */
-async function approvalRequests(host: PriorValuesRestoreHost, request: Record<string, any>): Promise<unknown[]> {
+async function approvalRequests(host: PriorValuesRestoreHost, request: Record<string, any>): Promise<Record<string, any>[]> {
   const scope = request.root_run_id
     ? { root_run_id: request.root_run_id }
     : request.flow_run_id ? { flow_run_id: request.flow_run_id } : { id: request.id };
   const rows = await host.engine.find('sys_approval_request', {
     where: { object_name: request.object_name, record_id: request.record_id, ...scope },
-    fields: ['id', 'created_at', HELD_READINGS_COLUMN],
+    fields: ['id', 'created_at', 'payload_json', HELD_READINGS_COLUMN],
     orderBy: [{ field: 'created_at', order: 'desc' }],
     limit: APPROVAL_SCAN_LIMIT,
     context: host.systemContext,
@@ -185,7 +191,9 @@ async function hasRestoreRow(host: PriorValuesRestoreHost, requestId: string): P
 
 /** The decision for one reading of the record: what to write, and what each field becomes. */
 function decide(
-  prior: Record<string, unknown>,
+  prior: PutBackSet,
+  /** The fields that are put back together or not at all, by group. */
+  together: readonly string[][],
   live: Record<string, any>,
   opening: Record<string, unknown> | undefined,
   movedTest: boolean,
@@ -194,23 +202,24 @@ function decide(
 ): { write: Record<string, unknown>; fields: RestoreFieldOutcomes } {
   const write: Record<string, unknown> = {};
   const fields: RestoreFieldOutcomes = {};
-  for (const [field, value] of Object.entries(prior)) {
-    const type = types[field];
-    if (value != null && closed(field).includes(String(value))) {
+  // No reading of the field as the request opened: a change since cannot be
+  // told apart, so it is not discarded.
+  const moved = (field: string) =>
+    movedTest && (!opening || !(field in opening) || !sameFieldValue(types[field], live[field], opening[field]));
+  const isClosed = (field: string) => prior[field].value != null && closed(field).includes(String(prior[field].value));
+  for (const [field, { value }] of Object.entries(prior)) {
+    const group = together.find((one) => one.includes(field)) ?? [field];
+    if (group.some(isClosed)) {
       fields[field] = 'closed_value';
       continue;
     }
-    if (sameFieldValue(type, live[field], value)) {
-      fields[field] = 'restored';
-      continue;
-    }
-    // No reading of the field as the request opened: a change since cannot be
-    // told apart, so it is not discarded.
-    if (movedTest && (!opening || !(field in opening) || !sameFieldValue(type, live[field], opening[field]))) {
+    const there = sameFieldValue(types[field], live[field], value);
+    // One half of a number and its unit that somebody changed is theirs, also where it reads its prior value.
+    if (group.length > 1 ? group.some(moved) : !there && moved(field)) {
       fields[field] = 'moved';
       continue;
     }
-    write[field] = value;
+    if (!there) write[field] = value;
     fields[field] = 'restored';
   }
   return { write, fields };
@@ -411,6 +420,8 @@ export async function restorePriorValues(
   if (!requestId || !object || !recordId) return undefined;
 
   let prior: Record<string, unknown> | null | undefined;
+  /** The approval's requests, oldest first, where its own set is read. */
+  let requests: Record<string, any>[] = [];
   let overlap: OverlappingApprovals | undefined;
   /** The answer where the approval's own set is not recorded and nothing else is put back. */
   let unrecorded: ApprovalRestoreOutcome | undefined;
@@ -420,7 +431,8 @@ export async function restorePriorValues(
     // The switch is the node's own (R6): the fields of an approval that left
     // them to this one are put back all the same.
     if (!restoreSwitchedOff(request)) {
-      const carry = carriedPriorValues(await approvalRequests(host, request));
+      requests = await approvalRequests(host, request);
+      const carry = carriedPriorValues(requests);
       if (!carry || carry.carried === undefined) {
         const notRecorded = carry?.unrecorded ?? 'opened_before_recording';
         host.logger?.warn?.('[approvals] the request ended without its approval and its prior values are not recorded: its own changes were not put back', {
@@ -456,9 +468,12 @@ export async function restorePriorValues(
     return closedCache.get(field)!;
   };
 
+  const units = unitGroupsOf(host.engine, object, statusField);
+  const openedAt = Date.parse(String(requests[0]?.created_at ?? request.created_at));
+
   let fields: RestoreFieldOutcomes = {};
   // The set the last decision was made on: the held set, grown in the window.
-  let set: Record<string, unknown> = prior;
+  let set: PutBackSet = {};
   let wrote = false;
   let refusal: string | undefined;
   let refusalCause: RestoreRefusalCause = 'app';
@@ -478,19 +493,22 @@ export async function restorePriorValues(
         refusal = RESTORE_PLATFORM_REFUSALS.unreadable;
         break;
       }
-      set = prior;
       // [R8 ▲9] A request that ends in its revise window grows the set by the
       // window's first changes, as a recall from the window grew it.
       if (overlap) {
         set = overlap.valuesFor(live);
-      } else if (inWindow && held.send_back_reading) {
+      } else {
         const kind = heldFieldKindOf(host.engine, object, statusField) ?? Object.keys(live);
-        set = (grownPriorValues(prior, held.send_back_reading, live, kind) as Record<string, unknown>) ?? prior;
+        const own = (inWindow && grownPriorValues(prior, held.send_back_reading, live, kind)) || prior;
+        const { moment } = heldBeforeSave(requests, own, openedAt, Object.keys(own).filter((f) => !(f in prior!)));
+        set = putBackAt(own, moment);
       }
       // [R5] An empty set (the save changed only the status mirror field or
       // stamped fields) restores nothing: no row, no outcome.
       if (Object.keys(set).length === 0) return unrecorded;
-      const decided = decide(set, live, held.opening_reading, at.movedTest, types, closed);
+      const paired = withUnits(set, live, units, (f, a, b) => sameFieldValue(types[f], a, b));
+      set = paired.set;
+      const decided = decide(set, paired.together, live, held.opening_reading, at.movedTest, types, closed);
       fields = decided.fields;
       if (Object.keys(decided.write).length === 0) break;
       const guard = guardOf(live, decided.write);
@@ -526,7 +544,7 @@ export async function restorePriorValues(
   } else if (wrote) {
     try {
       const after = await readRecord(host, object, recordId);
-      for (const [field, value] of Object.entries(set)) {
+      for (const [field, { value }] of Object.entries(set)) {
         if (fields[field] !== 'restored') continue;
         if (!after || !sameFieldValue(types[field], after[field], value)) fields[field] = 'not_landed';
       }
