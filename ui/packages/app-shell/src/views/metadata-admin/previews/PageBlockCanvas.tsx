@@ -31,6 +31,7 @@ import {
 import { GripVertical, Plus } from 'lucide-react';
 import { PAGE_TEMPLATE_OPEN_GRID, PAGE_TEMPLATE_SLOTS } from '@objectstack/spec/browser-safe';
 import type { PageTemplate } from '@objectstack/spec/ui';
+import type { DataSource } from '@object-ui/types';
 import type { MetadataSelection } from '../preview-registry.js';
 import {
   BLOCK_TYPE_META,
@@ -113,6 +114,8 @@ export interface CanvasRecordBinding {
   recordId: string | number | null | undefined;
   data: Record<string, unknown>;
   objectSchema?: unknown;
+  /** What the blocks read through; the canvas hands one that writes nothing. */
+  dataSource?: DataSource;
 }
 
 /** The canvas's record binding, for its live blocks at any depth. */
@@ -136,6 +139,7 @@ function BoundToSampleRecord({ children }: { children: React.ReactNode }) {
       recordId={binding.recordId}
       data={binding.data}
       objectSchema={binding.objectSchema}
+      dataSource={binding.dataSource}
       embedded
     >
       {children}
