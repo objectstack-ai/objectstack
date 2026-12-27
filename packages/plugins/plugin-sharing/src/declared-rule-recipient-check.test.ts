@@ -140,12 +140,16 @@ async function rig(organizations: number, recipientType: SharingRuleRecipientTyp
     return out.sort();
   };
   let reads = 0;
+  let deletes = 0;
   const find = driver.find.bind(driver);
   driver.find = (async (...args: Parameters<typeof find>) => { reads += 1; return find(...args); }) as typeof driver.find;
+  const deleteMany = driver.deleteMany.bind(driver);
+  driver.deleteMany = (async (...args: Parameters<typeof deleteMany>) => { deletes += 1; return deleteMany(...args); }) as typeof driver.deleteMany;
   const check = async () => {
     reads = 0;
+    deletes = 0;
     const retired = await service.withdrawDeclaredRuleGrantsFromRetiredRecipients(RULE);
-    return { retired, reads };
+    return { retired, reads, deletes };
   };
   return { engine, driver, held, reachedOneByOne, check };
 }
@@ -175,9 +179,10 @@ describe('the recipient check of a rule served in many organizations', () => {
 
   it.each(KINDS)('%s %s: its reads are counted %s', async (type, id, growth) => {
     const [few, many] = [await rig(4, type, id), await rig(40, type, id)];
-    const reads = [(await few.check()).reads, (await many.check()).reads];
-    if (growth === 'across') expect(reads[1]).toBe(reads[0]);
-    else expect(reads[1]).toBeGreaterThan(reads[0]);
+    const [a, b] = [await few.check(), await many.check()];
+    // A withdrawal reads the ids it takes, once per 200 holders: those reads follow the deletes, not the organizations.
+    if (growth === 'across') expect(b.reads - b.deletes).toBe(a.reads - a.deletes);
+    else expect(b.reads - b.deletes).toBeGreaterThan(a.reads - a.deletes);
   }, 30_000);
 
   // [ADR-0170] No rule of these kinds writes a row that names a unit, and a unit row is no person's.

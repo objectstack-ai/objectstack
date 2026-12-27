@@ -3120,10 +3120,9 @@ export class SharingService implements ISharingService {
    * recipients outright (#5103). The rows are also unbounded growth and show
    * up in Setup's Record Shares list pointing at nothing.
    *
-   * Set-based and chunked, so its cost tracks the number of ids, not the
-   * number of share rows. Returns nothing: counting would need a read the hot
-   * delete path should not pay for, and callers that need a count (tests, the
-   * sweep) can read the table.
+   * Set-based and chunked by id, each chunk in parts (`delete-in-parts.ts`).
+   * Returns nothing: callers that need a count (tests, the sweep) can read the
+   * table.
    *
    * [#5190] The mechanism now lives in `record-orphan-cleanup.ts`, shared with
    * `sys_share_link`'s identical cascade. This method keeps the meaning.
