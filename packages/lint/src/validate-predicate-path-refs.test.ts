@@ -769,7 +769,11 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // It is 126 today, an ADDITION of ONE: #45528 offered the field form's
     // `nullLabel` row, gated on the five types that take it. It is an in-list,
     // so it does not reach the literal-comparison census below.
-    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(126);
+    // It is 127 today, an ADDITION of ONE: #42877 offered the action form's
+    // `params` sub-row `checkAsCaller`, on a param that carries a record id. An
+    // in-list and two comparisons with `null`, so it does not reach the
+    // literal-comparison census below.
+    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(127);
 
     const findings = validatePredicatePathRefs(corrupted);
     expect(findings).toHaveLength(predicates);

@@ -3269,6 +3269,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Referenzobjekt",
         helpText: "Das Objekt, aus dem ein Nachschlage-Parameter seinen Datensatz wählt."
       },
+      "params.checkAsCaller": {
+        label: "Datensatz muss für die ausführende Person sichtbar sein",
+        helpText: "An: Die Aktion wird abgelehnt, wenn die ausführende Person den hier gewählten Datensatz nicht sehen kann. Aus: Jeder Datensatz wird akzeptiert, und der eigene Code der Aktion muss ihn prüfen."
+      },
       "params.defaultFromRow": {
         label: "Standard aus Zeile",
         helpText: "Füllt diese Eingabe vorab mit demselben Feld des Datensatzes, auf dem die Aktion läuft."
