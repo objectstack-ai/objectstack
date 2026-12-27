@@ -73,6 +73,7 @@ import '@object-ui/components';
 import '@object-ui/plugin-detail';
 import '@object-ui/plugin-form';
 import '@object-ui/plugin-grid';
+import '@object-ui/plugin-view';
 // The source loads these lazily; pay that load at collection, not inside a
 // case's clocked window.
 import '@objectstack/formula/eval-permissions';
@@ -87,6 +88,7 @@ import '../../global-notifications-renderer';
 import { pageKindNode } from '../../pageKindNode';
 import { PagePreview } from './PagePreview';
 import { ReadOnlyPreview } from './ReadOnlyPreview';
+import { ViewPreview } from './ViewPreview';
 import { CLIENT_READS, CONTRACT_MEMBERS } from './readOnlyCanvasDataSource';
 
 enableCapability(CAP_REACT_PAGES);
@@ -204,8 +206,8 @@ const expectNothingWritten = () => {
   expect(client.data.update).not.toHaveBeenCalled();
   expect(upload).not.toHaveBeenCalled();
   expect(savePreference).not.toHaveBeenCalled();
-  // The access check is a question asked by POST; it changes nothing.
-  expect(sent.filter((call) => !call.endsWith('/api/v1/security/explain'))).toEqual([]);
+  // The access check and the lock check are questions asked by POST; they change nothing.
+  expect(sent.filter((call) => !/\/security\/explain$|\/data\/visit\/locks$/.test(call))).toEqual([]);
 };
 
 const FACES = [['Design', true], ['Preview', false]] as const;
@@ -479,5 +481,59 @@ describe('the two small writes, and the rest a block may reach', () => {
     event.reason = await handed!.create('visit', {}).catch((err: unknown) => err);
     act(() => { window.dispatchEvent(event); });
     expect(event.defaultPrevented).toBe(true);
+  });
+});
+
+/**
+ * objectstack#46388 — the view editor's own preview, which is not a page and
+ * drew the draft over the writable adapter.
+ */
+describe('a view, in the view editor', () => {
+  const VIEW = { type: 'grid', columns: ['name', 'status'], inlineEdit: true };
+  const inViewEditor = (draft: Record<string, unknown>, editing: boolean) =>
+    inConsole(<ViewPreview type="view" name="visit.all" draft={draft} editing={editing} locale="en-US" />);
+  const viewDraft = (config: Record<string, unknown>) =>
+    ({ name: 'visit.all', object: 'visit', viewKind: 'list', config });
+  const editTheCell = async () => {
+    const box = await screen.findByDisplayValue('open', undefined, WAIT);
+    fireEvent.change(box, { target: { value: 'closed' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+  };
+
+  it.each(FACES)('opens no cell for editing in %s, and the cell says it is a preview', async (_face, editing) => {
+    inViewEditor(viewDraft(VIEW), editing);
+    fireEvent.doubleClick(await cellOf());
+    expect(await screen.findByText(/edited in this preview/, undefined, WAIT)).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('open')).toBeNull();
+    expectNothingWritten();
+  });
+
+  it('deletes nothing from a row\'s menu, and says why', async () => {
+    inViewEditor(viewDraft(VIEW), false);
+    await cellOf();
+    fireEvent.pointerDown(await screen.findByRole('button', { name: /row actions|open menu|actions/i }, WAIT), { button: 0, pointerType: 'mouse' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /delete/i }, WAIT));
+    fireEvent.click(within(await screen.findByRole('alertdialog', undefined, WAIT)).getByRole('button', { name: /delete/i }));
+    expect((await screen.findAllByText(SENTENCE, undefined, WAIT)).length).toBeGreaterThan(0);
+    expectNothingWritten();
+  });
+
+  it('saves nothing from a draft that is one bare block', async () => {
+    inViewEditor({ type: 'object-grid', objectName: 'visit', columns: ['name', 'status'], editable: true }, false);
+    fireEvent.doubleClick(await cellOf());
+    await editTheCell();
+    expect((await screen.findAllByText(SENTENCE, undefined, WAIT)).length).toBeGreaterThan(0);
+    expectNothingWritten();
+  });
+
+  it('in the running app the same view saves a cell', async () => {
+    inConsole(
+      <SchemaRenderer
+        schema={{ type: 'object-view', objectName: 'visit', defaultListView: 'all', listViews: { all: { label: 'All', ...VIEW } } } as never}
+      />,
+    );
+    fireEvent.doubleClick(await cellOf());
+    await editTheCell();
+    await waitFor(() => expect(adapter.update).toHaveBeenCalled(), WAIT);
   });
 });

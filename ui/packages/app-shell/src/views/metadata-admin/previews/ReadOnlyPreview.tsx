@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#46324 — what the page editor draws a page in, whatever its kind:
- * a preview in which nothing is saved.
+ * objectstack#46324 — what the page editor draws a page in, whatever its kind,
+ * and the view editor its view (`ViewPreview.tsx`): a preview in which nothing
+ * is saved.
  *
  * What a page writes through reaches it by context, so each is replaced here
  * once and a block needs no check of its own:
