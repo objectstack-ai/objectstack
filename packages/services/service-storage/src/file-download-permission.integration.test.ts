@@ -1,0 +1,321 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * #46121 — a person who may read a file and not download it.
+ *
+ * One real `ObjectQL` engine over sqlite `:memory:` with `StorageServicePlugin`
+ * wired as it ships, asked through the four file doors, a record write and the
+ * agent read. What is pinned:
+ *
+ *   - **Nothing changes for anyone until downloads are restricted**: with no
+ *     file-download-control service (the open edition) and with one that
+ *     answers `false`, every door answers alike, and nobody's right to edit is
+ *     asked.
+ *   - Restricted: `403 FILE_DOWNLOAD_NOT_PERMITTED` at the download doors
+ *     to a person who only views the record that holds the file. Editing that
+ *     record or having uploaded the file admits, and so does being the platform
+ *     administrator. The preview doors still show it, to a session only.
+ *   - A file filed with a decision (a platform object's row whose service names
+ *     the record it is about) is judged on that record.
+ *   - A file no business record holds, any other platform object's file and a
+ *     `public_read` file keep their own rules.
+ *   - The restriction read failing opens nothing.
+ *   - Copying a file one may only view onto another record is refused.
+ *
+ * Stand-ins: authentication (one `x-test-user` header), the security
+ * service's by-id update verdict, and the restriction switch.
+ */
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { promises as fs } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { FILE_DOWNLOAD_CONTROL_SERVICE } from '@objectstack/spec/contracts';
+import type { IStorageService, RouteHandler } from '@objectstack/spec/contracts';
+import { AuthzStoreUnavailableError } from '@objectstack/core';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { StorageServicePlugin } from './storage-service-plugin.js';
+import { installDefaultOrganization } from './default-organization.testkit.js';
+
+const FILES = '/api/v1/storage/files/:fileId';
+const SYS = { isSystem: true };
+const READER = 'u_reader';
+const UPLOADER = 'u_uploader';
+
+const silentLogger = () => ({
+  info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn(),
+  trace: vi.fn(), fatal: vi.fn(), child() { return this; },
+});
+
+const fileRow = (id: string, extra: Record<string, unknown> = {}) => ({
+  id, key: `files/${id}`, name: `${id}.pdf`, size: 2048, mime_type: 'application/pdf',
+  scope: 'user', acl: 'private', status: 'committed', owner_id: UPLOADER, ...extra,
+});
+const owned = (object: string, id: string, field = 'doc') => ({ ref_object: object, ref_id: id, ref_field: field });
+
+const F_FIELD = 'f_field_aa';
+const F_IMAGE = 'f_image_bb';
+const F_ATTACHED = 'f_attached_cc';
+const F_TWO_PARENTS = 'f_twoparents_dd';
+const F_UNCLAIMED = 'f_unclaimed_ee';
+const F_PLATFORM = 'f_platform_ff';
+const F_PUBLIC = 'f_public_gg';
+const F_ZIP = 'f_zip_hh';
+const F_DECISION = 'f_decision_ii';
+
+const ROWS = [
+  fileRow(F_FIELD, owned('contract', 'c1')),
+  fileRow(F_IMAGE, { ...owned('contract', 'c1', 'photo'), name: 'p.png', mime_type: 'image/png' }),
+  fileRow(F_ATTACHED, { scope: 'attachments' }),
+  fileRow(F_TWO_PARENTS, { scope: 'attachments' }),
+  fileRow(F_UNCLAIMED),
+  fileRow(F_PLATFORM, owned('sys_test_profile', 'p1', 'picture')),
+  fileRow(F_PUBLIC, { ...owned('contract', 'c2'), acl: 'public_read' }),
+  fileRow(F_ZIP, { ...owned('contract', 'c3'), name: 'z.zip', mime_type: 'application/zip' }),
+  fileRow(F_DECISION, owned('sys_test_decision', 'd1', 'files')),
+];
+const ATTACHED: Array<[string, string, string]> = [
+  [F_ATTACHED, 'contract', 'c1'],
+  [F_TWO_PARENTS, 'contract', 'c1'],
+  [F_TWO_PARENTS, 'quote', 'q1'],
+];
+
+describe('#46121 — view a file without the right to download it', () => {
+  let rootDir: string;
+  let engine: ObjectQL;
+  const services = new Map<string, unknown>();
+  const routes = new Map<string, RouteHandler>();
+  /** The records the caller may edit, as `object/id`. */
+  let editable: Set<string>;
+  const explain = vi.fn(async (q: { object: string; operation: string; recordId?: string }) => {
+    const visible = q.operation === 'update' && editable.has(`${q.object}/${q.recordId}`);
+    return { allowed: true, record: { visible } };
+  });
+  /** What the decision's service says the decision is about. */
+  const recordOfFileOwner = vi.fn(async (_id: string): Promise<{ object: string; recordId: string } | null> => null);
+  const restrict = (isRestricted: (query: { organizationId?: string }) => Promise<boolean>) =>
+    services.set(FILE_DOWNLOAD_CONTROL_SERVICE, { isRestricted });
+
+  beforeAll(async () => {
+    rootDir = join(tmpdir(), `os-46121-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    await fs.mkdir(rootDir, { recursive: true });
+    engine = new ObjectQL({ logger: silentLogger() } as any);
+    engine.registerDriver(new SqlDriver({
+      client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true,
+    }) as any, true);
+    await engine.init();
+    // The permission store the context resolution reads was never registered here: it answers empty.
+    const dataEngine = new Proxy(engine, {
+      get(target, prop) {
+        if (prop === 'find') {
+          return (object: string, query?: any) =>
+            target.getSchema(object) ? target.find(object, query) : Promise.resolve([]);
+        }
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const ready: Array<() => Promise<void> | void> = [];
+    const bootstrapped: Array<() => Promise<void> | void> = [];
+    const ctx: any = {
+      logger: silentLogger(),
+      registerService: (name: string, svc: unknown) => { services.set(name, svc); },
+      getService: (name: string) => {
+        if (!services.has(name)) throw new Error(`service '${name}' not registered`);
+        return services.get(name);
+      },
+      hook: (event: string, fn: () => Promise<void> | void) => {
+        if (event === 'kernel:ready') ready.push(fn);
+        if (event === 'kernel:bootstrapped') bootstrapped.push(fn);
+      },
+    };
+    const put = (m: string) => (path: string, handler: RouteHandler) => { routes.set(`${m}:${path}`, handler); };
+    services.set('objectql', dataEngine);
+    services.set('http-server', {
+      get: put('GET'), post: put('POST'), put: put('PUT'), delete: vi.fn(), patch: vi.fn(), use: vi.fn(),
+    });
+    services.set('manifest', { register: (m: any) => engine.registerApp(m) });
+    services.set('auth', {
+      api: {
+        getSession: async ({ headers }: { headers: Headers }) => {
+          const id = headers.get('x-test-user');
+          return id ? { user: { id }, session: {} } : undefined;
+        },
+      },
+    });
+    services.set('security', { explain });
+
+    const plugin = new StorageServicePlugin({ adapter: 'local', local: { rootDir }, bindToSettings: false });
+    await plugin.init(ctx);
+    const file = (name: string) => ({ name, label: name, type: 'file' });
+    engine.registerApp({
+      id: 'com.objectstack.test.file-download-permission', name: 'File download permission', version: '1.0.0',
+      type: 'plugin', scope: 'system',
+      objects: [
+        { name: 'contract', label: 'Contract', fields: { doc: file('doc'), photo: file('photo') } },
+        { name: 'quote', label: 'Quote', enable: { files: true }, fields: { doc: file('doc') } },
+        { name: 'sys_test_profile', label: 'Profile', fields: { picture: file('picture') } },
+        { name: 'sys_test_decision', label: 'Decision', fileAccessDelegate: 'test-decisions', fields: { files: file('files') } },
+      ],
+    } as never);
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine);
+    for (const f of ROWS) await engine.insert('sys_file', f as any, { context: SYS });
+    for (const [file_id, parent_object, parent_id] of ATTACHED) {
+      await engine.insert('sys_attachment', {
+        file_id, parent_object, parent_id, file_name: 'a.pdf', mime_type: 'application/pdf', size: 2048,
+      } as any, { context: SYS });
+    }
+    await engine.insert('contract', { id: 'c1', doc: F_FIELD, photo: F_IMAGE } as any, { context: SYS });
+    await engine.insert('contract', { id: 'c2', doc: F_PUBLIC } as any, { context: SYS });
+    await engine.insert('contract', { id: 'c3', doc: F_ZIP } as any, { context: SYS });
+    await engine.insert('quote', { id: 'q1' } as any, { context: SYS });
+    await engine.insert('sys_test_profile', { id: 'p1', picture: F_PLATFORM } as any, { context: SYS });
+    await engine.insert('sys_test_decision', { id: 'd1', files: F_DECISION } as any, { context: SYS });
+    services.set('test-decisions', { authorizeFileRead: async () => true, recordOfFileOwner });
+    await plugin.start(ctx);
+    for (const h of [...ready, ...bootstrapped]) await h();
+    const storage = services.get('storage') as IStorageService;
+    for (const f of ROWS) await storage.upload(f.key, Buffer.from(`bytes of ${f.id}`));
+  });
+
+  afterAll(async () => {
+    try { await engine?.destroy(); } catch { /* already torn down */ }
+    if (rootDir) await fs.rm(rootDir, { recursive: true, force: true });
+  });
+
+  beforeEach(() => {
+    editable = new Set();
+    explain.mockClear();
+    recordOfFileOwner.mockReset().mockResolvedValue({ object: 'contract', recordId: 'c1' });
+    services.set('security', { explain });
+    restrict(async () => true);
+  });
+
+  const ask = async (door: '' | '/url' | '/preview' | '/preview/url', fileId: string, headers: Record<string, string> = { 'x-test-user': READER }) => {
+    const out: { status: number; body?: any; location?: string } = { status: 200 };
+    const res: any = {
+      json(data: any) { out.body = data; return res; },
+      send() { return res; },
+      status(code: number) { out.status = code; return res; },
+      header(name: string, value: string) { if (name === 'Location') out.location = value; return res; },
+    };
+    const path = `${FILES}${door}`;
+    await routes.get(`GET:${path}`)!({ params: { fileId }, query: {}, headers, method: 'GET', path } as any, res);
+    return { status: out.status, code: out.body?.error?.code as string | undefined, url: out.location ?? out.body?.data?.url };
+  };
+  const REFUSED = { status: 403, code: 'FILE_DOWNLOAD_NOT_PERMITTED', url: undefined };
+
+  describe('nothing changes until an organization restricts downloads', () => {
+    it.each([
+      ['no service is registered (the open edition)', () => { services.delete(FILE_DOWNLOAD_CONTROL_SERVICE); }],
+      ['the service answers that downloads are open', () => restrict(async () => false)],
+    ])('%s: every reader downloads, and no right to edit is asked', async (_name, arrange) => {
+      arrange();
+      for (const id of ROWS.map((r) => r.id)) {
+        expect((await ask('/url', id)).status, id).toBe(200);
+        expect((await ask('', id)).status, id).toBe(302);
+      }
+      expect(explain).not.toHaveBeenCalled();
+      // The preview doors answer a PDF as they did: they convert Office files only.
+      expect((await ask('/preview/url', F_FIELD)).code).toBe('PREVIEW_NOT_CONFIGURED');
+    });
+  });
+
+  describe('restricted', () => {
+    it('refuses the download of a field file and of an attachment to a viewer', async () => {
+      for (const id of [F_FIELD, F_ATTACHED, F_TWO_PARENTS, F_ZIP]) {
+        expect(await ask('/url', id), id).toEqual(REFUSED);
+        expect(await ask('', id), id).toEqual(REFUSED);
+      }
+    });
+
+    it('serves whoever may edit the record that holds the file, and only for that record', async () => {
+      editable = new Set(['contract/c1']);
+      for (const id of [F_FIELD, F_ATTACHED, F_TWO_PARENTS]) expect((await ask('/url', id)).status, id).toBe(200);
+      expect(await ask('/url', F_ZIP)).toEqual(REFUSED); // contract/c3
+      // Attached to a contract and to a quote: editing either one is enough.
+      editable = new Set(['quote/q1']);
+      expect((await ask('/url', F_TWO_PARENTS)).status).toBe(200);
+      expect(await ask('/url', F_ATTACHED)).toEqual(REFUSED);
+    });
+
+    it('serves the uploader their own file', async () => {
+      for (const id of [F_FIELD, F_ATTACHED]) {
+        expect((await ask('/url', id, { 'x-test-user': UPLOADER })).status, id).toBe(200);
+      }
+    });
+
+    it('leaves an unclaimed, a platform-object and a public file to their own rules', async () => {
+      for (const id of [F_UNCLAIMED, F_PLATFORM, F_PUBLIC]) expect((await ask('/url', id)).status, id).toBe(200);
+      expect(explain).not.toHaveBeenCalled();
+    });
+
+    it('judges a file filed with a decision on the record the decision is about', async () => {
+      expect(await ask('/url', F_DECISION)).toEqual(REFUSED);
+      expect((await ask('/preview/url', F_DECISION)).status).toBe(200);
+      expect((await ask('/url', F_DECISION, { 'x-test-user': UPLOADER })).status).toBe(200);
+      editable = new Set(['contract/c1']);
+      expect((await ask('/url', F_DECISION)).status).toBe(200);
+      expect(recordOfFileOwner).toHaveBeenLastCalledWith('d1');
+      // A record that is not known is nobody's to edit, and a failed read opens nothing.
+      recordOfFileOwner.mockResolvedValueOnce(null);
+      expect(await ask('/url', F_DECISION)).toEqual(REFUSED);
+      recordOfFileOwner.mockRejectedValueOnce(new Error('boom'));
+      expect((await ask('/url', F_DECISION)).status).toBe(403);
+    });
+
+    it('still shows the file: a picture at its own address, the rest through the preview doors', async () => {
+      expect(await ask('/url', F_IMAGE)).toEqual(REFUSED);
+      expect(await ask('', F_IMAGE)).toMatchObject({ status: 302, url: expect.any(String) });
+      expect(await ask('/preview/url', F_FIELD)).toMatchObject({ status: 200, url: expect.any(String) });
+      expect(await ask('/preview', F_FIELD)).toMatchObject({ status: 302, url: expect.any(String) });
+      // A type no browser renders in place has nothing to show, and gets no link.
+      expect((await ask('/preview/url', F_ZIP)).url).toBeUndefined();
+    });
+
+    it('asks for the organization the file belongs to', async () => {
+      const row = await engine.findOne('sys_file', { where: { id: F_FIELD }, context: SYS });
+      const isRestricted = vi.fn(async () => true);
+      restrict(isRestricted);
+      await ask('/url', F_FIELD);
+      expect(isRestricted).toHaveBeenCalledWith(row?.organization_id ? { organizationId: row?.organization_id } : {});
+    });
+
+    it('fails closed: an unreadable switch, and a right to edit that cannot be judged', async () => {
+      restrict(async () => { throw new AuthzStoreUnavailableError('sys_setting', new Error('down')); });
+      expect((await ask('/url', F_FIELD)).status).toBe(503);
+      restrict(async () => { throw new Error('boom'); });
+      expect((await ask('/url', F_FIELD)).status).toBe(403);
+      expect((await ask('', F_IMAGE)).status).toBe(403);
+      restrict(async () => true);
+      explain.mockRejectedValueOnce(new Error('boom'));
+      expect((await ask('/url', F_FIELD)).status).toBe(403);
+    });
+
+    it('refuses a copy of a file the writer may only view, and takes one they may download', async () => {
+      const as = { context: { userId: READER } };
+      const attach = () => engine.insert('sys_attachment', {
+        file_id: F_FIELD, parent_object: 'quote', parent_id: 'q1', file_name: 'a.pdf', mime_type: 'application/pdf', size: 1,
+      } as any, as);
+      editable = new Set(['quote/q1']);
+      await expect(engine.insert('quote', { doc: F_FIELD } as any, as)).rejects.toThrow(/one you can only view/);
+      await expect(attach()).rejects.toThrow(/one you can only view/);
+      editable = new Set(['quote/q1', 'contract/c1']);
+      expect(((await engine.insert('quote', { doc: F_FIELD } as any, as)) as any).id).toBeTruthy();
+      expect(((await attach()) as any).id).toBeTruthy();
+    });
+
+    it('gives an agent the content to read and no link', async () => {
+      const files = services.get('file-attachments') as any;
+      const read = () => files.readRecordFileAs('contract', 'c1', { field: 'doc' }, { userId: READER, isSystem: false }, { maxBytes: 1 << 20 });
+      expect(await read()).toMatchObject({ download: null, bytes: expect.anything() });
+      // The platform administrator is never locked out, whatever they may edit.
+      const admin = { userId: 'u_admin', isSystem: false, posture: 'PLATFORM_ADMIN' };
+      expect((await files.readRecordFileAs('contract', 'c1', { field: 'doc' }, admin, { maxBytes: 1 << 20 })).download).not.toBeNull();
+      editable = new Set(['contract/c1']);
+      expect((await read()).download).toMatchObject({ url: expect.any(String) });
+    });
+  });
+});

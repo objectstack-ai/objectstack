@@ -4,7 +4,7 @@
 '@objectstack/spec': patch
 ---
 
-feat(plugin-sharing)!: a person has one primary business unit, and a unit that owns records is not deleted
+feat(plugin-sharing)!: a person has one primary business unit, and a company that records belong to is not deleted
 
 Clause-②: yes (narrowing)
 Metadata-protocol: none
@@ -27,6 +27,6 @@ The memberships of people who already have several primary units are not changed
 - **Adding or moving somebody into a business unit that is switched off** (400 `VALIDATION_FAILED` on `business_unit_id`). Fix: choose an active unit, or switch it on first. The door reads in the caller's scope first: a unit that the request names and the writer cannot read answers `reference_not_found`. A system write (a seed, an HR sync, a flow that runs as the system) is judged the same way, on the units that read returns: every unit when it runs for no organization, or where organizations are not walled off from each other. Where they are, a system write that is not a flow's, that runs for one organization and names a unit outside it, is stored, not judged. Members the unit already has can still be edited or removed.
 - **Handing a membership to another person when the writer cannot read its business unit** (400 `VALIDATION_FAILED` on `business_unit_id`, field code `reference_not_found`). Fix: have somebody who can read the unit hand the membership over, or name a unit the writer can read.
 - **A membership whose `effective_to` is before its `effective_from`** (400 `VALIDATION_FAILED` on `effective_to`), when a write changes either.
-- **Deleting a business unit that records name in `owning_business_unit_id`** (409 `DELETE_RESTRICTED`, naming the object, and the count only to a caller who can read those records). The delete used to succeed and empty that column on every such record. Fix: switch the unit off (`active: false`). A unit with members was already refused.
+- **Deleting a business unit that records name in `owning_company_id`** (409 `DELETE_RESTRICTED`, naming the object, and the count only to a caller who can read those records). Fix: switch the unit off (`active: false`). A unit with members was already refused.
 
-<!-- adr-0087: not-required (no-migration-prescription) no authored metadata key changes: every refusal answers a record write or a record delete, `is_primary` lost a default no app declares, and `owning_business_unit_id` is injected by the platform, so there is nothing in an app's source to rewrite. -->
+<!-- adr-0087: not-required (no-migration-prescription) no authored metadata key changes: every refusal answers a record write or a record delete, `is_primary` lost a default no app declares, and `owning_company_id` is injected by the platform, so there is nothing in an app's source to rewrite. -->

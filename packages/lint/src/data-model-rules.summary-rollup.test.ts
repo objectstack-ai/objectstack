@@ -456,7 +456,7 @@ describe('rollup/platform-column-as-parent-reference', () => {
 
   it.each([
     ['sys_user', 'created_by'],
-    ['sys_business_unit', 'owning_business_unit_id'],
+    ['sys_business_unit', 'owning_company_id'],
     ['sys_organization', 'organization_id'],
   ])('warns when the only link to %s is the platform\'s %s', (parent, column) => {
     const findings = lintSummaryRollups([parentOf(parent), ORDER_LINE()]);

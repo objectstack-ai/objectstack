@@ -20,6 +20,7 @@ import {
   useMetadataItem,
   useRecordContext,
   useResolvedFilter,
+  usePreviewMode,
   useSafeFieldLabel,
   useSettledSchema,
   useRelatedRecordActions,
@@ -423,8 +424,14 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
    * withholds `onDelete` exactly when that row is closed, and the fallback used
    * to put the delete straight back. With no host and no permission provider
    * every grant reads open, as before. Withheld while the schema is in flight.
+   *
+   * And withheld on a design or preview surface (the Studio page editor), where
+   * the rows are a sample record's real ones and nothing is written: no host
+   * hands over a delete there, so this one would be the only row action drawn.
    */
-  const removeFallbackCandidate = !!objectName && !!schema.add && !!ctx?.dataSource && !handlers?.onDelete;
+  const previewing = usePreviewMode();
+  const removeFallbackCandidate =
+    !previewing && !!objectName && !!schema.add && !!ctx?.dataSource && !handlers?.onDelete;
   const { item: relatedObjectMeta, loading: relatedObjectMetaLoading } = useMetadataItem(
     'object',
     needsActionLookup || removeFallbackCandidate ? objectName : null,

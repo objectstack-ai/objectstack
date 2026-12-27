@@ -11,7 +11,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { I18nProvider } from '@object-ui/i18n';
-import { MetadataCtx } from '@object-ui/react';
+import { MetadataCtx, PreviewModeProvider } from '@object-ui/react';
 
 const { verdicts, can } = vi.hoisted(() => ({
   verdicts: vi.fn((..._args: unknown[]) => true),
@@ -164,6 +164,14 @@ describe('RecordAttachmentsPanel — comments on a file (objectstack#46129)', ()
     can.mockImplementation(grants);
     const dataSource = makeDataSource();
     mount(dataSource, enable);
+    await screen.findByRole('button', { name: 'contract.zip' });
+    expect(screen.queryByRole('button', { name: /^Comments on/ })).toBeNull();
+    expect(dataSource.queryGroupHeaders).not.toHaveBeenCalled();
+  });
+
+  it('offers nothing and asks nothing on a preview surface', async () => {
+    const dataSource = makeDataSource();
+    render(<PreviewModeProvider>{tree(dataSource)}</PreviewModeProvider>);
     await screen.findByRole('button', { name: 'contract.zip' });
     expect(screen.queryByRole('button', { name: /^Comments on/ })).toBeNull();
     expect(dataSource.queryGroupHeaders).not.toHaveBeenCalled();

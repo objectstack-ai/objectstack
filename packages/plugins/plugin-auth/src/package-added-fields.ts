@@ -20,7 +20,7 @@
 
 import { FIELD_GROUP_SYSTEM_FIELDS, isExtensionFieldName } from '@objectstack/spec/data';
 import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '@objectstack/spec/kernel';
-import { SystemFieldName, isExtensibleIdentityObject } from '@objectstack/spec/system';
+import { PLATFORM_SYSTEM_FIELD_NAMES, isExtensibleIdentityObject } from '@objectstack/spec/system';
 
 /**
  * The platform's own column names. The registry injects none of them on a
@@ -30,7 +30,7 @@ import { SystemFieldName, isExtensibleIdentityObject } from '@objectstack/spec/s
  */
 const PLATFORM_COLUMN_NAMES: ReadonlySet<string> = new Set<string>([
   ...FIELD_GROUP_SYSTEM_FIELDS,
-  ...Object.values(SystemFieldName),
+  ...PLATFORM_SYSTEM_FIELD_NAMES,
 ]);
 
 interface ObjectFieldsLike {

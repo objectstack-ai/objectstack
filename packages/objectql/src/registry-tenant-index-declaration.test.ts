@@ -108,7 +108,7 @@ describe('#6810 — a registry-backed object reads back valid at both /meta exit
       it('no served field carries the retired `indexed` key', async () => {
         // The verdict is the symptom; this is the cause. Asserted across EVERY
         // injected column so a future injection cannot reintroduce the shape
-        // one field over (`owner_id`, `owning_business_unit_id`, the audit
+        // one field over (`owner_id`, `owning_company_id`, the audit
         // family) and be caught only by the aggregate verdict above.
         const { protocol } = metaSurface(multiTenant);
         const res: any = await protocol.getMetaItem({ type: 'object', name: 'lead' });

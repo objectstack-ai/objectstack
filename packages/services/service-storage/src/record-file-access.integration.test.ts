@@ -1489,7 +1489,7 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
       details: { fields: [{ field, code: 'invalid_value', message, label }] },
     });
     const unreadable = (label: string) =>
-      `${label} cannot reference this file: it is not a file you can open. Choose a file you can open, or upload it again.`;
+      `${label} cannot reference this file: it is not a file you can open, or it is one you can only view. Choose another file, or upload it again.`;
     const REMEDY = 'Ask for a new upload link for this field and upload the file again.';
     /** Mint a link for `object`.`field` with no record as `who`, and use it once with `bytes`. */
     const uploadForNewRecord = async (
@@ -1854,7 +1854,7 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
           details: { fields: [{ field: 'scans', code: 'invalid_value', message: `Scans cannot reference file ${reserved}: its upload was never completed. Complete the upload, then save again.` }] },
         });
       // Another user and a system write: a file they cannot open (the not-yours arm).
-      const unreadable = 'Scans cannot reference this file: it is not a file you can open. Choose a file you can open, or upload it again.';
+      const unreadable = 'Scans cannot reference this file: it is not a file you can open, or it is one you can only view. Choose another file, or upload it again.';
       for (const who of [REVIEWER, SYS]) {
         expect(await failureOf(engine.insert('claim', { name: 'X', owner: OWNER.userId, scans: [reserved] }, { context: who } as never)))
           .toMatchObject({ status: 400, code: 'VALIDATION_FAILED', details: { fields: [{ field: 'scans', message: unreadable }] } });
