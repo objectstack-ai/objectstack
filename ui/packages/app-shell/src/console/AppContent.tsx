@@ -14,6 +14,7 @@ import { useAssistant } from '../assistant/assistantBus.js';
 import { LazyModalForm } from '../views/lazyFormSurfaces.js';
 import { RecordFormOpening } from './RecordFormOpening.js';
 import { ConsoleFormOwnerLine } from '../views/consoleFormOwnerLine.js';
+import { FormCompanyFieldHost } from '../views/consoleFormCompanyField.js';
 import { Empty, EmptyTitle, EmptyDescription, Button, cn } from '@object-ui/components';
 import { toast } from 'sonner';
 import { useActionRunner, useGlobalUndo, useMutationInvalidationBridge, notifyDataChanged, FilterScopeProvider, resolveApprovalLock, claimAnswerWarnings, toastRecordSave, type AnswerWarningClaim, type RecordSaveFeedback } from '@object-ui/react';
@@ -1846,6 +1847,8 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       <RecordDuplicateContext.Provider value={openRecordDuplicate}>
       {/* objectstack#41776 — an activity row's AI employee run links to the agent's Runs tab, for an author. */}
       <AgentRunLinkHost>
+      {/* objectstack#44086 — every create form under here offers the company of its record. */}
+      <FormCompanyFieldHost dataSource={dataSource}>
       <ConsoleLayout
         activeAppName={activeAppKey ?? activeApp.name}
         activeApp={activeApp}
@@ -2100,6 +2103,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
             </ConsoleFormOwnerLine>
           )}
       </ConsoleLayout>
+      </FormCompanyFieldHost>
       </AgentRunLinkHost>
       </RecordDuplicateContext.Provider>
       </RecordPageDrawerOpenProvider>

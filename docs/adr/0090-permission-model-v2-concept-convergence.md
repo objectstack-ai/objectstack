@@ -15,6 +15,7 @@
 · **Amended** (2026-12-24, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588), maintainer, verbatim: 「认所有者，配套恢复」) — dated note under D5: a member's own-row delete may be granted by its own bit, `allowDeleteOwn`, which a set bound to `everyone` may carry, and the record's detail lines go with it (「连明细一起删」, 2026-12-24); `allowDelete` stays refused there. D5 is left as written.
 · **Amended** (2026-12-26, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588)) — the note of 2026-12-24 under D5 is corrected in place to match the code that builds the bit ([#45782](https://github.com/objectstack-ai/objectstack/pull/45782)). Two bullets are reworded: "The whole set is judged before the first row goes" and "A failure after that point". One is added: "Only where the store deletes by a condition". Each carries this date. D5 and what the maintainer ruled are left as written.
 · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「不应该存在 合并规则取『较窄者』，客户自定义的，就应该以客户为准」) — the Consequences' "Admins" bullet: an administrator also restricts by adjusting an installed app's permission set or position in place; across the sets a principal holds, access is still added up. The bullet carries the amended sentence.
+· **Amended** (2026-12-27, #46263) — a dated note under D5: `manageRecycleBin` joins the high-privilege bits refused on an anchor binding, beside `allowDelete` and `allowTransfer`, built by [#45008](https://github.com/objectstack-ai/objectstack/pull/45008) (maintainer, 2026-12-25 「不能,已采纳的也停用」); `allowRestoreOwnDeleted` is not one. D5 is left as written.
 · **Amended** (2026-12-22, maintainer's ruling of 2026-12-21, built by [#42914](https://github.com/objectstack-ai/objectstack/pull/42914)) — dated note under D12: a position that carries no permission set is outside every delegated scope, so the main administrator or an organization administrator staffs it, never a delegate; and a delegate's edit that changes an assignment's position is judged on the stored position as well as the new one. D12 is left as written.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove),
@@ -433,6 +434,17 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 > The paired grant is `allowRestoreOwnDeleted`, which a set bound to `everyone` may carry. It reads who
 > deleted the row, not who owns it, and a member reaches it through the Undo the delete offers (ADR-0148
 > D2, note of this date).
+
+> **Note (2026-12-25, [#45008](https://github.com/objectstack-ai/objectstack/pull/45008)), on the
+> maintainer's answer of 2026-12-25T02:44Z 「不能,已采纳的也停用」 — `manageRecycleBin` is a high-privilege
+> bit.** The lint bullet's list gains one entry: `manageRecycleBin`, the grant that empties the recycle
+> bin ([ADR-0148](./0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md) D5),
+> is refused on an `everyone` or `guest` binding, beside `allowDelete` and `allowTransfer`
+> (`packages/spec/src/security/high-privilege.ts#describeHighPrivilegeBits`). A set already accepted for
+> `everyone` that carries it is withheld whole from the next start or publish, as one that carries
+> `allowDelete` is. `allowRestoreOwnDeleted`, the restore grant paired with `allowDeleteOwn` (note of
+> 2026-12-24 above), is not a high-privilege bit and may sit in a set every member holds. The bullet is
+> left as written; read its list with this note.
 
 ### D6 — Explain engine is P0; access-matrix snapshots gate publishes
 

@@ -216,11 +216,19 @@ export function useListChangeOwnerOffered(
   objectDef: ChangeOwnerObjectDef | null | undefined,
   wanted: boolean,
 ): boolean {
+  const enabled = React.useMemo(() => changeOwnerObjectOffer(objectDef).enabled, [objectDef]);
+  return useObjectTransferAllowed(objectDef?.name, enabled && wanted);
+}
+
+/**
+ * Whether the explain engine allows the caller the `transfer` operation on the
+ * OBJECT: `true` on a definite allow only, `false` while `wanted` is off. One
+ * question per object and principal, shared by everything that asks it.
+ */
+export function useObjectTransferAllowed(name: string | undefined, wanted: boolean): boolean {
   const principal = usePermissions().userId;
   const apiFetch = React.useContext(SchemaRendererContext)?.apiFetch;
-  const enabled = React.useMemo(() => changeOwnerObjectOffer(objectDef).enabled, [objectDef]);
-  const name = objectDef?.name;
-  const asks = enabled && !!name && wanted;
+  const asks = !!name && wanted;
   const [verdict, setVerdict] = React.useState<{ key: string; allowed: boolean | undefined } | null>(null);
   const key = asks ? JSON.stringify([principal, name]) : '';
   React.useEffect(() => {
