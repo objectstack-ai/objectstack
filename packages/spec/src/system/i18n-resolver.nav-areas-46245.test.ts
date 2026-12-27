@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { translateApp } from './i18n-resolver';
+import { translateApp, type AppLike } from './i18n-resolver';
 import { TranslationBundleSchema, type TranslationBundle } from './translation.zod';
 import { AppSchema } from '../ui/app.zod';
 
@@ -25,7 +25,7 @@ const entries = () => [
 ];
 
 const flat = { name: 'erp', label: 'ERP', navigation: entries() };
-const split = {
+const split: AppLike & { areas: any[] } = {
   name: 'erp',
   label: 'ERP',
   areas: [
