@@ -484,8 +484,12 @@ joins or leaves, a membership date that passes, and a change of the unit tree
 count at once, and no grant is rewritten. While the grants of an earlier version
 are still being moved there is [an exception](#upgrading-to-one-grant-for-a-unit).
 
-MariaDB, TiDB, an older MySQL, `node-sqlite3`, and Turso with an embedded replica
-or on a remote database store one row for each person in the unit instead. There
+On PostgreSQL and MySQL, the supported setup is one where a single member takes the
+writes: one primary, alone or with asynchronous replicas behind it.
+
+MariaDB, TiDB and other servers that speak MySQL's protocol, an older MySQL,
+`node-sqlite3`, and Turso with an embedded replica or on a remote database store
+one row for each person in the unit instead. There
 the table above says when those rows follow a change. The server's log says at each
 start, in one line, which of the two it does and why.
 
