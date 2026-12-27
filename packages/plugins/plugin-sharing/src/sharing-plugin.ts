@@ -997,17 +997,17 @@ export class SharingServicePlugin implements Plugin {
     // written while they do. Bound again in a transaction at `kernel:ready`.
     let engine: unknown;
     try { engine = ctx.getService('objectql'); } catch { /* none yet: `kernel:ready` looks again */ }
-    this.bindCompanyLimit(ctx, engine);
+    this.bindCompanyLimit(ctx, engine, { starting: true });
     ctx.logger.info('SharingServicePlugin: schema registered');
   }
 
   /** Bind the guard on how many companies an organization may have (`company-limit-guard.ts`). */
-  private bindCompanyLimit(ctx: PluginContext, engine: unknown, requireTransaction = false): void {
+  private bindCompanyLimit(ctx: PluginContext, engine: unknown, when: { starting?: boolean; requireTransaction?: boolean }): void {
     const host = engine as Partial<CompanyLimitEngine> | undefined;
     if (typeof host?.registerHook !== 'function' || typeof host.unregisterHooksByPackage !== 'function') return;
     bindCompanyLimitGuard(host as CompanyLimitEngine, {
       gate: () => multiCompanyGateOf(ctx),
-      requireTransaction,
+      ...when,
       translator: pluginMessageTranslator(ctx),
       logger: ctx.logger as any,
     });
@@ -1227,7 +1227,7 @@ export class SharingServicePlugin implements Plugin {
 
       // [ADR-0117 D9] The second binding: the databases are connected now, so
       // it is known whether a write of a unit can have a transaction.
-      this.bindCompanyLimit(ctx, engine, engine.canRequireTransaction?.('sys_business_unit') === true);
+      this.bindCompanyLimit(ctx, engine, { requireTransaction: engine.canRequireTransaction?.('sys_business_unit') === true });
 
       // [#5103] Record delete ⇒ every share on that record is revoked, whatever
       // its source, so no table of dangling grants accumulates. Same reasoning

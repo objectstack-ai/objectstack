@@ -56,7 +56,7 @@
  * the first one added. SQLite has one writer.
  *
  * Each write counts by itself, and the log says so once, where nothing can be
- * held: a driver with no transactions or no row locks, a unit that names no
+ * held: a driver with no transactions or no row locks, a unit stored with no
  * organization, seed data written while the server starts, an organization that
  * is not found, and one on another datasource than its units.
  *
@@ -121,8 +121,10 @@ export interface CompanyLimitGuardOptions {
   readonly gate: () => Promise<IMultiCompanyGate | undefined>;
   /** Run the guard in the transaction of the write. Only where `canRequireTransaction` answers `true`. */
   readonly requireTransaction?: boolean;
+  /** Bound for the writes made while the server starts, before it is known whether the database has transactions. */
+  readonly starting?: boolean;
   readonly translator?: () => ValidationMessageTranslator | undefined;
-  readonly logger?: Partial<Record<'warn' | 'debug', (message: string, meta?: Record<string, unknown>) => void>>;
+  readonly logger?: Partial<Record<'warn' | 'info' | 'debug', (message: string, meta?: Record<string, unknown>) => void>>;
 }
 
 /** How many companies are allowed, or that nobody could say. */
@@ -137,10 +139,10 @@ function isRecord(value: unknown): value is Row {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** The id a reference column holds, or `null` for an empty one. */
+/** The id a reference column holds, or `null` for an empty one. Blank is a value, as it is to the engine. */
 function idOf(value: unknown): string | null {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  return typeof value === 'string' && value.trim() !== '' ? value : null;
+  return typeof value === 'string' && value !== '' ? value : null;
 }
 
 /** The stored units of one organization, each read once in one write. */
@@ -270,7 +272,7 @@ export function bindCompanyLimitGuard(engine: CompanyLimitEngine, options: Compa
 
   const unheld = new Set<string>();
   /** Say once per binding that companies were counted with nothing holding their organization, and why. */
-  const countedWithoutHold = (level: 'warn' | 'debug', reason: string, organizationId: string | null): void => {
+  const countedWithoutHold = (level: 'warn' | 'info' | 'debug', reason: string, organizationId: string | null): void => {
     if (unheld.has(reason)) return;
     unheld.add(reason);
     options.logger?.[level]?.(
@@ -282,9 +284,11 @@ export function bindCompanyLimitGuard(engine: CompanyLimitEngine, options: Compa
 
   /** Hold the organization's row until the write commits: see "Two writes at the same moment". */
   const holdOrganization = async (ctx: any, organizationId: string | null): Promise<void> => {
-    if (organizationId === null) return countedWithoutHold('debug', 'the unit names no organization', organizationId);
+    if (organizationId === null) return countedWithoutHold('debug', 'the unit is stored with no organization', organizationId);
     if (options.requireTransaction !== true) {
-      return countedWithoutHold('debug', 'the server is starting, or the database has no transactions', organizationId);
+      return options.starting === true
+        ? countedWithoutHold('debug', 'the server is starting', organizationId)
+        : countedWithoutHold('info', 'the database has no transactions', organizationId);
     }
     if (!engine.getSchema?.(ORGANIZATION_OBJECT)) {
       return countedWithoutHold('debug', 'this deployment has no organization records', organizationId);
@@ -293,7 +297,7 @@ export function bindCompanyLimitGuard(engine: CompanyLimitEngine, options: Compa
     if (driver !== engine.getDriverForObject?.(UNIT_OBJECT)) {
       return countedWithoutHold('warn', 'the organization is on another datasource than its business units', organizationId);
     }
-    if (driver?.supports?.lockRows !== true) return countedWithoutHold('debug', 'the database has no row locks', organizationId);
+    if (driver?.supports?.lockRows !== true) return countedWithoutHold('info', 'the database has no row locks', organizationId);
     const held = await engine.find(
       ORGANIZATION_OBJECT,
       { where: { id: organizationId }, fields: ['id'], context: contextFor(ctx, organizationId) },

@@ -32,9 +32,9 @@ afterEach(async () => {
   for (const engine of engines.splice(0)) await engine.destroy().catch(() => {});
 });
 
-interface Boot { organizations?: string[]; gate?: () => MultiCompanyAnswer | Promise<MultiCompanyAnswer>; guard?: boolean; requireTransaction?: boolean }
+interface Boot { organizations?: string[]; gate?: () => MultiCompanyAnswer | Promise<MultiCompanyAnswer>; guard?: boolean; requireTransaction?: boolean; starting?: boolean }
 
-async function boot({ organizations = [ORG, OTHER], gate, guard = true, requireTransaction = true }: Boot = {}) {
+async function boot({ organizations = [ORG, OTHER], gate, guard = true, requireTransaction = true, starting = false }: Boot = {}) {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   await driver.connect();
   const engine = new ObjectQL();
@@ -49,16 +49,17 @@ async function boot({ organizations = [ORG, OTHER], gate, guard = true, requireT
   const reads: string[] = [];
   const service: IMultiCompanyGate | undefined = gate && { companiesAllowed: (question) => { asked.push(question.organizationId); return gate(); } };
   const warn = vi.fn();
+  const info = vi.fn();
   const debug = vi.fn();
   const find = engine.find.bind(engine);
   const bind = () => bindCompanyLimitGuard(
     { ...(engine as any), registerHook: engine.registerHook.bind(engine), unregisterHooksByPackage: engine.unregisterHooksByPackage.bind(engine),
       getDriverForObject: engine.getDriverForObject.bind(engine), getSchema: engine.getSchema.bind(engine), systemWriteOrganization: engine.systemWriteOrganization.bind(engine),
       find: (object: string, query: any, options: any) => { reads.push(object); return find(object, query, options); } } as unknown as CompanyLimitEngine,
-    { gate: async () => service, requireTransaction, logger: { warn, debug } },
+    { gate: async () => service, requireTransaction, starting, logger: { warn, info, debug } },
   );
   if (guard) bind();
-  return { engine, asked, reads, warn, debug, bind };
+  return { engine, asked, reads, warn, info, debug, bind };
 }
 type Booted = Awaited<ReturnType<typeof boot>>;
 
@@ -166,13 +167,14 @@ describe('with no gate, an organization has one company', () => {
     ['nowhere, by a person', { userId: 'u1', positions: [], permissions: [] }, {}],
     ['nowhere, with no context', undefined, {}],
   ])('a unit is counted in the organization it is stored in, which the write names %s', async (_name, context, organization) => {
-    const { engine } = await boot({ organizations: [ORG] });
+    const { engine, warn, info, debug } = await boot({ organizations: [ORG] });
     const write = (id: string) => engine.insert(BU, { id, name: id, kind: 'company', ...organization }, { context } as { context: any });
     await write('acme');
     expect((await engine.find(BU, { where: { id: 'acme' }, context: SYS }) as any[])[0].organization_id).toBe(ORG);
     await refused(write('globex'));
     await refused(add(engine, 'initech', 'company'));
     expect(await ids(engine)).toEqual(['acme']);
+    expect([...warn.mock.calls, ...info.mock.calls, ...debug.mock.calls], 'its organization was held').toEqual([]);
   });
 
   it('other kinds are neither counted nor refused', async () => {
@@ -356,8 +358,15 @@ describe('a count that nothing holds is in the log, once', () => {
     expect(warn.mock.calls[0]![0]).toContain('the organization the unit names was not found');
   });
 
+  it('as information where the database has no transactions', async () => {
+    const { engine, warn, info, debug } = await boot({ requireTransaction: false });
+    await add(engine, 'acme', 'company');
+    expect([...warn.mock.calls, ...debug.mock.calls]).toEqual([]);
+    expect(info.mock.calls.map(([message]) => message)).toEqual([expect.stringContaining('the database has no transactions')]);
+  });
+
   it('at debug level while the server starts, and not at all where it is held', async () => {
-    const starting = await boot({ requireTransaction: false });
+    const starting = await boot({ requireTransaction: false, starting: true });
     await add(starting.engine, 'acme', 'company');
     expect(starting.warn).not.toHaveBeenCalled();
     expect(starting.debug.mock.calls.map(([message]) => message)).toEqual([expect.stringContaining('the server is starting')]);
