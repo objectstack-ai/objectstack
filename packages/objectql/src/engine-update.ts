@@ -47,9 +47,10 @@ import { retiredSecretSlots, secretFieldsWritten } from './engine-secret-interna
 import type { PendingSecretRow, SecretHandleSlot } from './engine-secret-internal-fields.js';
 import { sealedSecretsNamedBy, secretKeysHoldingCallerValues, suppliedOverSealedSecrets } from './engine-update-sealed-secrets.js';
 import { referencesBesideStoredMembers, referencesCheckedBeforeRules } from './engine-referential-integrity.js';
-import { assertOwningCompanyOnUpdate } from './owning-company-stamp.js';
+import { assertOwningCompanyOnUpdate, carriesOwningCompany } from './owning-company-stamp.js';
 import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
-import { recordNotFoundError } from '@objectstack/core';
+import { asksToMoveOwningCompany, recordNotFoundError } from '@objectstack/core';
+import { SystemFieldName } from '@objectstack/spec/system';
 import { SummaryRecomputeError } from './summary-errors.js';
 import { ReadonlyFieldRejectedError } from './readonly-strict-errors.js';
 import { enrolSecretRows, expectingInputsAsRead, onFreshMatchedRows, onFreshRow, storesAnExpression, type FreshMatchedRows } from './stored-expression-fresh-row.js';
@@ -119,6 +120,18 @@ import { attachRuleMessageRendering, rendersRuleMessageHoles } from './engine-ru
  * strips leave holding only these is an update that changes nothing.
  */
 const UPDATE_STAMP_COLUMNS: ReadonlySet<string> = new Set(['updated_at', 'updated_by']);
+
+/**
+ * [#44086] The object as the static read-only passes read it for a write that
+ * moves the record to another company: without the platform's company column,
+ * which is then kept like any other field. An object whose column has no
+ * storage behind it is answered as it is, and loses the value as before.
+ */
+function withoutOwningCompanyColumn<T>(schema: T): T {
+  if (!carriesOwningCompany(schema)) return schema;
+  const { [SystemFieldName.OWNING_COMPANY_ID]: _company, ...fields } = (schema as { fields: Record<string, unknown> }).fields;
+  return { ...schema, fields } as T;
+}
 
 /**
  * The `ObjectQL` members the bodies of {@link UpdateFacet} read — every one of
@@ -785,7 +798,14 @@ export class UpdateFacet {
        // row's own organization kept.
        const wallJudgesOrganization =
          !opCtx.context?.isSystem && opCtx.postHookWriteImageCheck?.judgesOrganization === true;
-       const readonlyUpdateSubject = updateStaticReadonlySubject(updateSchema, wallJudgesOrganization);
+       // [#44086] A by-id write that asks to move the record to another company
+       // (`MOVE_OWNING_COMPANY`) keeps `owning_company_id`: every static pass
+       // judges the schema without that one column. The security middleware has
+       // run by now and required the transfer grant for it (step 3.5).
+       const staticSchema = asksToMoveOwningCompany(options) && dispatch.kind === 'by-id'
+         ? withoutOwningCompanyColumn(updateSchema)
+         : updateSchema;
+       const readonlyUpdateSubject = updateStaticReadonlySubject(staticSchema, wallJudgesOrganization);
        let readonlyHiddenFromHooks: Record<string, unknown> | undefined;
        if (!opCtx.context?.isSystem) {
          const preHookPayload = opCtx.data as Record<string, unknown> | null | undefined;
@@ -1710,7 +1730,7 @@ export class UpdateFacet {
                            const held = id != null ? leftHeaderReads.get(id) : undefined;
                            return held ?? this.resolveMasterDetailParent(updateSchema, view, priorRecord, opCtx.context);
                        },
-                       judgeFkLock: (named, fk) => stripReadonlyWhenFields(updateSchema as any, preRoWhen, priorRecord, this.logger, named, { supplied: judgedSupplied, only: fk, stored: inStoredMultiValueShape(staticReadonlyStoredView(updateSchema, preRoWhen, judgedSupplied, staticStrip)), referentialClear, leftParent: fkLeftParent, timezone: opCtx.context?.timezone }) as Record<string, unknown>,
+                       judgeFkLock: (named, fk) => stripReadonlyWhenFields(updateSchema as any, preRoWhen, priorRecord, this.logger, named, { supplied: judgedSupplied, only: fk, stored: inStoredMultiValueShape(staticReadonlyStoredView(staticSchema, preRoWhen, judgedSupplied, staticStrip)), referentialClear, leftParent: fkLeftParent, timezone: opCtx.context?.timezone }) as Record<string, unknown>,
                      })
                    : undefined;
                const roWhenParent = landing?.header;
@@ -1765,7 +1785,7 @@ export class UpdateFacet {
                const roWhenLeftParent = lockRel != null && lockRel.fk in landingView
                    ? await leftHeaderOf(masterIdOf(lockRel.fk, landingView, null), await lockStoredMaster(), readLeftHeader)
                    : undefined;
-               hookContext.input.data = stripReadonlyWhenFields(updateSchema as any, roWhenSubject, priorRecord, this.logger, roWhenParent, { supplied: landing?.supplied ?? judgedSupplied, stored: inStoredMultiValueShape(staticReadonlyStoredView(updateSchema, roWhenSubject, judgedSupplied, staticStrip)), referentialClear, leftParent: roWhenLeftParent, timezone: opCtx.context?.timezone }) as any;
+               hookContext.input.data = stripReadonlyWhenFields(updateSchema as any, roWhenSubject, priorRecord, this.logger, roWhenParent, { supplied: landing?.supplied ?? judgedSupplied, stored: inStoredMultiValueShape(staticReadonlyStoredView(staticSchema, roWhenSubject, judgedSupplied, staticStrip)), referentialClear, leftParent: roWhenLeftParent, timezone: opCtx.context?.timezone }) as any;
                reportDroppedFields(preRoWhen, hookContext.input.data as Record<string, unknown>, 'readonly_when');
                // [#2948] Enforce STATIC `readonly` on the write path for
                // non-system callers (system writes legitimately set read-only

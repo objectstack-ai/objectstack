@@ -2886,9 +2886,10 @@ export function installAuditWriters(
     // feeds draw this row, and a `__search` companion stamped by the write is
     // no change a person made. Every summary below is composed from these two,
     // so the change, its code, its sentence and the stamped `changed_fields`
-    // agree. The ledger row above keeps the column.
-    const activityOld = omitPlatformMaintainedColumns(oldValue, getFieldDefs(ctx.object));
-    const activityNew = omitPlatformMaintainedColumns(newValue, getFieldDefs(ctx.object));
+    // agree. The ledger row above keeps the column. An update keeps the company
+    // it moved the record to; what a new record starts with is no change.
+    const activityOld = omitPlatformMaintainedColumns(oldValue, getFieldDefs(ctx.object), action === 'update');
+    const activityNew = omitPlatformMaintainedColumns(newValue, getFieldDefs(ctx.object), action === 'update');
 
     // [#6656] Masked, but computed fields KEPT: `recordLabel` reads the
     // object's title field, and an object titled by a text formula would

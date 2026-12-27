@@ -66,6 +66,7 @@ import { REST_ROUTE_LEDGER } from './rest-route-ledger.js';
 import { sandboxFaultAnswer } from './error-response.js';
 import { isSandboxOwnFault } from '@objectstack/types';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+import { OWNING_COMPANY_FIELD_DEF } from '@objectstack/spec/data';
 
 const SENTENCE = 'Locked rows cannot be changed here.';
 const WRAPPER = `hook 'mz_guard' threw: Error: ${SENTENCE}`;
@@ -188,9 +189,17 @@ function boot(error: () => Error, protocol: Record<string, Fn> = {}): Booted {
     const engine = {
         transaction: async (fn: Fn) => fn({}),
         getConfigs: () => ({ [OBJECT]: { name: OBJECT, fields: { owner_id: { type: 'lookup', reference: 'sys_user' } } } }),
-        find: async (object: string) => (object === 'sys_user'
-            ? [{ id: 'u2', banned: false }]
-            : [{ id: 'r1', mz_amount: 5, organization_id: 'org_mz', mz_uom: 'kg', mz_weight: 5 }]),
+        find: async (object: string, query?: { where?: { id?: unknown } }) => {
+            // [#44086] A row a `beforeFind` hook refuses to read.
+            if (query?.where?.id === 'r_refused') { calls.push('engine.find'); throw error(); }
+            return object === 'sys_user'
+                ? [{ id: 'u2', banned: false }]
+                : [{ id: 'r1', mz_amount: 5, organization_id: 'org_mz', mz_uom: 'kg', mz_weight: 5 }];
+        },
+        // [#44086] The company doors: one company on offer, and a default whose
+        // read of the record's source a hook refuses.
+        owningCompanyTargets: async () => [{ id: 'c2', name: 'South' }],
+        defaultOwningCompany: async () => { calls.push('engine.defaultOwningCompany'); throw error(); },
         // [#30675] The backfill reads the object's declaration: one record-mode
         // amount, and the `r1` row above holds it beside a blank code.
         // [ADR-0158 U7 R1] And one quantity, whose unit the `r1` row stores as
@@ -206,7 +215,10 @@ function boot(error: () => Error, protocol: Record<string, Fn> = {}): Booted {
         },
         // [#35402] The Change Owner doors read the object's definition to ask
         // whether it offers the action: an owned object with the switch unset.
-        getSchema: (name: string) => (name === OBJECT ? { name, fields: { owner_id: { type: 'lookup', reference: 'sys_user' } } } : undefined),
+        // [#44086] And with the platform's company column, for the company doors.
+        getSchema: (name: string) => (name === OBJECT ? {
+            name, fields: { owner_id: { type: 'lookup', reference: 'sys_user' }, owning_company_id: OWNING_COMPANY_FIELD_DEF },
+        } : undefined),
         // [#30237] The recycle bin's doors call the engine's own verbs.
         listRecycleBin: async () => ({ object: OBJECT, entries: [], hasMore: false }),
         restore: async () => { calls.push('engine.restore'); throw error(); },
@@ -465,6 +477,15 @@ const ANSWERS_THE_SENTENCE: Record<string, Driver> = {
         called: 'engine.update', body: { ids: ['r1'], ownerId: 'u2' },
         answer: (res) => res.body?.data?.failures?.[0]?.message,
     },
+    // [#44086] The move writes through the engine's by-id update and answers per
+    // row, like the bulk Change Owner. Its preview and the default of a new
+    // record are reads on a write verb: a `beforeFind` hook refuses those.
+    'POST /api/v1/data/:object/move-company': {
+        called: 'engine.update', body: { ids: ['r1'], companyId: 'c2' },
+        answer: (res) => res.body?.data?.failures?.[0]?.message,
+    },
+    'POST /api/v1/data/:object/move-company/preview': { called: 'engine.find', body: { ids: ['r_refused'] } },
+    'POST /api/v1/data/:object/move-company/default': { called: 'engine.defaultOwningCompany', body: { record: {} } },
     // [#30237] The recycle bin's write doors: the engine's verb is what the refusal reaches.
     'POST /api/v1/data/:object/recycle-bin/:entryId/restore': { called: 'engine.restore' },
     'DELETE /api/v1/data/:object/recycle-bin/:entryId': { called: 'engine.purge' },

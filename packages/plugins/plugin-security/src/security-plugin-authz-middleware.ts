@@ -84,6 +84,7 @@
  */
 import {
   type PluginContext,
+  asksToMoveOwningCompany,
   isFederatedObject,
   resolveUserAuthzGrants,
   recordNotFoundError,
@@ -104,6 +105,7 @@ import {
   renderOperationMessage,
   resolveBundleLocale,
   StorageNameMapping,
+  SystemFieldName,
   translateObject,
   type ObjectLike,
   type TranslationBundle,
@@ -2359,6 +2361,12 @@ export function registerAuthzMiddleware(
     //     value came from — the payload the guest's write arrived with — and
     //     never by what the value is.
     //
+    //   • COMPANY — [#44086, ADR-0117] an update that asks to move the record to
+    //     another company (`MOVE_OWNING_COMPANY`) needs the same transfer
+    //     grant, and a guest is refused it. The company itself is no anchor: it
+    //     decides nobody's access, here or anywhere. An update that names the
+    //     column and does not ask loses it in the engine's read-only strip.
+    //
     // System/boot writes carry `isSystem` and short-circuited the whole
     // middleware above — imports, OAuth provisioning, cron snapshots and
     // seed claims that legitimately write foreign/NULL owners are unaffected.
@@ -2398,7 +2406,9 @@ export function registerAuthzMiddleware(
       // [ADR-0142 D3] `queue`)? On update this skips the whole guard (and the
       // field-set resolution) for the common path whose change-set mentions
       // neither. Insert always runs — it must stamp an absent owner.
-      if (isInsert || rows.some(writesOwner) || rows.some(writesQueue)) {
+      const movesCompany = !isInsert && asksToMoveOwningCompany(opCtx.options)
+        && rows.some((row) => Object.prototype.hasOwnProperty.call(row ?? {}, SystemFieldName.OWNING_COMPANY_ID));
+      if (isInsert || movesCompany || rows.some(writesOwner) || rows.some(writesQueue)) {
         const fields = await this.getObjectFieldNames(metadata, opCtx.object, ql);
         if (fields?.has('owner_id')) {
           const userId = opCtx.context?.userId;
@@ -2579,6 +2589,14 @@ export function registerAuthzMiddleware(
                 await this.resolveSharingWriteVerdict('update', opCtx.object, recordId, delegatorContext, delegatorSets)
               ) === 'allow';
             };
+            if (movesCompany && (guest || !hasTransferGrant())) {
+              throw new PermissionDeniedError(
+                `[Security] Access denied: 'owning_company_id' on '${opCtx.object}' ` + (guest
+                  ? 'cannot be changed by an anonymous caller, whatever it is granted'
+                  : 'is system-managed — moving a record to another company requires the transfer grant (allowTransfer or modifyAllRecords)'),
+                refusalDetails,
+              );
+            }
             for (const row of rows) {
               const ownerWritten = writesOwner(row);
               const queueWritten = hasQueue && writesQueue(row);

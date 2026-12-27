@@ -359,6 +359,7 @@ import { updateEach } from './engine-update-each.js';
 import { CascadePlanningFacet, type SyncedRowKind } from './engine-cascade-planning.js';
 // [#29986 codemod] Delete, count, aggregate and execute: the methods of the same names below hand the bodies what they read (`DeleteAndAggregateHost`).
 import { DeleteAndAggregateFacet } from './engine-delete-and-aggregate.js';
+import { defaultOwningCompany, owningCompanyTargets } from './owning-company-default.js';
 // [#29986 codemod] Transactions: the methods of the same names below hand the bodies what they read (`TransactionsSectionHost`).
 import { TransactionsSectionFacet } from './engine-transactions-section.js';
 // [#29986 codemod] Compatibility / convenience API: the methods of the same names below hand the bodies what they read (`CompatibilitySectionHost`).
@@ -5296,6 +5297,20 @@ export class ObjectQL implements IObjectQLEngine {
   ): Promise<Array<{ object: string; count: number; synced?: SyncedRowKind[] }>> {
     // [#29986 codemod] The body moved to `engine-cascade-planning.ts` (see `CascadePlanningHost`).
     return CascadePlanningFacet.organizationOwnedRowCounts.call(cascadePlanningHost.of(this), organizationId, options);
+  }
+
+  /**
+   * [#44086, ADR-0117] The company an insert of `record` by this caller would be marked with, or `null`
+   * where it would have none. Stores nothing, and tells nothing about a record or a person the caller
+   * cannot read (`owning-company-default.ts`).
+   */
+  defaultOwningCompany(object: string, record: Record<string, unknown>, context: ExecutionContext): Promise<string | null> {
+    return defaultOwningCompany(this, this.resolveObjectName(object), record, context);
+  }
+
+  /** [#44086, ADR-0117] The companies this caller may put a record of `object` in, by name (`owning-company-default.ts`). */
+  owningCompanyTargets(object: string, options: { organizationId?: string; context: ExecutionContext }): Promise<Array<{ id: string; name: string }>> {
+    return owningCompanyTargets(this, this.resolveObjectName(object), options);
   }
 
   delete(object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability & DeletePreconditionOptions): Promise<boolean | number> {
