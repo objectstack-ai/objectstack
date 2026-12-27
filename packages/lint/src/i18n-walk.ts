@@ -1998,7 +1998,11 @@ export function collectExpectedEntries(
     // area by its own `id`: the ids `translation-target-unknown` accepts and
     // the resolver reads.
     const areas: any[] = Array.isArray(app.areas) ? app.areas : [];
-    walkNavigation(areas, appName, out);
+    // An area named exactly as its app is served under the app's translated
+    // label (`translateApp`), so it owes none of its own. One that a bundle
+    // does translate stays expected, or a regenerated bundle would lose it.
+    const owned = areas.filter((area) => !area || typeof area.label !== 'string' || area.label !== app.label || hasNavTranslation(config, appName, area.id));
+    walkNavigation(owned, appName, out);
     for (const area of areas) {
       if (Array.isArray(area?.navigation)) walkNavigation(area.navigation, appName, out);
     }
@@ -3163,6 +3167,13 @@ function normalizeSectionName(section: any): string | undefined {
     .replace(/&/g, 'and')
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
+}
+
+/** Whether any locale of the stack's bundles translates the navigation id `id` of the app. */
+function hasNavTranslation(config: any, appName: string, id: unknown): boolean {
+  const bundles: any[] = Array.isArray(config?.translations) ? config.translations : [];
+  return bundles.some((bundle) =>
+    Object.values<any>(bundle ?? {}).some((locale) => !!locale?.apps?.[appName]?.navigation?.[id as string]?.label));
 }
 
 function walkNavigation(nav: any[], appName: string, out: ExpectedEntry[]): void {

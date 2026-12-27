@@ -492,7 +492,16 @@ An administrator edits an area's menu where it is seen, in the Console's
 [design mode](/docs/build-without-code). The app menu then lists the areas of
 this app alone, the ones people do not see yet included, and pressing one shows
 its menu for editing without opening a page. An item's **⋮** menu has **Move to
-area**. In an installed app that was customized this way, **Restore the original
+area**.
+
+The areas themselves are changed in the same list: **Add area** is its last
+tile, a tile is dragged to sort it, and its **⋮** menu has its name and icon and
+**Delete area**, which asks whether the area's items go to another area or off
+the menu. An app with one menu, or with one area, ends its menu with **Add
+area**. In an app with one menu that makes two areas: the menu there was, under
+the app's name, and the new one. The app then has `areas` and no `navigation`.
+
+In an installed app that was customized this way, **Restore the original
 menu** at the end of the menu removes the customization of the whole app, its
 name and icon included, and the package's own menu is shown again. The same goes
 for an app whose package moves its menu to areas later: a deployment that
@@ -520,7 +529,7 @@ switches between rather than sections they scan.
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | `string` | ✅ | Unique area identifier (`snake_case`) — what the shell remembers the area and its last page by, and the key its label is translated by (`apps.<app>.navigation.<id>`), so give no entry of the app the same `id` |
-| `label` | `string` | ✅ | Area display label |
+| `label` | `string` | ✅ | Area display label. An area named exactly as its app is shown under the app's translated name until it has a translation of its own |
 | `icon` | `string` | optional | Area icon (Lucide) |
 | `description` | `string` | optional | Authoring annotation only — no surface renders it today |
 | `navigation` | `NavigationItem[]` | ✅ | The area's own navigation tree |

@@ -99,6 +99,88 @@ export function areasOf(menu: Menu): Array<Record<string, unknown>> {
   });
 }
 
+/** The id of a new area: random, since an id used before would bring back the translations of the area that had it. */
+export function newAreaId(taken: Menu): string {
+  const ids = new Set(entryIdsOf(taken));
+  for (;;) {
+    const id = `area_${crypto.getRandomValues(new Uint32Array(2)).reduce((text, n) => text + n.toString(36), '').slice(0, 10)}`;
+    if (!ids.has(id)) return id;
+  }
+}
+
+/** `menu`, the one menu of `app`, as an {@link areasMenu} of one area with the app's name (`appName` where it states none) and icon. */
+export function asOneArea(menu: Menu, id: string, app: { readonly label?: unknown; readonly icon?: unknown }, appName: string): Menu {
+  return [{ id, label: app.label ?? appName, ...(app.icon ? { icon: app.icon } : {}), type: 'group', children: menu }];
+}
+
+/** Where the entries of the deleted area `id` went at last (`into`: from each deleted area to the next), or `undefined` for off the menu. */
+export function heirOf(id: string, into: Readonly<Record<string, string>>, kept: (id: string) => boolean): string | undefined {
+  let at: string | undefined = into[id];
+  while (at !== undefined && !kept(at)) at = into[at];
+  return at;
+}
+
+/**
+ * The areas of the edited tree `menu` that hold something this reader was not
+ * shown: a stored entry (`stored`, whose served copies `storedById` names)
+ * goes where the nearest group around it that has a copy is now.
+ */
+export function areasOfUnseen(
+  menu: Menu,
+  stored: Menu,
+  storedById: ReadonlyMap<string, MenuEntry>,
+  into: Readonly<Record<string, string>>,
+): Set<string> {
+  const keyOf = new Map([...storedById].map(([id, entry]) => [entry, id]));
+  const homes = new Set<string>();
+  const walk = (entries: Menu, home: string | null) => {
+    for (const entry of entries) {
+      const key = keyOf.get(entry);
+      if (isGroup(entry)) walk(childrenOf(entry), key ?? home);
+      else if (entry.type !== 'separator' && key === undefined && home !== null) homes.add(home);
+    }
+  };
+  walk(stored, null);
+  const areaOf = new Map(menu.flatMap((area) => entryIdsOf([area]).map((id) => [id, String(area.id)] as const)));
+  const out = new Set<string>();
+  for (const home of homes) {
+    const heir = areaOf.get(home) ?? heirOf(home, into, (id) => areaOf.has(id));
+    if (heir !== undefined) out.add(heir);
+  }
+  return out;
+}
+
+/** `menu` with the entries `ids` names back at the end of the groups `from` has them in, where those are left. */
+export function withEntriesBack(menu: Menu, from: Menu, ids: ReadonlySet<string>): Menu {
+  const at = locate(from, idOf);
+  const groupIds = new Set(groupsOf(menu).map((group) => group.id));
+  const lost = [...at].filter(([id, { parentId }]) => ids.has(id) && !(parentId !== null && ids.has(parentId)));
+  const back = (entries: Menu, groupId: string | null): Menu => [
+    ...entries.map((entry) => (isGroup(entry) ? { ...entry, children: back(childrenOf(entry), idOf(entry)) } : entry)),
+    ...lost.filter(([, { parentId }]) => (parentId !== null && !groupIds.has(parentId) ? null : parentId) === groupId).map(([, { entry }]) => entry),
+  ];
+  return back(menu, null);
+}
+
+/** `menu` without the entries `drop` names, at every depth. */
+export function withoutEntries(menu: Menu, drop: (id: string) => boolean): Menu {
+  return menu.flatMap((entry) => {
+    const id = idOf(entry);
+    if (id && drop(id)) return [];
+    return isGroup(entry) ? [{ ...entry, children: withoutEntries(childrenOf(entry), drop) }] : [entry];
+  });
+}
+
+/** The entries of `menu` not among `ids`, each with all it holds and out of the group it was in. */
+export function entriesNotIn(menu: Menu, ids: ReadonlySet<string>): Menu {
+  return menu.flatMap((entry) => (ids.has(String(entry.id)) ? entriesNotIn(childrenOf(entry), ids) : [entry]));
+}
+
+/** Every entry of `menu` that opens something, at every depth: no group and no separator. */
+export function itemsOf(menu: Menu): MenuEntry[] {
+  return menu.flatMap((entry) => (isGroup(entry) ? itemsOf(childrenOf(entry)) : entry.type === 'separator' ? [] : [entry]));
+}
+
 /**
  * The menu the editor is seeded from in an app with areas (objectstack#46246):
  * every area as stored, in the stored order, with what this reader was served
@@ -858,6 +940,9 @@ export function withOwnBeforeForeignRuns(menu: Menu, served: Menu, foreign: (id:
  * stored, after the entries this reader is not shown. `reserved` holds ids of
  * the app outside the three trees, which no added entry may take either.
  *
+ * `into` names, for an area `edited` no longer holds, the area its entries went
+ * to: what the reader was not shown of it goes to the end of that one.
+ *
  * `named` holds the served ids of entries something is about to be stored by
  * the id of (a translated name): one stored without an id is given one, and
  * `writtenAs` told it.
@@ -871,7 +956,13 @@ export function rebaseMenuEdits(
     areas = false,
     reserved = [],
     named = new Set(),
-  }: { readonly areas?: boolean; readonly reserved?: Iterable<string>; readonly named?: ReadonlySet<string> } = {},
+    into = {},
+  }: {
+    readonly areas?: boolean;
+    readonly reserved?: Iterable<string>;
+    readonly named?: ReadonlySet<string>;
+    readonly into?: Readonly<Record<string, string>>;
+  } = {},
 ): Menu {
   const keyOf = storedKeyer(served, stored);
   const s = locate(served, idOf);
@@ -921,12 +1012,18 @@ export function rebaseMenuEdits(
     for (const [k, v] of Object.entries(patch ?? {})) if (v === undefined) delete next[k];
     return keyOf.alias(next, key);
   };
+  /** What is left of an area that was deleted into another, by the area it goes to. */
+  const leftOf: Array<{ readonly to: string; readonly entries: Menu }> = [];
   const strip = (entries: Menu): Menu => {
     const out: MenuEntry[] = [];
     let changed = false;
     for (const entry of entries) {
       const key = keyOf(entry);
       if (key && removed.has(key)) {
+        // Walked with no heir too: what was moved out of it is taken along from here.
+        const entries = strip(childrenOf(entry));
+        const to = heirOf(key, into, (id) => e.has(id));
+        if (to !== undefined) leftOf.push({ to, entries });
         changed = true;
         continue;
       }
@@ -1000,8 +1097,9 @@ export function rebaseMenuEdits(
     const parentId = lost ? null : now.parentId;
     const siblings = groupEntries(result, parentId) ?? [];
     const order = editedSiblings(now.parentId);
-    // The end of an area's own menu, reached from outside it.
-    const toEnd = lost || (areas && isAreaLevel(now.parentId) && s.get(id)?.parentId !== now.parentId && order[order.length - 1] === id);
+    // The end of an area's own menu, reached from outside it, alone or with others behind it.
+    const incoming = (other: string) => s.get(other)?.parentId !== now.parentId;
+    const toEnd = lost || (areas && isAreaLevel(now.parentId) && order.slice(order.indexOf(id)).every(incoming));
     let at = toEnd ? siblings.length : 0;
     for (let i = toEnd ? -1 : order.indexOf(id) - 1; i >= 0; i -= 1) {
       const before = indexIn(siblings, order[i]);
@@ -1012,6 +1110,9 @@ export function rebaseMenuEdits(
     }
     if (holdsKey(result, id)) continue;
     result = replaceGroup(result, parentId, [...siblings.slice(0, at), entry, ...siblings.slice(at)]);
+  }
+  for (const { to, entries } of leftOf) {
+    if (entries.length > 0) result = replaceGroup(result, to, [...(groupEntries(result, to) ?? []), ...entries]);
   }
   return result;
 }
@@ -1107,7 +1208,8 @@ export function splitLabelEdits(
         // An entry added without a name has no translation to drop.
         if (text !== null || was) labels.set(id, text);
         const { label: _typed, ...rest } = next as Record<string, unknown>;
-        next = was && was.label !== undefined ? { ...rest, label: was.label } : rest;
+        // In its place, so an entry only relabelled reads as unchanged and the menu is not written.
+        next = was && was.label !== undefined ? { ...next, label: was.label } : rest;
       } else if (relabelled && was && isLocaleMap(was.label)) {
         // The stored label, shown as served: the served map is the stored one.
         const { label: _typed, ...rest } = next as Record<string, unknown>;

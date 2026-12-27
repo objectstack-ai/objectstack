@@ -2208,7 +2208,10 @@ function packagedNavNodes(base: Record<string, unknown> | undefined): (id: strin
  * An app that splits its menu in `areas` is walked the same way: every
  * `areas[].navigation` tree, and each area's own `label`, whose key is the
  * area's `id` in that one `apps.<app>.navigation` map. An area has no
- * `keywords`, so it takes none.
+ * `keywords`, so it takes none. An area named as the app is, with no
+ * translation of its own, is served under the app's translated `label`: the
+ * area an app's one menu became when it was split (objectstack#46246) bears the
+ * app's name in every language, with nothing to translate twice.
  *
  * Translation keys are addressed by the stable navigation-node `id`
  * (e.g. `group_overview`, `nav_users`) — the same flat keyspace used by the
@@ -2285,7 +2288,8 @@ export function translateApp<T extends AppLike>(
 
   const translateArea = (area: NavNodeLike): NavNodeLike => {
     if (!area || typeof area !== 'object') return area;
-    const translated = typeof area.id === 'string' ? navLabel(area.id, area.label) : undefined;
+    const own = typeof area.id === 'string' ? navLabel(area.id, area.label) : undefined;
+    const translated = own ?? (typeof area.label === 'string' && area.label === doc.label ? label : undefined);
     return {
       ...area,
       ...(translated ? { label: translated } : {}),

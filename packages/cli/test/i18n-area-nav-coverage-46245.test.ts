@@ -88,4 +88,17 @@ describe('i18n coverage of an app split in areas', () => {
   it.each(['area_stock', 'nav_items', 'nav_quotes'])('reports a missing %s', (id) => {
     expect(missingNavigation(stack(id))).toEqual([expect.stringContaining(`apps.arx_erp.navigation.${id}.label`)]);
   });
+
+  it('expects none for an area named exactly as its app, which is served under the app\'s own, but keeps one it has', () => {
+    const named = (drop?: string) => {
+      const config = stack(drop);
+      config.apps[0].areas[1].label = config.apps[0].label;
+      return config;
+    };
+    expect(missingNavigation(named('area_stock'))).toEqual([]);
+    const paths = (config: any) => collectExpectedEntries(config).map((entry) => entry.path.join('.'));
+    expect(paths(named('area_stock'))).not.toContain('apps.arx_erp.navigation.area_stock.label');
+    expect(paths(named('area_stock'))).toContain('apps.arx_erp.navigation.nav_items.label');
+    expect(paths(named())).toContain('apps.arx_erp.navigation.area_stock.label');
+  });
 });

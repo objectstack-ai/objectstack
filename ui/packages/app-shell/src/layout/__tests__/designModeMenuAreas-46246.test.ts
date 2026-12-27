@@ -26,11 +26,13 @@ const {
   areasMenu,
   areasOf,
   asHome,
+  asOneArea,
   canBeHome,
   insertEntry,
   inShownOrder,
   moveEntry,
   moveToNewGroup,
+  newAreaId,
   patchEntry,
   removeEntry,
   servedAreasMenu,
@@ -47,6 +49,7 @@ const TEXTS = {
   noVersion: 'no version',
   notWritable: 'not writable',
   areasMoved: 'areas moved',
+  areasUnseen: 'areas unseen',
 };
 
 const object = (id: string, objectName: string, extra: object = {}) => ({ id, type: 'object', objectName, ...extra });
@@ -287,6 +290,161 @@ describe("saving the menu of an app's area (objectstack#46246)", () => {
 
   it('the stored read answers the areas beside the menu', async () => {
     const { d } = doors({ areas: AREAS });
-    expect(await readStoredMenu('erp', PKG, d.client)).toEqual({ navigation: [], areas: AREAS });
+    expect(await readStoredMenu('erp', PKG, d.client)).toEqual({ label: 'ERP', navigation: [], areas: AREAS });
+  });
+});
+
+describe('saving areas added, sorted and deleted (objectstack#46246)', () => {
+  const EN = { codes: ['en', 'zh-CN'], defaultLocale: 'en', sourceLocale: 'en' };
+  const area = (id: string, label: string): Menu[number] => ({ id, label, type: 'group', children: [] });
+  /** The area `id` deleted, what is shown of it at the end of `target`. */
+  const deletedInto = (menu: Menu, id: string, target: string) =>
+    removeEntry(siblingsAt(menu, id)!.reduce<Menu>((next, entry) => toEndOf(next, String(entry.id), target), menu), id);
+
+  it('a new id is random and none the app holds', () => {
+    const made = new Set(Array.from({ length: 200 }, () => newAreaId(areasMenu(AREAS))));
+    expect(made.size).toBe(200);
+    for (const id of made) expect(id).toMatch(/^area_[a-z0-9]+$/);
+  });
+
+  it('sorted: the array is in the new order, with every area as stored and no `order`', async () => {
+    const { d, saved } = doors({ areas: AREAS });
+    const served = seed();
+    await saveAppMenu(input(served, moveEntry(served, 'spare', null, 0)), TEXTS, d);
+    expect(saved().areas).toEqual([AREAS[3], AREAS[0], AREAS[1], AREAS[2]]);
+  });
+
+  it('deleted into another, then that one into a third: nothing of either is lost', async () => {
+    const { d, saved } = doors({ areas: AREAS });
+    const served = seed();
+    const once = deletedInto(served, 'sales', 'books');
+    await saveAppMenu(input(served, deletedInto(once, 'books', 'stock'), { into: { sales: 'books', books: 'stock' } }), TEXTS, d);
+    expect(ids(saved().areas as never)).toEqual(['stock', 'spare']);
+    expect(ids(saved().areas[0].navigation)).toEqual(['items', 'moves', 'daily', 'customers', 'margin', 'ledger']);
+    expect(saved().areas[0].navigation[2]).toEqual(AREAS[1].navigation[0]);
+  });
+
+  it('deleted into an area added in the same session', async () => {
+    const { d, saved } = doors({ areas: AREAS });
+    const served = seed();
+    await saveAppMenu(input(served, deletedInto([...served, area('area_new', 'New')], 'sales', 'area_new'), { into: { sales: 'area_new' } }), TEXTS, d);
+    expect(saved().areas.at(-1)).toEqual({ id: 'area_new', label: 'New', navigation: AREAS[1].navigation });
+  });
+
+  it('is refused when an area to be taken off the menu holds what this admin was not shown', async () => {
+    const { d, calls } = doors({ areas: AREAS });
+    const served = seed();
+    await expect(saveAppMenu(input(served, removeEntry(served, 'sales')), TEXTS, d)).rejects.toThrow('areas unseen');
+    expect(calls).toEqual([]);
+  });
+
+  it('taken off the menu: what was moved out of it before is kept where it went', async () => {
+    const { d, saved } = doors({ areas: AREAS });
+    const served = seed();
+    await saveAppMenu(input(served, removeEntry(toEndOf(served, 'items', 'spare'), 'stock')), TEXTS, d);
+    expect(saved().areas).toEqual([AREAS[1], AREAS[2], { ...AREAS[3], navigation: [AREAS[0].navigation[0]] }]);
+  });
+
+  it.each([
+    ['another area', 'spare'],
+    ['an area added in the same session', 'area_new'],
+  ])('is refused when a group that hides an entry was moved into it: %s', async (_name, target) => {
+    const { d, calls } = doors({ areas: AREAS });
+    const served = seed();
+    const moved = toEndOf([...served, area('area_new', 'New')], 'daily', target);
+    await expect(saveAppMenu(input(served, removeEntry(moved, target)), TEXTS, d)).rejects.toThrow('areas unseen');
+    expect(calls).toEqual([]);
+  });
+
+  it('is refused when somebody added an entry to it meanwhile', async () => {
+    const theirs = AREAS.map((a) => (a.id === 'stock' ? { ...a, navigation: [...a.navigation, object('lots', 'lot')] } : a));
+    const { d } = doors({ areas: theirs });
+    const served = seed();
+    await expect(saveAppMenu(input(served, removeEntry(served, 'stock')), TEXTS, d)).rejects.toThrow('areas unseen');
+  });
+
+  it('is not refused once the group that hides an entry was moved out of it', async () => {
+    const areas = [{ id: 'one', label: 'One', navigation: [AREAS[1].navigation[0]] }, AREAS[3]];
+    const { d, saved } = doors({ areas });
+    const served = seed([{ ...areas[0], navigation: pruned(areas[0].navigation as Menu) }], areas);
+    await saveAppMenu(input(served, removeEntry(toEndOf(served, 'daily', 'spare'), 'one')), TEXTS, d);
+    expect(saved().areas).toEqual([{ ...AREAS[3], navigation: [AREAS[1].navigation[0]] }]);
+  });
+
+  it('deleted into an area that hides an entry: its entries follow that one together', async () => {
+    const { d, menuOf } = doors({ areas: AREAS });
+    const served = seed();
+    await saveAppMenu(input(served, deletedInto(served, 'stock', 'sales'), { into: { stock: 'sales' } }), TEXTS, d);
+    expect(ids(menuOf('sales'))).toEqual(['daily', 'customers', 'margin', 'items', 'moves']);
+  });
+
+  it('an area renamed outside the source language keeps its stored name, and the new one is its translation', async () => {
+    const { d, calls, saved } = doors({ areas: AREAS }, { locales: EN });
+    const served = seed();
+    await saveAppMenu(input(served, patchEntry(served, 'stock', { label: '库存' }), { labels: { language: 'zh-CN' } }), TEXTS, d);
+    expect(JSON.stringify(saved('translation'))).toContain('"stock":{"label":"库存"}');
+    expect(calls.some(([c, type]) => c === 'save' && type === 'app')).toBe(false);
+  });
+
+  it('is refused when somebody deleted one of the areas meanwhile', async () => {
+    const { d, calls } = doors({ areas: AREAS.slice(1) });
+    const served = seed();
+    await expect(saveAppMenu(input(served, toEndOf(served, 'customers', 'stock')), TEXTS, d)).rejects.toThrow('areas moved');
+    expect(calls).toEqual([]);
+  });
+
+  it('a new area named outside the source language has that name stored and as its translation', async () => {
+    const { d, saved } = doors({ areas: AREAS }, { locales: EN });
+    const served = seed();
+    await saveAppMenu(input(served, [...served, area('area_new', '质量')], { labels: { language: 'zh-CN' } }), TEXTS, d);
+    expect(saved().areas.at(-1)).toEqual({ id: 'area_new', label: '质量', navigation: [] });
+    expect(JSON.stringify(saved('translation'))).toContain('"navigation":{"area_new":{"label":"质量"}}');
+  });
+
+  describe('an app of one menu given areas', () => {
+    const NAV = [
+      { ...object('orders', 'order', { label: 'Orders' }), order: 2 },
+      { id: 'more', type: 'group', label: 'More', renamedFrom: ['old_more'], order: 1, children: [object('secret', 'secret'), object('items', 'item')] },
+    ];
+    const split = (appLabel: string) => {
+      const served = asOneArea(withEntryIds(inShownOrder(pruned(NAV))), 'area_first', { label: appLabel, icon: 'factory' }, 'erp');
+      return { served, menu: [...served, area('area_new', 'New')] };
+    };
+
+    it('keeps every entry with its id, and leaves out what no area may hold', async () => {
+      const { d, saved } = doors({ navigation: NAV, icon: 'factory' });
+      const { served, menu } = split('ERP');
+      await saveAppMenu(input(served, menu, { split: 'area_first' }), TEXTS, d);
+      expect(saved()).not.toHaveProperty('navigation');
+      const { renamedFrom: _r, ...more } = NAV[1] as Record<string, unknown>;
+      expect(saved().areas).toEqual([
+        { id: 'area_first', label: 'ERP', icon: 'factory', navigation: [{ ...more, order: 0 }, { ...NAV[0], order: 1 }] },
+        { id: 'area_new', label: 'New', navigation: [] },
+      ]);
+    });
+
+    it('its first area has the app’s stored name, which is served as the app’s name in every language', async () => {
+      const { d, saved } = doors({ navigation: NAV }, { locales: EN });
+      const { served, menu } = split('进销存');
+      await saveAppMenu(input(served, menu, { split: 'area_first', labels: { language: 'zh-CN' } }), TEXTS, d);
+      expect(saved().areas[0]).toMatchObject({ label: 'ERP' });
+      // Of the two areas only the one just named is translated.
+      expect(JSON.stringify(saved('translation'))).toContain('"navigation":{"area_new":{"label":"New"}}');
+    });
+
+    it('of an installed app is written to its customization, as an override of the package', async () => {
+      const { d, calls, saved } = doors({ navigation: NAV }, { writable: false });
+      const { served, menu } = split('ERP');
+      await saveAppMenu(input(served, menu, { split: 'area_first' }), TEXTS, d);
+      expect(saved()).toMatchObject({ areas: [{ id: 'area_first' }, { id: 'area_new' }] });
+      expect(saved()).not.toHaveProperty('navigation');
+      expect(calls.find(([c]) => c === 'save')![4]).toMatchObject({ packageId: `${PKG}.custom` });
+    });
+
+    it('is refused when somebody gave it areas meanwhile', async () => {
+      const { d } = doors({ areas: AREAS });
+      const { served, menu } = split('ERP');
+      await expect(saveAppMenu(input(served, menu, { split: 'area_first' }), TEXTS, d)).rejects.toThrow('areas moved');
+    });
   });
 });

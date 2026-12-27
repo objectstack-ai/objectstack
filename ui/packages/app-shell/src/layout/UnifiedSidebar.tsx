@@ -111,7 +111,7 @@ import {
 } from './conversationFavorites.js';
 import { resolveAiApiBase } from '../hooks/aiApiBase.js';
 import { useDesignModeActive } from './designMode.js';
-import type { DesignModeArea } from './designModeAreas.js';
+import type { DesignModeAreas } from './designModeAreas.js';
 import { areaAddressesRoute, electSidebarArea, pickedArea, type SidebarAreaRoute } from './sidebarAreaElection.js';
 import { areasAsDrawn, areasOnAppAddress, hasAreas, landingAreaId, visibleAppAreas, type OpenAppAreas } from './appAreas.js';
 import { pageToRemember, readAreaMemory, rememberArea } from './areaPages.js';
@@ -588,15 +588,19 @@ export function UnifiedSidebar({
   // the app has, the ones this admin is not shown included. Picking one changes
   // the menu being edited and opens no page; the pick holds until the page
   // moves the sidebar to another area.
-  const [designAreas, setDesignAreas] = React.useState<readonly DesignModeArea[] | null>(null);
+  const [designAreas, setDesignAreas] = React.useState<DesignModeAreas | null>(null);
   const [designPick, setDesignPick] = React.useState<{ appKey?: string; at: string | null; id: string } | null>(null);
   const shownAreaId = activeArea?.id ?? null;
   if (designPick && (!designMode || designPick.appKey !== activeAppKey || designPick.at !== shownAreaId)) setDesignPick(null);
-  // One the editor does not hold is no area to edit: it falls back to the first.
+  // One the editor does not hold, or has deleted since, is no area to edit: it falls back to the first.
   const designAreaId =
-    [designPick?.id, shownAreaId].find((id) => id && (!designAreas || designAreas.some((area) => area.id === id))) ??
-    designAreas?.[0]?.id ??
+    [designPick?.id, shownAreaId].find((id) => id && (!designAreas || designAreas.areas.some((area) => area.id === id))) ??
+    designAreas?.areas[0]?.id ??
     null;
+  const pickDesignArea = React.useCallback(
+    (id: string) => setDesignPick({ appKey: activeAppKey, at: shownAreaId, id }),
+    [activeAppKey, shownAreaId],
+  );
 
   // Home navigation items. For workspace admins we surface the full system
   // ("Administration") nav right here on /home — previously the home context
@@ -947,6 +951,7 @@ export function UnifiedSidebar({
                  app={activeApp}
                  areaId={designAreaId}
                  onAreas={setDesignAreas}
+                onPickArea={pickDesignArea}
                  basePath={basePath}
                  resolveTargetLabel={resolveNavTargetLabel}
                  resolveTargetIcon={resolveNavTargetIcon}
@@ -1042,12 +1047,8 @@ export function UnifiedSidebar({
                 openAreas={openAreas}
                 gates={areaGates}
                 designAreas={
-                  designMode && designAreas && hasAreas(designAreas)
-                    ? {
-                        areas: designAreas,
-                        activeAreaId: designAreaId,
-                        onPick: (id) => setDesignPick({ appKey: activeAppKey, at: shownAreaId, id }),
-                      }
+                  designMode && designAreas && hasAreas(designAreas.areas)
+                    ? { ...designAreas, activeAreaId: designAreaId, onPick: pickDesignArea }
                     : null
                 }
               />
