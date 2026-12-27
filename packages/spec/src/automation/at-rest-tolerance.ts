@@ -33,7 +33,8 @@
  * `os build`, not at load; and, ⚠ proposed and not ruled yet
  * (#45641, asked in comment 8128476848), the retired value
  * `ownership: 'business_unit'` of an object (ADR-0117 D1), which the conversion
- * leaves on a private object because a person has to choose what replaces it.
+ * leaves on a private object, and on one that declares its own `owner_id`,
+ * because a person has to choose what replaces it.
  * Each id is the id of the rule's D3
  * semantic migration entry, so a finding, the upgrade guide and the stored
  * preview's TODO line share one name. A later rule joins by reporting through

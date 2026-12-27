@@ -7,7 +7,8 @@
 //   - a private one, which the conversion leaves alone: it loads as stored, the
 //     server names it at start, and no door saves the value again. One that
 //     states no sharing model is private too;
-//   - a public_read one, which is served as `'org'`.
+//   - a public_read one, which is served as `'org'`, unless it declares an
+//     `owner_id` field of its own: that one loads as stored too.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,11 +23,17 @@ const PRIVATE = 'iuo_ledger';
 const PUBLIC = 'iuo_stock';
 /** States no `sharingModel`, which resolves to private. */
 const UNSTATED = 'iuo_budget';
-const OBJECTS = [PRIVATE, UNSTATED, PUBLIC];
+/** Not private, and declares an `owner_id` field of its own. */
+const OWN_FIELD = 'iuo_car';
+const OBJECTS = [PRIVATE, UNSTATED, PUBLIC, OWN_FIELD];
 const SYS = { isSystem: true } as const;
 
 const object = (name: string, sharingModel: string | undefined, ownership: string) => ({
   name, label: name, ...(sharingModel === undefined ? {} : { sharingModel }), ownership, fields: { name: { type: 'text', label: 'Name' } },
+});
+
+const withOwnerField = (body: ReturnType<typeof object>) => ({
+  ...body, fields: { ...body.fields, owner_id: { type: 'lookup', reference: 'sys_user', label: 'Owner' } },
 });
 
 /** What the author has today: the value is gone from the source. */
@@ -38,6 +45,7 @@ const source = defineStack({
 /** What 19.0.0 built and the environment has installed. */
 const installed = { ...source, objects: [
   object(PRIVATE, 'private', 'business_unit'), object(UNSTATED, undefined, 'business_unit'), object(PUBLIC, 'public_read', 'business_unit'),
+  withOwnerField(object(OWN_FIELD, 'public_read', 'business_unit')),
 ] };
 
 const readSet = (objects: readonly string[]) => PermissionSetSchema.parse({
@@ -106,11 +114,12 @@ describe("an installed app whose objects still say ownership 'business_unit'", (
     if (hostRoot) rmSync(hostRoot, { recursive: true, force: true });
   });
 
-  it('loads the whole app: the private objects as stored, the other one as org-owned, none with an owner column', () => {
+  it('loads the whole app: the objects a person has to decide as stored, the other one as org-owned, and no owner column added', () => {
     expect(ql.getSchema(PRIVATE)).toMatchObject({ sharingModel: 'private', ownership: 'business_unit' });
     expect(ql.getSchema(UNSTATED)).toMatchObject({ ownership: 'business_unit' });
     expect(ql.getSchema(PUBLIC)).toMatchObject({ sharingModel: 'public_read', ownership: 'org' });
-    for (const name of OBJECTS) expect(Object.keys(ql.getSchema(name).fields)).not.toContain('owner_id');
+    expect(ql.getSchema(OWN_FIELD)).toMatchObject({ sharingModel: 'public_read', ownership: 'business_unit' });
+    for (const name of [PRIVATE, UNSTATED, PUBLIC]) expect(Object.keys(ql.getSchema(name).fields)).not.toContain('owner_id');
   });
 
   it('names the private objects at start, and only those', () => {
@@ -118,6 +127,7 @@ describe("an installed app whose objects still say ownership 'business_unit'", (
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(`'${UNSTATED}', '${PRIVATE}'`);
     expect(lines[0]).not.toContain(PUBLIC);
+    expect(lines[0]).not.toContain(OWN_FIELD);
   });
 
   it('answers a read as before the upgrade, for an administrator and for a member who holds read', async () => {
@@ -219,5 +229,54 @@ describe("objects created in the environment and stored with ownership 'business
     expect(await publish()).toMatchObject({ outcome: 'published', published: [{ name: 'env_draft_stock' }], failed: [] });
     const served = await stack.apiAs(admin, 'GET', '/meta/object/env_draft_stock');
     expect(await served.text()).toContain('"ownership":"org"');
+  });
+});
+
+describe("the customer's customization package makes an installed object private that kept the value", () => {
+  let stack: VerifyStack;
+  let ql: any;
+  let dir: string;
+  const said: string[] = [];
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'customized-unit-owned-'));
+    mkdirSync(join(dir, 'dist'));
+    writeFileSync(join(dir, 'dist', 'objectstack.json'), JSON.stringify(installed));
+    const options = { hostRoot: dir, artifact: 'dist/objectstack.json', databaseFile: join(dir, 'app.db') };
+    const before = await bootStack(source as never, options);
+    const admin = await before.signIn();
+    // Setup → Access overview: the customer's choice, stored in the `.custom` package.
+    const made = await before.apiAs(admin, 'PUT', `/security/object-default-visibility/${OWN_FIELD}`, { sharingModel: 'private' });
+    expect(made.status).toBe(200);
+    expect(await made.json()).toMatchObject({ data: { effective: 'private', package: 'com.dogfood.installed-unit-owned.custom' } });
+    await before.stop();
+
+    stack = await listening(said, () => bootStack(source as never, options));
+    ql = await stack.kernel.getServiceAsync('objectql');
+  }, 240_000);
+
+  afterAll(async () => {
+    await stack?.stop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('the served object is private with the value, and the server names it at start', () => {
+    expect(ql.getSchema(OWN_FIELD)).toMatchObject({ sharingModel: 'private', ownership: 'business_unit' });
+    const lines = said.filter((line) => line.includes(RULE));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`'${OWN_FIELD}'`);
+  });
+
+  it('the body as it is served is refused at save', async () => {
+    const admin = await stack.signIn();
+    const res = await stack.apiAs(admin, 'GET', `/meta/object/${OWN_FIELD}`);
+    const answer: any = await res.json();
+    const served = answer.data?.item ?? answer.item ?? answer.data;
+    expect(served).toMatchObject({ sharingModel: 'private', ownership: 'business_unit' });
+    // Under another name: the installed object's own name is sealed for every body.
+    const refused = await stack.apiAs(admin, 'PUT', '/meta/object/iuo_new', { ...served, name: 'iuo_new' });
+    const body: any = await refused.json();
+    expect(refused.status, JSON.stringify(body)).toBe(422);
+    expect(JSON.stringify(body)).toContain(REFUSAL);
   });
 });

@@ -164,7 +164,9 @@
 > - 写这个值，解析时就被拒绝，草稿也一样；拒绝的文字说怎样改（`packages/spec/src/data/object.zod.ts`）。
 > - 已存的和已安装的对象，升级时逐个问 `isPrivateObjectWithoutReadableOwner`：答「否」的读成 `'org'`；答「是」的不改写，照旧加载，启动时被点名，下一次保存和发布被拒绝，
 >   直到作者改掉（转换 `object-ownership-business-unit-to-org`，迁移条目 `object-ownership-business-unit-retired`）。
-> - **读法，等 os-zhuang 答复**：上面「已存的这类对象照常加载」一句没有说用什么做法。值一旦离开枚举，答「是」的一个对象会让整个应用包加载失败，所以把这个值的拒绝放进
+> - 比提议多一个例外，由负责安全的席位提出（记录 [`8130367555`](https://github.com/objectstack-ai/objectstack/pull/46373#issuecomment-8130367555)）：自己声明了 `owner_id` 字段的对象，答「否」也不改写，照旧加载，留给作者决定。
+>   启动时只点名答「是」的。
+> - **读法，等 os-zhuang 答复**：上面「已存的这类对象照常加载」一句没有说用什么做法。值一旦离开枚举，一个没有改写的对象会让整个应用包加载失败，所以把这个值的拒绝放进
 >   `AT_REST_TOLERATED_RULES`（`packages/spec/src/automation/at-rest-tolerance.ts`）：只在加载已存的内容时放行，并报告一条。问题记在
 >   [`8128476848`](https://github.com/objectstack-ai/objectstack/issues/45641#issuecomment-8128476848)。
 > - 对象要记下记录属于哪个单元，自己声明一个指向 `sys_business_unit` 的字段（2026-12-25 注记的裁定 2）。

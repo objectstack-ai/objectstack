@@ -2,9 +2,9 @@
 
 /**
  * `object-ownership-business-unit-to-org` (ADR-0117 D1): what the fixture pair
- * does not reach. ⛔ The condition it holds: an object that
- * `isPrivateObjectWithoutReadableOwner` answers yes for is never rewritten, and
- * the rewrite changes that answer for no object.
+ * does not reach. ⛔ The conditions it holds: an object that
+ * `isPrivateObjectWithoutReadableOwner` answers yes for, or that declares an
+ * `owner_id` field of its own, is never rewritten, and the rewrite changes that answer for no object.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -32,7 +32,7 @@ describe('object-ownership-business-unit-to-org', () => {
     ['public_read', unitOwned({ sharingModel: 'public_read' })],
     ['public_read_write', unitOwned({ sharingModel: 'public_read_write' })],
     ['controlled_by_parent', unitOwned({ sharingModel: 'controlled_by_parent' })],
-    ['public_read, with an owner_id field of its own', unitOwned({ sharingModel: 'public_read', fields: { owner_id: OWNER_ID } })],
+    ['public_read, with other fields of its own', unitOwned({ sharingModel: 'public_read', fields: { keeper: OWNER_ID } })],
     ['a platform object that declares no model', unitOwned({ name: 'sys_asset' })],
   ])('rewrites %s, and nothing else of it', (_label, object) => {
     const { out, notices, todos } = run([object]);
@@ -57,6 +57,19 @@ describe('object-ownership-business-unit-to-org', () => {
     expect(todos).toHaveLength(1);
     expect(todos[0]).toMatchObject({ path: 'objects[0].ownership', from: 'business_unit' });
     expect(isPrivateObjectWithoutReadableOwner(out.objects[0])).toBe(true);
+  });
+
+  it.each([
+    ['public_read', unitOwned({ sharingModel: 'public_read', fields: { owner_id: OWNER_ID } })],
+    ['controlled_by_parent', unitOwned({ sharingModel: 'controlled_by_parent', fields: { owner_id: OWNER_ID } })],
+    ['public_read, its fields as a list', unitOwned({ sharingModel: 'public_read', fields: [{ name: 'owner_id', ...OWNER_ID }] })],
+  ])('leaves an object that declares its own owner_id as stored, and asks its author: %s', (_label, object) => {
+    const { stack, out, notices, todos } = run([object]);
+    expect(out).toBe(stack);
+    expect(notices).toEqual([]);
+    expect(todos).toEqual([
+      expect.objectContaining({ path: 'objects[0].ownership', from: 'business_unit', reason: expect.stringContaining('declares an `owner_id`') }),
+    ]);
   });
 
   it('a second pass changes nothing', () => {

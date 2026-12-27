@@ -11,7 +11,9 @@ export const entry: SemanticMigration = {
   surface: "data.object.ownership, the value 'business_unit'",
   replacement:
     "`ownership: 'org'` on an object whose sharingModel is public_read, public_read_write or controlled_by_parent; "
-    + '`os migrate meta` makes that edit. On a private object (sharingModel: \'private\', or no sharingModel) choose: '
+    + '`os migrate meta` makes that edit, except on an object that declares an `owner_id` field of its own: write '
+    + "`'user'` there if that field is the owner of a record, or `'org'` if nobody is. On a private object ("
+    + "sharingModel: 'private', or no sharingModel) choose: "
     + "`ownership: 'user'`, so each record has a person as its owner, or `ownership: 'org'` with one of the three other "
     + 'models. To record which unit a record belongs to, declare a lookup field to `sys_business_unit` and write it in '
     + 'the app.',
@@ -23,7 +25,8 @@ export const entry: SemanticMigration = {
     + 'value. Ships at once, no grace window.',
   acceptanceCriteria:
     "No object in your stacks says `ownership: 'business_unit'`, and `os validate` passes. An installed or stored "
-    + 'object that is private and still says it keeps being loaded, with a warning at start that names it; its next '
+    + 'object that is private or declares its own `owner_id`, and still says it, keeps being loaded, and a warning at '
+    + 'start names the private ones; its next '
     + 'save and its next publish are refused until its ownership changes. Texts that list the values with no owner name '
     + "`'org'` and `'none'` only; what they say holds for such an object too. An app that never wrote the value "
     + 'needs nothing.',

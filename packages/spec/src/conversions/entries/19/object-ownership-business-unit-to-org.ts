@@ -4,6 +4,12 @@ import type { MetadataConversion } from '../../types.js';
 import { mapCollection } from '../../walk.js';
 import { isPrivateObjectWithoutReadableOwner } from '../../../data/private-object-owner.js';
 
+/** Does the body declare an `owner_id` field of its own? Both spellings of `fields`, unparsed. */
+function declaresOwnerField(fields: unknown): boolean {
+  if (Array.isArray(fields)) return fields.some((field) => (field as { name?: unknown } | null)?.name === 'owner_id');
+  return typeof fields === 'object' && fields !== null && Object.prototype.hasOwnProperty.call(fields, 'owner_id');
+}
+
 /**
  * An object's `ownership: 'business_unit'` becomes `'org'` (ADR-0117 D1). The
  * value said that a unit owns the records. The platform never read which unit,
@@ -15,14 +21,16 @@ import { isPrivateObjectWithoutReadableOwner } from '../../../data/private-objec
  * The two values differ in one answer: a private object with
  * `'business_unit'` is refused at save and publish and named at start
  * (`security-private-no-readable-owner`), and one that declares an `owner_id`
- * field of its own is not once it says `'org'`. So each object is asked
- * {@link isPrivateObjectWithoutReadableOwner}:
+ * field of its own is not once it says `'org'`. So each object is asked two
+ * questions: {@link isPrivateObjectWithoutReadableOwner}, and whether it
+ * declares an `owner_id` field of its own.
  *
- *  - "no" (its `sharingModel` is `public_read`, `public_read_write` or
+ *  - "no" to both (its `sharingModel` is `public_read`, `public_read_write` or
  *    `controlled_by_parent`): rewritten. Who reads and writes its records does
  *    not change.
- *  - "yes" (private, by declaration or because the model is left out or is not
- *    one of the four): left as stored, with a TODO. ⛔ Never rewritten to
+ *  - "yes" to the first (private, by declaration or because the model is left
+ *    out or is not one of the four) or to the second (whatever its model: a body
+ *    that declares its own owner field is left for a person to choose): left as stored, with a TODO. ⛔ Never rewritten to
  *    `'org'`: that is its author's choice. The value stays readable at
  *    rest for these objects alone (`retiredValueLoadedAtRest`,
  *    `shared/retired-value-at-rest.ts`).
@@ -44,16 +52,21 @@ const objectOwnershipBusinessUnitToOrg: MetadataConversion = {
   summary:
     "object `ownership: 'business_unit'` removed (the platform never read which unit owns a record, so the value "
     + "did what `'org'` does). It becomes `'org'` on an object whose `sharingModel` is `public_read`, "
-    + '`public_read_write` or `controlled_by_parent`; a private object is left as stored for its author to decide',
+    + '`public_read_write` or `controlled_by_parent`; a private object, and one that declares an `owner_id` field of '
+    + 'its own, is left as stored for its author to decide',
   apply(stack, emit, context) {
     return mapCollection(stack, 'objects', (object, path) => {
       if (object.ownership !== 'business_unit') return object;
-      if (isPrivateObjectWithoutReadableOwner(object)) {
+      const isPrivate = isPrivateObjectWithoutReadableOwner(object);
+      if (isPrivate || declaresOwnerField(object.fields)) {
         context?.reportTodo?.({
           path: `${path}.ownership`,
           from: 'business_unit',
-          reason:
-            "The value `ownership: 'business_unit'` is retired (ADR-0117 D1), and this object is "
+          reason: !isPrivate
+            ? "The value `ownership: 'business_unit'` is retired (ADR-0117 D1), and this object declares an `owner_id` "
+              + "field of its own, so what replaces the value is yours to choose. Left as stored; write "
+              + "`ownership: 'user'` if that field is the owner of a record, or `ownership: 'org'` if nobody is."
+            : "The value `ownership: 'business_unit'` is retired (ADR-0117 D1), and this object is "
             + 'private, by its `sharingModel` or because it declares none of the four. A private object needs an owner '
             + 'the platform can read, and its records have none, so who should read them is yours to say. Left as '
             + "stored; write `ownership: 'user'` to give each record a person as its owner, or `ownership: 'org'` "
@@ -73,6 +86,11 @@ const objectOwnershipBusinessUnitToOrg: MetadataConversion = {
         // Private, declared and by leaving the model out: left for a person.
         { name: 'oub_ledger', label: 'Ledger', ownership: 'business_unit', sharingModel: 'private', fields: {} },
         { name: 'oub_budget', label: 'Budget', ownership: 'business_unit', fields: {} },
+        // Not private, but it declares its own owner field: left for a person too.
+        {
+          name: 'oub_car', label: 'Car', ownership: 'business_unit', sharingModel: 'public_read',
+          fields: { owner_id: { type: 'lookup', reference: 'sys_user', label: 'Owner' } },
+        },
         // The live values ride through by reference.
         { name: 'oub_catalog', label: 'Catalog', ownership: 'org', sharingModel: 'public_read', fields: {} },
       ],
@@ -83,6 +101,10 @@ const objectOwnershipBusinessUnitToOrg: MetadataConversion = {
         { name: 'oub_bin', label: 'Bin', ownership: 'org', sharingModel: 'controlled_by_parent', fields: {} },
         { name: 'oub_ledger', label: 'Ledger', ownership: 'business_unit', sharingModel: 'private', fields: {} },
         { name: 'oub_budget', label: 'Budget', ownership: 'business_unit', fields: {} },
+        {
+          name: 'oub_car', label: 'Car', ownership: 'business_unit', sharingModel: 'public_read',
+          fields: { owner_id: { type: 'lookup', reference: 'sys_user', label: 'Owner' } },
+        },
         { name: 'oub_catalog', label: 'Catalog', ownership: 'org', sharingModel: 'public_read', fields: {} },
       ],
     },

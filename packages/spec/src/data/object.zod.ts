@@ -4447,16 +4447,17 @@ const AuthorFieldNameKeySchema = FieldNameKeySchema.regex(/^(?!_sync_)/, {
 // `os validate`, and kept only on a body already stored or installed
 // (`retiredValueLoadedAtRest`): the `object-ownership-business-unit-to-org`
 // conversion (ADR-0087 D2) rewrites the objects whose readers it cannot change
-// and leaves a private one for its author.
+// and leaves a private one, or one with an `owner_id` of its own, for its author.
 const OWNERSHIP_BUSINESS_UNIT_RETIRED =
   "`object.ownership: 'business_unit'` was removed in @objectstack/spec 19.1.0 (ADR-0117 D1) — the platform never "
   + "read which unit owned a record, so the value did what `'org'` does: no `owner_id`, no owner. Use `'org'` on an "
   + 'object whose `sharingModel` is `public_read`, `public_read_write` or `controlled_by_parent`; who reads and '
   + "writes its records does not change. On a private object (also one with no `sharingModel`) choose `'user'`, so "
-  + "each record has a person as its owner, or `'org'` with one of those three models. To record which unit a "
+  + "each record has a person as its owner, or `'org'` with one of those three models. An object that declares an `owner_id` field of its own: `'user'` if "
+  + "that field is the owner of a record, `'org'` if nobody is. To record which unit a "
   + 'record belongs to, declare a lookup field to `sys_business_unit`. Coming from 18.x, start from 18 instead of '
   + '19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for the non-private case; `--write` '
-  + 'applies the ones it can prove, and a private object is listed for you to decide.';
+  + 'applies the ones it can prove, and a private object, or one with its own `owner_id`, is listed for you to decide.';
 
 // ⚠️ ORDER IS LOAD-BEARING (#5593). This map used to live ~700 lines BELOW
 // `ObjectSchemaBase`, and the error map that reads it was built lazily
@@ -4626,8 +4627,9 @@ const ObjectSchemaBase = strictObject(
    *     injection regardless.)
    *
    * `business_unit` was a fourth value until 19.0.0 and is retired
-   * ({@link OWNERSHIP_BUSINESS_UNIT_RETIRED}). A stored or installed private
-   * object can still carry it: it is loaded with a finding, and every reader
+   * ({@link OWNERSHIP_BUSINESS_UNIT_RETIRED}). A stored or installed
+   * object that is private, or declares its own `owner_id`, can still carry it:
+   * it is loaded with a finding, and every reader
    * of `ownership` keeps answering "no owner" for it.
    *
    * The per-tier authority is `resolveInjectedSystemColumns`
