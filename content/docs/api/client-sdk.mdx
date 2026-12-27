@@ -653,7 +653,11 @@ if (!res.success && res.candidates) {
 ```
 
 On `/automation`, `/actions` and `/meta` the `409` lists the holders in
-`details.candidates`, and the error message names them too.
+`details.candidates`, and the error message names them too. One exception on
+`/meta`: a rollback that names no package lists only the holders it may name. The
+message counts a disabled package, but `details.candidates` leaves it out, so the
+list can be shorter than the count, or empty. `GET /packages` shows which packages
+are disabled.
 
 **Some addresses have no qualified path, and the SDK refuses them before
 sending.** The server reads the segment after the door in a fixed order (the

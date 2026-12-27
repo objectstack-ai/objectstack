@@ -22,7 +22,7 @@ import {
   type AppBundlePeek,
   type ObjectStackAdapter,
 } from '@object-ui/data-objectstack';
-import { isActionSwitchedOff, markSwitchedOffActions, markSwitchedOffActionsByObject, normalizeSchemaReferenceKeys } from '@object-ui/core';
+import { applyOwningCompanyOffer, isActionSwitchedOff, markSwitchedOffActions, markSwitchedOffActionsByObject, normalizeSchemaReferenceKeys, subscribeSeveralCompanies } from '@object-ui/core';
 import { errorCodeIs } from '@object-ui/types';
 import { resolveInlineMode } from '@object-ui/plugin-form/core';
 import {
@@ -489,10 +489,12 @@ export function extractItems(res: unknown): any[] {
  * 1. a legacy `reference_to` / `referenceTo` is folded onto `reference`;
  * 2. [objectstack#27504] the envelope's `disabledActions`, keyed by object:
  *    each object's switched-off action entries are stamped (symbol key), so
- *    the action gates stop offering them.
+ *    the action gates stop offering them;
+ * 3. [objectstack#44083] the company column is shown or hidden by the session's
+ *    answer (`applyOwningCompanyOffer`).
  */
 function ingestObjectList(items: any[], res: unknown): void {
-  for (const it of items) normalizeSchemaReferenceKeys(it);
+  for (const it of items) applyOwningCompanyOffer(normalizeSchemaReferenceKeys(it));
   if (res && typeof res === 'object' && !Array.isArray(res)) {
     markSwitchedOffActionsByObject(items, (res as { disabledActions?: unknown }).disabledActions);
   }
@@ -1399,6 +1401,16 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
     }
   }, [store]);
 
+  // objectstack#44083 — a definition held before the session's answer about the
+  // organization's companies landed, or read under another organization's
+  // answer, follows the answer in place. Nothing is asked again.
+  useEffect(() => subscribeSeveralCompanies(() => {
+    const entry = cacheRef.current.get('object');
+    for (const item of [...(entry?.items ?? []), ...(entry?.byName.values() ?? [])]) applyOwningCompanyOffer(item);
+    for (const scope of scopesRef.current.values()) for (const item of scope.items) applyOwningCompanyOffer(item);
+    bump(['object']);
+  }), [bump]);
+
   // ── objectstack#42692 — reads about one object ───────────────────────────
   //
   // An object outside the app bundle (another app's, a platform one such as
@@ -1763,7 +1775,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
           // `@object-ui/app-shell`, so the raw def reaches out-of-repo
           // consumers too. Idempotent and in place, so a def the list pass
           // already stamped is untouched.
-          if (type === 'object' && item) normalizeSchemaReferenceKeys(item);
+          if (type === 'object' && item) applyOwningCompanyOffer(normalizeSchemaReferenceKeys(item));
           if (item) entry.byName.set(name, item);
           debug(`fetched item type=${type} name=${name} in ${Date.now() - started}ms`);
           pending!.delete(name);
@@ -1798,7 +1810,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
         (res: unknown) => {
           const item = extractItem(res);
           // The by-name serve path's object canonicalization (objectui#7650), as above.
-          if (type === 'object' && item) normalizeSchemaReferenceKeys(item);
+          if (type === 'object' && item) applyOwningCompanyOffer(normalizeSchemaReferenceKeys(item));
           debug(`fetched item type=${type} name=${name} package=${packageId}`);
           return { item, failed: false };
         },

@@ -6318,18 +6318,16 @@ export class SqlDriver implements IDataDriver {
   }
 
   /**
-   * Raw DDL for an organization-scoped unique index (ADR-0120 D3): knex's
-   * schema builder cannot express an expression key part, so the CREATE is
-   * spelled out. SQLite and Postgres take the function call as a key part
-   * directly; MySQL requires functional key parts to be parenthesized.
+   * Raw DDL for a unique index with a NULL-safe key part (ADR-0120 D1, D3):
+   * knex's schema builder has no expression key part, so the CREATE is spelled
+   * out. MySQL wants a functional key part in parentheses.
    *
-   * On a MySQL that predates functional key parts (< 8.0.13) or MariaDB, the
-   * expression form is rejected — degrade to the BARE composite so non-NULL
-   * rows keep their constraint, and say at `error` level exactly what is not
-   * enforced (the NULL-organization bucket) and what fixes it. A silent bare
-   * fallback would re-open #5030 unnamed; failing the boot would brick every
-   * such deployment for every unique field. The drift differ keeps reporting
-   * the tightening for the day the server is upgraded.
+   * MySQL < 8.0.13 and MariaDB refuse the expression form. A `'company'` key
+   * then goes into a generated column; where that fails too it is not built and
+   * is said at `error`. An organization key degrades to the BARE composite, so
+   * non-NULL rows keep their constraint, and `error` says what is not enforced
+   * and what fixes it: a silent fallback would re-open #5030, and failing the
+   * boot would brick every such deployment. The differ keeps reporting it.
    */
   protected createNullSafeUniqueIndex(
     tableName: string,
@@ -6341,6 +6339,7 @@ export class SqlDriver implements IDataDriver {
     const readIsMysql = () => this.isMysql;
     const readKnex = () => this.knex;
     const host: ThisParameterType<typeof createNullSafeUniqueIndex> = {
+      createHashShadowUniqueIndex: (...a) => this.createHashShadowUniqueIndex(...a),
       get isMysql() { return readIsMysql(); },
       get knex() { return readKnex(); },
       logDurabilityFailure: (...a) => this.logDurabilityFailure(...a),

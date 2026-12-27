@@ -744,12 +744,6 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   // The in-page preview (objectstack#36442): the row whose name was clicked,
   // and the rows as the dialog's set, so previous / next walk the list.
   const [previewIndex, setPreviewIndex] = React.useState<number | null>(null);
-  const previewFiles: FilePreviewItem[] = rows.map((row) => ({
-    id: row.file_id,
-    name: row.file_name || row.file_id,
-    mimeType: row.mime_type ?? undefined,
-    size: row.size ?? undefined,
-  }));
   const previewSignedUrl = React.useCallback(
     async (file: FilePreviewItem): Promise<string> => {
       const row = rows.find((r) => r.file_id === file.id);
@@ -814,6 +808,13 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     if (!row.created_at || Number.isNaN(new Date(row.created_at).getTime())) return '';
     return formatDate(row.created_at, undefined, { locale: displayLocale });
   };
+  const previewFiles: FilePreviewItem[] = rows.map((row) => ({
+    id: row.file_id,
+    name: row.file_name || row.file_id,
+    mimeType: row.mime_type ?? undefined,
+    size: row.size ?? undefined,
+    detail: [uploaderOf(row), whenOf(row)].filter(Boolean).join(' · ') || undefined,
+  }));
   // A drop anywhere on the panel uploads, like 「+ 上传」. While files are
   // uploading the Upload button is disabled and a drop is taken (so the browser
   // does not open the file) but not uploaded, and no drop hint is offered.

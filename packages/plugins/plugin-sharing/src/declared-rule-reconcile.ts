@@ -467,7 +467,7 @@ const COMBINATORS: ReadonlySet<string> = new Set(['$and', '$or', '$not']);
  * the combinators are descended; any other `$` key is an operator whose value
  * is a comparand, not a condition, so nothing inside it is read as a name.
  */
-function filterFieldNames(filter: unknown, out = new Set<string>()): Set<string> {
+export function filterFieldNames(filter: unknown, out = new Set<string>()): Set<string> {
   if (Array.isArray(filter)) {
     for (const member of filter) filterFieldNames(member, out);
     return out;
