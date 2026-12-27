@@ -170,9 +170,9 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: 'is the token\'s bound slot still on the slate (ADR-0043 invalidation)',
   },
-  "approval-service/approver-reresolution.ts · lookUpAgain · pending.filter((slot) => !slot.includes(':') && !byHand.has(slot))": {
+  "approval-service/approver-reresolution.ts · lookUpAgain · pending.filter((slot) => !slot.includes(':') && !byHand.has(slot) && !origins?.[slot]?.some((ref) => askedThere.has(ref)))": {
     role: 'slot-vs-slot',
-    why: '[ADR-0117 D6] partitions the slate by shape and by who was handed a slot; no caller identity is involved',
+    why: '[ADR-0117 D6] partitions the slate by shape, by who was handed a slot and by the entry that asked; no caller identity is involved',
   },
   'approval-service/approver-reresolution.ts · lookUpAgain · pending.filter((slot) => !open.slots.has(slot) || slot in fresh)': {
     role: 'slot-vs-slot',

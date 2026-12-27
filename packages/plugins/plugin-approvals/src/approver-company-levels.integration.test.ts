@@ -105,10 +105,11 @@ async function boot(units: Unit[], posts: Record<string, Array<[user: string, un
   };
   for (const [position, held] of Object.entries(posts)) for (const [user, at] of held) await post(position, user, at);
 
+  const tenancy = { posture: 'group' };
   const errors: any[] = [];
   const emits: any[] = [];
   const svc = new ApprovalService({
-    engine: engine as any, tenancyPosture: () => 'group',
+    engine: engine as any, tenancyPosture: () => tenancy.posture,
     logger: { info() {}, warn() {}, debug() {}, error: (...args: any[]) => { errors.push(args); } } as any,
   });
   svc.attachMessaging({ emit: async (event: any) => { emits.push(event); } } as any);
@@ -135,7 +136,7 @@ async function boot(units: Unit[], posts: Record<string, Array<[user: string, un
   const actions = (id: string, action: string): Promise<any[]> =>
     engine.find('sys_approval_action', { where: { request_id: id, action }, ...SYS });
   const seen = async (ctx: any) => (await svc.listRequests({ status: 'pending' }, ctx)).map((r) => r.id).sort();
-  return { engine, svc, insert, unit, post, deal, open, stored, actions, seen, errors, emits, lookUp: positionStepSourceOf(svc) };
+  return { engine, svc, insert, unit, post, deal, open, stored, actions, seen, errors, emits, tenancy, lookUp: positionStepSourceOf(svc) };
 }
 type Rig = Awaited<ReturnType<typeof boot>>;
 
@@ -405,6 +406,8 @@ describe('the steps pending when the second company starts to count', () => {
   });
 });
 
+// Only the `group` posture opens a step on such an entry, and a deployment can no
+// longer ask for it: what is left are requests opened before.
 describe('an entry that names another organization', () => {
   const approve = { decision: 'approve' } as any;
   const NAMED = { type: 'user', value: 'u_named' };
@@ -436,6 +439,7 @@ describe('an entry that names another organization', () => {
       expect((await rig.stored(request.id)).slate, key).toEqual(['position:mgr', key === 'beside its own' ? 'm_b' : 'u_named'].sort());
       one ??= (await counted(), await counted());
     }
+    rig.tenancy.posture = 'isolated';
     expect(await rig.seen(inA)).toEqual([...ids].sort());
     // …for the reads one request takes: the pages, not the requests.
     expect(await counted()).toEqual({ count: ids.length, reads: one!.reads });
@@ -451,6 +455,7 @@ describe('an entry that names another organization', () => {
     }
 
     // The organization named by its own slug is no other one: the record's company decides.
+    rig.tenancy.posture = 'group';
     const own = await rig.open('own', 'coB', [NAMED, GROUPS('plant', 'only_a')]);
     expect((await rig.stored(own.id)).slate).toEqual(['position:only_a', 'u_named']);
     expect(await rig.svc.getRequest(own.id, as('m_a', ['only_a']))).toBeNull();
@@ -475,12 +480,17 @@ describe('an entry that names another organization', () => {
     const both = await rig.open('d2', 'coB', [...POSITION('mgr'), GROUPS()]);
     const slot = await rig.open('d3', 'coB', [...POSITION('only_a'), GROUPS('$root', 'dir')]);
     await rig.post('dir', 'm_a', 'deptA');
+    // A person asked for both positions stays, by the one of the group.
+    await rig.insert('sys_user_position', { user_id: 'a_only', position: 'cfo', organization_id: 'org_g' });
+    const two = await rig.open('d4', 'coB', [...POSITION('only_a'), GROUPS('$root', 'cfo')]);
     // They stay with the request they were asked on, their post in the group lost since.
     await rig.engine.delete('sys_user_position', { where: { id: post.id }, ...SYS } as any);
+    rig.tenancy.posture = 'isolated';
     await rig.engine.update('sys_business_unit', { id: 'coA', kind: 'company' }, SYS);
-    expect(await rig.lookUp()).toMatchObject({ failed: 0 });
+    expect(await rig.lookUp()).toEqual({ resolved: 4, changed: 2, failed: 0 });
     expect((await rig.stored(only.id)).slate).toEqual(['u_named']);
     expect((await rig.stored(both.id)).slate).toEqual(['m_b', 'u_named']);
+    expect(new Set((await rig.stored(two.id)).slate)).toEqual(new Set(['a_only']));
     // Nobody is left of its own organization's entry: the administrators, beside the slot.
     expect((await rig.stored(slot.id)).slate).toEqual(['position:dir', 'u_boss']);
     expect((await rig.svc.decide(slot.id, approve, as('m_a', ['dir']))).request.status).toBe('approved');

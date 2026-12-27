@@ -630,14 +630,18 @@ record, and the node's `onEmptyApprovers` decides, as in
   `position` decision output, a hand-off to a `position:<name>`, and a
   `position:<name>` slot. A holder of another company is not shown such a slot
   and cannot decide it.
-- An entry that names another [`organization`](#cross-org-approvers) keeps asking
-  every holder there.
+- An entry that names another [`organization`](#cross-org-approvers), on a request
+  that is still open, is not looked up by company. A `position:<name>` slot it left
+  stays open to every holder in the request's organization, also where the step
+  names the same position for this organization. A slot handed to that position by
+  hand goes by the record's company.
 
 **Steps that are waiting when the second company is added** are looked up again as
 the company is saved, or at the first start of this version for an organization
 that has several already. Whoever the record's company does not lead to leaves the
 request and stops reading its record. A recorded approval, a slot handed to someone
-by hand and a slot another entry names stay. If nobody is left, the step goes to
+by hand, a slot another entry names and a slot an entry for another organization
+left stay. If nobody is left, the step goes to
 its `fallbackApprovers` where it declares `onEmptyApprovers: 'fallback'`, and
 otherwise to the organization's administrators, `auto_approve` and `fail` included:
 a waiting request is never approved or ended by a change to the companies. The

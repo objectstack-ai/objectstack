@@ -19,10 +19,15 @@
  * them, and so does a slot any other approver of the step names. A
  * `position:<p>` slot on a slate names the position and no person: the doors
  * read it by the record's company (`ApproverHolders.positionSlotsOpenTo`), so
- * it is left as it is. A person asked by an entry that names another
- * organization stays too, and so does the slot such an entry left (ADR-0105 D9).
- * After an escalation that handed the step to a position, that position is the
- * one looked up.
+ * it is left as it is. After an escalation that handed the step to a position,
+ * that position is the one looked up.
+ *
+ * An entry that names another organization (ADR-0105 D9) is not looked up: the
+ * companies of this one say nothing of it, and a deployment may no longer offer
+ * the lookup it was opened with. Whom it asked stays, and so does the slot it
+ * left. Where the step names the same position in both organizations, a recorded
+ * origin does not say which entry asked, so whoever holds it in this one is
+ * looked up and everyone else stays.
  *
  * A slate left with no person goes to the step's `fallbackApprovers` where it
  * declares `onEmptyApprovers: 'fallback'`, and to the organization's
@@ -118,26 +123,29 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any): Promise<NewSlate> 
   }) ?? [];
   const approved = new Set(acts.filter((a) => a.action === 'approve').map((a) => String(a.acted_as ?? '')));
   const byHand = new Set(acts.filter((a) => a.action === 'reassign').map((a) => String(a.reassign_to ?? '')));
-  const people = pending.filter((slot) => !slot.includes(':') && !byHand.has(slot));
 
   const declared = stepApproversOf(cfg);
-  // [ADR-0105 D9] The positions looked up in another organization: the companies of this one say nothing of them.
-  const placed = [...declared.approvers, ...declared.fallback].filter(({ position, organization }) => position && organization);
-  const elsewhere = org ? await deps.holders.organizationsElsewhere(org, placed.map(({ organization }) => organization!)) : new Set<string>();
-  const crossing = placed.filter(({ organization }) => elsewhere.has(organization!));
+  const entries = [...declared.approvers, ...declared.fallback];
+  const named = entries.flatMap(({ organization }) => organization ?? []);
+  const elsewhere = org ? await deps.holders.organizationsElsewhere(org, named) : new Set<string>();
+  const crossing = new Set(entries.filter(({ organization }) => organization && elsewhere.has(organization)));
+  /** The positions named in another organization, and those named in this one. */
+  const there = new Set([...crossing].flatMap(({ position }) => position ?? []));
+  const here = new Set(entries.flatMap((entry) => (crossing.has(entry) ? [] : entry.position ?? [])));
+  const askedThere = new Set([...there].filter((position) => !here.has(position)).map((position) => approverOriginRef('position', position)));
 
-  /** Of `specs`, those naming a position of this organization with a slot nobody acted on, and those slots. `across` stand beside them. */
   const origins = cfg[APPROVER_ORIGINS_SNAPSHOT_KEY] as Record<string, string[]> | undefined;
-  const openIn = async (specs: readonly StepApprover[], across: readonly StepApprover[] = []): Promise<{ specs: StepApprover[]; slots: Set<string> }> => {
+  const people = pending.filter((slot) => !slot.includes(':') && !byHand.has(slot) && !origins?.[slot]?.some((ref) => askedThere.has(ref)));
+
+  /** Of `specs`, those naming a position of this organization with a slot nobody acted on, and those slots. */
+  const openIn = async (specs: readonly StepApprover[]): Promise<{ specs: StepApprover[]; slots: Set<string> }> => {
     const open = { specs: [] as StepApprover[], slots: new Set<string>() };
     for (const entry of specs) {
-      if (!entry.position || !people.length || across.includes(entry)) continue;
+      if (!entry.position || !people.length || crossing.has(entry)) continue;
       const ref = approverOriginRef('position', entry.position);
-      // A recorded origin does not say in which organization the position was looked up: whoever is asked there stays.
-      const same = across.filter(({ position }) => position === entry.position).map(({ spec }) => spec);
-      const stay = same.length ? await deps.resolver.expandApprovers({ approvers: same }, undefined, org, { now: deps.now().getTime() }) : [];
-      const holders = origins && entry.recordsOrigin && !same.length ? undefined : await deps.holders.expandPositionUsers(entry.position, org);
-      const slots = people.filter((slot) => !stay.includes(slot) && (holders ? holders.includes(slot) : !!origins?.[slot]?.includes(ref)));
+      const told = origins && entry.recordsOrigin && !there.has(entry.position);
+      const holders = told ? undefined : await deps.holders.expandPositionUsers(entry.position, org);
+      const slots = people.filter((slot) => (holders ? holders.includes(slot) : !!origins?.[slot]?.includes(ref)));
       if (slots.length) open.specs.push(entry);
       for (const slot of slots) open.slots.add(slot);
     }
@@ -155,8 +163,8 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any): Promise<NewSlate> 
     open = await openIn(step);
     if (open.slots.size < people.length) open = { specs: [], slots: new Set() };
   }
-  if (!open.specs.length) open = await openIn(step = declared.approvers, crossing);
-  if (!open.specs.length) open = await openIn(step = declared.fallback, crossing);
+  if (!open.specs.length) open = await openIn(step = declared.approvers);
+  if (!open.specs.length) open = await openIn(step = declared.fallback);
   if (!open.specs.length) return unchanged;
 
   // Everyone the step names now, position by position by the record's company.
@@ -179,7 +187,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any): Promise<NewSlate> 
   const looked = await slateOf(open.specs.map(({ spec }) => spec));
   const others = [...open.slots].every((slot) => looked.slate.includes(slot))
     ? { slate: [], groups: {} as Record<string, string[]> }
-    : await slateOf(step.filter((entry) => !open.specs.includes(entry)).map(({ spec }) => spec));
+    : await slateOf(step.filter((entry) => !open.specs.includes(entry) && !crossing.has(entry)).map(({ spec }) => spec));
 
   /** The new slots with the groups they count for. */
   let fresh: Record<string, string[]> = {};
@@ -196,7 +204,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any): Promise<NewSlate> 
     // Everyone found has approved: the step still waits for a decision, so they are asked again.
     let found = { slate: looked.slate.filter((slot) => approved.has(slot)), groups: looked.groups };
     if (!slateNamesAPerson(found.slate) && cfg.onEmptyApprovers === 'fallback') {
-      found = await slateOf(declared.fallback.map(({ spec }) => spec));
+      found = await slateOf(declared.fallback.filter((entry) => !crossing.has(entry)).map(({ spec }) => spec));
     }
     if (!slateNamesAPerson(found.slate)) {
       const administrators = await deps.holders.organizationAdministrators(org);
