@@ -473,8 +473,7 @@ export async function resolveDecisionSegmentContext(
     run: SuspendedRun,
     signal: ResumeSignal,
 ): Promise<AutomationContext> {
-    // Marked before the currency is read: a failed read is noted against the context object, and a later copy loses the note.
-    return withTenantCurrency.call(this, markResumed(withoutStoredPosts(await deciderSegmentContext.call(this, run, signal), run.context)));
+    return withTenantCurrency.call(this, withoutStoredPosts(await deciderSegmentContext.call(this, run, signal), run.context));
 }
 
 /**
@@ -2520,7 +2519,9 @@ export async function resumeInternal(
         // suspension is consumed and leave it consumed with no continuation;
         // the persisted `run.context` is left as it was, and the repair
         // journal therefore still snapshots the pause exactly as it parked.
-        let segmentContext = await this.resolveDecisionSegmentContext(run, signal);
+        // Marked as resumed ahead of it: what it notes about the context, it
+        // notes against the object it answers, and a later copy loses that.
+        let segmentContext = await this.resolveDecisionSegmentContext({ ...run, context: markResumed(run.context) }, signal);
 
         // [ADR-0162 Execution item 7] A run parked before the engine stamped
         // root runs carries no stamp: it gets its root run and its record run
