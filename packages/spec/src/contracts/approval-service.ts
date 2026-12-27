@@ -1044,18 +1044,19 @@ export interface ApprovalActionRow {
  *  - `not_landed`: the write ran and the field still does not hold its prior
  *    value (a `readonlyWhen` that holds drops the value without refusing).
  *
- * A number, its unit or currency and the other numbers in it are one group,
- * which goes back whole or stays whole (R4's amendment). When it stays, each
- * field named for it carries the group's one reason, also a field that could go
- * back by itself:
+ * Where a number's unit or currency has to go back, or somebody changed it while
+ * the request was pending, the number, that field and the other numbers in it
+ * are one group, which goes back whole or stays whole (R4's amendment). When it
+ * stays, each field named for it carries the group's one reason, also a field
+ * that could go back by itself:
  *  - `moved`: one of them was changed, or no request read a value to go back to
  *    in that unit;
  *  - `closed_value`: one would have to be written to a closed value, or the
  *    engine refuses the unit or currency;
  *  - `not_landed`: one of them is locked, and nothing of the group was written.
  *
- * A number that is decided by itself is a `closed_value` too where the engine
- * refuses its unit or currency.
+ * Where the unit or currency holds its value, each number is decided by itself,
+ * and is a `closed_value` too where the engine refuses its unit or currency.
  */
 export const APPROVAL_RESTORE_SKIP_REASONS = ['moved', 'closed_value', 'not_landed'] as const;
 
