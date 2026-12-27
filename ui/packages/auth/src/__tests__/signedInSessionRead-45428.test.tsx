@@ -3,6 +3,7 @@
  * what the server puts on the session. The provider reads the session once
  * after it, so the screen watermark is there without a reload.
  */
+import { useEffect } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { AuthProvider } from '../AuthProvider';
@@ -14,11 +15,12 @@ const SERVED: AuthClientSession = { token: 't1', activeOrganizationId: 'org_a', 
 
 let auth: ReturnType<typeof useAuth>;
 function Probe() {
-  auth = useAuth();
+  const current = useAuth();
+  useEffect(() => { auth = current; });
   return (
     <>
-      <output data-testid="user">{auth.user?.id ?? ''}</output>
-      <output data-testid="mark">{auth.session?.screenWatermark?.account ?? ''}</output>
+      <output data-testid="user">{current.user?.id ?? ''}</output>
+      <output data-testid="mark">{current.session?.screenWatermark?.account ?? ''}</output>
     </>
   );
 }

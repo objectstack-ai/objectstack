@@ -113,7 +113,7 @@ describe('the watermark tile', () => {
   it('prints markup and control characters in a name as text', () => {
     const svg = screenWatermarkSvg({ who: `</text><script>"A&B"\u0007 \ud800`, when }, false);
     expect(svg).toContain('&lt;/text&gt;&lt;script&gt;&quot;A&amp;B&quot;');
-    expect(svg).not.toMatch(/<script|\u0007|\ud800/);
+    for (const raw of ['<script', '\u0007', '\ud800']) expect(svg).not.toContain(raw);
     expect(() => encodeURIComponent(svg)).not.toThrow();
   });
 

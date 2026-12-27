@@ -44,11 +44,10 @@ function textWidth(text: string): number {
 
 const XML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' };
 
-/** Names are typed by people: markup in one is text, and a control character would void the whole image. */
+/** Names are typed by people: markup in one is text, and a control character or half a surrogate pair would void the whole image. */
 function xmlText(text: string): string {
   return text
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, ' ')
+    .replace(/[\p{Cc}\p{Cs}\ufffe\uffff]/gu, ' ')
     .replace(/[&<>"']/g, (character) => XML_ESCAPES[character]);
 }
 
