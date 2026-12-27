@@ -51,7 +51,8 @@
  * save writes run a second time, with their first effects rolled back; one
  * that reaches what no rollback takes back keeps the rows one by one
  * ({@link WriteBeside}). Not asked: a hook in code on every object, and what
- * the platform's own hooks do on its own objects.
+ * the platform's own hooks do on its own objects: a `sys_` one, and one of a
+ * kernel package under another name (`ai_conversations`).
  */
 
 import type { InsertRowListenersOptions } from '@objectstack/spec/contracts';
@@ -139,7 +140,7 @@ function aRepeatIsSeen(writes: readonly WriteBeside[], reads: RowsTogetherReads)
   }
   return others && WRITE_EVENTS.some((event) => reads.hooksOn(event).some((entry) => (entry.meta
     ? repeatIsSeen(entry.meta as Partial<Hook>, event)
-    : !entry.accessReads && [entry.object ?? []].flat().some((name) => name !== '*' && !name.startsWith('sys_')))));
+    : !entry.accessReads && [entry.object ?? []].flat().some((name) => name !== '*' && !reads.isPlatformObject(name)))));
 }
 
 /** What {@link rowsSavedTogether} reads of the engine. */
@@ -148,6 +149,8 @@ export interface RowsTogetherReads extends Pick<RollUpReads, 'descriptorsOf' | '
   readByRules(except?: ReadonlySet<string>): ReadonlySet<string>;
   /** Is a middleware registered for `object` by name? */
   hasOwnMiddleware(object: string): boolean;
+  /** Is `object` the platform's own: a `sys_` name, or one a kernel package registers? */
+  isPlatformObject(object: string): boolean;
 }
 
 /** Could this app's hook tell a row stored by itself from one stored with others? */
