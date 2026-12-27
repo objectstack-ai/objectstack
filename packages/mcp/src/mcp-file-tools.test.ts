@@ -410,6 +410,20 @@ describe('read_file', () => {
     expect(result.content[1]).toEqual({ type: 'text', text: 'hello' });
   });
 
+  it('[#46121] a file with no download link never tells the reader to download it', async () => {
+    const bridge = fullBridge();
+    bridge.next = { name: 'a.zip', mimeType: 'application/zip', bytes: new Uint8Array([1, 2]), download: null };
+    const unreadable = await callTool(runtime, bridge, 'read_file', { objectName: 'claim', recordId: 'c1', field: 'policy' });
+    expect(factsOf(unreadable)).toMatchObject({
+      content: 'none', download: null,
+      note: expect.stringMatching(/Open the record in the app to see the file; it has no download link here\.$/),
+    });
+    expect(JSON.stringify(unreadable)).not.toMatch(/with the link instead/);
+    bridge.next = { bytes: new Uint8Array(Buffer.from('hello')), download: null };
+    const text = await callTool(runtime, bridge, 'read_file', { objectName: 'claim', recordId: 'c1', field: 'policy' });
+    expect(text.content[1]).toEqual({ type: 'text', text: 'hello' });
+  });
+
   it('names a file within a multi-file field, or an attachment, as the caller named it', async () => {
     const bridge = fullBridge();
     bridge.next = { bytes: new Uint8Array(Buffer.from('x')) };
