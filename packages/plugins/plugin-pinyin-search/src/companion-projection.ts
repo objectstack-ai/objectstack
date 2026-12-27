@@ -205,6 +205,8 @@ export function readCompanionPage(
 /**
  * Fill (or, with `force`, recompute) the companion of the rows of one page,
  * counting into `out`. A row whose update fails is skipped and reported.
+ * With `signal`, the page itself can be cut: once aborted no further row is
+ * written, and if one was left that needs it, `out.aborted` says so.
  */
 export async function fillCompanions(
   engine: MinimalEngine,
@@ -212,14 +214,19 @@ export async function fillCompanions(
   sources: string[],
   rows: any[],
   out: CompanionObjectWalk,
-  force: boolean | undefined,
+  options: { force?: boolean; signal?: AbortSignal },
   logger?: MinimalLogger,
 ): Promise<void> {
+  const { force, signal } = options;
   const fields = ['id', ...sources, SEARCH_COMPANION_FIELD];
   out.scanned += rows.length;
   for (const row of rows) {
     if (row?.id == null) continue;
     if (!needsWrite(row, sources, force)) continue;
+    if (signal?.aborted) {
+      out.aborted = true;
+      return;
+    }
     try {
       // [#25634] The walk now runs while the server takes writes, so a
       // row renamed after its page was read must not get the OLD name's
@@ -290,7 +297,7 @@ export async function walkCompanionObject(
   try {
     for await (const rows of walk.pages()) {
       out.pages++;
-      await fillCompanions(engine, schema, sources, rows, out, options.force, logger);
+      await fillCompanions(engine, schema, sources, rows, out, { force: options.force }, logger);
 
       const last = rows[rows.length - 1]?.id;
       if (last != null && out.skipped === 0) await options.onPlace?.(String(last));

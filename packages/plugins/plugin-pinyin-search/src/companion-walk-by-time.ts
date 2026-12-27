@@ -27,12 +27,18 @@
  *    window is closed at both ends, which is what keeps the plan right without
  *    statistics: however wrong the guess, the work is bounded by the window.
  *    It narrows when its first page comes back full and widens when it is
- *    sparse. The last one has no upper end, so a row dated in the future is in it.
+ *    sparse. The windows end where the clock stood when the leg began; the last
+ *    one starts there and has no upper end, so a row dated in the future is in
+ *    it. That one is never narrowed: no width would leave those rows out.
  * 2. **`updated`**: rows created before the watermark, or with no `created_at`,
  *    and written since. Nothing indexes `updated_at`, so a page reads the table;
  *    it is ordered by `updated_at` because no index offers that order, which
  *    leaves the planner no wrong turn, and its pages are larger. When nothing
  *    old was written it is one page that answers no row.
+ *
+ * A page of the second leg can hold thousands of rows to fill, so a stop is
+ * noticed between two rows. A page cut that way reports no place: the next walk
+ * reads it again, and the rows already filled are no longer in it.
  *
  * Together they cover every row the `id` walk asks for: `updated_at` at or
  * after the watermark, `__search` null, whatever its `created_at` says.
@@ -119,12 +125,14 @@ async function walkCreated(
   const pageSize = options.batchSize;
   let from = Date.parse(options.place?.leg === 'created' ? options.place.from : options.since);
   let width = FIRST_WINDOW_MS;
+  // Read once: an end that moved with the clock would never be reached by a
+  // window that keeps narrowing.
+  const end = options.now().getTime();
 
   for (;;) {
-    const now = options.now().getTime();
-    const last = from + width > now;
-    const range = last ? { $gte: iso(from) } : { $gte: iso(from), $lt: iso(from + width) };
-    const span = last ? Math.max(1, now - from) : width;
+    const last = from >= end;
+    const to = Math.min(from + width, end);
+    const range = last ? { $gte: iso(from) } : { $gte: iso(from), $lt: iso(to) };
     const walk = keysetWalk<any>((q) => readCompanionPage(engine, schema, sources, q), {
       pageSize,
       where: { $and: [{ [CREATED]: range }, { [SEARCH_COMPANION_FIELD]: null }] },
@@ -137,22 +145,22 @@ async function walkCreated(
       // More than a page in here, and every page would read the whole window:
       // look again through a narrower one. One millisecond is the narrowest,
       // the grain a filter compares at.
-      if (rows === 0 && page.length === pageSize && span > 1) {
+      if (!last && rows === 0 && page.length === pageSize && to - from > 1) {
         tooFull = true;
         break;
       }
       rows += page.length;
-      await fillCompanions(engine, schema, sources, page, out, undefined, logger);
+      await fillCompanions(engine, schema, sources, page, out, { signal: options.signal }, logger);
       if (options.signal?.aborted) {
         out.aborted = true;
         return;
       }
     }
     if (tooFull) {
-      width = Math.max(1, Math.floor(span / 4));
+      width = Math.max(1, Math.floor((to - from) / 4));
     } else {
       if (last) return;
-      from += width;
+      from = to;
       if (rows < pageSize / 2) width *= 2;
       if (out.skipped === 0) await options.onPlace?.({ leg: 'created', from: iso(from) });
     }
@@ -193,7 +201,8 @@ async function walkUpdated(
       limit,
     }, [UPDATED]);
     out.pages++;
-    await fillCompanions(engine, schema, sources, page, out, undefined, logger);
+    await fillCompanions(engine, schema, sources, page, out, { signal: options.signal }, logger);
+    if (out.aborted) return;
 
     const end = page[page.length - 1];
     if (page.length === limit) {

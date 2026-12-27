@@ -502,6 +502,49 @@ describe('#46336 the walk since the last completed one', () => {
     expect(narrowest).toBe(1);
   });
 
+  it('ends when more than a page of rows is dated in the future, while the clock runs', async () => {
+    const future = Array.from({ length: 35 }, (_, i) => ({
+      id: `f${String(i).padStart(3, '0')}`, title: '李娜', created: at(90_000 + i), updated: at(30),
+    }));
+    const { fixture, pass } = await open([...minutely(5, 5, 'new'), ...future]);
+    let clock = Date.parse(NOW);
+    const abort = new AbortController();
+    fixture.afterFind = () => {
+      clock += 5;
+      // A walk that does not end is stopped here, and reported as cut off.
+      if (fixture.asked.length > 200) abort.abort();
+    };
+    const result = await pass({ now: () => new Date(clock), signal: abort.signal });
+    expect(result).toMatchObject({ aborted: false, scanned: 40, updated: 35 });
+    expect((await readReceipt(fixture)).details.unfinished).toBeUndefined();
+  });
+
+  it.each([
+    // One page of each leg: fewer rows than a batch, so no window narrows, and a
+    // whole page of older rows, which would report its end as the place.
+    ['created', 8, { created: at(20), updated: at(20) }],
+    ['updated', 10 * BATCH, { created: at(-1000), updated: at(20) }],
+  ])('a stop inside a page of the %s leg ends it after the row in hand, and the next pass fills the rest', async (leg, count, times) => {
+    const rows = Array.from({ length: count }, (_, i) => ({ id: `r${i}`, title: '李娜', ...times }));
+    const { fixture, pass } = await open(rows);
+    const abort = new AbortController();
+    const update = fixture.engine.update.bind(fixture.engine);
+    let filled = 0;
+    (fixture.engine as any).update = async (object: string, ...rest: any[]) => {
+      const answer = await (update as any)(object, ...rest);
+      if (object === PROBE && ++filled === 3) abort.abort();
+      return answer;
+    };
+    expect(await pass({ signal: abort.signal })).toMatchObject({ aborted: true, recorded: true, updated: 3 });
+    // The place, if there is one, is before the page that was cut.
+    const { place } = (await readReceipt(fixture)).details.unfinished[PROBE];
+    expect(place.leg).toBe('created');
+    if (leg === 'created') expect(Date.parse(place.from)).toBeLessThanOrEqual(Date.parse(at(20)));
+
+    expect(await pass()).toMatchObject({ aborted: false, updated: count - 3 });
+    for (const { id } of rows) expect((await fixture.row(id))?.__search).toBe('lina ln');
+  });
+
   it('goes on from the window a cut-off walk reached, then reads what was written since it started', async () => {
     const { fixture, pass, cutOff } = await open([...minutely(100, 5, 'new')]);
     const first = await cutOff((q) => q.ids.includes('new0050'));
