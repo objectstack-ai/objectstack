@@ -108,7 +108,7 @@ M3 adds this one savepoint there and no other. A hook body has a savepoint of it
 
 - one update of a record, a list of 200 updates, the same list inside one transaction of the caller's, and one bulk update of 2,000 rows; and one insert, to show it unchanged;
 - each without M3's hook and with it, beside the hooks a default stack binds, on an eligible object and on an object with no such field, on each database that stores unit rows;
-- the list inside the caller's transaction with the audit plugin bound, because there each update runs in a savepoint and the rows about it are written one at a time;
+- with the audit plugin bound, the two runs where the rows about a write no longer wait for the end of the transaction and are written one at a time: the list inside the caller's transaction, where each update runs in a savepoint; and the bulk update on an object that also has a blocking hook declared in metadata, where every hook body runs in a savepoint once a hook has asked for the unit;
 - two writers that update at once on SQLite, where a unit holds the one connection through every hook of the write (`packages/objectql/src/engine-update.ts`).
 
 The maintainer sets the bound from it (O1 proposes 5% of the median write, with no measurement behind the figure).
