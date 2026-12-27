@@ -439,6 +439,18 @@ export interface IFileAccessDelegate {
      * throw is treated as a denial too, since authorization must fail closed.
      */
     authorizeFileRead(recordId: string, context: unknown): Promise<boolean>;
+
+    /**
+     * [#46121] The business record that `recordId` on the delegating object is
+     * about, or `null` when it is about none or that is not known. Asked where
+     * an organization restricts downloads, after `authorizeFileRead` admitted
+     * the caller: whoever may edit that record may download the file, and
+     * anyone else but its uploader only views it. `null` is nobody's to edit.
+     *
+     * Leave it out when the object's rows are about no record: its files are
+     * then downloaded by whoever may read them. A throw refuses the download.
+     */
+    recordOfFileOwner?(recordId: string): Promise<{ object: string; recordId: string } | null>;
 }
 
 // ==========================================

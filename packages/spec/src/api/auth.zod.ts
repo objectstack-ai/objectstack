@@ -228,6 +228,12 @@ export const MePermissionsAuthenticatedResponseSchema = lazySchema(() => z.objec
     + 'or cannot answer, and on the closed body. Read once per session, so a rule that starts routing into a queue '
     + 'later shows here from the next read on.',
   ),
+  fileDownloadsRestricted: z.boolean().optional().describe(
+    'True when the caller\'s organization keeps people who only view a record from downloading its files. '
+    + 'The console then asks `GET /storage/files/:fileId/url` before it offers a download, since the '
+    + 'answer is each file\'s own. Absent when downloads are not restricted, and from the open edition, which offers no '
+    + 'such restriction. It tells the console what to draw; the server decides every download itself.',
+  ),
   hasSeveralCompanies: z.boolean().optional().describe(
     'Whether the caller\'s organization has two or more business units of kind company, a unit that was switched off '
     + 'included. The console shows the company a record belongs to (`owning_company_id`) only when this is true. '

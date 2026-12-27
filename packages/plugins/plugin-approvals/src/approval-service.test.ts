@@ -5813,6 +5813,16 @@ describe('ApprovalService — authorizeFileRead delegate (ADR-0104 D3 wave 2)', 
     expect(await svc.authorizeFileRead(actionId, SYS)).toBe(false);
   });
 
+  it('[#46121] names the record under approval, null for an unknown action, and throws on a failed read', async () => {
+    const engine = makeFakeEngine();
+    const { svc, req, actionId } = await seedDecision(engine);
+    expect(await svc.recordOfFileOwner(actionId)).toEqual({ object: req.object_name, recordId: req.record_id });
+    expect(await svc.recordOfFileOwner('aact_does_not_exist')).toBeNull();
+    expect(await svc.recordOfFileOwner('')).toBeNull();
+    vi.spyOn(engine as any, 'find').mockRejectedValue(new Error('driver down'));
+    await expect(svc.recordOfFileOwner(actionId)).rejects.toThrow();
+  });
+
   it('sys_approval_action declares the delegate, so the storage gate asks the service', async () => {
     const { SysApprovalAction } = await import('./sys-approval-action.object.js');
     expect((SysApprovalAction as any).fileAccessDelegate).toBe('approvals');

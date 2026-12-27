@@ -1472,6 +1472,7 @@
     "api/MePermissionsAnonymousResponse:authenticated",
     "api/MePermissionsAuthenticatedResponse:authenticated",
     "api/MePermissionsAuthenticatedResponse:fields",
+    "api/MePermissionsAuthenticatedResponse:fileDownloadsRestricted",
     "api/MePermissionsAuthenticatedResponse:hasAnyQueue",
     "api/MePermissionsAuthenticatedResponse:hasSeveralCompanies",
     "api/MePermissionsAuthenticatedResponse:objects",

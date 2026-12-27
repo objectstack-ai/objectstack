@@ -10505,6 +10505,28 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
+   * [#46121] `IFileAccessDelegate` — the record a decision attachment's request
+   * is about. Where an organization keeps people who only view a record from
+   * downloading its files, that covers the files filed with its decisions: the
+   * storage service asks who may edit this record. Read as the system, after
+   * {@link authorizeFileRead} admitted the caller. An error propagates, and the
+   * storage service refuses the download on it.
+   */
+  async recordOfFileOwner(actionId: string): Promise<{ object: string; recordId: string } | null> {
+    const requestId = actionId ? await findChildRequestId(this.engine, 'sys_approval_action', actionId) : null;
+    if (!requestId) return null;
+    const [request] = await this.engine.find('sys_approval_request', {
+      where: { id: requestId },
+      fields: ['object_name', 'record_id'],
+      limit: 1,
+      context: SYSTEM_CTX,
+    });
+    return request?.object_name && request.record_id
+      ? { object: String(request.object_name), recordId: String(request.record_id) }
+      : null;
+  }
+
+  /**
    * `ObjectSchemaReadDelegate` — may this caller, whom the object read check
    * refuses, be served the DEFINITION of `sys_approval_request` or
    * `sys_approval_action`? (ADR-0106 as amended by ruling record 6787890900;
