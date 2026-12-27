@@ -36,7 +36,7 @@ metadata:
 
 ## A bundle
 
-Register bundles on the stack; nothing loads a directory.
+Nothing loads a directory.
 
 <!-- os:check -->
 ```typescript
@@ -119,10 +119,11 @@ messages: flat dotted ids; dashboards, metadataForms, settingsCommon
 - A form's `sections` are read before `_sections`, key by key.
 - `columns` is a sibling of `fields`: a `format: 'table'` field's `path`, then a column's
   (`columns: { rows: { email: '邮箱', 'error.message': '原因' } }`).
+  `preflight`: no `title`.
 - `_relatedLists.{list}` is on the parent, for a `relatedLists` entry that authors a `label`;
   one without has no key and shows the child's plural label.
 - A book's pages localize through `doc.translations`.
-- A flow step is keyed under `approvals`, `screens`, else `nodes`.
+- A flow step is keyed under `approvals`, `screens`, or else `nodes`.
   `os i18n check` asks for a technical step (`script`, `http`, `connector_action`,
   `assignment`, `boundary_event`, `*_record`) only where a decision's branch leads to it.
 - An approval's `groups.{group}` is a `group` on its `approvers` or `fallbackApprovers`;
