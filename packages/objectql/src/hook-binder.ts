@@ -28,6 +28,7 @@ import { wrapDeclarativeHook, type HookDiagnosticsLogger } from './hook-wrappers
 import type { HookMetricsRecorder } from './hook-metrics.js';
 import { appAutomationOwnerOf, shippedByPackage, type AppAutomationOwner } from '@objectstack/core';
 import { handlerOwnerPackageId } from './bare-name-one-holder.js';
+import { withheldWhilePackageIsOff } from './hook-package-switch.js';
 
 export interface BindHooksOptions {
   /** Owning package / app id — used for `unregisterHooksByPackage`. */
@@ -390,12 +391,14 @@ export function bindHooksToEngine(
       // the same set the `skipAutomations` opt-out keys on through `meta`
       // below — so its inherited elevation and its `sudo()` carry the
       // app-automation mark (`APP_AUTHORED_HOOK_API`, `hook-run-as.ts`).
-      const wrapped = wrapDeclarativeHook(hook, resolved, {
+      const declared = wrapDeclarativeHook(hook, resolved, {
         logger,
         metrics: opts.metrics,
         appAuthored: true,
         owner: hookOwner(hook, opts.packageId),
       });
+      // [#45495] Outermost: while its package is switched off, the hook does not run.
+      const wrapped = withheldWhilePackageIsOff(engine, hook, opts.packageId, declared, logger);
       const events = Array.isArray(hook.events) ? hook.events : [];
 
       for (const event of events) {

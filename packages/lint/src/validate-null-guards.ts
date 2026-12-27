@@ -36,7 +36,9 @@
  *     default option, not an autonumber, and
  *  3. is not dominated by an explicit `!= null` / `== null` / `isBlank()` test
  *     in the same boolean branch, or (#44269), in a validation rule, by the
- *     `when` of an enclosing `conditional` ({@link enclosingGuardKeys}).
+ *     `when` of an enclosing `conditional` ({@link enclosingGuardKeys}). The
+ *     test has to read the field plainly: one spelled on the optional read
+ *     `record.?<f>` proves nothing ({@link guardedFieldOf}, #44585).
  *
  * `has(x)` deliberately does **not** satisfy (3) — that is the entire point.
  * `has()` over an **undeclared** key is untouched: it never resolves to a
@@ -406,8 +408,6 @@ interface Resolver {
   readonly bare: ReadonlySet<string>;
   /** [#43493] A one-hop read `record.<reference>.<field>` resolves too ({@link hopFieldOf}). Off unless asked for. */
   readonly hops?: boolean;
-  /** [#44269] The optional spelling `record.?<field>` resolves to nothing. Off unless asked for. */
-  readonly plainReads?: boolean;
 }
 
 /** What an operand resolves to; `key` is what a guard is matched on. */
@@ -434,6 +434,18 @@ export interface NullGuardFinding {
    * message; the verdict is the same either way.
    */
   hasOnlyGuard: boolean;
+  /**
+   * [#44585] True when a null test of this operand is spelled on the optional
+   * read (`!isBlank(record.?end_date)`), which guards nothing. Absent
+   * otherwise. Like `hasOnlyGuard`, it only sharpens the message.
+   */
+  optionalTest?: true;
+  /**
+   * [#41981] True when {@link operator} is `-` and the predicate negates this
+   * operand (`-record.x`), whether or not it also subtracts it. A caller that
+   * leaves out a subtraction must still judge the negation.
+   */
+  negated?: boolean;
 }
 
 type AnyNode = { op?: string; args?: unknown };
@@ -465,7 +477,7 @@ function fieldOf(node: unknown, r: Resolver): ResolvedField | null {
     if (typeof name !== 'string' || !r.bare.has(name)) return null;
     return { operand: name, field: name, key: `record.${name}` };
   }
-  if (node.op !== '.' && (node.op !== '.?' || r.plainReads)) return null;
+  if (node.op !== '.' && node.op !== '.?') return null;
   const args = node.args as unknown;
   if (!Array.isArray(args) || args.length < 2) return null;
   const [recv, seg] = args as [unknown, unknown];
@@ -475,6 +487,23 @@ function fieldOf(node: unknown, r: Resolver): ResolvedField | null {
   if (typeof root !== 'string' || !r.roots.includes(root)) return null;
   const operand = `${root}.${seg}`;
   return { operand, field: seg, key: operand };
+}
+
+/**
+ * [#44585] The field a null test proves something about: {@link fieldOf},
+ * without the optional read `record.?<field>`. Measured on the engine, with the
+ * field holding null: `isBlank(record.?a)` is FALSE (the optional itself is not
+ * blank), so `!isBlank(record.?a) && record.a > 1` reaches the operator with
+ * null and faults; `record.?a != null` and `== null` fault themselves, on every
+ * record. An operator's operand still resolves in both spellings, since
+ * `record.?a > 1` faults as well.
+ */
+function guardedFieldOf(node: unknown, r: Resolver): ResolvedField | null {
+  return isOptionalRead(node) ? null : fieldOf(node, r);
+}
+
+function isOptionalRead(node: unknown): boolean {
+  return isNode(node) && node.op === '.?';
 }
 
 /**
@@ -587,11 +616,11 @@ function truthGuards(node: unknown, roots: Resolver): Set<string> {
     case '!=': {
       const [l, r] = (node.args as [unknown, unknown]) ?? [];
       if (isNullLiteral(r)) {
-        const f = fieldOf(l, roots);
+        const f = guardedFieldOf(l, roots);
         return f ? new Set([f.key]) : new Set();
       }
       if (isNullLiteral(l)) {
-        const f = fieldOf(r, roots);
+        const f = guardedFieldOf(r, roots);
         return f ? new Set([f.key]) : new Set();
       }
       return new Set();
@@ -623,11 +652,11 @@ function falseGuards(node: unknown, roots: Resolver): Set<string> {
     case '==': {
       const [l, r] = (node.args as [unknown, unknown]) ?? [];
       if (isNullLiteral(r)) {
-        const f = fieldOf(l, roots);
+        const f = guardedFieldOf(l, roots);
         return f ? new Set([f.key]) : new Set();
       }
       if (isNullLiteral(l)) {
-        const f = fieldOf(r, roots);
+        const f = guardedFieldOf(r, roots);
         return f ? new Set([f.key]) : new Set();
       }
       return new Set();
@@ -647,7 +676,7 @@ function falseGuards(node: unknown, roots: Resolver): Set<string> {
       // `isBlank` DOES prove non-null (it is the stdlib's blank-or-null test).
       if (callName(node) !== 'isBlank') return new Set();
       const [only] = callArgs(node);
-      const f = fieldOf(only, roots);
+      const f = guardedFieldOf(only, roots);
       return f ? new Set([f.key]) : new Set();
     }
     default:
@@ -665,6 +694,24 @@ function collectHasOperands(node: unknown, roots: Resolver, out: Set<string>): v
     }
   }
   for (const child of childNodes(node)) collectHasOperands(child, roots, out);
+}
+
+/** [#44585] Collect the guard key of every null test spelled on the optional read, anywhere in the tree. */
+function collectOptionalTests(node: unknown, roots: Resolver, out: Set<string>): void {
+  if (!isNode(node)) return;
+  const tested: unknown[] = [];
+  if (node.op === '==' || node.op === '!=') {
+    const [l, r] = (node.args as [unknown, unknown]) ?? [];
+    if (isNullLiteral(r)) tested.push(l);
+    if (isNullLiteral(l)) tested.push(r);
+  } else if (callName(node) === 'isBlank') {
+    tested.push(callArgs(node)[0]);
+  }
+  for (const t of tested) {
+    const f = isOptionalRead(t) ? fieldOf(t, roots) : null;
+    if (f) out.add(f.key);
+  }
+  for (const child of childNodes(node)) collectOptionalTests(child, roots, out);
 }
 
 /**
@@ -731,11 +778,13 @@ function unguardedOperands(
 
   const hasOperands = new Set<string>();
   collectHasOperands(ast, top, hasOperands);
+  const optionalTests = new Set<string>();
+  collectOptionalTests(ast, top, optionalTests);
 
   const findings: Array<{ finding: NullGuardFinding; through?: string }> = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, NullGuardFinding>();
 
-  const report = (operandNode: unknown, operator: string, guards: ReadonlySet<string>, roots: Resolver): void => {
+  const report = (operandNode: unknown, operator: string, guards: ReadonlySet<string>, roots: Resolver, negated = false): void => {
     const f = fieldOf(operandNode, roots);
     if (!f) return;
     if (!isNullable(f)) return;
@@ -749,10 +798,22 @@ function unguardedOperands(
     // `packages/rest/src/rest-server.ts`. `\u0000` rather than `\0`, which turns
     // into a legacy-octal-escape error the moment a digit follows it.
     const key = `${f.operand}\u0000${operator}`;
-    if (seen.has(key)) return;
-    seen.add(key);
+    const reported = seen.get(key);
+    if (reported) {
+      if (negated) reported.negated = true;
+      return;
+    }
+    const finding: NullGuardFinding = {
+      operand: f.operand,
+      field: f.field,
+      operator,
+      hasOnlyGuard: hasOperands.has(f.key),
+      ...(optionalTests.has(f.key) ? { optionalTest: true as const } : {}),
+      ...(negated ? { negated } : {}),
+    };
+    seen.set(key, finding);
     findings.push({
-      finding: { operand: f.operand, field: f.field, operator, hasOnlyGuard: hasOperands.has(f.key) },
+      finding,
       ...(f.through !== undefined ? { through: f.through } : {}),
     });
   };
@@ -804,7 +865,7 @@ function unguardedOperands(
       return;
     }
     if (op === '-_') {
-      report(node.args, '-', guards, roots);
+      report(node.args, '-', guards, roots, true);
       visit(node.args, guards, roots);
       return;
     }
@@ -844,6 +905,18 @@ export type NullGuardOutcome =
    * not happen.
    */
   | 'run-fails';
+
+/**
+ * [#44585] Added where the author's own null test is spelled on the optional
+ * read, so the prescription does not read as a test they already wrote.
+ */
+const optionalTestClause = (operand: string): string => {
+  const [root, field] = operand.includes('.') ? operand.split('.') : ['record', operand];
+  return (
+    ` A null test spelled \`${root}.?${field}\` does not guard it: the optional read is not null or blank ` +
+    `when the field is empty. Test \`${root}.${field}\`.`
+  );
+};
 
 const OUTCOME_CLAUSE: Record<NullGuardOutcome, string> = {
   'run-fails':
@@ -886,6 +959,7 @@ export function nullGuardMessage(
     `null, CEL has no \`${finding.operator}\` overload for null, and the whole predicate aborts — ` +
     `${OUTCOME_CLAUSE[outcome]}. ` +
     `The predicate compares a value that is null. ${NULL_GUARD_HINT}` +
+    (finding.optionalTest ? optionalTestClause(finding.operand) : '') +
     (finding.operand.startsWith('previous.') ? PREVIOUS_GUARD_CLAUSE(finding.operand) : '')
   );
 }
@@ -928,6 +1002,8 @@ export interface NullableHopFinding {
   columns: string[];
   /** The reference is a column the platform injects, which the author cannot make required. */
   injected: boolean;
+  /** [#44585] An enclosing `when` tests the reference on the optional read, which guards nothing. Absent otherwise. */
+  optionalTest?: true;
 }
 
 /**
@@ -1045,21 +1121,27 @@ export function nullableReferenceReader(
  * `when` is TRUE, an `otherwise` when it is FALSE, and the proofs of every
  * level down the chain hold together.
  *
- * `plainReads` ([#44269]): a test spelled on the optional read proves nothing.
- * Measured on the engine: `!isBlank(record.?a)` is TRUE for an `a` holding
- * null (the optional itself is not blank), so an operator on `record.a` below
- * it still faults. The operator null guard asks for this.
+ * A test spelled on the optional read proves nothing ({@link guardedFieldOf}):
+ * under `when: !isBlank(record.?a)` the branch runs with `a` empty, so an
+ * operator on `record.a` faults and a hop through it finds no related record.
  */
-export function enclosingGuardKeys(
-  enclosing: readonly EnclosingWhen[],
-  { plainReads = false }: { plainReads?: boolean } = {},
-): Set<string> {
+export function enclosingGuardKeys(enclosing: readonly EnclosingWhen[]): Set<string> {
   const keys = new Set<string>();
-  const r: Resolver = { roots: DEFAULT_RECORD_ROOTS, bare: NO_BARE, hops: true, plainReads };
+  const r: Resolver = { roots: DEFAULT_RECORD_ROOTS, bare: NO_BARE, hops: true };
   for (const { whenSource, branch } of enclosing) {
     const ast = whenSource?.trim() ? parseCelToAst(whenSource) : null;
     if (!ast) continue;
     for (const key of branch === 'then' ? truthGuards(ast, r) : falseGuards(ast, r)) keys.add(key);
+  }
+  return keys;
+}
+
+/** [#44585] The guard keys the enclosing `when`s test on the optional read, for the message alone: none is a proof. */
+export function enclosingOptionalTests(enclosing: readonly EnclosingWhen[]): Set<string> {
+  const keys = new Set<string>();
+  for (const { whenSource } of enclosing) {
+    const ast = whenSource?.trim() ? parseCelToAst(whenSource) : null;
+    if (ast) collectOptionalTests(ast, { roots: DEFAULT_RECORD_ROOTS, bare: NO_BARE }, keys);
   }
   return keys;
 }
@@ -1076,7 +1158,12 @@ export function enclosingGuardKeys(
  */
 export function findUnguardedNullableHops(
   source: string,
-  opts: { nullableReferences: ReadonlyMap<string, HopReference>; presumed?: ReadonlySet<string> },
+  opts: {
+    nullableReferences: ReadonlyMap<string, HopReference>;
+    presumed?: ReadonlySet<string>;
+    /** [#44585] What the enclosing `when`s test on the optional read ({@link enclosingOptionalTests}). */
+    optionalTests?: ReadonlySet<string>;
+  },
 ): Array<NullableHopFinding | NullableHopOperandFinding> {
   if (typeof source !== 'string' || !source.trim() || opts.nullableReferences.size === 0) return [];
   const analysis = analyzeRelationshipTraversals(source, 'record');
@@ -1087,7 +1174,12 @@ export function findUnguardedNullableHops(
   const findings: Array<NullableHopFinding | NullableHopOperandFinding> = [];
   for (const [field, columns] of analysis.traversals) {
     if (refusedWhole(field) || !referenceUnguarded(field)) continue;
-    findings.push({ field, columns: [...columns].sort(), injected: opts.nullableReferences.get(field)!.injected });
+    findings.push({
+      field,
+      columns: [...columns].sort(),
+      injected: opts.nullableReferences.get(field)!.injected,
+      ...(opts.optionalTests?.has(`record.${field}`) ? { optionalTest: true as const } : {}),
+    });
   }
   const targetOf = (f: { through?: string }) =>
     f.through === undefined || refusedWhole(f.through) ? undefined : opts.nullableReferences.get(f.through)?.target;
@@ -1164,6 +1256,7 @@ export function nullableHopMessage(
     `\`record.${field} != null && ...\` reads \`${field}\` both as a value and through the relationship, which is ` +
     `refused on every write. To skip the rule while \`${field}\` is empty, make it the \`then\` of a \`conditional\` ` +
     `rule whose \`when\` is \`record.${field} != null\`.` +
+    (finding.optionalTest ? optionalTestClause(`record.${field}`) : '') +
     (finding.injected ? '' : ` To refuse an empty \`${field}\`, make \`${field}\` required (\`required: true\`).`) +
     ` ${keeps}${reach}`
   );

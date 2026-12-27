@@ -50,7 +50,7 @@ import { PREFLIGHT_AUDIT_CODE, withPendingAudit } from './protocol-audit-entry.j
 import type { PublishMetaItemRequest } from './protocol-door-requests.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { besideOwnItemHoldersRefusal, disabledDraftAddressRefusal, environmentActionPublishSlotRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
-import { withoutHiddenRows } from './protocol-hidden-rows.js';
+import { hiddenHolderOf, withoutHiddenRows } from './protocol-hidden-rows.js';
 import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
@@ -985,7 +985,10 @@ export class ProtocolHistoryAndPublishFacet {
             } else if (address.kind === 'ambiguous') {
                 draftKey = null;
                 promoteInto = null;
-                addressRefusal = packagelessAddressAmbiguityRefusal('publish', request.type, request.name, address.candidates);
+                addressRefusal = packagelessAddressAmbiguityRefusal(
+                    'publish', request.type, request.name, address.candidates,
+                    hiddenHolderOf(host.engine, singularType, request.name, address.candidates),
+                );
             } else {
                 draftKey = address.key;
                 promoteInto = address.into;
@@ -994,7 +997,10 @@ export class ProtocolHistoryAndPublishFacet {
                 // remain and the request that reaches them.
                 const others = address.drafts.candidates.filter((id) => id !== address.key);
                 if (address.kind === 'none' && address.into !== null && others.length > 0) {
-                    addressRefusal = packagelessPublishNoDraftRefusal(request.type, request.name, address.into, others);
+                    addressRefusal = packagelessPublishNoDraftRefusal(
+                        request.type, request.name, address.into, others,
+                        hiddenHolderOf(host.engine, singularType, request.name, [address.into, ...others]),
+                    );
                 } else if (address.kind === 'none' && address.key === null && counted !== host) {
                     // [#43184] …nor the draft of no package that `counted`
                     // leaves out: an action's, stored at this very address.
@@ -1062,6 +1068,10 @@ export class ProtocolHistoryAndPublishFacet {
                 }
             }
         }
+        // [ADR-0150 D3] A refusal below judges the address resolved above; to
+        // a publish that named no package it names no disabled one.
+        const hiddenPart = 'packageId' in request
+            ? {} : { hidden: hiddenHolderOf(host.engine, singularType, request.name, [promoteInto, draftKey]) };
         // [#44844] The item's stored rows, read once here and held for this
         // publish: the `_lock` gate, the draft every rule below judges and the
         // published row the caller's pin names are picked from the one answer.
@@ -1243,6 +1253,8 @@ export class ProtocolHistoryAndPublishFacet {
                         storedPackages,
                         // The package-unbound draft the address adopted into the one binding.
                         adoptedDraft: !('packageId' in request) && draftKey === null && promoteInto !== null,
+                        ...('packageId' in request
+                            ? {} : { hidden: hiddenHolderOf(host.engine, singularType, request.name, [layer.packageId, layer.ownerPackageId]) }),
                     },
                 );
             }
@@ -1495,7 +1507,7 @@ export class ProtocolHistoryAndPublishFacet {
         if (draftForGate) {
             const namedBase = host.namedBaseOverlayWriteRefusal({
                 type: singularType, name: request.name, packageId: promoteInto,
-                item: draftForGate.body, ...memberOption(request.member),
+                item: draftForGate.body, ...memberOption(request.member), ...hiddenPart,
             }, 'publish');
             if (namedBase) throw namedBase;
         }
@@ -1513,7 +1525,7 @@ export class ProtocolHistoryAndPublishFacet {
         // name.)
         const overrideVerdict: OverrideWriteVerdict = draftForGate
             ? host.overrideWriteVerdict({
-                type: singularType, name: request.name, packageId: promoteInto, item: draftForGate.body,
+                type: singularType, name: request.name, packageId: promoteInto, item: draftForGate.body, ...hiddenPart,
             })
             : { verdict: 'not_concerned' };
         const declaredOverride = overrideVerdict.verdict === 'admit';
@@ -1790,6 +1802,7 @@ export class ProtocolHistoryAndPublishFacet {
                 // [#23495] …and an unbound draft of an item bound to a package
                 // is promoted into that package, as its draft save adopts it.
                 ...(draftKey === null && promoteInto !== null ? { adoptInto: promoteInto } : {}),
+                namesNoPackage: !('packageId' in request),
                 // [#21934] …and the promotion writes only the draft the gate
                 // judged: the judged draft's hash (`null` when the gate found
                 // none), so a draft saved after the gate's read is refused as a

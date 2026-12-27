@@ -4637,6 +4637,8 @@ const ObjectSchemaBase = strictObject(
    * filled and whose record has a company answers; where none does, the company
    * of the record's owner is taken. An object that declares the list never takes
    * the company of its `master_detail` master; a detail that declares none does.
+   * With or without the list, a record that a flow or hook creates as the system
+   * takes the company of the record that set it off before that of its owner.
    * A company the write names itself always wins.
    *
    * Read once, at insert: changing a listed lookup afterwards leaves the
@@ -4651,6 +4653,7 @@ const ObjectSchemaBase = strictObject(
     + 'that is filled and whose record has a company answers; else the company of the record\'s owner is taken. '
     + 'For documents made from another document (an invoice from an order). Without it, a master_detail detail '
     + 'takes its master\'s company and any other record its owner\'s; an object that declares it never asks its master. '
+    + 'With or without it, a record that a flow or hook creates as the system takes the company of the record that set it off before that of its owner. '
     + 'A company the write names wins. Read once, at create; no permission reads it.',
   ),
 

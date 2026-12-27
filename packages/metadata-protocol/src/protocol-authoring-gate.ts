@@ -775,7 +775,7 @@ export async function judgeRuntimeAuthoringRules(
     // only. `complete` only when the registry could list, so a host that
     // cannot states nothing and an unknown name is not judged.
     const readsAgentSkills = singular === 'agent';
-    const [restoredCredentialPaths, objects, permissions, books, datasets, flows, servedApps, toolActions, toolFlows, agentSkillRows, servedPositions] = await Promise.all([
+    const [restoredCredentialPaths, objects, permissions, books, datasets, flows, hooks, servedApps, toolActions, toolFlows, agentSkillRows, servedPositions] = await Promise.all([
         // [#20611] The host's half of the redaction context — positions
         // only, read from the row at rest; see the evt field.
         evt.restoredCredentialPaths?.(),
@@ -800,7 +800,13 @@ export async function judgeRuntimeAuthoringRules(
         // it, and a flow write is handed none, so its findings stay positional.
         // Flows of other packages are out of scope (the ruling's own bound).
         singular === 'object' || singular === 'permission'
-            ? listCollection('flow', 'flows').then((all) => flowsOfWrittenPackage(all, evt.packageId))
+            ? listCollection('flow', 'flows').then((all) => itemsOfWrittenPackage(all, evt.packageId))
+            : undefined,
+        // [#41954] The written package's live hooks, on an OBJECT write only: a
+        // hook whose condition reads through a field this write makes a
+        // reference is judged against the object (RuntimeStackContext.hooks).
+        singular === 'object'
+            ? listCollection('hook', 'hooks').then((all) => itemsOfWrittenPackage(all, evt.packageId))
             : undefined,
         // [#38649] The served apps, on a translation write only (see above).
         readsServedApps
@@ -1021,6 +1027,7 @@ export async function judgeRuntimeAuthoringRules(
         books,
         datasets,
         ...(flows !== undefined ? { flows } : {}),
+        ...(hooks !== undefined ? { hooks } : {}),
         // [#10377] The batch's own pending drafts join the
         // collections above. Absent on every non-batch door (a package copy's
         // flow write states its copy's flow names here, #35143).
@@ -1215,23 +1222,24 @@ async function deploymentFlowNamesOf(
 }
 
 /**
- * [#32666] The flows of the package an object write belongs to — the subjects
- * the object write is judged against (`RuntimeStackContext.flows`).
+ * [#32666] The flows, and (#41954) the hooks, of the package an object write
+ * belongs to — the subjects the object write is judged against
+ * (`RuntimeStackContext.flows`, `RuntimeStackContext.hooks`).
  *
- * A flow belongs to the package its `_packageId` provenance names, the stamp
+ * An item belongs to the package its `_packageId` provenance names, the stamp
  * the registry and the stored-row fold both put on a package's items. An
  * object write with no package (absent, empty, or the `sys_metadata` overlay
- * sentinel) belongs to the package-less overlay, and so does a flow carrying
+ * sentinel) belongs to the package-less overlay, and so does an item carrying
  * none of those: the two meet there, so a tenant authoring without packages is
- * judged too. Flows of any OTHER package are out of scope, by ruling.
+ * judged too. Items of any OTHER package are out of scope, by ruling.
  */
-function flowsOfWrittenPackage(flows: readonly unknown[], packageId: string | null | undefined): unknown[] {
+function itemsOfWrittenPackage(items: readonly unknown[], packageId: string | null | undefined): unknown[] {
     const ownerOf = (id: unknown): string | undefined =>
         typeof id === 'string' && id !== '' && id !== 'sys_metadata' ? id : undefined;
     const written = ownerOf(packageId);
-    return flows.filter((flow) =>
-        flow !== null && typeof flow === 'object'
-        && ownerOf((flow as { _packageId?: unknown })._packageId) === written);
+    return items.filter((item) =>
+        item !== null && typeof item === 'object'
+        && ownerOf((item as { _packageId?: unknown })._packageId) === written);
 }
 
 /**

@@ -19,6 +19,7 @@
  */
 
 import * as React from 'react';
+import { offersOwningCompany } from '@object-ui/core';
 import { useMetadataClient } from '../useMetadata.js';
 import { t, useMetadataLocale } from '../i18n.js';
 import { readFields } from './object-fields-io.js';
@@ -186,7 +187,9 @@ export function useObjectFields(
                 ? (e.def.label as string)
                 : e.name,
             type: typeof e.def.type === 'string' ? (e.def.type as string) : 'text',
-            hidden: e.def.hidden === true,
+            // objectstack#44083 — the company column is offered once the
+            // organization has a second company. `definitions` keeps the served one.
+            hidden: e.def.hidden === true && !offersOwningCompany(e.name, e.def, obj),
             ...(e.def.system === true ? { system: true } : {}),
             ...(e.def.multiple === true ? { multiple: true } : {}),
             ...(options ? { options } : {}),

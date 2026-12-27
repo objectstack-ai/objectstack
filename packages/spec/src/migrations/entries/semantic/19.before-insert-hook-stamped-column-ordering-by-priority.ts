@@ -11,10 +11,10 @@ export const entry: SemanticMigration = {
   id: 'before-insert-hook-stamped-column-ordering-by-priority',
   surface:
     'data.Hook condition on a hook whose events include beforeInsert, with a priority of 10 or more (none declared '
-    + 'reads 100): an ordering comparison (<, <=, >, >=) over record.created_at or record.updated_at with no != null '
-    + 'guard. Accepted again by os validate / lint / compile / build and by the runtime publish gate. A hook with a '
-    + 'priority below 10 is still refused, and so are arithmetic on either column and a previous. read at the '
-    + 'publish gate',
+    + 'reads 100): an ordering comparison (<, <=, >, >=) or a binary + or - over record.created_at or record.updated_at '
+    + 'with no != null guard. Accepted again by os validate / lint / compile / build and by the runtime publish gate. A hook with a '
+    + 'priority below 10 is still refused, and so are *, /, % or a unary minus on either column and an '
+    + 'unguarded previous. read',
   replacement:
     'Nothing to change. A guard the author added for this refusal (record.created_at != null && …) may stay or go; '
     + 'keep it on a hook whose priority is below 10.',
