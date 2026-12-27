@@ -3152,9 +3152,10 @@ export class SharingRuleService implements ISharingRuleService {
       'so it matches no record and its grants are revoked. Remedy: fix the rule\'s criteria to name fields the ' +
       'object has, with values of their type, then evaluate the rule again.';
     // The fields the criteria name, never the values they compare with: those may be personal data.
+    // An `INVALID_FILTER` message quotes the refused value, so it stays out; an `INVALID_FIELD` one names fields only.
     const meta = {
       rule: rule.name ?? rule.id, object: rule.object_name, criteriaFields: [...filterFieldNames(rule.criteria)],
-      code: err.code, error: err.message,
+      code: err.code, ...(err.code === 'INVALID_FIELD' ? { error: err.message } : {}),
     };
     if (this.logger?.error) this.logger.error(message, meta);
     else this.logger?.warn?.(message, meta);
@@ -3170,10 +3171,10 @@ export class SharingRuleService implements ISharingRuleService {
    * versions of the row. Every other kind still projects `id` alone.
    *
    * A read that fails is no match. Under `refuseFailedRead`, a pass confirming
-   * the grants it wrote, only a refusal of the criteria itself is one
-   * ({@link isConfirmedCriteriaRefusal}); any other failure rejects. Such a
-   * refusal is reported ({@link reportCriteriaRefusedOnce}): the write goes on,
-   * so nobody else says that the rule shares nothing.
+   * the grants it wrote, only a refusal of the criteria or of the recipient
+   * column is one ({@link isConfirmedCriteriaRefusal}); any other failure
+   * rejects. Refused criteria are reported ({@link reportCriteriaRefusedOnce}):
+   * the write goes on, so nobody else says that the rule shares nothing.
    */
   private async matchRecord(rule: SharingRuleRow, recordId: string, refuseFailedRead: boolean): Promise<Record<string, unknown> | null> {
     if (this.isInertMatchAll(rule)) return null;
@@ -3195,8 +3196,13 @@ export class SharingRuleService implements ISharingRuleService {
       return Array.isArray(rows) && rows[0] ? (rows[0] as Record<string, unknown>) : null;
     } catch (err: any) {
       const schema = typeof this.engine.getSchema === 'function' ? this.engine.getSchema(rule.object_name) : undefined;
-      if (isConfirmedCriteriaRefusal(err, schema, rule.criteria, fields)) this.reportCriteriaRefusedOnce(rule, err);
-      else if (refuseFailedRead) throw err;
+      // Judged on the criteria alone: a recipient column the object lacks is
+      // another defect, with a warning of its own below.
+      if (isConfirmedCriteriaRefusal(err, schema, rule.criteria, ['id'])) {
+        this.reportCriteriaRefusedOnce(rule, err);
+        return null;
+      }
+      if (refuseFailedRead && !isConfirmedCriteriaRefusal(err, schema, rule.criteria, fields)) throw err;
       // [#15072] For a `field` rule the read carries the recipient column, so
       // a failure here is most likely the rule naming a column the object
       // does not have (`INVALID_FIELD`) — an authoring defect that must be

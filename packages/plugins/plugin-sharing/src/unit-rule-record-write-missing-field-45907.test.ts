@@ -21,6 +21,7 @@ import { DEAL, ORG, SYSTEM } from './__tests__/rule-pass.testkit.js';
 import { bootUnitDatabase, DATABASES, RULE, UNIT, type UnitDatabase } from './__tests__/unit-rule-pass.testkit.js';
 
 const HEALTHY = 'srule_won';
+const VALUE = 'Jane Roe';
 const text = (label: string) => ({ type: 'text', label });
 const FIELDS = {
   stage: text('Stage'), owner_id: text('Owner'), organization_id: text('Organization'),
@@ -57,8 +58,20 @@ for (const database of DATABASES) {
     const removeField = () => publish(FIELDS);
     const neverHadIt = () => t.one.driver.update('sys_sharing_rule', RULE, { criteria_json: JSON.stringify({ no_such_field: 'gold' }) });
 
+    const refusals = () => t.one.log.filter((line) => line.message.includes('has criteria the engine refuses'));
+    /** Every line the plugin logs from here on, at any level, message and meta. The hooks and the service share one logger. */
+    const everyLine = () => {
+      const lines: string[] = [];
+      const logger = (t.one.rules as any).logger;
+      for (const level of ['debug', 'info', 'warn', 'error']) {
+        const write = logger[level];
+        logger[level] = (message: unknown, meta?: unknown) => { lines.push(`${message} ${JSON.stringify(meta ?? {})}`); write(message, meta); };
+      }
+      return lines;
+    };
+
     const expectReported = (field: string) => {
-      const reports = t.one.log.filter((line) => line.message.includes('has criteria the engine refuses'));
+      const reports = refusals();
       expect(reports).toHaveLength(1);
       expect(reports[0]!.level).toBe('error');
       expect(reports[0]!.message).toContain("'open_deals'");
@@ -112,5 +125,66 @@ for (const database of DATABASES) {
       expect(statements.filter((sql) => sql.includes('tier'))).toEqual([]);
       expectReported('tier');
     }, 60_000);
+
+    describe.each([
+      ['person rows', false, {}],
+      ['unit rows', true, {}],
+      ['a field rule', false, { recipient_type: 'field', recipient_id: 'helper' }],
+    ])('%s', (_kind, unitRows, recipient) => {
+      it.each([
+        ['a list where one value belongs', { gone: [VALUE] }, ['gone']],
+        ['text compared with a number field', { gone: 'x', amount: VALUE }, ['gone', 'amount']],
+      ])('no log line repeats the value of refused criteria: %s', async (_what, criteria, criteriaFields) => {
+        await boot(unitRows);
+        await publish({ ...FIELDS, amount: { type: 'number', label: 'Amount' } });
+        await t.one.driver.update('sys_sharing_rule', RULE, { criteria_json: JSON.stringify(criteria), ...recipient });
+        const lines = everyLine();
+        await inTransaction(() => update({ id: 'd1', stage: 'won', helper: 'u_helper' }));
+        await t.evaluate();
+        expect((await t.read(DEAL))[0]).toMatchObject({ stage: 'won' });
+        expect(await t.rowsOf()).toEqual([]);
+        const refused = refusals();
+        expect(refused).toHaveLength(1);
+        expect(lines.some((line) => line.includes(refused[0]!.message))).toBe(true);
+        expect(lines.filter((line) => line.includes(VALUE))).toEqual([]);
+        expect(JSON.parse(refused[0]!.meta)).toEqual({ rule: 'open_deals', object: DEAL, code: 'INVALID_FILTER', criteriaFields });
+      }, 60_000);
+    });
+
+    describe('a rule that shares with the people a column names', () => {
+      const recipientWarnings = () => t.one.log.filter((line) => line.message.includes('its recipient column cannot be read'));
+
+      it('refused criteria are reported once, and nothing is said of a recipient column that is there', async () => {
+        await boot(false);
+        await t.one.driver.update('sys_sharing_rule', RULE, { recipient_type: 'field', recipient_id: 'helper' });
+        await update({ id: 'd1', helper: 'u_helper' });
+        expect((await t.rowsOf()).map((row) => row.recipient_id)).toEqual(['u_helper']);
+        await removeField();
+        await inTransaction(() => update({ id: 'd1', stage: 'won' }));
+        expect(await t.rowsOf()).toEqual([]);
+        expectReported('tier');
+        expect(recipientWarnings()).toEqual([]);
+      }, 60_000);
+
+      it.each([
+        ['leaves the column out of the row', false, 'no-such-field'],
+        ['refuses the read', true, 'read-failed'],
+      ])('a missing recipient column has its own warning, and the criteria are not blamed: the engine %s', async (_what, refuses, cause) => {
+        await boot(false);
+        await t.one.driver.update('sys_sharing_rule', RULE, { recipient_type: 'field', recipient_id: 'gone' });
+        if (refuses) {
+          const find = t.one.ql.find.bind(t.one.ql) as (object: string, query: any) => Promise<never>;
+          t.one.ql.find = (async (object: string, query: any) => {
+            if (query?.fields?.includes('gone')) throw Object.assign(new Error("'gone' is not a field"), { code: 'INVALID_FIELD', status: 400 });
+            return find(object, query);
+          }) as never;
+        }
+        await inTransaction(() => update({ id: 'd1', stage: 'won' }));
+        expect((await t.read(DEAL))[0]).toMatchObject({ stage: 'won' });
+        expect(await t.rowsOf()).toEqual([]);
+        expect(recipientWarnings().map((line) => JSON.parse(line.meta))).toEqual([expect.objectContaining({ rule: 'open_deals', field: 'gone', cause })]);
+        expect(refusals()).toEqual([]);
+      }, 60_000);
+    });
   });
 }
