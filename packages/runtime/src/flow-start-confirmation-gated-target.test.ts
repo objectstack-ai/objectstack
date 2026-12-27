@@ -43,6 +43,7 @@ const OBJECT = 'fcg_invoice';
 const FLOW = 'fcg_void_invoice';
 const OTHER_FLOW = 'fcg_send_reminder';
 const GATED_ACTION = 'void_invoice';
+const BASE = 'com.fcg.billing';
 
 /** An AI service account with zero grants: the agent principal that is its own subject. */
 const ACCOUNT_EC = { userId: 'acct_1', principalKind: 'agent', systemPermissions: [] as string[] };
@@ -93,17 +94,19 @@ interface Harness {
     resolveFails?: 'protocol' | 'metadata' | 'objectql';
     /** The automation service serves no `getFlow`. */
     noGetFlow?: boolean;
+    /** The gated action is what a package ships; the listing serves its declared customization, which starts {@link OTHER_FLOW}. */
+    customized?: boolean;
 }
 
 /** One user-run screen flow, the action that targets it, and the trigger routes and action door over them. */
 function makeDoors(opts: Harness = {}) {
-    const { gated = true, source = 'object', target = FLOW, listingFails = false, actionListingFails = false, resolveFails, noGetFlow = false } = opts;
+    const { gated = true, source = 'object', target = FLOW, listingFails = false, actionListingFails = false, resolveFails, noGetFlow = false, customized = false } = opts;
     const execute = vi.fn(async (_name: string, _context?: unknown) => ({ success: true, output: {} }));
     const getFlow = vi.fn(async (name: string) =>
         name === FLOW || name === OTHER_FLOW ? { name, type: 'screen', runAs: 'user' } : null);
     const automation: Record<string, unknown> = noGetFlow ? { execute } : { execute, getFlow };
 
-    const action = {
+    const shipped = {
         name: GATED_ACTION,
         label: 'Void invoice',
         objectName: OBJECT,
@@ -115,6 +118,7 @@ function makeDoors(opts: Harness = {}) {
             ...(gated ? { requiresConfirmation: true } : {}),
         },
     };
+    const action = customized ? { ...shipped, target: OTHER_FLOW, _packageId: BASE, overrides: { package: BASE } } : shipped;
     const objectDef = { name: OBJECT, actions: source === 'object' ? [action] : [] };
     const standalone = source === 'standalone' ? [action] : [];
     const registryItems = (type: string): unknown[] =>
@@ -126,6 +130,7 @@ function makeDoors(opts: Harness = {}) {
         registry: {
             getObject: schemaOf,
             getItem: () => undefined,
+            getPackageOwnActions: (name: string, packageId: string) => (name === GATED_ACTION && packageId === BASE ? [shipped] : []),
             ...(source === 'registry' ? { listItems: registryItems } : {}),
         },
         find: vi.fn(async () => []),
@@ -210,6 +215,21 @@ describe('an AI service account does not start, by name, a flow that a confirmat
                 expectConfirmationRefusal(await trigger(route, ACCOUNT_EC, { confirm: true }), execute);
             });
         }
+
+        for (const source of ['object', 'standalone', 'merged', 'registry'] as const) {
+            it(`${route}: the confirmation a package's action declares stays with its flow under a customization that starts another (${source} listing)`, async () => {
+                const { trigger, execute } = makeDoors({ source, customized: true });
+
+                expectConfirmationRefusal(await trigger(route, ACCOUNT_EC, { confirm: true }), execute);
+            });
+        }
+
+        it(`${route}: CONTROL: a customized action whose base asks no confirmation gates nothing, and a person is not judged by it`, async () => {
+            const open = makeDoors({ source: 'merged', customized: true, gated: false });
+            expect((await open.trigger(route, ACCOUNT_EC)).status).toBe(200);
+            const gated = makeDoors({ source: 'merged', customized: true });
+            expect((await gated.trigger(route, PERSON_EC)).status).toBe(200);
+        });
 
         it(`${route}: an action-declaration read that fails refuses the account's start 503, and nothing runs`, async () => {
             const { trigger, execute } = makeDoors({ listingFails: true });

@@ -8,14 +8,15 @@ fix(objectql)!: a declared customization of an action is the one declaration in 
 
 Clause-②: yes (narrowing)
 Metadata-protocol: none
-Skills-docs: none — the published skills do not teach what an action customization's keys apply to; `content/docs/concepts/metadata-lifecycle.mdx` carries the rule
+Skills-docs: updated here — `content/docs/concepts/metadata-lifecycle.mdx` states the rule; no published skill does
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or export is removed or re-shaped, and no stored row is converted: every stored customization parses and saves as before. What narrows is who a customized action runs for, by the permission its own customization declares -->
 
-**BREAKING** An action of the `<app>.custom` package that declares `overrides` replaces the base's action whole (ADR-0146 D2/D9): the action served on an object, in `GET /meta/action` and to every door that runs it (`POST /actions/...`, with or without the package in the path, and the MCP `list_actions` and `run_action` tools) is one declaration, the customization's. Its `requiredPermissions` are asked of every caller, its `params` are what a call is checked against, and its `label`, `visible`, `disabled`, `locations` and target are what the button on the object shows and does.
+**BREAKING** An action of the `<app>.custom` package that declares `overrides` replaces the base's action whole (ADR-0146 D2/D9): the action served on an object, in `GET /meta/action` and to every door that runs it (`POST /actions/...`, with or without the package in the path, and the MCP `list_actions` and `run_action` tools) is one declaration, the customization's. Its `requiredPermissions` are asked of every caller, its `params` are what a call is checked against, and its `label`, `visible`, `disabled`, `locations` and target are what the button on the object shows and does. Its `ai` block is what the AI tools answer by on the object: an action it does not expose is neither listed by `list_actions` nor run by `run_action`, and one it asks a confirmation for is confirmed first.
 
 - It stands in the base action's place in the object's `actions`, in the same position. Deleting the customization serves the base's action again.
-- A customization never asks for less than its base (ADR-0066 D4). On an object, a `requiredPermissions` entry, an `ai.requiresConfirmation` or a withheld `ai.exposed` that a later version of the base declares is kept beside the customization's own.
+- A customization that asks for less than its base is refused at the save (ADR-0109 amendment A9, G-a). On an object, a `requiredPermissions` entry, an `ai.requiresConfirmation` or a withheld `ai.exposed` that a later version of the base declares is kept beside the customization's own.
+- A confirmation that a package's action declares stays with the flow that action starts (ADR-0151 D3 rule 3): an AI service account does not start that flow by name, whatever a customization of the action starts.
 - A restart answers what the save answered, for a package installed on the server too.
 - What a package ships is unchanged: `GET /packages/:id/export` and the code layer carry the base's action, on its object too.
 

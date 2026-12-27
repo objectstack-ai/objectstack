@@ -29,6 +29,7 @@ import { resolveThrownHttpError } from '@objectstack/types';
 import { resolveRouteActionDeclaration, type ActionExecutionDeps } from './action-execution.js';
 import { AppPlugin } from './app-plugin.js';
 import { bindAppArtifactHandlers } from './app-artifact-handlers.js';
+import { confirmationGatedStarterOf } from './flow-start-admission.js';
 import { HttpDispatcher } from './http-dispatcher.js';
 import { loadArtifactBundle } from './load-artifact-bundle.js';
 
@@ -626,9 +627,9 @@ describe('[ADR-0146 D9] a declared customization is the action in force wherever
         for (const each of BOUND) await customize(rig, each);
         return rig;
     };
-    const restarted = async (environmentId: string | undefined, arrival: Arrival): Promise<Rig> => {
+    const restarted = async (environmentId: string | undefined, arrival: Arrival, modules = packages()): Promise<Rig> => {
         await rig!.kernel.shutdown();
-        return (rig = await boot(root, environmentId, arrival, packages()));
+        return (rig = await boot(root, environmentId, arrival, modules));
     };
     /** What every door that runs `each` answers `caller`: the route by its bare and package address, and the AI tool by name, by object and by package. */
     const doors = async (at: Rig, { name, on, ns }: Bound, caller: object) => {
@@ -698,14 +699,35 @@ describe('[ADR-0146 D9] a declared customization is the action in force wherever
             await expectInForce(at, 'deleted', [], 'shipped');
         }, CASE_MS);
 
-        it('a permission its base asks for from a later version on is still asked for on the object', async () => {
+        it('a permission its base asks for from a later version on is still asked for on the object, after a restart too', async () => {
+            const later = packages('2.0.0', { requiredPermissions: [LATER] });
+            const expectBothAsked = async (at: Rig, state: string) => {
+                for (const each of BOUND.filter(({ on }) => on !== NONE)) {
+                    expect(await doors(at, each, MEMBER), `${state}, ${each.name}`).toEqual(five(REFUSED));
+                    expect(await doors(at, each, HOLDER), `${state}, ${each.name}`).toEqual(five(REFUSED));
+                    expect(await doors(at, each, SECOND_HOLDER), `${state}, ${each.name}`).toEqual(five('custom'));
+                    expect((await reads(at, each)).schema, `${state}, ${each.name}`).toEqual(['custom', [ASKED, LATER]]);
+                }
+            };
             const at = await customized(environmentId, 'installed');
-            await install(at, packages('2.0.0', { requiredPermissions: [LATER] }));
-            for (const each of BOUND.filter(({ on }) => on !== NONE)) {
-                expect(await doors(at, each, MEMBER), each.name).toEqual(five(REFUSED));
-                expect(await doors(at, each, HOLDER), each.name).toEqual(five(REFUSED));
-                expect(await doors(at, each, SECOND_HOLDER), each.name).toEqual(five('custom'));
-                expect((await reads(at, each)).schema, each.name).toEqual(['custom', [ASKED, LATER]]);
+            await install(at, later);
+            await expectBothAsked(at, 'installed');
+            await expectBothAsked(await restarted(environmentId, 'installed', later), 'restarted');
+        }, CASE_MS);
+
+        // [ADR-0109 A9 G-a, ADR-0151 D3 rule 3] What an AI service account's start of a flow by name is judged by.
+        it('the confirmation a package\'s action declares stays with the flow it starts, whatever its customization starts, after a restart too', async () => {
+            const FLOW = 'shipped_flow';
+            const shipped = packages('2.0.0', { type: 'flow', target: FLOW, body: undefined, ai: { exposed: true, description: 'Starts the shipped flow, for this test of its confirmation.', requiresConfirmation: true } });
+            const gating = async (at: Rig) => (await at.dispatcher.flowStartActionDeclarations({ request: {}, environmentId: 'env_local', executionContext: MEMBER } as any))
+                .filter((row) => confirmationGatedStarterOf([row], FLOW) !== undefined).map(({ action, objectName }) => [(action as any).name, objectName]);
+            const onObjects = BOUND.filter(({ on }) => on !== NONE);
+            const at = await customized(environmentId, 'installed');
+            await install(at, shipped);
+            for (const state of ['installed', 'restarted']) {
+                const now = state === 'installed' ? at : await restarted(environmentId, 'installed', shipped);
+                const rows = await gating(now);
+                for (const { name, on } of onObjects) expect(rows, state).toContainEqual([name, on]);
             }
         }, CASE_MS);
     });

@@ -140,10 +140,10 @@ document **whole** for every read that serves the base's name:
   `page`, `app`, `dataset`, `doc`, `book` or `mapping`. A declaration from any other package is ignored.
   The import door and the connector pull read a named `mapping` through the by-name read,
   so they run the pair's mapping.
-- **An `action` override changes what runs, never who may run it**. It is served
+- **An `action` override may add to what its base asks of a caller, never take away**. It is served
   wherever the action is drawn or run (the object read's `actions`, the run doors) and replaces
-  the base's behaviour (`type`, `target`, `body`, `params`, `label`, `visible`, …) whole, for the
-  people who could already run the base's action. It keeps the base's `objectName`: every door
+  the base's behaviour (`type`, `target`, `body`, `params`, `label`, `visible`, …) whole. It changes
+  who may run the action only by narrowing. It keeps the base's `objectName`: every door
   matches the base's action as `OBJECT:NAME`, so an override that moves it to another object is
   refused `403 NOT_OVERRIDABLE` with rule `declared_package_ships_no_such_item`. An override that
   drops a capability from the base's `requiredPermissions`, sets `ai.exposed: true` on an action

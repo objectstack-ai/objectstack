@@ -2,7 +2,7 @@
 
 /**
  * # The declared customization of an action an object carries itself
- * (ADR-0146 D2/D9, ADR-0150 D4)
+ * (ADR-0146 D2/D9)
  *
  * `defineStack()` copies an action bound to an object of its own stack into the
  * object's `actions`, so the object carries the action as its package shipped
@@ -30,7 +30,7 @@ const capabilitiesOf = (action: ActionEntry): string[] =>
 /**
  * `override` with every gate of `base` it lacks: the three keys that decide WHO
  * may run an action, the ones the save door refuses a customization for
- * loosening (`actionOverrideWidening`, ADR-0066 D4). They differ only when the
+ * loosening (`actionOverrideWidening`, ADR-0109 A9 G-a). They differ only when the
  * base's package was upgraded under a stored customization: the gate the new
  * version declares stays asked. `override` itself, by reference, when it lacks
  * none.

@@ -120,17 +120,22 @@ function harness(opts: {
     /** More object and standalone action declarations, as the merged listings serve them. */
     objects?: any[];
     standalone?: any[];
+    /** What a package ships under a declared customization, by action name. */
+    shipped?: Record<string, any[]>;
+    /** Changes an object's served actions, as a declared customization does. */
+    serve?: (action: any) => any;
     /** A real engine whose handler registry answers `executeAction` (package-keyed, ADR-0150 D4). */
     engine?: ObjectQL;
 } = {}) {
     const tools = opts.tools ?? TOOLS;
-    const allObjects: any[] = [...OBJECTS, ...(opts.objects ?? [])];
+    const allObjects: any[] = [...OBJECTS, ...(opts.objects ?? [])].map((o: any) => (opts.serve ? { ...o, actions: (o.actions ?? []).map(opts.serve) } : o));
     const allStandalone: any[] = [...STANDALONE, ...(opts.standalone ?? [])];
     const objects = new Map(allObjects.map((o) => [o.name, o]));
     const holdersOf = (name: string) => tools.filter((t) => t.record.name === name && t.pkg !== '').map((t) => t.pkg);
     const registry: any = {
         getObject: (n: string) => objects.get(n),
         getItem: () => undefined,
+        getPackageOwnActions: (name: string) => opts.shipped?.[name] ?? [],
         getPackage: (id: string) => (MANIFESTS[id] ? { manifest: MANIFESTS[id] } : undefined),
         ...(opts.registryHolders === false ? {} : { packageScopedHoldersOf: (_type: string, name: string) => holdersOf(name) }),
         getNamespaceOwners: (ns: string) => Object.values(MANIFESTS).filter((m) => m.namespace === ns).map((m) => m.id),
@@ -466,6 +471,18 @@ describe('a flow-bound record: a write until `effect` says otherwise, started th
 
     it('G-d: the base app\'s confirmation-gated action that starts the flow travels to it for an AI service account', async () => {
         const h = harness();
+        const res = await h.call('followup_c', PAIR, { executionContext: ACCOUNT as any, confirm: true });
+        expect(res.status).toBe(428);
+        expect(res.body.error.details).toMatchObject({ actionName: 'start_followup', objectName: 'crm_case', reason: 'service_account' });
+        expect(h.execute).not.toHaveBeenCalled();
+    });
+
+    it('G-d, G-a: …and stays with that flow under a customization of the action that starts another', async () => {
+        const shipped = OBJECTS.flatMap((o) => o.actions as any[]).find((a) => a.name === 'start_followup');
+        const h = harness({
+            shipped: { start_followup: [{ ...shipped, objectName: 'crm_case' }] },
+            serve: (a) => (a.name === 'start_followup' ? { ...a, target: 'pair_flow', overrides: { package: BASE } } : a),
+        });
         const res = await h.call('followup_c', PAIR, { executionContext: ACCOUNT as any, confirm: true });
         expect(res.status).toBe(428);
         expect(res.body.error.details).toMatchObject({ actionName: 'start_followup', objectName: 'crm_case', reason: 'service_account' });

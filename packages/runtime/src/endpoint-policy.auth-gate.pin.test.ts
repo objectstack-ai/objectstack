@@ -136,6 +136,11 @@ const GATED_STARTER = {
     ai: { exposed: true, requiresConfirmation: true },
 };
 
+/** [ADR-0109 A9 G-a] An action its package ships on an object, and the declared customization of it, which starts another flow. */
+const SHIPPED_STARTER = { ...GATED_STARTER, name: 'escalate_from_record', objectName: 'showcase_inquiry' };
+const STARTER_PACKAGE = 'com.showcase.inquiries';
+const CUSTOMIZED_STARTER = { ...SHIPPED_STARTER, target: 'showcase_inquiry_other', overrides: { package: STARTER_PACKAGE } };
+
 const TASK_ROWS = [{ id: 'tsk_1', name: 'gate-pin-row-marker', status: 'open' }];
 const ADMIN_SET = {
     id: 'ps-admin',
@@ -167,6 +172,8 @@ const observed = {
     actionListReads: 0,
     /** The standalone action listing throws. */
     failActionList: false,
+    /** The standalone action listing, when not {@link GATED_STARTER} alone. */
+    actionList: undefined as unknown[] | undefined,
 };
 
 function fakeMetadataPlugin(): Plugin {
@@ -181,7 +188,7 @@ function fakeMetadataPlugin(): Plugin {
                     if (type !== 'action') return [];
                     observed.actionListReads++;
                     if (observed.failActionList) throw new Error('action listing unavailable');
-                    return [GATED_STARTER];
+                    return observed.actionList ?? [GATED_STARTER];
                 },
                 matchEndpoint: async (q: { path: string; method: string }): Promise<ApiEndpointMatch | undefined> => {
                     const hit = DECLARED.find(
@@ -218,7 +225,12 @@ function servicesPlugin(): Plugin {
                 // [#23287] A registry, so the dispatcher's identity resolution
                 // takes THIS engine (`getObjectQLService` keys on it) and the
                 // shared key-admission seam can look the key up.
-                registry: { getObject: () => null, getRegisteredTypes: () => [] },
+                registry: {
+                    getObject: () => null,
+                    getRegisteredTypes: () => [],
+                    getPackageOwnActions: (name: string, packageId: string) =>
+                        name === SHIPPED_STARTER.name && packageId === STARTER_PACKAGE ? [SHIPPED_STARTER] : [],
+                },
                 async find(object: string, options: any) {
                     if (object === 'sys_api_key') {
                         if (options?.where?.key === ACCOUNT_KEY_HASH) {
@@ -294,6 +306,7 @@ describe('ADR-0069 at the declared-endpoint fallback (real boot, real socket)', 
         observed.flowsStarted = [];
         observed.actionListReads = 0;
         observed.failActionList = false;
+        observed.actionList = undefined;
     });
 
     function request(endpoint: ApiEndpoint, user?: string, extra: Record<string, string> = {}) {
@@ -428,6 +441,17 @@ describe('ADR-0069 at the declared-endpoint fallback (real boot, real socket)', 
                 expect(body.error?.code).toBe('ACTION_CONFIRMATION_REQUIRED');
                 expect(body.error?.details).toMatchObject({ actionName: GATED_STARTER.name, reason: 'service_account' });
             }
+            expect(observed.flowRuns, 'the endpoint ran the gated flow for the account').toBe(0);
+        });
+
+        it('[ADR-0109 A9 G-a] the confirmation a package\'s action declares stays with its flow under a customization that starts another', async () => {
+            observed.actionList = [CUSTOMIZED_STARTER];
+            const res = await request(OPEN_GATED_FLOW, undefined, { 'x-api-key': ACCOUNT_KEY });
+            const text = await res.text();
+            expect(res.status, text).toBe(428);
+            const body = JSON.parse(text) as { error?: { code?: string; details?: Record<string, unknown> } };
+            expect(body.error?.code).toBe('ACTION_CONFIRMATION_REQUIRED');
+            expect(body.error?.details).toMatchObject({ actionName: SHIPPED_STARTER.name, objectName: SHIPPED_STARTER.objectName, reason: 'service_account' });
             expect(observed.flowRuns, 'the endpoint ran the gated flow for the account').toBe(0);
         });
 
