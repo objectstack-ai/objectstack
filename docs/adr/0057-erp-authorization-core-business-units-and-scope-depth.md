@@ -132,14 +132,14 @@ org            -> the whole tenant (today's default-allow)
 > Each point holds when its card lands (Status).
 >
 > 1. The enum gains `company`, for read and for write apart like every depth: the records whose `owning_company_id`
->    is a company of the post that holds the grant. [ADR-0117](./0117-owning-business-unit-record-stamp.md) D6 (note
->    of this date) says which companies a post has, what a grant held without a unit means, and that `company` reads
->    as `org` while the organization has fewer than two companies.
-> 2. `company` is not a step between `unit_and_below` and `org`. The hierarchy depths go by the unit of the record's
->    owner, `company` by the company marked on the record, so neither contains the other. It is a leg of its own, as
->    `own_and_reports` is: what a person holds adds up over several posts, as today. *Proposed:* it adds up also where
->    two sets of one post declare `company` and a hierarchy depth. `org`, `viewAllRecords` and `modifyAllRecords`
->    cover it.
+>    is a company of the post that holds the grant. The rest is in [ADR-0117](./0117-owning-business-unit-record-stamp.md)
+>    D6 (note of this date) and is *proposed* there: which companies a post has, what a grant held without a unit
+>    means, and that `company` reads as `org` while the organization has fewer than two counted companies.
+> 2. *A reading:* `company` is not a step between `unit_and_below` and `org`. The hierarchy depths go by the unit of
+>    the record's owner, `company` by the company marked on the record, so neither contains the other. It is a leg of
+>    its own, as `own_and_reports` is: what a person holds adds up over several posts, as today. `org`,
+>    `viewAllRecords` and `modifyAllRecords` cover it. *Proposed:* it adds up also where two sets of one post declare
+>    `company` and a hierarchy depth.
 > 3. `viewAllRecords` / `modifyAllRecords` stay as written above: the whole organization. Record `8115276143` would
 >    have stopped them at a company; record [`8122363706`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8122363706) replaces that item.
 > 4. The authoring gate keeps "a scope the runtime cannot resolve is an error". Once the depths are open it no longer
