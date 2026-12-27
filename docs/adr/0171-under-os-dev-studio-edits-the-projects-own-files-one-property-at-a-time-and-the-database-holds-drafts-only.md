@@ -2,7 +2,7 @@
 
 **Status**: Proposed (2026-12-27). `docs/adr/**` is Tier H (Prime Directive #14): the maintainer's approval and merge adopt it. The direction is ruled ([Whose words](#whose-words)); the rest is proposed. **This record declares; it implements nothing.**
 
-- **Date**: 2026-12-27. It replaces the text of 2026-12-25 on PR [#45639](https://github.com/objectstack-ai/objectstack/pull/45639), reviewed and not approved.
+- **Date**: 2026-12-27. It replaces the text of 2026-12-25 on PR [#45639](https://github.com/objectstack-ai/objectstack/pull/45639).
 - **Card**: [#45442](https://github.com/objectstack-ai/objectstack/issues/45442), under topic [#45433](https://github.com/objectstack-ai/objectstack/issues/45433).
 - **Read against**: `main` at `04bcdcd3`, PR [#45549](https://github.com/objectstack-ai/objectstack/pull/45549) at `a3193039`, HotCRM at `511528f`. What was run: [Readings](#readings).
 - **Amends**: [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D2 (one sentence) and D6, [ADR-0070](./0070-package-first-authoring.md) D2, a ruling on [#41119](https://github.com/objectstack-ai/objectstack/issues/41119), [ADR-0008](./0008-metadata-repository-and-change-log.md) §2.7, [ADR-0067](./0067-commit-history-and-rollback-for-ai-authoring.md) D1 and D3, and [ADR-0146](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md) D2 and D3 for the project's own app.
@@ -11,7 +11,7 @@
 
 The scenario: an AI coding agent writes an app's files, and a person tunes the app in Studio on the running `os dev` server.
 
-- **The apps are in `src/`.** HotCRM and the examples have no root `packages/` folder, and all 72 of their object files use `Field.*` calls. The earlier text wrote only Studio-created `packages/ID/` folders, and refused a whole definition for one call or comment inside it.
+- **The apps are in `src/`.** HotCRM and the examples have no root `packages/` folder, and all 72 of their object files use `Field.*` calls.
 - **Today a tune is lost.** A Studio change to the project's own app is stored in the app's paired `.custom` package in the development database, and `os build` leaves it behind (`packages/cli/src/utils/local-customizations.ts`).
 - **A property writer is on `main`**, behind `os migrate meta --write`. It splices text at node positions and puts back what its re-check rejects (`packages/cli/src/utils/authored-source-codemod.ts#planAuthoredSourceWrite`, `#restoreAuthoredSources`). It cannot reach an app composed by the project's own factories, as HotCRM is (`packages/cli/src/utils/authored-source-site-finder.ts#SiteFinder`).
 
@@ -62,12 +62,14 @@ D1 keeps what the body of #45433 records from huangyiirene, 2026-12-25: 「代�
 2. **The anchor**, new here and for the file host only, for apps the walk cannot reach, read against the built stack before translation:
    - Candidates: properties in the files that take part with the same key and literal value.
    - A candidate's enclosing object literals are climbed beside the built stack's objects, through casts, parentheses and call arguments, until the keys part or a literal is no property's value. A scalar a literal states must equal the built one, if any, or the candidate drops. A literal holding a spread is not compared; nor is an array position.
-   - A translation row is found by its key path and its locale: candidates in a file whose path contains the locale's name are taken alone, if any.
+   - A translation row is found by its key path and its locale. The climb must end at the top of the candidate's literal, not where keys part. The locale is the locale key it reaches, or else a whole path segment or file name (`zh-CN/app.ts`, `en.ts`). Any other candidate drops. The figures used a looser test, on zh-CN's files alone: candidates in a path containing the locale's name (`src/expense` contains `en`), taken alone, if any.
    - Candidates rank by a `name` equal to the built object's, then by the climb's length. One alone on top is the site; none, or a tie: locked.
+
+   **Order.** A site is found when a build is applied, against it and the files of that moment. A file changed since is D7's to judge. If the same climb, the value left free, still ends at one property, another value there is a conflict. If not, the property is locked until the next build.
 
    `main` never writes on such a match; here D5's third check must confirm every write.
 
-**A text has one source** (`packages/spec/src/system/i18n-resolver.ts#translateMetadataDocument`, `#ResolveOptions`): the asked locale's row; else the first row along the declared fallback chain, not walked in the definitions' own language; else the definition's own property. The edit goes there, and Studio names the file. Stage 1 locks a text served from a fallback locale, naming it; stage 2 adds the row.
+**A text has one source** (`packages/spec/src/system/i18n-resolver.ts#translateMetadataDocument`, `#ResolveOptions`): the asked locale's row; else the first row along the declared fallback chain, not walked in the definitions' own language; else the definition's own property. The edit goes there, and Studio names the file. An editor shows that text, as the reader sees it: D7's value seen. Today Studio's help text box shows the definition's text while the form shows the row (`ui/packages/app-shell/src/views/metadata-admin/inspectors/fieldDisplayTranslation.tsx`); stage 1 corrects it first. Stage 1 locks a text served from a fallback locale, naming it.
 
 **Mirrors are a closed list**, each kind with its test. Stage 1 has two: an action bound to an object is copied onto it (`packages/spec/src/stack.zod.ts#mergeActionsIntoObjects`); and one constant is read at several sites the writer can list. Studio names every place before the save. A value that project code derives is not a mirror: it is locked.
 
@@ -87,6 +89,8 @@ All three hold, or nothing stays written.
 
 The lock shows before any edit, with the reason, the file and the line. From stage 4 the wanted value can be handed to the coding agent as a request, which closes when the file holds it.
 
+Today Studio locks the project's own app as an installed package (`packages/metadata-protocol/src/package-writability.ts#isWritablePackage`). With the switch on, this record's locks replace that rule for items the project's files define; without it nothing changes.
+
 ### D7 — Conflict
 
 - At save the writer reads the file. It holds the value seen: write. It holds the wanted value: done. Anything else is a conflict on that property.
@@ -99,16 +103,17 @@ The lock shows before any edit, with the reason, the file and the line. From sta
 1. The door checks the caller (D9) and judges the change by the item's schema.
 2. One save is one unit: written whole, or restored whole.
 3. The answer, "Saved to FILE:LINE", comes when the file is written. No build runs first.
-4. `os dev`'s own watcher rebuilds. The server applies the build in place for a type proven equal to a restart, and restarts for any other, saying so.
+4. `os dev`'s own watcher rebuilds. The server applies the build in place for a type proven equal to a restart, and restarts for any other, saying so. On `main` a reload serves a changed definition but not a changed translation file: the app's bundles load at boot only (`packages/runtime/src/app-plugin.ts#loadTranslations`; [Readings](#readings)).
 5. A build this write breaks (green before it, red after, no other source change between) puts the value back, with the build's message. Any other failed build leaves the save "saved, not live yet".
+6. After a save in Studio, the page the person is on shows the new value at once, marked not live until served, then refreshes itself. After an edit by the agent or by hand, an open page stays as it is until reloaded; D7 catches a save made from it.
 
 A change that drops data keeps today's confirmation.
 
 ### D9 — Who may write, and from where
 
-The development server names no host when it listens (`packages/plugins/plugin-hono-server/src/adapter.ts#tryListen`), and `os dev` seeds an admin with a documented password (`packages/cli/src/commands/dev.ts`). So the write door answers this machine only, from stage 1, with no opt-out in it; a later opt-out, and other `Host` names, need the maintainer's word, not a new record:
+The development server names no host when it listens (`packages/plugins/plugin-hono-server/src/adapter.ts#tryListen`), and `os dev` seeds an admin with a documented password (`packages/cli/src/commands/dev.ts`). So the write door answers this machine only, from stage 1, with no opt-out in it; a later opt-out, or another `Host` name, needs the maintainer's word in a dated note on this record (Prime Directive #13), not a new record:
 
-- the remote address is loopback, `Host` is `localhost`, `127.0.0.1` or `[::1]`, and `Origin` is the server's own, or a loopback origin `OS_TRUSTED_ORIGINS` names with its port and no `*` (`packages/cli/src/commands/serve.ts`); otherwise `403`, also with no `Origin`. The address alone is not enough: a page in the developer's browser can reach a loopback port (precedent: GHSA-vg6x-rcgg-rjx6);
+- the remote address is loopback, `Host` is `localhost`, `127.0.0.1` or `[::1]`, and `Origin` is the server's own, or a loopback origin `OS_TRUSTED_ORIGINS` names with its port and no `*`; otherwise `403`, also with no `Origin`. That list is auth's (`packages/cli/src/commands/serve.ts`); the write door, its second reader, takes only such an origin from it. The address alone is not enough: a page in the developer's browser can reach a loopback port (precedent: GHSA-vg6x-rcgg-rjx6);
 - the caller holds `manage_metadata` (`packages/runtime/src/domains/packages.ts#requireManageMetadata`);
 - the target's real path passes D2;
 - the process that writes is the `os serve --dev` child `os dev` starts: `serve` installs the file host only on a development boot (`packages/core/src/stack-auth.ts#isDevelopmentBoot`) carrying `os dev`'s internal variable, which `os start` clears ([#45802](https://github.com/objectstack-ai/objectstack/issues/45802)). A hand-run `os serve` that meets both writes too. This holds against accident, not against the machine's owner;
@@ -122,7 +127,7 @@ The development server names no host when it listens (`packages/plugins/plugin-h
 ### D11 — The switch
 
 - A flag of `os dev`, experimental in its help, off by default; proposed name `--studio-writes-files`. `os dev` says so at startup when it is on, and refuses it when it does not rebuild: `--no-watch`, `--artifact`, `OS_ARTIFACT_URL` (`packages/cli/src/commands/dev.ts#devWatchActive`). No config key ([Alternatives](#alternatives)).
-- **Default-on returns to the maintainer** after acceptance and one release of trial. Proposed floor: every authorable type round-trip green or shown locked; D9 shipped; a walk on HotCRM and the showcase that changes no byte outside edited sites; no lost-edit report; the scenario card "the agent does not undo a Studio edit" passing.
+- **Default-on returns to the maintainer** (point 5). Proposed floor: every authorable type round-trip green or shown locked; D9 shipped; a walk on HotCRM and the showcase that changes no byte outside edited sites; no lost-edit report; the scenario card "the agent does not undo a Studio edit" passing.
 
 ### D12 — History and undo
 
@@ -149,7 +154,7 @@ The development server names no host when it listens (`packages/plugins/plugin-h
 | **D**: an overlay beside the code, folded in later | an override replaces the item whole (ADR-0146 D2), hiding the agent's next edit | today's state | a second place to read | a fold step | (3) |
 | **E**: Studio emits a request, the agent applies it | sound | too slow for a label | fewest | a queue | kept for locked properties; the main path under (2) |
 
-**The switch as a config key** (hotlong, comment [`8112029532`](https://github.com/objectstack-ai/objectstack/pull/45639#issuecomment-8112029532)). For it: one committed setting, visible in the config. Against. Soundness: a key is public surface kept for good, and it says how a developer runs, not what the app is. Need: the committed `dev` script already shares the setting. AI author: the stack schema is strict (`packages/spec/src/stack.zod.ts#ObjectStackDefinitionSchema`), so an older CLI refuses a project that carries the key, and a committed key turns file writes on for everyone who runs `os dev` there. Scope: a new key in `packages/spec`. The flag takes the comment's other points: a direction in its name, the experimental mark, the startup line. Reopened when default-on is decided.
+**The switch as a config key** (hotlong, comment [`8112029532`](https://github.com/objectstack-ai/objectstack/pull/45639#issuecomment-8112029532)). For it: one committed setting, visible in the config. Against. Soundness: a key is public surface kept for good, and it says how a developer runs, not what the app is. Need: the committed `dev` script already shares the setting. AI author: the stack schema is strict (`packages/spec/src/stack.zod.ts#ObjectStackDefinitionSchema`), so an older CLI refuses a project that carries the key, and a committed key turns file writes on for everyone who runs `os dev` there. Scope: a new key in `packages/spec`. The flag takes the comment's other points (D11). Reopened when default-on is decided.
 
 ## What this record amends
 
@@ -163,17 +168,17 @@ Each change holds only under `os dev` with the switch on. Dated notes on these r
 | The ruling on #41119, 「按收窄版 (b)」 | TypeScript write-back is out of scope and needs its own ADR | this is that ADR, and it writes `src/` |
 | ADR-0008 §2.7 | "Optional opt-in `writeMode: 'patch'` for future "Studio writes back to source files"" | this is that feature, and not an option of `packages/metadata-fs/src/repository.ts#FileSystemRepository`, which has none. The reservation is closed |
 | ADR-0087 Boundaries | "source rewriting only happens via D3's explicit `migrate meta`" | stands: said of the conversion layer; the file host converts nothing |
-| ADR-0067 D1, D3 | a turn is a commit; `revertCommit` restores it | D12: no commit row, and the revert doors refuse |
-| ADR-0146 D2, D3 | a customer's change to an installed base is an item of its paired `.custom` package | unchanged for an installed package. **Changed for the project's own app**: today its Studio changes land in that pair and the build leaves them behind; with the switch on they land in the file (D1) |
+| ADR-0067 D1, D3 | a turn is a commit; `revertCommit` restores it | D12 |
+| ADR-0146 D2, D3 | a customer's change to an installed base is an item of its paired `.custom` package | unchanged for an installed package. **Changed for the project's own app**: its Studio changes land in the file (D1) |
 
 ## What lands where
 
 - **This record** lands by PR #45639: this file under its new name, and the regenerated index.
-- **PR #45549 is not merged as it is.** Kept, for stage 1: the write door (`PackageSourceFiles`, reshaped from package to property), the queue, the whole-unit write and restore, the refusal of a stored row, the reload service, the test harness. Gone: the whole-literal writer and the loading of `packages/ID/`. Proposed to go too: file digests as the conflict test, the compile before every write, the second watcher.
+- **PR #45549 is not merged as it is.** Kept, for stage 1: the write door (`PackageSourceFiles`, reshaped from package to property), the queue, the whole-unit write and restore, the refusal of a stored row, the reload service, the test harness. Proposed to go, beyond point 4: file digests as the conflict test, the compile before every write, the second watcher.
 
 Stages. Each opens when the one before is accepted, unless it says otherwise.
 
-1. **Change what is written**: values on objects, fields, list views and menu names, and in translation files of every locale; with locks, D9, the journal, and apply without a restart. Opens when this record is approved. Accepted by a walk on HotCRM in the zh-CN interface: ten edits, ten one-line diffs with comments intact, each new text on screen; a computed value locked; a hand edit before the save a conflict; the locked share counted.
+1. **Change what is written**: values on objects, fields, list views and menu names, and in translation files of every locale; with locks, D9, the journal, and apply without a restart. Named work: the reload of translation bundles and the open page (D8), the help text box (D4), D6 in place of Studio's rule, and no "Built-in" (「系统自带」) label on the project's own app (`ui/packages/app-shell/src/views/studio-design/StudioPackageOverviewPage.tsx#StudioPackageOverviewPage`). Opens when this record is approved. Accepted by a walk on HotCRM in the zh-CN interface: ten edits, ten one-line diffs with comments intact, each new text on screen; a computed value locked; a hand edit before the save a conflict; the locked share counted.
 2. **Lists**: add, remove and reorder columns and menu items; add a missing translation row; undo. Needs insert, remove and move proven after a build.
 3. **Create and delete**, with a reference check and the code diff shown before a delete; then packages created in Studio (D14).
 4. **Conditions**, and handing a locked change to the coding agent. After stage 1.
@@ -187,16 +192,16 @@ Stages. Each opens when the one before is accepted, unless it says otherwise.
 
 ## Not known
 
-- Whether the anchor and the in-place apply hold on a running HotCRM. `main` restarts by default because a reload left views and hooks stale (`packages/cli/src/commands/dev.ts`, citing #5148); #45433 later saw list views applied. Stage 1 tests both before any interface work: option A's condition (1); D8's step 4.
+- Whether the anchor holds on a running HotCRM. Stage 1 tests it first: option A's condition (1).
 - How often option A's condition (2) holds: stage 1's walk counts the locked share; above about one in five, stage 4's hand-off comes sooner.
 - How often its condition (3) holds: the journal's put-back notices (D12) and D11's scenario card decide default-on and option D's return.
-- Whether every Studio editor can send the value seen, which D7 needs: read in each stage 1 editor's save request before interface work; a gap is closed first.
 
 ## Readings
 
 2026-12-27, HotCRM at `511528f`, platform 19.0.0, throwaway scripts kept with the topic, outside the repository.
 
 - **Tokens.** A unique token in every wording literal (3,475 in definition files, 3,487 in zh-CN translation files), one `os build`, compared with the untouched build: all landed, nothing unrelated changed. One place only: 2,318 of 2,334 outside actions and flows, 3,422 of 3,487 in zh-CN. An action always changed two places or more. 421 of 1,000 flow labels also fed an English pack the project computes. 56 `approve` and `reject` labels were left out: changing one fails the build.
-- **Locating** the source line from the built artifact alone, by D4's anchor, texts only, over all tracked files: 2,324 of 2,359 outside actions and flows and 3,644 of 3,659 in zh-CN, none wrong; flows 1,009 of 1,037, one wrong; the computed English pack 40 of 422, nine wrong. So D5's third check stays.
+- **Locating** the source line from the built artifact alone, by D4's anchor, texts only, over all tracked files: 2,324 of 2,359 outside actions and flows and 3,644 of 3,659 in zh-CN, none wrong; flows 1,009 of 1,037, one wrong; the computed English pack 40 of 422, nine wrong.
 - **Screen.** Every object and field has English and zh-CN rows: an edited `label` in an object file changed nothing on screen. Edit to live under today's `os dev`: about 20 s (build 9 s, restart 11 s).
+- **Reload.** HotCRM at `309ace2a`, `os dev --no-restart`, 4 cores, one run per edit, on 19.0.0 and `main` at `75061c3f8`. Object, field, list view sort and menu definitions were served 10 to 12 s after the write, where no row covers the text; translation rows never, or in 12 to 15 s on `main` with a trial call of `packages/spec/src/contracts/i18n-service.ts#replacePackageTranslations`, bundle precedence not checked. No open page changed by itself. Field label, menu name and list view editors hold the value seen; no save sends it.
 
