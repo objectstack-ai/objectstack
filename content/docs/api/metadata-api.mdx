@@ -174,7 +174,8 @@ refusal and the misspelling one above; the message text tells them apart.
 A `PUT` naming no package onto an item one installed read-only package
 `hotcrm` ships is refused `403 NOT_OVERRIDABLE`; for a type an override applies to,
 the sentence names the route: save it with `?package=hotcrm.custom`, the body
-declaring `overrides: { package: 'hotcrm', basedOn: '3.2.0' }` (`basedOn` is the
+declaring `overrides: { package: 'hotcrm', basedOn: '3.2.0' }` (while `hotcrm` is
+disabled, the sentence says to enable it first and does not name it; `basedOn` is the
 `manifest.version` of `hotcrm` it was taken from, recorded and never a gate; an upgrade of `hotcrm` lists, as advice, each override whose `basedOn` is not the installed version or whose base item the upgrade changes). Only the pair declares an override: an item of any other
 package that depends on `hotcrm` and bears a `hotcrm` item's name is refused at save
 and publish, and its fix is a new name. A permission set, position or capability is
@@ -333,7 +334,9 @@ requests it covers:
   the type's list leave out the disabled package's items, so a name only
   disabled packages hold answers `404` (the by-name draft read, `404
   NO_DRAFT`; an object read by name, `404 OBJECT_PACKAGE_DISABLED`). Naming the
-  disabled package does not bring its item back. A row stored under no package
+  disabled package does not bring its item back. An item's history and diff are
+  not among these reads: beside an enabled package's row they still count the
+  disabled package's, and answer `409` until you name a package. A row stored under no package
   at such a name is that package's customization and is hidden with it, however
   many disabled packages hold the name. So is a draft stored under no package
   where a disabled package ships the item in code; where they only store rows of
@@ -406,13 +409,21 @@ requests it covers:
     `?package=` (`object` and `capability` among them) asks for this too, for
     the package's own row.
 
+  These `403`, `404` and `409` refusals never give the id of the disabled package
+  that holds the name, nor of its paired `.custom` package: they say "a disabled
+  package", and `GET /packages` shows which packages are disabled. An enabled
+  holder is named. In the `409` of a rollback, a history or a diff, the message
+  counts every holder and `details.candidates` holds only the ones it names, so
+  the list can be shorter than the count, or empty. A `422 NAMESPACE_CONFLICT`
+  still names the holder, disabled or not.
+
   Where the same write is refused `403 NOT_OVERRIDABLE` with the package enabled
   too (the base is customized in its paired `.custom` package, or the type takes
-  no edit of a packaged item), that answer comes first. For a `dashboard`,
-  `report` or `email_template` with a row or draft stored for it under no
-  package, that `403` also tells you to enable the package first; once it is
-  enabled, the same request is still refused `403`, and the message then names
-  the paired `.custom` package the stored row moves into.
+  no edit of a packaged item), that answer comes first. For an
+  item only the disabled package ships and an override applies to, that `403` tells
+  you to enable the package first; once it is enabled, the same request is still
+  refused `403`, and the message then names the paired `.custom` package to
+  write into.
 
   One write is not refused this way, so check that the package is enabled before
   you send it: where the disabled package and its paired `.custom` package both

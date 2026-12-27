@@ -32,8 +32,10 @@
  * (`Intl.DateTimeFormat().resolvedOptions().timeZone`). The browser is its only
  * holder, so at the action door it is filled from the `browserTimeZone` member
  * of the `/actions` request body the console sends; a call that sends none
- * (an agent, a host door) is refused naming it, as an unfillable hole always
- * is there. It is NOT the organization's reference zone
+ * (an agent, a host door, or a browser that reports no zone shaped like an IANA
+ * name, see {@link isBrowserTimeZoneName}) is refused naming it, as an
+ * unfillable hole always is there. A target the browser fetches or opens itself
+ * gets an empty value for such a zone. It is NOT the organization's reference zone
  * (`ExecutionContext.timezone`), which is why it says `browser`.
  */
 export const ACTION_TARGET_CONTEXT_MEMBERS = [
@@ -46,6 +48,21 @@ export const ACTION_TARGET_CONTEXT_MEMBERS = [
   'selection',
   'browserTimeZone',
 ] as const;
+
+/** Slash-joined segments of letters, digits, `_`, `+` and `-`. */
+const BROWSER_TIME_ZONE_SHAPE = /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/;
+
+/**
+ * Whether a string is shaped like an IANA time zone name, at most 64
+ * characters: the one rule for the zone `${ctx.browserTimeZone}` is filled with.
+ * The action door refuses a `browserTimeZone` body member that is not, and the
+ * console withholds such a zone rather than send it. It judges the shape only,
+ * not whether the zone exists. An offset such as `+01:00`, which a browser may
+ * also report, is not one.
+ */
+export function isBrowserTimeZoneName(value: string): boolean {
+  return value.length <= 64 && BROWSER_TIME_ZONE_SHAPE.test(value);
+}
 
 export type ActionTargetContextMember = (typeof ACTION_TARGET_CONTEXT_MEMBERS)[number];
 

@@ -556,7 +556,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       owningCompany: {
         label: "歸屬公司來源",
-        helpText: "新記錄的公司取自哪些相關記錄，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：依序查看本物件的這些查找欄位，取第一個已填寫且其記錄有公司的；都沒有時取負責人的公司。不設定時，明細取主記錄的公司，其他記錄取負責人的公司。只在建立記錄時讀取一次。"
+        helpText: "新記錄的公司取自哪些相關記錄，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：依序查看本物件的這些查找欄位，取第一個已填寫且其記錄有公司的；都沒有時取負責人的公司。不設定時，明細取主記錄的公司，其他記錄取負責人的公司。由流程或鉤子以系統身分建立的記錄，先取觸發它的那筆記錄的公司，再取負責人的公司。只在建立記錄時讀取一次。"
       },
       "owningCompany.inheritFrom": {
         label: "查找欄位",
@@ -3268,6 +3268,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       "params.reference": {
         label: "參照物件",
         helpText: "查找類參數從哪個物件中選取記錄。"
+      },
+      "params.checkAsCaller": {
+        label: "執行人須能看到所選記錄",
+        helpText: "開：執行人看不到此處所選的記錄時，拒絕執行動作。關：接受任何記錄，由動作自己的程式碼負責檢查。"
       },
       "params.defaultFromRow": {
         label: "預設取自目前列",

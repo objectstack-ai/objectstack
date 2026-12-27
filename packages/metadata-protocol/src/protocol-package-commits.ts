@@ -117,6 +117,7 @@ import { asOneAuditBatch, ImportedObjectStorage, readImportedObjects } from './u
 import { objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
 import { permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
 import { positionAdjustmentChanges, positionAdjustmentDoorRefusalError } from './protocol-position-adjustment-judge.js';
+import { hiddenHolderOf } from './protocol-hidden-rows.js';
 import { historyRowAttribution } from '@objectstack/metadata';
 import { isMoveInCommit, isMoveInRevertCommit, ProtocolPackageMoveInFacet } from './protocol-package-move-in.js';
 import {
@@ -2811,6 +2812,9 @@ export class ProtocolPackageCommitsFacet {
         // so it is refused as that save is ({@link namedBaseOverlayWriteRefusal}),
         // naming the pair a version's body is saved into. The row stays
         // served; a delete naming the base removes it.
+        // [ADR-0150 D3] What a refusal of a rollback that named no package may not name.
+        const hiddenPart = request.packageId === undefined
+            ? { hidden: hiddenHolderOf(host.engine, singularType, request.name, [rollbackPackageId]) } : {};
         {
             const closed = await host.packagelessOverlayWriteRefusal(
                 { type: singularType, name: request.name, packageId: rollbackPackageId, state: 'active', ...memberOption(member) },
@@ -2818,7 +2822,7 @@ export class ProtocolPackageCommitsFacet {
             );
             if (closed) throw closed;
             const namedBase = host.namedBaseOverlayWriteRefusal(
-                { type: singularType, name: request.name, packageId: rollbackPackageId, ...memberOption(member) },
+                { type: singularType, name: request.name, packageId: rollbackPackageId, ...memberOption(member), ...hiddenPart },
                 'rollback',
             );
             if (namedBase) throw namedBase;
@@ -2922,7 +2926,7 @@ export class ProtocolPackageCommitsFacet {
         // the save is, with nothing written.
         // [#29414] The derivation a commit revert's restore limb shares ({@link restoreWriteFor}).
         const { intent, deriveRestoredBody } = host.restoreWriteFor(
-            singularType, request.name, rollbackPackageId, artifactBacked, 'protocol.rollbackMetaItem', request.actor,
+            singularType, request.name, rollbackPackageId, artifactBacked, 'protocol.rollbackMetaItem', request.actor, hiddenPart.hidden,
         );
         try {
             const restoreInto = (packageId: string | null, derive: typeof deriveRestoredBody) => repo.restoreVersion(ref, request.toVersion, {
@@ -2959,6 +2963,7 @@ export class ProtocolPackageCommitsFacet {
                 // as a deleted holder's is refused `404 VERSION_NOT_FOUND`
                 // naming that holder, never written into the remaining row.
                 ...(slot !== undefined ? { versionOf: slot.owner } : {}),
+                ...(request.packageId === undefined ? { namesNoPackage: true } : {}),
                 // [#40349] …and, for an extension name one package holds, only
                 // a version that package wrote (or one recorded before the
                 // writer was), refused with the type's remedy.
@@ -2978,7 +2983,7 @@ export class ProtocolPackageCommitsFacet {
             let refusedByRecorded: unknown;
             if (recordedPackageId !== null) {
                 const own = host.restoreWriteFor(
-                    singularType, request.name, recordedPackageId, artifactBacked, 'protocol.rollbackMetaItem', request.actor,
+                    singularType, request.name, recordedPackageId, artifactBacked, 'protocol.rollbackMetaItem', request.actor, hiddenPart.hidden,
                 );
                 try {
                     result = await restoreInto(recordedPackageId, async (historyBody) => {

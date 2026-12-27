@@ -194,10 +194,12 @@ describe('navItemVisibleDataNeedsDataSource — parity between the export and Na
 // ---------------------------------------------------------------------------
 
 describe('the mount — the union NavigationItemSchema resolves to carries the check', () => {
-  // Two union-level checks: this one first, then `checkAiChatNavParams` (the
-  // `ai:chat` entry's params, pinned in `ai-chat-nav-params.test.ts`).
-  it('carries exactly two `custom` checks, this one first', () => {
-    expect(unionChecksOf(NavigationItemSchema).map((c) => c._zod.def.check)).toEqual(['custom', 'custom']);
+  // Three union-level checks: this one first, then its `recordId` sibling
+  // `navItemRecordIdDataNeedsDataSource` (pinned in `app-nav-record-id-data.test.ts`)
+  // and `checkAiChatNavParams` (the `ai:chat` entry's params, pinned in
+  // `ai-chat-nav-params.test.ts`).
+  it('carries exactly three `custom` checks, this one first', () => {
+    expect(unionChecksOf(NavigationItemSchema).map((c) => c._zod.def.check)).toEqual(['custom', 'custom', 'custom']);
   });
 
   it('that check is behaviourally identical to the export over the whole matrix', () => {

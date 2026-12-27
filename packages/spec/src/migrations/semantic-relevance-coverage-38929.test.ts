@@ -249,6 +249,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'saves, installs and reloads on a running server; not the cold boot a stack makes',
   },
+  '19:resume-output-takes-a-free-place': {
+    class: 'deployment',
+    why: 'what clients, producers and host code send to resume a paused run',
+  },
   '19:resume-supplies-what-the-step-asks-for': {
     class: 'deployment',
     why: 'what clients, producers and host code send to resume a paused run',
@@ -411,6 +415,7 @@ const FORM_VIEW = [
 ];
 const FIELD = [
   'system-work-names-the-organization-day',
+  'null-test-on-an-optional-read-no-guard-refused',
   'field-inline-edit-boolean-retired',
   'field-inline-grid-keys-to-placing-group-retired',
   'field-title-keys-to-parent-retired',
@@ -427,6 +432,7 @@ const FIELD = [
   'lookup-filter-empty-field-refused',
   'master-detail-related-list-tab-by-default',
   'body-table-currency-total-needs-sum-roll-up',
+  'stored-expression-reads-a-left-out-field-as-null',
   'transfer-cascade-never-offered-refused',
   'transfer-cascade-publish-door-refused',
   'publish-refuses-data-model-fields-that-save-and-do-not-work',
@@ -449,6 +455,7 @@ const VALIDATION = [
   'validation-rule-nullable-related-field-operand-refused',
   'validation-rule-required-when-injected-column-null-guard',
   'insert-previous-read-the-null-guard-leaves-refused',
+  'null-test-on-an-optional-read-no-guard-refused',
   'injected-lookup-hop-judged',
   'injected-column-field-type-judged',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
@@ -521,7 +528,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: ['action-locations-page-parts-retired', 'action-target-browser-time-zone-misspelling-refused', 'lookup-filter-empty-field-refused', 'object-grid-single-click-edit-retired', 'ui-action-type-ask-ai-retired', 'view-bulk-actions-declared-on-the-action', 'list-view-export-on-by-default', 'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused', 'view-conditional-formatting-option-label-refused', 'form-page-predicates-option-label-refused', 'master-detail-total-field-requires-amount-field', 'inline-grid-total-only-where-declared', 'row-table-row-action-copy-templates-refused', 'page-block-object-unresolved-refused', 'page-block-sort-judged-by-data-object', 'sort-by-a-dotted-path-refused'],
   },
   { site: 'dashboards[] (a header action)', stack: { dashboards: [{ name: 'd' }] }, entries: ['ui-action-type-ask-ai-retired', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work', 'dashboard-global-filter-default-placeholder-refused', 'dashboard-compare-date-key-undeclared-refused', 'ui-dashboard-widget-duplicate-id-refused', 'ui-dashboard-date-filter-field-not-date-refused', 'ui-dashboard-number-filter-field-not-numeric-refused', 'ui-dashboard-text-filter-field-holds-no-text-refused', 'dataset-filter-on-formula-field-refused'] },
-  { site: 'apps[]', stack: { apps: [{ name: 'a' }] }, entries: ['menu-entry-view-on-another-packages-object-judged', 'package-run-resolves-the-whole-artifact', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work'] },
+  { site: 'apps[]', stack: { apps: [{ name: 'a' }] }, entries: ['app-context-selector-id-data-reserved', 'menu-entry-view-on-another-packages-object-judged', 'package-run-resolves-the-whole-artifact', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work'] },
   {
     site: 'hooks[]',
     stack: { hooks: [{ name: 'h' }] },
@@ -546,6 +553,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'hook-condition-unbound-root-and-insert-previous-refused',
       'injected-column-field-type-judged',
       'insert-previous-read-the-null-guard-leaves-refused',
+      'null-test-on-an-optional-read-no-guard-refused',
       'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
     ],
   },
@@ -574,6 +582,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-condition-bare-ordering-before-record-date-arithmetic-refused',
       'flow-condition-date-number-ordering-refused',
       'flow-condition-mixed-or-index-spelling-date-text-refused',
+      'null-test-on-an-optional-read-no-guard-refused',
       'flow-condition-record-date-arithmetic-refused',
       'flow-dotted-write-read-by-run-expressions-only',
       'flow-error-strategy-continue-retired',

@@ -590,9 +590,11 @@ export interface ListViewProps {
    * after the search. Absent ⇒ the search alone, as before.
    *
    * objectstack#36113 — the second argument carries the list's export door
-   * (`ListToolbarTrailingState`), for a host that draws it at the bar's end
-   * too; the 视图设置 footer keeps its own export entries. The phone's row
-   * passes no export door.
+   * (`ListToolbarTrailingState`), for the host to draw at the bar's end. It
+   * is then the bar's one export: 视图设置 draws none beside it
+   * (objectstack#46212). The phone's row passes no export door, so its
+   * 视图设置 keeps the export entries, as does a list whose host passes no
+   * `toolbarTrailing`.
    *
    * A HOST prop, never a schema key.
    */
@@ -2650,7 +2652,8 @@ export interface ListToolbarLeadingState {
  * The list's export door, handed to a host that draws it in a menu
  * (objectstack#36113):
  * the formats this reader may export the list as, and the act that exports
- * the list as one of them — the same `handleExport` the 视图设置 footer runs,
+ * the list as one of them — the same `handleExport` the 视图设置 footer runs
+ * where no host is handed this door (objectstack#46212),
  * behind the same permission and format verdicts (`run` does nothing for a
  * format outside `formats`).
  */
@@ -4042,6 +4045,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     ? exportGrantLink
     : undefined;
   const exportEntryShown = exportOffered || !!exportGrant;
+  // objectstack#46212 — from `sm` up a host's end of the bar is handed the
+  // export door, and 视图设置 beside it repeats none of it. The phone's row
+  // hands no door.
+  const hostDrawsExport = !belowSm && !!toolbarTrailing;
 
   // Toolbar density, resolved from the spec-canonical `rowHeight` (#2890). The
   // legacy `densityMode` is folded into it by `normalizeListViewSchema` above —
@@ -8164,7 +8171,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const displayOffered = toolbarFlags.compactToolbar && !!(
     viewSwitcherOffered || toolbarFlags.showGroup || toolbarFlags.showColor || toolbarFlags.showDensity
     || toolbarFlags.showHideFields || currentView === 'grid'
-    || exportEntryShown
+    || (exportEntryShown && !hostDrawsExport)
   );
   // A design host around the list (Studio) keeps its own authoring.
   const hostAuthoring = useGridFieldAuthoring();
@@ -8683,15 +8690,15 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       onReset={onResetView ?? (onPersonalizationChange ? () => {} : resetDisplayToViewDefault)}
       resetDisabled={onResetView ? false : onPersonalizationChange ? true : undefined}
       onSave={onSaveView}
-      exportFormats={exportOffered ? exportableFormats : undefined}
-      exportGrantLink={exportGrant}
+      exportFormats={exportOffered && !hostDrawsExport ? exportableFormats : undefined}
+      exportGrantLink={hostDrawsExport ? undefined : exportGrant}
       onExport={(format) => exportAs(format)}
       exportBusy={exportBusy}
-      exportError={exportError}
+      exportError={hostDrawsExport ? null : exportError}
     />
   );
-  // objectstack#36113 — the same door, for a host that draws it at the view
-  // bar's end too (`toolbarTrailing`'s state).
+  // objectstack#36113 — the same door, for the host to draw at the view bar's
+  // end (`toolbarTrailing`'s state).
   const exportDoor: ListExportDoor | undefined = exportGrant
     ? { formats: [], run: () => {}, busy: false, error: null, grantLink: exportGrant }
     : exportOffered

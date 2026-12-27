@@ -373,3 +373,64 @@ describe('[#44269] an own nullable field an enclosing `conditional` proves set',
     });
   }
 });
+
+/**
+ * [#44585] A null test spelled on the optional read `record.?a`. It is true for
+ * an empty field, so the rule reaches the operator, or the hop, with nothing to
+ * read and the engine refuses the save. The runtime half is
+ * `rule-null-omitted.test.ts` in `@objectstack/objectql`.
+ */
+describe('[#44585] a null test on the optional read is no guard at any door', () => {
+  const target = { name: 'or_invoice', label: 'Invoice', sharingModel: 'private', fields: { n: { type: 'text', label: 'N', required: true } } };
+  const order = (validations: unknown[], requiredWhen?: string) => ({
+    name: 'or_order', label: 'Order', sharingModel: 'private',
+    fields: {
+      a: { type: 'number', label: 'A' },
+      s: { type: 'text', label: 'S', ...(requiredWhen ? { requiredWhen } : {}) },
+      inv: { type: 'lookup', label: 'Invoice', reference: 'or_invoice' },
+    },
+    validations,
+  });
+  const script = (condition: string, severity = 'error') => ({ name: 'in', type: 'script', severity, message: 'x', condition });
+  const gate = (when: string, then: unknown, otherwise?: unknown) =>
+    ({ name: 'g', type: 'conditional', severity: 'error', message: 'x', when, then, ...(otherwise ? { otherwise } : {}) });
+  const HOP = script("record.inv.n == 'x'");
+  const served = applyInjectedSystemColumns(target);
+  type Verdict = { rule?: string; severity?: string; message: string };
+  const doors: Array<[string, (rule: unknown) => Verdict[]]> = [
+    ...(['validate', 'build'] as const).map((command): [string, (rule: unknown) => Verdict[]] => [`os ${command}`, (rule) => {
+      const stack = specValid({ objects: [target, order([rule])] });
+      return runAuthoringRules(command, { normalized: stack, parsed: stack }).filter((f) => f.rule === 'expression-invalid');
+    }]),
+    ['the object door', (rule) => runRuntimeAuthoringRules({ type: 'object', item: order([rule]), context: { objects: [served] } }).errors],
+    ['the object_extension door', (rule) => runRuntimeAuthoringRules({
+      type: 'object_extension', item: { extend: 'or_order', validations: [rule] },
+      context: { objects: [served, applyInjectedSystemColumns(order([]))] },
+    }).errors],
+  ];
+
+  for (const [door, judge] of doors) {
+    it.each([
+      ['a test in the same predicate', script('!isBlank(record.?a) && record.a > 1'), script('!isBlank(record.a) && record.a > 1'), 'a'],
+      ['an advisory rule', script('!isBlank(record.?a) && record.a > 1', 'warning'), script('!isBlank(record.a) && record.a > 1', 'warning'), 'a'],
+      ['a `when` over an operator', gate('!isBlank(record.?a)', script('record.a > 1')), gate('!isBlank(record.a)', script('record.a > 1')), 'a'],
+      ['a `when` over a read through the reference', gate('!isBlank(record.?inv)', HOP), gate('!isBlank(record.inv)', HOP), 'inv'],
+      ['the `otherwise` of `isBlank`', gate('isBlank(record.?inv)', script("record.s == 'never'"), HOP), gate('isBlank(record.inv)', script("record.s == 'never'"), HOP), 'inv'],
+    ])(`${door} refuses %s and names the plain spelling, which passes`, (_title, optional, plain, field) => {
+      const errors = judge(optional);
+      expect(errors.map((e) => [e.rule, e.severity]), JSON.stringify(errors)).toEqual([['expression-invalid', 'error']]);
+      expect(errors[0]!.message).toContain(`A null test spelled \`record.?${field}\` does not guard it`);
+      expect(errors[0]!.message).toContain(`Test \`record.${field}\`.`);
+      expect(judge(plain)).toEqual([]);
+    });
+  }
+
+  it('a field `requiredWhen` and a hook condition take the same verdict', () => {
+    const at = (test: string) => validateStackExpressions(specValid({
+      objects: [target, order([], `${test} && record.a > 1`)],
+      hooks: [{ name: 'or_hook', object: 'or_order', events: ['beforeUpdate'], condition: `${test} && record.a > 1`, body: { language: 'js', source: 'return;' } }],
+    })).filter((i) => i.message.includes('declares as nullable'));
+    expect(at('!isBlank(record.?a)')).toHaveLength(2);
+    expect(at('!isBlank(record.a)')).toEqual([]);
+  });
+});

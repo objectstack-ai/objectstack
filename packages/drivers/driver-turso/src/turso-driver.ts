@@ -36,6 +36,7 @@ import {
   primeKeyColumnTypes,
   SqlDriver,
   GLOBAL_TENANT,
+  nullSafeKeyPartSql,
   applyIndexKeyParts,
   DeclaredRenameRefusal,
   isIndexDriftOp,
@@ -4974,7 +4975,7 @@ export class TursoDriver extends SqlDriver {
     if (!this.isRemote) return super.probeNullSafeUniqueDuplicates(table, columns, nullSafeColumns);
     const nullSafe = new Set(nullSafeColumns);
     const parts = columns.map((c) =>
-      nullSafe.has(c) ? `COALESCE(${quoteRemoteIdentifier(c)}, '${GLOBAL_TENANT}')` : quoteRemoteIdentifier(c),
+      nullSafe.has(c) ? nullSafeKeyPartSql(c, quoteRemoteIdentifier(c)) : quoteRemoteIdentifier(c),
     );
     // [ADR-0131 D1] A row with a NULL plain key part conflicts with nothing
     // under the NULL-distinct UNIQUE; the local face leaves it out the same way.
@@ -5778,11 +5779,12 @@ export class TursoDriver extends SqlDriver {
       case 'recreate_index': {
         // ADR-0120 D4: the NULL-safe tightening re-runs the duplicate pre-flight
         // immediately before the drop, as the local face does.
-        if (op.unique && (op.nullSafeColumns?.length ?? 0) > 0) {
-          const duplicates = await this.probeNullSafeUniqueDuplicates(op.table, op.columns, op.nullSafeColumns!);
+        // So does the rebuild of a company key, on its way back too.
+        if (op.unique && ((op.nullSafeColumns?.length ?? 0) > 0 || op.previous !== undefined)) {
+          const duplicates = await this.probeNullSafeUniqueDuplicates(op.table, op.columns, op.nullSafeColumns ?? []);
           if (duplicates.length > 0) {
             this.logDurabilityFailure(
-              `[schema-drift] REFUSING to rebuild '${op.indexName}' on '${op.table}' as a NULL-safe unique — ` +
+              `[schema-drift] REFUSING to rebuild '${op.indexName}' on '${op.table}' as a ${op.nullSafeColumns?.length ? 'NULL-safe ' : ''}unique — ` +
                 `${duplicates.length} duplicate group(s) violate it (e.g. ${duplicates[0].key} × ${duplicates[0].rows} rows). ` +
                 `The existing index is left in place; deduplicate and re-run "os migrate plan" (ADR-0120 D4).`,
             );

@@ -55,12 +55,14 @@ import {
     packagelessOverlayWriteRefusal,
 } from './protocol-packaged-base-refusal.js';
 import type {
+    DisabledBase,
     NamedBaseWriteOperation,
     NamedBaseWriteSubject,
     PackagelessWriteOperation,
 } from './protocol-packaged-base-refusal.js';
 import { isOwnPackageItem } from './protocol-own-package-item.js';
 import { packagelessHolderRefusal } from './protocol-save.js';
+import { enabledHoldersOf, hiddenHolderOf, type HiddenHolderOf } from './protocol-hidden-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
@@ -76,6 +78,17 @@ import type { ObjectStackProtocolImplementationStaticsHost } from './protocol.js
  */
 function isStoredRowRegistration(item: unknown): boolean {
     return item !== null && typeof item === 'object' && (item as { _storedRow?: unknown })._storedRow === true;
+}
+
+/** The disabled base of an overlay close, for a request that named no package (`hidden` stated); `undefined` for a base it may name. */
+function disabledBaseOf(
+    engine: ProtocolHost['engine'], request: { type: string; name: string }, base: string, hidden: HiddenHolderOf | undefined,
+): DisabledBase | undefined {
+    if (hidden === undefined || hidden(base) === undefined) return undefined;
+    return {
+        holder: enabledHoldersOf(engine, request.type, request.name, hidden)
+            .find((id) => isOwnPackageItem(engine, request.type, request.name, id)),
+    };
 }
 
 export class ProtocolWriteGatesFacet {
@@ -590,7 +603,10 @@ export class ProtocolWriteGatesFacet {
             this, operation, request.type, pluralToSingular(request.type), request.name, stored.member,
             { candidates: stored.boundTo, unbound: true }, 'disabled-holders',
         ) !== undefined;
-        return packagelessOverlayWriteRefusal(request, closed, operation, hiddenWithHolders);
+        // [ADR-0150 D3] The close judges a request that names no package, so
+        // its refusal names no disabled base.
+        const hidden = hiddenHolderOf(this.engine, request.type, request.name, [closed.base, ...(stored?.boundTo ?? [])]);
+        return packagelessOverlayWriteRefusal(request, closed, operation, hiddenWithHolders, disabledBaseOf(this.engine, request, closed.base, hidden));
     }
 
     /**
@@ -633,7 +649,9 @@ export class ProtocolWriteGatesFacet {
             overrideWriteVerdict: (...a) => this.overrideWriteVerdict(...a),
         };
         const closed = namedBaseCloseSubject.call(host, request);
-        return closed ? namedBaseOverlayWriteRefusal(request, closed, operation) : null;
+        return closed
+            ? namedBaseOverlayWriteRefusal(request, closed, operation, disabledBaseOf(this.engine, request, closed.base, request.hidden))
+            : null;
     }
 
     /**

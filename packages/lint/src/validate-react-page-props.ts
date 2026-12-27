@@ -10,6 +10,9 @@
 //   - missing a required binding prop (e.g. <ObjectForm> with no objectName)
 //     → error. (Only the React-enforceable overlay props are required-checked;
 //      a spread `{...props}` escapes the check since props may come from it.)
+//     A block that binds more than one way marks no single prop required and
+//     names the alternatives instead (`requiresOneOf`: <ObjectChart> takes an
+//     object, a dataset or inline rows); writing none of them is this error.
 //   - a prop that is a near-miss (edit distance ≤ 2) of a known prop
 //     (e.g. `onSucces` → `onSuccess`) → warning. We do NOT flag arbitrary
 //     unknown props (the contract's data props are a curated subset) — only the
@@ -133,6 +136,11 @@ type AnyRec = Record<string, unknown>;
 
 interface BlockSpec {
   requiredBindings: string[];
+  /**
+   * The contract's `requiresOneOf`: bindings of which the element must write
+   * at least one. Empty for a block that declares none.
+   */
+  requiresOneOf: readonly string[];
   knownProps: Set<string>;
   /**
    * [commit 5383fa670] Deprecated overlay spellings, read from the contract rather than
@@ -168,11 +176,13 @@ const BLOCKS: Map<string, BlockSpec> = new Map(
     REACT_BLOCKS as Array<{
       tag: string;
       interactions: Array<{ name: string; required?: boolean; description: string; deprecated?: { replacedBy: string; note: string } }>;
+      requiresOneOf?: readonly string[];
     }>
   ).map((b) => [
     b.tag,
     {
       requiredBindings: b.interactions.filter((i) => i.required).map((i) => i.name),
+      requiresOneOf: b.requiresOneOf ?? [],
       knownProps: new Set(b.interactions.map((i) => i.name)),
       deprecated: new Map(
         b.interactions.filter((i) => i.deprecated).map((i) => [i.name, i.deprecated!]),
@@ -203,6 +213,12 @@ function descriptionHead(description: string): string {
   const text = description.replace(/\s+/g, ' ').trim();
   const cut = text.indexOf('. ');
   return cut === -1 ? text : text.slice(0, cut);
+}
+
+/** `"a", "b" or "c"`: the alternatives of a `requiresOneOf` list, as a message names them. */
+function quotedAlternatives(names: readonly string[]): string {
+  const quoted = names.map((name) => `"${name}"`);
+  return quoted.length > 1 ? `${quoted.slice(0, -1).join(', ')} or ${quoted[quoted.length - 1]}` : quoted.join('');
 }
 
 function editDistance(a: string, b: string, cap = 2): number {
@@ -314,6 +330,8 @@ function filterAttrValue(tsc: typeof ts, sf: ts.SourceFile, attr: ts.JsxAttribut
 // block was excluded because it is OBJECT-bound — `objectName` + an inline
 // `aggregate` — and nothing said what the aggregated result columns were
 // called, so `xAxisKey`/`series[].dataKey` had nothing to resolve against.
+// (The block binds a `dataset` too. That selection is not read here: a chart
+// with no `aggregate` is left alone below.)
 //
 // #3701 closed that: `chartAggregateResultKeys` in @objectstack/spec/ui now
 // records the convention every renderer already implements (rows keyed by the
@@ -1350,6 +1368,23 @@ export function validateReactPageProps(stack: AnyRec): ReactPropFinding[] {
                     (block.requiredDescriptions.has(req)
                       ? `: ${descriptionHead(block.requiredDescriptions.get(req)!)}`
                       : '. See the react-tier component contract.'),
+              });
+            }
+            // A block that binds more than one way: the contract marks no
+            // single prop required and names the alternatives. Writing none of
+            // them is the same defect as a missing required binding, a block
+            // bound to nothing, so it keeps that rule id and severity. Which
+            // props go with each alternative (an `aggregate` with the object,
+            // `dimensions` and `values` with the dataset) is the contract's to
+            // say, and the published react-blocks reference carries it.
+            const oneOf = block.requiresOneOf;
+            if (oneOf.length > 0 && !oneOf.some((name) => used.has(name))) {
+              findings.push({
+                severity: 'error',
+                rule: 'react-prop-missing-required',
+                where, path,
+                message: `<${tag}> is bound to nothing: it needs one of ${quotedAlternatives(oneOf)}.`,
+                hint: `Pass one of ${oneOf.map((name) => `${name}={…}`).join(', ')}. See the react-tier component contract.`,
               });
             }
           }

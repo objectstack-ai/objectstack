@@ -120,6 +120,7 @@ export const SCHEMA_REGISTRY_METHOD_KINDS: Readonly<Record<SchemaRegistryMethodN
   rollUpRefusal: 'read',
   registerObjectExtension: 'write',
   withdrawObjectExtension: 'write',
+  markObjectExtensionUnread: 'write',
   removeObjectOverlay: 'write',
   assertSingleOwnerPerObject: 'read',
   assertPackageUninstallable: 'read',

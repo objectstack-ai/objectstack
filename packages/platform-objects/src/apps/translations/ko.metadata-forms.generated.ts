@@ -556,7 +556,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       owningCompany: {
         label: "소속 회사 출처",
-        helpText: "새 레코드의 회사를 어떤 관련 레코드에서 가져올지 정합니다. 예: { \"inheritFrom\": [\"sales_order\", \"contract\"] }. 이 객체의 해당 조회 필드를 순서대로 확인하여, 값이 있고 그 레코드에 회사가 있는 첫 번째 필드를 사용합니다. 없으면 소유자의 회사를 사용합니다. 설정하지 않으면 세부 레코드는 마스터의 회사를, 그 외 레코드는 소유자의 회사를 따릅니다. 레코드를 만들 때 한 번만 읽습니다."
+        helpText: "새 레코드의 회사를 어떤 관련 레코드에서 가져올지 정합니다. 예: { \"inheritFrom\": [\"sales_order\", \"contract\"] }. 이 객체의 해당 조회 필드를 순서대로 확인하여, 값이 있고 그 레코드에 회사가 있는 첫 번째 필드를 사용합니다. 없으면 소유자의 회사를 사용합니다. 설정하지 않으면 세부 레코드는 마스터의 회사를, 그 외 레코드는 소유자의 회사를 따릅니다. 플로우나 훅이 시스템으로 만드는 레코드는 소유자의 회사보다 먼저 그 실행을 일으킨 레코드의 회사를 따릅니다. 레코드를 만들 때 한 번만 읽습니다."
       },
       "owningCompany.inheritFrom": {
         label: "조회 필드",
@@ -3268,6 +3268,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "params.reference": {
         label: "참조 객체",
         helpText: "조회 매개변수가 레코드를 고르는 개체입니다."
+      },
+      "params.checkAsCaller": {
+        label: "실행하는 사람이 레코드를 볼 수 있어야 함",
+        helpText: "켜짐: 실행하는 사람이 여기서 고른 레코드를 볼 수 없으면 작업이 거부됩니다. 꺼짐: 모든 레코드를 받으며, 작업 자체의 코드가 확인해야 합니다."
       },
       "params.defaultFromRow": {
         label: "행에서 기본값 가져오기",

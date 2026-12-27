@@ -45,9 +45,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { NavigationItemSchema, NavigationAreaSchema, NavigationItemTypeSchema } from '../zod/app.zod.js';
+import { AppContextSelectorSchema, NavigationItemSchema, NavigationAreaSchema, NavigationItemTypeSchema } from '../zod/app.zod.js';
 import type { NavigationItem, NavigationItemType } from '../app.js';
 import {
+  AppContextSelectorSchema as SpecAppContextSelectorSchema,
   NavigationItemSchema as SpecNavigationItemSchema,
   DocNavItemSchema as SpecDocNavItemSchema,
 } from '@objectstack/spec/ui';
@@ -471,5 +472,47 @@ describe('objectui#13076 — a `visible` that reads `data` needs a `dataSource`,
       const entry = { ...NAV_ENVS, visible };
       expect(keep(entry)).toEqual(entry);
     }
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A `recordId` that reads `{data}` needs a `dataSource` (objectstack#43544)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The same omission in `recordId`, held the same way: the mirror chains the
+ * spec's exported `navItemRecordIdDataNeedsDataSource`, so each refusal is read
+ * off both schemas and compared issue for issue.
+ */
+describe('objectstack#43544 — a `recordId` that reads `{data}` needs a `dataSource`, on both faces', () => {
+  const ENTRY = { id: 'nav_our_company', type: 'object', objectName: 'account', recordId: '{data}' };
+  const DATA_SOURCE = { provider: 'api', read: { url: '/api/v1/data/account' }, path: 'records.0.id' };
+
+  function issues(result: { success: boolean; error?: { issues: Array<{ code: string; path: PropertyKey[]; message: string }> } }) {
+    return result.success ? [] : result.error!.issues.map((i) => ({ code: i.code, path: i.path.join('.'), message: i.message }));
+  }
+
+  it.each<[string, Record<string, unknown>, string]>([
+    ['the entry itself', ENTRY, 'recordId'],
+    ['nested under a group', { id: 'nav_grp', type: 'group', label: 'G', children: [ENTRY] }, 'children.0.recordId'],
+  ])('%s — refused by the spec and by the mirror, with the same issue', (_name, entry, at) => {
+    const spec = issues(SpecNavigationItemSchema.safeParse(entry));
+    expect(spec.map((i) => `${i.code} @ ${i.path}`)).toEqual([`custom @ ${at}`]);
+    expect(issues(NavigationItemSchema.safeParse(entry))).toEqual(spec);
+  });
+
+  it('CONTROL — the entry with a `dataSource`, and one that reads another variable, are accepted by both', () => {
+    for (const entry of [{ ...ENTRY, dataSource: DATA_SOURCE }, { ...ENTRY, recordId: '{current_user_id}' }]) {
+      expect(SpecNavigationItemSchema.safeParse(entry).success).toBe(true);
+      expect(keep(entry)).toEqual(entry);
+    }
+  });
+
+  it('a context selector with the id `data` is refused by the mirror as by the spec', () => {
+    const selector = (id: string) => ({ id, label: 'Scope', optionsSource: { endpoint: '/api/v1/packages' } });
+    const spec = issues(SpecAppContextSelectorSchema.safeParse(selector('data')));
+    expect(spec.map((i) => `${i.code} @ ${i.path}`)).toEqual(['invalid_format @ id']);
+    expect(issues(AppContextSelectorSchema.safeParse(selector('data')))).toEqual(spec);
+    expect(AppContextSelectorSchema.safeParse(selector('active_package')).success).toBe(true);
   });
 });

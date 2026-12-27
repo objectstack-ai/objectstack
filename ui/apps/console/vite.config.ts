@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 // `native` becomes the default loader (objectui#3384).
 import { viteCryptoStub } from '../../scripts/vite-crypto-stub.ts';
 import { viteMaplibreWorker } from '../../scripts/vite-maplibre-worker.ts';
+import { vitePdfjsAssets } from '../../scripts/vite-pdfjs-assets.ts';
 import { assertSingleZodInstance } from '../../scripts/vite-single-zod.ts';
 import { viteIneffectiveDynamicImports } from '../../scripts/vite-ineffective-dynamic-imports.ts';
 import {
@@ -862,6 +863,9 @@ export default defineConfig({
     // imports) must be copied into assets/ or every map page 404s
     // (objectui#3297). Asserts on drift; never silently skips.
     viteMaplibreWorker(),
+    // pdf.js fetches character maps, stand-in fonts and image decoders by URL
+    // while a PDF is open; without them some PDFs open blank (objectstack#46128).
+    vitePdfjsAssets(path.resolve(import.meta.dirname, '../../packages/fields/package.json')),
     // The Console's Service Worker (objectstack#29155), named after this build.
     emitServiceWorker(consoleBuild),
     // Dev-only plugin: serve runtime assets (product logo/favicon) from the
