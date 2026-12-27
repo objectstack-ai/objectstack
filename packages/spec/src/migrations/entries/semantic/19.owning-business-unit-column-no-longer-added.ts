@@ -13,7 +13,7 @@ export const entry: SemanticMigration = {
   surface:
     'a reference to `owning_business_unit_id` on an object that does not declare a field of that name: in a view column, '
     + 'filter or sort, `searchableFields`, a formula, a validation rule, a hook or flow condition, a seed, a roll-up, a '
-    + 'report or dataset, a field permission, a page binding, or app code that reads the field from an API answer. The '
+    + 'report or dataset, a field permission, a row-level rule of a permission set, a page binding, or app code that reads the field from an API answer. The '
     + 'platform added the column to every object with a user or business-unit owner from 17.0.0 to 19.0.0. The value '
     + "`ownership: 'business_unit'` still parses and now adds no column",
   replacement:
@@ -28,6 +28,8 @@ export const entry: SemanticMigration = {
     + 'longer in the metadata the server serves, in an API answer, in an export or in an import template, and `defineSeed`, '
     + '`os validate`, `os build` and the save door report a reference to it as an unknown field. A stored view, flow or '
     + 'permission set that names it still loads, and fails or is ignored where it is used (a query: 400 `INVALID_FIELD`). '
+    + 'A row-level rule that names it is dropped as a rule on an unknown field and stops granting, with a warning: the '
+    + 'people it was the only rule for read no records of that object until the field is declared. '
     + 'Nothing in a database is removed: the column stays with its values, the schema sync neither reports nor drops it, '
     + 'and an artifact-pinned runtime starts over it. A field the app declares under the name is an ordinary field: '
     + 'writable, shown on forms and indexed as a reference, except on a public form, which leaves the name out. '

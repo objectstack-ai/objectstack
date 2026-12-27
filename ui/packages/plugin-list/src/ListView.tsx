@@ -6928,7 +6928,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * the HIDDEN `organization_id`. Now:
    *
    *   - a field the definition marks `hidden: true` (`organization_id`,
-   *     `owning_business_unit_id`, the `__search` companion) is not offered —
+   *     `owning_company_id`, the `__search` companion) is not offered —
    *     unless a condition the panel already holds filters on it, which would
    *     otherwise draw a BLANK field trigger (a filter restored from the
    *     per-user cache, saved back when "Add filter" still defaulted to

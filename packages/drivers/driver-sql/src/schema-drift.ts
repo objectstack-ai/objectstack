@@ -629,7 +629,9 @@ export const BUILTIN_COLUMNS = new Set(['id', 'created_at', 'updated_at']);
  * the column with its values (`artifact-boot-migration.ts`, `@objectstack/cli`).
  *
  * The platform's column was always nullable. A NOT NULL one is something else,
- * and it would refuse every insert, so it is still reported.
+ * and it would refuse every insert, so it is still reported. A nullable one an
+ * app leaves behind when it removes its own field of this name reads the same,
+ * and is not reported either.
  */
 function isWithdrawnPlatformColumn(col: { name: string; nullable?: boolean }): boolean {
   return col.name === SystemFieldName.OWNING_BUSINESS_UNIT_ID && col.nullable !== false;
