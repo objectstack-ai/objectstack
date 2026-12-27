@@ -33,6 +33,7 @@ import { seedCreateValues, isCreateFormMode } from './schemaDefaults';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
 import { useComputedDefaultsSource } from './useComputedDefaultsSource';
+import { useFormCompanyField } from './formCompanyField';
 import { closedFormAffordance, fieldWriteGate, gateFormFields } from './fieldWriteGate';
 import { ClosedAffordanceNotice } from './closedAffordanceNotice';
 import { snapshotLoadedRecord, advanceLoadedRecord, type LoadedRecordSnapshot } from './sanitize';
@@ -500,6 +501,8 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   const [objectSchema, setObjectSchema] = useState<any>(null);
   // The expression defaults a create shows while it is open (objectstack#44589).
   const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
+  // The company of a new record, as the last field (objectstack#44086).
+  const withCompany = useFormCompanyField(schema, objectSchema);
   const [formData, setFormData] = useState<Record<string, any>>({});
   // The persisted record as READ, kept apart from `formData` — the wizard
   // merges each step's answers into `formData`, so it stops being the prior
@@ -623,6 +626,8 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   const totalSteps = schema.sections.length;
   const isFirstStep = currentStep === 0;
   const isLastStep = currentStep === totalSteps - 1;
+  /** The company of a new record is asked on the last step, when the records it may come from are chosen. */
+  const lastStepFields = (fields: FormField[]): FormField[] => (isLastStep ? withCompany(fields) : fields);
 
   // Fetch object schema
   React.useEffect(() => {
@@ -1496,7 +1501,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     // of this step names it, and clears one that a change here hides
     // (`otherStepsRows`).
     fields: [
-      ...stepGrid.layOut(currentSectionFields, currentSection?.columns),
+      ...lastStepFields(stepGrid.layOut(currentSectionFields, currentSection?.columns)),
       ...otherStepsRows,
     ],
     columns: stepGridColumns,

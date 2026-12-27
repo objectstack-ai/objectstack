@@ -138,6 +138,8 @@ import {
 import { useSavedListState } from './listToolbarFilterFold.js';
 import { PersonalViewNameDialog } from './PersonalViewNameDialog.js';
 import { ChangeOwnerDialog } from './ChangeOwnerDialog.js';
+import { MoveCompanyDialog } from './MoveCompanyDialog.js';
+import { recordsHaveCompany, useListMoveCompanyOffered } from './moveCompany.js';
 import { changeOwnerEligibleRows, changeOwnerObjectOffer, useListChangeOwnerOffered } from './changeOwner.js';
 import { listFieldGate, listUrlNeedsSchemas, parseListStateParams } from './userFilterUrlState.js';
 import { FILTER_FOLD_REFUSAL_KEYS } from './viewFilterFold.js';
@@ -352,6 +354,11 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         const { eligible, skipped } = changeOwnerEligibleRows(objectDef as any, records ?? [], changeOwnerScope);
         setBulkChangeOwner({ rows: eligible, skipped });
     }, [objectDef, changeOwnerScope]);
+    // objectstack#44086 — the list's Move to Another Company, reached and asked
+    // for as Change Owner is, where the records have a company to show.
+    const bulkMoveCompanyReachable = recordsHaveCompany(objectDef);
+    const bulkMoveCompanyOffered = useListMoveCompanyOffered(objectDef as any, listSelecting);
+    const [bulkMoveCompany, setBulkMoveCompany] = useState<Record<string, unknown>[] | null>(null);
 
     // The page's favorites entry, in the header's overflow menu (objectui#12427):
     // it pins the app's own navigation entry for this list when the app has one,
@@ -1598,6 +1605,8 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         },
         onBulkChangeOwner: bulkChangeOwnerReachable ? openBulkChangeOwner : undefined,
         bulkChangeOwnerOffered,
+        onBulkMoveCompany: bulkMoveCompanyReachable ? setBulkMoveCompany : undefined,
+        bulkMoveCompanyOffered,
         onEffectiveFilterChange: viewComments.onEffectiveFilterChange,
         fieldCreation: newField.fieldCreation,
         fieldEditing: newField.fieldEditing,
@@ -2020,6 +2029,14 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                         objectDef={objectDef as any}
                         records={bulkChangeOwner.rows}
                         skipped={bulkChangeOwner.skipped}
+                    />
+                )}
+                {bulkMoveCompany && objectDef && (
+                    <MoveCompanyDialog
+                        open
+                        onOpenChange={(open) => { if (!open) setBulkMoveCompany(null); }}
+                        objectDef={objectDef as any}
+                        records={bulkMoveCompany}
                     />
                 )}
              </div>

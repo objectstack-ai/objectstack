@@ -8,7 +8,9 @@
 
 /**
  * objectstack#25876 — a collapsed navigation group shows how many entries it
- * holds.
+ * holds. Since objectstack#46234 only a group inside a group does: a
+ * first-level heading draws no count
+ * (`NavigationRenderer.groupHeading-46234.test.tsx`).
  *
  * Before: a closed group drew its label and a chevron and nothing else, so a
  * closed group holding one entry looked exactly like one holding ten, and new
@@ -62,6 +64,10 @@ const children = (): NavigationItem[] => [
 const group = (id: string, label: string, extra: Partial<NavigationItem> = {}): NavigationItem =>
   ({ id, type: 'group', label, children: children(), ...extra }) as NavigationItem;
 
+/** The group under test, inside an open first-level group. */
+const inOuter = (inner: NavigationItem): NavigationItem =>
+  ({ id: 'grp_outer', type: 'group', label: 'Outer', children: [inner] }) as NavigationItem;
+
 const evaluateVisibility = (expr: unknown) => expr !== 'hide';
 const checkPermission = (perms: string[]) => !perms.includes('marketing.admin');
 
@@ -86,9 +92,9 @@ const countIn = (button: HTMLElement) => within(button).queryByText(/^\d+$/);
 
 afterEach(cleanup);
 
-describe('NavigationRenderer — a collapsed group shows its reachable child count (objectstack#25876)', () => {
+describe('NavigationRenderer — a collapsed nested group shows its reachable child count (objectstack#25876)', () => {
   it('a collapsed group shows the guarded count: hidden, denied, separator, dispatcher-less action and the nested group itself are not counted; nested entries are', () => {
-    renderNav([group('grp_marketing', 'Marketing', { expanded: false })]);
+    renderNav([inOuter(group('grp_marketing', 'Marketing', { expanded: false }))]);
     const button = disclosure('Marketing');
     expect(button).toHaveAttribute('aria-expanded', 'false');
 
@@ -99,7 +105,7 @@ describe('NavigationRenderer — a collapsed group shows its reachable child cou
   });
 
   it('the count is the badge, not part of the disclosure\'s accessible name', () => {
-    renderNav([group('grp_marketing', 'Marketing', { expanded: false })]);
+    renderNav([inOuter(group('grp_marketing', 'Marketing', { expanded: false }))]);
     // Exact name: the label alone, the badge's digits are not read into it.
     expect(screen.getByRole('button', { name: 'Marketing' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /4/ })).not.toBeInTheDocument();
@@ -107,7 +113,7 @@ describe('NavigationRenderer — a collapsed group shows its reachable child cou
 
   it('an expanded group shows no count; collapsing it shows the count, expanding hides it again', async () => {
     const user = userEvent.setup();
-    renderNav([group('grp_marketing', 'Marketing')]);
+    renderNav([inOuter(group('grp_marketing', 'Marketing'))]);
     const button = disclosure('Marketing');
     expect(button).toHaveAttribute('aria-expanded', 'true');
     expect(countIn(button)).toBeNull();
@@ -121,9 +127,9 @@ describe('NavigationRenderer — a collapsed group shows its reachable child cou
     expect(countIn(button)).toBeNull();
   });
 
-  it('a nested group collapsed inside an open one shows its own count', async () => {
+  it('a group one level further in shows its own count', async () => {
     const user = userEvent.setup();
-    renderNav([group('grp_marketing', 'Marketing')]);
+    renderNav([inOuter(group('grp_marketing', 'Marketing'))]);
     const nested = disclosure('Forecasts');
     expect(countIn(nested)).toBeNull();
     await user.click(nested);
@@ -131,7 +137,7 @@ describe('NavigationRenderer — a collapsed group shows its reachable child cou
   });
 
   it('a group declared closed that holds the current route is forced open, so it shows no count', () => {
-    renderNav([group('grp_marketing', 'Marketing', { expanded: false })], `${BASE}/nav_leads`);
+    renderNav([inOuter(group('grp_marketing', 'Marketing', { expanded: false }))], `${BASE}/nav_leads`);
     const button = disclosure('Marketing');
     expect(button).toHaveAttribute('aria-expanded', 'true');
     expect(countIn(button)).toBeNull();
@@ -144,7 +150,7 @@ describe('NavigationRenderer — a collapsed group shows its reachable child cou
           <Sidebar collapsible="icon">
             <SidebarContent>
               <NavigationRenderer
-                items={[group('grp_marketing', 'Marketing', { expanded: false })]}
+                items={[inOuter(group('grp_marketing', 'Marketing', { expanded: false }))]}
                 basePath={BASE}
                 evaluateVisibility={evaluateVisibility}
                 checkPermission={checkPermission}

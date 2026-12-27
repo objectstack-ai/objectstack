@@ -7,14 +7,14 @@ import {
     createLazyCounterStore,
     incrementFixedWindow,
 } from '@objectstack/plugin-auth/rate-limit-storage';
-import { defineActionDescriptor, isExpressionEnvelopeShaped, NotifyConfigSchema, recordChangeTriggerHookEvents } from '@objectstack/spec/automation';
+import { defineActionDescriptor, isExpressionEnvelopeShaped, NotifyConfigSchema } from '@objectstack/spec/automation';
 import type { NotifyConfigParsed, NotifyEmailFieldRecipientParsed } from '@objectstack/spec/automation';
 import { resolvePackageScopedName, type PackageScopedResolution } from '@objectstack/objectql';
 import type { AutomationEngine } from '../engine.js';
 import type { NodeExecutionResult } from '../engine-node-contract.js';
 import { packageScopedRegistryOf } from '../connector-package-scope.js';
 import { deferredNameCallerPackage } from '../engine-flow-slots.js';
-import { triggeringRecordOfRun } from '../root-run.js';
+import { triggerHookEventsOf, triggeringRecordOfRun } from '../root-run.js';
 import { renderTextSlot, type VariableMap } from './template.js';
 import { parseNodeConfig } from './parse-config.js';
 import { resolveKernelCache } from './kernel-cache.js';
@@ -253,8 +253,7 @@ function triggerRecordOf(context: AutomationContext): RecordRef | undefined {
  * under that word, so the word alone does not say that THIS record is gone.
  */
 function isDeletedByTrigger(context: AutomationContext, trigger: RecordRef): boolean {
-    const event: unknown = context.event;
-    if (typeof event !== 'string' || !recordChangeTriggerHookEvents(event).some((name) => name.endsWith('Delete'))) return false;
+    if (!triggerHookEventsOf(context).some((name) => name.endsWith('Delete'))) return false;
     const deleted = triggeringRecordOfRun(context);
     return deleted?.object === trigger.object && deleted.id === trigger.id;
 }
