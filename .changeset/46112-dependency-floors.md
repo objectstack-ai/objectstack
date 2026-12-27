@@ -6,6 +6,7 @@
 '@objectstack/plugin-webhooks': patch
 '@objectstack/plugin-approvals': patch
 '@objectstack/console': patch
+'@object-ui/console': patch
 ---
 
 fix(deps): hono moves to ^4.13.26, and the Console is built with es-toolkit 1.53.1, the releases that fix two public advisories
