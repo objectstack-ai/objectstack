@@ -96,7 +96,7 @@ describe('from the second company on', () => {
     expect(names.slice(0, 2)).toEqual(['title', 'budget']);
     expect(fields.find((f) => f.value === COMPANY)).toMatchObject({ label: COMPANY_LABEL, referenceTo: 'sys_business_unit' });
     // The other hidden system columns stay hidden.
-    for (const name of ['organization_id', 'owning_business_unit_id', 'queue']) expect(names, name).not.toContain(name);
+    for (const name of ['organization_id', 'queue']) expect(names, name).not.toContain(name);
     expect(screen.queryByRole('columnheader', { name: new RegExp(COMPANY_LABEL) })).toBeNull();
   });
 

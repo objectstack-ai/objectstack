@@ -797,10 +797,6 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'leads the provenance index the registry declares on a synced object, a local copy whose columns the platform provisions; it reads no row',
   },
-  'registry-top-level.ts#<module> :: owning_business_unit_id': {
-    disposition: 'not-a-read',
-    why: 'the name the injection writes the ADR-0117 D1 anchor under',
-  },
   'registry-top-level.ts#<module> :: queue': {
     disposition: 'not-a-read',
     why: 'the name the injection writes the ADR-0142 D3 ownership-queue column under',
@@ -1098,7 +1094,7 @@ describe('[#21918] every engine reader of an injected column has a disposition t
     expect(scan.files.some((f) => f.endsWith('.test.ts'))).toBe(false);
     // The column names come from the spec, so a vacuous answer would be empty or tenant-only.
     expect([...scan.columns]).toEqual(
-      expect.arrayContaining(['organization_id', 'owning_business_unit_id', 'owner_id', 'created_by', 'updated_by']),
+      expect.arrayContaining(['organization_id', 'owning_company_id', 'owner_id', 'created_by', 'updated_by']),
     );
   }, SCAN_BUDGET_MS);
 

@@ -59,7 +59,7 @@ describe('packageAddedFields (ADR-0092 D2 Amendment)', () => {
 
   it('leaves out the platform column names, which no owner declares on these tables', () => {
     const platform = [
-      'id', 'organization_id', 'tenant_id', 'owner_id', 'owning_business_unit_id', 'owning_company_id', 'user_id', 'queue',
+      'id', 'organization_id', 'tenant_id', 'owner_id', 'owning_company_id', 'user_id', 'queue',
       'created_at', 'created_by', 'updated_at', 'updated_by', 'is_deleted', 'deleted_at',
     ];
     const fields = Object.fromEntries(platform.map((name) => [name, text(name)]));
@@ -67,6 +67,11 @@ describe('packageAddedFields (ADR-0092 D2 Amendment)', () => {
     extend('sys_organization', { ...fields, acme_code: text('Code') });
     expect(added('sys_user')).toEqual(['acme_badge']);
     expect(added('sys_organization')).toEqual(['acme_code']);
+  });
+
+  it('answers `owning_business_unit_id` when an app adds one: the platform adds that column to no table', () => {
+    extend('sys_user', { owning_business_unit_id: text('Unit') });
+    expect(added('sys_user')).toEqual(['owning_business_unit_id']);
   });
 
   it('answers the fields an administrator adds: the stored extension of the organization customization package', () => {

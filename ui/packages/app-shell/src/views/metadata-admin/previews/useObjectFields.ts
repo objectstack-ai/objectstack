@@ -38,7 +38,7 @@ export interface ObjectFieldInfo {
    *
    * Carried so a Studio field picker can tell the platform's own bookkeeping
    * columns (`system` AND `hidden` together: the `__search` companion,
-   * `owning_business_unit_id`, `organization_id`) from an author's own hidden
+   * `owning_company_id`, `organization_id`) from an author's own hidden
    * field, with the one predicate the Data rail uses
    * (`isStudioHiddenSystemField`, objectui#11780). The list-view inspector's
    * field pickers and the flow reference picker's `object-field` suggestions
