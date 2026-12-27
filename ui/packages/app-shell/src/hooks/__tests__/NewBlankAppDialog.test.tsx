@@ -155,6 +155,42 @@ describe('a refusal is shown in the dialog, in the reader’s language', () => {
     expect(await screen.findByTestId('new-blank-app-error')).toHaveTextContent('This name is already taken');
   });
 
+  // objectstack#44947 — the server answers a package whose namespace another
+  // package already holds with `422 NAMESPACE_CONFLICT`, not `409`: the same
+  // fact for the person (the name is taken), in their language, never the
+  // server's English diagnostic.
+  it.each([
+    ['en', 'This name is already taken'],
+    ['zh', '这个名称已被使用'],
+  ])('%s: an unmarked 422 NAMESPACE_CONFLICT says the name is taken, never the wire text', async (language, sentence) => {
+    fetchMock.mockImplementation(() =>
+      reply(422, {
+        success: false,
+        error: {
+          code: 'NAMESPACE_CONFLICT',
+          message: 'Namespace conflict: namespace "field_service" is already owned by package "com.other.field-service".',
+        },
+      }),
+    );
+    const { onCreated } = renderDialog(language);
+    await typeAndCreate('Field Service');
+    const error = await screen.findByTestId('new-blank-app-error');
+    expect(error).toHaveTextContent(sentence);
+    expect(error).not.toHaveTextContent('Namespace conflict');
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: an unrelated 422 still carries the server reason', async () => {
+    fetchMock.mockImplementation(() =>
+      reply(422, { success: false, error: { code: 'WRITABLE_PACKAGE_REQUIRED', message: 'Pick a writable package.' } }),
+    );
+    renderDialog();
+    await typeAndCreate('Field Service');
+    const error = await screen.findByTestId('new-blank-app-error');
+    expect(error).toHaveTextContent('Pick a writable package.');
+    expect(error).not.toHaveTextContent('This name is already taken');
+  });
+
   it('a taken app name refuses before anything is written', async () => {
     step.reserve.mockResolvedValue({ taken: { name: 'field_service', label: 'Field Service' } });
     const { onCreated } = renderDialog();
