@@ -401,6 +401,7 @@ export const REST_ROUTE_LEDGER: readonly RestRouteLedgerEntry[] = [
   { route: 'POST /api/v1/data/:object/move-company', family: 'data-actions', source: 'route-manager', disposition: 'sdk', client: 'data.moveToCompany' },
   { route: 'POST /api/v1/data/:object/move-company/preview', family: 'data-actions', source: 'route-manager', disposition: 'sdk', client: 'data.previewMoveToCompany' },
   { route: 'POST /api/v1/data/:object/move-company/default', family: 'data-actions', source: 'route-manager', disposition: 'sdk', client: 'data.defaultCompany' },
+  { route: 'POST /api/v1/data/sys_business_unit/company-change/preview', family: 'data-actions', source: 'route-manager', disposition: 'sdk', client: 'data.previewUnitCompanyChange' },
   { route: 'GET /api/v1/data/:object/:id/field-access', family: 'data-actions', source: 'route-manager', disposition: 'sdk', client: 'data.fieldAccess',
     responseSchema: 'GetRecordFieldAccessResponseSchema',
     note: 'The field projection of ONE record, for its edit form: `editable` is the write gate\'s own verdict (SecurityPlugin computeForbiddenFieldWrites) on an update of the stored row, so a row-conditioned field permission (`when`) locks only the rows it names; `/auth/me/permissions` stays row-less. Reads the record through getData first, so an absent or unreadable row answers the record read\'s 404. Enveloped ({ success, data }); record-field-access-when.dogfood.test.ts parses `data` against the named schema on the real mount' },
