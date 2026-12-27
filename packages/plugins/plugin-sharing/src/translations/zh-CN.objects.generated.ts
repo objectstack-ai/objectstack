@@ -29,7 +29,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "记录",
-        help: "object_name 对应对象内该共享记录的主键"
+        help: "被共享记录的 ID，所属对象见「对象」。"
       },
       recipient_type: {
         label: "接收方类型",
@@ -224,7 +224,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "记录",
-        help: "object_name 内所共享记录的主键"
+        help: "被共享记录的 ID，所属对象见「对象」。"
       },
       permission: {
         label: "权限",

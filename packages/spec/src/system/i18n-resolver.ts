@@ -103,6 +103,7 @@ import { localeChain } from './locale-chain.js';
 import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from './platform-locales.js';
 import { mergeNavKeywords } from './i18n-nav-keywords.js';
 import { overlayActionNotices, type ActionNoticeLike } from './i18n-action-notices.js';
+import { SYSTEM_FIELD_DESCRIPTIONS } from './system-field-descriptions.js';
 
 import type {
   PlatformTranslationBundle,
@@ -5045,6 +5046,24 @@ function builtinSystemFieldLabel(
   const entry = SYSTEM_FIELD_LABELS[fieldName];
   if (!entry) return undefined;
   if (currentLabel !== undefined && currentLabel !== entry.en) return undefined;
+  return builtinRowText(entry, opts);
+}
+
+/**
+ * The same for the field's description ({@link SYSTEM_FIELD_DESCRIPTIONS}). A
+ * field that carries none is served none: only the injected text is translated.
+ */
+function builtinSystemFieldDescription(
+  fieldName: string,
+  currentDescription: string | undefined,
+  opts?: ResolveOptions,
+): string | undefined {
+  const entry = SYSTEM_FIELD_DESCRIPTIONS[fieldName];
+  return entry && currentDescription === entry.en ? builtinRowText(entry, opts) : undefined;
+}
+
+/** A built-in row's text for the first locale of the chain it carries. */
+function builtinRowText(entry: Readonly<Record<string, string>>, opts?: ResolveOptions): string | undefined {
   for (const code of localeChain(opts)) {
     const resolved = resolveBundleLocale(entry, code);
     if (resolved !== undefined) return entry[resolved];
@@ -5570,7 +5589,8 @@ function packagedRulesByName(packagedBase: unknown): Map<string, Record<string, 
  * Apply the active locale to an object metadata document. Translates the
  * object's `label` / `pluralLabel` / `description`, walks each field to
  * translate its `label`, its authored `inlineHelpText` or else its
- * `description` (from the bundle's field `help` entry — see below), its
+ * `description` (from the bundle's field `help` entry — see below, else the
+ * built-in one of a platform-injected column), its
  * authored `nullLabel`, and per-option `label`s, walks any
  * inline-declared `actions` through {@link translateAction}, and overlays the
  * copy of each EMBEDDED `listViews` entry from the `_views` keys the i18n
@@ -5787,7 +5807,9 @@ export function translateObject<T extends ObjectLike>(
     } else if (!authorsInlineHelpText(packagedField)) {
       const translatedHelp = lookupObjectFieldAttr(
         slotCatalog('description', def.description), objectName, name, 'help', opts,
-      );
+      ) ?? (valueOverridesPackagedBase(packagedField, 'description', def.description)
+        ? undefined
+        : builtinSystemFieldDescription(name, def.description, opts));
       if (translatedHelp) next.description = translatedHelp;
     }
     // The word an empty value reads. Only an authored one is translated: a

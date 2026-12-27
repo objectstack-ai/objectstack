@@ -387,7 +387,7 @@ const WITHDRAWN_OWNING_BUSINESS_UNIT_DESCRIPTION =
  *
  * Read by its marks, not by every key: the label was served translated, and
  * `deleteBehavior` differed between versions. The description was the same in
- * every version and was never translated, so an author's own field of this name
+ * every released version and none of them translated it, so an author's own field of this name
  * is never taken for the platform's, unless it is a copy of it.
  */
 export function isWithdrawnOwningBusinessUnitColumn(def: unknown): boolean {

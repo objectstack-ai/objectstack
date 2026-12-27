@@ -474,6 +474,17 @@ describe("restoring another caller's entry (#30237 PR 4, Q5 = A)", () => {
     expect(entriesOf(driver)).toHaveLength(1);
   });
 
+  it('reads what the permission sets grant for an entry someone else deleted: the object gate asks `requiredPermissions`', async () => {
+    const { engine, driver } = await makeEngine();
+    const entryId = await deleteAcme(engine, driver);
+    const resolver = vi.fn(async (_context: unknown, options?: { readonly grantsOnly?: boolean }) =>
+      ({ account: { allowRead: options?.grantsOnly === true, manageRecycleBin: true } }));
+    engine.registerEffectiveObjectPermissionsResolver(resolver);
+
+    await expect(engine.restore(entryId, ORG1_OTHER)).resolves.toMatchObject({ recordId: 'acc1' });
+    expect(resolver.mock.calls.map(([, options]) => options)).toEqual([{ grantsOnly: true }]);
+  });
+
   it('restores the deleter\'s own entry with no resolver and no grant asked', async () => {
     const { engine, driver } = await makeEngine();
     const entryId = await deleteAcme(engine, driver);
