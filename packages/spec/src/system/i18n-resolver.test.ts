@@ -3609,7 +3609,7 @@ describe('TranslationDataSchema pages', () => {
 // translateObject — built-in system-field label fallback
 // ────────────────────────────────────────────────────────────────────────────
 
-import { translateObject } from './i18n-resolver';
+import { BUILTIN_SYSTEM_FIELD_LABEL_LOCALES, translateObject } from './i18n-resolver';
 
 describe('translateObject system-field label fallback', () => {
   const contract = {
@@ -3780,6 +3780,44 @@ describe('translateObject localises every platform-injected column', () => {
       owning_company_id: 'Empresa propietaria',
       queue: 'Cola',
     });
+  });
+
+  // The Console draws a field's description on its list column header, so an
+  // English one there is English on every localized list (objectstack#46145).
+  it('every injected column has a description in each locale its label has one', () => {
+    const LETTERS = { 'zh-CN': /\p{Script=Han}/u, 'ja-JP': /\p{Script=Hiragana}/u, 'es-ES': /\b(?:el|la) / } as const;
+    const MACHINE_NAME = /[a-z0-9]_[a-z0-9]|\bNULL\b|ADR-/;
+    for (const locale of BUILTIN_SYSTEM_FIELD_LABEL_LOCALES) {
+      const fields = translateObject(doc, undefined, { locale, fallbackChain: [locale] }).fields as Record<string, any>;
+      for (const [name, def] of Object.entries(injected)) {
+        const served = fields[name].description as string;
+        if (locale === 'en') {
+          expect(served, name).toBe(def.description);
+          continue;
+        }
+        expect(served, `${locale} ${name}`).toMatch(LETTERS[locale as keyof typeof LETTERS]);
+        expect(served, `${locale} ${name}`).not.toMatch(MACHINE_NAME);
+      }
+    }
+  });
+
+  it('a description the author wrote, and a column without one, are served as they are', () => {
+    const { description: _dropped, ...bare } = injected.created_by as Record<string, any>;
+    const own = {
+      ...doc,
+      fields: { owner_id: { ...injected.owner_id, description: 'Who signs the contract.' }, created_by: bare },
+    };
+    const fields = translateObject(own, undefined, { locale: 'zh-CN' }).fields as Record<string, any>;
+    expect(fields.owner_id.description).toBe('Who signs the contract.');
+    expect(fields.owner_id.label).toBe('负责人');
+    expect(fields.created_by).not.toHaveProperty('description');
+  });
+
+  it('a catalog entry for the column wins over the built-in description', () => {
+    const bundle = { 'zh-CN': { objects: { contracts: { fields: { owner_id: { help: '签约负责人' } } } } } } as any;
+    const read = (b: any) => (translateObject(doc, b, { locale: 'zh-CN' }).fields as Record<string, any>).owner_id.description;
+    expect(read(bundle)).toBe('签约负责人');
+    expect(read(undefined)).toMatch(/^记录的负责人。/);
   });
 
   it('a tenant that relabelled the organization column keeps its label on every locale', () => {

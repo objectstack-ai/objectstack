@@ -132,7 +132,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Identitätsquelle",
-        help: "Wie diese Identität angelegt wurde – idp_provisioned (föderiertes SSO, Just-in-Time) oder env_native (lokale Registrierung / Endbenutzer der App). Vom System verwaltet; nicht bearbeiten.",
+        help: "Wie diese Identität angelegt wurde: „Vom IdP bereitgestellt“ (föderiertes SSO, Just-in-Time, oder ein SCIM-Verzeichnis), „Lokales Konto“ (lokale Registrierung, ein lokales Passwort oder ein Endbenutzer der App) oder „Erste SSO-Anmeldung ausstehend“ (in einer verwalteten Umgebung hinzugefügt, wartet auf die erste Anmeldung über den Identitätsanbieter der hostenden Organisation). Vom System verwaltet; nicht bearbeiten.",
         options: {
           idp_provisioned: "Vom IdP bereitgestellt",
           env_native: "Lokales Konto",
