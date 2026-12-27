@@ -39,6 +39,9 @@ export interface AttachmentCommentsProps {
   t: TranslateFn;
   /** Drawn over the file (a phone): the comments page, with its way back. */
   overFile: boolean;
+  /** The thread (and the comment in it) a link opened the file at. */
+  focusThreadId?: string | null;
+  focusCommentId?: string | null;
   onClose: () => void;
 }
 
@@ -52,13 +55,15 @@ export default function AttachmentComments({
   confirmHandler,
   t,
   overFile,
+  focusThreadId = null,
+  focusCommentId = null,
   onClose,
 }: AttachmentCommentsProps) {
   // The write gates read these two objects' policies, and no other object's.
   const objects = readObjectsByName(useMetadata(), COMMENT_OBJECTS);
   const authFetch = useMemo(() => createAuthenticatedFetch(), []);
   const roster = useMentionRoster(dataSource, currentUser);
-  const [threadId, setThreadId] = useState<string | null>(null);
+  const [threadId, setThreadId] = useState<string | null>(focusThreadId);
   return (
     <ViewRecordDiscussion
       dataSource={dataSource}
@@ -78,6 +83,7 @@ export default function AttachmentComments({
         overFile ? (
           <CommentsPage
             threadId={threadId}
+            focusCommentId={threadId === focusThreadId ? focusCommentId : null}
             onOpenThread={setThreadId}
             onBack={() => (threadId ? setThreadId(null) : onClose())}
             backLabel={fileName}
@@ -85,7 +91,7 @@ export default function AttachmentComments({
           />
         ) : (
           <div className="h-full" onPointerEnter={engage} onFocusCapture={engage}>
-            <CommentsPanel onClose={onClose} />
+            <CommentsPanel onClose={onClose} focusThreadId={focusThreadId} focusCommentId={focusCommentId} />
           </div>
         )
       }

@@ -27,6 +27,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 });
 
 import { RecordAttachmentsPanel } from '../RecordAttachmentsPanel';
+import { AttachmentLinkContext, type AttachmentLink } from '../attachmentLink';
 
 const ROWS = [
   { id: 'a1', file_id: 'f1', file_name: 'contract.zip', mime_type: 'application/zip', size: 10, uploaded_by: 'u2' },
@@ -54,7 +55,7 @@ function makeDataSource() {
   };
 }
 
-function mount(dataSource: ReturnType<typeof makeDataSource>, enable: Record<string, unknown> = { files: true }) {
+function mount(dataSource: ReturnType<typeof makeDataSource>, enable: Record<string, unknown> = { files: true }, link: AttachmentLink | null = null) {
   const metadata = {
     apps: [], dashboards: [], reports: [], pages: [], loading: false, error: null,
     objects: [{ name: 'crm_deal', enable }],
@@ -64,7 +65,9 @@ function mount(dataSource: ReturnType<typeof makeDataSource>, enable: Record<str
   render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <MetadataCtx.Provider value={metadata as never}>
-        <RecordAttachmentsPanel objectName="crm_deal" recordId="r1" dataSource={dataSource} currentUserId="u1" />
+        <AttachmentLinkContext.Provider value={link}>
+          <RecordAttachmentsPanel objectName="crm_deal" recordId="r1" dataSource={dataSource} currentUserId="u1" />
+        </AttachmentLinkContext.Provider>
       </MetadataCtx.Provider>
     </I18nProvider>,
   );
@@ -124,6 +127,24 @@ describe('RecordAttachmentsPanel — comments on a file (objectstack#46129)', ()
     const dialog = await screen.findByTestId('file-preview-dialog');
     expect(within(dialog).getByRole('button', { name: 'Comments (2)' })).toHaveAttribute('aria-pressed', 'false');
     expect(dialog.querySelector('[data-comments-panel]')).toBeNull();
+  });
+
+  it('a link to a file opens it with its comments; closing it tells the page', async () => {
+    const user = userEvent.setup();
+    const onClosed = vi.fn();
+    mount(makeDataSource(), undefined, { attachmentId: 'a1', threadId: 'c1', commentId: null, onClosed });
+    const dialog = await screen.findByTestId('file-preview-dialog');
+    expect(within(dialog).getByText('contract.zip')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Clause 4 needs another look')).toBeInTheDocument();
+    await user.keyboard('{Escape}{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('file-preview-dialog')).toBeNull());
+    expect(onClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it('a link to a file the list does not hold opens nothing', async () => {
+    mount(makeDataSource(), undefined, { attachmentId: 'gone', threadId: 'c1', commentId: null, onClosed: vi.fn() });
+    await screen.findByRole('button', { name: 'contract.zip' });
+    expect(screen.queryByTestId('file-preview-dialog')).toBeNull();
   });
 
   it.each([

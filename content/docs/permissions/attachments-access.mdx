@@ -299,8 +299,13 @@ the comment button on a file's row, and in the file's preview, opens it.
   an attachment that no longer exists, or that names no record, only the author
   may change a comment.
 
-The Console offers it wherever the record has its own discussion: an object with
-`enable: { feeds: false }` shows no comment button on its files.
+Comments on files follow the record's own switch: on a record whose object sets
+`enable: { feeds: false }`, the Console shows no comment button on the files, and
+the server refuses a new comment on them (`FEEDS_DISABLED`, 403).
+
+A mention or reply notice about such a comment opens the record at that file,
+with the comment in view:
+`/<object>/<record id>?attachment=<attachment id>&comments=<thread>`.
 
 ## Download — authenticated & parent-scoped
 

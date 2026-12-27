@@ -1202,6 +1202,24 @@ describe('audit writers — enable.feeds server-side enforcement (#2707)', () =>
     await expect(explicit.fire('beforeInsert', commentInsert('crm_lead:rec-1'))).resolves.toBeUndefined();
   });
 
+  it('[#46129] a comment on an attachment asks the object of the record the file is on', async () => {
+    const attachments: Record<string, unknown> = {
+      a1: { parent_object: 'crm_lead', parent_id: 'rec-1' },
+      a2: { parent_object: 'crm_deal', parent_id: 'rec-2' },
+    };
+    const { engine, fire } = makeEngine(SCHEMA, { crm_lead: { enable: { feeds: false } } });
+    (engine as any).findOne = async (_object: string, options: any) => attachments[options.where.id] ?? null;
+    installAuditWriters(engine as any, 'test.audit');
+
+    await expect(fire('beforeInsert', commentInsert('sys_attachment:a1'))).rejects.toMatchObject({
+      code: 'FEEDS_DISABLED',
+      status: 403,
+      object: 'crm_lead',
+    });
+    await expect(fire('beforeInsert', commentInsert('sys_attachment:a2'))).resolves.toBeUndefined();
+    await expect(fire('beforeInsert', commentInsert('sys_attachment:gone'))).resolves.toBeUndefined();
+  });
+
   it('lets unconventional/missing thread_id through (capability gate, not access control)', async () => {
     const { engine, fire } = makeEngine(SCHEMA, {
       crm_lead: { enable: { feeds: false } },

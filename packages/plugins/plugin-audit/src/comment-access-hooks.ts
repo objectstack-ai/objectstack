@@ -154,6 +154,7 @@ import type { StandardErrorCode } from '@objectstack/spec/api';
 import type { ISecurityService, ISharingService } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
+import { ATTACHMENT_OBJECT, attachmentParentOf } from './attachment-parent.js';
 import { AUDIT_EXCLUDED_OBJECTS } from './audit-writers.js';
 import {
   computeParentRecordFilter,
@@ -307,9 +308,6 @@ export const COMMENT_OBJECT = 'sys_comment';
  * reactor's own record (`objects/sys-comment-reaction.object.ts`).
  */
 export const COMMENT_REACTION_OBJECT = 'sys_comment_reaction';
-
-/** A file on a record; a thread may hang off it ("A comment on an attachment" above). */
-const ATTACHMENT_OBJECT = 'sys_attachment';
 
 /** The reaction read gate's fail-closed sentinel. */
 const REACTION_READ_DENY_ALL = { id: '__comment_reaction_denied__' } as const;
@@ -757,16 +755,9 @@ async function moderatedRecordOf(
   thread: CommentThreadTarget,
 ): Promise<CommentThreadTarget | null> {
   if (thread.object !== ATTACHMENT_OBJECT) return thread;
-  const row = await engine.findOne(ATTACHMENT_OBJECT, {
-    where: { id: thread.recordId },
-    fields: ['parent_object', 'parent_id'],
-    context: { ...SYSTEM_CTX },
-  });
-  const object = row?.parent_object;
-  const recordId = row?.parent_id;
-  if (typeof object !== 'string' || !object || recordId == null || recordId === '') return null;
-  if (object === ATTACHMENT_OBJECT || object === COMMENT_OBJECT) return null;
-  return { object, recordId: String(recordId) };
+  const parent = await attachmentParentOf(engine, thread.recordId);
+  if (!parent || parent.object === ATTACHMENT_OBJECT || parent.object === COMMENT_OBJECT) return null;
+  return parent;
 }
 
 /**

@@ -57,6 +57,7 @@ import {
   type NativeFile,
 } from '@object-ui/mobile';
 import { readObjectsByName } from '../hooks/useObjectPresence.js';
+import { AttachmentLinkContext } from './attachmentLink.js';
 import { ActionConfirmDialog, type ConfirmDialogState } from './ActionConfirmDialog.js';
 import { AttachmentDropHint, AttachmentUploadRow, useAttachmentUploads } from './AttachmentUploadRows.js';
 import { RECORD_PAGE_ATTACHMENT_ROWS, recordAttachmentsCountField } from './recordPagePayload.js';
@@ -761,6 +762,20 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   const [previewIndex, setPreviewIndex] = React.useState<number | null>(null);
   // The comments beside the previewed file, kept open while walking the list.
   const [commentsOpen, setCommentsOpen] = React.useState(false);
+  // The file the page's address names (a comment notice's link): opened with its
+  // comments once the list holds it, and once per link. One the list does not
+  // hold (deleted since) opens nothing.
+  const link = React.useContext(AttachmentLinkContext);
+  const linkKey = link ? JSON.stringify([link.attachmentId, link.threadId, link.commentId]) : null;
+  const [openedLink, setOpenedLink] = React.useState<string | null>(null);
+  const linkedIndex = link ? rows.findIndex((row) => row.id === link.attachmentId) : -1;
+  if (linkKey !== openedLink && (linkKey === null || linkedIndex >= 0)) {
+    setOpenedLink(linkKey);
+    if (linkKey !== null) {
+      setPreviewIndex(linkedIndex);
+      setCommentsOpen(true);
+    }
+  }
   // Read by name: reading `objects` would load the whole registry onto a record's open.
   const metadata = useMetadata();
   const parentObject = readObjectsByName(metadata, rows.length > 0 ? [objectName] : []).find(
@@ -1183,6 +1198,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
             if (open) return;
             setPreviewIndex(null);
             setCommentsOpen(false);
+            link?.onClosed();
           }}
           onIndexChange={setPreviewIndex}
           resolveUrl={previewSignedUrl}
@@ -1208,7 +1224,9 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                       }
                     >
                       <AttachmentComments
-                        key={previewRow.id}
+                        key={link?.attachmentId === previewRow.id ? `${previewRow.id} ${linkKey}` : previewRow.id}
+                        focusThreadId={link?.attachmentId === previewRow.id ? link.threadId : null}
+                        focusCommentId={link?.attachmentId === previewRow.id ? link.commentId : null}
                         attachmentId={previewRow.id}
                         fileName={previewRow.file_name || previewRow.file_id}
                         parentObject={objectName}

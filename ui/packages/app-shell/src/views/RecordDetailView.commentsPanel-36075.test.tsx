@@ -68,6 +68,7 @@ import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecord
 
 const OBJECT_NAME = 'crm_case';
 const NO_FEEDS = 'crm_note';
+const WITH_FILES = 'crm_deal';
 const RECORD_ID = 'case-41';
 const THREAD = `${OBJECT_NAME}:${RECORD_ID}`;
 
@@ -93,6 +94,7 @@ const FIELDS = { id: { type: 'text', label: 'Id' }, subject: { type: 'text', lab
 const OBJECTS = [
   { name: OBJECT_NAME, label: 'Case', fields: FIELDS },
   { name: NO_FEEDS, label: 'Note', fields: FIELDS, enable: { feeds: false } },
+  { name: WITH_FILES, label: 'Deal', fields: FIELDS, enable: { files: true } },
 ];
 
 const AUTHORED_PAGE = {
@@ -144,7 +146,7 @@ const PERMS = {
   hasAnyQueue: false,
   objectsUsingQueues: [],
   permissionSets: ['member'],
-  objects: { [OBJECT_NAME]: FULL, [NO_FEEDS]: FULL, sys_comment: FULL },
+  objects: { [OBJECT_NAME]: FULL, [NO_FEEDS]: FULL, [WITH_FILES]: FULL, sys_comment: FULL },
   fields: {},
 } as MePermissionsAuthenticatedResponse;
 
@@ -563,6 +565,16 @@ describe('a comment notice opens the comments at its comment (objectstack#36410)
     fireEvent.click(panel(container)!.querySelector('[data-comments-panel-close]')!);
     await waitFor(() => expect(panel(container)).toBeNull());
     expect(search()).toBe('');
+  });
+
+  it("a link to one of the record's files: the attachments tab, and neither of the record's own comment surfaces (objectstack#46129)", async () => {
+    const { container } = await mount({ objectName: WITH_FILES, search: '?attachment=a1&comments=c-ada' });
+    expect(await within(container).findByRole('tab', { name: /Attachments/, selected: true })).toBeInTheDocument();
+    expect(panel(container)).toBeNull();
+    fireEvent.click(button(container)!);
+    await waitFor(() => expect(panel(container)).not.toBeNull());
+    expect(panel(container)!.querySelector('[data-comment-target="true"]')).toBeNull();
+    expect(search()).toBe('?attachment=a1&comments=c-ada');
   });
 
   it('desktop CONTROL: an empty ?comments= opens nothing', async () => {

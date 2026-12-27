@@ -82,7 +82,7 @@ import { recordListRowOf } from './recordListRowState.js';
 import { applySavedRecordEcho } from './recordSaveEcho.js';
 import { authoredRecordPageApplies } from './recordPageSurface.js';
 import { withPageTabsUrlSync } from '../utils/pageTabsUrlSync.js';
-import { RECORD_COMMENT_PARAM, RECORD_COMMENTS_PARAM, RECORD_SECTION_PARAM, RECORD_SECTION_OPENED_STATE, RECORD_COMMENTS_PUSHED_STATE as COMMENTS_PUSHED, RECORD_DETAIL_TAB_PARAM, RECORD_DRAWER_PARAM, RECORD_RELATED_ENLARGE_PARAM, RECORD_RELATED_ENLARGE_PUSHED_STATE as RELATED_ENLARGE_PUSHED, RECORD_TRAIL_PARAM, decodeRecordTrail, buildRecordTrailHref } from '../urlParams.js';
+import { RECORD_ATTACHMENT_PARAM, RECORD_COMMENT_PARAM, RECORD_COMMENTS_PARAM, RECORD_SECTION_PARAM, RECORD_SECTION_OPENED_STATE, RECORD_COMMENTS_PUSHED_STATE as COMMENTS_PUSHED, RECORD_DETAIL_TAB_PARAM, RECORD_DRAWER_PARAM, RECORD_RELATED_ENLARGE_PARAM, RECORD_RELATED_ENLARGE_PUSHED_STATE as RELATED_ENLARGE_PUSHED, RECORD_TRAIL_PARAM, decodeRecordTrail, buildRecordTrailHref } from '../urlParams.js';
 import { focusRecordSection, sectionCandidates } from './recordSectionAnchor.js';
 import { missingParamOwners, resolveActionParams, withKnownObjects } from '@object-ui/fields';
 import { createConsoleServerActionHandler } from '../utils/consoleServerAction.js';
@@ -121,6 +121,7 @@ import { endedApprovalOutcome } from './endedApprovalOutcome.js';
 import { recordDeleteRefusedByLock } from './recordDeleteHeldByMaster.js';
 import { useRecordDuplicate } from './recordDuplicateHost.js';
 import { RecordAttachmentsPanel } from './RecordAttachmentsPanel.js';
+import { AttachmentLinkContext, ATTACHMENTS_TAB, dropAttachmentLinkParams, type AttachmentLink } from './attachmentLink.js';
 import { RecordApprovalsPanel, adminRescueTagParts, adminRescueTagText, stepDisplayText } from './RecordApprovalsPanel.js';
 import { ApprovalBandOnceScope, RecordStageMenu, RelatedListConditionsSlotContext } from '@object-ui/plugin-detail';
 import { renderRelatedListConditions } from './relatedListConditions.js';
@@ -664,11 +665,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // not stack history entries (Back would page through tabs and fight the
   // overlay contract where Back closes `?form=…`).
   const [tabSearchParams, setTabSearchParams] = useSearchParams();
-  const activeTabParam = tabSearchParams.get(RECORD_DETAIL_TAB_PARAM) ?? undefined;
+  // objectstack#46129 — a comment notice about one of the record's files names
+  // the file: the page opens at its attachments tab, in either layout.
+  const linkedAttachment = embedded ? null : tabSearchParams.get(RECORD_ATTACHMENT_PARAM) || null;
+  const activeTabParam = linkedAttachment ? ATTACHMENTS_TAB : tabSearchParams.get(RECORD_DETAIL_TAB_PARAM) ?? undefined;
   const location = useLocation();
   const handleTabChange = useCallback((value: string) => {
     const sp = new URLSearchParams(window.location.search);
-    if (sp.get(RECORD_DETAIL_TAB_PARAM) === value) return;
+    if (!dropAttachmentLinkParams(sp) && sp.get(RECORD_DETAIL_TAB_PARAM) === value) return;
     sp.set(RECORD_DETAIL_TAB_PARAM, value);
     // `setSearchParams` is a navigation: without an explicit `state` it drops
     // the entry's history state, losing the list-origin `state.from` that
@@ -684,13 +688,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // REPLACES it, so Back, Esc and 「概览」 all return to the page in one step.
   // Closing — Esc or 「概览」 — pops the entry when this view pushed it, and
   // otherwise replaces the URL without the parameter.
-  const enlargedRelatedParam = tabSearchParams.get(RECORD_RELATED_ENLARGE_PARAM) ?? undefined;
+  const enlargedRelatedParam = linkedAttachment ? ATTACHMENTS_TAB : tabSearchParams.get(RECORD_RELATED_ENLARGE_PARAM) ?? undefined;
   // `replace`: the address takes the tab in place of its entry — a pinned page
   // narrowed out of its layout keeps the tab it implied (objectstack#35890).
   const openEnlargedRelated = useCallback((id: string, options?: { replace?: boolean }) => {
     const sp = new URLSearchParams(window.location.search);
-    const open = sp.get(RECORD_RELATED_ENLARGE_PARAM);
-    if (open === id) return;
+    const linked = dropAttachmentLinkParams(sp);
+    const open = linked ? ATTACHMENTS_TAB : sp.get(RECORD_RELATED_ENLARGE_PARAM);
+    if (open === id && !linked) return;
     sp.set(RECORD_RELATED_ENLARGE_PARAM, id);
     if (open || options?.replace) {
       setTabSearchParams(sp, { replace: true, state: location.state });
@@ -705,6 +710,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       return;
     }
     const sp = new URLSearchParams(window.location.search);
+    dropAttachmentLinkParams(sp);
     sp.delete(RECORD_RELATED_ENLARGE_PARAM);
     setTabSearchParams(sp, { replace: true, state: location.state });
   }, [setTabSearchParams, location.state, navigate]);
@@ -1118,7 +1124,24 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // whose comments are the full page's.
   const commentsSurfaceOffered = commentsPanelOffered || commentsPageOffered;
   const streamGivesUpComments = commentsSurfaceOffered || commentsLeftToFullPage;
-  const commentsParam = commentsPageOffered ? tabSearchParams.get(RECORD_COMMENTS_PARAM) : null;
+  // objectstack#46129 — beside a linked file, the comment parameters are the
+  // file's, so neither surface opens. Closing the file stays on its tab.
+  const linkedAttachmentThread = linkedAttachment ? tabSearchParams.get(RECORD_COMMENTS_PARAM) || null : null;
+  const linkedAttachmentComment = linkedAttachmentThread ? tabSearchParams.get(RECORD_COMMENT_PARAM) || null : null;
+  const dropAttachmentLink = useCallback(() => {
+    const sp = new URLSearchParams(window.location.search);
+    if (!dropAttachmentLinkParams(sp)) return;
+    sp.set(pageColumnsEligible ? RECORD_RELATED_ENLARGE_PARAM : RECORD_DETAIL_TAB_PARAM, ATTACHMENTS_TAB);
+    setTabSearchParams(sp, { replace: true, state: location.state });
+  }, [setTabSearchParams, location.state, pageColumnsEligible]);
+  const attachmentLink = useMemo<AttachmentLink | null>(
+    () =>
+      linkedAttachment
+        ? { attachmentId: linkedAttachment, threadId: linkedAttachmentThread, commentId: linkedAttachmentComment, onClosed: dropAttachmentLink }
+        : null,
+    [linkedAttachment, linkedAttachmentThread, linkedAttachmentComment, dropAttachmentLink],
+  );
+  const commentsParam = commentsPageOffered && !linkedAttachment ? tabSearchParams.get(RECORD_COMMENTS_PARAM) : null;
   const commentsPageOpen = commentsParam !== null;
   const commentsPageThread = commentsParam ? commentsParam : null;
   // objectstack#36410 — a comment notice's link (`?comments={thread}`, and
@@ -1126,7 +1149,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // that thread, whatever this browser last chose, without changing the
   // choice; on the phone the page above opens at it. The comment to scroll
   // to rides with either.
-  const commentsLinkParam = commentsPanelOffered ? tabSearchParams.get(RECORD_COMMENTS_PARAM) : null;
+  const commentsLinkParam = commentsPanelOffered && !linkedAttachment ? tabSearchParams.get(RECORD_COMMENTS_PARAM) : null;
   const commentsLinkThread = commentsLinkParam ? commentsLinkParam : null;
   const commentsLinkComment = commentsLinkThread || commentsPageThread ? tabSearchParams.get(RECORD_COMMENT_PARAM) || null : null;
   // Opening pushes an entry (Back and 「‹」 return to the record where it was
@@ -1138,6 +1161,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     sp.set(RECORD_COMMENTS_PARAM, thread ?? '');
     // Another thread, or the list: the linked comment was the old thread's.
     sp.delete(RECORD_COMMENT_PARAM);
+    sp.delete(RECORD_ATTACHMENT_PARAM);
     const state = location.state && typeof location.state === 'object' ? location.state : {};
     setTabSearchParams(sp, { state: { ...(state as object), [COMMENTS_PUSHED]: true } });
   }, [setTabSearchParams, location.search, location.state]);
@@ -3279,7 +3303,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const [attachmentsFallbackEl, setAttachmentsFallbackEl] = useState<HTMLDivElement | null>(null);
   const [attachmentsFallbackSeen, setAttachmentsFallbackSeen] = useState(false);
   // No observer (SSR / a test environment): read at once, as before.
-  const attachmentsFallbackShown = attachmentsFallbackSeen || typeof IntersectionObserver === 'undefined';
+  const attachmentsFallbackShown = attachmentsFallbackSeen || linkedAttachment !== null || typeof IntersectionObserver === 'undefined';
   useEffect(() => {
     if (attachmentsFallbackShown || !attachmentsFallbackEl) return;
     const observer = new IntersectionObserver(
@@ -5812,6 +5836,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         >
         <InlineEditUploadGateProvider>
         <RecordFormOpenerContext.Provider value={recordFormOpener}>
+        <AttachmentLinkContext.Provider value={attachmentLink}>
         <RecordEditStateController
           active={recordEditState}
           onExit={exitRecordEditState}
@@ -6239,6 +6264,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         </DiscussionContextProvider>
         </HighlightFieldsProvider>
         </RecordEditStateController>
+        </AttachmentLinkContext.Provider>
         </RecordFormOpenerContext.Provider>
         </InlineEditUploadGateProvider>
         </InlineEditProvider>
