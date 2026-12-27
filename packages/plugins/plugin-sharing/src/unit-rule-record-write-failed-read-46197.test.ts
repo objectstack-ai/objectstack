@@ -16,7 +16,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEAL, ORG, POSITION, SYSTEM } from './__tests__/rule-pass.testkit.js';
-import { bootUnitDatabase, DATABASES, DECLARED, RULE, UNIT, type UnitDatabase } from './__tests__/unit-rule-pass.testkit.js';
+import { bootUnitDatabase, DATABASES, DECLARED, RULE, type UnitDatabase } from './__tests__/unit-rule-pass.testkit.js';
 
 const HEALTHY = 'srule_won';
 const BROKEN = 'srule_gone_field';
