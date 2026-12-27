@@ -93,6 +93,7 @@ import MigrateListPreferences from '../commands/migrate/list-preferences.js';
 import MigrateMeta from '../commands/migrate/meta.js';
 import MigrateMultiValueColumns from '../commands/migrate/multi-value-columns.js';
 import MigrateOrganizationOwnership from '../commands/migrate/organization-ownership.js';
+import MigrateOwningCompanies from '../commands/migrate/owning-companies.js';
 import MigratePackagelessOverlays from '../commands/migrate/packageless-overlays.js';
 import MigratePlan from '../commands/migrate/plan.js';
 import MigrateRecomputeBaseQuantities from '../commands/migrate/recompute-base-quantities.js';
@@ -347,6 +348,13 @@ const CALLERS: Record<string, Caller> = {
         '--out', '@DIR@/organization-ownership-apply.json', '--database-url', '@DB@', '--json',
       ],
     }],
+  },
+  'commands/migrate/owning-companies.ts': {
+    run: invoke(MigrateOwningCompanies),
+    // `--dev` resolves the auth secret, so the business units are composed and
+    // the run reaches its walk instead of its refusal.
+    noWrite: [{ label: 'migrate owning-companies', argv: ['--dev', '--database-url', '@DB@', '--json'] }],
+    write: [{ label: 'migrate owning-companies --apply', argv: ['--dev', '--apply', '--yes', '--database-url', '@DB@', '--json'] }],
   },
   'commands/migrate/packageless-overlays.ts': {
     run: invoke(MigratePackagelessOverlays),
