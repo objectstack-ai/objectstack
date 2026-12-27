@@ -153,8 +153,6 @@ export interface PutBackGround {
   taken: boolean;
   /** The put-back was made once already; what is left of it is tried again. */
   again: boolean;
-  /** Another approval's outcome is on its way to the record, or landed there since the put-back was made once. */
-  beside: boolean;
   /** What the note of the put-back says for the request's timeline: why the approval ended, and what became of the field. */
   told?: { why: string; status: string };
 }
@@ -183,12 +181,11 @@ export async function putBackGround(host: OverlapHost, request: Row, field: stri
   });
   const note = parseJson<Row>((Array.isArray(stored) ? stored[0] : undefined)?.node_config_json, {})?.[ABANDONED_KEY];
   const again = note?.put_back_at != null;
-  const outcomes = others.filter((a) => !a.open && !a.endedWithNoDecision
+  const onField = others.filter((a) => !a.open && !a.endedWithNoDecision && statusFieldOf(a.newest) === field
     && (a.requests.some(isMarked) || (again && timeOf(a.newest.updated_at) >= timeOf(request.created_at))));
-  const onField = outcomes.filter((a) => statusFieldOf(a.newest) === field);
   const moved = again && 'left' in note && !sameHeldValue(note.left, held);
   return {
-    held, again, beside: outcomes.length > 0, taken: onField.some((a) => moved || sameHeldValue(a.newest.status, held)),
+    held, again, taken: onField.some((a) => moved || sameHeldValue(a.newest.status, held)),
     ...(typeof note?.reason === 'string' && typeof note.status === 'string' ? { told: { why: note.reason, status: note.status } } : {}),
   };
 }

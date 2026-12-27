@@ -2579,10 +2579,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
 
     // [ADR-0019 amendment R1 ▲11, R4, #40399] Abandoned between two steps:
-    // put back off the latest request (a retry restores nothing twice), unless
-    // another approval that opened since is still open.
-    // Tried again beside an outcome that may be on the record by now, no value is written.
-    if (!ground.again || !ground.beside) {
+    // put back off the latest request, unless another approval that opened
+    // since is still open. A put-back that was made once (`put_back_at`)
+    // writes no value again: the approvals that ended since decided theirs,
+    // and only the status is tried again.
+    if (!ground.again) {
       await this.noticeRefusedRestore(latest, await this.restoreUnlessOpen(
         left.open, { request: latest, movedTest: true, actorId: null }, requestAgentChain(latest),
       ));
