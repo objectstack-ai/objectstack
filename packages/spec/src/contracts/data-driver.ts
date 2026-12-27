@@ -124,7 +124,10 @@ export interface DriverObjectLockRequest {
   /**
    * How long to wait for the lock, in milliseconds. `0` asks without waiting, and
    * the answer may then be that it was not had. Any other wait that ends without
-   * the lock throws `LOCK_CONFLICT` (409).
+   * the lock throws `LOCK_CONFLICT` (409). On PostgreSQL that is a refused
+   * statement: the transaction takes no further one until it is rolled back,
+   * wholly or to a savepoint. So wait inside a unit or a savepoint that is then
+   * undone, and send the whole operation again.
    */
   waitMs: number;
 }
@@ -137,7 +140,9 @@ export interface DriverObjectLockRequest {
  *   of this transaction at `read_committed` alone, so a caller that reads after
  *   the lock must look at it.
  * - `not-needed`: this database keeps the writers in order without a lock, and
- *   none was taken.
+ *   none was taken. A driver may answer so only where a transaction that wrote,
+ *   or read with a lock, keeps every other writer out to its end, as SQLite's
+ *   does. Where a caller cannot take that lock first, answer `undefined`.
  * - `not-had`: somebody else holds it, or waits for it. Only for `waitMs: 0`.
  */
 export type DriverObjectLockAnswer =

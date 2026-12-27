@@ -332,7 +332,7 @@ describe('[#27495] a sys_secret row exists only while a committed row names it',
     it('[#46292] an update refused for a field a hook set late sends no credential row, by id and by predicate', async () => {
       await seed('v1', 'old');
       const hook = (body: (ctx: any) => void) => (async (ctx: any) => body(ctx)) as never;
-      engine.registerHook('afterUpdate', hook(() => {}), { object: VAULT, requireTransaction: true, transactionFields: ['tier'] } as never);
+      engine.registerHook('afterUpdate', hook(() => {}), { object: VAULT, requireTransaction: 'savepoint', transactionFields: ['tier'] } as never);
       engine.registerHook('beforeUpdate', hook((ctx) => { ctx.input.data.tier = 'silver'; }), { object: VAULT });
       const sent: string[] = [];
       const { create } = d.driver;

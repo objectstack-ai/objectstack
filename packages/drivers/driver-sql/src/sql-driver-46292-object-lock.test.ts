@@ -136,15 +136,28 @@ declareDialectCell(PG_CELL, 'the lock of an object (#46292)', (cell) => {
     expect(await drivers[1]!.findOne(T, { where: { id: 'r' } }, { transaction: save })).toMatchObject({ status: 'new' });
   });
 
-  it('ends at its bound with an error that names what it waited for, and can be sent again', async () => {
+  it('ends at its bound with an error that names what it waited for, and is had when it is sent again from the savepoint it was asked in', async () => {
     const [rule, save] = [await begin(0), await begin(1)];
     await take(0, rule, 'exclusive');
     const started = Date.now();
-    await expect(take(1, save, 'shared', 500)).rejects.toMatchObject({
+    await expect(save.transaction((nested) => take(1, nested, 'shared', 500))).rejects.toMatchObject({
       code: 'LOCK_CONFLICT', status: 409, message: expect.stringContaining(`the lock of "${T}"`),
     });
     expect(Date.now() - started).toBeGreaterThanOrEqual(300);
     expect(Date.now() - started).toBeLessThan(5_000);
+    await end(rule);
+    expect(await take(1, save, 'shared', LONG_MS)).toEqual(HELD);
+  });
+
+  it('the limit leaves an advisory lock of another kind as it was', async () => {
+    const [holder, waiter] = [await begin(0), await begin(1)];
+    const other = 'select pg_advisory_xact_lock(46292::bigint)';
+    await holder.raw(other);
+    const waits = watch(runWithLockWaitLimit(Date.now() + 300, async () => { await waiter.raw(other); }));
+    await pause(1_000);
+    expect(waits.ended).toBe(false);
+    await end(holder);
+    await waits.asked;
   });
 
   it('a shorter limit in force ends the wait earlier: the caller\'s, and one on the time of a statement', async () => {

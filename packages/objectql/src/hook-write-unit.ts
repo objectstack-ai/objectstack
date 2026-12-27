@@ -114,16 +114,18 @@ export function assertValidRequireTransaction(requireTransaction: unknown, event
 
 /**
  * Refuse `transactionFields` where nothing reads it: on any event but
- * those of an update, without `requireTransaction`, or with no field named.
+ * those of an update, without a field named, or beside any value but
+ * `'savepoint'`. ⛔ `true` too: it lets an update join the open transaction with
+ * no unit of its own, which the exits cannot tell from a field that was set late.
  */
 export function assertValidTransactionFields(fields: unknown, requireTransaction: unknown, event: string): void {
   if (fields === undefined) return;
   const named = Array.isArray(fields) && fields.length > 0 && fields.every((field) => typeof field === 'string' && field !== '');
-  if (named && requireTransaction && (event === 'beforeUpdate' || event === 'afterUpdate')) return;
+  if (named && requireTransaction === 'savepoint' && (event === 'beforeUpdate' || event === 'afterUpdate')) return;
   throw new Error(
     `[ObjectQL] Hook '${event}' declares \`transactionFields: ${JSON.stringify(fields)}\`. It takes a list of at `
-    + "least one field name, on 'beforeUpdate' or 'afterUpdate', beside `requireTransaction`: it says for which updates that "
-    + 'option asks.',
+    + "least one field name, on 'beforeUpdate' or 'afterUpdate', beside `requireTransaction: 'savepoint'`: it says for which "
+    + 'updates that option asks.',
   );
 }
 

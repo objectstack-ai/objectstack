@@ -3841,7 +3841,7 @@ export interface HookEntry {
    */
   requireTransaction?: boolean | 'savepoint';
   /**
-   * [ADR-0172 D2] The fields a `requireTransaction` hook on an update asks for;
+   * [ADR-0172 D2] The fields a `'savepoint'` hook on an update asks for;
    * see `IObjectQLEngine.registerHook`. Absent: it asks for every update.
    */
   transactionFields?: readonly string[];

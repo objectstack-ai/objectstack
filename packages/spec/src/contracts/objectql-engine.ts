@@ -585,8 +585,8 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              * names, and that is not the one the engine has open, every update
              * asks: a hook has nowhere to leave work for after its commit.
              * Without this member every update asks. Valid on `beforeUpdate`
-             * and `afterUpdate`, beside `requireTransaction`; refused
-             * elsewhere.
+             * and `afterUpdate`, beside `requireTransaction: 'savepoint'`;
+             * refused elsewhere, beside `true` too.
              *
              * The engine decides before any hook runs. For a field that is
              * added after that:

@@ -30,9 +30,9 @@ describe('[#44854] requireTransaction at registration', () => {
     const fields = (event: string, transactionFields: unknown, requireTransaction: unknown = 'savepoint') => () => new ObjectQL()
       .registerHook(event, () => {}, { object: 'case', requireTransaction, transactionFields } as never);
     expect(fields('beforeUpdate', ['unit'])).not.toThrow();
-    expect(fields('afterUpdate', ['unit'], true)).not.toThrow();
+    expect(fields('afterUpdate', ['unit'])).not.toThrow();
     for (const refused of [fields('afterInsert', ['unit']), fields('afterDelete', ['unit']), fields('afterUpdate', []),
-      fields('afterUpdate', 'unit'), fields('afterUpdate', ['']), fields('afterUpdate', ['unit'], false)]) {
+      fields('afterUpdate', 'unit'), fields('afterUpdate', ['']), fields('afterUpdate', ['unit'], false), fields('afterUpdate', ['unit'], true)]) {
       expect(refused).toThrow(/transactionFields.*at least one field name/s);
     }
   });

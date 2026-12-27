@@ -61,8 +61,8 @@ interface Around {
 /** Decides for one connection, at the moment a statement goes out. */
 type Plan = (sql: string, limit: number | undefined) => Around | undefined;
 
-/** A row, a table, or the lock of an object (`sql-driver-object-lock.ts`). */
-const CAN_WAIT_FOR_A_LOCK = /^\s*\(*\s*(insert|update|delete|replace|with|merge|lock)\b|\bfor\s+(no\s+key\s+)?update\b|\bfor\s+(key\s+)?share\b|\block\s+in\s+share\s+mode\b|\bpg_advisory_xact_lock/i;
+/** A row, a table, or the lock of an object (`sql-driver-object-lock.ts`), which has two numbers. Another advisory lock is not this module's to bound. */
+const CAN_WAIT_FOR_A_LOCK = /^\s*\(*\s*(insert|update|delete|replace|with|merge|lock)\b|\bfor\s+(no\s+key\s+)?update\b|\bfor\s+(key\s+)?share\b|\block\s+in\s+share\s+mode\b|\bpg_advisory_xact_lock(_shared)?\([^()]*,/i;
 
 /** How long a lock may be waited for, or `undefined` for as long as the database allows. */
 function waitLeft(limit: number | undefined): number | undefined {

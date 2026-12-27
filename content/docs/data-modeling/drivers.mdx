@@ -787,6 +787,8 @@ const answer = await lock({ mode: 'shared', transaction: trx, waitMs: 10_000 });
   was there before the wait.
 - With `waitMs: 0` the answer is `not-had` where the lock is taken, or where somebody
   waits for it. Any other wait that ends without the lock throws `LOCK_CONFLICT` (409).
+  PostgreSQL then takes no further statement until the transaction, or the savepoint
+  you asked in, is rolled back. Send the whole operation again.
 
 ## Transaction isolation
 
