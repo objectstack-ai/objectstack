@@ -5014,7 +5014,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       : [];
     const followsHighlights = highlightNames.length > 0;
     const cardColMap = new Map(colMap);
-    const cardBodyOf = (shownColumns: ObjectGridColumnDraft[], titledBy: string | undefined): ObjectGridColumnDraft[] => {
+    const cardBodyOf = (shownColumns: readonly ObjectGridColumnDraft[], titledBy: string | undefined): readonly ObjectGridColumnDraft[] => {
       const listed = followsHighlights && hostCardFields === undefined
         ? phoneCardListColumns(schema, shownColumns, columnState.order)
         : undefined;
