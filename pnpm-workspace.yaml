@@ -330,6 +330,8 @@ packageExtensions:
 #   - postcss-selector-parser@6.0.10: GHSA-rj75-hqrm-r3gf — @tailwindcss/typography
 #     0.5.20 pins 6.0.10 exactly, and the fix is only on the 7 line; the exact
 #     selector moves that one copy to 7.1.6 (bill item 40).
+#     2026-12-27 (#46112): GHSA-67xj-gfww-g738 (5.9), fixed in 7.1.8 on the 7
+#     line; target lifted from 7.1.6, selector unchanged.
 overrides:
   esbuild: '>=0.28.1'
   # objectui's security floors, from ui/package.json's ignored `pnpm` field
@@ -341,7 +343,7 @@ overrides:
   # objectui's merged-lock advisories (cutover, objectstack#25803, bill item 40).
   'body-parser@<1.20.9': '~1.20.9'
   'markdown-it@>=14.0.0 <14.3.3': '^14.3.3'
-  'postcss-selector-parser@6.0.10': '7.1.6'
+  'postcss-selector-parser@6.0.10': '7.1.8'
   # objectui's single react line (cutover, objectstack#25752):
   # objectui pins 19.3.0 exactly; objectstack manifests still carry ^19.2.x ranges.
   react: 19.3.0
@@ -584,8 +586,12 @@ overrides:
   #     and GHSA-h7mg-cq63-vhpq (5.3 each), fixed in 4.13.16 — target lifted
   #     from ^4.13.5, selector stays at the 5.0.0 boundary. The declared ranges
   #     go to ^4.13.16 in lockstep; the PEER range stays ^4.12.8 as above.
+  #     2026-12-27 (#46112): GHSA-fchq-xxfc-3c5m (3.7 low), fixed in 4.13.26 —
+  #     target lifted from ^4.13.16, selector stays at the 5.0.0 boundary. The
+  #     declared ranges go to ^4.13.26 in lockstep; the PEER range stays
+  #     ^4.12.8 as above.
   'fast-uri@<4.0.0': '^3.1.9'
-  'hono@<5.0.0': '^4.13.16'
+  'hono@<5.0.0': '^4.13.26'
   # OSV 2026-08-07 (#6407) — transitive-only, and the same "it has a fix, so
   # take the fix" disposition as the batch above:
   #   dompurify GHSA-55q2-fjhq-7xh7 (5.1 medium) — an IN_PLACE hook removal

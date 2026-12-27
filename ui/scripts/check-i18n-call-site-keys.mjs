@@ -1459,8 +1459,13 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   // objectstack#39920: `calendarSubscription.*`, read only by
   // `views/CalendarSubscribeDialog.tsx`, under the dialog's own namespace frame.
   'packages/i18n/src/namespaces/calendar-subscription/': Object.freeze(['packages/app-shell/src/views/']),
-  // `grid.import.*`, read under `ImportWizard`'s own namespace frame.
-  'packages/i18n/src/namespaces/grid-import/': Object.freeze(['packages/plugin-grid/src/']),
+  // `grid.import.*`, read under `ImportWizard`'s own namespace frame, and
+  // `console.identityImport.*` (objectstack#46053), read only by
+  // `views/IdentityImportPanels.tsx`, whose parts that wizard draws in its slots.
+  'packages/i18n/src/namespaces/grid-import/': Object.freeze([
+    'packages/plugin-grid/src/',
+    'packages/app-shell/src/views/',
+  ]),
   // `grid.range.*`, with an English default at each call until the grid has fetched it.
   'packages/i18n/src/namespaces/grid-range/': Object.freeze(['packages/plugin-grid/src/']),
   // `list.newField.*`: the entry and form render once this namespace answered ready; the design-mode
@@ -1490,6 +1495,9 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
     'packages/plugin-designer/src/',
     'packages/plugin-form/src/',
   ]),
+  // objectstack#46053: `capability.description.*`, read by `capabilityDescriptionOf`, with
+  // the registry's English as the default until the catalogue has landed.
+  'packages/i18n/src/namespaces/capability-words/': Object.freeze(['packages/fields/src/widgets/']),
 });
 
 /** The pack-shaped namespace directories: the keys of {@link PACK_NAMESPACE_FRAMES}. */

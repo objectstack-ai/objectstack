@@ -434,6 +434,12 @@ export interface NullGuardFinding {
    * message; the verdict is the same either way.
    */
   hasOnlyGuard: boolean;
+  /**
+   * [#41981] True when {@link operator} is `-` and the predicate negates this
+   * operand (`-record.x`), whether or not it also subtracts it. A caller that
+   * leaves out a subtraction must still judge the negation.
+   */
+  negated?: boolean;
 }
 
 type AnyNode = { op?: string; args?: unknown };
@@ -733,9 +739,9 @@ function unguardedOperands(
   collectHasOperands(ast, top, hasOperands);
 
   const findings: Array<{ finding: NullGuardFinding; through?: string }> = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, NullGuardFinding>();
 
-  const report = (operandNode: unknown, operator: string, guards: ReadonlySet<string>, roots: Resolver): void => {
+  const report = (operandNode: unknown, operator: string, guards: ReadonlySet<string>, roots: Resolver, negated = false): void => {
     const f = fieldOf(operandNode, roots);
     if (!f) return;
     if (!isNullable(f)) return;
@@ -749,10 +755,17 @@ function unguardedOperands(
     // `packages/rest/src/rest-server.ts`. `\u0000` rather than `\0`, which turns
     // into a legacy-octal-escape error the moment a digit follows it.
     const key = `${f.operand}\u0000${operator}`;
-    if (seen.has(key)) return;
-    seen.add(key);
+    const reported = seen.get(key);
+    if (reported) {
+      if (negated) reported.negated = true;
+      return;
+    }
+    const finding: NullGuardFinding = {
+      operand: f.operand, field: f.field, operator, hasOnlyGuard: hasOperands.has(f.key), ...(negated ? { negated } : {}),
+    };
+    seen.set(key, finding);
     findings.push({
-      finding: { operand: f.operand, field: f.field, operator, hasOnlyGuard: hasOperands.has(f.key) },
+      finding,
       ...(f.through !== undefined ? { through: f.through } : {}),
     });
   };
@@ -804,7 +817,7 @@ function unguardedOperands(
       return;
     }
     if (op === '-_') {
-      report(node.args, '-', guards, roots);
+      report(node.args, '-', guards, roots, true);
       visit(node.args, guards, roots);
       return;
     }

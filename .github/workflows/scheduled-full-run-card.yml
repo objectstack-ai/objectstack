@@ -130,26 +130,36 @@ concurrency:
 jobs:
   file:
     name: File or refresh the scheduled full run card
-    # ⭐ THREE guards, and each one is load-bearing.
+    # ⭐ THREE guards, and each one is load-bearing. The third one is finished
+    # by the step.
     #
     #   event == 'schedule'  — a push, PR or merge_group run of these workflows
     #     is read by branch protection and by merge-queue-triage.yml. Filing on
     #     those would mint a card for every red PR in the repo.
-    #   conclusion in (failure, timed_out) — NOT `!= 'success'`. `cancelled`
-    #     and `skipped` are not reds: a cancelled scheduled run measured nothing,
-    #     and a card saying "main is red" on the strength of a run that did not
-    #     finish is a false statement that costs somebody an investigation.
+    #   conclusion in (failure, timed_out, cancelled) — NOT `!= 'success'`:
+    #     `skipped` is not a red. `cancelled` is TWO different things, and only
+    #     the step can tell them apart (#46113). GitHub gives that conclusion to
+    #     a run whose job reached its own `timeout-minutes`: nobody cancelled
+    #     it, what the job checks has no result, and it files the card. `UI
+    #     Coverage` ended so on eight nights in a row and nobody was told. A run
+    #     that a person or a newer run cancelled measured nothing by choice, and
+    #     a card saying "main is red" on its strength is a false statement that
+    #     costs somebody an investigation: it files none. The step reads which
+    #     one it was from the annotations of the cancelled jobs, and is red when
+    #     they name neither (no runner picked the job up, for one).
     #   head_branch == 'main' — belt and braces. A scheduled run can only be on
     #     the default branch today; if that ever changes, this must not file.
     if: >-
       github.event.workflow_run.event == 'schedule' &&
       github.event.workflow_run.head_branch == 'main' &&
       (github.event.workflow_run.conclusion == 'failure' ||
-       github.event.workflow_run.conclusion == 'timed_out')
+       github.event.workflow_run.conclusion == 'timed_out' ||
+       github.event.workflow_run.conclusion == 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      actions: read # list the previous green scheduled run
+      actions: read # list the previous green scheduled run, and a cancelled run's jobs
+      checks: read # why a job was cancelled: the annotations of its check run
       contents: read # checkout, and the compare API
       issues: write # the card (body, and the stale-block label swap) and the reads that judge it
     steps:
@@ -203,7 +213,9 @@ jobs:
             echo "### Scheduled full run: \`$WATCHED\` concluded \`$WATCHED_CONCLUSION\` on \`main\`"
             echo
             echo "- Run: $WATCHED_URL"
-            if [ -n "${CARD_ACTION:-}" ]; then
+            if [ "${CARD_ACTION:-}" = 'none' ]; then
+              echo "- Card: none — a person or a newer run cancelled it; no job reached its own time limit."
+            elif [ -n "${CARD_ACTION:-}" ]; then
               echo "- Card: ${CARD_ACTION} #${CARD_NUMBER}"
             else
               echo "- Card: NOT WRITTEN — the filing step did not report an outcome. Read this run's log:"
@@ -214,8 +226,8 @@ jobs:
 
   push-red:
     name: Re-run a red push once, then file the card
-    # `CI` only: the two suites this job reads live there. The conclusions are
-    # the job above's, for the same reason: a cancelled run measured nothing.
+    # `CI` only: the two suites this job reads live there. A cancelled push run
+    # is not read: the next push run tests its commits too.
     # One cancelled run counts: a RE-RUN, because the red it was to answer is open.
     if: >-
       github.event.workflow_run.name == 'CI' &&

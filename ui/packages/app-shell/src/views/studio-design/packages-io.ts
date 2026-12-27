@@ -829,7 +829,19 @@ export async function duplicatePackage(
     // to appear, and `error.code` was dropped too. One definition of the rule, in
     // {@link readEnvelopeFailureText}; leaving a copy of it a hundred lines
     // below the import is exactly the drift this extraction exists to stop.
-    throw new Error(readEnvelopeFailureText(payload) ?? `HTTP ${res.status}`);
+    //
+    // objectstack#44947 — the status and the envelope's `code` ride on the
+    // error, as `packageActions.tsx`'s `request` carries them, so the
+    // Duplicate dialog can say a taken copy ID (`409`, `422
+    // NAMESPACE_CONFLICT`) in the reader's language.
+    const err = new Error(readEnvelopeFailureText(payload) ?? `HTTP ${res.status}`) as Error & {
+      status: number;
+      code?: string;
+    };
+    err.status = res.status;
+    const code = (payload?.error as { code?: unknown } | undefined)?.code;
+    if (typeof code === 'string') err.code = code;
+    throw err;
   }
   const answer = payload?.data as DuplicatePackageResponse | undefined;
   if (!answer) throw new Error(`HTTP ${res.status}`);

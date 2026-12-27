@@ -447,21 +447,21 @@ describe.each<Issuer>(['engine', 'driver'])('a stored expression reading the rec
       await engine.insert('acase', { must: 'x' }, SYSTEM);
       await engine.insert('acase', [{ must: 'x' }, { must: 'x' }], SYSTEM);
       expect(stored(storeFor, 'acase').map((r) => r.display_title)).toEqual(['CASE-00001 - one', null, null, null]);
-      expect(faults().filter((line) => line.startsWith('display_title'))).toEqual(['display_title: No such key: subject']);
+      expect(faults().filter((line) => line.startsWith('display_title'))).toEqual(['display_title: no such overload: string + dyn<null>']);
     });
 
     it('a row that brings its own number is never computed again, so its fault is reported where it is found', async () => {
       await engine.insert('acase', [{ must: 'x', case_number: 'CASE-00077' }, { subject: 'fine', must: 'x' }], SYSTEM);
       expect(stored(storeFor, 'acase').map((r) => r.display_title)).toEqual([null, expect.stringMatching(/^CASE-\d{5} - fine$/)]);
-      expect(faults().filter((line) => line.startsWith('display_title'))).toEqual(['display_title: No such key: subject']);
+      expect(faults().filter((line) => line.startsWith('display_title'))).toEqual(['display_title: no such overload: string + dyn<null>']);
     });
 
     it('CONTROL: an expression that reads no record number is reported as before', async () => {
       await engine.insert('acase', { must: 'x' }, SYSTEM);
       await engine.insert('acase', { must: 'x' }, SYSTEM);
-      expect(faults().filter((line) => line.startsWith('plain_title'))).toEqual(['plain_title: No such key: subject']);
+      expect(faults().filter((line) => line.startsWith('plain_title'))).toEqual(['plain_title: no such overload: string + dyn<null>']);
       await engine.insert('anote', {}, SYSTEM);
-      expect(faults().at(-1)).toBe('summary: No such key: name');
+      expect(faults().at(-1)).toBe('summary: no such overload: string + dyn<null>');
     });
   });
 

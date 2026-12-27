@@ -1928,7 +1928,7 @@ export const SysUser = ObjectSchema.create({
         // `idp_provisioned` (`plugin-auth` `pending-sso-marker.ts`).
         { label: 'Pending SSO Sign-In', value: 'idp_pending' },
       ],
-      description: 'How this identity was created — idp_provisioned (federated SSO JIT or SCIM directory provisioning), env_native (local signup, a local password, or an app end-user), or idp_pending (added on a managed environment and waiting for the first sign-in through the hosting organisation identity provider). System-managed; do not edit.',
+      description: 'How this identity was created: IdP-Provisioned (federated SSO just in time, or a SCIM directory), Local Account (local sign-up, a local password, or an app end user), or Pending SSO Sign-In (added on a managed environment, waiting for the first sign-in through the hosting organisation\'s identity provider). System-managed; do not edit.',
     }),
 
     id: Field.text({

@@ -6,7 +6,8 @@
  *
  * The gate (`wrapDeclarativeHook`, `@objectstack/objectql`) evaluates the
  * condition over exactly two bindings, built by `ruleScope`: `record` (the
- * record as written) and `previous` (its prior state). On an insert event
+ * record as written) and `previous` (its prior state). On an insert event,
+ * and on a recycle-bin restore's (#45882),
  * `previous` is bound to `null` (`pickPreviousPayload`). Since #4775 a
  * condition that cannot evaluate ABORTS the operation it gates
  * (`HookConditionError`). Measured at the gate (stub engine, a declared
@@ -39,7 +40,8 @@
  *     part it is bound in. A bare name outside `SCOPE_ROOTS` is the walk's
  *     bare-reference check's, which already refuses it.
  *  2. **An unguarded `previous` read on an insert event**: a hook whose
- *     events include `beforeInsert` / `afterInsert` and no read event (there
+ *     events include `beforeInsert` / `afterInsert` / `beforeRestore` /
+ *     `afterRestore` and no read event (there
  *     the read-event pass, `validate-hook-read-event-reads.ts`, refuses every
  *     `previous` read already), each `previous.<f>` / `previous[<k>]` read
  *     not under a guard that proves `previous` non-null: `previous != null`,
@@ -81,7 +83,7 @@ export const HOOK_CONDITION_UNBOUND_ROOTS: ReadonlySet<string> = new Set(
 const USER_ROOTS: ReadonlySet<string> = new Set(['current_user', 'user', 'ctx', 'os']);
 
 /** The hook events on which the gate binds `previous` to `null` (`isInsertEvent`, `@objectstack/objectql`). */
-export const INSERT_HOOK_EVENTS: ReadonlySet<string> = new Set(['beforeInsert', 'afterInsert']);
+export const INSERT_HOOK_EVENTS: ReadonlySet<string> = new Set(['beforeInsert', 'afterInsert', 'beforeRestore', 'afterRestore']);
 
 /**
  * The operators the null guard judges a `previous.<f>` operand of (ordering,
@@ -369,16 +371,21 @@ function unboundRootMessage(roots: readonly string[]): string {
 
 function insertPreviousMessage(reads: readonly string[], insertEvents: readonly string[], otherEvents: readonly string[]): string {
   const first = reads[0]!;
+  const inserts = insertEvents.some((e) => e.endsWith('Insert'));
+  const restores = insertEvents.some((e) => e.endsWith('Restore'));
+  // What the event does with the record, and the sentence's article for it.
+  const verb = inserts && restores ? 'insert or restore' : restores ? 'restore' : 'insert';
+  const a = verb === 'restore' ? 'a' : 'an';
   const remedy = otherEvents.length > 0
-    ? `Guard it so the insert leg never reads it: \`previous != null && ${first} …\` (false on an insert), ` +
-      `\`previous == null || …\` (true on an insert), or read it optionally ` +
+    ? `Guard it so the ${verb} leg never reads it: \`previous != null && ${first} …\` (false on ${a} ${verb}), ` +
+      `\`previous == null || …\` (true on ${a} ${verb}), or read it optionally ` +
       `(\`${first.replace(/^previous\./, 'previous.?')}.orValue(<default>)\`). ` +
       `\`${first} != null\` is not a guard there: it reads through the null too.`
     : `On ${ticked(insertEvents, ' and ')} alone \`previous\` is always null, so the read can never hold: test ` +
       '`record` alone, or move the transition test to a hook on `beforeUpdate` / `afterUpdate`.';
   return (
-    `the condition reads ${ticked(reads, ', ')}, but the hook runs on ${ticked(insertEvents, ' and ')}, an ` +
-    `insert event, where \`previous\` is null: the read faults with \`No such key\` and aborts the insert at ` +
+    `the condition reads ${ticked(reads, ', ')}, but the hook runs on ${ticked(insertEvents, ' and ')}, ${a} ` +
+    `${verb} event, where \`previous\` is null: the read faults with \`No such key\` and aborts the ${verb} at ` +
     `run time. ${remedy}`
   );
 }

@@ -375,14 +375,16 @@ describe('#11427 — findHeldFiles is findFileHolder, batched', () => {
     expect([...held].sort()).toEqual(['f1', 'f2']);
   });
 
-  it('asks ONCE for a whole batch, however many files are unsettled', async () => {
-    const find = vi.fn(async (_object: string, _options: any) => [{ id: 'att-1', file_id: 'f2' }]);
+  it('asks each attachments object ONCE for a whole batch, however many files are unsettled', async () => {
+    const find = vi.fn(async (object: string, _options: any) => (object === 'sys_attachment' ? [{ id: 'att-1', file_id: 'f2' }] : []));
     const held = await (lifecycle as any).findHeldFiles({ find } as any, [
       { id: 'f1' }, { id: 'f2' }, { id: 'f3' }, { id: 'f4' },
     ]);
 
-    // ONE query, not one per file — the whole point of the batched form.
-    expect(find).toHaveBeenCalledTimes(1);
+    // One query per object, not one per file — the whole point of the batched
+    // form. The version rows are asked only for what the join rows left open.
+    expect(find.mock.calls.map((c) => c[0])).toEqual(['sys_attachment', 'sys_attachment_version']);
+    expect(find.mock.calls[1][1].where.file_id.$in).toEqual(['f1', 'f3', 'f4']);
     expect(find.mock.calls[0][1].where.file_id.$in).toEqual(['f1', 'f2', 'f3', 'f4']);
     expect([...held]).toEqual(['f2']);
   });

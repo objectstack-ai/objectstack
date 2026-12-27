@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const zhCNObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "附件版本",
+    pluralLabel: "附件版本",
+    description: "一个附件用过的文件，每个版本一行",
+    fields: {
+      id: {
+        label: "附件版本 ID"
+      },
+      attachment_id: {
+        label: "附件",
+        help: "这个版本所属的 sys_attachment 行"
+      },
+      version_number: {
+        label: "版本",
+        help: "在一个附件内从 1 开始递增"
+      },
+      file_id: {
+        label: "文件",
+        help: "存放这个版本内容的 sys_file 行"
+      },
+      file_name: {
+        label: "文件名"
+      },
+      mime_type: {
+        label: "MIME 类型"
+      },
+      size: {
+        label: "大小（字节）"
+      },
+      uploaded_by: {
+        label: "上传人"
+      },
+      note: {
+        label: "说明",
+        help: "这个版本改了什么，由上传的人填写"
+      },
+      created_at: {
+        label: "创建时间"
+      }
+    }
+  },
   sys_file: {
     label: "系统文件",
     pluralLabel: "系统文件",

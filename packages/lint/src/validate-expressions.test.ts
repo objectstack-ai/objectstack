@@ -4378,7 +4378,7 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
   {
     receiver: 'hook',
     // [#33246] `events` picks whether the null-guard gate may leave out an
-    // ordering over a platform-stamped timestamp, and [#34194] `priority`
+    // ordering, a `+` or a `-` over a platform-stamped timestamp, and [#34194] `priority`
     // whether a `beforeInsert` hook runs before the stamp (below 10).
     expected: ['condition', 'events', 'name', 'object', 'priority'],
     declaredBy: 'ObjectStackSchema.hooks[]',

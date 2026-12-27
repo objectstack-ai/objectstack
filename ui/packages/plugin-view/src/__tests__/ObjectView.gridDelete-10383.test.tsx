@@ -282,7 +282,7 @@ describe('objectui#10383 — row Delete on the registered object-view path', () 
 
     await waitFor(() => expect(errorSpy).toHaveBeenCalledTimes(1));
     expect(ds.delete).toHaveBeenCalledWith(OBJECT, 'r1', { onRecycleBinEntry: expect.any(Function) });
-    expect(errorSpy).toHaveBeenCalledWith('Failed to delete Test object', { description: 'refused r1' });
+    expect(errorSpy).toHaveBeenCalledWith('Failed to delete Test object', { description: 'refused r1', duration: Infinity });
     expect(successSpy).not.toHaveBeenCalled();
     expect(screen.getByText('Alice')).toBeInTheDocument();
   });
@@ -387,6 +387,7 @@ describe('objectui#10383 — bulk Delete on the registered object-view path', ()
     await waitFor(() =>
       expect(errorSpy).toHaveBeenCalledWith('1 deleted, 1 failed', {
         description: expect.stringContaining('refused r2'),
+        duration: Infinity,
       }),
     );
     expect(ds.delete).toHaveBeenCalledTimes(2);

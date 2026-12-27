@@ -521,8 +521,9 @@ export function indexObjectFields(stack: AnyRec): Map<string, Set<string>> {
  *   apart because an UNPROVISIONED name passes the server and matches nothing.
  * - `unused` [#44030]: only the renderer looks the name up. The block draws, and
  *   that place stays empty, ungrouped or at its default. Advisory.
- * - `unsaved` [#44030]: the form reads fine; the server refuses the write that
- *   carries the name. Advisory, because no read breaks.
+ * - `unsaved` [#44030]: the form opens; the server refuses the write that carries
+ *   the name, so a save with lines in it fails. Advisory, with a sentence of its
+ *   own for the person ([#44219], `consequence` in `userTextParams`).
  * - `counted` [#23013]: the name is the field a section heading COUNTS
  *   (`sections[].count.field`). Nothing is skipped: the heading still renders,
  *   with a count of 0 on every record — a number indistinguishable from a
@@ -569,7 +570,7 @@ const FIELD_REF_MISS: Readonly<Record<FieldRefConsequence, { unknown: string; un
     unprovisioned: ' — the block reads it, and it is empty on every record.',
   },
   unsaved: {
-    unknown: 'the block still opens, but the server refuses to save a value under that name.',
+    unknown: 'the block still opens, but the server refuses to save a value under that name, so a save with lines in it fails.',
     unprovisioned: ' — a value saved under it is not kept.',
   },
 };
@@ -943,7 +944,12 @@ export function validatePageFieldBindings(stack: AnyRec, options?: PageFieldBind
       for (const ref of refs) {
         for (const f of checkFieldRefs([ref], objectName, objectFields, where, consequence, unprovisionedAnchors)) {
           findings.push(f.severity === 'error' ? f : {
-            ...f, userTextParams: { page: pageShown, block, object: objectShown(objectName), field: ref.name },
+            ...f,
+            userTextParams: {
+              page: pageShown, block, object: objectShown(objectName), field: ref.name,
+              // [#44219] Selects the sentence; it is no name the reader sees.
+              ...(consequence === 'unsaved' && f.rule === PAGE_FIELD_UNKNOWN ? { consequence } : {}),
+            },
           });
         }
       }

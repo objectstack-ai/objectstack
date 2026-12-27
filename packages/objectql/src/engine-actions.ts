@@ -172,7 +172,7 @@ function withoutHandlers(entry: ActionHandlerEntry | undefined, drop: (entry: Ac
 }
 
 /** Is `manifest` a kernel package's — scope `system` or `cloud`? */
-function isKernelPackageScope(manifest: unknown): boolean {
+export function isKernelPackageScope(manifest: unknown): boolean {
   const scope = (manifest as { scope?: unknown } | null | undefined)?.scope;
   return typeof scope === 'string' && ACTION_KERNEL_PACKAGE_SCOPES.includes(scope);
 }
