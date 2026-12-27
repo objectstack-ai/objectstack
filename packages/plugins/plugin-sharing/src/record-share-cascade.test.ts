@@ -397,6 +397,44 @@ describe('#5103 record delete revokes every share on the record', () => {
     expect(boom.sweepOrphanedRecordShares.mock.calls).toEqual([[{ object: 'contract' }]]);
   });
 
+  /** An engine whose revoke always fails, and the sweeps it was asked for. */
+  const failingRevoke = () => {
+    const boom = {
+      revokeSharesForDeletedRecords: vi.fn(async () => { throw new Error('driver down'); }),
+      sweepOrphanedRecordShares: vi.fn(async () => ({ scanned: 0, revoked: 0, unresolvedObjects: [], truncated: false })),
+    };
+    unbindRecordShareCascade(engine as any);
+    bindRecordShareCascade(engine as any, boom as any, logger);
+    return boom;
+  };
+
+  it('failed revokes of many deletes share one queued sweep of the object, and a delete after it started queues another', async () => {
+    const boom = failingRevoke();
+    let release!: () => void;
+    orphanShareSweepQueue.enqueue(() => new Promise<void>((resolve) => { release = resolve; }));
+    for (const id of ['ctr1', 'ctr2', 'ctr3']) await engine.simulateDeleteById('contract', id);
+    release();
+    await orphanShareSweepQueue.whenIdle();
+    expect(boom.sweepOrphanedRecordShares.mock.calls).toEqual([[{ object: 'contract' }]]);
+
+    await engine.simulateDeleteById('contract', 'ctr4');
+    await orphanShareSweepQueue.whenIdle();
+    expect(boom.sweepOrphanedRecordShares).toHaveBeenCalledTimes(2);
+  });
+
+  it('names only the boot sweep when none could be queued', async () => {
+    failingRevoke();
+    const enqueue = vi.spyOn(orphanShareSweepQueue, 'enqueue').mockImplementation(() => { throw new Error('no queue'); });
+    try {
+      await expect(engine.simulateDeleteById('contract', 'ctr1')).resolves.toBeDefined();
+    } finally {
+      enqueue.mockRestore();
+    }
+    const lines = logger.warn.mock.calls.map(([message]: [string]) => message).filter((message: string) => message.includes('could not revoke the shares'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain('queued');
+  });
+
   it('unbinds cleanly (idempotent re-bind never doubles the hooks)', () => {
     bindRecordShareCascade(engine as any, sharing, logger);
     expect(engine.boundFor(RECORD_SHARE_CASCADE_PACKAGE)).toHaveLength(2);

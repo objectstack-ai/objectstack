@@ -16,6 +16,7 @@ import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objects
 import { RULE_RECOMPUTE_ROW_CAP } from './bulk-recompute.js';
 import { declaredRuleVersion, prepareDeclaredRuleBackfill, runDeclaredRuleBackfill } from './declared-rule-backfill.js';
 import type { DeclaredSharingRule } from './declared-sharing-rules.js';
+import { bindRecordShareCascade, orphanShareSweepQueue, unbindRecordShareCascade } from './record-share-cascade.js';
 import { DEAL, IN_ORG, ORG, SYSTEM, bootServer, deferred, freshModules, type Server } from './__tests__/rule-pass.testkit.js';
 
 const SHARES = 'sys_record_share';
@@ -163,6 +164,33 @@ describe('a withdrawal that fails', () => {
 
     expect(said()).toEqual(['error with a remedy']);
     expect(ofPasses()).toEqual(expect.arrayContaining([['error with a remedy', 'r_queue'], ['error with a remedy', 'r_unit']]));
+  });
+
+  it.each([
+    ['one record', 'gone_one', { where: { id: 'gone_one_1' } }, 1],
+    ['more records than are read by id', 'gone_many', { where: { stage: 'open_gone_many' }, multi: true }, RULE_RECOMPUTE_ROW_CAP + 1],
+  ] as const)('the sweep after a delete of %s inside a transaction is queued once it has committed', async (_what, prefix, options, count) => {
+    await s.driver.execute(
+      `INSERT INTO ${DEAL} (id, stage, organization_id) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n `
+        + `WHERE i < ${count}) SELECT '${prefix}_' || i, 'open_${prefix}', '${ORG}' FROM n`,
+    );
+    const swept: unknown[] = [];
+    bindRecordShareCascade(s.ql as never, {
+      revokeSharesForDeletedRecords: async () => { throw new Error(CAUSE); },
+      sweepOrphanedRecordShares: async (scope: unknown) => { swept.push(scope); },
+    } as never);
+    try {
+      await s.ql.transaction(async (context: unknown) => {
+        await s.ql.delete(DEAL, { ...options, context } as never);
+        expect(orphanShareSweepQueue.pending).toBe(0);
+        expect(swept).toEqual([]);
+      }, IN_ORG);
+      await orphanShareSweepQueue.whenIdle();
+      await s.drained();
+    } finally {
+      unbindRecordShareCascade(s.ql as never);
+    }
+    expect(swept).toEqual([{ object: DEAL }]);
   });
 
   it('in the check of a declared rule: its whole pass runs after listening, and its version is recorded once that completed', async () => {
