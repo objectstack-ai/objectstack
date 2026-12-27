@@ -132,6 +132,7 @@ import {
   SSO_MAPPING_SOURCE_KIND,
   ssoGroupProjectionReason,
 } from './scim-group-projection.js';
+import { settleTogether } from './settle-together.js';
 import { SSO_PROVIDER_OBJECT } from './sso-client-secret.js';
 import { SESSION_PROVIDER_RECORDED_FIELD, SESSION_SSO_PROVIDER_FIELD } from './sso-session-provider.js';
 import { revokeSessionsAndApiKeys, SSO_PROVIDER_DELETED_REVOKE_REASON } from './forced-reset-revocation.js';
@@ -1165,8 +1166,8 @@ export async function sweepDeletedSsoProviderAccess(
     });
     return revokedSessions;
   };
-  // Two tables, side by side: a start waits for this.
-  const [removedGrants, revokedSessions] = await Promise.all([sweepGrants(), sweepSessions()]);
+  // Two tables, side by side: a start waits for this, and for both to end even when one fails.
+  const [removedGrants, revokedSessions] = await settleTogether([sweepGrants(), sweepSessions()]);
   return { removedGrants, revokedSessions };
 }
 

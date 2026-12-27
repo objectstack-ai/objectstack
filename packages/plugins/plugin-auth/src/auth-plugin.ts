@@ -127,6 +127,7 @@ import { SYS_USER_PROFILE_EDIT_FIELDS } from './sys-user-writable-fields.js';
 import { backfillScimProvisionedIdentitySource } from './scim-identity-source.js';
 import { MANAGED_EXTENSION_EDITABLE_FIELDS } from './managed-extension-fields.js';
 import { runSetInitialPassword } from './set-initial-password.js';
+import { settleTogether } from './settle-together.js';
 import { unlinkedSignInWays } from './unlinked-sign-in.js';
 import { createEngineSsoProviderConfigReader, runRegisterSsoProviderFromForm, runRegisterSamlProviderFromForm, runReadSsoGroupsClaim, runRequestDomainVerification, runSetSsoAttributeMapping, runSetSsoGroupsClaim, runShowSsoAttributeMapping, runShowSsoGroupsClaim, runSsoProviderDeleteImpact, runUpdateSsoProviderFromForm, runVerifyDomain, type AuthRequestHandler, type SsoProviderConfigEngine } from './register-sso-provider.js';
 import { runResendVerificationEmail } from './send-verification-email.js';
@@ -2037,9 +2038,9 @@ export class AuthPlugin implements Plugin {
       const authManager = this.authManager;
       // Sessions opened as another user before this release end at upgrade, in
       // the same hook: [#46223] neither needs the other's answer, so the boot waits
-      // for both at once. That one never fails the boot
-      // (`opened-as-sessions-end-at-upgrade.ts`).
-      await Promise.all([
+      // for both at once, and for both to end even when the first one fails. That
+      // one never fails the boot (`opened-as-sessions-end-at-upgrade.ts`).
+      await settleTogether([
         retireDevSeedCredentials({
           engine: ql,
           authContext: async () => (authManager ? await authManager.getAuthContext() : undefined),
