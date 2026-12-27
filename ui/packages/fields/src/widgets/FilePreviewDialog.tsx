@@ -190,8 +190,8 @@ const DEFAULT_COPY: Record<string, string> = {
 /** The type mark: the icon the attachment rows and file fields draw too. */
 function FileBadge({ name, mimeType }: { name: string; mimeType?: string }) {
   return (
-    <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
-      <FileTypeIcon mimeType={mimeType} name={name} className="size-5" />
+    <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted sm:size-7 sm:rounded-md">
+      <FileTypeIcon mimeType={mimeType} name={name} className="size-5 sm:size-4" />
     </span>
   );
 }
@@ -920,7 +920,7 @@ export function FilePreviewDialog({
     );
   }
 
-  const iconButton = 'size-11 shrink-0 sm:size-9';
+  const iconButton = 'size-11 shrink-0 sm:size-8';
   const headerButton = (label: string, icon: React.ReactNode, onClick: () => void, disabled = false) => (
     <Button type="button" variant="ghost" size="icon" className={iconButton} onClick={onClick} aria-label={label} title={label} disabled={disabled}>
       {icon}
@@ -944,7 +944,7 @@ export function FilePreviewDialog({
       <MobileDialogContent
         // Nearly the whole window, with a margin that keeps the page behind in
         // sight. The close button is the shared one, lined up with the header.
-        className="flex flex-col gap-0 overflow-hidden p-0 sm:h-[94vh] sm:max-h-[94vh] sm:max-w-[96vw] sm:p-0 [&>button:last-child]:end-1.5 [&>button:last-child]:top-1.5 sm:[&>button:last-child]:end-4 sm:[&>button:last-child]:top-6"
+        className="flex flex-col gap-0 overflow-hidden p-0 sm:h-[94vh] sm:max-h-[94vh] sm:max-w-[96vw] sm:p-0 [&>button:last-child]:end-1.5 [&>button:last-child]:top-1.5 sm:[&>button:last-child]:end-4 sm:[&>button:last-child]:top-3.5"
         onKeyDown={handleKeyDown}
         // Escape in the PDF view's find closes the find; the view does that.
         onEscapeKeyDown={(e) => {
@@ -956,13 +956,14 @@ export function FilePreviewDialog({
         onMouseDown={keepInside}
         data-testid="file-preview-dialog"
       >
-        <header className="flex h-14 shrink-0 items-center gap-1 border-b pe-13 ps-3 sm:h-16 sm:ps-4">
+        <header className="flex h-14 shrink-0 items-center gap-1 border-b pe-13 ps-3 sm:h-11">
           <FileBadge name={file.name} mimeType={file.mimeType} />
-          <div className="min-w-0 flex-1 px-2">
-            <DialogTitle className="truncate text-sm font-semibold leading-5" title={file.name}>
+          {/* One line on a computer; two on a phone, where one has no room for both. */}
+          <div className="min-w-0 flex-1 px-2 sm:flex sm:items-baseline sm:gap-2">
+            <DialogTitle className="truncate text-sm font-semibold leading-5 sm:min-w-0" title={file.name}>
               {file.name || t('fields.filePreview.title')}
             </DialogTitle>
-            {about && <p className="truncate text-xs text-muted-foreground">{about}</p>}
+            {about && <p className="truncate text-xs text-muted-foreground sm:min-w-0 sm:shrink-[99]" title={about}>{about}</p>}
           </div>
           {!isMobile && count > 1 && (
             <>
