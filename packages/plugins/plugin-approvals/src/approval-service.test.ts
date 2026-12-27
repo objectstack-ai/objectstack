@@ -7146,7 +7146,9 @@ describe('status mirror identity (#3783)', () => {
     // `status-mirror-envelope.integration.test.ts`.
     await open();
     expect(engine._tables['sys_approval_request'][0].organization_id).toBe('t1');
-    expect(mirrorContext()).toEqual({ isSystem: true, userId: 'u1', tenantId: 't1' });
+    // The string keys are the envelope. The write also says which approval makes
+    // it, under a symbol (`asApprovalWrite`), which is no envelope field.
+    expect(Object.fromEntries(Object.entries(mirrorContext()!))).toEqual({ isSystem: true, userId: 'u1', tenantId: 't1' });
   });
 });
 

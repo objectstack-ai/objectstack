@@ -436,7 +436,9 @@ see [the hold](#hold).
 locked record (an expense claim's lines, an opportunity's products) refuse insert,
 update and delete with the same `409 RECORD_LOCKED`, and so does moving a row into
 or out of the record. The record lock's exemptions carry over: system writes and
-the run that opened the request still write the lines. Children joined by a plain
+the run that opened the request still write the lines. On an object that declares
+`closedStates`, app automation that writes as the system is refused from a
+decision until its outcome: see [the hold](#hold). Children joined by a plain
 `lookup` are not locked.
 
 **Deleting the record while it is pending** is not refused: the delete lands and
@@ -2316,8 +2318,25 @@ it once that request is decided. A caller's edit in a passage is refused
 and the outcome the approval writes. That caller includes an automation that
 runs as a user outside the approval's own flow: a record-change flow with
 `runAs: 'user'` that a decision sets off starts a run tree of its own, and its
-write to the document is refused the same way. Run such a flow with
-`runAs: 'system'`, or make the write from the approval's own flow.
+write to the document is refused the same way. Running such a flow with
+`runAs: 'system'` does not get it past the hold: make the write from the
+approval's own flow, or start the automation from the outcome, as below.
+
+App automation outside the approval is held as well when it writes as the system:
+a flow with `runAs: 'system'`, a hook, an action body, a job and its connector
+pull. From an approver's decision until the outcome is on the record, its write to
+the record or its lines is refused `RECORD_LOCKED` at the write, with a message
+that says to try again after the approval has taken effect. The person who
+pressed an action's button reads that message. A flow step or a job fails with it,
+and the run is in its history: a schedule tries again at its next time, and
+administrators are told about a job that
+[keeps failing](/docs/automation/jobs#when-a-job-keeps-failing). A connector pull counts the row
+as an error and goes on.
+
+The outcome's own write ends this hold: a hook or a record-change flow that it
+starts writes the document. A decision between two steps is not an outcome, so
+automation that must write after a decision belongs in the approval's own flow,
+or starts from the outcome: a record-change flow on the status field.
 
 What passes the hold:
 
@@ -2332,8 +2351,11 @@ What passes the hold:
   write to its lines is held against them as against any other caller, so a step
   that writes a line as a user fails while an older outcome waits. Submit the
   record to the newer approval once the outcome of the older one is on it.
-- **A system context**, the approval status mirror among them.
-- **A write that carries only the mirror field.**
+- **The platform's own system writes**, the approval status mirror and the
+  recompute of a roll-up among them. A system write by app automation is held in
+  a passage, as above, and passes while a request is still pending, as on any
+  object.
+- **A caller's write that carries only the mirror field.**
 - **The revise window** of a returned request, as on any object.
 - **The record's own delete.** It lands and ends the approval: the approval is
   marked abandoned on its latest request, its marks are cleared, and nothing is

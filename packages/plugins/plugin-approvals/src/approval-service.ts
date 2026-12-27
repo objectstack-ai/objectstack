@@ -124,6 +124,7 @@ import {
   type ReaderLabels,
 } from './reader-locale-labels.js';
 import type { SlotLabelSource } from './display-label-backfill.js';
+import { asApprovalWrite } from './app-automation-hold.js';
 import { declaresClosedStates, passageRequestsFor, recordsHeldByLockingApproval } from './lifecycle-hooks.js';
 import { WITHHELD, type FieldVisibilitySource, type SnapshotFieldAnswer } from './payload-redaction.js';
 import { APPROVAL_REQUEST_CHILD_OBJECTS, type RequestVisibilitySource } from './request-read-gate.js';
@@ -1186,7 +1187,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       );
       // An `expect` compares scalars: a multi-value field is written as before.
       const held = about?.held && !Array.isArray(about.held.value) ? { expect: { [field]: about.held.value as string | null } } : {};
-      await this.engine.update(object, { id: recordId, [field]: structuredClone(value) }, { ...held, context });
+      await this.engine.update(object, { id: recordId, [field]: structuredClone(value) }, {
+        ...held, context: asApprovalWrite(context, about?.request, status === 'pending'),
+      });
       return undefined;
     } catch (err: any) {
       if (about?.held && err?.code === 'CONCURRENT_UPDATE') {
@@ -4340,7 +4343,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // first-party path.
       await this.mirrorStatusField(
         input.object, input.recordId, input.config.approvalStatusField, 'pending',
-        row.submitter_id ?? null, requestOrg, requestAgentChain(row),
+        row.submitter_id ?? null, requestOrg, requestAgentChain(row), undefined, { request: row, step: input.nodeId },
       );
     }
 
@@ -5133,10 +5136,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       now: () => this.clock.now().toISOString(),
       actionRow: (request, row) => this.display.actionRow(request, row),
       // The status mirror's attribution: the person as the system, else the system.
-      writeContext: async (object, recordId, actorId, org, live) => withAgentChain(
+      writeContext: async (object, recordId, actorId, org, live) => asApprovalWrite(withAgentChain(
         actorId ? await this.attributedMirrorContext(object, recordId, actorId, org, live) : SYSTEM_CTX,
         agentChain,
-      ),
+      ), at.request),
       closedValuesOf: (object, field) => this.closedValuesOf(object, field),
       // [R4 ▲5] The approval's own flow is its root run's, read as the restore is written.
       flowNameOfRun: async (runId) => {
