@@ -1,12 +1,12 @@
 ---
 '@objectstack/service-storage': patch
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 ---
 
 feat(storage): upload a new version of an attachment
 
 Clause-②: yes
-Metadata-protocol: none
+Metadata-protocol: added
 
 `POST /api/v1/storage/upload/complete` takes `newVersionOf: { attachmentId, note?, expectedFileId? }`. The caller's upload becomes the next version of that attachment, and the file it had is kept as an earlier version. Upgrading changes nothing for existing attachments, and there is nothing to migrate.
 
