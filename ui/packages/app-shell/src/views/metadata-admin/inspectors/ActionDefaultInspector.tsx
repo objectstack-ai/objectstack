@@ -294,8 +294,8 @@ function asParamFieldType(value: string): ResolvableParamFieldType | undefined {
 
 /**
  * The types whose inline param must name its object: `ActionParamSchema`
- * refuses one without `reference` (objectstack#46170). On any other type this
- * panel offers, nothing reads the key.
+ * refuses one without `reference` (objectstack#46170), and requires it on no
+ * other type this panel offers.
  */
 function namesReferenceObject(type: string | undefined): boolean {
   return type === 'lookup' || type === 'master_detail';
@@ -1202,8 +1202,11 @@ export function ActionDefaultInspector({
                   <Button type="button" variant="ghost" size="icon" className="h-6 w-6" disabled={readOnly} aria-label={tr('engine.inspector.action.removeInput')} onClick={() => onPatch({ params: spliceArray(params, i, null) })}><Trash2 className="h-3.5 w-3.5" /></Button>
                 </div>
               </div>
+              {/* A bound input takes its object from the field. One chosen before the
+                  binding is dropped with it: this panel then hides the control, and
+                  the dialog ranks the param's `reference` over the field's. */}
               {objectName ? (
-                <FieldPicker label={tr('engine.inspector.action.bindToField')} objectName={objectName} value={p.field} onCommit={(v) => patchParam(i, { field: v || undefined })} disabled={readOnly} />
+                <FieldPicker label={tr('engine.inspector.action.bindToField')} objectName={objectName} value={p.field} onCommit={(v) => patchParam(i, { field: v || undefined, ...(v && p.reference !== undefined ? { reference: undefined } : {}) })} disabled={readOnly} />
               ) : null}
               {!p.field && (
                 <InspectorTextField label={tr('engine.inspector.action.paramName')} value={p.name ?? ''} onCommit={(v) => patchParam(i, { name: v })} placeholder={tr('engine.inspector.action.paramNamePlaceholder')} disabled={readOnly} mono />

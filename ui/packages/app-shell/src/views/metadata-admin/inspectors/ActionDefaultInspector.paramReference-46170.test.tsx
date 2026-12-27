@@ -132,6 +132,24 @@ describe('an inline lookup input in the action panel (objectstack#46170)', () =>
     expect(refusals()).toEqual([]);
   });
 
+  it('binding the input to a field drops the object with it: the field names its own', async () => {
+    mount([{ name: 'target', type: 'lookup' }]);
+    await pick('Contact');
+    expect(sentParam()).toStrictEqual({ name: 'target', type: 'lookup', reference: 'contact' });
+
+    // "Bind to field" is a list once the object's fields have answered.
+    const bind = await waitFor(() => {
+      const label = screen.getByText('Bind to field', { selector: 'label' });
+      const list = label.parentElement!.querySelector('[role="combobox"]');
+      expect(list).not.toBeNull();
+      return list!;
+    });
+    fireEvent.pointerDown(bind, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    fireEvent.click(await screen.findByRole('option', { name: 'Account (account)' }));
+    expect(sentParam()).toStrictEqual({ name: 'target', type: 'lookup', field: 'account' });
+    expect(refusals()).toEqual([]);
+  });
+
   it('a stored object the catalog does not know stays in view and is kept', async () => {
     mount([{ name: 'target', type: 'lookup', reference: 'retired_thing' }]);
     fireEvent.focus(picker());
