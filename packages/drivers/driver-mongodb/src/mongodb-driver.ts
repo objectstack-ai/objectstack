@@ -484,13 +484,13 @@ export class MongoDBDriver implements IDataDriver {
   }
 
   async findOne(object: string, query: DriverQuery, options?: DriverOptions): Promise<Record<string, unknown> | null> {
+    this.assertServed(object);
     // Same guard as `find()`, because this door has the same hole: `findOne`
     // hands `query.limit` to the client through the SAME `buildFindOptions`, so
     // `limit: 0` was read as "no limit" and answered with the first document —
     // a record, where the contract says none. `null` is this signature's empty
     // result. Leaving it out would have recreated, inside one driver, exactly
     // the "one query, two answers" divergence this issue is about.
-    this.assertServed(object);
     if (this.returnsNoRecords(query)) return null;
 
     const collection = this.getCollection(object);
