@@ -49,6 +49,14 @@
  * could not be read or the host config could not be loaded, or the object is
  * an installed app's and kept in a datasource this boot cannot connect. Their
  * clean answer gives way to {@link verifiedRunIncomplete}'s, as above.
+ *
+ * [#46124] A deployment may consist of installed apps alone: no config, no
+ * compiled artifact. These commands compose the apps there too, where `plan`,
+ * `apply` and `unmapped-columns` do not. A run from a wrong directory looks the
+ * same, so the boot measures what the database holds beside them
+ * ({@link measureInstalledAppsAlone}), and an answer that leaves a table with
+ * rows out is incomplete. Where no app object is loaded at all, one sentence
+ * says why ({@link refuseWithoutAppObjects}).
  */
 
 import chalk from 'chalk';
@@ -289,6 +297,8 @@ export function describeInstalledPackagesRead({ ledger, read, notRead }: Install
 
 /** What {@link installedPackagesOf} reads: a booted stack's composition. */
 type ReadComposition = {
+  readonly servedBoot?: { readonly mirrored: boolean; readonly reason?: string };
+  readonly installedAppsAlone?: InstalledAppsAlone;
   readonly installedPackages?: { readonly reading: InstalledPackagesReading | null };
   readonly hostConfigPath?: string | null;
   readonly hostConfigLoaded?: boolean;
@@ -334,9 +344,94 @@ export function describeInstalledPackages(composition: ReadComposition, missing:
 export function printInstalledPackages(composition: ReadComposition, missing: string): void {
   const { read, unread } = describeInstalledPackages(composition, missing);
   printInfo(read);
-  if (unread.length === 0) return;
-  printWarning(`${unread.length} installed package(s) could not be read, so this answer is INCOMPLETE:`);
-  for (const line of unread) console.log(chalk.yellow(`      • ${line}`));
+  if (unread.length > 0) {
+    printWarning(`${unread.length} installed package(s) could not be read, so this answer is INCOMPLETE:`);
+    for (const line of unread) console.log(chalk.yellow(`      • ${line}`));
+  }
+  if (composition.installedAppsAlone === undefined) return;
+  printInfo(`${NO_PROJECT_HERE}, so this run covers the installed apps alone.`);
+  const outside = tablesOutside(composition);
+  if (outside !== null) printWarning(`This answer is INCOMPLETE: ${outside}. ${WAYS_OUT_OF_UNDECLARED_TABLES}`);
+}
+
+/** How the two shapes of a missing project are named, for a run and for a refusal. */
+const NO_PROJECT_HERE = 'This directory has no objectstack.config.ts and no compiled artifact';
+
+/** [#46124] What the database of an installs-only boot holds that the boot does not declare ({@link measureInstalledAppsAlone}). */
+export interface InstalledAppsAlone {
+  /** Tables of an app, with rows in them, that nothing this boot composed declares. */
+  readonly undeclared: readonly string[];
+  /** Why the database could not be asked, or `null` when it was. `undeclared` says nothing then. */
+  readonly unread: string | null;
+}
+
+/** The columns the SQL driver creates on every table (`BUILTIN_COLUMNS`, `@objectstack/driver-sql`). */
+const DRIVER_COLUMNS = "'id', 'created_at', 'updated_at'";
+
+/** The statement that lists the tables this platform's driver created: those with every one of {@link DRIVER_COLUMNS}. */
+const DRIVER_TABLES_SQL: Readonly<Record<string, string>> = {
+  sqlite: 'SELECT m.name AS table_name FROM sqlite_master AS m, pragma_table_info(m.name) AS c '
+    + `WHERE m.type = 'table' AND c.name IN (${DRIVER_COLUMNS}) GROUP BY m.name HAVING COUNT(*) = 3`,
+  postgres: 'SELECT c.table_name AS table_name FROM information_schema.columns c JOIN information_schema.tables t '
+    + 'ON t.table_schema = c.table_schema AND t.table_name = c.table_name '
+    + "WHERE c.table_schema = ANY (current_schemas(false)) AND t.table_type = 'BASE TABLE' "
+    + `AND c.column_name IN (${DRIVER_COLUMNS}) GROUP BY c.table_schema, c.table_name HAVING COUNT(*) = 3`,
+  mysql: 'SELECT c.table_name AS table_name FROM information_schema.columns c JOIN information_schema.tables t '
+    + 'ON t.table_schema = c.table_schema AND t.table_name = c.table_name '
+    + "WHERE c.table_schema = DATABASE() AND t.table_type = 'BASE TABLE' "
+    + `AND c.column_name IN (${DRIVER_COLUMNS}) GROUP BY c.table_name HAVING COUNT(*) = 3`,
+};
+
+/**
+ * [#46124] Is a boot of installed apps with no project beside them the whole
+ * deployment? `null` where the question does not arise: a project was composed,
+ * or no installed app was read.
+ *
+ * A deployment made of installed apps alone and a run from a wrong directory
+ * compose the same set. The database tells them apart: an app's table that
+ * holds rows and that nothing here declares belongs to a project run from
+ * elsewhere, or was left by an app since uninstalled (an uninstall keeps the
+ * tables). Which of the two is not recorded anywhere, so it is not guessed.
+ *
+ * A table counts when the driver created it (it has the three columns every
+ * such table has), it is not one of the platform's, and it holds a row: an
+ * empty one stores nothing to check, and other software's tables are not ours.
+ * Reads only. A database that cannot be asked is `unread`, never "nothing else".
+ */
+export async function measureInstalledAppsAlone(boot: {
+  readonly composition: ReadComposition;
+  readonly driver: unknown;
+  readonly kernel: { getService(name: string): unknown };
+}): Promise<InstalledAppsAlone | null> {
+  const { composition, driver } = boot;
+  if (composition.servedBoot?.reason !== 'nothing-to-compose' || !installedPackagesOf(composition)?.read.length) return null;
+  const unread = (why: string): InstalledAppsAlone => ({ undeclared: [], unread: why });
+  const { buildKnownTableNames, readManagedTableNames, resolvePlannedDriverExec, rotationBaseOf } = await import('./unmanaged-tables.js');
+  const { dialectOfDriver } = await import('@objectstack/metadata-core');
+  const { hasPlatformObjectPrefix } = await import('@objectstack/spec/system');
+  const { normalizeRows } = await import('@objectstack/metadata-protocol');
+  const { isResultSet } = await import('../commands/migrate/duplicates.js');
+  const exec = resolvePlannedDriverExec(driver);
+  const dialect = dialectOfDriver(driver as Parameters<typeof dialectOfDriver>[0]);
+  const listSql = DRIVER_TABLES_SQL[dialect];
+  if (exec === null || listSql === undefined) return unread('its driver has no catalog this command can read');
+  const registry = (boot.kernel.getService('objectql') as { registry?: { getAllObjects?: () => unknown[] } } | undefined)?.registry;
+  const known = buildKnownTableNames(readManagedTableNames(driver) ?? new Set(), registry?.getAllObjects?.() ?? [], []);
+  try {
+    const catalog = await exec(listSql, []);
+    if (!isResultSet(catalog)) return unread('its table catalog gave no answer');
+    const listed = normalizeRows(catalog).map((row) => row.table_name).filter((name): name is string => typeof name === 'string');
+    const undeclared = new Set<string>();
+    for (const table of listed) {
+      const base = rotationBaseOf(table) ?? table;
+      if (hasPlatformObjectPrefix(table) || known.has(table) || known.has(base) || undeclared.has(base)) continue;
+      const quoted = dialect === 'mysql' ? `\`${table.replaceAll('`', '``')}\`` : `"${table.replaceAll('"', '""')}"`;
+      if (normalizeRows(await exec(`SELECT 1 AS found FROM ${quoted} LIMIT 1`, [])).length > 0) undeclared.add(base);
+    }
+    return { undeclared: [...undeclared].sort(), unread: null };
+  } catch (error) {
+    return unread(error instanceof Error ? error.message : String(error));
+  }
 }
 
 /** The end of an answer that would say "nothing to do" had every installed package been read. */
@@ -382,7 +477,9 @@ export function refusalWhileUnread(composition: ReadComposition, because: string
  * deployment, so it is refused while an installed package could not be read
  * (its tables were not scanned), and while the host config could not be loaded
  * (`unloadable`, `describeUnloadableHostConfig`): which packages are installed
- * is not known then. `because` completes "…could not be read, so …".
+ * is not known then. [#46124] And while the installed apps were composed with no
+ * project beside them and the database holds rows none of them declares
+ * ({@link measureInstalledAppsAlone}). `because` completes "…could not be read, so …".
  *
  * `untouched` is the caller's claim about what this run has done to the
  * database so far, and only the caller knows it: "Nothing was written." holds
@@ -399,7 +496,15 @@ export function verifiedRunRefusal(
 ): { error: string; message: string } | null {
   if (unloadable !== null) return { error: HOST_CONFIG_UNLOADABLE, message: unloadable };
   const refused = refusalWhileUnread(composition, because, untouched);
-  return refused === null ? null : { error: INSTALLED_PACKAGES_NOT_READ, message: refused };
+  if (refused !== null) return { error: INSTALLED_PACKAGES_NOT_READ, message: refused };
+  const outside = tablesOutside(composition);
+  return outside === null
+    ? null
+    : {
+        error: TABLES_NOT_DECLARED,
+        message: `Refused: ${outside}, so they cannot be checked here, and the verified run this records would vouch for them. `
+          + `${untouched} ${WAYS_OUT_OF_UNDECLARED_TABLES} A run narrowed with --object is not refused: it records nothing.`,
+      };
 }
 
 /** The error a verified run's `--apply` is refused with while the host config exists and cannot be loaded. */
@@ -407,7 +512,7 @@ export const HOST_CONFIG_UNLOADABLE = 'host_config_unloadable';
 
 /**
  * Why the answer of a verified run's scan does not cover the whole deployment,
- * or `null` when it does: the two shapes {@link verifiedRunRefusal} refuses a
+ * or `null` when it does: the shapes {@link verifiedRunRefusal} refuses a
  * full-scope `--apply` over, so a dry run that found nothing wrong never ends
  * by suggesting that `--apply`. `error` is the code that `--apply` is refused
  * with (the `incomplete` member of the `--json` documents); `answer` ends the
@@ -428,9 +533,66 @@ export function verifiedRunIncomplete(
     };
   }
   const answer = incompleteAnswer(composition, found);
-  return answer === null
+  if (answer !== null) {
+    return { error: INSTALLED_PACKAGES_NOT_READ, answer, refused: '--apply is refused until each installed package named above can be read.' };
+  }
+  const outside = tablesOutside(composition);
+  return outside === null
     ? null
-    : { error: INSTALLED_PACKAGES_NOT_READ, answer, refused: '--apply is refused until each installed package named above can be read.' };
+    : {
+        error: TABLES_NOT_DECLARED,
+        answer: `${found} in the installed apps, but ${outside}.`,
+        refused: '--apply is refused until every table that holds rows is declared here.',
+      };
+}
+
+/**
+ * [#46124] The error of a verified run's `--apply`, and the `incomplete` member
+ * of the `--json` documents, where the installed apps were composed with no
+ * project beside them and the database holds rows none of them declares.
+ */
+export const TABLES_NOT_DECLARED = 'tables_not_declared';
+
+/** What an operator does about them, the safest first. Which one applies is not recorded in the database. */
+const WAYS_OUT_OF_UNDECLARED_TABLES = 'If this deployment has a project, run this from the project\'s root. If an app that has since been '
+  + 'uninstalled left the tables, install it again for this run. Only if their data is no longer needed, back the tables up and remove them.';
+
+/** What an installs-only boot leaves out of its answer ({@link measureInstalledAppsAlone}), or `null` when nothing. */
+function tablesOutside({ installedAppsAlone: alone }: ReadComposition): string | null {
+  if (alone === undefined) return null;
+  if (alone.unread !== null) return `whether the database also holds the tables of a project could not be read (${alone.unread.replace(/\.$/, '')})`;
+  if (alone.undeclared.length === 0) return null;
+  const shown = alone.undeclared.slice(0, 10).join(', ');
+  const more = alone.undeclared.length > 10 ? ` and ${alone.undeclared.length - 10} more` : '';
+  return `${alone.undeclared.length} table(s) of this database hold rows and are declared by nothing here (${shown}${more})`;
+}
+
+/**
+ * [#46124] Refuse a run that loaded no app object, and say what is missing on
+ * THIS deployment. Its answer would be about nothing, and an empty walk reads
+ * as a clean one. "Run os build" is the way out only where there is a project.
+ */
+export function refuseWithoutAppObjects(composition: ReadComposition, loaded: readonly string[], work: 'walk' | 'scan'): void {
+  if (loaded.some((name) => !name.startsWith('sys_'))) return;
+  const reading = installedPackagesOf(composition);
+  const notRead = refusedOver(composition);
+  const unread = notRead.length === 0
+    ? ''
+    : ` ${notRead.length} installed package(s) could not be read (${namesOf(notRead)}): install a version of each that this release loads.`;
+  let why: string;
+  if (composition.hostConfigPath && composition.hostConfigLoaded === false) {
+    why = `The host config ${composition.hostConfigPath} could not be loaded: fix it, then re-run.`;
+  } else if (composition.servedBoot?.reason === 'nothing-to-compose') {
+    const found = reading === null || notRead.length > 0
+      ? ''
+      : reading.read.length === 0 ? `, and no app is installed in ${reading.ledger}` : ', and no app installed here declares an object';
+    why = `${NO_PROJECT_HERE}${found}.${unread} If this deployment has a project, run "os build" in the project's root and re-run from there. `
+      + 'If it consists of installed apps, re-run with the OS_HOME it runs with (`os start` prints it as Home).';
+  } else {
+    why = `Neither the project here nor an installed app declares one.${unread} If the compiled artifact is missing or out of date, run `
+      + '"os build" in the project\'s root (the migration reads dist/objectstack.json), then re-run.';
+  }
+  throw new Error(`No app objects are loaded, so the ${work} would examine nothing. ${why}`);
 }
 
 /**

@@ -23,6 +23,7 @@ import {
   installedPackagesOf,
   printInstalledPackages,
   flushBeforeWriting,
+  refuseWithoutAppObjects,
   rewritingBoot,
   verifiedRunIncomplete,
   verifiedRunRefusal,
@@ -120,9 +121,10 @@ async function confirm(question: string): Promise<boolean> {
  * and checked with the rest. A full-scope `--apply` is refused, naming the app,
  * while one of them could not be read: the flag would vouch for its records,
  * and the column step would retype its columns. The refusal is given on a boot
- * that writes nothing, before the boot that writes. A directory with neither a
- * config nor a compiled artifact composes nothing, installed apps included,
- * and is refused as before.
+ * that writes nothing, before the boot that writes. With neither a config nor a
+ * compiled artifact the installed apps are converted and checked alone, and
+ * `--apply` is refused while the database holds rows in a table that nothing
+ * composed declares: they may be a project's, run from elsewhere.
  */
 export default class MigrateFilesToReferences extends Command {
   static override description =
@@ -273,7 +275,7 @@ export default class MigrateFilesToReferences extends Command {
     try {
       // The deployment's composition with the apps installed on it, whose
       // datasources are connected as `os serve` connects them. Without a config
-      // or a compiled artifact it composes nothing (`plan`'s rule).
+      // or a compiled artifact the installed apps are composed alone.
       const composed = {
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
@@ -320,12 +322,7 @@ export default class MigrateFilesToReferences extends Command {
       // rather than "verify" a database the scan never actually looked at.
       const loadedObjects: string[] =
         typeof engine.getConfigs === 'function' ? Object.keys(engine.getConfigs()) : [];
-      if (!loadedObjects.some((name) => !name.startsWith('sys_'))) {
-        throw new Error(
-          'No app objects are loaded, so the scan would examine nothing. ' +
-            'Run "os build" in your project root first (the migration reads dist/objectstack.json), then re-run.',
-        );
-      }
+      refuseWithoutAppObjects(stack.composition, loadedObjects, 'scan');
       // [#21644] Before anything is converted: the scan keeps only the
       // candidates it covers, so a name this registry does not declare would
       // be dropped without a word, and the run would read as clean.
