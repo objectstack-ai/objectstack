@@ -123,13 +123,9 @@ A record with no source document declares none.
 
 ## Delete Behaviors
 
-Configure `deleteBehavior` on `master_detail` — `cascade` or `restrict` **only**;
+Configure `deleteBehavior` on `master_detail` — `cascade` (delete all child
+records) or `restrict` (prevent parent deletion if children exist) **only**;
 an authored `set_null` is refused at publish.
-
-| Behavior | Effect |
-|:-|:-|
-| `cascade` | Delete all child records |
-| `restrict` | Prevent parent deletion if children exist |
 
 The walk also reads `lookup` and `tree` (`set_null` by default — the field is
 cleared; a `multiple` field loses only that member — or an authored `cascade` /
@@ -206,7 +202,8 @@ the set's entry for it (the warning becomes a note quoting the reason; refused
 blank or beside `readable: false`); neither → mask the summary on that set.
 Never add the reason to silence a total the request withholds: mask it.
 
-A set with no `task` read: `task_count` masked, `hours_total` acknowledged:
+A set with no `task` read: `task_count` masked, `hours_total` acknowledged
+(TypeScript: the argument of `definePermissionSet(...)`):
 
 ```json
 {
