@@ -24,7 +24,9 @@
  * refused statement would then cost the whole write. So every hook body runs in
  * a savepoint there, a nested write's included ({@link runHandlerInUnit}).
  * ADR-0169 D4 says this of code-registered hooks; a metadata hook with
- * `onError: 'log'` on the same object needs it as much.
+ * `onError: 'log'` on the same object needs it as much. The body's first
+ * statement opens the savepoint (#46095), so a body that sends none costs none:
+ * two statements for each body and row made a list of 200 up to 16 times slower.
  *
  * A body that catches the refusal and returns keeps the write, but what the body
  * itself wrote is undone with its savepoint. That is logged at `error`.
@@ -165,7 +167,7 @@ export async function runHandlerInUnit(
     await runInSavepoint(host.facade, async () => {
       await body();
       returned = true;
-    });
+    }, { onFirstStatement: true });
   } catch (error) {
     if (!returned || (error as { [SAVEPOINT_UNDONE]?: unknown } | null | undefined)?.[SAVEPOINT_UNDONE] !== true) throw error;
     host.logger.error(

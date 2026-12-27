@@ -116,17 +116,22 @@ export function canRunInSavepoint(engine: unknown): boolean {
  * With no ambient transaction open, or a handle with no nested form (the memory
  * driver, MongoDB), `write` runs as it is: {@link canRunInSavepoint} is the
  * test.
+ *
+ * `onFirstStatement` leaves the savepoint unopened until `write` sends its first
+ * statement, and unsent when it sends none (`SqlDriver`). What it promises is the
+ * same: every statement `write` runs is in the savepoint. A driver that does not
+ * know the option opens the savepoint at once.
  */
-export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>): Promise<T> {
+export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>, options?: { onFirstStatement?: boolean }): Promise<T> {
   const e = engine as TransactionJoinableEngine | undefined;
   const unit = savepointUnit(engine);
   if (!unit) return write();
-  const handle = unit.transaction as { transaction: (body: (nested: object) => Promise<T>) => Promise<T> };
+  const handle = unit.transaction as { transaction: (body: (nested: object) => Promise<T>, options?: object) => Promise<T> };
   return handle.transaction((nested) => {
     const entry: UnitEntry = { ...unit, transaction: nested, savepoint: true };
     e?.openedUnits?.set(nested, entry);
     // Emptied when the write settles, as the engine empties a unit's own entry,
     // so work it started and did not await keeps no hold on the savepoint.
     return e!.txStore!.run!(entry, write).finally(() => { entry.transaction = undefined; entry.scope = undefined; });
-  });
+  }, options);
 }
