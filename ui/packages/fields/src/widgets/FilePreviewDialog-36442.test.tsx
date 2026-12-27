@@ -25,6 +25,20 @@ import { FilePreviewDialog, filePreviewKind, type FilePreviewDialogProps, type F
 import { FileValueAffordance } from './file-affordance';
 import { readFileValue } from './file-value';
 
+// Every PDF here is one pdf.js could not draw, so these pins read what the
+// dialog falls back to: the browser's own viewer, or a new tab on a phone. The
+// dialog's own PDF view is pinned in `FilePreviewDialog-46128.test.tsx`.
+vi.mock('./PdfView.js', async () => {
+  const { useLayoutEffect } = await import('react');
+  return {
+    PdfView: ({ onUnavailable }: { onUnavailable: () => void }) => {
+      // Before anything is read from the page: no pin sees the moment between.
+      useLayoutEffect(() => onUnavailable(), [onUnavailable]);
+      return null;
+    },
+  };
+});
+
 const MB = 1024 * 1024;
 
 function renderDialog(props: Partial<FilePreviewDialogProps> & { files: FilePreviewItem[] }) {

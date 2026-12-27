@@ -166,6 +166,8 @@ const SLOT_FILES = [
     'meta-unit-code-backfill-route.ts',
     // [#35402] The Change Owner doors, single and bulk (the TENTH consumer).
     'change-owner-routes.ts',
+    // [#44086] The company doors, one site shared by the three routes.
+    'move-company-routes.ts',
     // [#44963] The transaction of each document an import writes with its lines (the TWELFTH site).
     'import-documents.ts',
     // [#44963] No site of its own: its host carries the getter `import-documents.ts` reads, so a read written here is seen.
@@ -256,11 +258,13 @@ describe('[#18546] §1 the `objectQLProvider` consumer census is mechanical', ()
         // [#44544] 11: the per-object batch door's `atomic` branch, which reads
         // the save's size limit and its receipt from the engine. The second
         // site in `batch-routes.ts`.
+        // [#44086] 13: the company doors, one site in `move-company-routes.ts`
+        // shared by the three routes.
         const sites = censusInvocationSites('objectQLProvider');
         // The message carries the sites, so a failure here hands the next
         // reader the new census instead of a bare number.
         expect(sites.map((s) => `${s.file}:${s.line}: ${s.text}`).join('\n')).toBeTruthy();
-        expect(sites).toHaveLength(12);
+        expect(sites).toHaveLength(13);
     });
 
     it('⭐ [#18559] ALL FIVE consumers reach the slot through `wiredEngineOrLoud` — none reads it directly', () => {
@@ -276,7 +280,7 @@ describe('[#18546] §1 the `objectQLProvider` consumer census is mechanical', ()
         // the site rather than a bare number.
         expect(direct.map((s) => `${s.file}:${s.line}: ${s.text}`).join('\n')).toBe('');
         expect(direct).toHaveLength(0);
-        expect(viaSeam).toHaveLength(12);
+        expect(viaSeam).toHaveLength(13);
 
         // ⭐ CONTROL for the window predicate itself, on BOTH axes. It reads a
         // WINDOW of source text, so "3 of 3" is only a reading if the same

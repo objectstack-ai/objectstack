@@ -121,7 +121,7 @@ import {
   type RemoteBackfillLogger,
   type RemoteCanonicalBackfillOptions,
 } from './remote-canonical-backfill.js';
-import { recoverUnencodedJsonText } from '@objectstack/driver-sql';
+import { quoteSqliteIdentifier, recoverUnencodedJsonText } from '@objectstack/driver-sql';
 
 /** Which codec a column is converged on. */
 export type RemoteCodecResidueKind = 'date' | 'json';
@@ -223,7 +223,7 @@ export function recoverResidueCell(
 
 const quote = (identifier: string): string => {
   assertSafeIdentifier(identifier);
-  return `"${identifier}"`;
+  return quoteSqliteIdentifier(identifier);
 };
 
 const readCount = (row: unknown, key: string): number => {

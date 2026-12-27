@@ -222,6 +222,14 @@ describe('?template=true — the import template, through the real stack', () =>
     expect(wb.worksheets[0].actualRowCount).toBe(2); // header + example, zero data rows
   });
 
+  it('[#46199] fileNamePrefix names the template file too', async () => {
+    const { get } = await boot();
+    const out = await get({ template: 'true', fileNamePrefix: 'Q4 deals' });
+    expect(out.status()).toBe(200);
+    expect(out.headers['Content-Disposition'].replace(/\d{8}-\d{6}/g, 'NOW'))
+      .toBe(`attachment; filename="Q4_deals-NOW.xlsx"; filename*=UTF-8''Q4%20deals-NOW.xlsx`);
+  });
+
   it('none of the registry-injected columns is a template column — on an object that has all seven', async () => {
     const { get, protocol } = await boot();
     const schema: any = (await (protocol as any).getMetaItem({ type: 'object', name: 'deal' })).item;
@@ -635,6 +643,32 @@ const PARITY: Record<string, { def: Record<string, unknown>; blank: 'refused' | 
   readonly: { def: { type: 'text', readonly: true }, blank: 'accepted' },
   system: { def: { type: 'text', system: true }, blank: 'accepted' },
   autonumber: { def: { type: 'autonumber', autonumberFormat: 'N-{0000}' }, blank: 'accepted' },
+  // An address field that names parts: a default is refused like a typed address, for the part it leaves out.
+  address_parts: { def: { type: 'address', requiredParts: ['city'] }, blank: 'refused' },
+  address_parts_default_misses_one: { def: { type: 'address', requiredParts: ['city'], defaultValue: { street: '1 Main Street' } }, blank: 'refused' },
+  address_parts_default_blank_part: { def: { type: 'address', requiredParts: ['city'], defaultValue: { street: '1 Main Street', city: ' ' } }, blank: 'refused' },
+  address_parts_default_full: {
+    def: { type: 'address', requiredParts: ['city'], defaultValue: { city: 'Springfield' } }, blank: 'accepted', stored: { city: 'Springfield' },
+  },
+  address_no_parts_default: {
+    def: { type: 'address', defaultValue: { street: '1 Main Street' } }, blank: 'accepted', stored: { street: '1 Main Street' },
+  },
+  // The default is refused whatever the field's own `required` says.
+  address_parts_optional: { def: { type: 'address', required: false, requiredParts: ['city'] }, blank: 'accepted' },
+  address_parts_optional_default_misses_one: {
+    def: { type: 'address', required: false, requiredParts: ['city'], defaultValue: { street: '1 Main Street' } }, blank: 'refused',
+  },
+  address_parts_optional_default_empty: { def: { type: 'address', required: false, requiredParts: ['city'], defaultValue: { street: '' } }, blank: 'accepted' },
+  address_parts_readonly_default_misses_one: {
+    def: { type: 'address', readonly: true, requiredParts: ['city'], defaultValue: { street: '1 Main Street' } }, blank: 'accepted',
+  },
+  address_parts_system_default_misses_one: {
+    def: { type: 'address', system: true, requiredParts: ['city'], defaultValue: { street: '1 Main Street' } }, blank: 'accepted',
+  },
+  // An expression is evaluated at insert time, so its envelope is not read as an address.
+  address_parts_expression_default: {
+    def: { type: 'address', requiredParts: ['city'], defaultValue: { dialect: 'cel', source: "{'city': 'Springfield'}" } }, blank: 'accepted',
+  },
   picklist_option_default: {
     def: { type: 'select', picklist: 'pty_list' }, blank: 'accepted', stored: 'b',
     served: { type: 'select', picklist: 'pty_list', options: mark('b') },
@@ -716,6 +750,26 @@ describe('the `*` agrees with the engine: starred exactly when the import door r
     }
     expect(disagreements).toEqual([]);
   }, Object.keys(PARITY).length * PARITY_MS_PER_SHAPE);
+
+  it.each([true, false])('an address whose default leaves out a part (required: %s): the row the instructions ask for is stored', async (required) => {
+    const { get, importRoute, engine } = await boot();
+    engine.registry.registerObject({
+      name: 'site', label: 'Site',
+      fields: {
+        title: { name: 'title', type: 'text' },
+        f: { name: 'f', label: 'F', type: 'address', required, requiredParts: ['city'], defaultValue: { street: '1 Main Street' } },
+      },
+    } as any);
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine);
+    const wb = await readWorkbook((await get({ template: 'true', fields: 'f' }, 'site')).body());
+    expect(wb.worksheets[1].getCell('E5').value).toMatch(/Fill f\.city on every row: without it the row is refused\.$/);
+
+    const report = await importRows(importRoute, 'site', { format: 'csv', csv: 'title,f.city\nBlank,\nFilled,Springfield' });
+    expect(report).toMatchObject({ total: 2, ok: 1, errors: 1 });
+    expect(report.results.find((r: any) => !r.ok)).toMatchObject({ row: 1, field: 'f', code: 'required' });
+    expect(await engine.find('site', {})).toEqual([expect.objectContaining({ title: 'Filled', f: { city: 'Springfield' } })]);
+  });
 });
 
 // ---------------------------------------------------------------------------

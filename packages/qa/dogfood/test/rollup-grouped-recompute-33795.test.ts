@@ -18,7 +18,8 @@
  *      parent. Before #33795 each summary field cost 4 statements per parent
  *      the batch named (an aggregate, two parent reads, one parent write),
  *      once per field; after it, a batch costs one aggregate per field plus
- *      one write per parent carrying every field.
+ *      one write per parent carrying every field, and since #46117 the same
+ *      aggregate once more after the writes, whatever the number of parents.
  *   2. Value parity across every summary kind — count, sum, min, max, avg, and
  *      a filtered count and sum — after inserts, a re-parent, an update loop,
  *      a predicate update and a predicate delete: every parent's stored value
@@ -361,13 +362,15 @@ describe.each(CELLS)('roll-up grouped recompute (#33795): $name', ({ url, make }
     // The control: no summary field, no recompute — the base the others add to.
     const base = { createMany: measured.createMany[0], updateLoop: measured.updateLoop[0] };
     // createMany: one aggregate per field, then one write per parent
-    // (3 statements: the update and its two reads of the parent row).
-    expect(measured.createMany[1] - base.createMany, JSON.stringify(measured)).toBe(1 + PARENTS * 3);
-    expect(measured.createMany[2] - base.createMany, JSON.stringify(measured)).toBe(2 + PARENTS * 3);
-    // The per-row update loop names one parent per row: per row, one
-    // aggregate per field and one write carrying every field.
-    expect(measured.updateLoop[1] - base.updateLoop, JSON.stringify(measured)).toBe(BATCH * (1 + 3));
-    expect(measured.updateLoop[2] - base.updateLoop, JSON.stringify(measured)).toBe(BATCH * (2 + 3));
+    // (3 statements: the update and its two reads of the parent row), then
+    // the aggregate per field once more (#46117).
+    expect(measured.createMany[1] - base.createMany, JSON.stringify(measured)).toBe(1 * 2 + PARENTS * 3);
+    expect(measured.createMany[2] - base.createMany, JSON.stringify(measured)).toBe(2 * 2 + PARENTS * 3);
+    // The per-row update loop names one parent per row: per row, two
+    // aggregates and one write carrying every field. Fields over the same rows
+    // of one parent share the aggregate (#46215), so a second one costs nothing.
+    expect(measured.updateLoop[1] - base.updateLoop, JSON.stringify(measured)).toBe(BATCH * (1 * 2 + 3));
+    expect(measured.updateLoop[2] - base.updateLoop, JSON.stringify(measured)).toBe(BATCH * (1 * 2 + 3));
     console.log(`[#33795] statements ${url === 'sqlite' ? 'sqlite' : 'postgresql'}: ${JSON.stringify(measured)}`);
   });
 
@@ -464,18 +467,18 @@ describe.each(CELLS)('roll-up batch deferral through the bulk update door (#3379
     }
     const delta = (key: string, n: number) => measured[key][n] - measured[key][0];
     // In the scope: one aggregate per field, then one write per parent
-    // (3 statements: the update and its two reads of the parent row) — what
-    // a createMany pays. [#44795] The atomic batch is one open transaction, and
+    // (3 statements: the update and its two reads of the parent row), then
+    // the aggregate per field once more — what a createMany pays. [#44795] The atomic batch is one open transaction, and
     // in one a row holds its parent before its own update, so that a delete of
     // the parent and the batch do not wait for each other: one statement more
     // per parent, however many rows and summary fields it has.
     for (const [key, holds] of [['updateMany', 0], ['updateManyAtomic', PARENTS]] as const) {
-      expect(delta(key, 1), `${key} ${JSON.stringify(measured)}`).toBe(1 + PARENTS * 3 + holds);
-      expect(delta(key, 2), `${key} ${JSON.stringify(measured)}`).toBe(2 + PARENTS * 3 + holds);
+      expect(delta(key, 1), `${key} ${JSON.stringify(measured)}`).toBe(1 * 2 + PARENTS * 3 + holds);
+      expect(delta(key, 2), `${key} ${JSON.stringify(measured)}`).toBe(2 * 2 + PARENTS * 3 + holds);
     }
-    // Without the member: today's per-row recompute, one per row.
-    expect(delta('updateManyNoScope', 1), JSON.stringify(measured)).toBe(BATCH * (1 + 3));
-    expect(delta('updateManyNoScope', 2), JSON.stringify(measured)).toBe(BATCH * (2 + 3));
+    // Without the member: today's per-row recompute, one per row, both fields in one aggregate (#46215).
+    expect(delta('updateManyNoScope', 1), JSON.stringify(measured)).toBe(BATCH * (1 * 2 + 3));
+    expect(delta('updateManyNoScope', 2), JSON.stringify(measured)).toBe(BATCH * (1 * 2 + 3));
     // The no-summary control costs the same either way.
     expect(measured.updateManyNoScope[0], JSON.stringify(measured)).toBe(measured.updateMany[0]);
     console.log(`[#33795] door statements ${url === 'sqlite' ? 'sqlite' : 'postgresql'}: ${JSON.stringify(measured)}`);

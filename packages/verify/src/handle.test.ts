@@ -30,6 +30,8 @@ import {
   today,
 } from './handle.fixture.js';
 import { warmUpBoot } from './boot-warm-up.testkit.js';
+// The boot's dynamic load, paid at collection rather than inside a clocked case.
+import '@objectstack/service-automation';
 
 // Booting the full in-process stack runs well past vitest's 5s default.
 const BOOT_TIMEOUT = 120_000;
@@ -240,6 +242,22 @@ describe('flows.run / flows.resume — the automation service registered at boot
     const [after] = await stack.rows('hnd_note', { id: note.id });
     expect(after.status).toBe('resolved');
     expect(after.resolution).toBe('called back');
+  });
+
+  it('hands on the screen the input answers: another screen refuses it, the one shown takes it', async () => {
+    const [note] = await stack.seed('hnd_note', [{ name: uniq('note'), status: 'open' }]);
+    const run = await stack.flows.run('hnd_resolve_note', { noteId: note.id }, { as: admin });
+
+    const refused = await stack.flows
+      .resume(run, { resolution: 'late' }, { as: admin, screenNodeId: 'an_earlier_screen' })
+      .catch((err: unknown) => err);
+    expect(isVerifyRefusal(refused)).toBe(true);
+    expect(statusOf(refused)).toBe(409);
+    expect((await stack.rows('hnd_note', { id: note.id }))[0].status).toBe('open');
+
+    const resumed = await stack.flows.resume(run, { resolution: 'called back' }, { as: admin, screenNodeId: run.screen!.nodeId });
+    expect(resumed.success).toBe(true);
+    expect((await stack.rows('hnd_note', { id: note.id }))[0].resolution).toBe('called back');
   });
 
   it('a never-dispatched refusal arrives as the route envelope (code + status)', async () => {

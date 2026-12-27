@@ -381,6 +381,10 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: 'reads the tenant column off the written row; a federated row has none, so the event omits it',
   },
+  'engine-realtime-publish.ts#eventOwningCompanyId :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'reads the company off the written row where the object carries one (`carriesOwningCompany`); a federated object carries none, so the event omits it',
+  },
   // [#30237] A recycle-bin entry belongs to the organization of the record it holds.
   'recycle-bin/capture.ts#organizationOf :: resolveTenantFieldName()': {
     disposition: 'row-value',
@@ -520,9 +524,49 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: "asks of a schema in hand whether an extension's field of the name is dropped and its lookups are listed; neither on a federated object, whose columns are the remote's",
   },
+  'owning-company-backfill.ts#<module> :: owning_company_id': {
+    disposition: 'writer',
+    why: 'fills the company of stored records, only on the objects where `carriesOwningCompany` answers, which a federated one is not; it reads the same objects for their empty records',
+  },
+  'owning-company-backfill.ts#<module> :: owner_id': {
+    disposition: 'row-value',
+    why: 'the owner is read on the walked objects only, the ones where `carriesOwningCompany` answers; never a federated one',
+  },
+  'owning-company-backfill.ts#<module> :: organization_id': {
+    disposition: 'not-a-read',
+    why: 'scopes the walk of those same objects, and the read of `sys_business_unit`, a platform object; never a federated one',
+  },
+  'owning-company-backfill.ts#<module> :: created_at': {
+    disposition: 'row-value',
+    why: 'the age of a record of those same objects, read where the object has the field; never a federated one',
+  },
+  'owning-company-backfill.ts#<module> :: updated_at': {
+    disposition: 'row-value',
+    why: 'read and written back unchanged on those same objects, where the object has the field; never a federated one',
+  },
   'hook-run-as.ts#recordFiringHook :: owning_company_id': {
     disposition: 'row-value',
     why: 'the company on the pre-image of the delete in hand; the stamp asks it only for an object that carries the mark',
+  },
+  'owning-company-default.ts#<module> :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'the company `stampOwningCompanies` put on a copy in hand, or the one a candidate row names for it to judge; the copy is never stored',
+  },
+  'owning-company-default.ts#defaultOwningCompany :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization on the values a form holds',
+  },
+  'owning-company-default.ts#defaultOwningCompany :: owner_id': {
+    disposition: 'row-value',
+    why: 'the owner on the values a form holds',
+  },
+  'owning-company-default.ts#defaultOwningCompany :: referenceTargetOf()': {
+    disposition: 'author-declared',
+    why: "the target of a lookup the object's own `owningCompany.inheritFrom` names, or of its one master; only the record's `id` is read",
+  },
+  'owning-company-default.ts#owningCompanyTargets :: organization_id': {
+    disposition: 'not-a-read',
+    why: 'scopes the read of `sys_business_unit`, a platform object, to the organization of the write; never a federated object',
   },
   'owning-company-stamp.ts#<module> :: owning_company_id': {
     disposition: 'writer',
@@ -712,6 +756,10 @@ const READERS: Record<string, Row> = {
   'engine-update-each.ts#readsRelated :: referenceTargetOf()': {
     disposition: 'not-a-read',
     why: 'asks whether a condition the caller wrote reads a referenced record, for the same decision; it reads no row',
+  },
+  'engine-update.ts#withoutOwningCompanyColumn :: owning_company_id': {
+    disposition: 'not-a-read',
+    why: 'leaves the column out of the update-side read-only strip for a move, where `carriesOwningCompany` answers, which is never on a federated object',
   },
   'engine-update.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'engine-update.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },

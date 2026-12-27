@@ -18,11 +18,16 @@ import {
 import { bootSchemaStack, compositionBeforeWriting } from '../../utils/schema-migrate.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
+  engineWithinReach,
   installedPackagesOf,
+  objectsUnreached,
   printInstalledPackages,
   flushBeforeWriting,
+  refuseWithoutAppObjects,
   rewritingBoot,
+  unexaminedFields,
   verifiedRunIncomplete,
+  verifiedRunRecordedOver,
   verifiedRunRefusal,
 } from '../../utils/installed-packages-reading.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
@@ -61,8 +66,14 @@ async function confirm(question: string): Promise<boolean> {
  * full-scope `--apply` is refused, naming the app, while one of them could not
  * be read: the flag would vouch for tables the scan never read. The refusal is
  * given on a boot that writes nothing, before the boot that may create tables.
- * A directory with neither a config nor a compiled artifact composes nothing,
- * installed apps included, and is refused as before.
+ * With neither a config nor a compiled artifact the installed apps are scanned
+ * alone, and `--apply` is refused while the database holds rows in a table that
+ * nothing composed declares: they may be a project's, run from elsewhere. Where
+ * an object made in Studio is loaded too, that `--apply` records the flag, as it
+ * did before, over such a table and over an app this release does not load, and
+ * names what it did not examine. An object kept in a datasource that could not be
+ * connected is treated as such an app is, and is never read elsewhere. An install record that cannot be read at all is
+ * refused over there as well.
  *
  * ## No backfill, deliberately
  *
@@ -197,7 +208,7 @@ export default class MigrateValueShapes extends Command {
     try {
       // The deployment's composition with the apps installed on it, whose
       // datasources are connected as `os serve` connects them. Without a config
-      // or a compiled artifact it composes nothing (`plan`'s rule).
+      // or a compiled artifact the installed apps are composed alone.
       const composed = {
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
@@ -241,12 +252,7 @@ export default class MigrateValueShapes extends Command {
       // "verify" a database the scan never actually looked at.
       const loadedObjects: string[] =
         typeof engine.getConfigs === 'function' ? Object.keys(engine.getConfigs()) : [];
-      if (!loadedObjects.some((name) => !name.startsWith('sys_'))) {
-        throw new Error(
-          'No app objects are loaded, so the scan would examine nothing. ' +
-            'Run "os build" in your project root first (the migration reads dist/objectstack.json), then re-run.',
-        );
-      }
+      refuseWithoutAppObjects(stack.composition, loadedObjects, 'scan');
       // [#21644] The scan keeps only the candidates it covers, so a name this
       // registry does not declare would be dropped without a word and the run
       // would read as clean. Refused here, against the set the scan draws from.
@@ -273,15 +279,17 @@ export default class MigrateValueShapes extends Command {
       // ⛔ Only a table the boot measured absent: any other refused read still
       // lands in `unreadableObjects` and still closes the gate.
       const notStored = new Set<string>();
+      // Not an object whose datasource could not be connected either: the answer names it.
+      const within = engineWithinReach(engine, stack.composition);
       const scanView = {
         getObject: (name: string) => engine.getObject(name),
-        ...(typeof engine.getConfigs === 'function' ? { getConfigs: () => engine.getConfigs() } : {}),
+        ...(typeof engine.getConfigs === 'function' ? { getConfigs: () => within.getConfigs() } : {}),
         find: (object: string, options: Record<string, unknown>) => {
           if (!apply && stack.tableAbsent(object)) {
             notStored.add(object);
             return Promise.resolve([]);
           }
-          return engine.find(object, options);
+          return within.find(object, options);
         },
       };
 
@@ -337,6 +345,8 @@ export default class MigrateValueShapes extends Command {
       // A host config that could not be loaded leaves the answer as incomplete as an unread app does.
       const incomplete = verifiedRunIncomplete(stack.composition, 'No violation found',
         describeUnloadableHostConfig(stack.composition));
+      const recordedOver = verifiedRunRecordedOver(stack.composition,
+        'No violation found in what was scanned, and the deployment flag was recorded.');
 
       if (flags.json) {
         if (notStoredLine) logger.info(notStoredLine);
@@ -344,8 +354,10 @@ export default class MigrateValueShapes extends Command {
         await emitJson({
           database: stack.dbLabel,
           installedPackages: installedPackagesOf(stack.composition),
-          // What a full-scope `--apply` is refused over here, or `null`: the scan did not cover it.
+          // What the scan did not cover, or `null`: a full-scope `--apply` is refused over it, except where
+          // an object made in Studio is loaded without a project (`verifiedRunRefusal`).
           incomplete: incomplete?.error ?? null,
+          ...unexaminedFields(stack.composition),
           apply,
           // [#21644] Recorded in the document, so a narrowed run cannot be
           // mistaken for a full one (the shape `os migrate duplicates` keeps).
@@ -368,10 +380,14 @@ export default class MigrateValueShapes extends Command {
       if (notStoredLine) printInfo(notStoredLine);
 
       if (narrowedNote) {
-        if (passed) printSuccess(`Scan clean over the named object(s) (${timer.elapsed()}).`);
+        const unreached = objectsUnreached(stack.composition, flags.object);
+        if (passed && unreached !== null) printWarning(`Not scanned: ${unreached}. No violation found in any other object named (${timer.elapsed()}).`);
+        else if (passed) printSuccess(`Scan clean over the named object(s) (${timer.elapsed()}).`);
         else printError('Scan found violations — fix the values named above, then re-run.');
         printInfo(narrowedNote);
         if (!passed) this.exit(1);
+      } else if (passed && apply && recordedOver !== null) {
+        printWarning(`${recordedOver} (${timer.elapsed()})`);
       } else if (passed && apply) {
         printSuccess(
           `Scan clean — recorded the deployment flag. Reference and structured-JSON value shapes ` +

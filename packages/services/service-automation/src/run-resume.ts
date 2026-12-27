@@ -27,13 +27,13 @@
 
 import { decisionEndsAgentChain } from '@objectstack/core';
 import { branchesNotNaming } from './dag-traversal.js';
-import { admitSuppliedValues, refuseUnaskedSupply } from './engine-resume-admission.js';
+import { admitSuppliedValues, refuseLongOutputKeys, refuseUnaskedSupply } from './engine-resume-admission.js';
 import { refuseEarlyWaitEnd } from './timed-wait-admission.js';
 import { withFlowRunSlot } from './flow-slots.js';
 import { stampFlowBodyOwner } from './flow-body-owner.js';
 import { resumeRunFlowChecksum } from './run-flow-checksum.js';
 import { endedWithCalledRun, wasEndedByJudge, type askResumeJudges } from './resume-judges.js';
-import { deriveRunLinks, isRunLinkStamped, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
+import { deriveRunLinks, isRunLinkStamped, markResumed, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
 import { adoptRunRecordChangeChain } from './record-change-chain.js';
 import type { FlowNodeParsed, FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
@@ -684,9 +684,18 @@ export async function expandDeclaredLookups(this: Pick<RunResumeHost, 'recordExp
     }
 }
 
+/** The signals the public door let in with its gate still to ask, by the frame that loads the run they resume. */
+const gateToAsk = new WeakSet<ResumeSignal>();
+
 /** The body of {@link AutomationEngine.resume}; that method's docblock is its contract. */
-export async function resume(this: Pick<RunResumeHost, 'refuseGatedResume' | 'resumeInternal'>, runId: string, signal?: ResumeSignal): Promise<AutomationResult> {
-    const gated = await this.refuseGatedResume(runId, signal);
+export async function resume(this: Pick<RunResumeHost, 'refuseGatedResume' | 'resumeInternal' | 'logger'>, runId: string, signal?: ResumeSignal): Promise<AutomationResult> {
+    const long = signal && refuseLongOutputKeys(this.logger, runId, signal);
+    if (long) return long;
+    // [#44840] The service that owns the pause is let through by the gate, and
+    // the frame that loads the pause asks it everything the gate asks of a pause
+    // that waits for no other run. So its resume reads the run once: the gate is
+    // asked there, and only of a run that waits for another one.
+    const gated = signal?.[RESUME_AUTHORITY_SERVICE] ? null : await this.refuseGatedResume(runId, signal);
     // A continuation past a cancelled `map` item is that map's own pause's to
     // build: the frame that loads the pause asks again (`refuseTakenPause`).
     if (gated && !('continueWith' in gated)) return gated;
@@ -704,6 +713,7 @@ export async function resume(this: Pick<RunResumeHost, 'refuseGatedResume' | 're
     // or object-form screen — asks for nothing an empty submission lacks, so
     // a `wait` that waits for a signal continues on it.
     const sent = noted(signal ?? {});
+    if (signal?.[RESUME_AUTHORITY_SERVICE]) gateToAsk.add(sent);
     return withUnusedAnswer(await this.resumeInternal(runId, sent, false), sent);
 }
 
@@ -735,6 +745,9 @@ export interface GatedResumeContinuation {
 export async function refuseGatedResume(this: Pick<RunResumeHost, 'resolveSuspensionChain' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'getRun' | 'logger'>, runId: string, signal?: ResumeSignal): Promise<AutomationResult | GatedResumeContinuation | null> {
     return judgeSuspensionChain.call(this, runId, await this.resolveSuspensionChain(runId), signal);
 }
+
+/** The correlation of a pause that waits for another run: how it waits, and for which. */
+const LINKED_PAUSE = /^(subflow|map):(.+)$/;
 
 /** Whether `run` is parked at a `map` item. */
 const waitsForItem = (run: SuspendedRun): boolean => typeof run.correlation === 'string' && run.correlation.startsWith('map:');
@@ -851,7 +864,7 @@ async function refuseTakenPause(
     signal: ResumeSignal,
 ): Promise<AutomationResult | GatedResumeContinuation | null> {
     if (signal.correlation !== undefined && signal.correlation !== (run.correlation ?? '')) return refuseMovedPause(run);
-    const [, link, awaited] = /^(subflow|map):(.+)$/.exec(run.correlation ?? '') ?? [];
+    const [, link, awaited] = LINKED_PAUSE.exec(run.correlation ?? '') ?? [];
     if (!awaited) {
         const refused = refuseOtherScreen(run.runId, run, signal) ?? refusePauseAuthority.call(this, run.runId, run, signal);
         return refused ?? (isEngineBuilt(signal) ? refuseMovedPause(run) : null);
@@ -1859,7 +1872,7 @@ export function takeSubflowParentStrand(this: Pick<RunResumeHost, 'subflowParent
 
 /** The body of {@link AutomationEngine.resumeInternal}, moved unedited; that method's docblock is its contract. */
 export async function resumeInternal(
-    this: Pick<RunResumeHost, 'resuming' | 'advancingRuns' | 'readRunOrganization' | 'loadSuspendedRunStrict' | 'logger' | 'resolveResumeTarget' | 'flowChecksumOf' | 'settleUnresumableSuspension' | 'creditChildRun' | 'loadSuspendedRun' | 'resumeInternal' | 'persistSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions' | 'buildSubflowResumeSignal' | 'refuseInvalidScreenInput' | 'cloneVariablesAtPause' | 'resolveDecisionSegmentContext' | 'resolveSuspensionChainForCancel' | 'getRun' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'calledRunStanding' | 'claimMarkedAdvance' | 'releaseAdvance' | 'releaseHandedAdvance' | 'keepUndelivered' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'executeNode' | 'traverseNext' | 'recordLog' | 'bubbleToParent' | 'finishRefusedRun' | 'journalConsumedSuspension' | 'failAncestors' | 'renderFlowTerminalMessage' | 'watchLateBranches' | 'askResumeJudges'>,
+    this: Pick<RunResumeHost, 'resuming' | 'refuseGatedResume' | 'advancingRuns' | 'readRunOrganization' | 'loadSuspendedRunStrict' | 'logger' | 'resolveResumeTarget' | 'flowChecksumOf' | 'settleUnresumableSuspension' | 'creditChildRun' | 'loadSuspendedRun' | 'resumeInternal' | 'persistSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions' | 'buildSubflowResumeSignal' | 'refuseInvalidScreenInput' | 'cloneVariablesAtPause' | 'resolveDecisionSegmentContext' | 'resolveSuspensionChainForCancel' | 'getRun' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'calledRunStanding' | 'claimMarkedAdvance' | 'releaseAdvance' | 'releaseHandedAdvance' | 'keepUndelivered' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'executeNode' | 'traverseNext' | 'recordLog' | 'bubbleToParent' | 'finishRefusedRun' | 'journalConsumedSuspension' | 'failAncestors' | 'renderFlowTerminalMessage' | 'watchLateBranches' | 'askResumeJudges'>,
     runId: string,
     // Never `undefined` past the public door: `resume` normalises an
     // absent caller signal to `{}` (commit 7307191db), and the engine's own
@@ -1943,6 +1956,10 @@ export async function resumeInternal(
             const missing: AutomationResult = { success: false, code: 'RUN_NOT_FOUND', error: `No suspended run '${runId}'` };
             foundNoSuspension.add(missing);
             return missing;
+        }
+        if (gateToAsk.delete(signal) && LINKED_PAUSE.test(run.correlation ?? '')) {
+            const gated = await this.refuseGatedResume(runId, signal);
+            if (gated && !('continueWith' in gated)) return gated;
         }
         const refused = await refuseTakenPause.call(this, run, signal);
         if (refused && 'continueWith' in refused) {
@@ -2517,7 +2534,9 @@ export async function resumeInternal(
         // suspension is consumed and leave it consumed with no continuation;
         // the persisted `run.context` is left as it was, and the repair
         // journal therefore still snapshots the pause exactly as it parked.
-        let segmentContext = await this.resolveDecisionSegmentContext(run, signal);
+        // Marked as resumed ahead of it: what it notes about the context, it
+        // notes against the object it answers, and a later copy loses that.
+        let segmentContext = await this.resolveDecisionSegmentContext({ ...run, context: markResumed(run.context) }, signal);
 
         // [ADR-0162 Execution item 7] A run parked before the engine stamped
         // root runs carries no stamp: it gets its root run and its record run

@@ -46,3 +46,5 @@ export { useInitialFieldFocus } from './initialFieldFocus';
 export { createKeepsField } from './createKeepsField';
 export { FormOwnerLineContext } from './formOwnerLineContext';
 export type { FormOwnerActionTarget, FormOwnerLineHost } from './formOwnerLineContext';
+export { FormCompanyFieldContext } from './formCompanyFieldContext';
+export type { FormCompanyAnswer, FormCompanyHost } from './formCompanyFieldContext';

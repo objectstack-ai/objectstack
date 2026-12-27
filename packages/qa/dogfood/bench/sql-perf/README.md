@@ -201,3 +201,10 @@ needs a database `bench.mjs --shares N` seeded) and `r10` (I10, the roll-up
 recompute). I9 and I10 compare the answer as well as the time: a faster
 statement that answers differently is not a rewrite, and where it differs on
 purpose (more than 5000 grants) the row says so.
+
+## Hooks in a savepoint each (`hook-savepoints.mjs`)
+
+What `requireTransaction` on a hook costs the write it rides on, when the hooks
+send nothing: one record and a list of 200, with 1 and 5 hooks, with and without
+the option, and the statements each sends. An engine over the driver, no server
+and no seeded database (`--pg-url`, `--mysql-url`, `--rounds`).

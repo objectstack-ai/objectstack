@@ -10,7 +10,7 @@ import {
     wireAuthoredTranslationSync,
     type PluginPermissionEnforcer,
 } from '@objectstack/core';
-import { flattenedCopyEnvelopes, resolveArtifactCollections } from './artifact-collections.js';
+import { flattenedCopyEnvelopes, resolveArtifactCollections, resolveNamedArtifactCollections } from './artifact-collections.js';
 import {
     registerArtifactGrantedPermissions,
     type ArtifactGrantBinding,
@@ -3180,7 +3180,7 @@ export function collectBundleHooks(bundle: any): any[] {
             }
         }
     };
-    const stack = resolveArtifactCollections(bundle) as any;
+    const stack = resolveNamedArtifactCollections(bundle, ['hooks']) as any;
     push(stack?.hooks);
     push(stack?.manifest?.hooks);
     return out;
@@ -3194,7 +3194,7 @@ export function collectBundleHooks(bundle: any): any[] {
  * gate read the jobs the boot reads.
  */
 export function collectBundleJobs(bundle: any): any[] {
-    const stack = resolveArtifactCollections(bundle) as any;
+    const stack = resolveNamedArtifactCollections(bundle, ['jobs']) as any;
     if (Array.isArray(stack?.jobs)) return stack.jobs;
     const manifest = bundle?.manifest;
     return Array.isArray(manifest?.jobs) ? manifest.jobs : [];
@@ -3240,7 +3240,7 @@ export function collectBundleActions(
     // object-embedded actions with the top-level `objects` array that carried
     // them, which is the widening #14512 comment 5523603341 measured (4 -> 0,
     // every declarative action 404-ing at dispatch).
-    const stack = resolveArtifactCollections(bundle) as any;
+    const stack = resolveNamedArtifactCollections(bundle, ['actions', 'objects']) as any;
     push(stack?.actions);
     push(stack?.manifest?.actions);
     if (Array.isArray(stack?.objects)) {
@@ -3283,7 +3283,7 @@ export function collectBundleFunctionEntries(bundle: any): Record<string, Normal
             }
         }
     };
-    const stack = resolveArtifactCollections(bundle) as any;
+    const stack = resolveNamedArtifactCollections(bundle, ['functions']) as any;
     merge(stack?.functions);
     merge(stack?.manifest?.functions);
     return out;

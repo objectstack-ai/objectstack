@@ -80,7 +80,7 @@ import {
 } from '../flow-dispatch-status.js';
 // Who may START a flow by name — the one rule the trigger door, the action door
 // and the declared endpoint share (the maintainer's ruling, letters B and A).
-import { flowStartRefusal, membershipStartRefusal, systemStartMark } from '../flow-start-admission.js';
+import { flowStartRefusal, membershipStartRefusal, systemStartMark, type FlowStartActionDeclaration } from '../flow-start-admission.js';
 import { flowRunPermissionSetAddresses, flowRunPrincipal } from '../flow-run-principal.js';
 import { DELEGATED_RESUME_DENY_CODE, DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
 import { PAUSED_RUN_STORE_DOWN_MESSAGE, pausedRunMembership, pausedRunStoreIsDown, runAddressReads } from '../paused-run-organization-admission.js';
@@ -100,6 +100,7 @@ import {
     refuseUnreadableFlowStartRecords,
     type FlowStartRecordKeys,
 } from '../action-execution.js';
+import { withShippedFlowStarters } from '../shipped-action-declarations.js';
 // [#43185] The records a screen's answer names, read as the caller at resume.
 import { isRunReadyToContinue, READY_TO_CONTINUE_MESSAGE } from '../run-ready-to-continue.js';
 import { refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
@@ -3405,6 +3406,10 @@ async function resolveSlotAsActionsDoorReads(
  * listing reports a loader that failed and answers the other loaders' rows,
  * and those rows are what is judged.
  *
+ * [ADR-0109 A9 G-a] Beside them stand the actions by which the enabled packages
+ * ship a confirmation with a flow, read from the registry: it is its package's
+ * rule, and a customization drops none ({@link withShippedFlowStarters}).
+ *
  * The declared-endpoint door reads the same rows, through
  * `HttpDispatcher.flowStartActionDeclarations` (`../endpoint-executor.ts`), so
  * a flow endpoint and the trigger routes judge an account's start alike.
@@ -3412,21 +3417,22 @@ async function resolveSlotAsActionsDoorReads(
 export async function servedActionDeclarations(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
-): Promise<Array<{ action: unknown; objectName: string }>> {
+): Promise<FlowStartActionDeclaration[]> {
+    const engineOf = async () => (await resolveSlotAsActionsDoorReads(deps, context, 'objectql')) as
+        | { registry?: { listItems?: (type: string) => unknown[] } }
+        | undefined;
     const protocol = await resolveSlotAsActionsDoorReads(deps, context, 'protocol');
     if (typeof protocol?.getMetaItems === 'function') {
         const objects = await readMergedItems(protocol, 'object');
         const actions = await readMergedItems(protocol, 'action');
-        return collectActionDeclarations(deps, undefined, objects, actions);
+        const merged = await collectActionDeclarations(deps, undefined, objects, actions);
+        return withShippedFlowStarters(merged, (await engineOf())?.registry);
     }
     const rows: Array<{ action: unknown; objectName: string }> = [];
     // The engine the `/actions` door's `getObjectQL` reads. A slot that no step
     // of that door's order answers, because a step failed to resolve it, throws,
     // which that probe does not; where a later step answers, that engine is read.
-    const engine = (await resolveSlotAsActionsDoorReads(deps, context, 'objectql')) as
-        | { registry?: { listItems?: (type: string) => unknown[] } }
-        | undefined;
-    const registry = engine?.registry;
+    const registry = (await engineOf())?.registry;
     if (typeof registry?.listItems === 'function') {
         rows.push(...await collectActionDeclarations(deps, undefined, registry.listItems('object'), registry.listItems('action')));
     }
@@ -3439,7 +3445,7 @@ export async function servedActionDeclarations(
         const actions: unknown[] = typeof metadata.loadMany === 'function' ? (await metadata.loadMany('action')) ?? [] : [];
         rows.push(...await collectActionDeclarations(deps, undefined, objects, actions));
     }
-    return rows;
+    return withShippedFlowStarters(rows, registry);
 }
 
 /**

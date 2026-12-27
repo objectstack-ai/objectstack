@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { appRouteSegment, matchAppBySegment, appAddressSegment, canonicalAppPathname, isSameApp, appIdentityKey, sharesAppName, filterActiveApps, resolveHostAppSegment, resolveApprovalsHostSegment, isApprovalsInboxLink, appStudioDesignPath, appStudioSurfacePath, appStudioObjectPath, appStudioRoutePath } from '../appRoute';
+import { appRouteSegment, matchAppBySegment, appAddressSegment, canonicalAppPathname, navigationOnAppAddress, isSameApp, appIdentityKey, sharesAppName, filterActiveApps, resolveHostAppSegment, resolveApprovalsHostSegment, isApprovalsInboxLink, appStudioDesignPath, appStudioSurfacePath, appStudioObjectPath, appStudioRoutePath } from '../appRoute';
 
 /**
  * ADR-0048 (option A) — package-id route segment.
@@ -180,6 +180,60 @@ describe('canonicalAppPathname', () => {
     expect(canonicalAppPathname([CLM], undefined, '/apps')).toBeNull();
     expect(canonicalAppPathname([CLM], 'clm', '/home')).toBeNull();
     expect(canonicalAppPathname(undefined, 'clm', '/apps/clm')).toBeNull();
+  });
+});
+
+describe('navigationOnAppAddress (objectstack#46233)', () => {
+  const setup = { name: 'setup', _packageId: 'com.objectstack.setup' };
+  const crm = { name: 'crm', _packageId: 'com.acme.crm' };
+  const apps = [setup, crm];
+  const link = (id: string, url: string) => ({ id, type: 'url' as const, label: id, url });
+  const urlOf = (list: Parameters<typeof navigationOnAppAddress>[0], app: Parameters<typeof navigationOnAppAddress>[1], url: string) =>
+    (navigationOnAppAddress(list, app, [link('x', url)])[0] as { url: string }).url;
+
+  it('writes an entry that names its own app on the app address, query and hash kept', () => {
+    expect(urlOf(apps, setup, '/apps/setup/system/settings/auth')).toBe('/apps/com.objectstack.setup/system/settings/auth');
+    expect(urlOf(apps, setup, '/apps/setup/component/a/b?scope=environment#top')).toBe('/apps/com.objectstack.setup/component/a/b?scope=environment#top');
+    expect(urlOf(apps, setup, '/apps/setup')).toBe('/apps/com.objectstack.setup');
+    expect(urlOf(apps, setup, '/apps/setup?tab=a')).toBe('/apps/com.objectstack.setup?tab=a');
+  });
+
+  it('reaches entries inside groups, and keeps every untouched entry the same object', () => {
+    const other = link('other', '/apps/com.objectstack.setup/system/apps');
+    const plain = { id: 'g2', type: 'group' as const, label: 'G2', children: [other] };
+    const tree = [{ id: 'g1', type: 'group' as const, label: 'G1', children: [link('auth', '/apps/setup/system/settings/auth'), other] }, plain];
+    const out = navigationOnAppAddress(apps, setup, tree);
+    expect(out[0]?.children?.map((c) => (c as { url: string }).url)).toEqual([
+      '/apps/com.objectstack.setup/system/settings/auth',
+      '/apps/com.objectstack.setup/system/apps',
+    ]);
+    expect(out[0]?.children?.[1]).toBe(other);
+    expect(out[1]).toBe(plain);
+    expect((tree[0]?.children[0] as { url: string }).url).toBe('/apps/setup/system/settings/auth');
+  });
+
+  it('answers the very tree when nothing points into the app by name', () => {
+    const tree = [
+      link('a', '/apps/crm/account'),
+      link('b', 'https://example.com/apps/setup/x'),
+      link('c', '/api/v1/apps/setup'),
+      link('d', '/apps/setup2/x'),
+      link('e', '/apps/%E0%A4%A/x'),
+      link('f', '/apps'),
+      { id: 's', type: 'separator' as const },
+      { id: 'o', type: 'object' as const, label: 'O', objectName: 'setup' },
+    ];
+    expect(navigationOnAppAddress(apps, setup, tree)).toBe(tree);
+    expect(navigationOnAppAddress(apps, undefined, tree)).toBe(tree);
+  });
+
+  it("keeps the name of a package's second app, and never moves a shared name to the wrong app", () => {
+    const ops = { name: 'ops', _packageId: 'com.acme.crm' };
+    expect(urlOf([crm, ops], ops, '/apps/ops/ticket')).toBe('/apps/ops/ticket');
+    // Two packages with one name: the name opens the first, so only the first's own entries move.
+    const twin = { name: 'crm', _packageId: 'com.beta.crm' };
+    expect(urlOf([crm, twin], twin, '/apps/crm/account')).toBe('/apps/crm/account');
+    expect(urlOf([crm, twin], crm, '/apps/crm/account')).toBe('/apps/com.acme.crm/account');
   });
 });
 

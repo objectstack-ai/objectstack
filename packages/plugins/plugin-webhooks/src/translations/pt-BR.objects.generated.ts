@@ -34,6 +34,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Objeto",
         help: "O objeto cujas alterações de registro enviam este webhook."
       },
+      record_company_id: {
+        label: "Empresa",
+        help: "Enviar somente as alterações dos registros que pertencem a esta empresa, e não às empresas abaixo dela. Deixe em branco para enviar as alterações de todos os registros. A unidade superior de um grupo não pode ser escolhida."
+      },
       triggers: {
         label: "Gatilhos",
         help: "Quais alterações de registro enviam este webhook. As opções em massa disparam quando muitos registros são atualizados ou excluídos de uma vez e enviam quantos registros mudaram, em vez dos próprios registros.",
@@ -126,6 +130,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     _validations: {
       active_webhook_has_trigger: {
         message: "Escolha pelo menos um gatilho. Um webhook ativo sem gatilho nunca envia nada. Para mantê-lo sem gatilhos, desative \"Ativo\"."
+      },
+      company_webhook_has_no_bulk_trigger: {
+        message: "Um webhook limitado a uma empresa não pode usar os gatilhos em massa: uma alteração em massa informa quantos registros mudaram, não a qual empresa pertencem. Remova os gatilhos em massa ou deixe \"Empresa\" em branco."
       }
     },
     _relatedLists: {

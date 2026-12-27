@@ -67,6 +67,7 @@ import {
 import { readNamespacePositionSegment } from '@objectstack/spec/kernel';
 import { actionsDoorAnswerOf, declaredUserMessage, earnedAnswerOf, staleSummaryAnswerLines, type SummaryRecomputeRefusal } from '@objectstack/types';
 import { standardErrorCodeForHttpStatus } from '@objectstack/spec/api';
+import { isBrowserTimeZoneName } from '@objectstack/spec/browser-safe';
 import type { AIActionConfirmation, ActionConfirmationPending } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import * as actionExec from './action-execution.js';
@@ -91,9 +92,6 @@ import { HttpDispatcher, resolverPlacedEnvironmentOf, type HttpProtocolContext, 
 import type { DomainHandlerDeps } from './domain-handler-registry.js';
 // [ADR-0106 D1] The run doors' visibility question: the `/meta` projection's.
 import { actionRunFieldVisibilityRefusal, actionRunMasker, projectActionForCaller } from './action-run-visibility.js';
-
-/** [#41301] The shape of an IANA time zone name the action door admits as `browserTimeZone`. */
-const IANA_TIME_ZONE_SHAPE = /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/;
 
 /**
  * Which door's rules an action call is admitted under — see the module
@@ -255,14 +253,22 @@ class ActionDefinitionReadFault extends Error {
  * [ADR-0110 D3] The sequence's answer for a name its resolution found no
  * declaration for — and, [ADR-0106 D1], for an action the caller is not shown,
  * where the door states no answer of its own.
+ *
+ * One sentence for both, so it has to be true of both: it says what the caller
+ * can run, never that the declaration is missing, and names each case only as
+ * a possibility. "For example": an action is also not shown where the caller's
+ * access to an `objectOverride` param's object cannot be determined. What is
+ * wrong with an undeclared handler is told to the app's author by the startup
+ * inventory (`[action-governance]`, ADR-0110 D5).
  */
 function undeclaredActionRefusal(actionName: string, objectName: string): ActionRefusal {
     return {
         message:
-            `Action '${actionName}' on '${objectName}' has no declaration — ` +
-            `add \`defineAction({ name: '${actionName}', … })\`, or register the handler under a ` +
-            `declared action's \`target\`. Undeclared handlers cannot be permission-gated ` +
-            `(ADR-0110 D3); startup logs every one of them under [action-governance].`,
+            `There is no action '${actionName}' on '${objectName}' that you can run. ` +
+            `It may not be shown to you, for example because it names a field that you may not read, ` +
+            `or it may not be declared: an app declares it with ` +
+            `\`defineAction({ name: '${actionName}', … })\`, or registers the handler under a ` +
+            `declared action's \`target\`.`,
         status: 404,
     };
 }
@@ -716,7 +722,7 @@ async function admitResolvedAction(
     // [#25976] The body, and then its params bag, must be objects before the
     // param contract or any handler reads them; `undefined` / `null` stay the
     // legal bodyless call and an absent `params` key keeps its empty bag.
-    const invalidBody = (message: string, failure: { field: string; code: 'invalid_type' | 'invalid_value'; message: string }) =>
+    const invalidBody = (message: string, failure: { field: string; code: 'invalid_type' | 'invalid_value' | 'invalid_format'; message: string }) =>
         refuse({ message, status: VALIDATION_FAILED_STATUS, details: validationFailureDetails(validationFailure(message, [failure])) as ActionRefusal['details'] });
     const bodyFailure = objectValueFailure('(body)', call.body ?? {});
     if (bodyFailure) return invalidBody(`Invalid action body — ${bodyFailure.message}`, bodyFailure);
@@ -741,14 +747,14 @@ async function admitResolvedAction(
         return invalidBody(`Invalid action body — ${message}`, { field: 'browserTimeZone', code: 'invalid_type', message });
     }
     // The shape of an IANA name, as the refusal states: slash-joined segments
-    // of letters, digits, `_`, `+` and `-`, at most 64 characters. A value of
+    // of letters, digits, `_`, `+` and `-`, at most 64 characters. The rule is
+    // the spec's, which the console reads before it sends a zone. A value of
     // any other shape (`..`, a stray `/`, a query) is refused before it can
     // reach a hole.
-    if (typeof browserTimeZone === 'string' && browserTimeZone !== ''
-        && (browserTimeZone.length > 64 || !IANA_TIME_ZONE_SHAPE.test(browserTimeZone))) {
+    if (typeof browserTimeZone === 'string' && browserTimeZone !== '' && !isBrowserTimeZoneName(browserTimeZone)) {
         const message = 'The member `browserTimeZone` must be an IANA time zone name (slash-joined segments of letters, '
             + 'digits, `_`, `+` and `-`, at most 64 characters), for example `Asia/Singapore`.';
-        return invalidBody(`Invalid action body — ${message}`, { field: 'browserTimeZone', code: 'invalid_value', message });
+        return invalidBody(`Invalid action body — ${message}`, { field: 'browserTimeZone', code: 'invalid_format', message });
     }
     // An action not bound to an object accepts no record, on any arm and for
     // any caller: judged on the declaration the call resolved to, never on the

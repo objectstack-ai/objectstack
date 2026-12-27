@@ -161,6 +161,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:master-detail-related-list-tab-by-default': ['objects', 'objectExtensions'],
   '19:menu-entry-view-on-another-packages-object-judged': ['apps'],
   '19:navigation-mode-record-open-deprecated': ['views', 'viewItems', 'objects'],
+  '19:null-test-on-an-optional-read-no-guard-refused': ['objects', 'objectExtensions', 'hooks', 'flows'],
   '19:object-display-positions-option-label-refused': ['objects', 'objectExtensions'],
   '19:object-extension-place-and-cross-package-lists': ['objects', 'objectExtensions'],
   '19:object-grid-single-click-edit-retired': ['pages'],
@@ -185,6 +186,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:record-site-date-number-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:refusal-reasons-list-literal-judged': ['hooks', 'actions', 'objects'],
+  '19:refusal-translation-template-judged': ['translations'],
   '19:related-lists-declared-is-tab-list': ['objects', 'objectExtensions'],
   '19:revise-window-way-back-label-refused': ['flows'],
   '19:row-table-row-action-copy-templates-refused': ['pages'],

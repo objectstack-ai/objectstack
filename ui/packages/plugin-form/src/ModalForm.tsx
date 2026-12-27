@@ -73,6 +73,7 @@ import { createWritePayload } from './writePayload';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
 import { useComputedDefaultsSource } from './useComputedDefaultsSource';
+import { useFormCompanyField } from './formCompanyField';
 import { OCC_SAVE_KEPT_EDITING, useOccSave } from './occSave';
 import {
   NO_LOAD_FAILURES,
@@ -458,6 +459,8 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   const [objectSchema, setObjectSchema] = useState<any>(null);
   // The expression defaults a create shows while it is open (objectstack#44589).
   const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
+  // The company of a new record, as the last field (objectstack#44086).
+  const withCompany = useFormCompanyField(schema, objectSchema);
   const [formData, setFormData] = useState<Record<string, any>>({});
   // The ONE field-gate step every layout draws through (`gateFormFields`,
   // objectui#10612): FLS drops non-readable fields and disables non-editable
@@ -1305,7 +1308,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
         allFields.push(...(collapse.collapsed ? g.fields.map((f) => ({ ...f, hidden: true })) : g.fields));
       });
 
-      const stackedFormSchema: FormSchema = { ...sharedFormSchema, fields: allFields };
+      const stackedFormSchema: FormSchema = { ...sharedFormSchema, fields: withCompany(allFields) };
       return <SchemaRenderer schema={stackedFormSchema} />;
     }
 
@@ -1356,7 +1359,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       const groupedContainerClass = CONTAINER_GRID_COLS[columns];
       const groupedFormSchema: FormSchema = {
         ...baseFormSchema,
-        fields: allFields,
+        fields: withCompany(allFields),
         columns,
         ...(groupedContainerClass ? { fieldContainerClass: groupedContainerClass } : {}),
       };
@@ -1372,7 +1375,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
 
     const flatFormSchema: FormSchema = {
       ...baseFormSchema,
-      fields: gateFields(layoutResult.fields),
+      fields: withCompany(gateFields(layoutResult.fields)),
       columns: layoutResult.columns,
       ...(containerFieldClass ? { fieldContainerClass: containerFieldClass } : {}),
     };

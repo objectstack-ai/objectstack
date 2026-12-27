@@ -907,12 +907,23 @@ PNG and PDF export of the chart it draws is not gated by it.
 A host that knows where the export right is given, and that this reader may give
 it, passes `exportGrantLink={{ href, onClick }}`. Where the view offers a format
 and only the caller's export grant is missing, the list then draws Export
-disabled, with the reason and that link. A host that draws the export itself
-reads the same link from `toolbarTrailing`'s `state.export.grantLink`, whose
-`formats` is then empty. It never appears for an object or view that switched
+disabled, with the reason and that link. A host that passes `toolbarTrailing`
+draws the export itself, as described below, and reads the same link from
+`state.export.grantLink`, whose `formats` is then empty. It never appears for an object or view that switched
 export off, or for an object whose API serves no list. This is a React prop, not
 a schema key; without it such a reader gets no Export entry. The console passes
 Setup's permission sets to a user who may edit them.
+
+### Host prop: `toolbarTrailing`
+
+`toolbarTrailing(tools, state)` draws the toolbar's right end: `tools` is the
+list's search, and `state.export` is the list's export door, `{ formats, run,
+busy, error, grantLink? }`, absent where the reader is offered no export. From
+the `sm` breakpoint up, the host draws that door and the View settings panel
+offers no export of its own, so the toolbar holds one. Below `sm` the state
+carries no door, and View settings keeps the export entries, as it does in a
+list whose host passes no `toolbarTrailing`. The console's object page draws the
+door as its Import / Export menu.
 
 ### Host prop: `fieldCreation`
 

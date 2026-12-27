@@ -121,15 +121,21 @@ const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permission
  * `expression` approver's `vars.get_rec.record.owner_id` reads exactly like a
  * condition's. Mirrors the engine's own evaluateCondition rebuild; kept local
  * because this plugin deliberately does not depend on service-automation.
+ *
+ * No name reaches a prototype, by the two halves of the rule
+ * `scope-key-segments.ts` of `@objectstack/service-automation` states: the
+ * containers made here have none, and a name with a `__proto__` part binds
+ * nothing. Skipped, not refused: the name stays in the run's own variables.
  */
 function nestVariables(variables: Map<string, unknown>): Record<string, unknown> {
-  const vars: Record<string, unknown> = {};
+  const vars = Object.create(null) as Record<string, unknown>;
   for (const [key, value] of variables) {
     const segs = key.split('.');
+    if (segs.includes('__proto__')) continue;
     let cursor = vars;
     for (let i = 0; i < segs.length - 1; i++) {
       if (typeof cursor[segs[i]] !== 'object' || cursor[segs[i]] === null) {
-        cursor[segs[i]] = {};
+        cursor[segs[i]] = Object.create(null);
       }
       cursor = cursor[segs[i]] as Record<string, unknown>;
     }
