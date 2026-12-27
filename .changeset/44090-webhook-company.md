@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/objectql': patch
 '@objectstack/plugin-webhooks': patch
 '@object-ui/core': patch
@@ -8,7 +8,7 @@
 feat(plugin-webhooks): a webhook can be limited to one company, and its body names the company of the record
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added (`DataEvent.owningCompanyId`, an optional key of the record event)
 
 **A webhook for one company.** A webhook created in Setup or through the API (`sys_webhook`) has a new optional field, Company (`record_company_id`). With it set, the webhook sends only the changes of records that belong to exactly that company (`owning_company_id`), not to the companies below it. Left empty, it sends what it always sent, so every existing webhook works as before. The field shows in Setup once the organization has a second company. A department, the top unit of a group and a unit of another organization are refused at save. A company with a bulk trigger is refused too, because a bulk event names no company. A company cannot be deleted while a webhook is limited to it.
 

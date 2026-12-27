@@ -142,6 +142,21 @@ interface GateEngine extends Pick<IDataEngine, 'find'> {
 
 export const WEBHOOK_COMPANY_GATE_PACKAGE = 'plugin-webhooks:company-gate';
 
+/**
+ * The refused unit's name as the writer reads it, through the hook's `api`, or
+ * `undefined`. This gate runs before the engine's reference check, so a name
+ * read as the system would tell it to a writer who may not read units.
+ */
+async function nameTheWriterReads(ctx: any, unit: string, organizationId: string | null): Promise<string | undefined> {
+    try {
+        const row = await ctx.api.object(COMPANY_OBJECT).findOne({ where: { id: unit, organization_id: organizationId } });
+        return typeof row?.name === 'string' && row.name !== '' ? row.name : undefined;
+    } catch {
+        // The refusal stands either way; without a name it quotes what the write sent.
+        return undefined;
+    }
+}
+
 /** The one organization a write is judged in, or `undefined` where its caller and its row name two. */
 function organizationOf(ctx: any): string | null | undefined {
     const caller = ctx?.session?.organizationId || undefined;
@@ -178,8 +193,7 @@ export function bindWebhookCompanyGate(engine: GateEngine): void {
             units: (ids) => units({ id: { $in: [...ids] } }),
         };
         if ((await judgeOwningCompanies([unit], reader)).get(unit) === true) return;
-        const [named] = await findUnits(engine, organizationId, { id: unit }, ['id', 'name']);
-        throw refusal(ctx, unit, named?.name || undefined);
+        throw refusal(ctx, unit, await nameTheWriterReads(ctx, unit, organizationId));
     };
 
     for (const event of ['beforeInsert', 'beforeUpdate'] as const) {

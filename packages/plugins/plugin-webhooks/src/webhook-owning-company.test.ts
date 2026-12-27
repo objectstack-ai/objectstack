@@ -310,6 +310,24 @@ describe('[#44090] a webhook limited to one company', () => {
         expect(await path.engine.findOne('sys_webhook', { where: { id: path.saved.id }, ...SYSTEM })).toMatchObject({ record_company_id: 'east', label: 'ERP East' });
     });
 
+    it('names a refused unit only to a writer who can read it', async () => {
+        const path = await boot(EAST);
+        let blind = false;
+        path.engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
+            if (blind && !op.context?.isSystem) throw Object.assign(new Error('no read on units'), { status: 403 });
+            await next();
+        }, { object: UNIT });
+        const asEditor = () => refusalOf(path.engine.update('sys_webhook', { record_company_id: 'group' }, {
+            where: { id: path.saved.id }, context: { userId: 'u1', tenantId: DEFAULT_ORGANIZATION_ID },
+        }));
+        expect((await asEditor()).message).toContain('"Group" is not a company');
+        blind = true;
+        const refused = await asEditor();
+        expect(refused).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'record_company_id', value: 'group' }] });
+        expect(refused.message).toContain('"group" is not a company');
+        expect(refused.message).not.toContain('Group"');
+    });
+
     it('keeps its company: a company a webhook is limited to cannot be deleted', async () => {
         const path = await boot(EAST, { record_company_id: 'east' });
         const refused = await refusalOf(path.engine.delete(UNIT, { where: { id: 'east' }, ...SYSTEM }));
