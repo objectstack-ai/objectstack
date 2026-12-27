@@ -1583,6 +1583,9 @@ export class AutoEnqueuer {
      * the name is held, as every enqueue was before, else when its read answers.
      * One enqueued meanwhile waits behind it, so two changes of one record are
      * still enqueued in the order they were published. The write never waits.
+     *
+     * One chain for the whole enqueuer: while a name is read, the enqueues of
+     * every organization wait behind it. A name is one read by id and then held.
      */
     private inOrder(name: string | undefined | Promise<string | undefined>, enqueue: (name: string | undefined) => void): void {
         if (!(name instanceof Promise) && !this.waiting) {

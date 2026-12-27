@@ -18,15 +18,18 @@ import {
 } from '@objectstack/core';
 import { ValidationError } from '@objectstack/objectql';
 import type { IDataEngine } from '@objectstack/spec/contracts';
-import { renderValidationMessage } from '@objectstack/spec/system';
+import { platformProvisionsStorage, resolveInjectedSystemColumns } from '@objectstack/spec/data';
+import { renderValidationMessage, resolveBundleLocale } from '@objectstack/spec/system';
+import { resolveThrownHttpError } from '@objectstack/types';
+import { WebhooksTranslations } from './translations/index.js';
 import { WEBHOOK_OBJECT } from './webhook-secret.js';
+import { WEBHOOK_TARGET_FIELD } from './webhook-target-gate.js';
 
 /** The object a company is a record of: a business unit of kind `company` (ADR-0117). */
 export const COMPANY_OBJECT = 'sys_business_unit';
 
 /** The column a `sys_webhook` row names the one company it is limited to in. */
 export const WEBHOOK_COMPANY_FIELD = 'record_company_id';
-const COMPANY_LABEL = 'Company';
 
 /**
  * Read units as the system, in one organization. The query names the
@@ -119,23 +122,42 @@ export class OwningCompanyNames {
     }
 }
 
-/** Refusal of a unit no record can belong to, on the Company field and in the caller's language. */
-function refusal(ctx: any, unit: string, name: string | undefined): ValidationError {
-    const message = renderValidationMessage(
-        {
-            messageKey: 'owning_company_invalid',
-            label: COMPANY_LABEL,
-            field: WEBHOOK_COMPANY_FIELD,
-            params: { value: name ?? unit },
-        },
-        { locale: ctx?.session?.locale },
-    );
+/** The Company field's name in the writer's language, as this package translates it. */
+function companyLabel(locale: string | undefined): string {
+    const matched = locale === undefined ? undefined : resolveBundleLocale(WebhooksTranslations, locale);
+    const data = matched === undefined ? undefined : WebhooksTranslations[matched];
+    return data?.objects?.[WEBHOOK_OBJECT]?.fields?.[WEBHOOK_COMPANY_FIELD]?.label ?? 'Company';
+}
+
+/** A refusal on the Company field. `sentence` gives its words, from the field's name. */
+function refusal(ctx: any, unit: string, sentence: (label: string, locale: string | undefined) => string): ValidationError {
+    const locale = ctx?.session?.locale;
+    const label = companyLabel(locale);
     return new ValidationError([
-        { field: WEBHOOK_COMPANY_FIELD, code: 'invalid_value', message, label: COMPANY_LABEL, value: unit },
+        { field: WEBHOOK_COMPANY_FIELD, code: 'invalid_value', message: sentence(label, locale), label, value: unit },
     ]);
 }
 
+/** Refusal of a unit no record can belong to, named as the writer reads it. */
+function refusedUnit(ctx: any, unit: string, name: string | undefined): ValidationError {
+    return refusal(ctx, unit, (label, locale) => renderValidationMessage(
+        { messageKey: 'owning_company_invalid', label, field: WEBHOOK_COMPANY_FIELD, params: { value: name ?? unit } },
+        { locale },
+    ));
+}
+
+/**
+ * Does the platform write a company on this object's records? What the insert's
+ * stamp covers, and so what an event can name a company of. `true` for an object
+ * no package registers here: nothing is known about it.
+ */
+function recordsNameACompany(engine: GateEngine, objectName: string): boolean {
+    const schema = engine.getSchema?.(objectName);
+    return !schema || (resolveInjectedSystemColumns(schema).owningCompany && platformProvisionsStorage(schema));
+}
+
 interface GateEngine extends Pick<IDataEngine, 'find'> {
+    getSchema?(objectName: string): unknown;
     registerHook(event: string, handler: (ctx: any) => any, options?: Record<string, any>): void;
     unregisterHooksByPackage(packageId: string): number;
 }
@@ -143,17 +165,17 @@ interface GateEngine extends Pick<IDataEngine, 'find'> {
 export const WEBHOOK_COMPANY_GATE_PACKAGE = 'plugin-webhooks:company-gate';
 
 /**
- * The refused unit's name as the writer reads it, through the hook's `api`, or
- * `undefined`. This gate runs before the engine's reference check, so a name
- * read as the system would tell it to a writer who may not read units.
+ * The unit as the writer reads it: through the hook's `api`, which carries the
+ * write's own context, a system one included. `undefined` = that read returns no
+ * such unit, a refused read included. A read that failed throws, so it refuses
+ * the write instead of passing for an answer.
  */
-async function nameTheWriterReads(ctx: any, unit: string, organizationId: string | null): Promise<string | undefined> {
+async function unitTheWriterReads(ctx: any, unit: string): Promise<any> {
     try {
-        const row = await ctx.api.object(COMPANY_OBJECT).findOne({ where: { id: unit, organization_id: organizationId } });
-        return typeof row?.name === 'string' && row.name !== '' ? row.name : undefined;
-    } catch {
-        // The refusal stands either way; without a name it quotes what the write sent.
-        return undefined;
+        return (await ctx.api.object(COMPANY_OBJECT).findOne({ where: { id: unit } })) ?? undefined;
+    } catch (err) {
+        if (resolveThrownHttpError(err).status < 500) return undefined;
+        throw err;
     }
 }
 
@@ -166,26 +188,46 @@ function organizationOf(ctx: any): string | null | undefined {
 }
 
 /**
- * Refuse a webhook limited to a unit that is no company a record can belong to:
- * a department, the top unit of a group, a unit of another organization. Such a
- * webhook would read active in Setup and never send anything. Judged by the rule
- * that judges a record's own company (`judgeOwningCompanies`).
+ * Refuse a webhook that would read active in Setup and never send anything:
+ *
+ *  - limited to a unit no record can belong to: a department, the top unit of a
+ *    group, a unit of another organization. Judged by the rule that judges a
+ *    record's own company (`judgeOwningCompanies`);
+ *  - limited to a company on an object whose records name none
+ *    ({@link recordsNameACompany}).
+ *
+ * ⛔ This runs ahead of the engine's reference check, so it judges a unit only
+ * once the writer's own read returned it. One it does not return is left to that
+ * check, which answers a unit the writer cannot read as one that exists nowhere
+ * (and leaves a system write's missing unit alone, as for any lookup).
  *
  * Only a new choice is judged, so a webhook whose company became a department
- * later can still be edited and switched off. ⛔ Not exempt for `isSystem`: this
- * is a verdict on the payload, as in the sibling gates.
+ * later can still be edited and switched off. A system write is judged too, as
+ * in the sibling gates.
  */
 export function bindWebhookCompanyGate(engine: GateEngine): void {
     if (typeof engine?.registerHook !== 'function') return;
 
     const handler = async (ctx: any) => {
-        const value = ctx?.input?.data?.[WEBHOOK_COMPANY_FIELD];
-        if (value === undefined || value === null || value === '') return;
-        const unit = String(value);
-        if (String(ctx?.previous?.[WEBHOOK_COMPANY_FIELD] ?? '') === unit) return;
+        const data = ctx?.input?.data;
+        if (!data || typeof data !== 'object') return;
+        const stored = (field: string) => String(ctx?.previous?.[field] ?? '');
+        const chosen = (field: string) => (data[field] === undefined ? stored(field) : String(data[field] ?? ''));
+        const unit = chosen(WEBHOOK_COMPANY_FIELD);
+        if (unit === '') return;
+        const object = chosen(WEBHOOK_TARGET_FIELD);
+        const newUnit = unit !== stored(WEBHOOK_COMPANY_FIELD);
 
+        if ((newUnit || object !== stored(WEBHOOK_TARGET_FIELD)) && object !== '' && !recordsNameACompany(engine, object)) {
+            throw refusal(ctx, unit, (label) => `${label}: records of '${object}' belong to no company, so this webhook would `
+                + `never send anything. Leave ${label} empty, or choose another object.`);
+        }
+        if (!newUnit) return;
+
+        const read = await unitTheWriterReads(ctx, unit);
+        if (read === undefined) return;
         const organizationId = organizationOf(ctx);
-        if (organizationId === undefined) throw refusal(ctx, unit, undefined);
+        if (organizationId === undefined) throw refusedUnit(ctx, unit, undefined);
         const units = (where: Record<string, unknown>) =>
             findUnits(engine, organizationId, where, OWNING_COMPANY_UNIT_FIELDS) as Promise<OwningCompanyUnit[]>;
         const reader: OwningCompanyReader = {
@@ -193,7 +235,9 @@ export function bindWebhookCompanyGate(engine: GateEngine): void {
             units: (ids) => units({ id: { $in: [...ids] } }),
         };
         if ((await judgeOwningCompanies([unit], reader)).get(unit) === true) return;
-        throw refusal(ctx, unit, await nameTheWriterReads(ctx, unit, organizationId));
+        // A system read may return a unit of another organization, which is not named.
+        const ours = (read.organization_id ?? null) === organizationId;
+        throw refusedUnit(ctx, unit, ours && typeof read.name === 'string' && read.name !== '' ? read.name : undefined);
     };
 
     for (const event of ['beforeInsert', 'beforeUpdate'] as const) {

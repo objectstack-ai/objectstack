@@ -85,10 +85,10 @@ async function boot(companies: Record<string, string>, webhook: Record<string, u
         }
     }
     const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/erp`;
-    const saveWebhook = (values: Record<string, unknown>) => engine.insert('sys_webhook', {
+    const saveWebhook = (values: Record<string, unknown>, as: unknown = SYSTEM) => engine.insert('sys_webhook', {
         name: 'erp_invoice', label: 'ERP', object_name: 'invoice', triggers: ['create', 'update', 'delete'],
         url: address, method: 'post', active: true, ...values,
-    }, SYSTEM);
+    }, as);
     const saved: any = await saveWebhook(webhook);
 
     const realtime = new FanOut();
@@ -291,7 +291,7 @@ describe('[#44090] a webhook limited to one company', () => {
         await path.engine.getDriverForObject('sys_organization').create('sys_organization', { id: 'org_other', name: 'Other' });
         await path.engine.insert(UNIT, { id: 'foreign', name: 'Foreign', kind: 'company' }, { context: { isSystem: true, tenantId: 'org_other' } });
 
-        for (const unit of ['dept', 'group', 'foreign', 'nowhere']) {
+        for (const unit of ['dept', 'group', 'foreign']) {
             const created = await refusalOf(path.saveWebhook({ name: `limited_${unit}`, record_company_id: unit }));
             expect(created, unit).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'record_company_id', code: 'invalid_value', value: unit }] });
             const updated = await refusalOf(path.engine.update('sys_webhook', { record_company_id: unit }, { where: { id: path.saved.id }, ...SYSTEM }));
@@ -310,22 +310,69 @@ describe('[#44090] a webhook limited to one company', () => {
         expect(await path.engine.findOne('sys_webhook', { where: { id: path.saved.id }, ...SYSTEM })).toMatchObject({ record_company_id: 'east', label: 'ERP East' });
     });
 
-    it('names a refused unit only to a writer who can read it', async () => {
+    it('tells a writer who may not read units nothing about one: every id answers as one that exists nowhere', async () => {
         const path = await boot(EAST);
+        await path.engine.insert(UNIT, { id: 'dept', name: 'Sales', kind: 'department', parent_business_unit_id: 'east' }, SYSTEM);
         let blind = false;
         path.engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
             if (blind && !op.context?.isSystem) throw Object.assign(new Error('no read on units'), { status: 403 });
             await next();
         }, { object: UNIT });
-        const asEditor = () => refusalOf(path.engine.update('sys_webhook', { record_company_id: 'group' }, {
-            where: { id: path.saved.id }, context: { userId: 'u1', tenantId: DEFAULT_ORGANIZATION_ID },
-        }));
-        expect((await asEditor()).message).toContain('"Group" is not a company');
+        const editor = { context: { userId: 'u1', tenantId: DEFAULT_ORGANIZATION_ID } };
+        const answers = async (unit: string) => {
+            const refusals = [
+                await refusalOf(path.engine.update('sys_webhook', { record_company_id: unit }, { where: { id: path.saved.id }, ...editor })),
+                await refusalOf(path.saveWebhook({ name: `by_${unit}`, record_company_id: unit }, editor)),
+            ];
+            return JSON.stringify(refusals.map((e) => e && [e.code, e.message, e.fields])).split(unit).join('ID');
+        };
+        // A writer who reads units is told which one it was, by the name they see.
+        expect(await answers('group')).toContain('Group');
+        expect(await answers('dept')).toContain('Sales');
+
         blind = true;
-        const refused = await asEditor();
-        expect(refused).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'record_company_id', value: 'group' }] });
-        expect(refused.message).toContain('"group" is not a company');
-        expect(refused.message).not.toContain('Group"');
+        const nowhere = await answers('nowhere');
+        expect(nowhere).toContain('reference_not_found');
+        for (const unit of ['dept', 'group', 'east']) expect(await answers(unit), unit).toBe(nowhere);
+    });
+
+    it('is refused on an object whose records belong to no company, which would never send', async () => {
+        const path = await boot(EAST, { record_company_id: 'east' });
+        path.engine.registry.registerObject({ name: 'rate_table', label: 'Rate Table', ownership: 'org', fields: { title: TEXT } }, 'test');
+        const refused = { code: 'VALIDATION_FAILED', fields: [{ field: 'record_company_id', code: 'invalid_value' }] };
+        const save = (name: string, values: Record<string, unknown>) => refusalOf(path.saveWebhook({ name, ...values }));
+
+        expect(await save('limited', { object_name: 'rate_table', record_company_id: 'east' })).toMatchObject(refused);
+        // The object alone changed: the webhook would stop sending all the same.
+        expect(await refusalOf(path.engine.update('sys_webhook', { object_name: 'rate_table' }, { where: { id: path.saved.id }, ...SYSTEM }))).toMatchObject(refused);
+
+        expect(await save('every_company', { object_name: 'rate_table' })).toBeUndefined();
+        expect(await save('any_object', { object_name: null, record_company_id: 'east' })).toBeUndefined();
+        // An object no package registers yet is not judged.
+        expect(await save('later', { object_name: 'not_installed', record_company_id: 'east' })).toBeUndefined();
+    });
+
+    it('is refused in the language of the writer, the name of the field too', async () => {
+        const path = await boot(EAST);
+        const refused = await refusalOf(path.engine.update('sys_webhook', { record_company_id: 'group' }, {
+            where: { id: path.saved.id }, context: { userId: 'u1', tenantId: DEFAULT_ORGANIZATION_ID, locale: 'zh-CN' },
+        }));
+        expect(refused.message).toMatch(/^公司:“Group”不是本组织的公司/);
+    });
+
+    it('a record moved to another company goes to that company alone, and the one it left hears nothing', async () => {
+        const path = await boot(EAST, { name: 'erp_east', record_company_id: 'east' });
+        const south: any = await path.saveWebhook({ name: 'erp_south', record_company_id: 'south' });
+        const every: any = await path.saveWebhook({ name: 'erp_every' });
+        await path.refresh();
+        await path.engine.insert('invoice', { id: 'i1', title: 'a', owning_company_id: 'east' }, SYSTEM);
+        await path.bodies(2);
+        path.received.length = 0;
+
+        await path.engine.update('invoice', { owning_company_id: 'south' }, { where: { id: 'i1' }, ...SYSTEM });
+        for (const body of await path.bodies(2)) expect(body).toMatchObject({ action: 'updated', recordId: 'i1', owningCompanyId: 'south' });
+        const sent = await path.engine.find('sys_http_delivery', { where: { label: 'data.record.updated' } }, SYSTEM);
+        expect(sent.map((row: any) => row.ref_id).sort()).toEqual([south.id, every.id].sort());
     });
 
     it('keeps its company: a company a webhook is limited to cannot be deleted', async () => {

@@ -321,7 +321,11 @@ form in Setup once the organization has a second company. The data API takes
 `record_company_id` at any time.
 
 - **An update is judged on the record as saved**, so a record moved from one
-  company to another is sent to the webhook of the company it moved to.
+  company to another is sent to the webhook of the company it moved to. The
+  webhook of the company it left receives nothing, then or later, so a receiver
+  that keeps a copy of that company's records keeps the moved one. A receiver
+  that has to notice a move needs a webhook with Company empty: it compares
+  `owningCompanyId` with the company it stored for the record.
 - **No bulk triggers.** A bulk event says how many records changed and not whose
   they are, so a webhook limited to a company never receives one. Saving
   `record_company_id` together with `bulk_update` or `bulk_delete` is refused
@@ -329,6 +333,12 @@ form in Setup once the organization has a second company. The data API takes
 - **A company records can belong to.** A department, the top unit of a group and
   a unit of another organization are refused at save
   (`400 VALIDATION_FAILED`, on the Company field).
+  A unit you may not read answers as one that does not exist.
+- **An object whose records belong to a company.** The platform writes a company
+  on the records of an object that has an owning person. On any other object,
+  such as one with `ownership: 'org'` or one of an external datasource, a
+  webhook limited to a company would never send, so saving it is refused the
+  same way.
 - **The company cannot be deleted** while a webhook is limited to it. Point the
   webhook at another company, or delete it, first.
 - **A webhook declared in code has no such key**, because a company's id differs
