@@ -175,6 +175,73 @@ describe('MasterDetailForm: no total is sent for a reader who may not read the a
   });
 });
 
+/**
+ * Whoever may open Setup is served the whole definition, and no field rule
+ * names a field `requiredPermissions` closes: only the rows lack the values.
+ */
+describe('MasterDetailForm: no total is sent for a reader served the whole definition but not the amount (objectstack#45942)', () => {
+  const AMOUNT = (expression: string) => ({ type: 'number', label: 'Amount', expression });
+  const PRICE = { type: 'number', label: 'Price', requiredPermissions: ['view_prices'] };
+  const OWN = { name: 'po_line', fields: { ...LINE_FIELDS, price: PRICE, amount: AMOUNT('record.qty * record.price') } };
+  const DEEP = {
+    name: 'po_line',
+    fields: { ...LINE_FIELDS, price: PRICE, net: AMOUNT('record.qty * record.price'), amount: AMOUNT('record.net * 2') },
+  };
+  const PRICED = { name: 'po_line', fields: { ...LINE_FIELDS, amount: { ...PRICE, label: 'Amount' } } };
+  const LINKED = {
+    name: 'po_line',
+    fields: { ...LINE_FIELDS, product: { type: 'lookup', reference: 'product' }, amount: AMOUNT('record.qty * record.product.price') },
+  };
+
+  async function parentWrites(mode: 'create' | 'edit', served: { name: string; fields: object }, held: string[], amounts: object, fields = {}) {
+    const { dataSource, permissions } = setUp(served as typeof TRIMMED);
+    dataSource.find = vi.fn(async (o: string) => ({ data: o === 'po_line' ? [{ id: 'l1', po: 'po1', qty: 3, ...amounts }] : [] }));
+    render(
+      <MePermissionsProvider initialPermissions={{ ...permissions, systemPermissions: ['setup.access', ...held], fields }}>
+        <MasterDetailForm
+          dataSource={dataSource}
+          schema={{
+            objectName: 'po', mode, ...(mode === 'edit' ? { recordId: 'po1' } : {}), fields: ['ref'],
+            details: [{ childObject: 'po_line', relationshipField: 'po', columns: [{ name: 'qty' }], amountField: 'amount', totalField: 'worth' }],
+          } as any}
+        />
+      </MePermissionsProvider>,
+    );
+    if (mode === 'create') await act(async () => { fireEvent.click(await screen.findByTestId('line-items-add')); });
+    const quantity = await screen.findByLabelText('Quantity');
+    await waitFor(() => expect((screen.getByTestId('md-form-submit') as HTMLButtonElement).disabled).toBe(false));
+    await act(async () => { fireEvent.change(quantity, { target: { value: '4' } }); });
+    await act(async () => { fireEvent.click(screen.getByTestId('md-form-submit')); });
+    await waitFor(() => expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1));
+    const ops: any[] = dataSource.batchTransaction.mock.calls[0][0];
+    expect(ops.find((op) => op.object === 'po_line')?.data.qty).toBe(4);
+    return ops.filter((op) => op.object === 'po').map((op) => op.data ?? {});
+  }
+
+  it.each([
+    ['edit', 'a field the amount reads', OWN],
+    ['create', 'a field the amount reads', OWN],
+    ['edit', 'a field it reads through another computed field', DEEP],
+    ['edit', 'the amount itself', PRICED],
+    ['create', 'the amount itself', PRICED],
+    ['edit', 'a field of the linked record', LINKED],
+  ] as const)('%s, closed: %s', async (mode, _case, served) => {
+    for (const data of await parentWrites(mode, served, [], {})) expect(data).not.toHaveProperty('worth');
+  });
+
+  it('edit, a field the amount reads closed by a permission set', async () => {
+    const closed = { 'po_line.price': { readable: false, editable: false } };
+    for (const data of await parentWrites('edit', OWN, ['view_prices'], {}, closed)) expect(data).not.toHaveProperty('worth');
+  });
+
+  it.each([
+    ['own fields', OWN, { price: 5, amount: 15 }, 20],
+    ['a linked record', LINKED, { product: 'p1', amount: 0 }, 0],
+  ] as const)('CONTROL: a holder of the capability sends the sum: %s', async (_case, served, amounts, sum) => {
+    expect(await parentWrites('edit', served, ['view_prices'], amounts)).toContainEqual(expect.objectContaining({ worth: sum }));
+  });
+});
+
 describe('RecordBodyTableEditor (objectstack#44800)', () => {
   it.each([[TRIMMED, null], [WHOLE, '60']] as const)(
     'draws the total of the placing group only over a field the reader is served (%#)',

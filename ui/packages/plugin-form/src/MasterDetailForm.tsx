@@ -2640,7 +2640,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         // the stored total (objectstack#44800).
         const amountField = servedAmountField(d.amountField, {
           objectName: d.childObject, objectSchema: childSchemasRef.current[d.childObject], perms: permsRef.current,
-        });
+        }, rowStateRef.current[e.id]?.original);
         if (!amountField) return;
         totals[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], amountField, d.relationshipField);
         totalled.set(e.id, { amountField, totalField: d.totalField });

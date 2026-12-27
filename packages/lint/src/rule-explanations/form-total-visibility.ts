@@ -31,7 +31,8 @@ export const FORM_TOTAL_AMOUNT_UNREADABLE_EXPLANATION: RuleExplanation = {
       '`expression` reads counts too, through other computed fields and one hop through a reference, because ' +
       'the server withholds a computed value from whoever may not read what it is computed from. When no set ' +
       'in the stack may change the lines, `requiredPermissions` alone decides.',
-    'Each set is judged on its own: what a holder gains from a second set is not read. Not judged: a parent ' +
+    'Each set is judged on its own: neither the read a holder gains from a second set, nor a second set that ' +
+      'only hides the field, is counted with it. Not judged: a parent ' +
       'or child object this stack does not define, a total the server already computes (a `summary`, a ' +
       '`formula`, or a field with an `expression`), and a set that grants no read of a referenced object the ' +
       'amount reads through.',
