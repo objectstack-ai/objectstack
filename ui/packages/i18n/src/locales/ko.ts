@@ -3087,6 +3087,7 @@ const ko = {
       resultRemaining_one: '{{count}}개가 원래 회사에 남아 있습니다. 따로 옮기세요.',
       resultRemaining_other: '{{count}}개가 원래 회사에 남아 있습니다. 따로 옮기세요.',
       resultUnread: '이 레코드를 읽지 못해 하나도 옮기지 않았습니다: {{message}}',
+      resultStopped: '모든 레코드를 옮기기 전에 중단되었습니다: {{message}}',
     },
     objectView: {
       installedItems: {

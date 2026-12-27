@@ -3164,6 +3164,7 @@ const fr = {
       resultRemaining_many: '{{count}} sont restés dans leur société. Transférez-les séparément.',
       resultRemaining_other: '{{count}} sont restés dans leur société. Transférez-les séparément.',
       resultUnread: 'Ces enregistrements n\'ont pas pu être lus, aucun n\'a été transféré : {{message}}',
+      resultStopped: 'Le transfert s\'est arrêté avant la fin : {{message}}',
     },
     objectView: {
       installedItems: {

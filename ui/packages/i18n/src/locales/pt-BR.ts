@@ -3163,6 +3163,7 @@ const pt = {
       resultRemaining_many: '{{count}} permanecem na sua empresa. Mova-os separadamente.',
       resultRemaining_other: '{{count}} permanecem na sua empresa. Mova-os separadamente.',
       resultUnread: 'Não foi possível ler estes registros, por isso nenhum foi movido: {{message}}',
+      resultStopped: 'A movimentação parou antes de terminar: {{message}}',
     },
     objectView: {
       installedItems: {

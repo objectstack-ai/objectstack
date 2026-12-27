@@ -3802,6 +3802,7 @@ const en = {
       resultRemaining_one: '{{count}} is left in its company. Move it on its own.',
       resultRemaining_other: '{{count}} are left in their company. Move them on their own.',
       resultUnread: 'These records could not be read, so none was moved: {{message}}',
+      resultStopped: 'The move stopped before all records were done: {{message}}',
     },
     objectView: {
       // objectstack#44746 — Setup → Work Queues, Assignment Rules, Sharing Rules: the installed apps' own.

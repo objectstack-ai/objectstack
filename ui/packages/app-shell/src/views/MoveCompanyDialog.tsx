@@ -46,6 +46,7 @@ import { toast } from 'sonner';
 import { recordIdOf } from './changeOwner.js';
 import {
   COMPANY_FIELD,
+  failureText,
   moveCompanyPlan,
   moveInFull,
   previewInFull,
@@ -53,11 +54,6 @@ import {
   type MoveCompanyPreview,
   type MoveCompanyReport,
 } from './moveCompany.js';
-
-function failureText(err: unknown): string {
-  const message = (err as { message?: unknown } | null | undefined)?.message;
-  return typeof message === 'string' && message ? message : String(err);
-}
 
 /** That a change of company changes nobody's access: the one place that says it. */
 export function CompanyAccessNote() {
@@ -146,7 +142,7 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
       const report = await moveInFull((object, some, request) => data.moveToCompany(object, some, request), objectName, ids, companyId, along);
       notifyDataChanged({ objectName, ...(ids.length === 1 ? { recordId: ids[0]! } : {}) });
       for (const outcome of report.details ?? []) notifyDataChanged({ objectName: outcome.object });
-      const incomplete = report.failed > 0
+      const incomplete = report.stopped !== undefined || report.failed > 0
         || report.details?.some((outcome) => outcome.failed > 0 || outcome.remaining > 0 || outcome.readFailure);
       if (incomplete) {
         setRun({ phase: 'done', report });
@@ -369,6 +365,7 @@ function MoveCompanyReportView({ report, company, recordName, detailLabels }: {
           {outcome.failures.length > 0 && failures(outcome.failures, (id) => id)}
         </div>
       ))}
+      {report.stopped !== undefined && <p className="text-destructive">{t('console.moveCompany.resultStopped', { message: report.stopped })}</p>}
     </div>
   );
 }

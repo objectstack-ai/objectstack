@@ -3243,6 +3243,7 @@ const zh = {
       resultRemaining_one: '还有 {{count}} 条留在原来的公司，请单独转。',
       resultRemaining_other: '还有 {{count}} 条留在原来的公司，请单独转。',
       resultUnread: '读不到这些记录，一条都没有转：{{message}}',
+      resultStopped: '没有转完就中断了：{{message}}',
     },
     objectView: {
       installedItems: {

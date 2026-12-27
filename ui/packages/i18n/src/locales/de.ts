@@ -3087,6 +3087,7 @@ const de = {
       resultRemaining_one: '{{count}} ist in seinem Unternehmen geblieben. Verschieben Sie ihn einzeln.',
       resultRemaining_other: '{{count}} sind in ihrem Unternehmen geblieben. Verschieben Sie sie gesondert.',
       resultUnread: 'Diese Datensätze konnten nicht gelesen werden, daher wurde keiner verschoben: {{message}}',
+      resultStopped: 'Das Verschieben brach ab, bevor alle Datensätze erledigt waren: {{message}}',
     },
     objectView: {
       installedItems: {

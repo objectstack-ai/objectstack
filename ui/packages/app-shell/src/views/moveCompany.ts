@@ -37,7 +37,10 @@ const CALL_CAP = 500;
 
 type ClientData = ReturnType<ObjectStackAdapter['getClient']>['data'];
 export type MoveCompanyPreview = Awaited<ReturnType<ClientData['previewMoveToCompany']>>;
-export type MoveCompanyReport = Awaited<ReturnType<ClientData['moveToCompany']>>;
+export type MoveCompanyReport = Awaited<ReturnType<ClientData['moveToCompany']>> & {
+  /** What a later call failed with: the report holds what moved before it. */
+  stopped?: string;
+};
 type DetailPreview = MoveCompanyPreview['details'][number];
 type DetailOutcome = NonNullable<MoveCompanyReport['details']>[number];
 
@@ -110,6 +113,11 @@ export function moveCompanyPlan(preview: MoveCompanyPreview, companyId: string, 
   return { records, unchanged: all - records, details, total: records + along };
 }
 
+export function failureText(err: unknown): string {
+  const message = (err as { message?: unknown } | null | undefined)?.message;
+  return typeof message === 'string' && message ? message : String(err);
+}
+
 function chunksOf(ids: readonly string[]): string[][] {
   const out: string[][] = [];
   for (let at = 0; at < ids.length; at += CALL_CAP) out.push(ids.slice(at, at + CALL_CAP));
@@ -154,6 +162,9 @@ function addCounts(a: MoveCompanyPreview['records'], b: MoveCompanyPreview['reco
  * not start it counts. Those are asked for again, naming the company they are
  * still in, until none is left or a call moves nothing more. A detail that is
  * refused is met again by each of those calls and is reported once.
+ *
+ * Only a first call that fails throws. After it records have moved, so a later
+ * failure ends the move and the report says what had moved by then (`stopped`).
  */
 export async function moveInFull(
   move: ClientData['moveToCompany'], object: string, ids: readonly string[], companyId: string, details: readonly string[],
@@ -173,32 +184,38 @@ export async function moveInFull(
       });
     }
   };
-  /** Ask again for what a call left; `false` leaves its count standing. */
-  const goOn = async (left: DetailOutcome[], masters: ReadonlyMap<string | null, string[]>): Promise<DetailOutcome[]> => {
+  /** Ask again for what a call left; the count of its last answer stands. */
+  const goOn = async (left: DetailOutcome[], masters: ReadonlyMap<string | null, string[]>): Promise<void> => {
     const names = left.filter((outcome) => outcome.remaining > 0).map((outcome) => outcome.object);
-    const answers: DetailOutcome[] = left.map((outcome) => ({ ...outcome, remaining: 0 }));
-    if (names.length === 0) return answers;
+    add(left.map((outcome) => ({ ...outcome, remaining: 0 })));
+    if (names.length === 0) return;
     for (const [from, group] of masters) {
       for (;;) {
         const { details: more = [] } = await move(object, group, { companyId, details: names, from });
         const again = more.some((outcome) => outcome.remaining > 0) && more.some((outcome) => outcome.updated > 0);
-        answers.push(...(again ? more.map((outcome) => ({ ...outcome, remaining: 0 })) : more));
+        add(again ? more.map((outcome) => ({ ...outcome, remaining: 0 })) : more);
         if (!again) break;
       }
     }
-    return answers;
   };
+  let stopped: string | undefined;
   for (const chunk of chunksOf(ids)) {
-    const part = await move(object, chunk, { companyId, ...(details.length > 0 ? { details: [...details] } : {}) });
-    whole = whole
-      ? {
-          ...whole, updated: whole.updated + part.updated, unchanged: whole.unchanged + part.unchanged, failed: whole.failed + part.failed,
-          failures: [...whole.failures, ...part.failures], moved: [...whole.moved, ...part.moved],
-        }
-      : part;
-    const masters = new Map<string | null, string[]>();
-    for (const { id, from } of part.moved) masters.set(from, [...(masters.get(from) ?? []), id]);
-    if (part.details) add(await goOn(part.details, masters));
+    try {
+      const part = await move(object, chunk, { companyId, ...(details.length > 0 ? { details: [...details] } : {}) });
+      whole = whole
+        ? {
+            ...whole, updated: whole.updated + part.updated, unchanged: whole.unchanged + part.unchanged, failed: whole.failed + part.failed,
+            failures: [...whole.failures, ...part.failures], moved: [...whole.moved, ...part.moved],
+          }
+        : part;
+      const masters = new Map<string | null, string[]>();
+      for (const { id, from } of part.moved) masters.set(from, [...(masters.get(from) ?? []), id]);
+      if (part.details) await goOn(part.details, masters);
+    } catch (err) {
+      if (!whole) throw err;
+      stopped = failureText(err);
+      break;
+    }
   }
-  return { ...whole!, ...(outcomes.size > 0 ? { details: [...outcomes.values()] } : {}) };
+  return { ...whole!, ...(outcomes.size > 0 ? { details: [...outcomes.values()] } : {}), ...(stopped === undefined ? {} : { stopped }) };
 }

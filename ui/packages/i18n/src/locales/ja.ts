@@ -3089,6 +3089,7 @@ const ja = {
       resultRemaining_one: '{{count}} 件が元の会社に残っています。個別に移してください。',
       resultRemaining_other: '{{count}} 件が元の会社に残っています。個別に移してください。',
       resultUnread: 'これらのレコードを読み込めなかったため、1 件も移していません: {{message}}',
+      resultStopped: 'すべてのレコードを移す前に停止しました: {{message}}',
     },
     objectView: {
       installedItems: {

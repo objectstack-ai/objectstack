@@ -3403,6 +3403,7 @@ const ar = {
       resultRemaining_many: 'بقيت في شركتها: {{count}}. انقلها على حدة.',
       resultRemaining_other: 'بقيت في شركتها: {{count}}. انقلها على حدة.',
       resultUnread: 'تعذرت قراءة هذه السجلات، لذلك لم يُنقل أي منها: {{message}}',
+      resultStopped: 'توقف النقل قبل الانتهاء من جميع السجلات: {{message}}',
     },
     objectView: {
       installedItems: {

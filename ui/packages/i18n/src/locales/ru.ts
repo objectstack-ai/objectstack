@@ -3251,6 +3251,7 @@ const ru = {
       resultRemaining_many: 'Осталось в своей компании: {{count}}. Перенесите их отдельно.',
       resultRemaining_other: 'Осталось в своей компании: {{count}}. Перенесите их отдельно.',
       resultUnread: 'Эти записи не удалось прочитать, поэтому ни одна не перенесена: {{message}}',
+      resultStopped: 'Перенос прервался до завершения: {{message}}',
     },
     objectView: {
       installedItems: {

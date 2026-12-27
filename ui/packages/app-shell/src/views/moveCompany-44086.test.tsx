@@ -32,7 +32,7 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
 }));
 
 import { setSeveralCompanies } from '@object-ui/core';
-import { AdapterCtx, SchemaRendererContext } from '@object-ui/react';
+import { AdapterCtx, SchemaRendererContext, subscribeDataChanges } from '@object-ui/react';
 import { seedRecordVerdict } from '@object-ui/plugin-detail';
 import { MoveCompanyDialog } from './MoveCompanyDialog';
 import { __clearObjectTransferVerdicts } from './changeOwner';
@@ -179,6 +179,19 @@ describe('a move past what one call takes', () => {
     expect(move).toHaveBeenCalledTimes(2);
     expect(done.details).toEqual([outcome({ updated: 4, remaining: 3, ...refused })]);
   });
+
+  it('answers what has moved where a later call fails, for a second page and for the details left behind', async () => {
+    const ids = Array.from({ length: 501 }, (_, i) => `p${i}`);
+    const first = report({ updated: 500, moved: [{ id: 'p0', from: 'c_east' }] });
+    const page = vi.fn().mockResolvedValueOnce(first).mockRejectedValueOnce(new Error('Gateway Timeout'));
+    expect(await moveInFull(page, 'project', ids, 'c_south', [])).toEqual({ ...first, stopped: 'Gateway Timeout' });
+    const detail = vi.fn()
+      .mockResolvedValueOnce({ ...first, details: [outcome({ updated: 500, remaining: 700 })] })
+      .mockResolvedValueOnce(report({ details: [outcome({ updated: 500, remaining: 200 })] }))
+      .mockRejectedValueOnce(new Error('Gateway Timeout'));
+    expect(await moveInFull(detail, 'project', ids, 'c_south', ['task'])).toEqual({ ...first, details: [outcome({ updated: 1000 })], stopped: 'Gateway Timeout' });
+    expect(detail).toHaveBeenCalledTimes(3);
+  });
 });
 
 function mount(records: Array<Record<string, unknown>>, data: Record<string, unknown>, onOpenChange = vi.fn()) {
@@ -258,6 +271,20 @@ describe('the dialog', () => {
     expect(closed).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('move-company-close'));
     expect(closed).toHaveBeenCalledWith(false);
+  });
+
+  it('reports a move that broke off as one that moved records, and has the views read again', async () => {
+    const changed = vi.fn();
+    const off = subscribeDataChanges(changed);
+    const move = vi.fn().mockResolvedValueOnce(report({ updated: 500 })).mockRejectedValueOnce(new Error('Gateway Timeout'));
+    mount(Array.from({ length: 501 }, (_, i) => ({ id: `p${i}` })), { previewMoveToCompany: async () => ({ ...PREVIEW, details: [] }), moveToCompany: move });
+    await choose('South');
+    fireEvent.click(submit());
+    const text = (await screen.findByTestId('move-company-report')).textContent;
+    expect(text).toContain('console.moveCompany.resultMoved {"count":500');
+    expect(text).toContain('console.moveCompany.resultStopped {"message":"Gateway Timeout"}');
+    expect(changed).toHaveBeenCalledWith(expect.objectContaining({ objectName: 'project' }));
+    off();
   });
 
   it('shows a refused preview and a refused move in the words of the server', async () => {

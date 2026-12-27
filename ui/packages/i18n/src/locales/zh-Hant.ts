@@ -3243,6 +3243,7 @@ const zhHant = {
       resultRemaining_one: '還有 {{count}} 條留在原來的公司，請單獨轉。',
       resultRemaining_other: '還有 {{count}} 條留在原來的公司，請單獨轉。',
       resultUnread: '讀不到這些記錄，一條都沒有轉：{{message}}',
+      resultStopped: '沒有轉完就中斷了：{{message}}',
     },
     objectView: {
       installedItems: {
