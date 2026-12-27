@@ -158,12 +158,12 @@ export function callerMayNameOwningCompany(schema: unknown, context: ExecutionCo
 }
 
 /** Does this kernel register the business units, with the column that says which are companies? */
-function holdsUnits(host: OwningCompanyHost): boolean {
+export function holdsUnits(host: OwningCompanyHost): boolean {
   return Boolean((host.getObject(UNIT_OBJECT) as { fields?: Record<string, unknown> } | undefined)?.fields?.kind);
 }
 
 /** The id a reference column holds, or `undefined` for an empty one. */
-function idOf(value: unknown): string | undefined {
+export function idOf(value: unknown): string | undefined {
   if (typeof value === 'number') return String(value);
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
@@ -186,7 +186,7 @@ function organizationOf(context: ExecutionContext | undefined, record: string | 
  * entry is asked again here: anything but a single-value lookup is no source,
  * and the next line answers.
  */
-function sourcesOf(schema: unknown): Array<{ field: string; target: string }> {
+export function sourcesOf(schema: unknown): Array<{ field: string; target: string }> {
   const declared = (schema as { owningCompany?: { inheritFrom?: unknown } } | undefined)?.owningCompany?.inheritFrom;
   if (Array.isArray(declared)) {
     const fields = (schema as { fields?: Record<string, unknown> }).fields ?? {};
@@ -257,7 +257,7 @@ export async function droppingOwningCompanyReads<T>(object: string | undefined, 
 }
 
 /** The reads of one organization's rows: the units and any other object by id, each row once per write or per transaction. */
-class OrganizationReads implements OwningCompanyReader {
+export class OrganizationReads implements OwningCompanyReader {
   private readonly held = new Map<string, ReadRows>();
   private readonly context: ExecutionContext;
 
@@ -368,7 +368,7 @@ class OrganizationReads implements OwningCompanyReader {
 }
 
 /** Put a company on each of `rows` that has an answer. All of them are rows of one organization with an empty mark. */
-async function derive(host: OwningCompanyHost, reads: OrganizationReads, schema: unknown, rows: Row[], actor: string | undefined): Promise<void> {
+export async function derive(host: OwningCompanyHost, reads: OrganizationReads, schema: unknown, rows: Row[], actor: string | undefined): Promise<void> {
   if ((await reads.companies()).length === 0) return;
   let open = rows;
   for (const { field, target } of sourcesOf(schema)) {
