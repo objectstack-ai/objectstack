@@ -346,22 +346,81 @@ for (const cell of CELLS) {
         /** A `beforeUpdate` hook that adds the field to an update. */
         const adds = (async (ctx: any) => { ctx.input.data[FIELD] = 7; }) as never;
 
-        it('a hook in code that adds the field: refused with the record unchanged, served where it asks itself', async () => {
+        /** The exits of an update: how `work` on the record `a` leaves the engine. */
+        const EXITS: Array<[string, (engine: ObjectQL, data: Record<string, unknown>) => Promise<unknown>]> = [
+          ['by id', (engine, data) => change(engine, 'a', data)],
+          ['by predicate', (engine, data) => engine.update(ITEM, data, { where: { title: 'a' }, multi: true } as never)],
+          ['entries of a list, written together', (engine, data) => engine.updateEach(ITEM,
+            [{ where: { id: 'b' }, data: { title: 'b2' } }, { where: { id: 'a' }, data }] as never)],
+          ['an entry of a list, on its own', (engine, data) => engine.updateEach(ITEM, [{ where: { id: 'a' }, data }] as never)],
+        ];
+        const ADDERS: Array<[string, (engine: ObjectQL) => void]> = [
+          ['a hook in code', (engine) => engine.registerHook('beforeUpdate', adds, { object: ITEM, packageId: `${PACKAGE}.adds` })],
+          ['a middleware', (engine) => engine.registerMiddleware((async (op: any, next: () => Promise<void>) => {
+            if (op.operation === 'update') op.data = { ...op.data, [FIELD]: 7 };
+            await next();
+          }) as never, { object: ITEM })],
+        ];
+        const refused = {
+          code: 'ERR_TRANSACTION_UNSUPPORTED',
+          message: expect.stringContaining(`was refused before the record was written: its data carries '${FIELD}'`),
+        };
+
+        describe.each(ADDERS)('%s that adds the field', (_who, add) => {
+          it.each(EXITS)('%s: refused with the record unchanged, served once a hook asks for every update', async (_exit, work) => {
+            await seed('a', 'b');
+            const engine = await bootFor();
+            add(engine);
+            // A list with no transaction open has one of its own, and is undone in it as a whole.
+            const ownTransaction = _exit.includes('list');
+            if (!ownTransaction) await expect(work(engine, { title: 'x' })).rejects.toMatchObject(refused);
+            await engine.transaction(async () => { await expect(work(engine, { title: 'x' })).rejects.toMatchObject(refused); });
+            // An entry that went alone is stored before the next one is judged, as any refusal in a caller's transaction finds it.
+            expect(await titles(ITEM)).toContain('a');
+
+            engine.registerHook('beforeUpdate', (async () => {}) as never, { object: ITEM, packageId: PACKAGE, requireTransaction: 'savepoint' } as never);
+            await engine.transaction(async () => { await expect(work(engine, { title: 'bad' })).rejects.toThrow(REFUSED); });
+            expect(await titles(ITEM)).toContain('a');
+            await work(engine, { title: 'x' });
+            const [row] = await driver.find(ITEM, { where: { id: 'a' } } as never);
+            expect([row!.title, Number(row!.amount)]).toEqual(['x', 7]);
+          });
+        });
+
+        it('is judged on what the driver would get: a field taken out again is not refused', async () => {
+          await seed('a');
+          const engine = await bootFor();
+          engine.registerHook('beforeUpdate', adds, { object: ITEM, packageId: PACKAGE, priority: 1 });
+          engine.registerHook('beforeUpdate', (async (ctx: any) => { delete ctx.input.data[FIELD]; }) as never, { object: ITEM, packageId: PACKAGE, priority: 2 });
+          await change(engine, 'a', { title: 'x' });
+          expect(await stored()).toEqual([['x'], ['x']]);
+        });
+
+        it('a list with a transaction of its own takes the field that a hook adds', async () => {
           await seed('a', 'b');
           const engine = await bootFor();
-          engine.registerHook('beforeUpdate', adds, { object: ITEM, packageId: `${PACKAGE}.adds` });
-          const refused = { code: 'ERR_TRANSACTION_UNSUPPORTED', message: expect.stringContaining(`set '${FIELD}' during the save`) };
-          await expect(change(engine, 'a', { title: 'x' })).rejects.toMatchObject(refused);
-          await expect(engine.update(ITEM, { title: 'x' }, { where: { title: 'a' }, multi: true } as never)).rejects.toMatchObject(refused);
-          await engine.transaction(async () => { await expect(change(engine, 'a', { title: 'x' })).rejects.toMatchObject(refused); });
-          expect(await stored()).toEqual([['a', 'b'], []]);
-          // A list in a transaction of its own is undone as a whole, so nothing is refused there.
-          await engine.updateEach(ITEM, [{ where: { id: 'b' }, data: { title: 'c' } }] as never);
-          engine.unregisterHooksByPackage(`${PACKAGE}.adds`);
-          engine.registerHook('beforeUpdate', adds, { object: ITEM, packageId: `${PACKAGE}.adds`, requireTransaction: 'savepoint' } as never);
-          await change(engine, 'a', { title: 'x' });
-          await engine.transaction(async () => { await expect(change(engine, 'a', { title: 'bad' })).rejects.toThrow(REFUSED); });
-          expect(await stored()).toEqual([['c', 'x'], ['c', 'x']]);
+          ADDERS[0]![1](engine);
+          await engine.updateEach(ITEM, [{ where: { id: 'a' }, data: { title: 'x' } }, { where: { id: 'b' }, data: { title: 'y' } }] as never);
+          expect(await stored()).toEqual([['x', 'y'], ['x', 'y']]);
+        });
+
+        it('a stored expression on the field is refused as late, and served by a hook that names no field', async () => {
+          await seed('a');
+          const computed = async (fields?: string[]) => {
+            const engine = await boot('savepoint', ['afterUpdate'], fields);
+            engine.registry.registerObject({ name: ITEM, label: ITEM, tenancy: { enabled: false }, fields: {
+              title: { type: 'text' }, parent: { type: 'text' },
+              amount: { type: 'number', expression: { dialect: 'cel', source: 'size(record.title)' } },
+            } } as never, PACKAGE);
+            return engine;
+          };
+          await expect(change(await computed([FIELD]), 'a', { title: 'xy' })).rejects.toMatchObject(refused);
+          expect(await stored()).toEqual([['a'], []]);
+          const engine = await computed();
+          await expect(change(engine, 'a', { title: 'bad' })).rejects.toThrow(REFUSED);
+          await change(engine, 'a', { title: 'xy' });
+          const [row] = await driver.find(ITEM, {} as never);
+          expect([row!.title, Number(row!.amount)]).toEqual(['xy', 2]);
         });
 
         it('a hook from metadata that adds the field is covered, with a transaction open and with none', async () => {

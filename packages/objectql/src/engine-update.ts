@@ -1297,7 +1297,6 @@ export class UpdateFacet {
        // [ADR-0153 D4] A `_sync_` key a hook assigned, changed or removed is refused,
        // the pull's own write included (sync-provenance-write.ts, "The hooks' own writes").
        refuseHookSyncProvenanceWrite(object, syncBeforeHooks, hookContext.input.data, 'update');
-       refuseFieldAddedOutsideUnit(hooksAndFunctionsHost.of(this.facade), object, hookContext.input.data, ownUnit);
 
        // ── [#16344] HAND BACK what was hidden from the hooks ────────────────
        //
@@ -2033,6 +2032,7 @@ export class UpdateFacet {
                if (referencesFirst) await checkReferences();
                emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(updateSchema as any, hookContext.input.data as Record<string, unknown>, 'update', { previous: priorRecord, logger: this.logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: updateMsgCtx, parent: roWhenParent, previousParent: roWhenPreviousParent, related: relatedForUpdate, permissions: permissionsForUpdate, formulaValues: formulaValuesFor(updateSchema, opCtx.context, permissionsForUpdate), timezone: opCtx.context?.timezone }), this.logger, object);
                if (!referencesFirst) await checkReferences();
+               refuseFieldAddedOutsideUnit(hooksAndFunctionsHost.of(this.facade), object, hookContext.input.data, ownUnit);
                // [commit 9d7f7259f] The by-id driver exit — where a driver's refusal
                // leaves this door, and where a recognised unique violation
                // stops being the driver's error. `envelopeUniqueViolation`
@@ -2735,6 +2735,7 @@ export class UpdateFacet {
                  : priorRowsRead
                    ? ((await readPriorRows()) ?? [])
                    : (((await driver.find(object, { ...ast, fields: ['id', ...movedSecretColumns] }, driverOptions)) ?? []) as Record<string, unknown>[]);
+               refuseFieldAddedOutsideUnit(hooksAndFunctionsHost.of(this.facade), object, hookContext.input.data, ownUnit);
                // Only the rows the payload still names, as on the by-id branch.
                // [#44793] None where the second read left no row to write.
                if (fresh?.rows.length !== 0) {

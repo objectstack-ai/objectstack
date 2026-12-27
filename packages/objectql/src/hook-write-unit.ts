@@ -156,9 +156,12 @@ export function asksForUnit(
 }
 
 /**
- * Throw where an update that opened no unit now carries a field some hook asks
- * one for: the caller did not send it, so a `beforeUpdate` hook or a middleware
- * added it after the door had decided. Called when the last of them has run.
+ * Throw where an update that opened no unit carries a field some hook asks one
+ * for: the caller did not send it, so it was added after the door had decided, by
+ * a `beforeUpdate` hook or a middleware. Asked of the data the driver is about to
+ * get, at both exits of `update()` (every entry of `updateEach` leaves by one),
+ * so that what the engine itself adds late counts too, and what it took out does
+ * not. ⛔ Before the exit's first write, the credential row included.
  */
 export function refuseFieldAddedOutsideUnit(
   host: Pick<UnitHost, 'getDriver' | 'hooks'>,
@@ -173,10 +176,10 @@ export function refuseFieldAddedOutsideUnit(
       if (field === undefined || !hookMatchesObject(entry, object)) continue;
       throw new TransactionUnsupportedError(
         host.getDriver(object).name,
-        `The update of '${object}' was refused, and its record is unchanged: a hook or a middleware set '${field}' during the `
-          + 'save, and a change of that field must run in a transaction with the hooks that follow it, which had to be opened '
-          + "before. Register the 'beforeUpdate' hook that sets the field with `requireTransaction: 'savepoint'`, or send the "
-          + 'field with the update.',
+        `The update of '${object}' was refused before the record was written: its data carries '${field}', and a hook on the `
+          + 'object asks for a transaction around every update that carries it (`transactionFields`). The field was set after '
+          + 'the engine had decided how the update runs, by a hook registered in code or by a middleware. Register that hook '
+          + `with \`requireTransaction: 'savepoint'\` on the updates of '${object}', so that every update of it runs in a transaction.`,
       );
     }
   }

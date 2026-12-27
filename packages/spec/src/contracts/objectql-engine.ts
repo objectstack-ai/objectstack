@@ -595,11 +595,15 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              *   update is covered: such a hook has it in a transaction
              *   already, and inside an open one the update asks as if it
              *   carried the field.
-             * - Otherwise a `beforeUpdate` hook registered in code, or a
-             *   middleware, that adds the field to an update without a
-             *   transaction of its own has the update refused with
-             *   `ERR_TRANSACTION_UNSUPPORTED`, and the record is unchanged.
-             *   Such a hook asks with `requireTransaction: 'savepoint'` itself.
+             * - Otherwise an update without a transaction of its own whose
+             *   data carries the field when the driver is about to get it is
+             *   refused with `ERR_TRANSACTION_UNSUPPORTED`, and the record is
+             *   unchanged. A `beforeUpdate` hook registered in code, or a
+             *   middleware, added it: a hook on the object that asks with
+             *   `requireTransaction: 'savepoint'` for every update prevents it.
+             * - A field with a stored `expression` is computed after the hooks,
+             *   so it is refused in the same way. Do not name such a field:
+             *   leave this member out.
              */
             transactionFields?: readonly string[];
         },
