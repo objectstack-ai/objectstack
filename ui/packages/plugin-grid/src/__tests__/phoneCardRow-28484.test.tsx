@@ -223,3 +223,71 @@ describe('a phone number and an email on the card (objectstack#39768)', () => {
     expect(line.classList).toContain('[&_a]:text-[length:inherit]');
   });
 });
+
+/**
+ * objectstack#39768: a list hands its rows down after it read the object
+ * definition, and the grid read it again in an effect. The first paint knew no
+ * status field, so the status chip came a frame later, narrowed the text beside
+ * it, and a card grew by a line and moved the ones below.
+ */
+describe('a card whose definition is in hand paints once (objectstack#39768)', () => {
+  const DEFINITION = { name: OBJECT, nameField: 'full_name', fields: FIELDS };
+  const TICKET = 'ticket_39768';
+  const TICKETS = [{ id: 't1', subject: 'Printer', full_name: 'Not the title', status: 'open' }];
+  const TICKET_FIELDS = {
+    subject: { type: 'text', label: 'Subject' },
+    status: { type: 'select', label: 'Status', options: [{ value: 'open', label: 'Still open' }] },
+  };
+  const holding = (...held: Array<{ name: string }>) => (name: string) => held.find((d) => d.name === name);
+
+  // The read never settles, so what is drawn comes from the definition in hand alone.
+  function grid(peekObjectSchema?: (name: string) => unknown) {
+    setWidth(390);
+    const dataSource = { find: vi.fn(), getObjectSchema: () => new Promise(() => {}), peekObjectSchema } as never;
+    const element = (objectName: string, items: unknown[], columns: unknown[], fields: unknown) => (
+      <ActionProvider>
+        <SchemaRendererProvider dataSource={dataSource}>
+          <ObjectGrid
+            schema={{ type: 'object-grid', objectName, columns, data: { provider: 'value', items } } as never}
+            dataSource={dataSource}
+            objectFields={fields as never}
+          />
+        </SchemaRendererProvider>
+      </ActionProvider>
+    );
+    const { rerender } = render(element(OBJECT, LEADS, COLUMNS, FIELDS));
+    return {
+      turnToTickets: () => rerender(element(TICKET, TICKETS, [{ field: 'subject' }, { field: 'status' }], TICKET_FIELDS)),
+    };
+  }
+  const drawn = () => cards().map((card) => [
+    within(card).queryByTestId('grid-card-title')?.textContent ?? null,
+    within(card).queryByTestId('grid-card-status')?.textContent ?? null,
+  ]);
+
+  it('draws the title and the status with the first paint', () => {
+    grid(holding(DEFINITION));
+    expect(drawn()).toEqual([['Ada Lovelace', 'New Lead'], ['Alan Turing', 'Working']]);
+  });
+
+  it('control: a definition not in hand yet draws the rows without it, as before', () => {
+    grid(holding());
+    expect(drawn().map(([, status]) => status)).toEqual([null, null]);
+    cleanup();
+    grid();
+    expect(drawn().map(([, status]) => status), 'a source without the member').toEqual([null, null]);
+  });
+
+  it('turned to another object, it draws by that object\'s definition in hand', () => {
+    const { turnToTickets } = grid(holding(DEFINITION, { name: TICKET, nameField: 'subject', fields: TICKET_FIELDS } as never));
+    turnToTickets();
+    expect(drawn()).toEqual([['Printer', 'Still open']]);
+  });
+
+  it('turned to an object whose definition is not in hand, it draws nothing by the last one', () => {
+    const { turnToTickets } = grid(holding(DEFINITION));
+    turnToTickets();
+    // The last object names its records by `full_name`, and so would title this one.
+    expect(drawn()).toEqual([['Printer', null]]);
+  });
+});
