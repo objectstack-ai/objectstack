@@ -164,7 +164,7 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter(nonBlank)
 const READ_CLASS_RLS_OPERATIONS: ReadonlySet<string> = new Set(['select', 'all']);
 
 /** One object as the rule reads it: its posture, and its fields by name. */
-interface ObjectView {
+export interface ObjectView {
   name: string;
   def: AnyRec;
   isPrivate: boolean;
@@ -210,7 +210,7 @@ function postureSkipsRowSecurityForSuperuser(obj: ObjectView): boolean {
  * otherwise its `'*'` entry — which covers a `private` object only when it
  * carries the super-user bypass. A lookup, never a merge.
  */
-function grantFor(set: AnyRec, objectName: string, isPrivate: boolean): EffectiveObjectPermission | undefined {
+export function grantFor(set: AnyRec, objectName: string, isPrivate: boolean): EffectiveObjectPermission | undefined {
   const objects = isRec(set.objects) ? set.objects : undefined;
   if (!objects) return undefined;
   const explicit = objects[objectName];
@@ -242,7 +242,7 @@ function fieldHidden(set: AnyRec, objectName: string, fieldName: string): boolea
  * every listed capability must be held (`getSystemPermissions`, then
  * `caps.every(held.has)`). The super-user bits do not enter it.
  */
-function missingCapabilities(set: AnyRec, required: readonly string[]): string[] {
+export function missingCapabilities(set: AnyRec, required: readonly string[]): string[] {
   if (required.length === 0) return [];
   const held = new Set(strings(set.systemPermissions));
   return [...new Set(required)].filter((c) => !held.has(c));
@@ -266,15 +266,15 @@ function fieldCapabilities(obj: ObjectView, fieldName: string): string[] {
 }
 
 /** Why the set cannot read something, or `undefined` when it can. */
-type Unreadable = { cause: 'grant' } | { cause: 'hidden' } | { cause: 'capability'; missing: string[] };
+export type Unreadable = { cause: 'grant' } | { cause: 'hidden' } | { cause: 'capability'; missing: string[] };
 
-function objectUnreadable(set: AnyRec, obj: ObjectView): Unreadable | undefined {
+export function objectUnreadable(set: AnyRec, obj: ObjectView): Unreadable | undefined {
   if (!objectPermissionGrants(grantFor(set, obj.name, obj.isPrivate), 'allowRead')) return { cause: 'grant' };
   const missing = missingCapabilities(set, objectReadCapabilities(obj));
   return missing.length > 0 ? { cause: 'capability', missing } : undefined;
 }
 
-function fieldUnreadable(set: AnyRec, obj: ObjectView, fieldName: string): Unreadable | undefined {
+export function fieldUnreadable(set: AnyRec, obj: ObjectView, fieldName: string): Unreadable | undefined {
   if (fieldHidden(set, obj.name, fieldName)) return { cause: 'hidden' };
   const missing = missingCapabilities(set, fieldCapabilities(obj, fieldName));
   return missing.length > 0 ? { cause: 'capability', missing } : undefined;
@@ -318,7 +318,7 @@ function readScopingPolicy(
   return undefined;
 }
 
-function objectView(obj: AnyRec & { name: string }): ObjectView {
+export function objectView(obj: AnyRec & { name: string }): ObjectView {
   const fields = new Map<string, AnyRec>();
   for (const f of recordsOf(obj.fields)) {
     if (nonBlank(f.name) && !fields.has(f.name)) fields.set(f.name, f);
