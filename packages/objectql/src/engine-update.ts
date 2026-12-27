@@ -37,7 +37,7 @@ import type { DriverOptions, DroppedFieldsEvent, EngineUpdateOptions, HookContex
 import type { UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 import { collectComposableReadableIds } from './filter-comparand-shape.js';
 import { refuseHookSyncProvenanceWrite, refuseSyncProvenanceWrite, snapshotSyncKeys } from './sync-provenance-write.js';
-import { refuseFieldAddedOutsideUnit } from './hook-write-unit.js';
+import { refuseFieldAddedOutsideUnit, unitAsTheUpdateStarts } from './hook-write-unit.js';
 // [ADR-0155 D4] The fixed-read leaf seam reads the engine through the security
 // resolvers' host, built once per engine, which carries every member it reads.
 import { hooksAndFunctionsHost, securityResolversHost, summariesAndExpansionHost } from './engine-facet-hosts.js';
@@ -227,7 +227,11 @@ export class UpdateFacet {
      // the row, the `after*` chain — runs inside the executor.
      let ownUnit = this.opensAfterAbortUnit('afterUpdate', object, options?.context, [data, options?.increment]);
      const inOwnUnit = <T>(body: () => Promise<T>): (() => Promise<T>) =>
-       ownUnit ? () => this.inAfterAbortUnit(body, ownUnit) : body;
+       ownUnit ? () => {
+         ownUnit = unitAsTheUpdateStarts(hooksAndFunctionsHost.of(this.facade), object, opCtx.context, ownUnit,
+           () => this.opensAfterAbortUnit('afterUpdate', object, opCtx.context, [opCtx.data, options?.increment]));
+         return ownUnit ? this.inAfterAbortUnit(body, ownUnit) : body();
+       } : body;
      this.logger.debug('Update operation starting', { object });
      this.assertWriteAllowed(object, 'update');
      // A check judges the row that is written, so reduce the patch to its own

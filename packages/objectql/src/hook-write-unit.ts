@@ -87,6 +87,7 @@ interface UnitHost {
   readonly facade: ObjectQL;
   getDriver: ObjectQL['getDriver'];
   readonly hooks: ObjectQL['hooks'];
+  isClosedUnitHandle: ObjectQL['isClosedUnitHandle'];
   readonly logger: ObjectQL['logger'];
   transactionCoversDriverFor: ObjectQL['transactionCoversDriverFor'];
   readonly txStore: ObjectQL['txStore'];
@@ -155,6 +156,30 @@ export function asksForUnit(
     }
   }
   return asked;
+}
+
+/**
+ * [ADR-0172 D2] The unit of an update as its write starts. The door answers
+ * `'abort'` only with no transaction open, and a middleware may have opened one
+ * since: joined, the update would not be undone on its own. So, on an object
+ * where a hook names fields, the door's question is asked again (`ask`), and is
+ * answered as if that transaction had been open from the start: a savepoint, or
+ * `false`, where {@link refuseFieldAddedOutsideUnit} judges a field added later.
+ */
+export function unitAsTheUpdateStarts(
+  host: Pick<UnitHost, 'hooks' | 'isClosedUnitHandle' | 'txStore'>,
+  object: string,
+  context: ExecutionContext | undefined,
+  unit: OwnWriteUnit,
+  ask: () => OwnWriteUnit,
+): OwnWriteUnit {
+  if (unit !== 'abort') return unit;
+  const named = context?.transaction;
+  const open = (named !== undefined && !host.isClosedUnitHandle(named)) || host.txStore.getStore()?.transaction !== undefined;
+  if (!open) return unit;
+  const names = ['beforeUpdate', 'afterUpdate'].some((event) => ((host.hooks.get(event) ?? []) as HookEntry[])
+    .some((entry) => entry.transactionFields && hookMatchesObject(entry, object)));
+  return names ? ask() : unit;
 }
 
 /**

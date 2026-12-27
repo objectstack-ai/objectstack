@@ -56,7 +56,7 @@ for (const cell of CELLS) {
         const register = (name: string, fields: Record<string, unknown>) =>
           engine.registry.registerObject({ name, label: name, tenancy: { enabled: false }, fields: { title: { type: 'text' }, ...fields } } as never, PACKAGE);
         register(PARENT, { total: { type: 'summary', summaryOperations: { object: ITEM, field: 'amount', function: 'sum', relationshipField: 'parent' } } });
-        register(ITEM, { amount: { type: 'number' }, parent: { type: 'lookup', reference: PARENT } });
+        register(ITEM, { amount: { type: 'number' }, counted: { type: 'number' }, parent: { type: 'lookup', reference: PARENT } });
         register(NOTE, {});
         bindHooksToEngine(engine, [{
           name: 'os46292_async', object: ITEM, events, async: true,
@@ -421,6 +421,42 @@ for (const cell of CELLS) {
           await change(engine, 'a', { title: 'xy' });
           const [row] = await driver.find(ITEM, {} as never);
           expect([row!.title, Number(row!.amount)]).toEqual(['xy', 2]);
+        });
+
+        /** Every update of the object in a transaction that a middleware opens, and commits also after a refused update. */
+        const updatesInTransactionOfMiddleware = (engine: any, caught: unknown[]) => engine.registerMiddleware((async (op: any, next: () => Promise<void>) => {
+          if (op.operation !== 'update') return next();
+          await engine.transaction(async () => { await next().catch((error: unknown) => { caught.push(error); }); });
+        }) as never, { object: ITEM });
+
+        it.each(['by id', 'by predicate'])('an update runs in a savepoint of a transaction that a middleware opened after the update began, %s', async (how) => {
+          await seed('a');
+          const engine = await bootFor();
+          bindHooksToEngine(engine, [{ name: 'os46292_adds', object: ITEM, events: ['beforeUpdate'], handler: adds }] as never,
+            { packageId: `${PACKAGE}.adds`, logger: QUIET } as never);
+          const caught: unknown[] = [];
+          updatesInTransactionOfMiddleware(engine, caught);
+          const save = (title: string) => engine.update(ITEM, { title }, (how === 'by predicate' ? { where: { title: 'a' }, multi: true } : { where: { id: 'a' } }) as never);
+          await save('bad');
+          expect(caught).toEqual([expect.objectContaining({ message: REFUSED })]);
+          expect(await stored()).toEqual([['a'], []]);
+          await save('good');
+          expect(caught).toHaveLength(1);
+          expect(await stored()).toEqual([['good'], ['good']]);
+        });
+
+        it('a field added by a hook in code is refused in such a transaction, also where an increment opens a unit of its own without one', async () => {
+          await driver.create(ITEM, { id: 'a', title: 'a', counted: 1 });
+          const engine = await bootFor();
+          engine.registerHook('beforeUpdate', adds, { object: ITEM, packageId: `${PACKAGE}.adds` });
+          const save = (title: string) => engine.update(ITEM, { title }, { where: { id: 'a' }, increment: { counted: { by: 1 } } } as never);
+          await save('good');
+          expect(await stored()).toEqual([['good'], ['good']]);
+          const caught: unknown[] = [];
+          updatesInTransactionOfMiddleware(engine, caught);
+          await save('late');
+          expect(caught).toEqual([expect.objectContaining({ code: 'ERR_TRANSACTION_UNSUPPORTED' })]);
+          expect(await stored()).toEqual([['good'], ['good']]);
         });
 
         it('a hook from metadata that adds the field is covered, with a transaction open and with none', async () => {
