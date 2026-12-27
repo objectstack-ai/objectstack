@@ -130,6 +130,8 @@ export interface ObjectExtensionRegistry {
     ): Error | undefined;
     registerObjectExtension?(extension: { extend: string; priority?: number } & Record<string, unknown>, packageId: string): string;
     withdrawObjectExtension?(name: string, packageId: string): boolean;
+    /** Mark the package's standing `'extend'` layer of the object as not read, in place; `false` when there is none to mark (ADR-0168 D4.7). */
+    markObjectExtensionUnread?(name: string, packageId: string): boolean;
     getObjectContributors?(name: string): Array<{ packageId: string; ownership: string; definition?: unknown }>;
     getObjectOwner?(name: string): { packageId: string | undefined; definition?: unknown } | undefined;
     /** The installed package of an id: the manifests the pair lookup reads (`installedManifestsOf`). */

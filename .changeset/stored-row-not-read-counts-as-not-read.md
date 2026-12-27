@@ -5,4 +5,4 @@
 Clause-②: no
 Metadata-protocol: none
 
-The access adjustment findings read a stored `object_extension` row that could not be read as not read.
+When the registry refuses a customization package's `object_extension` row, the access adjustment findings read that row as not read.

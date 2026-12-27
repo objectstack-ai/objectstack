@@ -691,6 +691,27 @@ export class PlatformGlobalFacet {
     return true;
   }
 
+  /** The body of `SchemaRegistry#markObjectExtensionUnread`; the method's docblock there is its contract. */
+  static markObjectExtensionUnread(this: Pick<PlatformGlobalHost, '_objectRevision' | 'log' | 'mergedObjectCache' | 'noteObjectEntry' | 'objectContributors' | 'resolveObjectKey'>, name: string, packageId: string): boolean {
+    const fqn = this.resolveObjectKey(name) ?? name;
+    const standing = this.objectContributors.get(fqn)?.find(c => c.ownership === 'extend' && c.packageId === packageId);
+    if (standing === undefined) return false;
+    const def = standing.definition as Record<string, unknown>;
+    if (def._unreadableBody === true) return true;
+    // Mark the layer where it stands: its keys, its priority and its PLACE in
+    // the fold (the winner of a tie is registration order, `reportRedeclaredFields`)
+    // all stay. A re-registration would splice-and-push the layer after its
+    // equal-priority peers, which the fold reads — so mark in place instead.
+    def._unreadableBody = true;
+    // [#35609] Recorded for an open registration run, as a contributor mutation.
+    this.noteObjectEntry(fqn);
+    // The same two invalidations every other contributor mutation performs.
+    this.mergedObjectCache.delete(fqn);
+    this._objectRevision += 1;
+    this.log(`[Registry] Marked extend contribution to ${fqn} from ${packageId} as not read`);
+    return true;
+  }
+
   /** The body of `SchemaRegistry#removeObjectOverlay`; the method's docblock there is its contract. */
   static removeObjectOverlay(this: Pick<PlatformGlobalHost, '_objectRevision' | 'log' | 'mergedObjectCache' | 'objectContributors' | 'resolveObjectKey'>, name: string): boolean {
     const fqn = this.resolveObjectKey(name);

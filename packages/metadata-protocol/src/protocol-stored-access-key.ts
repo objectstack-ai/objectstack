@@ -16,8 +16,8 @@
  *    which serves the object `private`;
  *  - no key on the row: no default visibility is registered, and a value an
  *    earlier version of the row left in the registry is withdrawn. The row
- *    leaves a mark all the same ({@link markStoredRowNotRead}): a stored row
- *    that could not be read counts as not read.
+ *    leaves a mark all the same ({@link markStoredRowNotRead}): a customization
+ *    package's row the registry refuses counts as not read.
  *
  * `registerStoredObjectExtension` (`protocol-class-head.ts`), the one function
  * every stored-row sync registers through, asks this when the registry
@@ -80,19 +80,16 @@ export function serveStoredAccessKey(
  * Mark the layer of `packageId` on `object` as not read (`_unreadableBody`),
  * for the readers that ask what the object carries (`fieldsBesideApp`,
  * `@objectstack/core`). A contribution that stands for the package already is
- * kept as it is, with the mark on it; with none, the mark stands alone and
- * adds no key to the served object. The next registration of the row, or its
- * withdrawal, takes the mark off.
+ * marked WHERE IT STANDS ({@link ObjectExtensionRegistry.markObjectExtensionUnread}):
+ * its keys, its priority and its place in the fold are kept, so the served
+ * object is the one it was. With none, the mark stands alone and adds no key to
+ * the served object. The next registration of the row, or its withdrawal, takes
+ * the mark off.
  */
 function markStoredRowNotRead(registry: ObjectExtensionRegistry, object: string, packageId: string): void {
-    const standing = registry.getObjectContributors?.(object)
-        ?.find((c) => c.ownership === 'extend' && c.packageId === packageId) as { priority?: number; definition?: Record<string, unknown> } | undefined;
-    if (standing?.definition?._unreadableBody === true) return;
-    const { name: _name, ...kept } = standing?.definition ?? { _provenance: 'org' };
+    if (registry.markObjectExtensionUnread?.(object, packageId)) return;
     try {
-        registry.registerObjectExtension?.({
-            ...kept, extend: object, ...(standing?.priority !== undefined ? { priority: standing.priority } : {}), _unreadableBody: true,
-        }, packageId);
+        registry.registerObjectExtension?.({ extend: object, _provenance: 'org', _unreadableBody: true }, packageId);
     } catch {
         // Refused too: the layer stays as it stands, and the row's own refusal is the caller's to rethrow.
     }

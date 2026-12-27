@@ -203,8 +203,10 @@ describe('[#39401] a stored object_extension row a v19 FieldSchema narrowing ref
 
             expect(result.errors).toBe(1);
             // The pair's layer holds the mark that the row counts as not read, and nothing of the row.
-            const { name: _name, ...layer } = rig.engine.registry.getObjectContributors(TARGET)
-                .find((c: any) => c.ownership === 'extend')?.definition as any;
+            const def = rig.engine.registry.getObjectContributors(TARGET)
+                .find((c: any) => c.ownership === 'extend')?.definition as Record<string, unknown> | undefined;
+            expect(def, 'no extend layer stands for the pair').toBeDefined();
+            const { name: _name, ...layer } = def!;
             expect(Object.keys(layer).filter((key) => !key.startsWith('_'))).toEqual([]);
             expect(layer).toMatchObject({ _unreadableBody: true, _provenance: 'org' });
             expect(Object.keys(rig.registryFields())).not.toContain('region__c');

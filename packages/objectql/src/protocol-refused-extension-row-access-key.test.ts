@@ -246,3 +246,26 @@ describe('CONTROLS: which rows set a default visibility is unchanged', () => {
     expect(notRegistered()).toEqual([]);
   });
 });
+
+describe('[ADR-0168 D4.7] the not-read mark reaches exactly the rule: a customization package the registry refuses', () => {
+  // A refused row that sets no default visibility — the no-key arm, where the mark is left.
+  const noKeyRefused = { ...DOORS[0]!.keys };
+  const markedNotRead = (ql: ReturnType<typeof environment>['ql'], packageId: string) =>
+    ql.registry.getObjectContributors(DEAL).some((c) => c.packageId === packageId && (c.definition as { _unreadableBody?: unknown } | undefined)?._unreadableBody === true);
+
+  it('the gate\'s pass side: a customization package (the app\'s pair) counts the row as not read', async () => {
+    const { protocol, ql } = environment('public_read_write', [{ body: noKeyRefused }]); // PAIR, a `.custom` package
+    await protocol.loadMetaFromDb();
+    expect(fieldsBesideApp(ql.registry as never, BASE)(DEAL)).toBeUndefined();
+    expect(markedNotRead(ql, PAIR)).toBe(true);
+  });
+
+  it('the gate\'s early-return side: a non-customization package leaves no mark', async () => {
+    const { protocol, ql } = environment('public_read_write', [{ body: noKeyRefused, packageId: VENDOR }]); // not a `.custom` package
+    await protocol.loadMetaFromDb();
+    // `isCustomizationPackage` returns early for a vendor package: no layer of the
+    // object carries the mark, and the app's fields stand beside it (nothing is not read).
+    expect(ql.registry.getObjectContributors(DEAL).some((c) => (c.definition as { _unreadableBody?: unknown } | undefined)?._unreadableBody === true)).toBe(false);
+    expect(fieldsBesideApp(ql.registry as never, BASE)(DEAL)).not.toBeUndefined();
+  });
+});
