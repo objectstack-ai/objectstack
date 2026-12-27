@@ -80,6 +80,33 @@ import { isPgPreCanonicalNowTextDefault, pgPreCanonicalNowTextDefaultMessage } f
  */
 export const GLOBAL_TENANT = '__global__';
 
+/** The platform's column that names a record's company (ADR-0117): the company key part of a `'company'` unique. */
+export const COMPANY_KEY_COLUMN: string = SystemFieldName.OWNING_COMPANY_ID;
+
+/**
+ * What a record without a company folds to in the key of a `unique: 'company'`
+ * index (ADR-0120 D1, the note of 2026-12-27). Such records are ONE group: the
+ * raw column would exempt them all, because UNIQUE is NULL-distinct. The word
+ * exists in the key alone, storage stays NULL, and no business unit may take it
+ * as its id. Unlike {@link GLOBAL_TENANT}, new DDL writes this fold: an empty
+ * company is a state a record can stay in.
+ */
+export const NO_COMPANY = '__none__';
+
+/** The literal a NULL-safe key part over `column` folds NULL to. */
+export function nullSafeKeyLiteral(column: string): string {
+  return column === COMPANY_KEY_COLUMN ? NO_COMPANY : GLOBAL_TENANT;
+}
+
+/**
+ * The NULL-safe key part over `column`, spelled once for every emitter, probe
+ * and message. `ref` is the column as the statement quotes it; without it the
+ * part is in display form.
+ */
+export function nullSafeKeyPartSql(column: string, ref: string = column): string {
+  return `COALESCE(${ref}, '${nullSafeKeyLiteral(column)}')`;
+}
+
 /**
  * Driver-side unique-scope vocabulary — ADR-0120 D1.
  *
@@ -92,7 +119,18 @@ export const GLOBAL_TENANT = '__global__';
  * spec helpers directly.
  */
 export function isUniqueScopeDeclared(unique: unknown): boolean {
-  return unique === 'organization' || isUniqueDeclared(unique);
+  return unique === 'organization' || isCompanyScopedUnique(unique) || isUniqueDeclared(unique);
+}
+
+/**
+ * The company scope (ADR-0120 D1, the note of 2026-12-27): one holder per
+ * company the record itself names. One word on both surfaces, a field's
+ * `unique` and a declared index's. Accepted here ahead of the spec schema, as
+ * `'organization'` was: D6 has the spec take a scope no earlier than the
+ * drivers enforce it.
+ */
+export function isCompanyScopedUnique(unique: unknown): boolean {
+  return unique === 'company';
 }
 
 /**
@@ -336,10 +374,10 @@ export type DriftOp =
       indexName: string;
       columns: string[];
       unique: boolean;
-      /** Columns whose key part is the NULL-safe organization form (ADR-0120 D3). */
+      /** Columns whose key part is the NULL-safe organization or company form (ADR-0120). */
       nullSafeColumns?: string[];
       /**
-       * ADR-0120 D4: the divergence is EXACTLY the bare organization column
+       * ADR-0120 D4: the divergence is EXACTLY a bare organization or company column
        * tightening into its NULL-safe COALESCE form — same column identities,
        * same uniqueness, physical index fully plain. This is the one recreate
        * whose danger is data-dependent rather than structural, so it goes
@@ -348,6 +386,14 @@ export type DriftOp =
        * row report, old index left in place.
        */
       tightenNullSafeOnly?: boolean;
+      /**
+       * The key the index of this name holds today, set when that key or the
+       * new one is a company key (ADR-0120 D4, the note of 2026-12-27). Then
+       * the duplicate pre-flight runs whatever the redefinition is, and a
+       * create that fails after the drop puts THIS key back: the new key over
+       * the raw company column is never a stand-in.
+       */
+      previous?: { columns: string[]; nullSafeColumns?: string[] };
     }
   /**
    * REPORT ONLY. Metadata declares an index that can never be built, because
@@ -776,7 +822,8 @@ export function parseHashShadowRowScope(generationExpression: string): string | 
  * The digest a #11627 hash shadow stores, as the driver writes it:
  * `UNHEX(SHA2(<key>, 256))`, where the key is the one part bare, or every part
  * joined by a `0x1f` separator inside `CONCAT`, and a NULL-safe part is spelled
- * `COALESCE(<col>, '__global__')` (commit df1c75c4b).
+ * `COALESCE(<col>, <literal>)` with the column's own literal
+ * ({@link nullSafeKeyLiteral}, commit df1c75c4b).
  *
  * The one builder of that digest: `createHashShadowUniqueIndex` emits it, and
  * {@link parseFunctionalRowScopedGuard} accepts a MySQL functional guard only
@@ -786,7 +833,7 @@ export function parseHashShadowRowScope(generationExpression: string): string | 
  */
 export function hashShadowDigestSql(columns: readonly string[], nullSafeColumns?: ReadonlySet<string>): string {
   const ref = (c: string) => `\`${c.replace(/`/g, '``')}\``;
-  const part = (c: string) => (nullSafeColumns?.has(c) ? `COALESCE(${ref(c)}, '${GLOBAL_TENANT}')` : ref(c));
+  const part = (c: string) => (nullSafeColumns?.has(c) ? nullSafeKeyPartSql(c, ref(c)) : ref(c));
   // ONE argument needs no separator, and CONCAT of one value would only add
   // a chance to get the encoding wrong.
   const key = columns.length === 1 ? part(columns[0]!) : `CONCAT(${columns.map(part).join(', 0x1f, ')})`;
@@ -2625,14 +2672,17 @@ export interface PhysicalIndex {
  * (the ADR-0048 overlay key) attributes to a non-tenant column and stays out,
  * exactly as before — loosening this to "any attributable COALESCE" would
  * resurrect the #4884 false-orphan on the overlay indexes.
+ *
+ * The company key part of a `'company'` unique is the second such shape
+ * (ADR-0120 D1, the note of 2026-12-27), on a table with or without a tenant
+ * column: the sync writes `COALESCE(owning_company_id, '__none__')` itself.
  */
 export function isSyncReproducibleIndex(index: PhysicalIndex, tenantField?: string | null): boolean {
   if (index.partial === true) return false;
   const expressions = index.expressions?.length ?? 0;
   if (expressions === 0) return true;
-  if (!tenantField) return false;
   const nullSafe = index.nullSafeColumns ?? [];
-  return nullSafe.length === expressions && nullSafe.every((c) => c === tenantField);
+  return nullSafe.length === expressions && nullSafe.every((c) => c === COMPANY_KEY_COLUMN || (!!tenantField && c === tenantField));
 }
 
 /**
@@ -2676,6 +2726,8 @@ export function isRuntimeManagedIndex(
  *     equivalent on a certified database.
  *   - `unique: true` / `'organization'` with no tenant column → single-column
  *     `(field)`.
+ *   - `unique: 'company'` → `(tenantField, COALESCE(owning_company_id,
+ *     '__none__'), field)`, see {@link companyScopedKey}.
  *
  * The tenant column comes FIRST in the composite so the index also serves the
  * `WHERE tenant = ?` prefix scans every tenant-scoped read issues.
@@ -2688,6 +2740,11 @@ export function uniqueIndexesFromFields(
   const out: ExpectedIndex[] = [];
   for (const [name, field] of Object.entries<any>(fields ?? {})) {
     if (!isUniqueScopeDeclared(field?.unique)) continue;
+    if (isCompanyScopedUnique(field.unique)) {
+      const key = companyScopedKey([name], tenantField);
+      out.push({ name: buildIndexName(table, key.columns, true), unique: true, ...key });
+      continue;
+    }
     // A unique declaration ON the tenant column itself ("one row per tenant")
     // cannot be tenant-scoped — `(organization_id, organization_id)` is not a
     // constraint. Keep it single-column.
@@ -2699,12 +2756,38 @@ export function uniqueIndexesFromFields(
   return out;
 }
 
+/**
+ * The key of a `unique: 'company'` over `listed` (ADR-0120 D1, the note of
+ * 2026-12-27): the organization part, the company part, then the author's
+ * columns. The company part is folded, so the records without a company are one
+ * group. The organization part is plain, as under `'organization'` (ADR-0131
+ * D1), and absent on a table with no tenant column.
+ *
+ * A listed organization or company column stays where the author put it and is
+ * never repeated: a listed `owning_company_id` IS the folded company part. A
+ * company part the author did not list goes right after the organization part.
+ *
+ * The part never falls away, unlike the organization part of S11: on a table
+ * with no `owning_company_id` the key names a column that is not there, so the
+ * index is not built and is reported at `error` as not enforced.
+ */
+function companyScopedKey(
+  listed: readonly string[],
+  tenantField: string | null | undefined,
+): { columns: string[]; nullSafeColumns: string[] } {
+  const columns = tenantField && !listed.includes(tenantField) ? [tenantField, ...listed] : [...listed];
+  if (!columns.includes(COMPANY_KEY_COLUMN)) {
+    columns.splice(tenantField ? columns.indexOf(tenantField) + 1 : 0, 0, COMPANY_KEY_COLUMN);
+  }
+  return { columns, nullSafeColumns: [COMPANY_KEY_COLUMN] };
+}
+
 /** The declared-index shape this module normalizes (spec's `IndexSchema` + the driver-side extras). */
 export interface DeclaredIndexInput {
   name?: string;
   fields?: string[];
-  /** `'organization'` is the ADR-0120 D1 explicit per-organization scope; see {@link isUniqueScopeDeclared}. */
-  unique?: boolean | 'global' | 'organization';
+  /** `'organization'` and `'company'` are ADR-0120 D1's narrower scopes; see {@link isUniqueScopeDeclared}. */
+  unique?: boolean | 'global' | 'organization' | 'company';
   /** Pre-resolved NULL-safe key parts — used by the drift-op apply path, which re-feeds already-normalized shapes. */
   nullSafeColumns?: string[];
 }
@@ -2722,6 +2805,7 @@ export interface DeclaredIndexInput {
  *     listed columns alone, mirroring field-level behavior (S11). A listed
  *     column that IS the tenant column is not prepended again (the
  *     hand-written S6 spelling).
+ *   - `unique: 'company'` → {@link companyScopedKey}.
  *   - An input already carrying `nullSafeColumns` (an op normalized before
  *     ADR-0131 D1) is honoured verbatim.
  */
@@ -2744,6 +2828,8 @@ export function normalizeDeclaredIndex(
     if (nullSafeColumns.length === 0) nullSafeColumns = undefined;
   } else if (idx?.unique === 'organization' && tenantField) {
     columns = listed.includes(tenantField) ? listed : [tenantField, ...listed];
+  } else if (isCompanyScopedUnique(idx?.unique)) {
+    ({ columns, nullSafeColumns } = companyScopedKey(listed, tenantField));
   }
 
   const name =
@@ -3149,8 +3235,15 @@ export interface LegacyUniqueReplacement {
    * UNIQUE guard on {@link legacyColumns} stands beside the index: the narrower
    * index is still the only rule over those rows, so `diffManagedIndexes`
    * accounts for it and offers nothing — neither the replace nor an orphan drop.
+   * The company arm sets it while the table has no company column yet.
    */
   kept?: boolean;
+  /**
+   * Set by the company arm only ({@link companyScopedReplacements}): the
+   * declaration now asks for one holder per company, and {@link legacyColumns}
+   * is the key an organization-wide or installation-wide scope built.
+   */
+  companyScoped?: true;
 }
 
 /**
@@ -3185,7 +3278,7 @@ export function legacyUniqueReplacements(args: {
    */
   physical?: ReadonlyArray<PhysicalIndex>;
 }): LegacyUniqueReplacement[] {
-  const out = tenantScopedLegacyReplacements(args);
+  const out = [...tenantScopedLegacyReplacements(args), ...companyScopedReplacements(args)];
   // One physical index is superseded once: the tenant arms answer first, and
   // the widening arm never claims a name they already claimed.
   const claimed = new Set(out.flatMap((l) => l.legacyNames));
@@ -3194,6 +3287,73 @@ export function legacyUniqueReplacements(args: {
     if (legacyNames.length === 0) continue;
     for (const n of legacyNames) claimed.add(n);
     out.push({ ...l, legacyNames });
+  }
+  return out;
+}
+
+/**
+ * The index an earlier scope of a now `'company'` unique built (ADR-0120 D4,
+ * the note of 2026-12-27): the listed columns alone (`'global'`, or
+ * `'organization'` without a tenant column) and the organization composite.
+ * Two records that collide on the company key collided on either of them, so
+ * the replacement is a relaxation and goes through `replace_unique_index`: not
+ * probed, the new index built first, the old one dropped once the new one is
+ * confirmed present. Until then the old index refuses what the old scope
+ * refused, which is why it must not be left to the orphan arm's opt-in drop.
+ *
+ * Not claimed here:
+ *  - an index the author named: it keeps its name, so `recreate_index` rebuilds
+ *    it, never unattended;
+ *  - an index that lists the company column: its old key held the raw column,
+ *    which exempts a record without a company, so the change tightens it and
+ *    takes the duplicate pre-flight;
+ *  - an index any current declaration asks for.
+ *
+ * While the table has no company column yet the old index is `kept`: it is the
+ * only rule, and the sync that adds the column brings the replacement.
+ */
+function companyScopedReplacements(args: {
+  table: string;
+  fields: Record<string, any>;
+  tenantField: string | null;
+  physicalColumns: Set<string>;
+  declaredIndexes?: DeclaredIndexInput[];
+}): LegacyUniqueReplacement[] {
+  const { table, fields, tenantField, physicalColumns, declaredIndexes } = args;
+  const wanted: Array<{ listed: string[]; replacement: ExpectedIndex; field?: string }> = [];
+  for (const [name, field] of Object.entries<any>(fields ?? {})) {
+    if (!isCompanyScopedUnique(field?.unique)) continue;
+    const key = companyScopedKey([name], tenantField);
+    wanted.push({ listed: [name], field: name, replacement: { name: buildIndexName(table, key.columns, true), unique: true, ...key } });
+  }
+  for (const idx of Array.isArray(declaredIndexes) ? declaredIndexes : []) {
+    if (!isCompanyScopedUnique(idx?.unique) || (typeof idx.name === 'string' && idx.name.trim())) continue;
+    const replacement = normalizeDeclaredIndex(table, idx, tenantField);
+    if (replacement) wanted.push({ listed: replacement.columns.filter((c) => idx.fields!.includes(c)), replacement });
+  }
+  if (wanted.length === 0) return [];
+
+  const current = new Set(declaredIndexSet(args).map((i) => i.name));
+  const out: LegacyUniqueReplacement[] = [];
+  for (const { listed, replacement, field } of wanted) {
+    if (listed.includes(COMPANY_KEY_COLUMN) || !listed.every((c) => physicalColumns.has(c))) continue;
+    const keys = [listed];
+    if (tenantField && !listed.includes(tenantField)) keys.push([tenantField, ...listed]);
+    for (const legacyColumns of keys) {
+      const names = field !== undefined && legacyColumns === listed
+        ? legacyUniqueIndexNames(table, field)
+        : [buildIndexName(table, legacyColumns, true)];
+      const legacyNames = names.filter((n) => !current.has(n));
+      if (legacyNames.length === 0) continue;
+      out.push({
+        column: listed[0]!,
+        legacyColumns,
+        legacyNames,
+        replacement,
+        companyScoped: true,
+        ...(replacement.columns.every((c) => physicalColumns.has(c)) ? {} : { kept: true }),
+      });
+    }
   }
   return out;
 }
@@ -3514,7 +3674,7 @@ export function isManagedIndexName(table: string, index: PhysicalIndex): boolean
 
 /**
  * `UNIQUE (a, b)` vs `(a, b)` — the display form of an index definition. A
- * NULL-safe organization key part (ADR-0120 D3) renders as its COALESCE form
+ * NULL-safe organization or company key part (ADR-0120) renders as its COALESCE form
  * so plan/warn messages describe the constraint that will actually exist.
  */
 export function indexSignature(
@@ -3523,7 +3683,7 @@ export function indexSignature(
   nullSafeColumns?: ReadonlyArray<string> | null,
 ): string {
   const ns = new Set(nullSafeColumns ?? []);
-  const parts = columns.map((c) => (ns.has(c) ? organizationKeyPartSql(c) : c));
+  const parts = columns.map((c) => (ns.has(c) ? nullSafeKeyPartSql(c) : c));
   return `${unique ? 'UNIQUE ' : ''}(${parts.join(', ')})`;
 }
 
@@ -3688,7 +3848,14 @@ function walkManagedIndexes(args: ManagedIndexDiffInput): { drift: ManagedDriftE
       // column, so the identity comparison below already excludes it — stated
       // outright because the exclusion must survive that comparison changing,
       // and because `replace_unique_index` DROPS the legacy name.
-      if (isHashShadowCarrier(p)) return false;
+      // The company arm is the exception: its old key over a long column IS
+      // such a carrier on MySQL, it refuses exactly the rows the new scope
+      // admits, and the replace op collects its shadow with it.
+      if (isHashShadowCarrier(p)) {
+        const key = enforcedIndexKey(p);
+        return l.companyScoped === true && !!p.shadowKey && sameColumns(key.columns, l.legacyColumns)
+          && (key.nullSafeColumns ?? []).every((c) => c === tenantField);
+      }
       if (!sameColumns(p.columns, l.legacyColumns)) return false;
       if ((p.expressions?.length ?? 0) === 0 && (p.nullSafeColumns?.length ?? 0) === 0) return true;
       // [#32164] The widening arm alone also names the narrower key an earlier
@@ -3696,7 +3863,8 @@ function walkManagedIndexes(args: ManagedIndexDiffInput): { drift: ManagedDriftE
       // (ADR-0120 D3: `COALESCE(<tenantField>, '__global__')`, every 18.0
       // organization unique). Same columns, one expression key part, and that
       // part is the tenant column's — nothing else the plainness rule refuses.
-      return l.widenedBy !== undefined && isNullSafeTenantNarrower(p, tenantField);
+      // So does the company arm, for the same released organization composite.
+      return (l.widenedBy !== undefined || l.companyScoped === true) && isNullSafeTenantNarrower(p, tenantField);
     });
     // [#32164] A narrower key a #11627 hash shadow carries (MySQL, MariaDB: the
     // shape a key over a long TEXT column takes) is excluded from `present`
@@ -3714,7 +3882,9 @@ function walkManagedIndexes(args: ManagedIndexDiffInput): { drift: ManagedDriftE
     // skip an unresolved carrier, and would offer it as a destructive
     // `drop_index` (contract review must-fix 1 on #32356). A carrier whose
     // resolved key is some other set of columns is still the orphan arm's.
-    if (l.widenedBy !== undefined) {
+    // The company arm retires a resolved carrier (`present` above), so here it
+    // only accounts for the unreadable one.
+    if (l.widenedBy !== undefined || l.companyScoped === true) {
       for (const n of l.legacyNames) {
         const p = byName.get(n);
         if (!p || !p.unique || !isHashShadowCarrier(p)) continue;
@@ -3744,7 +3914,7 @@ function walkManagedIndexes(args: ManagedIndexDiffInput): { drift: ManagedDriftE
     // refuses. It is KEPT there too: accounted for, never offered, never an
     // orphan — the ownership ceremony that certifies the table is what lets
     // the next plan offer the replace.
-    const nullSafeLegacy = present.some((n) => (byName.get(n)?.nullSafeColumns?.length ?? 0) > 0);
+    const nullSafeLegacy = present.some((n) => (enforcedIndexKey(byName.get(n)!).nullSafeColumns?.length ?? 0) > 0);
     if (nullSafeLegacy && tenantKeyCertified !== true) continue;
     const legacyNullSafe = nullSafeLegacy && tenantField ? [tenantField] : undefined;
     out.push({
@@ -3765,7 +3935,13 @@ function walkManagedIndexes(args: ManagedIndexDiffInput): { drift: ManagedDriftE
         createColumns: l.replacement.columns,
         ...(l.replacement.nullSafeColumns ? { nullSafeColumns: l.replacement.nullSafeColumns } : {}),
       },
-      message: l.widenedBy
+      message: l.companyScoped
+        ? `${table}.${l.legacyColumns.join('+')}: a UNIQUE index (${present.join(', ')}) on ` +
+          `${indexSignature(l.legacyColumns, true, legacyNullSafe)} still enforces the wider scope, but metadata asks for ` +
+          `one holder per company: a second company reusing the value is rejected on insert. Replacing it with ` +
+          `${indexSignature(l.replacement.columns, true, l.replacement.nullSafeColumns)} is a pure relaxation: ` +
+          `run "os migrate apply".`
+        : l.widenedBy
         ? `${table}.${l.legacyColumns.join('+')}: a UNIQUE index (${present.join(', ')}) on ` +
           `${indexSignature(l.legacyColumns, true, legacyNullSafe)} is superseded by the declared ` +
           `${indexSignature(l.replacement.columns, true, l.replacement.nullSafeColumns)}, which adds ` +
@@ -3886,10 +4062,21 @@ function walkManagedIndexes(args: ManagedIndexDiffInput): { drift: ManagedDriftE
       e.unique &&
       p.unique &&
       (e.nullSafeColumns?.length ?? 0) > 0 &&
-      (p.expressions?.length ?? 0) === 0 &&
-      (pk.nullSafeColumns?.length ?? 0) === 0 &&
+      // Fully plain, but for a released organization fold that a certified
+      // table reads as the plain column (ADR-0131 D1).
+      (p.expressions?.length ?? 0) === (p.nullSafeColumns?.length ?? 0) &&
+      (pk.nullSafeColumns ?? []).every((c) => tenantKeyCertified === true && c === tenantField) &&
       p.partial !== true &&
       pk.columns.join(',') === e.columns.join(',');
+    const companyFold = (e.nullSafeColumns ?? []).includes(COMPANY_KEY_COLUMN);
+    const hadCompanyFold = (pk.nullSafeColumns ?? []).includes(COMPANY_KEY_COLUMN);
+    const companyRedefinition = e.unique && p.unique && p.partial !== true && (companyFold || hadCompanyFold);
+    // Two rows that collide on the new key already collided on the old one:
+    // the new key keeps every column of the old and folds none it held raw.
+    const relaxes =
+      companyRedefinition &&
+      pk.columns.every((c) => e.columns.includes(c)) &&
+      (e.nullSafeColumns ?? []).every((c) => !pk.columns.includes(c) || (pk.nullSafeColumns ?? []).includes(c));
     out.push({
       kind: 'index_mismatch',
       remoteName: table,
@@ -3908,6 +4095,9 @@ function walkManagedIndexes(args: ManagedIndexDiffInput): { drift: ManagedDriftE
         unique: e.unique,
         ...(e.nullSafeColumns ? { nullSafeColumns: e.nullSafeColumns } : {}),
         ...(tightenNullSafeOnly ? { tightenNullSafeOnly: true } : {}),
+        ...(companyRedefinition
+          ? { previous: { columns: pk.columns, ...(pk.nullSafeColumns?.length ? { nullSafeColumns: pk.nullSafeColumns } : {}) } }
+          : {}),
       },
       message: uncertifiedTenantKeyOnly
         ? `${table}: index '${e.name}' is ${indexSignature(pk.columns, p.unique, pk.nullSafeColumns)} and metadata declares ` +
@@ -3917,6 +4107,17 @@ function walkManagedIndexes(args: ManagedIndexDiffInput): { drift: ManagedDriftE
           `Run "os migrate organization-ownership": once it certifies the database the two read as one index and this ` +
           `entry is gone. Do not rebuild it with "os migrate apply --allow-destructive", which would drop and re-key ` +
           `the index over rows that may still have no organization.`
+        : companyRedefinition
+        ? `${table}: index '${e.name}' is ${indexSignature(pk.columns, p.unique, pk.nullSafeColumns)} but metadata declares ` +
+          `${indexSignature(e.columns, e.unique, e.nullSafeColumns)}. ` +
+          (relaxes
+            ? 'The change is a relaxation: the old index already refuses every pair of rows the new one would, so no stored row can stop it.' +
+              (hadCompanyFold && !companyFold && e.columns.includes(COMPANY_KEY_COLUMN)
+                ? ' Records without a company are then no longer constrained, because UNIQUE treats NULLs as distinct.'
+                : '')
+            : 'The change is a tightening: whether it can be applied is decided by the duplicate pre-flight probe.') +
+          ' The index keeps its name, so it is dropped before the new one is built' +
+          (tightenNullSafeOnly ? '.' : ', and it is never rebuilt unattended: "os migrate apply --allow-destructive".')
         : tightenNullSafeOnly
         ? `${table}: index '${e.name}' is ${indexSignature(pk.columns, p.unique, pk.nullSafeColumns)} but metadata declares ` +
           `${indexSignature(e.columns, e.unique, e.nullSafeColumns)} (ADR-0120 D3: the organization key part is NULL-safe, ` +

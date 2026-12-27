@@ -76,6 +76,7 @@ import { assertIncrementChange, incrementedNumbers } from './memory-increment.js
 import {
   assertNoUniqueViolation,
   computeAndRecordTenantField,
+  companyUniqueConstraints,
   uniqueConstraintsFromDeclaredIndexes,
   uniqueConstraintsFromFields,
   type MemoryUniqueEnforcement,
@@ -2328,10 +2329,22 @@ export class InMemoryDriver implements IDataDriver {
     // the field-level and declared-index keys of one object cannot disagree
     // about which partition it lives in.
     const tenantField = computeAndRecordTenantField(this.tenantOptOutByObject, object, schema);
+    const company = companyUniqueConstraints(schema, tenantField);
     this.uniqueConstraints.set(object, [
       ...uniqueConstraintsFromFields(schema, tenantField),
       ...uniqueConstraintsFromDeclaredIndexes(schema, tenantField),
+      ...company.enforced,
     ]);
+    // A scope that cannot be kept is said, never replaced by another one.
+    for (const fields of company.unenforced) {
+      this.logger.error(
+        `One holder per company over (${fields.join(', ')}) on '${object}' is NOT enforced: the object has no ` +
+          `'owning_company_id' column. The platform writes a company only on records with a user owner. Declare the ` +
+          `unique 'organization' or 'global' instead.`,
+        undefined,
+        { object, fields },
+      );
+    }
     if (kinds.size > 0) {
       const table = this.db[object];
       for (let i = 0; i < table.length; i++) {
