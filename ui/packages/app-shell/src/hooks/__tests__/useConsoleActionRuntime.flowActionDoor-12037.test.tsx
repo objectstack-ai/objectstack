@@ -25,6 +25,8 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+// Paid during collection, not inside a clocked case (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react';
 import React from 'react';
 

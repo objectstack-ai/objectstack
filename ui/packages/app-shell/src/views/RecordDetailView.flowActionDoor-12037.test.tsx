@@ -28,6 +28,8 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// Paid during collection, not inside a clocked case (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { render, screen, waitFor, act, cleanup, within, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
