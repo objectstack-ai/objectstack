@@ -207,10 +207,11 @@ Open code defines the identity and counts nothing: it caps nothing and refuses n
 - **No elevated run on an account's own say**: an account's start of a flow that runs as the system (`runAs: 'system'`) is refused by default at every door that can start one and admitted only where the action that starts it carries its author's existing `ai.exposed: true` opt-in (`packages/runtime/src/flow-start-admission.ts#flowStartRefusal`; #31874, ruling record `6812617393`), the elevated run keeping `principalKind: 'agent'` on its run facts.
 
   > **Note (2026-12-27, [#43657](https://github.com/objectstack-ai/objectstack/pull/43657)) — the opt-in
-  > gate covers an action's own code too.** The maintainer ruled on 2026-12-23 that what an AI service
-  > account may run is the action author's to decide. An AI service account runs an action whose code
+  > gate covers an action's own code too.** An AI service account runs an action whose code
   > runs on the server — a `script`, a `target` handler or an inline `body`, or an action with no
-  > declared `type` — only where the action declares `ai.exposed: true`; otherwise the call is refused
+  > declared `type` — only where its author opted it into the AI surface: the action declares
+  > `ai.exposed: true`, or a tool record exposes it ([ADR-0109](./0109-ai-tool-authoring-model.md) A10);
+  > otherwise the call is refused
   > before any record is read, naming the declaration to add (`packages/runtime/src/action-dispatch.ts`,
   > `packages/runtime/src/action-execution.ts`). The rule is about the AI service account alone: a
   > person, a person's key, an agent acting for a person and the system principal are unchanged, and a

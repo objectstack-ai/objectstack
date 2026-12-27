@@ -1,6 +1,6 @@
 # ADR-0019: Collapse Approval into Flow — one engine, approval as a durable-pause node
 
-**Status**: Accepted (2026-05-31) — fully implemented (A1–A5) · **Amended** (2026-12-11, #40399 — the approval node restores the pre-submission values when a request is rejected or recalled; in force from the maintainer's merge of the PR that carries it, and built since, by PRs #41023, #41079 and #41111: see the 2026-12-11 amendment below) · **Amended** (2026-12-27, #46263) — two dated notes carried by this record. Under [R8](#r8--beside-adr-0044-the-revise-window): where an object closes on a status field an approval mirrors onto, a newer approval closes an older one — a newer approval decided on the record refuses a further request of the older one; a newer request opened on the same field, decided or not, stops the older approval's own later flow (built by #44682, #44915 and #45271; the maintainer's answers of 2026-12-24 「不再走，平台拦下（推荐）」 and 2026-12-25 「不能，以新审批为准」). Under the 2026-07-28 resume-seam addendum (#3801): whoever continues a paused run supplies only what the waiting step asks for, in data and in route. R8 and the addendum are left as written.
+**Status**: Accepted (2026-05-31) — fully implemented (A1–A5) · **Amended** (2026-12-11, #40399 — the approval node restores the pre-submission values when a request is rejected or recalled; in force from the maintainer's merge of the PR that carries it, and built since, by PRs #41023, #41079 and #41111: see the 2026-12-11 amendment below) · **Amended** (2026-12-27, #46263) — two dated notes carried by this record. Under [R8](#r8--beside-adr-0044-the-revise-window): where an object closes on a status field an approval mirrors onto, a newer approval closes an older one — a newer approval decided on the record refuses a further request of the older one; a newer request opened on the same field since the older approval's outcome was written there, decided or not, stops the older approval's own later flow (built by #44682, #44915 and #45271; the maintainer's answers of 2026-12-24 「不再走,平台拦下(推荐)」 and 2026-12-25 「不能,以新审批为准」). Under the 2026-07-28 resume-seam addendum (#3801): whoever continues a paused run supplies only what the waiting step asks for, in data and in route. R8 and the addendum are left as written.
 **Shares its number with**: [`0019-app-as-consumer-unit`](./0019-app-as-consumer-unit.md) (App as the Consumer-Facing Unit) — an unrelated decision under the same number. Numbers are never reassigned (AGENTS.md Prime Directive 13); cite this record unambiguously as `ADR-0019-approval-as-flow-node`.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0018](./0018-unified-node-action-registry.md) (open action registry — approval becomes a consumer), [ADR-0009](./0009-execution-pinned-metadata.md) (execution pinning — reconcile to one mechanism), [ADR-0012](./0012-notification-platform.md) (outbox / `notify`), [ADR-0010](./0010-nl-to-flow-authoring.md) + [ADR-0011](./0011-actions-as-ai-tools.md) (AI authoring — the design center)
@@ -928,7 +928,7 @@ around the window.
 > `packages/plugins/plugin-approvals/src/approval-late-outcome.integration.test.ts`.
 
 > **Note (2026-12-27, #46263; built by #44682, #44915 and #45271), on the maintainer's answers of 2026-12-24T03:11Z
-> 「不再走，平台拦下（推荐）」 and 2026-12-25T00:10Z 「不能，以新审批为准」 — a newer approval closes an older
+> 「不再走,平台拦下(推荐)」 and 2026-12-25T00:10Z 「不能,以新审批为准」 — a newer approval closes an older
 > one.** Where an object closes on a status field an approval mirrors onto, a newer approval settles
 > what an older one may still do. *Newer* is the approval whose first request opened later. Two rules
 > follow, each with its own test.
@@ -942,9 +942,9 @@ around the window.
 >   status field is not written, and the values the approval changed follow
 >   [R1](#r1--the-rule-and-the-transitions-it-acts-on) (seat, 2026-12-24).
 > - **The flow after an approval goes no further** from a pause once a newer approval *opened* a request
->   on the same field, whatever became of it, where the older approval's own outcome was written on the
->   record as a value the object closes on. This reads the approvals only; what the record holds now does
->   not count. The run
+>   on the same field since the older approval's own outcome was written on the record as a value the
+>   object closes on, whatever became of that request. This reads the approvals only; what the record
+>   holds now does not count. The run
 >   is cancelled, a batch goes on to its next item, the submitter and the administrators are told, and
 >   the record is not written.
 > - **Where the object closes on `rejected` alone**, the flow after an approval that was approved goes
