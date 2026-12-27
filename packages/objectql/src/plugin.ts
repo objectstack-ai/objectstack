@@ -4637,17 +4637,15 @@ export class ObjectQLPlugin implements Plugin {
     };
     try {
       // [#21911, ADR-0096] The explicit system opt-in on all three reads — see
-      // readAuthoredHookRows.
-      let rows: any[] = (await this.ql.find('sys_metadata', {
-        where: { type: 'action', state: 'active' },
+      // readAuthoredHookRows. No read depends on another's answer.
+      const activeRows = async (type: string): Promise<any[]> => (await this.ql!.find('sys_metadata', {
+        where: { type, state: 'active' },
         context: { isSystem: true },
       })) ?? [];
-      if (rows.length === 0) {
-        rows = (await this.ql.find('sys_metadata', {
-          where: { type: 'actions', state: 'active' },
-          context: { isSystem: true },
-        })) ?? [];
-      }
+      const [singular, plural, objectRows] = await Promise.all([
+        activeRows('action'), activeRows('actions'), activeRows('object'),
+      ]);
+      const rows = singular.length > 0 ? singular : plural;
       // [ADR-0131 D6/D7] The environment's rows only — see readAuthoredHookRows.
       const legacy = await this.legacyOrganizationRowIds();
       const actions: any[] = [];
@@ -4664,10 +4662,6 @@ export class ObjectQLPlugin implements Plugin {
       // Embedded shape: authored object rows may carry their own actions.
       // Converting the OBJECT row canonicalizes the embedded actions too —
       // the chain's action walker covers `objects[].actions[]`.
-      const objectRows: any[] = (await this.ql.find('sys_metadata', {
-        where: { type: 'object', state: 'active' },
-        context: { isSystem: true },
-      })) ?? [];
       for (const row of objectRows) {
         if (legacy.has(String(row.id))) continue; // [ADR-0131 D6/D7]
         const obj = parseRow(row, 'object');

@@ -1141,17 +1141,20 @@ export async function sweepDeletedSsoProviderAccess(
     return (providerId: string | undefined) => !!providerId && !before.has(providerId) && !after.has(providerId);
   };
 
-  let removedGrants = 0;
-  if (registered(engine, GRANT_OBJECT)) {
+  const sweepGrants = async (): Promise<number> => {
+    let removedGrants = 0;
+    if (!registered(engine, GRANT_OBJECT)) return removedGrants;
     const markers = [...before].map(ssoGroupProjectionReason);
     const where = { reason: { $startsWith: SSO_GRANT_REASON_HEAD, ...(markers.length > 0 ? { $nin: markers } : {}) } };
     await eachPage(reader, GRANT_OBJECT, where, ['id', 'organization_id', 'reason'], async (page) => {
       const gone = await goneNow();
       removedGrants += await deleteGrants(engine, page.filter((row) => gone(markerProvider(row.reason))));
     });
-  }
-  let revokedSessions = 0;
-  if (registered(engine, SESSION_OBJECT)) {
+    return removedGrants;
+  };
+  const sweepSessions = async (): Promise<number> => {
+    let revokedSessions = 0;
+    if (!registered(engine, SESSION_OBJECT)) return revokedSessions;
     const where = {
       [SESSION_SSO_PROVIDER_FIELD]: { $null: false, ...(before.size > 0 ? { $nin: [...before] } : {}) },
       revoked_at: { $null: true },
@@ -1160,7 +1163,10 @@ export async function sweepDeletedSsoProviderAccess(
       const gone = await goneNow();
       revokedSessions += await revokeSessions(engine, page.filter((row) => gone(text(row[SESSION_SSO_PROVIDER_FIELD]))), now);
     });
-  }
+    return revokedSessions;
+  };
+  // Two tables, side by side: a start waits for this.
+  const [removedGrants, revokedSessions] = await Promise.all([sweepGrants(), sweepSessions()]);
   return { removedGrants, revokedSessions };
 }
 

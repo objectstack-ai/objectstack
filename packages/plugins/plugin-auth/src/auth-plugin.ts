@@ -2035,20 +2035,18 @@ export class AuthPlugin implements Plugin {
       let ql: DevSeedRetirementEngine | undefined;
       try { ql = ctx.getService<DevSeedRetirementEngine>('objectql'); } catch { ql = undefined; }
       const authManager = this.authManager;
-      await retireDevSeedCredentials({
-        engine: ql,
-        authContext: async () => (authManager ? await authManager.getAuthContext() : undefined),
-        logger: ctx.logger,
-      });
-    });
-
-    // Sessions opened as another user before this release end at upgrade:
-    // on `kernel:ready`, so it has settled before the socket opens. Never
-    // fails the boot (`opened-as-sessions-end-at-upgrade.ts`).
-    ctx.hook('kernel:ready', async () => {
-      let ql: OpenedAsUpgradeEngine | undefined;
-      try { ql = ctx.getService<OpenedAsUpgradeEngine>('objectql'); } catch { ql = undefined; }
-      await endOpenedAsSessionsAtUpgrade({ engine: ql, logger: ctx.logger });
+      // Sessions opened as another user before this release end at upgrade, in
+      // the same hook: [#46223] neither needs the other's answer, so the boot waits
+      // for both at once. That one never fails the boot
+      // (`opened-as-sessions-end-at-upgrade.ts`).
+      await Promise.all([
+        retireDevSeedCredentials({
+          engine: ql,
+          authContext: async () => (authManager ? await authManager.getAuthContext() : undefined),
+          logger: ctx.logger,
+        }),
+        endOpenedAsSessionsAtUpgrade({ engine: ql as OpenedAsUpgradeEngine | undefined, logger: ctx.logger }),
+      ]);
     });
 
     // Dev-only: provision a known, loginable platform admin on an empty DB.
@@ -2570,9 +2568,14 @@ export class AuthPlugin implements Plugin {
           packageId: IDP_GROUP_MAPPING_MATCH_PACKAGE_ID,
           logger: ctx.logger,
         });
-        try {
-          await refreshAllMappingMatches(engine);
-        } catch (e) {
+        // [#46223] That pass and the next judge different columns and neither needs the
+        // other's answer, so the boot waits for both at once.
+        const [matches, projected] = await Promise.allSettled([
+          refreshAllMappingMatches(engine),
+          nameProjectedPermissionSets(engine),
+        ]);
+        if (matches.status === 'rejected') {
+          const e: unknown = matches.reason;
           ctx.logger.error(
             '[auth] re-judging which IdP group mappings match a current SCIM group FAILED at boot, so a mapping '
               + 'saved before match_status existed may read empty, and one whose group moved below the engine may '
@@ -2583,9 +2586,8 @@ export class AuthPlugin implements Plugin {
         }
         // A SCIM projection record names the permission set it stands for. One
         // written before #43518 holds its group mapping's id, renamed here.
-        try {
-          await nameProjectedPermissionSets(engine);
-        } catch (e) {
+        if (projected.status === 'rejected') {
+          const e: unknown = projected.reason;
           ctx.logger.error(
             '[auth] naming the permission set in SCIM projection records that still hold a group mapping id FAILED at '
               + 'boot, so those records show the id (it never changes a grant). Each heals on the next push of its '

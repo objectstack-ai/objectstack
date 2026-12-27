@@ -1351,14 +1351,17 @@ export class SharingRuleService implements ISharingRuleService {
     if (filter.recipientType) where.recipient_type = filter.recipientType;
     const ids = filter.recipientIds ? [...filter.recipientIds] : null;
     if (ids?.length === 0) return [];
-    const out: SharingRuleRow[] = [];
-    const CHUNK = 200;
-    for (let i = 0; i < (ids?.length ?? 1); i += CHUNK) {
-      const chunk = ids ? { ...where, recipient_id: { $in: ids.slice(i, i + CHUNK) } } : where;
-      const rows = await this.readEveryRow('sys_sharing_rule', this.adminOrgScope(chunk, context), RULE_ROW_FIELDS);
-      out.push(...rows.map(rowFromRule));
-    }
-    return [...out, ...await this.declaredRules(context, filter)].sort(byName);
+    const stored = async (): Promise<SharingRuleRow[]> => {
+      const out: SharingRuleRow[] = [];
+      const CHUNK = 200;
+      for (let i = 0; i < (ids?.length ?? 1); i += CHUNK) {
+        const chunk = ids ? { ...where, recipient_id: { $in: ids.slice(i, i + CHUNK) } } : where;
+        const rows = await this.readEveryRow('sys_sharing_rule', this.adminOrgScope(chunk, context), RULE_ROW_FIELDS);
+        out.push(...rows.map(rowFromRule));
+      }
+      return out;
+    };
+    return (await Promise.all([stored(), this.declaredRules(context, filter)])).flat().sort(byName);
   }
 
   /**
@@ -1403,13 +1406,17 @@ export class SharingRuleService implements ISharingRuleService {
     if (rules.length === 0 || scopes.length === 0) return [];
     // [ADR-0131 D6 regime C] A declared rule the activation ledger switches off
     // is served nowhere: the row is deployment-level, so it covers every scope.
-    const off = await this.readSwitchedOffDeclaredRules(rules.map((r) => r.name), onFailedLedgerRead);
+    // And every holder: one this read misses leaves the declaration granting
+    // beside its row. Read together: neither answer decides what the other asks.
+    const names = rules.map((r) => r.name);
+    const [off, holders] = await Promise.all([
+      this.readSwitchedOffDeclaredRules(names, onFailedLedgerRead),
+      this.readEveryRow('sys_sharing_rule', { name: { $in: names } }, ['id', 'name', 'organization_id']),
+    ]);
     if (off.size > 0) rules = rules.filter((r) => !off.has(r.name));
     if (rules.length === 0) return [];
 
     const single = this.declaredScopes?.includes(DEPLOYMENT_WIDE_SCOPE) === true;
-    // Every holder: one this read misses leaves the declaration granting beside its row.
-    const holders = await this.readEveryRow('sys_sharing_rule', { name: { $in: rules.map((r) => r.name) } }, ['id', 'name', 'organization_id']);
     const held = new Set<string>();
     for (const row of holders) {
       held.add(single ? String(row.name) : `${String(row.name)}::${String(row.organization_id)}`);
@@ -2222,9 +2229,13 @@ export class SharingRuleService implements ISharingRuleService {
   async sweepOrphanedRuleGrants(): Promise<number> {
     const port = this.systemReadPort();
     const live = new Set<string>();
-    for await (const page of keysetPages(port, 'sys_sharing_rule', {}, ['id'])) {
-      for (const r of page) live.add(String(r.id));
-    }
+    const readStored = async (): Promise<void> => {
+      for await (const page of keysetPages(port, 'sys_sharing_rule', {}, ['id'])) {
+        for (const r of page) live.add(String(r.id));
+      }
+    };
+    // Both before the grants are read: a rule made in between is live, not an orphan's.
+    const [declared] = await Promise.all([this.declaredRules(SYSTEM_CTX, {}), readStored()]);
     // [ADR-0131 D2] A declared rule's grants carry its NAME, and they are live
     // exactly where it is served: deployment-wide (every organization's
     // records — {@link DeploymentWideSharingRule}) under `single`, its
@@ -2232,7 +2243,7 @@ export class SharingRuleService implements ISharingRuleService {
     // code, or answered in an organization by a row of its name, leaves grants
     // no projection claims — swept here.
     const liveDeclared = new Map<string, Set<string>>();
-    for (const rule of await this.declaredRules(SYSTEM_CTX, {})) {
+    for (const rule of declared) {
       if (isDeploymentWideSharingRule(rule)) live.add(rule.id);
       else liveDeclared.set(rule.id, (liveDeclared.get(rule.id) ?? new Set<string>()).add(String(rule.organization_id)));
     }
