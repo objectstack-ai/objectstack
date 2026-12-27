@@ -43,8 +43,9 @@ import {
   type BlockTypeId,
 } from './block-types.js';
 import { parsePath, hopsToPath, getByPath, setByPath } from '../inspectors/PageBlockInspector.js';
-import { SchemaRenderer, PreviewModeProvider, RecordContextProvider } from '@object-ui/react';
+import { SchemaRenderer, RecordContextProvider } from '@object-ui/react';
 import { PreviewErrorBoundary } from './PreviewShell.js';
+import { ReadOnlyPreview } from './ReadOnlyPreview.js';
 import { isOverlayFormType } from './form-preview.js';
 import { t as tr, tFormat } from '../i18n.js';
 
@@ -175,11 +176,11 @@ function BlockLivePreview({
       {inView ? (
         <BoundToSampleRecord>
           <PreviewErrorBoundary fallbackHint={tFormat('engine.pageBlockCanvas.renderFailed', locale, { type: typeStr })}>
-            <PreviewModeProvider>
+            <ReadOnlyPreview locale={locale}>
               <React.Suspense fallback={<BlockPreviewPending />}>
                 <SchemaRenderer schema={toCanvasSchema(drawn) as never} />
               </React.Suspense>
-            </PreviewModeProvider>
+            </ReadOnlyPreview>
           </PreviewErrorBoundary>
         </BoundToSampleRecord>
       ) : (

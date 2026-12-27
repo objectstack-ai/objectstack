@@ -508,6 +508,14 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    */
   rowOpensRecord?: boolean;
   /**
+   * The host draws this list as a preview and turned editing off itself, on a
+   * view that allows it. A cell then says it is a preview; without this it
+   * would say the view turned editing off, which its author never did.
+   *
+   * A HOST prop, never a schema key.
+   */
+  editingHeld?: boolean;
+  /**
    * [objectstack#35684] The select-first cell model, as the HOST that owns
    * the page asks for it (the list page does). `true` ⇒ a click selects a
    * cell and never edits it or opens the record; double-click, Enter, F2 or
@@ -1058,6 +1066,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   hostCells,
   rowTint,
   rowOpensRecord,
+  editingHeld,
   cellSelection: cellSelectionProp,
   headerMenu: hostHeaderMenu,
   onColumnHide: hostOnColumnHide,
@@ -1757,6 +1766,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             scope: cellLockScope,
             fieldWritable: !objectName || resolveFieldAffordance('listInlineEdit', perms, objectName, columnKey),
             gridEditable,
+            editingHeld,
             objectEditable: objectInlineEditable,
             canUpdate: resolveAffordanceGrant('listInlineEdit', {
               objectSchema: objectSchema as SchemaLike | null | undefined,
@@ -1840,7 +1850,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       }
     : null), [
     hostCellSelection, opensReferencedRecords, savesRanges, objectFields, objectSchema, objectName, perms,
-    gridEditable, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, tRange, leaveHeldRows, cellLockScope,
+    gridEditable, editingHeld, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, tRange, leaveHeldRows, cellLockScope,
   ]);
   /** A state-machine field's value as the reader sees it. */
   function stateValueLabel(columnKey: string, value: unknown): string {
