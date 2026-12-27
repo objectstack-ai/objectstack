@@ -83,6 +83,15 @@
  * records ({@link judgedOnOtherRecords}), or with a condition on one
  * ({@link readsRelated}): each entry must find what the earlier ones wrote,
  * their roll-ups included.
+ *
+ * ## In a transaction that is already open
+ *
+ * A refused entry leaves the earlier ones written there, and the caller decides.
+ * Not where a hook on the object's updates asks with `requireTransaction:
+ * 'savepoint'` (ADR-0172 D2): then the whole call runs in one savepoint, and a
+ * refused entry undoes every entry. The entries open none themselves
+ * ({@link inTheUnitOfTheCall}): they are open at once, and a driver has one
+ * savepoint of a handle open at a time.
  */
 
 import type { EngineUpdateEachEntry, EngineUpdateEachResult, IDataDriver } from '@objectstack/spec/contracts';
@@ -291,21 +300,37 @@ export async function updateEach(
   const fields = host.getSchema(object)?.fields ?? {};
   const joins = !judgedOnOtherRecords(host, rollUps, object) && !entries.some((entry) => readsRelated(entry.where, fields))
     && driver.supports?.lockRows === true && typeof driver.updateMany === 'function' && !isExternalDriverFloor(driver);
+  const own = host.opensAfterAbortUnit('afterUpdate', object, context);
+  const inSavepoint = typeof own === 'object' ? own.around() : undefined;
+  const entryHost = typeof own === 'object' ? inTheUnitOfTheCall(host) : host;
   const run = async (inContext: ExecutionContext | undefined, inTransaction: boolean): Promise<Outcome> => {
     const outcome: Outcome = { unchanged: [], stale: [] };
-    if (inTransaction && joins && entries.length > 1) await runJoined(host, driver, object, entries, inContext, outcome);
-    else await runOneByOne(host, object, entries, inContext, outcome);
+    if (inTransaction && joins && entries.length > 1) await runJoined(entryHost, driver, object, entries, inContext, outcome);
+    else await runOneByOne(entryHost, object, entries, inContext, outcome);
     return outcome;
   };
   const defaultDriver = unit.defaultDriver ? unit.drivers.get(unit.defaultDriver) : undefined;
   const opens = !open && driver === defaultDriver && driverSupportsTransactions(defaultDriver);
+  // The open transaction may be another datasource's: then none holds these rows.
+  const runWhereItIs = () => run(context, open && host.buildDriverOptions(object, context)?.transaction !== undefined);
   const { unchanged, stale } = opens
     ? await engine.transaction((inContext: ExecutionContext) => run(inContext, true), context)
-    // The open transaction may be another datasource's: then none holds these rows.
-    : await run(context, open && host.buildDriverOptions(object, context)?.transaction !== undefined);
+    : await (inSavepoint ? inSavepoint(runWhereItIs) : runWhereItIs());
   const answer: EngineUpdateEachResult = { changed: entries.length - unchanged.length, unchanged };
   if (stale.length > 0) throw new SummaryRecomputeError(stale, answer);
   return answer;
+}
+
+/** `host` for the entries of a call that is in one unit already: an entry asks for no savepoint of its own. */
+function inTheUnitOfTheCall(host: UpdateHost): UpdateHost {
+  return Object.create(host, {
+    opensAfterAbortUnit: {
+      value: (...asked: Parameters<UpdateHost['opensAfterAbortUnit']>) => {
+        const own = host.opensAfterAbortUnit(...asked);
+        return typeof own === 'object' ? false : own;
+      },
+    },
+  }) as UpdateHost;
 }
 
 /** Every entry as the ordinary conditional update it stands for. `first` is the position of `entries[0]` in the call. */

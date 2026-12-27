@@ -109,6 +109,42 @@ export interface DriverIncrement {
  */
 export type DriverRowHold = 'keep' | 'change' | 'remove';
 
+/**
+ * How {@link IDataDriver.objectLockFor} takes the lock of an object. Any number
+ * of transactions hold it `shared` at the same time. `exclusive` is held alone:
+ * it waits for every other holder, and every other request waits for it.
+ */
+export type DriverObjectLockMode = 'shared' | 'exclusive';
+
+/** One request for the lock of an object. */
+export interface DriverObjectLockRequest {
+  mode: DriverObjectLockMode;
+  /** The open transaction that takes the lock and holds it to its end. */
+  transaction: unknown;
+  /**
+   * How long to wait for the lock, in milliseconds. `0` asks without waiting, and
+   * the answer may then be that it was not had. Any other wait that ends without
+   * the lock throws `LOCK_CONFLICT` (409).
+   */
+  waitMs: number;
+}
+
+/**
+ * The answer to a {@link DriverObjectLockRequest}.
+ *
+ * - `held`: the transaction holds the lock. `isolationLevel` is the level it
+ *   runs at. What another holder committed before is seen by a later statement
+ *   of this transaction at `read_committed` alone, so a caller that reads after
+ *   the lock must look at it.
+ * - `not-needed`: this database keeps the writers in order without a lock, and
+ *   none was taken.
+ * - `not-had`: somebody else holds it, or waits for it. Only for `waitMs: 0`.
+ */
+export type DriverObjectLockAnswer =
+  | { readonly lock: 'held'; readonly isolationLevel: IsolationLevel }
+  | { readonly lock: 'not-needed' }
+  | { readonly lock: 'not-had' };
+
 /** What {@link IDataDriver.incrementById} writes on one row, in one statement. */
 export interface DriverIncrementChange {
   /** The number fields to change, each by its amount. At least one. */
@@ -443,6 +479,34 @@ export interface IDataDriver {
     object: string,
     hold: DriverRowHold,
   ): ((query: DriverQuery, options: DriverOptions) => Promise<Record<string, unknown>[]>) | undefined;
+
+  /**
+   * A lock that is named by `object` and held by a transaction to its end, to
+   * keep two kinds of writers in order where no row stands for both (ADR-0172
+   * D2). A record write takes it `shared` before it reads the sharing rules of
+   * its object, and a write of such a rule takes it `exclusive`. When both have
+   * committed, one of them has seen the other.
+   *
+   * It locks no row and no table: a writer that does not ask is not stopped. The
+   * name is all that counts, and every process on one database, of whatever
+   * release, must make the same lock of the same name.
+   *
+   * - **Inside a transaction only.** A request without one is refused
+   *   (`PRECONDITION_REQUIRED` / 428). Rolling back a savepoint in which it was
+   *   taken may give it up or keep it, depending on the database.
+   * - **Served in turn.** A request waits for the holders and for those that
+   *   asked before it, and for none that asks later, so a stream of `shared`
+   *   requests does not keep an `exclusive` one waiting for good. A transaction
+   *   that holds the lock has it again at once.
+   * - **Two statements.** What the lock protects is read in a statement sent
+   *   after the answer. Asked for in one statement with the lock, a read answers
+   *   from before the wait.
+   *
+   * **`undefined`, or no such member, means that this database cannot keep the
+   * order**, and the caller must not serve what depends on it. A database that
+   * keeps it without a lock says so in its answer (`not-needed`).
+   */
+  objectLockFor?(object: string): ((request: DriverObjectLockRequest) => Promise<DriverObjectLockAnswer>) | undefined;
 
   /** Delete multiple records matching a query (optional) */
   deleteMany?(object: string, query: DriverQuery, options?: DriverOptions): Promise<number>;

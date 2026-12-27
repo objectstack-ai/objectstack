@@ -534,7 +534,8 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              * It covers every insert, update and delete of an object the hook
              * is registered for: one record, a list of records, and a write by
              * condition. A write inside a transaction that is already open
-             * joins it, and rolls back with it. A write to an object the hook
+             * joins it, and rolls back with it (`'savepoint'`, below, asks for
+             * more). A write to an object the hook
              * is not registered for opens none. A hook without `object` is
              * registered for every object, and so refuses every write no
              * transaction can cover.
@@ -551,11 +552,30 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              *
              * An `async` hook runs after the commit, as it does everywhere.
              *
+             * **`'savepoint'`** (ADR-0172 D2) asks for the same transaction,
+             * and says what happens inside one that is already open: the write
+             * and all its hooks run in ONE savepoint of it. If the write fails,
+             * by a hook that throws or in any other way, it is undone alone,
+             * also when the caller catches the error and commits. What it left
+             * for the commit is dropped with it: an `async` hook, a flow, a
+             * signal to a dispatcher. A list of updates in one call
+             * (`updateEach`) runs in one savepoint as a whole.
+             *
+             * A transaction whose handle takes no savepoint (the in-memory
+             * driver's, MongoDB's) refuses such a write with
+             * `ERR_TRANSACTION_UNSUPPORTED`, before anything is written.
+             * {@link canRequireTransaction} does not tell: it answers for a
+             * write that opens its own transaction.
+             *
+             * One hook that asks with `'savepoint'` decides for every write of
+             * its verb to the object. Every other hook of that write is then
+             * undone with it as well.
+             *
              * NOT mirrored onto the authorable `HookSchema`: the consumer is
              * plugin code, and a metadata hook that can stop the write already
              * runs in its transaction.
              */
-            requireTransaction?: boolean;
+            requireTransaction?: boolean | 'savepoint';
         },
     ): void;
     /**

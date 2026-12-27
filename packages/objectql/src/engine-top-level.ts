@@ -3839,7 +3839,7 @@ export interface HookEntry {
    * `IObjectQLEngine.registerHook` and `hook-write-unit.ts`. Valid on the six
    * write events only.
    */
-  requireTransaction?: boolean;
+  requireTransaction?: boolean | 'savepoint';
   /**
    * Original metadata-form `Hook` definition this entry was bound from
    * (when registered via `bindHooksToEngine`). Pure code-paths that call

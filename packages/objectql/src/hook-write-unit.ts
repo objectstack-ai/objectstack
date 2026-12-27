@@ -33,6 +33,12 @@
  *
  * Units opened for any other reason (a caller's `transaction()`, a metadata
  * hook that can abort) are as they were: no savepoint.
+ *
+ * ## `'savepoint'`: undone alone inside an open transaction
+ *
+ * With that value the hook asks for the same unit, and where a transaction is
+ * already open for ONE savepoint around the write and all its hooks
+ * (`write-savepoint.ts`, ADR-0172 D2). The hook bodies get none of their own for it.
  */
 
 import { driverSupportsTransactions } from '@objectstack/spec/data';
@@ -41,6 +47,7 @@ import type { HookEntry } from './engine-top-level.js';
 import { hookMatchesObject } from './engine-top-level.js';
 import { runInSavepoint, savepointOnceWriting } from './open-transaction.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
+import type { WriteSavepoint } from './write-savepoint.js';
 import type { ObjectQL } from './engine.js';
 
 /** The events of a write: those a unit around the write surrounds. */
@@ -51,9 +58,11 @@ const WRITE_EVENTS = [
 /**
  * Why the write door opens a unit of its own: `'abort'` for a metadata hook
  * that can abort or write early (#22782, #34412), `'required'` for a hook that
- * asked. `false`: it opens none.
+ * asked. A {@link WriteSavepoint} for one that asked with `'savepoint'`: a unit
+ * as for `'required'`, or a savepoint of the transaction that is open. `false`:
+ * it opens none.
  */
-export type OwnWriteUnit = false | 'abort' | 'required';
+export type OwnWriteUnit = false | 'abort' | 'required' | WriteSavepoint;
 
 /**
  * The driver's mark on the error of a savepoint it rolled back because the body
@@ -82,7 +91,13 @@ interface UnitHost {
  * an event a plugin dispatches itself. Registered there it would promise
  * something the engine does not do (ADR-0078).
  */
-export function assertValidRequireTransaction(requireTransaction: boolean | undefined, event: string): void {
+export function assertValidRequireTransaction(requireTransaction: unknown, event: string): void {
+  if (requireTransaction !== undefined && typeof requireTransaction !== 'boolean' && requireTransaction !== 'savepoint') {
+    throw new Error(
+      `[ObjectQL] Hook '${event}' declares \`requireTransaction: ${JSON.stringify(requireTransaction)}\`. It takes `
+      + "`true`, `false` or `'savepoint'`.",
+    );
+  }
   if (!requireTransaction || (WRITE_EVENTS as readonly string[]).includes(event)) return;
   throw new Error(
     `[ObjectQL] Hook '${event}' declares \`requireTransaction\`, which only a write can give: `
@@ -91,14 +106,21 @@ export function assertValidRequireTransaction(requireTransaction: boolean | unde
   );
 }
 
-/** Does a hook on this verb of `object` ask for the unit? */
+/** Does a hook on this verb of `object` ask for the unit, and one of them with `'savepoint'`? */
 export function asksForUnit(
   host: Pick<UnitHost, 'hooks'>,
   events: readonly string[],
   object: string,
-): boolean {
-  return events.some((event) =>
-    (host.hooks.get(event) ?? []).some((entry: HookEntry) => entry.requireTransaction === true && hookMatchesObject(entry, object)));
+): boolean | 'savepoint' {
+  let asked: boolean | 'savepoint' = false;
+  for (const event of events) {
+    for (const entry of (host.hooks.get(event) ?? []) as HookEntry[]) {
+      if (!entry.requireTransaction || !hookMatchesObject(entry, object)) continue;
+      if (entry.requireTransaction === 'savepoint') return 'savepoint';
+      asked = true;
+    }
+  }
+  return asked;
 }
 
 /** Can the engine open a unit that covers a write to `object`? The body of `ObjectQL#canRequireTransaction`. */

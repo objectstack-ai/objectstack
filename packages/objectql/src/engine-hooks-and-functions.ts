@@ -67,6 +67,7 @@ import type { FunctionEntry, FunctionRegistrationOptions, HookEntry, HookHandler
 import {
   asksForUnit, assertValidRequireTransaction, canOpenUnitFor, refuseUncoveredWrite, runHandlerInUnit, type OwnWriteUnit,
 } from './hook-write-unit.js';
+import { WriteSavepoint } from './write-savepoint.js';
 import { handlerOwnerPackageId } from './bare-name-one-holder.js';
 import type { ObjectQL } from './engine.js';
 
@@ -543,12 +544,21 @@ export class HooksAndFunctionsFacet {
    * its object runs in a unit, `skipAutomations` included, because that switch
    * leaves code hooks running. An open unit is joined; a write no unit can cover
    * is refused here (`hook-write-unit.ts`).
+   *
+   * [ADR-0172 D2] Asked with `'savepoint'`, an open unit is not simply joined:
+   * the write runs in one savepoint of it, and is refused here where it takes
+   * none (`write-savepoint.ts`).
    */
-  static opensAfterAbortUnit(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'transactionCoversDriverFor' | 'txStore'>, event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined): OwnWriteUnit {
+  static opensAfterAbortUnit(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'facade' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'transactionCoversDriverFor' | 'txStore'>, event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined): OwnWriteUnit {
     const threaded = context?.transaction;
     const open = threaded !== undefined && !this.isClosedUnitHandle(threaded) ? threaded : this.txStore.getStore()?.transaction;
     const required = asksForUnit(this, [BEFORE_EVENT_OF[event], event], object);
     if (required) refuseUncoveredWrite(this, object, open);
+    if (required === 'savepoint') {
+      const savepoint = new WriteSavepoint(this.facade, object, threaded);
+      savepoint.refuseWhereNoneCanBeOpened();
+      return savepoint;
+    }
     if (open !== undefined) return false;
     if (required) return 'required';
     if ((context as { skipAutomations?: unknown } | undefined)?.skipAutomations) return false;

@@ -102,4 +102,6 @@ export const REMOTE_UNIT_ANSWERS = {
   jsonColumnFieldClass: 'sends-nothing',
   // [#44795] Answers `undefined`: a face without row locks holds no row.
   rowHoldFor: 'sends-nothing',
+  // [ADR-0172 D2] Answers `undefined`: a face that cannot skip a held row promises no lock.
+  objectLockFor: 'sends-nothing',
 } as const satisfies Record<keyof SqlDriver | 'syncSchemasBatch', RemoteUnitAnswer>;
