@@ -1758,7 +1758,8 @@ export function buildApiActionRequest(
                 `(\`\${ctx.browserTimeZone}\`), and this request carried none. The Console sends the zone with every ` +
                 `action. If you ran this in the Console, your browser reported no named time zone: choose one, such ` +
                 `as \`Asia/Singapore\`, in the settings of your device. If you called the API or the SDK, send it as ` +
-                `\`browserTimeZone\`. The request was not sent.`,
+                `\`browserTimeZone\`. Over MCP it cannot be sent: leave this action to a person in the Console. The ` +
+                `request was not sent.`,
         };
     }
     if (/\$\{[\w.]+\}|\{\{/.test(path)) {

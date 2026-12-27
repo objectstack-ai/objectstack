@@ -78,6 +78,11 @@ const VARIANT_MAP: Record<NonNullable<MetadataTypeAction['variant']>, React.Comp
  * Substitute `${ctx.X}` / `${param.X}` tokens in an action target. Values are
  * `encodeURIComponent`'d — opaque ids in a path segment (datasource name) are
  * the only use today, and encoding is the correct behaviour for those.
+ *
+ * `${ctx.apiBase}` and `${ctx.origin}` at the head of the target are the one
+ * exception: there they are the address itself, and an encoded `https://` is no
+ * longer an address. Anywhere else (a return address in the query) they are
+ * encoded like every other value.
  */
 function interpolateTarget(
   target: string,
@@ -85,12 +90,14 @@ function interpolateTarget(
   params: Record<string, unknown>,
 ): string {
   if (target.indexOf('${') === -1) return target;
-  return target.replace(/\$\{(param|ctx)\.([\w.]+)\}/g, (_m, scope: string, path: string) => {
+  return target.replace(/\$\{(param|ctx)\.([\w.]+)\}/g, (_m, scope: string, path: string, offset: number) => {
     const root = scope === 'param' ? params : ctx;
     const value = path
       .split('.')
       .reduce<unknown>((o, k) => (o == null ? undefined : (o as Record<string, unknown>)[k]), root);
-    return value == null ? '' : encodeURIComponent(String(value));
+    if (value == null) return '';
+    const isAddress = offset === 0 && scope === 'ctx' && (path === 'apiBase' || path === 'origin');
+    return isAddress ? String(value) : encodeURIComponent(String(value));
   });
 }
 
@@ -202,7 +209,7 @@ export function MetadataTypeActions({ entry, location, recordId, onAfter }: Meta
 
     // Split SPA + backend dev: promote same-origin `/api/...` paths to the
     // backend origin so the request (and its auth cookie) reaches :3000.
-    const apiBase = ((import.meta as { env?: Record<string, string> }).env?.VITE_SERVER_URL || '').replace(/\/+$/, '');
+    const apiBase = (import.meta.env.VITE_SERVER_URL || '').replace(/\/+$/, '');
     // The members the console's action runner fills on a record page
     // (`ActionRunner.buildInterpolationContext`), but `record` and `selection`:
     // a metadata item is neither. A missing one is an empty value.
@@ -214,13 +221,16 @@ export function MetadataTypeActions({ entry, location, recordId, onAfter }: Meta
       org: actionContextOrg(activeOrganization),
       browserTimeZone: readBrowserTimeZone(),
     };
-    const resolved = interpolateTarget(action.target ?? '', ctx, params);
+    const target = action.target ?? '';
+    const resolved = interpolateTarget(target, ctx, params);
     if (!resolved) {
       toast.error(tFormat('engine.typeAction.noTarget', locale, { action: title }));
       return;
     }
 
-    const url = /^https?:\/\//i.test(resolved) ? resolved : `${apiBase}${resolved}`;
+    // A target that starts with `${ctx.apiBase}` carries the backend origin already.
+    const hasBase = target.startsWith('${ctx.apiBase}') || /^https?:\/\//i.test(resolved);
+    const url = hasBase ? resolved : `${apiBase}${resolved}`;
     const method = (action.method || 'POST').toUpperCase();
 
     setBusy(action.name);

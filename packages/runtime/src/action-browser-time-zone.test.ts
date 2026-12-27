@@ -30,6 +30,7 @@ describe('buildApiActionRequest — `${ctx.browserTimeZone}` (#41301)', () => {
         // [#41475] A person who pressed the button in the Console is told what
         // to do there, never to go to the Console.
         expect(message).toContain('your browser reported no named time zone');
+        expect(message).toContain('Over MCP it cannot be sent: leave this action to a person in the Console');
         expect(message).toContain('send it as `browserTimeZone`');
         expect(message).not.toContain('from the console');
     });
