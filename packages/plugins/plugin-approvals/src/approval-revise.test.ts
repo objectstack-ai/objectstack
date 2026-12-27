@@ -71,8 +71,8 @@ function makeFakeEngine() {
       return out.map(r => ({ ...r }));
     },
     async insert(object: string, data: any) {
-      rows(object).push({ ...data });
-      return { ...data };
+      for (const row of [data].flat()) rows(object).push({ ...row });
+      return Array.isArray(data) ? data.map((row) => ({ ...row })) : { ...data };
     },
     async update(object: string, idOrData: any) {
       const row = rows(object).find(r => r.id === idOrData.id);

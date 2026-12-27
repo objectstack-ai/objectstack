@@ -48,7 +48,7 @@ function makeEngine(seed: Record<string, Row[]> = {}) {
     async find(object: string, options?: any) {
       return ensure(object).filter((r) => matches(r, options?.filter ?? options?.where));
     },
-    async insert(object: string, data: Row) { ensure(object).push({ ...data }); return { ...data }; },
+    async insert(object: string, data: any) { for (const row of [data].flat()) ensure(object).push({ ...row }); return Array.isArray(data) ? data.map((row) => ({ ...row })) : { ...data }; },
     async update(_o: string, _w: any, _d: any) { return {}; },
     async delete() { return {}; },
     async count(object: string) { return ensure(object).length; },

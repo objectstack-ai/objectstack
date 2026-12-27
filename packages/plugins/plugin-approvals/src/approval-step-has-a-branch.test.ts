@@ -53,7 +53,7 @@ function makeFakeEngine() {
       const start = opts.offset ?? 0;
       return out.slice(start, typeof opts.limit === 'number' ? start + opts.limit : undefined).map((r) => ({ ...r }));
     },
-    async insert(object: string, data: any) { rows(object).push({ ...data }); return { ...data }; },
+    async insert(object: string, data: any) { for (const row of [data].flat()) rows(object).push({ ...row }); return Array.isArray(data) ? data.map((row) => ({ ...row })) : { ...data }; },
     async update(object: string, data: any, options?: any) {
       const dispatch = assertEngineUpdateDispatch(data, options);
       const hit = rows(object).filter((r) => (dispatch.kind === 'multi' ? matches(r, options?.where) : r.id === dispatch.id));

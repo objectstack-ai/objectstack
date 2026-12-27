@@ -151,6 +151,8 @@ export class ApprovalNotifier {
     dedupKey?: string;
     source?: { object: string; id: string };
     actorContext?: ExecutionContext;
+    /** `record`: the record the notice is about, where the caller holds it (`ApprovalDisplay.subjectNamesFor`). */
+    about?: { readonly record?: unknown };
   } & ApprovalNoticeInput): Promise<number> {
     // [#24978] The text is REQUIRED in one of its two shapes, each carrying the
     // catalog keys beside the literal (`approvalNotificationText` builds both),

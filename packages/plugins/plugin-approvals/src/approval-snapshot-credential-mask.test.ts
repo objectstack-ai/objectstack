@@ -40,7 +40,7 @@ function makeEngine(withSchema = true) {
       const rows = ensure(object).filter((r) => matches(r, options?.filter ?? options?.where));
       return rows.slice(options?.offset ?? 0, (options?.offset ?? 0) + (options?.limit ?? 1000));
     },
-    async insert(object: string, data: any) { ensure(object).push({ ...data }); return { ...data }; },
+    async insert(object: string, data: any) { for (const row of [data].flat()) ensure(object).push({ ...row }); return Array.isArray(data) ? data.map((row) => ({ ...row })) : { ...data }; },
     // Opening a request and reading it back reach no update/delete verb, so
     // the double declares none (the same reasoning as
     // `approval-payload-masked-field.test.ts`).

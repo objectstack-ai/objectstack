@@ -66,7 +66,7 @@ function makeFakeEngine() {
       if (typeof opts.limit === 'number') out = out.slice(0, opts.limit);
       return out.map((r) => ({ ...r }));
     },
-    async insert(object: string, data: any) { rows(object).push({ ...data }); return { ...data }; },
+    async insert(object: string, data: any) { for (const row of [data].flat()) rows(object).push({ ...row }); return Array.isArray(data) ? data.map((row) => ({ ...row })) : { ...data }; },
     async update(object: string, data: any, options?: EngineUpdateDispatchInput) {
       const dispatch = assertEngineUpdateDispatch(data, options);
       const targets = dispatch.kind === 'by-id'

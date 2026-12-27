@@ -113,7 +113,7 @@ function makeFakeEngine() {
       const start = options?.offset ?? 0;
       return rows.slice(start, start + (options?.limit ?? 1000));
     },
-    async insert(object: string, data: any) { ensure(object).push({ ...data }); return { ...data }; },
+    async insert(object: string, data: any) { for (const row of [data].flat()) ensure(object).push({ ...row }); return Array.isArray(data) ? data.map((row) => ({ ...row })) : { ...data }; },
     async update(object: string, data: any, options?: any) {
       const dispatch = assertEngineUpdateDispatch(data, options);
       const table = ensure(object);

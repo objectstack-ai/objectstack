@@ -90,7 +90,7 @@ function makeFakeEngine() {
       // shape `check:objectql-double-limit` holds every ObjectQL double to.
       return typeof options?.limit === 'number' ? rows.slice(0, options.limit) : rows;
     },
-    async insert(object: string, data: any) { ensure(object).push({ ...data }); return { ...data }; },
+    async insert(object: string, data: any) { for (const row of [data].flat()) ensure(object).push({ ...row }); return Array.isArray(data) ? data.map((row) => ({ ...row })) : { ...data }; },
     async update(object: string, data: any, options?: any) {
       // Pinned to ObjectQL.update's OWN dispatch predicate — a double looser
       // than the engine it stands in for turns a green suite into no suite.
