@@ -15,6 +15,7 @@ import {
   formatCrossingManagerAuditReport,
   type CrossingManagerAuditResult,
 } from './crossing-manager-audit.js';
+import { hierarchyWorld } from './hierarchy-world.fixture.js';
 import type { ResolverEngine } from './resolver.js';
 
 const ORG_A = 'org_acme';
@@ -53,23 +54,12 @@ function bench(opts: BenchOptions = {}): ResolverEngine & { reads: string[] } {
     { user_id: 'gcfo', organization_id: ORG_GROUP },
     { user_id: 'gcfo', organization_id: ORG_A },
   ];
-  const reads: string[] = [];
+  const { engine, reads } = hierarchyWorld({ sys_user: users, sys_member: members });
   return {
     reads,
-    async find(object, query) {
-      reads.push(object);
-      const w: any = (query as any)?.where ?? {};
-      if (object === 'sys_member') {
-        const ids = w?.user_id?.$in as string[] | undefined;
-        return members.filter((m) => (ids ? ids.includes(m.user_id) : true));
-      }
-      if (object === 'sys_user') {
-        if (opts.breakUsers) throw new Error('no such table: sys_user');
-        const limit = Number((query as any)?.limit ?? users.length);
-        return users.slice(0, limit);
-      }
-      return [];
-    },
+    find: (object, query) => (opts.breakUsers && object === 'sys_user'
+      ? Promise.reject(new Error('no such table: sys_user'))
+      : engine.find(object, query)),
   };
 }
 

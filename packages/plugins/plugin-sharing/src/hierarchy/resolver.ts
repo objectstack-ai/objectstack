@@ -167,7 +167,7 @@ export class HierarchyScopeResolver implements IHierarchyScopeResolver {
    * [#5858 / #6139 — the two fields are read TOGETHER]
    * `HierarchyScopeContext.organizationId` is the AUTHORITATIVE tenancy field
    * and `posture` is the fact that says what a `null` one MEANS (spec
-   * `contracts/sharing-service.ts`; PRs #5973 / #6366). Neither alone
+   * `contracts/sharing-service.ts`). Neither alone
    * carries the verdict:
    *
    *   - org supplied (any posture)   → walk, with `organization_id = org` woven
@@ -586,7 +586,7 @@ function uniq(xs: string[]): string[] { return Array.from(new Set(xs.filter(Bool
  * The caller's active organization, read from the ONE authoritative field.
  *
  * `organizationId` only — by contract (`HierarchyScopeContext`,
- * #5858/#5973). Returns `null` for every "not stated" spelling: `null`,
+ * #5858). Returns `null` for every "not stated" spelling: `null`,
  * `undefined`, and blank/whitespace strings (a blank would otherwise become the
  * predicate `organization_id: ''`, which matches nothing and reads as a working
  * tenant filter while silently denying everything).

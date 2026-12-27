@@ -19,6 +19,7 @@
 // and this file goes red, which was measured.
 import { describe, it, expect } from 'vitest';
 import { HierarchyScopeResolver, type ResolverEngine } from './resolver.js';
+import { hierarchyWorld } from './hierarchy-world.fixture.js';
 import { singlePostureContext, walledProducerContext } from './producer-context.fixture.js';
 
 const ORG_A = 'org_acme';
@@ -48,21 +49,7 @@ function engine(): ResolverEngine {
     { user_id: 'brep', organization_id: ORG_B },
     { user_id: 'bsub', organization_id: ORG_A },
   ];
-  const inOf = (w: any, k: string) => w?.[k]?.$in as string[] | undefined;
-  return {
-    async find(object, query) {
-      const w: any = (query as any)?.where ?? {};
-      if (object === 'sys_user') {
-        const mgrs = inOf(w, 'manager_id');
-        return users.filter((u) => (mgrs ? mgrs.includes(u.manager_id as any) : true));
-      }
-      if (object === 'sys_member') {
-        const ids = inOf(w, 'user_id');
-        return members.filter((m) => (ids ? ids.includes(m.user_id) : true));
-      }
-      return [];
-    },
-  };
+  return hierarchyWorld({ sys_user: users, sys_member: members }).engine;
 }
 
 /**

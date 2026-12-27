@@ -16,6 +16,7 @@
 // pinned in resolver-fail-closed.test.ts.
 import { describe, it, expect } from 'vitest';
 import { HierarchyScopeResolver, OwnerScopeCache, type ResolverEngine } from './resolver.js';
+import { hierarchyWorld } from './hierarchy-world.fixture.js';
 import { singlePostureContext, walledProducerContext } from './producer-context.fixture.js';
 
 const ORG = 'org_main';
@@ -39,36 +40,7 @@ function engine(): ResolverEngine {
     { id: 'alice', manager_id: null }, { id: 'bob', manager_id: 'alice' },
     { id: 'carol', manager_id: null }, { id: 'dave', manager_id: null },
   ];
-  const inOf = (w: any, k: string) => w?.[k]?.$in as string[] | undefined;
-  return {
-    async find(object, query) {
-      const w: any = (query as any)?.where ?? {};
-      if (object === 'sys_business_unit') {
-        // Honour the org predicate + `id: {$in}` seed screen the resolver always
-        // sends now; a fake that ignored them would answer cross-tenant queries
-        // and hide the defect this suite exists to catch.
-        const org = w.organization_id as string | undefined;
-        const idIn = inOf(w, 'id');
-        const parentIn = inOf(w, 'parent_business_unit_id');
-        return units.filter((u) => {
-          if (org !== undefined && u.organization_id !== org) return false;
-          if (idIn) return idIn.includes(u.id);
-          if (parentIn) return parentIn.includes(u.parent_business_unit_id as any);
-          return true;
-        });
-      }
-      if (object === 'sys_business_unit_member') {
-        if (w.user_id) return members.filter((m) => m.user_id === w.user_id);
-        const f = inOf(w, 'business_unit_id');
-        return members.filter((m) => (f ? f.includes(m.business_unit_id) : true));
-      }
-      if (object === 'sys_user') {
-        const f = inOf(w, 'manager_id');
-        return users.filter((u) => (f ? f.includes(u.manager_id as any) : true));
-      }
-      return [];
-    },
-  };
+  return hierarchyWorld({ sys_business_unit: units, sys_business_unit_member: members, sys_user: users }).engine;
 }
 
 // The two producer verdicts under which the contract permits widening. The bench

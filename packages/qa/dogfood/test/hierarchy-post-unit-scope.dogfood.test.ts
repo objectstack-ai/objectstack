@@ -59,10 +59,10 @@ async function bootAnchorWorld(): Promise<World> {
     {
       ...showcaseStack,
       permissions: [
-        ...(showcaseStack.permissions ?? []), depthSet('anchor_unit', 'unit'), depthSet('anchor_unit_and_below', 'unit_and_below'),
+        ...((showcaseStack as any).permissions ?? []), depthSet('anchor_unit', 'unit'), depthSet('anchor_unit_and_below', 'unit_and_below'),
       ],
       positions: [
-        ...(showcaseStack.positions ?? []),
+        ...((showcaseStack as any).positions ?? []),
         definePosition({ name: 'anchor_staff', label: 'Anchor: staff', permissionSets: ['anchor_unit'] }),
         definePosition({ name: 'anchor_lead', label: 'Anchor: lead', permissionSets: ['anchor_unit_and_below'] }),
       ],

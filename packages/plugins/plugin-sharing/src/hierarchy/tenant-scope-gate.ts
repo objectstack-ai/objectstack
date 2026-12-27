@@ -23,6 +23,8 @@
  * a belt-and-braces assertion and is exported for CI/lint use.
  */
 
+import { isPlatformObjectSchema } from '../sharing-service.js';
+
 export const SECURITY_PRIVATE_HIERARCHY_NOT_TENANT_SCOPED =
   'security-private-hierarchy-not-tenant-scoped';
 
@@ -54,10 +56,6 @@ function asArray(v: unknown): AnyRec[] {
 
 function sharingModelOf(obj: AnyRec): unknown {
   return obj.sharingModel ?? (obj.security as AnyRec | undefined)?.sharingModel;
-}
-
-function isSystemObject(obj: AnyRec): boolean {
-  return obj.isSystem === true || String(obj.name ?? '').startsWith('sys_');
 }
 
 /**
@@ -144,7 +142,7 @@ export function validatePrivateHierarchyTenantScoping(stack: AnyRec): TenantScop
   // dedicated mechanisms (RLS / bypass lists), not app-authored OWD + scope.
   const atRisk = new Map<string, AnyRec>();
   for (const obj of objects) {
-    if (!obj || typeof obj !== 'object' || isSystemObject(obj)) continue;
+    if (!obj || typeof obj !== 'object' || isPlatformObjectSchema(obj)) continue;
     if (!isPrivate(obj)) continue;
     if (hasOrgColumn(obj)) continue;
     const name = typeof obj.name === 'string' ? obj.name : '';

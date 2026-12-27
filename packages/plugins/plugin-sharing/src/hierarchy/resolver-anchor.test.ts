@@ -15,6 +15,7 @@
 // are unchanged; only the feed is now realistic.
 import { describe, it, expect } from 'vitest';
 import { HierarchyScopeResolver, type ResolverEngine } from './resolver.js';
+import { hierarchyWorld } from './hierarchy-world.fixture.js';
 import { walledProducerContext } from './producer-context.fixture.js';
 
 const ORG = 'org_anchor';
@@ -72,38 +73,7 @@ function engine(): ResolverEngine {
   const users = [
     { id: 'alice', manager_id: null }, { id: 'bob', manager_id: 'alice' },
   ];
-  const inOf = (w: any, k: string) => w?.[k]?.$in as string[] | undefined;
-  return {
-    async find(object, query) {
-      const w: any = (query as any)?.where ?? {};
-      if (object === 'sys_business_unit') {
-        // Honour org + `id: {$in}`: the resolver sends both on every lookup now.
-        const org = w.organization_id as string | undefined;
-        const idIn = inOf(w, 'id');
-        const parentIn = inOf(w, 'parent_business_unit_id');
-        return units.filter((u) => {
-          if (org !== undefined && u.organization_id !== org) return false;
-          if (idIn) return idIn.includes(u.id);
-          if (parentIn) return parentIn.includes(u.parent_business_unit_id as any);
-          return true;
-        });
-      }
-      if (object === 'sys_business_unit_member') {
-        if (w.user_id) return members.filter((m) => m.user_id === w.user_id);
-        const f = inOf(w, 'business_unit_id');
-        return members.filter((m) => (f ? f.includes(m.business_unit_id) : true));
-      }
-      if (object === 'sys_user_position') {
-        const org = w.organization_id as string | undefined;
-        return positions.filter((p) => p.user_id === w.user_id && (org === undefined || p.organization_id === org));
-      }
-      if (object === 'sys_user') {
-        const f = inOf(w, 'manager_id');
-        return users.filter((u) => (f ? f.includes(u.manager_id as any) : true));
-      }
-      return [];
-    },
-  };
+  return hierarchyWorld({ sys_business_unit: units, sys_business_unit_member: members, sys_user_position: positions, sys_user: users }).engine;
 }
 
 const opts = { now: () => NOW } as const;
