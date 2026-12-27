@@ -101,6 +101,7 @@ const result = CompleteChunkedUploadRequestSchema.parse(data);
 | **fileId** | `string` | ✅ | File ID returned from presigned request |
 | **eTag** | `string` | optional | ETag the client reports for the uploaded object. Stored on the file record as sent and not compared with anything: no storage adapter reports a stored object's ETag. Before committing, the door checks that the storage backend holds bytes under the file's key and, when the upload declared a size, that the held size equals it. |
 | **attachTo** | `{ parentObject: string; parentId: string }` | optional | Attach the uploaded file to this record in the same call, as the signed-in caller: the commit and the attachment row are one unit, and the answer carries the new attachmentId. Only the uploader's own pending upload in the attachments scope can be attached this way. The attachment is judged as the caller's own create: the permission to create an attachment, edit access to the record, and the record object's enable.files opt-in. A refused attach leaves the upload pending and uncommitted. |
+| **newVersionOf** | `{ attachmentId: string; note?: string; expectedFileId?: string }` | optional | Make the uploaded file the next version of this attachment in the same call, as the signed-in caller. The attachment keeps its id, uploader and place in the list and names the new file; the file it named stays as an earlier version. Judged as attachTo is, on the record the attachment is on. Of two uploads made at once one becomes the next version, and the other is refused 409 ATTACHMENT_VERSION_CHANGED and stays pending. The door refuses a request that carries both this and attachTo (400). |
 
 ### Nested Shape: `CompleteUploadRequest.attachTo`
 
@@ -108,6 +109,14 @@ const result = CompleteChunkedUploadRequestSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **parentObject** | `string` | ✅ | Object of the record the file is attached to (enable.files: true) |
 | **parentId** | `string` | ✅ | Id of the record the file is attached to |
+
+### Nested Shape: `CompleteUploadRequest.newVersionOf`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **attachmentId** | `string` | ✅ | Id of the sys_attachment row the file is the next version of |
+| **note** | `string` | optional | What changed in this version, kept with it |
+| **expectedFileId** | `string` | optional | The file the client last saw as the attachment's current one. When the attachment names another file by now, the call is refused 409 ATTACHMENT_VERSION_CHANGED and nothing is replaced unseen. |
 
 
 ---
@@ -278,7 +287,8 @@ const result = CompleteChunkedUploadRequestSchema.parse(data);
 | **created** | `string` | ✅ | Creation timestamp |
 | **etag** | `string` | optional | Entity tag |
 | **fileId** | `string` | optional | Opaque sys_file id (ADR-0104 D3 file-as-reference) |
-| **attachmentId** | `string` | optional | Id of the sys_attachment row the commit created, when the request carried attachTo |
+| **attachmentId** | `string` | optional | Id of the sys_attachment row the commit created (attachTo) or moved to the new file (newVersionOf) |
+| **versionNumber** | `integer` | optional | The number of the version the commit added, when the request carried newVersionOf |
 
 
 ---
