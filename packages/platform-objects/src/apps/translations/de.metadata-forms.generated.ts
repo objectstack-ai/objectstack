@@ -549,7 +549,6 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Modell der Datensatz-Eigentümerschaft. Fehlt es, gilt user.",
         options: {
           user: "Benutzer — neu zuweisbarer owner_id plus owning_company_id",
-          business_unit: "Geschäftseinheit — kein owner_id",
           org: "Organisation",
           none: "Keine — kein Besitzer pro Datensatz, keiner der beiden Anker"
         }

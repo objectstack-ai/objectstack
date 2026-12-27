@@ -257,6 +257,7 @@
     "NotifyEmailFieldRecipient (type)",
     "NotifyEmailFieldRecipientParsed (type)",
     "NotifyEmailFieldRecipientSchema (const)",
+    "OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID (const)",
     "ORG_MEMBERSHIP_LEVELS (const)",
     "OS_CONSTRUCT_EXT (const)",
     "PARALLEL_NODE_TYPE (const)",

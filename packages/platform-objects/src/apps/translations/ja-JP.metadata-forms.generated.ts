@@ -549,7 +549,6 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "レコードの所有権モデル。未設定の場合は user として解決されます。",
         options: {
           user: "ユーザー — 再割り当て可能な owner_id と owning_company_id",
-          business_unit: "事業部門 — owner_id なし",
           org: "組織",
           none: "なし — レコードごとの所有者なし、どちらのアンカーもなし"
         }

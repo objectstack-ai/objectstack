@@ -15,17 +15,17 @@ export const entry: SemanticMigration = {
     + '/api/v1/meta/object/NAME`, a package publish, the MCP authoring door).',
   replacement:
     "Choose by who should read the records. ownership: 'user' keeps the object private to each record's owner and the "
-    + "people the record is shared with. sharingModel: 'public_read' or 'public_read_write' keeps the unit ownership and "
+    + "people the record is shared with. sharingModel: 'public_read' or 'public_read_write', with ownership: 'org', "
     + "opens the records to every member who holds read on the object. 'controlled_by_parent' fits a detail whose "
     + 'access follows its master. The doors answer the rule id `security-private-no-readable-owner`; at runtime it '
     + 'arrives as `422 INVALID_METADATA`.',
   reason:
-    'A private object needs an owner the platform can read, and the owning unit of a record is not one yet. The pair is '
-    + 'accepted again when it is. There is no mechanical rewrite: a person as the owner and a wider sharing model are '
-    + 'different intents.',
+    'A private object needs an owner the platform can read, and the unit that owns a record is not one. The value '
+    + "ownership: 'business_unit' itself is retired too (`object-ownership-business-unit-retired`). There is no "
+    + 'mechanical rewrite: a person as the owner and a wider sharing model are different intents.',
   acceptanceCriteria:
     '`os validate` reports no `security-private-no-readable-owner`, and publishing each object that declared the pair '
     + 'answers 200. A stored or installed object that still declares it keeps being loaded, the server names it in a '
-    + 'warning at start, and its next publish is refused until one of the two keys changes.',
+    + 'warning at start, and its next publish is refused until its ownership changes.',
   relevantWhen: { kind: 'stack-declares', keys: ['objects'] },
 };

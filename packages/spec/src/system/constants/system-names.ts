@@ -184,7 +184,7 @@ export const SystemFieldName = {
   UPDATED_AT: 'updated_at',
   /** User who last modified the record (lookup to user). INJECTED (audit provenance). */
   UPDATED_BY: 'updated_by',
-  /** Record owner (lookup to user). INJECTED unless `ownership: 'business_unit' | 'org' | 'none'`. */
+  /** Record owner (lookup to user). INJECTED unless `ownership: 'org' | 'none'`. */
   OWNER_ID: 'owner_id',
   /**
    * The business unit a record belongs to: a name kept for an APPLICATION's own
