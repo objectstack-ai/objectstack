@@ -175,8 +175,9 @@ Two properties of this table are the ADR's acceptance criteria:
 > such as an ERP invoice number, in an organization with several companies. Spelling today: none. Field `true`
 > refuses the second company's number, and an index the app declares over the company column checks nothing for a
 > record without a company. Spelling after: `unique: 'company'`. Enforced after: always, and records without a
-> company form one group. Both properties above hold with it. No cell says "void": the scope is refused where the
-> object has no company column. S4, S5 and S6 stay byte-identical: no stored declaration changes meaning.
+> company form one group. Both properties above hold with it. No cell says "void": where the scope cannot be built, it
+> is refused or reported as a constraint that is not enforced (the note under D1 names the cases). S4, S5 and S6 stay
+> byte-identical: no stored declaration changes meaning.
 
 > **Amendment (2026-11-01, extending ruling record [`5934879010`](https://github.com/objectstack-ai/objectstack/issues/21185#issuecomment-5934879010) rule 2) — S10's no-oracle promise covers `'organization'` uniqueness only. The record `id` is the one deployment-global key, and a create that collides on it is a recorded, accepted existence signal: one refusal, the same for every visibility of the row that holds the id.**
 >
@@ -422,7 +423,7 @@ field-level `unique` and `IndexSchema.unique`:
 > **Records without a company are one group.** Two of them cannot hold the same value. One of them and a record of a
 > company can. So an organization that has no companies gets exactly what `'organization'` gives, and one app package
 > serves customers with and without companies. This is the one key part whose empty value does not exempt the record.
-> An empty value in a field the author listed still does, as on every unique
+> An empty value in any other field the author listed still does, as on every unique
 > (`packages/spec/src/data/unique-null-distinct-conformance.ts`).
 >
 > **The key.** In SQL it is `(organization_id, COALESCE(owning_company_id, '__none__'), X)`, where X is the field, or
@@ -432,17 +433,39 @@ field-level `unique` and `IndexSchema.unique`:
 >   where there is no company, which is the hole of #5030 again. As in D3, storage stays NULL and the literal exists
 >   in the key alone. No business unit may take the literal as its id: its create refuses it, as organization
 >   creation refuses `'__global__'`.
+> - A declared index may list `owning_company_id` itself: the index of today that S15 names does. Under `'company'`
+>   that listed column is the folded company part, never a second raw one, so the group of records without a company
+>   is kept. It stays where the author listed it, as a listed organization column does
+>   (`packages/drivers/driver-sql/src/schema-drift.ts#normalizeDeclaredIndex`). Its position changes nothing that is
+>   refused. It fixes the generated name of the index (`buildIndexName`) and the form the differ compares.
 > - The organization part is the plain column
 >   ([ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D1), so a record left without an
 >   organization is exempt, as under `'organization'` since that decision. An object with no organization column
 >   has no such part (S11).
+> - ADR-0131 D13 retires the `__global__` sentinel and D3's `COALESCE`. That is the organization fold: an empty
+>   organization is not a state (ADR-0131 D1), so that fold has nothing left to hold. An empty company is a state.
+>   ADR-0117's rule 2 ends in "empty" (line 6), and a record of an organization without companies can be nothing
+>   else. The company fold is therefore new, D13 does not retire it, and it stays. Since ADR-0131 D1 no generator
+>   marks the organization key part NULL-safe, and the folded form is read vocabulary only
+>   (`packages/drivers/driver-sql/src/schema-drift.ts#organizationKeyPartSql`). With `'company'` the sync writes a
+>   folded part again. The cost: what D13 retires for the organization stays for this one column, with a second
+>   reserved literal, a folded key part in every driver and in the differ, and a refusal that names no field
+>   (below).
 > - The differ reads the company part as the sync's own, as it reads D3's organization part
 >   (`packages/drivers/driver-sql/src/schema-drift.ts#isSyncReproducibleIndex`), so declared and actual compare in
 >   one form. Any other folded column stays runtime-managed, as the note of 2026-08-22 under D4 says.
 > - PostgreSQL and SQLite take the company part as an expression in the key, and MySQL as a functional key part. A
->   server without those (MariaDB, MySQL before 8.0.13) carries the same key in a generated column, the driver's
->   hash shadow. No server falls back to the raw column: a key that cannot be built folded is not built, and is
->   reported as a constraint that is not enforced.
+>   server without those (MariaDB, MySQL before 8.0.13) carries the same key in a generated column, built as the
+>   driver's hash shadow is. That route is new. Today the shadow is entered only after a server refuses a text key
+>   part (`packages/drivers/driver-sql/src/sql-driver-schema-sync.ts#syncDeclaredIndexes`), its digest knows the
+>   organization literal alone (`packages/drivers/driver-sql/src/schema-drift.ts#hashShadowDigestSql`), and on such
+>   a server a folded key is built over the bare columns and reported at `error` level
+>   (`packages/drivers/driver-sql/src/sql-driver-schema-sync.ts#createNullSafeUniqueIndex`). No server falls back to
+>   the raw column: a key that cannot be built folded is not built, and is reported as a constraint that is not
+>   enforced.
+> - SQL Server and Oracle are not among them. The driver serves them for federation only and builds no table or
+>   index there (`packages/drivers/driver-sql/src/sql-driver.ts#assertDialectEmits`), and a federated object is
+>   `external`, where the scope is refused (below).
 > - MongoDB serves one organization, so its key is `(owning_company_id, X)`. A missing company is one key value
 >   there, and no literal is needed. The memory driver folds the empty company the same way.
 >
@@ -461,26 +484,38 @@ field-level `unique` and `IndexSchema.unique`:
 >
 > **When to use it.** For numbers that a system of one company issues: an ERP invoice number, an external order
 > number. A customer name, an email address or a tax number names something the whole organization shares, so it
-> stays `'organization'`.
+> stays `'organization'`. A rule over the whole customer company (S14's "company-wide", 集团) is not this scope
+> either: it stays `'global'`.
 >
 > **When a record changes company.** The key holds the stored value and follows the record. Only a move changes that
 > value (ADR-0117, rule 3). A move, or the fill of an old record, that would give a company a second holder of the
 > value is refused for that record alone: the preview of a move names it, and a fill leaves the record without a
-> company and lists it ([#44086](https://github.com/objectstack-ai/objectstack/issues/44086),
-> [#44087](https://github.com/objectstack-ai/objectstack/issues/44087)). Moving a company in the tree changes no key.
-> Changing a unit's kind changes none either: records that still name the unit stay one group, apart from the
-> records without a company, until they are moved. Deleting a unit that records name is refused.
+> company and lists it. A collision can only happen once a `'company'` index exists, so the order of landing says who
+> brings this behaviour. If the move ([#44086](https://github.com/objectstack-ai/objectstack/issues/44086)) or the
+> fill ([#44087](https://github.com/objectstack-ai/objectstack/issues/44087)) has landed before the scope is
+> enforced, the wave that makes it enforced adds the refusal of the one record, the preview line and the list to
+> them. If one of them lands later, its own card carries them. Moving a company in the tree changes no key. Changing
+> a unit's kind changes none either: records that still name the unit stay one group, apart from the records without
+> a company, until they are moved. Deleting a unit that records name is refused.
 >
-> **What a refusal says.** The same `409 UNIQUE_VIOLATION` as under the other scopes. The company part is set aside
-> like the organization part, so the message names the author's field and says that the record's company already
-> holds the value. It names no record, no owner and no other company. The organization part stays in the key, so S10
-> holds as it does for `'organization'`. Existence is not hidden between companies: a writer who names another
+> **What a refusal says.** The same `409 UNIQUE_VIOLATION` as under the other scopes. The message names the author's
+> field only where the store's own sentence names it as a column, and an index name is never read as a column (the
+> ruling on #6544, `packages/types/src/unique-violation.ts#uniqueViolationField`). On this key no store does. The
+> company part is an expression, so SQLite and MySQL name the index, and PostgreSQL prints a key that holds an
+> expression, which that reader does not read. No column is read from a refusal of the memory or MongoDB driver under
+> any scope. So the message names no field and no scope: it is the general sentence, `duplicate_record` in
+> `packages/spec/src/system/operation-message.ts`. Naming the field and the scope through a lookup from the refused
+> index to its declaration is a wider contract. It is left to the implementing wave as its own proposal and is not
+> promised here. The refusal names no record, no owner and no other company. The organization part stays in the key,
+> so S10 holds as it does for `'organization'`. Existence is not hidden between companies: a writer who names another
 > company at create gets the same refusal. `'organization'` tells as much today about the whole organization, and a
 > company is recorded on the record, not walled off (ADR-0117, rule 5).
 >
 > **Changing a declaration.** From `true`, `'organization'` or `'global'` to `'company'` is a relaxation: two records
 > that collide on the new key already collided on the old one. It goes the way the existing relaxing replacements go
-> (the note of this date under D4). The way back is a tightening and takes D4's duplicate pre-flight.
+> (the note of this date under D4). One change to `'company'` is a tightening: that of an index which lists
+> `owning_company_id` itself. Its old key held the raw column, which exempts a record without a company, and the new
+> key holds those records as one group. It takes D4's duplicate pre-flight, as the way back does.
 >
 > **In the implementing wave.** D6 applies: the spec accepts the word no earlier than the SQL, MongoDB and memory
 > drivers enforce it, and both schemas, their refusal texts, the docs and the pin tests take it in that wave. R10
@@ -576,9 +611,13 @@ planner asserts that invariant.
 > before #3696, the verbatim index of a declaration respelled `'organization'`, and the narrower key of
 > [ADR-0150](./0150-behavioural-metadata-addressed-by-package-objects-keep-the-literal-prefix.md) D4. A change of
 > scope to `'company'` is one more of them and behaves as they do: categorized `safe`, not probed, the new index built
-> first and the old one dropped only once the new one is confirmed present. Where the old index stands, the new one
-> cannot meet a duplicate. Where none stands, the new index is an ordinary `create_index` and takes the pre-flight.
-> In two cases the old index is not retired that way, as today:
+> first and the old one dropped only once the new one is confirmed present. An operator applies it with
+> `os migrate apply`. Only the development setting `autoMigrate: 'safe'` applies it at boot, and production ignores
+> that setting (`packages/drivers/driver-sql/src/sql-driver-schema-sync.ts#reconcileAndWarnDrift`). Until the old
+> index is dropped, it still refuses what the old scope refused. Where the old index stands, the new one cannot meet
+> a duplicate. Where none stands, the new index is an ordinary `create_index` and takes the pre-flight. An index that
+> lists `owning_company_id` itself is not relaxed by the change. It is tightened and takes the pre-flight (the note
+> under D1). In two cases the old index is not retired that way, as today:
 >
 > - An index the author named keeps its name, so it is rebuilt under that name as any redefinition is
 >   (`recreate_index`, never applied unattended).
@@ -771,9 +810,9 @@ orthogonal (S12).
    mechanism is the bar it must beat.
 
    > **Amendment (2026-12-27, [#44085](https://github.com/objectstack-ai/objectstack/issues/44085)).** The design
-   > above stays rejected and is not reopened. The `'company'` of the note of this date under D1 has the same
-   > spelling and another meaning: the company each record names, read from a column of the record, the same under
-   > every posture.
+   > above stays rejected and is not reopened. The `'company'` proposed in the note of this date under D1 has the
+   > same spelling and another meaning: the company each record names, read from a column of the record, the same
+   > under every posture.
 
 ## Acceptance tests (definition of done for the implementing wave)
 
