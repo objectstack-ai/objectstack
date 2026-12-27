@@ -322,6 +322,7 @@ export class SuspensionModule {
         const host: ThisParameterType<typeof resume> = {
             refuseGatedResume: (...a) => this.admission.refuseGatedResume(...a),
             resumeInternal: (...a) => this.engineResumeInternal(...a),
+            logger: this.logger,
         };
         return resume.call(host, runId, signal);
     }

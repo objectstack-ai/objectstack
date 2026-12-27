@@ -1875,6 +1875,7 @@ where the data lives.
 | `os migrate files-to-references` | Convert legacy file-field values to `sys_file` references, verify the ownership ledger, and record the deployment's migration flag |
 | `os migrate value-shapes` | Scan stored reference and structured-JSON field values against the platform's value contract, and record the deployment's migration flag when clean |
 | `os migrate summary-nulls` | Backfill roll-up `count` / `sum` columns still stored as `NULL` on parent rows created before the insert-time seed. Repairs values; no flag, nothing depends on it having run |
+| `os migrate owning-companies` | Write the company into the records created before the platform recorded one (`owning_company_id`), from their source document, their master or their present owner. Dry run by default, with the count per object and company; `--apply` writes. No flag; run again, it reads only what is still empty. See [below](#os-migrate-owning-companies) |
 | `os migrate stored-expressions` | Fill a stored computed field (a non-formula field declaring `expression`) on rows no write has computed since the field was declared or its expression changed. A field added, turned from a formula or given a new expression through a save in publish mode, a publish (`PUT /api/v1/meta/:type/:name`, `POST /api/v1/meta/:type/:name/publish`, `POST /api/v1/packages/:id/publish-drafts`), a rollback or revert (`POST /api/v1/meta/:type/:name/rollback`, `POST /api/v1/packages/:id/commits/:commitId/revert`, `POST /api/v1/packages/:id/rollback`) or the delete of an `object_extension` that re-declared it (`DELETE /api/v1/meta/:type/:name`) is filled at that change, and so is one a managed package install or upgrade makes live (`os package install`, `POST /api/v1/marketplace/install-local`); the answer reports the rows per field, and `os package install` prints each field's advisory; this command is for a definition changed in a repository and booted, which holds `NULL` (or the old expression's value) on existing rows until each is next written, and for rows such a fill could not write, which its `stored-expression-fill-incomplete` warning names this command for. The boot warns, naming the field, when a sample of rows holds such a `NULL`. `--changed` also recomputes values an edited expression no longer gives. Rows an expression cannot compute while they hold a value are listed, never written. No flag; idempotent |
 | `os migrate blank-single-values` | Rewrite the empty strings (`''`) still stored on optional single-value option, reference and file columns to `null`, the form a cleared value is stored in today, so `$empty` finds those rows. Repairs values; no flag, nothing depends on it having run. See [below](#os-migrate-blank-single-values) |
 | `os migrate blank-multi-values` | Rewrite the empty lists (`[]`) and empty strings (`''`) still stored on optional multi-value columns to `null`, the form a cleared value is stored in today, so rows cleared before and after read alike. Repairs values; no flag, nothing depends on it having run. See [below](#os-migrate-blank-multi-values) |
@@ -2118,6 +2119,62 @@ changes no behaviour, so there is no posture for a flag to attest.
 A deployment whose database was seeded fresh on this version has nothing to do
 here: its parents were created with the value already in place, and the run
 reports zero.
+
+#### `os migrate owning-companies`
+
+[The company a record belongs to](/docs/data-modeling/objects#the-company-a-record-belongs-to)
+is written when the record is created, so the records that were there before an
+upgrade have none. Until this command fills them, a list or a report by company
+leaves them out. An organization without a business unit of kind **Company** has
+nothing to fill, and the command says so.
+
+```bash
+os migrate owning-companies                      # Dry run: how many records each company would get
+os migrate owning-companies --apply              # Write (prompts)
+os migrate owning-companies --apply --yes --json # CI / scripts
+```
+
+**Every empty record gets the company it would get if it were created today**: that
+of its first declared source document that has one, that of its master for a detail
+that declares none, else the company its owner belongs to. The top unit of a group is
+never written. No record says which other record a flow or a hook made it from, so one
+that an automation made is decided by the same three. A record with no answer stays
+empty, and the report counts it.
+
+<Callout type="warn">
+Old records are filled from **today's** owners. Nobody recorded which company a person
+was in when a record was made, so if a person changed company since, the old records
+that only their owner decides go to the new one. Read the counts of the dry run before
+`--apply`: a company, once written, is not changed by a second run.
+</Callout>
+
+**Sources come first.** Orders are filled before the invoices made from them, whichever
+company the customer has. Where two objects name each other, such as an order made from
+a contract and a contract made from an order, each record waits for the one it was made
+from. Only where records name each other in a ring is the oldest one decided without
+that link, and the others follow it.
+
+**A company that is there is never replaced**, and a run that was stopped goes on where
+it ended: run the command again. Organizations are done one after the other, each with
+its own business units. There is no `--object`: a record made from one that the run left
+out would get its owner's company instead, for good.
+
+**Only this column changes.** Hooks and flows do not run, the time and the author of the
+last change stay, and the audit log gets no entry. (A record whose `updated_at` is empty
+gets the time of the run.) An edit that a person saves meanwhile keeps its own time. It is still an update: a record that
+one of its object's own validation rules refuses today, such as one saved before the
+rule was written, is not filled. The run lists each with the reason and exits 1. The dry
+run does not try the rules, so it counts such a record under its company, and says so.
+
+Compose the run as the deployment boots, with `--dev` or `--preset` where it uses them.
+Without the auth and sharing services there are no business units to read, and the command
+refuses with `business_units_not_composed`. While
+[an installed app cannot be read](#when-this-release-cannot-load-an-installed-app),
+`--apply` is refused and the dry run names the app.
+
+A dry run over 100,000 empty records takes a few seconds, and `--apply` one to two
+minutes. The server can stay up: a record that gets a company meanwhile keeps it. On
+SQLite, stop it first or pass `--force`.
 
 #### `os migrate blank-single-values`
 

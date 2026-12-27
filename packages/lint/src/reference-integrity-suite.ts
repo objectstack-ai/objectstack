@@ -86,8 +86,8 @@
  * `ReferenceIntegrityRule.runtimeTypes`, default `['flow']` — because the
  * snapshot deliberately carries only the measured context collections
  * (objects / permissions / books / datasets, and [#32666] on an object write
- * the written package's flows, which only a member declaring `subjects` sees,
- * on the gate's separate subject pass), and a member resolving against
+ * the written package's flows and hooks, which only a member declaring
+ * `subjects` sees, on the gate's separate subject pass), and a member resolving against
  * any other collection would read every reference into it as dead. The CLI
  * commands ignore the axis entirely: a whole-stack run is always the full
  * suite.
@@ -134,6 +134,7 @@ import { validateAiSurfaceAffinity } from './validate-ai-surface-affinity.js';
 import { validateAiToolReferences } from './validate-ai-tool-references.js';
 import { validateAiAgentAuthoring } from './validate-ai-agent-authoring.js';
 import { validateHookBodyWrites } from './validate-hook-body-writes.js';
+import { validateHookConditionTraversals } from './validate-hook-condition-traversals.js';
 import { validateActionBodyWrites } from './validate-action-body-writes.js';
 import { validateFlowNodeWrites } from './validate-flow-node-writes.js';
 import { validateFlowReadSorts } from './validate-flow-read-sorts.js';
@@ -180,7 +181,7 @@ export interface ReferenceIntegrityRule {
    * are safe to judge that per-write snapshot. The two axes differ because the
    * snapshot is partial by design (`RuntimeStackContext` carries objects /
    * permissions / books / datasets — plus [#32666] the written package's flows
-   * on an object write, judged only by the members declaring them in
+   * and hooks on an object write, judged only by the members declaring them in
    * {@link ReferenceIntegrityRule.subjects} — and nothing else): a member that resolves
    * against a collection the snapshot does not carry would not go quiet — it
    * would report every reference into that collection as dead. Measured on the
@@ -204,7 +205,8 @@ export interface ReferenceIntegrityRule {
   /**
    * [#32666] The context collections this member judges as SUBJECTS — entries
    * the written item can break without touching them (`RuntimeStackContext.flows`
-   * on an object or a permission-set write). The runtime gate withholds those collections from its
+   * on an object or a permission-set write, `RuntimeStackContext.hooks` on an
+   * object write). The runtime gate withholds those collections from its
    * ordinary pass and judges them in a separate subject pass, which runs only
    * the members declaring them (see {@link ReferenceIntegrityRunOptions.subjectPass}),
    * so no other rule of the door ever reads a carried subject. ABSENT = none.
@@ -977,6 +979,20 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
     runtimeTypes: ['flow', 'object'],
     subjects: ['flows'],
     run: validateApprovalClosedStates,
+  },
+  // [#41954] The hook half of the reverse order `validateReadonlyFlowWrites`
+  // judges: a live hook's `condition` reads `record.x.name`, then the OBJECT
+  // makes `x` a reference. The hook is untouched, so its own write never runs
+  // again, and every write that sets `x` aborts. On an object write the host
+  // carries the written package's live hooks as judged subjects
+  // (`RuntimeStackContext.hooks`). `object` alone, and only on the subject
+  // pass: everywhere else (the CLI commands, a `hook` write)
+  // `validateStackExpressions` reports the same finding on the same hooks.
+  {
+    name: 'validateHookConditionTraversals',
+    runtimeTypes: ['object'],
+    subjects: ['hooks'],
+    run: validateHookConditionTraversals,
   },
   // [commit 36d287803] The SAME question as the member above, on the surface that had no
   // answer for it: a hook body's `ctx.api.object('x').update({ readonlyField })`.

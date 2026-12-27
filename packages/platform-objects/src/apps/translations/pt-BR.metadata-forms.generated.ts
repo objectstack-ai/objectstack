@@ -556,7 +556,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       owningCompany: {
         label: "Origem da empresa",
-        helpText: "Quais registros relacionados dão a empresa a um registro novo, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estes campos de busca do objeto são consultados em ordem, e responde o primeiro que está preenchido e cujo registro tem empresa; caso contrário, vale a empresa do proprietário. Sem definição, um detalhe recebe a empresa do registro mestre, e qualquer outro registro a do proprietário. Lido uma única vez, na criação do registro."
+        helpText: "Quais registros relacionados dão a empresa a um registro novo, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estes campos de busca do objeto são consultados em ordem, e responde o primeiro que está preenchido e cujo registro tem empresa; caso contrário, vale a empresa do proprietário. Sem definição, um detalhe recebe a empresa do registro mestre, e qualquer outro registro a do proprietário. Um registro que um fluxo ou hook cria como sistema recebe a empresa do registro que o disparou antes da do proprietário. Lido uma única vez, na criação do registro."
       },
       "owningCompany.inheritFrom": {
         label: "Campos de busca",

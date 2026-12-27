@@ -20,9 +20,9 @@
  * `index.ts` re-exports nothing from this module.
  */
 
-import type { ActionDescriptor, FlowNodeParsed, FlowParsed } from '@objectstack/spec/automation';
+import { collectFlowGraphs, type ActionDescriptor, type FlowNodeParsed, type FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationResult, Logger, ResumeSignal, ScreenFieldSpec } from '@objectstack/spec/contracts';
-import { RESUME_AUTHORITY_SERVICE, RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
+import { RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 import {
     validateScreenInputs,
     screenDeclaresInputContract,
@@ -35,10 +35,12 @@ import { refuseGatedResume, refuseUndeclaredSuspension, type GatedResumeContinua
 import { conditionsDecideBranch } from './dag-traversal.js';
 import { calledRunMarksOf, isCalledRun, type CalledRunMarks } from './called-run-mark.js';
 import { ParentRunMarks, parentLinkOf } from './parent-run-mark.js';
+import { placeAnswer } from './step-answers.js';
 import { warnAdvanceClaimDegraded } from './dispatch-claims.js';
 import type { NodeExecutionResult } from './engine-node-contract.js';
 import {
     ENGINE_BUILT_SIGNAL,
+    isCallersSignal,
     isEngineBuilt,
     type AdvanceClaim,
     type SuspendedRun,
@@ -91,17 +93,16 @@ const LINKED_RUN_PREFIXES = ['subflow:', 'map:'] as const;
 
 /**
  * What a caller may supply to the step `run` is paused at: the inputs that step
- * asks for, and a branch only where no condition decides it. The refusal, or
- * `null` when the signal goes on. `output` is not judged here: it lands under
- * the step's own id, and the record ids in it are {@link admitSuppliedValues}'s.
+ * asks for, a branch only where no condition decides it, and data for the step
+ * itself only where the run holds nothing ({@link refuseTakenPlaces}). The
+ * refusal, or `null` when the signal goes on. The record ids in what it sends
+ * are {@link admitSuppliedValues}'s.
  *
  * Asked of the pause a resume takes, by the frame that loaded it, after the
  * step's field contract and before anything is consumed. A signal handed down
  * to a called run is therefore judged at that run's own step.
  *
- * Not asked of a signal the engine built (it writes its own handoff names) or
- * the owning service's (`RESUME_AUTHORITY_SERVICE`: an approval's decision
- * names its own branch). Neither marker can arrive in a request body.
+ * Asked of a caller's signal alone ({@link isCallersSignal}).
  */
 export function refuseUnaskedSupply(
     logger: Pick<Logger, 'warn'>,
@@ -110,7 +111,7 @@ export function refuseUnaskedSupply(
     node: FlowNodeParsed,
     signal: ResumeSignal,
 ): AutomationResult | null {
-    if (isEngineBuilt(signal) || signal[RESUME_AUTHORITY_SERVICE]) return null;
+    if (!isCallersSignal(signal)) return null;
     const unasked = screenDeclaresInputContract(run.screen) ? [] : unaskedVariableNames(run.screen, signal.variables);
     if (unasked.length > 0) {
         const names = unasked.map((name) => `'${name}'`).join(', ');
@@ -151,7 +152,74 @@ export function refuseUnaskedSupply(
                 `kept under the step's own id ('${node.id}.NAME'). Nothing was applied`,
         };
     }
+    return refuseTakenPlaces(logger, run, flow, signal);
+}
+
+/** The most dot-separated parts one key of `output` may have, and all its keys together. */
+const MAX_OUTPUT_KEY_PARTS = 100;
+const MAX_OUTPUT_PARTS = 10_000;
+
+/**
+ * The refusal of an `output` whose keys have more parts than
+ * {@link MAX_OUTPUT_KEY_PARTS} and {@link MAX_OUTPUT_PARTS} allow, or `null`.
+ * The first question a caller's resume is asked, and it is asked of the signal
+ * alone: the answer is the same whether or not the run is there, or is the
+ * caller's to resume.
+ */
+export function refuseLongOutputKeys(logger: Pick<Logger, 'warn'>, runId: string, signal: ResumeSignal): AutomationResult | null {
+    if (!isCallersSignal(signal)) return null;
+    let all = 0;
+    for (const key of Object.keys(signal.output ?? {})) {
+        let parts = 1;
+        for (let dot = key.indexOf('.'); dot !== -1 && parts <= MAX_OUTPUT_KEY_PARTS; dot = key.indexOf('.', dot + 1)) parts++;
+        all += parts;
+        if (parts <= MAX_OUTPUT_KEY_PARTS && all <= MAX_OUTPUT_PARTS) continue;
+        const named = key.length > 100 ? `${key.slice(0, 100)}…` : key;
+        // The key is the caller's, so it rides the structured slot, never the log message.
+        logger.warn(
+            `[automation] refused resume of run '${runId}': the keys of its \`output\` have too many dot-separated parts. ` +
+                `The key the count stopped at is in this record's meta.`,
+            { key: named },
+        );
+        const most = parts > MAX_OUTPUT_KEY_PARTS
+            ? `A key of \`output\` may have at most ${MAX_OUTPUT_KEY_PARTS} dot-separated parts, and '${named}' has more`
+            : `The keys of \`output\` may have at most ${MAX_OUTPUT_PARTS} dot-separated parts together, and with '${named}' they have more`;
+        return { success: false, code: 'INVALID_SIGNAL', error: `${most}. Send the data as an object under a shorter name. Nothing was applied` };
+    }
     return null;
+}
+
+/**
+ * The refusal of an `output` that would land on, inside or above a name the
+ * run holds or the place of another step, or run into a list, or `null`
+ * (`./step-answers.ts` states the rule, and the one thing that may be sent
+ * again). Judged against the variables of the pause and the steps of the flow
+ * the run follows.
+ */
+function refuseTakenPlaces(logger: Pick<Logger, 'warn'>, run: SuspendedRun, flow: FlowParsed, signal: ResumeSignal): AutomationResult | null {
+    const steps = collectFlowGraphs(flow).flatMap((graph) => graph.nodes.map((step) => step.id));
+    const { taken, intoLists } = placeAnswer(new Map(Object.entries(run.variables)), run.nodeId, signal.output ?? {}, steps);
+    if (taken.length === 0 && intoLists.length === 0) return null;
+    // The keys are the caller's, so they ride the structured slot, never the log message.
+    logger.warn(
+        `[automation] refused resume of run '${run.runId}': its \`output\` for step '${run.nodeId}' names a place that ` +
+            `is not free, or runs into a list. The keys are in this record's meta.`,
+        { taken, intoLists },
+    );
+    const named = (keys: readonly string[]): string => keys.map((key) => `'${key}'`).join(', ');
+    const them = taken.length > 1 ? 'them' : 'it';
+    const reasons = [
+        ...(taken.length > 0
+            ? [`Step '${run.nodeId}' keeps \`output\` under its own id, and the run already holds a value, or another step ` +
+                `keeps its own, at, above or inside the place of ${named(taken)} ('${run.nodeId}.${taken[0]}'). A resume may not ` +
+                `write over ${them}: leave ${them} out, or send the data under another name.`]
+            : []),
+        ...(intoLists.length > 0
+            ? [`Step '${run.nodeId}' takes a list in \`output\` whole, and ${named(intoLists)} runs into one ` +
+                `that is kept under the step's id or sent beside it. Send the list as it should be.`]
+            : []),
+    ];
+    return { success: false, code: 'INVALID_SIGNAL', error: `${reasons.join(' ')} Nothing was applied` };
 }
 
 /**

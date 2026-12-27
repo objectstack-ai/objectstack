@@ -16,14 +16,16 @@ import type { AuthOrganization } from '@object-ui/auth';
  * action `target` and lists the interpolation scope as `ctx.user.*`,
  * `ctx.org.*`, `ctx.recordId` and `ctx.selection`.
  * `ActionRunner.buildInterpolationContext` builds that `org` from the context
- * it is handed, so every console surface that mounts its own `ActionProvider`
- * has to put the organization there:
+ * it is handed, so every console surface that mounts its own `ActionProvider`,
+ * or fills a target itself, has to put the organization there:
  *
  * - `hooks/useConsoleActionRuntime.tsx`, the shared runtime (the console's root
  *   provider, object views, SDUI pages and declared action bars);
- * - `views/RecordDetailView.tsx`, the record page's own provider.
+ * - `views/RecordDetailView.tsx`, the record page's own provider;
+ * - `views/metadata-admin/MetadataTypeActions.tsx`, which fills the target of an
+ *   action declared on a metadata type without the runner.
  *
- * Both call this helper, so the two cannot drift into two shapes. It carries
+ * All of them call this helper, so they cannot drift into different shapes. It carries
  * the identity fields the platform's `OrganizationSchema` names (`id`, `slug`,
  * `name`), or `null` when no organization is active. `${ctx.org.id}` then
  * interpolates to an empty string, never a literal `null`.

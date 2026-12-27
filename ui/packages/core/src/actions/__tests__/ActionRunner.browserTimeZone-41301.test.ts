@@ -85,6 +85,17 @@ describe('${ctx.browserTimeZone} (objectstack#41301)', () => {
     expect(opened[0]).toContain('tz=Asia%2FSingapore');
   });
 
+  it('fills a target the browser opens itself with an empty value for a withheld zone (objectstack#41475)', async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ timeZone: '+01:00' } as Intl.ResolvedDateTimeFormatOptions);
+    const runner = new ActionRunner({});
+    const opened: string[] = [];
+    runner.setNavigationHandler((url: string) => { opened.push(url); });
+
+    await runner.execute({ type: 'url', name: 'open', target: '/reports/zone?tz=${ctx.browserTimeZone}&page=1' });
+
+    expect(opened).toEqual(['/reports/zone?tz=&page=1']);
+  });
+
   it('the action door body carries the zone when the host asks for it', async () => {
     const bodies: unknown[] = [];
     const dispatch = createServerActionHandler({

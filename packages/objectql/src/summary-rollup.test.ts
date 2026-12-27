@@ -783,8 +783,8 @@ describe('[#33795] grouped roll-up recompute', () => {
     expect(parentWrites).toHaveLength(3);
     for (const write of parentWrites) expect(Object.keys(write).sort()).toEqual(['id', 'line_count', 'line_total']);
     // One aggregate per summary field over all three parents (it was one per
-    // parent per field: six).
-    expect(aggregateReads('inv_line', before)).toBe(2);
+    // parent per field: six), and one more after the writes (#46117).
+    expect(aggregateReads('inv_line', before)).toBe(2 * 2);
     expect(storeFor('inv').get(a.id)).toMatchObject({ line_total: 5, line_count: 2 });
     expect(storeFor('inv').get(b.id)).toMatchObject({ line_total: 7, line_count: 2 });
     expect(storeFor('inv').get(c.id)).toMatchObject({ line_total: 9, line_count: 2 });
@@ -798,8 +798,8 @@ describe('[#33795] grouped roll-up recompute', () => {
     await engine.insert('inv_line', { inv: a.id, amount: 10 });
     expect(hookRuns).toBe(1);
     const reads = log.slice(before).filter((e) => e.op === 'find' && e.object === 'inv_line');
-    // One question for both fields (#46215); it was one per field.
-    expect(reads).toHaveLength(1);
+    // One question for both fields (#46215), and once more after the write (#46117).
+    expect(reads).toHaveLength(2);
     // The one-parent aggregate's equality on the id, not a grouped `$in`.
     for (const read of reads) expect(JSON.stringify(read.ast?.where)).toContain(`"inv":"${a.id}"`);
     expect(storeFor('inv').get(a.id)).toMatchObject({ line_total: 10, line_count: 1 });
@@ -914,9 +914,10 @@ describe('[#33795] deferSummaryRecompute: one roll-up batch', () => {
     });
     expect(answer).toBe('done');
     // One write per parent for the whole batch (outside a scope: one per row),
-    // and one grouped aggregate per summary field (outside: one per row per field).
+    // and one grouped aggregate per summary field (outside: one per row per
+    // field), and one more after the writes (#46117).
     expect(parentWrites).toHaveLength(3);
-    expect(aggregateReads(before)).toBe(2);
+    expect(aggregateReads(before)).toBe(2 * 2);
     expect(storeFor('inv').get(a.id)).toMatchObject({ line_total: 50, line_count: 2 });
     expect(storeFor('inv').get(b.id)).toMatchObject({ line_total: 70, line_count: 2 });
     expect(storeFor('inv').get(c.id)).toMatchObject({ line_total: 90, line_count: 2 });
@@ -1066,7 +1067,8 @@ describe('[#33795] deferSummaryRecompute: one roll-up batch', () => {
     // One recompute per child object for the batch, each one write per parent:
     // 3 parents x 2 child objects, where a per-row loop pays 6 rows x 2.
     expect(parentWrites).toHaveLength(6);
-    expect(log.slice(before).filter((e) => e.op === 'find' && e.object === 'inv_note').length).toBe(1);
+    // One aggregate over the notes, and one more after the writes (#46117).
+    expect(log.slice(before).filter((e) => e.op === 'find' && e.object === 'inv_note').length).toBe(2);
     for (const p of [a, b, c]) expect(storeFor('inv').get(p.id)).toMatchObject({ line_count: 2, note_count: 2 });
     expect(storeFor('inv').get(a.id)).toMatchObject({ line_total: 50 });
   });
