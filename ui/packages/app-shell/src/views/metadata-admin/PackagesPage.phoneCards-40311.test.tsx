@@ -50,7 +50,7 @@ async function serve(packages: unknown[]) {
     'fetch',
     vi.fn(async (input: unknown) => {
       const path = new URL(String(input), 'http://console.test').pathname;
-      if (path === '/api/v1/packages') return reply(200, { success: true, data: { packages } });
+      if (path === '/api/v1/packages/summary') return reply(200, { success: true, data: { packages } });
       return reply(404, { success: false, error: { code: 'NOT_FOUND', message: `no route ${path}` } });
     }),
   );

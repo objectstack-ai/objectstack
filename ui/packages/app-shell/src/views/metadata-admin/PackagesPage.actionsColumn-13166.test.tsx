@@ -96,7 +96,10 @@ async function serve(packages: unknown[], ledger: unknown[]) {
     vi.fn(async (input: unknown, init?: { method?: string }) => {
       const path = new URL(String(input), 'http://console.test').pathname;
       const method = (init?.method ?? 'GET').toUpperCase();
-      if (path === '/api/v1/packages') return reply(200, { success: true, data: { packages } });
+      if (path === '/api/v1/packages/summary') return reply(200, { success: true, data: { packages } });
+      // One package's manifest whole, which the detail sheet reads as it opens (objectstack#44850).
+      const whole = (packages as InstalledPackageRow[]).find((row) => path === `/api/v1/packages/${row.manifest.id}`);
+      if (whole && method === 'GET') return reply(200, { success: true, data: whole });
       // Not cloud-bound: the marketplace slice reads the local ledger.
       if (path === '/api/v1/cloud-connection/installed') return reply(404, {});
       if (path === '/api/v1/marketplace/install-local' && method === 'GET') {
@@ -218,7 +221,7 @@ describe('Packages — the sheet wraps its values at words (objectui#13166)', ()
 
     fireEvent.click(await screen.findByTestId('pkg-row-app.objectstack.hotcrm'));
     const sheet = await screen.findByRole('dialog', { name: 'HotCRM' });
-    for (const value of [within(sheet).getByText(APP_DESCRIPTION), within(sheet).getByText('5.1.2')]) {
+    for (const value of [await within(sheet).findByText(APP_DESCRIPTION), within(sheet).getByText('5.1.2')]) {
       expect(value).toHaveClass('break-words', 'min-w-0');
       expect(value).not.toHaveClass('break-all');
     }

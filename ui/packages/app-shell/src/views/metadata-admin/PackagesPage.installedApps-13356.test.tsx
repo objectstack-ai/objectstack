@@ -90,7 +90,7 @@ async function serve(packages: unknown[], ledger: unknown[] = []) {
     vi.fn(async (input: unknown, init?: { method?: string }) => {
       const path = new URL(String(input), 'http://console.test').pathname;
       const method = (init?.method ?? 'GET').toUpperCase();
-      if (path === '/api/v1/packages') {
+      if (path === '/api/v1/packages/summary') {
         packagesRead = true;
         return reply(200, { success: true, data: { packages } });
       }
