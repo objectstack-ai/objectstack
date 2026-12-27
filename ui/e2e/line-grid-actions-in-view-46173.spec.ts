@@ -94,11 +94,13 @@ const WIDE = [
   { name: 'unit_price', label: 'Unit price', type: 'number' },
   { name: 'supplier', label: 'Supplier', type: 'text' },
   { name: 'project', label: 'Project', type: 'text' },
+  { name: 'stage', label: 'Stage', type: 'select', options: [{ label: 'Planned', value: 'planned' }, { label: 'Ordered', value: 'ordered' }] },
   { name: 'note', label: 'Note', type: 'text' },
 ];
 const LINES = [1, 2, 3].map((i) => ({
   id: 'l' + i, item: 'Steel bracket ' + i, quantity: 10 * i, warehouse: 'East, bay ' + i, needed_on: '2026-12-2' + i,
-  unit_price: 12.5 * i, supplier: 'Northwind Metals', project: 'Bridge ' + i, note: 'Deliver before noon',
+  unit_price: 12.5 * i, supplier: 'Northwind Metals', project: 'Bridge ' + i, stage: 'planned',
+  note: 'Deliver before noon at the north gate and call the site office first, the ramp is narrow',
 }));
 function Lines() {
   const [rows, setRows] = React.useState(LINES);
@@ -265,23 +267,66 @@ test.describe('the buttons of a line stay in view while its grid is wider than i
 
     test(`${c.name}: the last column is reached by scrolling, and a cell the keyboard reaches is not under the buttons`, async ({ page }) => {
       await mount(page, c);
-      const clear = (label: string) => page.evaluate((name) => {
-        const cell = document.querySelector<HTMLElement>(`tbody tr [aria-label="${name}"]`)!.getBoundingClientRect();
+      /** The focused control of a cell: its cell's name, and how far it is from the buttons and from the box's start. */
+      const focused = () => page.evaluate(() => {
+        const el = document.activeElement?.closest<HTMLElement>('td:not([data-line-actions]) *');
+        const cell = el?.closest('td');
+        if (!el || !cell) return null;
+        const rtl = document.documentElement.dir === 'rtl';
+        const r = el.getBoundingClientRect();
         const pinned = document.querySelector<HTMLElement>('tbody tr [data-line-actions]')!.getBoundingClientRect();
-        return Math.round(document.documentElement.dir === 'rtl' ? cell.left - pinned.right : pinned.left - cell.right);
-      }, label);
+        const box = document.querySelector<HTMLElement>('[data-line-items-scroll]')!.getBoundingClientRect();
+        return {
+          column: document.querySelectorAll('thead th')[(cell as HTMLTableCellElement).cellIndex].textContent,
+          clear: Math.round(rtl ? r.left - pinned.right : pinned.left - r.right),
+          inside: Math.round(rtl ? box.right - r.right : r.left - box.left),
+        };
+      });
+      const walk = async (key: 'Tab' | 'Shift+Tab', until: string) => {
+        const seen: string[] = [];
+        for (let i = 0; i < 24; i++) {
+          await page.keyboard.press(key);
+          const at = await focused();
+          if (!at) continue;
+          seen.push(at.column!);
+          expect(at.clear, `${key} to ${at.column}: clear of the pinned buttons`).toBeGreaterThanOrEqual(-1);
+          expect(at.inside, `${key} to ${at.column}: not past the start of the grid`).toBeGreaterThanOrEqual(-1);
+          if (at.column === until) break;
+        }
+        return seen;
+      };
       await page.getByRole('textbox', { name: 'Item' }).first().focus();
-      for (let i = 0; i < 12; i++) {
-        await page.keyboard.press('Tab');
-        const label = await page.evaluate(() => (document.activeElement?.matches('td:not([data-line-actions]) input') ? document.activeElement.getAttribute('aria-label') : null));
-        if (label) expect(await clear(label), `${label} is clear of the pinned buttons`).toBeGreaterThanOrEqual(-1);
-        if (label === 'Note') break;
-      }
+      expect(await walk('Tab', 'Note')).toEqual(expect.arrayContaining(['Needed on', 'Stage', 'Note']));
+      expect(await walk('Shift+Tab', 'Item')).toEqual(expect.arrayContaining(['Stage', 'Needed on', 'Item']));
       await page.evaluate(() => {
         const box = document.querySelector<HTMLElement>('[data-line-items-scroll]')!;
         box.scrollLeft = (document.documentElement.dir === 'rtl' ? -1 : 1) * box.scrollWidth;
       });
-      expect(await clear('Note')).toBeGreaterThanOrEqual(0);
+      const last = await page.evaluate(() => {
+        const cell = document.querySelector('tbody tr td:nth-last-child(2)')!.getBoundingClientRect();
+        const pinned = document.querySelector('tbody tr [data-line-actions]')!.getBoundingClientRect();
+        return Math.round(document.documentElement.dir === 'rtl' ? cell.left - pinned.right : pinned.left - cell.right);
+      });
+      expect(last).toBeGreaterThanOrEqual(0);
+    });
+
+    test(`${c.name}: a long text grown out of its cell stays under the buttons, and no key but Tab scrolls`, async ({ page }) => {
+      await mount(page, c);
+      await page.getByRole('textbox', { name: 'Note' }).first().focus();
+      await styleUntilStable(page);
+      // Scrolled back until the grown text stands where the buttons are.
+      const { grown, before } = await page.evaluate(() => {
+        const box = document.querySelector<HTMLElement>('[data-line-items-scroll]')!;
+        const edge = document.documentElement.dir === 'rtl' ? 'right' : 'left';
+        const input = document.activeElement as HTMLElement;
+        const grown = input.getBoundingClientRect().width > input.closest('td')!.getBoundingClientRect().width || getComputedStyle(input).position === 'absolute';
+        box.scrollLeft += input.getBoundingClientRect()[edge] - document.querySelector('tbody tr [data-line-actions]')!.getBoundingClientRect()[edge];
+        return { grown, before: box.scrollLeft };
+      });
+      expect(grown).toBe(true);
+      expect((await read(page, BUTTONS)).hits).toEqual(Object.fromEntries(BUTTONS.map((id) => [id, true])));
+      for (const key of ['Shift', 'Control']) await page.keyboard.press(key);
+      expect(await page.evaluate(() => document.querySelector('[data-line-items-scroll]')!.scrollLeft)).toBe(before);
     });
   }
 

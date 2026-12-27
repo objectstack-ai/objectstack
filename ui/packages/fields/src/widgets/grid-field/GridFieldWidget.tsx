@@ -217,21 +217,22 @@ function widthStyle(c: GridColumn, signRoom = 0): React.CSSProperties {
 }
 /**
  * The buttons of a line stand at the grid's end edge whatever part of a wide
- * grid is scrolled to (objectstack#46173): the columns pass beneath them, so the
- * cell is opaque, its box has the same fill on any surface, and it repeats the
- * tint its row, head or foot has. While
- * columns remain past the edge a rule and the shared seam shadow mark it; a grid
- * that fits draws neither.
+ * grid is scrolled to (objectstack#46173): the columns pass beneath them, a text
+ * cell grown over its neighbours (`z-20`) too. So the cell is opaque, its box has
+ * the same fill on any surface, and it repeats the tint its row, head or foot
+ * has. While columns remain past the edge a rule and the shared seam shadow mark
+ * it; a grid that fits draws neither.
  */
 const LINE_ACTIONS_CELL = cn(
-  'sticky end-0 z-10 bg-background bg-linear-to-r',
+  'sticky end-0 z-30 bg-background bg-linear-to-r',
   'after:pointer-events-none after:absolute after:inset-y-0 after:start-0 after:w-px after:bg-border after:opacity-0 group-data-[overflow-right=true]/hscroll:after:opacity-100',
   PINNED_RIGHT_SEAM_SHADOW_CLASSES,
 );
 /**
- * The room those buttons cover, by how many a line has: what the keyboard
- * reaches in the columns is scrolled clear of them. Wider on a phone, where each
- * is 44 px. Not a padding of the box: the buttons themselves would then count as
+ * The room those buttons cover, by how many a line has, as the margin a control
+ * in the columns is scrolled into view with. A browser reads it by itself only
+ * where the focus puts a caret; `onGridKeyUp` asks for every other control.
+ * Wider on a phone, where each button is 44 px. Not a padding of the box: the buttons themselves would then count as
  * out of view, and each focus put on one would scroll the grid to its end.
  */
 const LINE_ACTIONS_ROOM = [
@@ -1350,11 +1351,13 @@ function GridFieldBody({
     if (to && (gridRef.current?.contains(to) || to.closest('[data-radix-popper-content-wrapper]'))) return;
     cellVisit.current = null;
   };
-  // The keyboard lands on a part inside a date or time input, which the scroll
-  // margin of the cells ({@link LINE_ACTIONS_ROOM}) does not reach.
+  // Tab has landed on `target`. A browser counts a control under the pinned
+  // buttons as in view, so it is brought clear of them here ({@link LINE_ACTIONS_ROOM}).
+  // ⛔ Tab only: any other key would undo a scroll the person made.
   const onGridKeyUp = (e: React.KeyboardEvent) => {
     const el = e.target as Element;
-    if (el.matches('[type="date"], [type="datetime-local"], [type="time"]')) el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (e.key !== 'Tab' || !gridRef.current?.contains(el) || el.closest('[data-line-actions]')) return;
+    el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   };
   const editable = !readonly && !isList;
   React.useEffect(() => {
@@ -1772,7 +1775,7 @@ function GridFieldBody({
       {columnChooser && <div className="flex justify-end">{columnChooser}</div>}
       <HorizontalOverflowBox
         seam="pinned"
-        className={cn('border border-border rounded-lg', lineButtons > 0 && 'bg-background', LINES_SCROLLBAR, LINE_ACTIONS_ROOM[lineButtons])}
+        className={cn('isolate border border-border rounded-lg', lineButtons > 0 && 'bg-background', LINES_SCROLLBAR, LINE_ACTIONS_ROOM[lineButtons])}
         data-line-items-scroll=""
       >
         <table ref={gridRef} className="w-full text-sm" onFocus={onGridFocus} onBlur={onGridBlur} onKeyUp={onGridKeyUp}>
