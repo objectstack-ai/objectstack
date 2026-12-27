@@ -105,8 +105,20 @@ function closingStars(text: string, from: number, size: 1 | 2, lastTick: number)
   return -1;
 }
 
+/**
+ * How many bold and italic marks may sit inside one another. Within the
+ * innermost one a star is text, so a line reads in time linear in its length
+ * and what is drawn from it is never deeper than this.
+ */
+const MAX_MARK_DEPTH = 8;
+
 /** Running text cut into plain, code, bold and italic pieces. */
 export function readCommentInline(text: string): CommentInlineNode[] {
+  return readInline(text, 0);
+}
+
+/** {@link readCommentInline} of a text that sits inside `depth` marks. */
+function readInline(text: string, depth: number): CommentInlineNode[] {
   const nodes: CommentInlineNode[] = [];
   const lastTick = text.lastIndexOf('`');
   let plain = 0;
@@ -129,7 +141,7 @@ export function readCommentInline(text: string): CommentInlineNode[] {
       i += 1;
       continue;
     }
-    if (text[i] !== '*') {
+    if (text[i] !== '*' || depth >= MAX_MARK_DEPTH) {
       i += 1;
       continue;
     }
@@ -140,7 +152,7 @@ export function readCommentInline(text: string): CommentInlineNode[] {
     if (i > openUntil[size] && (size === 2 || !isSpace(text[from]))) {
       const close = closingStars(text, from, size, lastTick);
       if (close >= 0) {
-        take(i, { kind: size === 2 ? 'bold' : 'italic', children: readCommentInline(text.slice(from, close)) }, close + size);
+        take(i, { kind: size === 2 ? 'bold' : 'italic', children: readInline(text.slice(from, close), depth + 1) }, close + size);
         i = close + size;
         continue;
       }
