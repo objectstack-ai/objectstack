@@ -80,6 +80,10 @@ import { linkBatchRows, storedAnswer } from './hook-stored-row.js';
 import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import type { HookWriteRecording } from './hook-write-provenance.js';
 import { dispatchHooksExplainingWithheldReadonly } from './hook-withheld-readonly-fault.js';
+import { dispatchInsertHooks, runsInStretches } from './batch-hooks.js';
+import { tellBatchRefusal } from './insert-rows-together.js';
+import { hooksAndFunctionsHost } from './engine-facet-hosts.js';
+import { HooksAndFunctionsFacet } from './engine-hooks-and-functions.js';
 import { withoutAwaitedNumberFaults } from './autonumber-reader-faults.js';
 import { AwaitedRequirements } from './autonumber-required-readers.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, storedColumnsLeftUnwritten, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
@@ -352,7 +356,7 @@ export class InsertFacet {
     // [#32500] Rows a save would send one by one: asked, while they are stored, whether a read can tell.
     if (Array.isArray(data) && options?.listenersOfRow) {
       const batch = this.facade['summaryBatchStore'].getStore();
-      if (batch && !batch.together && !batch.closed) return await batch.storingTogether(object, () => InsertFacet.insert.call(this, object, data, options));
+      if (batch && !batch.together && !batch.closed) return await tellBatchRefusal(options, (told) => batch.storingTogether(object, () => InsertFacet.insert.call(this, object, data, told)));
     }
     // [#22782, #34412] An aborting `afterInsert`, or a refusal after a `beforeInsert` hook's
     // `ctx.api` write, rolls this write back with it — see `opensAfterAbortUnit`.
@@ -729,7 +733,12 @@ export class InsertFacet {
       // ever fires for a culled row of a partial batch — where the whole point
       // is that one bad row costs the others nothing, and a hook that stamps a
       // ledger or calls out must not fire for a row that will never be written.
-      for (let i = 0; i < rowHookContexts.length; i++) {
+      const insertHooks = HooksAndFunctionsFacet.insertHooks.call(hooksAndFunctionsHost.of(this.facade));
+      const hookRows = rowHookContexts.map((context, i) => ({ context, withheld: insertWithheld[i] })).filter((_row, i) => undeclaredPerRow[i] === undefined);
+      // [#46004] A hook with `batch: true` runs once, between the per-record ones.
+      const beforeInStretches = runsInStretches(insertHooks, 'beforeInsert', hookRows);
+      if (beforeInStretches) await dispatchInsertHooks(insertHooks, 'beforeInsert', hookRows);
+      for (let i = 0; i < rowHookContexts.length && !beforeInStretches; i++) {
         if (undeclaredPerRow[i] !== undefined) continue;
         // [#22306] The update path's wrapper (commit 706ad0fcc), so a hook that
         // faults reaching THROUGH a key this row's hide withheld names that key
@@ -1847,9 +1856,13 @@ export class InsertFacet {
         });
         linkBatchRows(afterContexts); // [#44439] every row is kept before the first one's handlers
         const notRecords: string[] = [];
-        for (const rowCtx of afterContexts) {
-          const stored = rowCtx.result;
-          await this.triggerHooks('afterInsert', rowCtx);
+        const afterRows = afterContexts.map((context) => ({ context }));
+        const afterInStretches = runsInStretches(insertHooks, 'afterInsert', afterRows); // [#46004] as before the insert
+        const storedResults = afterInStretches ? afterContexts.map((rowCtx) => rowCtx.result) : undefined;
+        if (afterInStretches) await dispatchInsertHooks(insertHooks, 'afterInsert', afterRows);
+        for (const [k, rowCtx] of afterContexts.entries()) {
+          const stored = storedResults ? storedResults[k] : rowCtx.result;
+          if (!afterInStretches) await this.triggerHooks('afterInsert', rowCtx);
           // After the last hook, so a later one still reads what an earlier one left.
           answerStoredRecord(rowCtx, stored, notRecords);
           // [#7642] The 201 create body is the surface most likely to be missed

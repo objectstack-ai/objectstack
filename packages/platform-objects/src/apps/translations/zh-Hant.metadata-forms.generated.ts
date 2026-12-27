@@ -1323,6 +1323,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "處理程式",
         helpText: "處理程式函式名（已廢棄——建議使用 body）"
       },
+      batch: {
+        label: "批次",
+        helpText: "一次新增的所有記錄只執行一次，程式碼從 ctx.records 讀取，而不是每筆記錄執行一次。僅限新增事件"
+      },
       async: {
         label: "非同步",
         helpText: "在背景執行，不阻塞目前交易"

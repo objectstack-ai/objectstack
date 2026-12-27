@@ -1323,6 +1323,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Обработчик",
         helpText: "Имя функции-обработчика (устарело — используйте `body`)"
       },
+      batch: {
+        label: "Пакетно",
+        helpText: "Выполняется один раз для всех записей одной вставки, которые код читает из ctx.records, а не один раз на запись. Только для событий вставки"
+      },
       async: {
         label: "Асинхронно",
         helpText: "Выполнять в фоне, не блокируя транзакцию"
