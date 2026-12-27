@@ -24,10 +24,10 @@
  * spends the maintainer's word once per pull, later pushes included. ⛔ Not `pr_enqueue_front`'s SIZE lift, which asks
  * for the current head because the jump goes past every other entry.
  *
- *   copies    in an application repository, whether the pull's skill files are the published ones: `readPublishedCopies`
+ *   copies    in an application repository, whether the pull's skill folders are the published ones: `readPublishedCopies`
  *             (`check-governed-merges.mjs`), the reading `--pr` prints. Asked only when the pull is Tier H without it. A
- *             file it shows to be a copy is off the slice; a reading that fails leaves the file on it. A pull cleared
- *             this way answers `expectedHeadSha`, the head the files were read at, and the mutation carries it.
+ *             file of a folder it shows to be a copy is off the slice; a reading that fails leaves the file on it. A
+ *             pull cleared this way answers `expectedHeadSha`, the head the files were read at, and the mutation carries it.
  *
  * FAIL CLOSED: a pull, a file list, a review list or a timeline that does not read is a refusal, and so is a pull that
  * names no head ref or no base repository, and a file list whose length is not the pull's own `changed_files`. Nothing
@@ -61,6 +61,7 @@ import {
   PUBLISHED_COPY_CASES,
   PUBLISHED_COPY_COMPANIONS,
   publishedCopyFixture,
+  goneAtHeadFrom,
   readPublishedCopies,
   repoIdForSlug,
   RULE_CHANGE_RECORD_LEG_DEFERRED,
@@ -133,9 +134,9 @@ export async function automergeApprovalPreflight({ repo, pull: number, api, toke
       const r = await get(path);
       return r.status === 200 ? { ok: true, body: r.json } : { ok: false, reason: `HTTP ${r.status}` };
     };
-    const copies = await readPublishedCopies({ repo: repoId, slug: baseRepo, pull: p.json, paths: matched.flatMap((s) => s.files), readJson, fetchImpl });
+    const copies = await readPublishedCopies({ repo: repoId, slug: baseRepo, pull: p.json, paths: matched.flatMap((s) => s.files), gone: goneAtHeadFrom(read.files), readJson, fetchImpl });
     matched = certainlyTierH({ files: read.files, pull: p.json, repoId, copies });
-    if (matched.length === 0) return { expectedHeadSha: p.json.head.sha, note: `approval fence: the ${copies.size} skill file(s) of #${number} are the published ones, byte for byte, at ${p.json.head.sha.slice(0, 10)} — no approval is owed` };
+    if (matched.length === 0) return { expectedHeadSha: p.json.head.sha, note: `approval fence: the ${copies.size} skill file(s) of #${number} are in folders that are the published ones, byte for byte, at ${p.json.head.sha.slice(0, 10)} — no approval is owed` };
     const [path, first] = [...copies].find(([, c]) => !c.pureRegeneration) ?? [];
     if (first) kept = `; \`${path}\` is not a published copy: ${first.reason}`;
   }

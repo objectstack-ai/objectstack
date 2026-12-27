@@ -409,7 +409,7 @@ export async function decideDeferredCandidates({ deferredArg, rows, mergeBase, r
 /**
  * An application repository keeps the platform's skills as a copy: `.claude/skills/NAME/**`, taken from
  * `dist/skills/NAME/**` of the published `@objectstack/skills`. The text was approved in this repository before it was
- * published, so an exact copy of it needs no second approval. The reader below decides "exact copy".
+ * published, so an exact copy of the folder needs no second approval. The reader below decides "exact copy".
  *
  * ⭐ The package and the registry are constants HERE. The pull request names a VERSION and nothing else: an `.npmrc`, a
  * registry override, an `npm:` alias, a lock entry with another tarball or an environment variable is never read, and
@@ -536,11 +536,15 @@ export async function fetchPublishedSkills({ version, integrity, fetchImpl = glo
  * shape. `readJson(path)` is the caller's GitHub GET, `{ ok, body, reason }`. Everything is read off ONE commit: its
  * tree gives each file's mode and blob id, and the three naming files are read as blobs of that tree.
  *
- * FAIL CLOSED, never throws: a read that fails leaves EVERY path governed with that reason; a path fails alone when its
- * folder is not the package's or not listed in `skills-lock.json`, its bytes or its mode differ, or it was deleted
- * while the package still ships it.
+ * ⭐ The unit is the FOLDER: a path is lifted only when its skill folder at the head is the published folder whole, the
+ * files the pull request does not touch included. Else a pull request that names an older version and changes one file
+ * would leave a folder that is no version's. `gone` is the paths the pull request's own file list says are not at the
+ * head (`goneAtHeadFrom`): a path the tree lacks and that list does not is a contradiction, never a deletion.
+ *
+ * FAIL CLOSED, never throws: a read that fails leaves EVERY path governed with that reason; a folder fails alone when it
+ * is not the package's, is not listed in `skills-lock.json`, or holds a file more, a file less, other bytes or another mode.
  */
-export async function publishedSkillCopies({ slug, headSha, paths, readJson, fetchImpl = globalThis.fetch }) {
+export async function publishedSkillCopies({ slug, headSha, paths, gone = [], readJson, fetchImpl = globalThis.fetch }) {
   const governed = (reason) => ({ pureRegeneration: false, reason });
   try {
     if (!/^[0-9a-f]{40}$/.test(headSha ?? '')) throw new Error('the pull request names no head commit');
@@ -566,19 +570,41 @@ export async function publishedSkillCopies({ slug, headSha, paths, readJson, fet
     const published = await fetchPublishedSkills({ version, integrity, fetchImpl });
     const folders = new Set([...published.keys()].filter((f) => f.includes('/')).map((f) => f.split('/')[0]));
     const from = `${PUBLISHED_SKILLS.pkg}@${version}`;
+    const listedGone = new Set(gone);
+    /** Why `path` at the head is not what the package holds there, or null: the same bytes, or neither has it. */
+    const differs = (path) => {
+      const bytes = published.get(skillCopyOf(path).file);
+      const entry = atHead.get(path);
+      if (!entry) return bytes ? `it is not at the head, and ${from} ships it` : null;
+      if (!bytes) return `${from} has no such file`;
+      if (entry.type !== 'blob' || entry.mode !== '100644') return `it is not a regular file at the head (mode ${entry.mode})`;
+      return entry.sha !== gitBlobId(bytes) || entry.size !== bytes.length ? `it differs from the file ${from} ships` : null;
+    };
+    /** The first file of a skill folder, on either side, that is not the published one: `{ path, why }`, or null. */
+    const folderDiffers = (name) => {
+      const root = `.claude/skills/${name}/`;
+      const held = [...atHead].filter(([path, entry]) => path?.startsWith(root) && entry.type !== 'tree').map(([path]) => path);
+      const shipped = [...published.keys()].filter((file) => file.startsWith(`${name}/`)).map((file) => `.claude/skills/${file}`);
+      for (const path of new Set([...held, ...shipped])) {
+        const why = differs(path);
+        if (why !== null) return { path, why };
+      }
+      return null;
+    };
+    const byFolder = new Map();
     const judge = (path) => {
       const copy = skillCopyOf(path);
       if (copy === null) return governed('it is not a file of a skill folder');
       if (!folders.has(copy.name)) return governed(`${from} has no skill folder \`${copy.name}\``);
       const row = listed && Object.hasOwn(listed, copy.name) ? listed[copy.name] : null;
       if (row?.source !== PUBLISHED_SKILLS.pkg || row.version !== version) return governed(`skills-lock.json does not list \`${copy.name}\` from ${from}`);
-      const bytes = published.get(copy.file);
-      const entry = atHead.get(path);
-      if (!entry) return bytes ? governed(`it is deleted, and ${from} ships it`) : { pureRegeneration: true, reason: `deleted, as in ${from}` };
-      if (!bytes) return governed(`${from} has no such file`);
-      if (entry.type !== 'blob' || entry.mode !== '100644') return governed(`it is not a regular file at the head (mode ${entry.mode})`);
-      if (entry.sha !== gitBlobId(bytes) || entry.size !== bytes.length) return governed(`it differs from the file ${from} ships`);
-      return { pureRegeneration: true, reason: `byte for byte the file ${from} ships` };
+      if (!atHead.has(path) && !listedGone.has(path)) return governed('the head does not hold it, and the pull request does not list it as deleted');
+      const own = differs(path);
+      if (own !== null) return governed(own);
+      if (!byFolder.has(copy.name)) byFolder.set(copy.name, folderDiffers(copy.name));
+      const other = byFolder.get(copy.name);
+      if (other !== null) return governed(`its skill folder is not the one ${from} ships: \`${other.path}\`, ${other.why}`);
+      return { pureRegeneration: true, reason: `its skill folder is, file for file and byte for byte, the one ${from} ships` };
     };
     return new Map(paths.map((path) => [path, judge(path)]));
   } catch (error) {

@@ -2550,6 +2550,7 @@ export async function selfTest() {
         served.set(call, nth + 1);
         const a = (Array.isArray(declared) ? declared[Math.min(nth, declared.length - 1)] : declared) ?? { status: 404, json: { message: 'Not Found' } };
         if (a.throws) throw new Error(a.throws);
+        if (a.redirects && init?.redirect === 'error') throw new Error('unexpected redirect');
         // `ok` as a real Response carries it; `rest` reads the status.
         return { ok: a.status >= 200 && a.status < 300, status: a.status, headers: new Headers({ 'x-ratelimit-remaining': '4999', ...(a.headers ?? {}) }), json: async () => a.json, arrayBuffer: async () => a.bytes };
       };
