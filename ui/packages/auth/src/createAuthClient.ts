@@ -791,12 +791,16 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       // objectstack#29105 — two-factor sign-in on: the caller asks for the code.
       const twoFactor = readTwoFactorChallenge(data);
       if (twoFactor) return { twoFactor };
-      const payload = data as unknown as { user: AuthUser; session: AuthClientSession };
+      const payload = data as unknown as { user: AuthUser; token?: string | null; session?: AuthClientSession };
       // Persist token for cross-origin session persistence
       if (payload.session?.token) {
         TokenStorage.set(payload.session.token);
       }
-      return { user: payload.user, session: payload.session };
+      // `/sign-in/email` answers a flat `token` and no `session`. The caller
+      // needs it to know which session it holds (objectstack#46346);
+      // `set-auth-token` already stored its signed spelling.
+      const session = payload.session ?? ({ token: payload.token } as AuthClientSession);
+      return { user: payload.user, session };
     },
 
     async verifySignInTwoFactor(code: string, kind: SignInTwoFactorCodeKind) {

@@ -55,10 +55,16 @@ let answer: () => Promise<Response>;
 let sessionReads = 0;
 let auth: AuthContextValue;
 
+/** The provider's value, on the sign-in page too. */
+function Handle() {
+  const value = useAuth() as AuthContextValue;
+  useEffect(() => { auth = value; }, [value]);
+  return null;
+}
+
 /** The page a signed-in person has open: an open dialog with something typed. */
 function Page() {
   const value = useAuth() as AuthContextValue;
-  useEffect(() => { auth = value; }, [value]);
   return (
     <div role="dialog">
       <span data-testid="name">{value.user?.name}</span>
@@ -72,13 +78,17 @@ async function pass(ms = 0) {
 }
 
 /** Sign Ada in, open her page and type into it. */
-async function openPage(session = sessionOf(ADA)) {
+async function openPage(session = sessionOf(ADA), signedIn = true) {
   answer = session;
   const client = createAuthClient({
     baseURL: AUTH_URL,
     fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
       if (path.endsWith('/get-session')) { sessionReads += 1; return Promise.race([answer(), abortOf(init?.signal)]); }
+      // The server's own shape: a flat token, and no session.
+      if (path.endsWith('/sign-in/email')) {
+        return json({ redirect: false, token: 'tok-u_2', user: GRACE }, 200, { 'set-auth-token': 'tok-u_2.signed' });
+      }
       if (path.endsWith('/organization/list')) return json(ORGS);
       if (path.endsWith('/organization/set-active')) return json(ORGS[1], 200, { 'set-auth-token': 'tok-u_1.switched' });
       return json(null);
@@ -86,10 +96,12 @@ async function openPage(session = sessionOf(ADA)) {
   });
   const { unmount } = render(
     <AuthProvider authUrl={AUTH_URL} client={client}>
+      <Handle />
       <AuthGuard fallback={<p>Sign-in page</p>}><Page /></AuthGuard>
     </AuthProvider>,
   );
   await pass();
+  if (!signedIn) return { client, unmount };
   fireEvent.change(screen.getByLabelText('secret'), { target: { value: 'typed by Ada' } });
   localStorage.setItem('kept-for-ada', '1');
   sessionReads = 0;
@@ -175,6 +187,33 @@ describe('a session read that nobody answered (objectstack#46346)', () => {
       answer = status(401);
       await pass(1_000);
       expectSignedOut();
+    });
+
+    it('through refreshSession right after an email sign-in', async () => {
+      TokenStorage.clear();
+      await openPage(async () => json(null), false);
+      expectSignedOut();
+      await act(async () => { await auth.signIn(GRACE.email, 'password'); });
+      expect(TokenStorage.get()).toBe('tok-u_2.signed');
+      answer = offline;
+      await act(async () => { await auth.refreshSession(); });
+      expect(screen.getByTestId('name').textContent).toBe('Grace');
+      answer = status(401);
+      await pass(1_000);
+      expectSignedOut();
+    });
+
+    it('when a read begun before an email sign-in is given up after it', async () => {
+      await openPage();
+      answer = hangs;
+      await renewToken();
+      await act(async () => { await auth.signIn(GRACE.email, 'password'); });
+      await pass(10_000);
+      expect(screen.getByTestId('name').textContent).toBe('Grace');
+      answer = sessionOf(GRACE);
+      await pass(1_000);
+      expect(screen.getByTestId('name').textContent).toBe('Grace');
+      expect(TokenStorage.get()).toBe('tok-u_2');
     });
 
     it('on a switch of organization', async () => {
