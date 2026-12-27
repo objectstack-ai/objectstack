@@ -18,6 +18,7 @@ Skills-docs: none — no published skill teaches the resolver or `os migrate rec
 
 - A deployment that uses none of the three depths sees no change in who reads or edits records. One where nobody belongs to a business unit and nobody has a manager does not either.
 - The first start after the upgrade names, in one log line, the permission sets and objects the depths begin to apply on. A new database, and a deployment with its own resolver, do not get it.
+- A stack that grants one of the three depths still declares `requires: ['hierarchy-security']`. Where this release also lists the entry that says a permission set can use the depths without declaring a capability, declare nothing.
 - **A resolver your distribution registers itself still wins**, whenever its plugin registers `hierarchy-scope-resolver`. The platform enters its own in the service registry only when the name is free.
 - `os migrate record-depth` now takes the version before the upgrade as one without a resolver. If a resolver was running, add `--resolver-before` to get the comparison it made until now. `--json` says which one was used in `before`.
 
