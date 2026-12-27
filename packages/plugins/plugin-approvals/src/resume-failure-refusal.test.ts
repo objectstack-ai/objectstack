@@ -91,7 +91,7 @@ function makeFakeEngine(refusal: () => unknown) {
       const page = typeof opts.limit === 'number' ? out.slice(start, start + opts.limit) : out.slice(start);
       return page.map(r => ({ ...r }));
     },
-    async insert(object: string, data: any) { for (const row of [data].flat()) rows(object).push({ ...row }); return Array.isArray(data) ? data.map((row) => ({ ...row })) : { ...data }; },
+    async insert(object: string, data: any) { rows(object).push({ ...data }); return { ...data }; },
     async update(object: string, data: any, options?: any) {
       const dispatch = assertEngineUpdateDispatch(data, options);
       // The record hook: accepts the call the way ObjectQL does, then refuses.

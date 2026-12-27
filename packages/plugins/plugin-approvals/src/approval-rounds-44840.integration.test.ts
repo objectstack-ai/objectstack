@@ -2,11 +2,11 @@
 
 /**
  * [#44840] What submitting and recalling an approval no longer ask of the
- * store, and what stays as it was: the rows of an opening are written together
- * and an app's hooks run for each, the deleted-record hook leaves the flow
- * runs' own rows out and no other, and what a call read once is handed on only
- * where the call has not written there since. How many statements each action
- * sends is pinned in `approval-store-statements.dogfood.test.ts`.
+ * store, and what stays as it was: the rows of an opening are written one after
+ * the other, so that an app's hook finds the ones before its own; a notice reads
+ * the record's title when it is sent; the deleted-record hook leaves the flow
+ * runs' own rows out and no other. How many statements each action sends is
+ * pinned in `approval-store-statements.dogfood.test.ts`.
  *
  * The real kernel, engine, automation service and approval nodes, over a file
  * SQLite.
@@ -122,45 +122,42 @@ async function open(name = 'sign_off'): Promise<{ memo: string; result: any; req
   return { memo, result, request: (await rowsOf('sys_approval_request', { record_id: memo }))[0] };
 }
 
-const hook = (event: string, object: string, run: (ctx: any) => void) =>
-  ql.registerHook(event, async (ctx: any) => { run(ctx); }, { object, packageId: 'an-app' } as any);
+const hook = (event: string, object: string, run: (ctx: any) => unknown) =>
+  ql.registerHook(event, async (ctx: any) => { await run(ctx); }, { object, packageId: 'an-app' } as any);
 
-describe('the rows an opening writes together', () => {
-  it('run the app\'s hooks for each row, in the order they are listed in', async () => {
-    const seen: string[] = [];
-    for (const event of ['beforeInsert', 'afterInsert']) {
-      hook(event, 'sys_approval_approver', (ctx) => seen.push(`${event} ${ctx.input.data.approver}`));
-      hook(event, 'sys_approval_action', (ctx) => seen.push(`${event} ${ctx.input.data.action}`));
+describe('the rows an opening writes', () => {
+  it('are each found by an app\'s hook on the next one', async () => {
+    const seen: unknown[] = [];
+    for (const [object, what] of [['sys_approval_approver', 'approver'], ['sys_approval_action', 'action']] as const) {
+      hook('beforeInsert', object, async (ctx) => {
+        seen.push([ctx.input.data[what], (await rowsOf(object, { request_id: ctx.input.data.request_id })).length]);
+      });
     }
+
+    await open();
+
+    expect(seen).toEqual([['ann', 0], ['bob', 1], ['submit', 0], ['comment', 1]]);
+  });
+
+  it('are refused by an app that allows a request one approver', async () => {
+    hook('beforeInsert', 'sys_approval_approver', async (ctx) => {
+      if ((await rowsOf('sys_approval_approver', { request_id: ctx.input.data.request_id })).length > 0) throw new Error('at most one approver');
+    });
+
+    const { result } = await open();
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('at most one approver');
+  });
+
+  it('leave out of the approver index whom an app\'s hook added beside the slate', async () => {
+    hook('afterInsert', 'sys_approval_request', (ctx) => ql.insert('sys_approval_approver', {
+      id: `extra_${ctx.result.id}`, request_id: ctx.result.id, approver: 'eve', organization_id: ORG, created_at: ctx.result.created_at,
+    }, { context: SYS }));
 
     const { request } = await open();
 
-    expect(seen).toEqual([
-      'beforeInsert ann', 'beforeInsert bob', 'afterInsert ann', 'afterInsert bob',
-      'beforeInsert submit', 'beforeInsert comment', 'afterInsert submit', 'afterInsert comment',
-    ]);
     expect((await rowsOf('sys_approval_approver', { request_id: request.id })).map((r) => r.approver).sort()).toEqual(['ann', 'bob']);
-  });
-
-  it('stand on the timeline in the order they are written in, though they carry one time', async () => {
-    for (let i = 0; i < 12; i++) {
-      const { request } = await open();
-      expect((await rowsOf('sys_approval_action', { request_id: request.id })).map((r) => [r.action, r.actor_id])).toEqual([['submit', 'owner'], ['comment', null]]);
-      expect((await svc.listActions(request.id, SYS as any)).map((r) => r.action)).toEqual(['submit', 'comment']);
-    }
-  });
-
-  it.each([
-    ['sys_approval_approver', (row: any) => row.approver === 'bob'],
-    ['sys_approval_action', (row: any) => row.action === 'comment'],
-  ] as const)('fail the step with the app\'s own refusal where it refuses one of them: %s', async (object, refuses) => {
-    hook('beforeInsert', object, (ctx) => { if (refuses(ctx.input.data)) throw new Error('the app refuses this row'); });
-
-    const { request, result } = await open();
-
-    expect(result.success).toBe(false);
-    expect(result.error).toContain('the app refuses this row');
-    expect(await rowsOf(object, { request_id: request.id })).toEqual([]);
   });
 });
 
@@ -194,13 +191,12 @@ describe('the record a notice of an opening names', () => {
       .toEqual([['approval.requested', ['ann'], true], ['approval.requested', ['bob'], true]]);
   });
 
-  it('is the one the opening read, where it wrote nothing on it', async () => {
-    const find = vi.spyOn(ql, 'find');
+  it.each(['sys_approval_request', 'sys_approval_approver', 'sys_approval_action'])('carries the name an app gave it as a row of %s was written', async (object) => {
+    hook('afterInsert', object, () => ql.update('crm_memo', { id: `memo_${records}`, name: 'Renamed' }, { context: SYS }));
 
-    const { memo } = await open();
+    await open();
 
-    expect(sent.map((event) => JSON.stringify(event.payload).includes(`Memo ${records}`))).toEqual([true, true]);
-    expect(find.mock.calls.filter(([object, options]) => object === 'crm_memo' && (options as any)?.where?.id === memo)).toHaveLength(1);
+    expect(sent.map((event) => JSON.stringify(event.payload).includes('Renamed'))).toEqual([true, true]);
   });
 });
 

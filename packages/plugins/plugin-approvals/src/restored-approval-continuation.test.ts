@@ -110,7 +110,7 @@ function makeFakeEngine() {
         failNextInsertOn = undefined;
         throw new Error(`injected one-shot insert failure on ${object}`);
       }
-      for (const row of [data].flat()) rows(object).push({ ...row }); return Array.isArray(data) ? data.map((row) => ({ ...row })) : { ...data };
+      rows(object).push({ ...data }); return { ...data };
     },
     async update(object: string, data: any, options?: any) {
       const dispatch = assertEngineUpdateDispatch(data, options);

@@ -71,7 +71,7 @@ function makeFakeEngine() {
       const rows = ensure(object).filter(r => matches(r, options?.filter ?? options?.where));
       return rows.slice(0, options?.limit ?? 1000);
     },
-    async insert(object: string, data: any) { for (const row of [data].flat()) ensure(object).push({ ...row }); return Array.isArray(data) ? data.map((row) => ({ ...row })) : { ...data }; },
+    async insert(object: string, data: any) { ensure(object).push({ ...data }); return { ...data }; },
     async update(object: string, data: any, options?: any) {
       // Pinned to ObjectQL.update's OWN dispatch predicate — a double looser
       // than the engine it stands in for turns a green suite into no suite.

@@ -90,7 +90,7 @@ function makeFakeEngine() {
       const start = options?.offset ?? 0;
       return rows.slice(start, start + (options?.limit ?? 1000));
     },
-    async insert(object: string, data: any) { for (const row of [data].flat()) ensure(object).push({ ...row }); return Array.isArray(data) ? data.map((row) => ({ ...row })) : { ...data }; },
+    async insert(object: string, data: any) { ensure(object).push({ ...data }); return { ...data }; },
     // `update` / `delete` route through the ENGINE'S OWN dispatch predicates
     // rather than a hand-mirrored copy: a double looser than the engine it
     // stands in for is how #4434 shipped a dead REST route with its suite

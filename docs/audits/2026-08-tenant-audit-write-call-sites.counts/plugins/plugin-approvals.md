@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 49 |
-| Object name statically decidable | 45 |
-| Object name chosen at run time | 4 |
-| Object name spelled inline | 43 |
+| Write call sites | 53 |
+| Object name statically decidable | 50 |
+| Object name chosen at run time | 3 |
+| Object name spelled inline | 48 |
 | Object name spelled through a `const` | 2 |
-| Object name is an `object: string` parameter | 2 |
+| Object name is an `object: string` parameter | 1 |
 | Object name is some other run-time expression | 2 |
-| Against a tenancy-enabled object | 45 |
+| Against a tenancy-enabled object | 50 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 49 |
+| Threading a tenant context | 53 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 0 |
 | …and decidably tenancy-enabled | 0 |
-| Threading a decidably elevated (`isSystem`) context | 42 |
+| Threading a decidably elevated (`isSystem`) context | 46 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 7 |
-| Receiver carried a readable engine type | 49 |
+| Receiver carried a readable engine type | 53 |
 | Receiver erased, placed by the object NAME | 0 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
@@ -49,11 +49,10 @@ a row or a number here — fix the code, or the census, and regenerate.
 |---|---|---|---|---|---:|
 | `packages/plugins/plugin-approvals/src/action-slot-backfill.ts` | `update` | `sys_approval_action` | enabled | elevated | 2 |
 | `packages/plugins/plugin-approvals/src/approval-activity-feed.ts` | `insert` | `sys_activity` | enabled | elevated | 1 |
-| `packages/plugins/plugin-approvals/src/approval-service.ts` | `insert` | `object` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-approvals/src/approval-service.ts` | `update` | `object` | undecidable | context, elevation undecidable | 1 |
-| `packages/plugins/plugin-approvals/src/approval-service.ts` | `insert` | `sys_approval_action` | enabled | elevated | 19 |
+| `packages/plugins/plugin-approvals/src/approval-service.ts` | `insert` | `sys_approval_action` | enabled | elevated | 23 |
 | `packages/plugins/plugin-approvals/src/approval-service.ts` | `delete` | `sys_approval_approver` | enabled | elevated | 2 |
-| `packages/plugins/plugin-approvals/src/approval-service.ts` | `insert` | `sys_approval_approver` | enabled | elevated | 1 |
+| `packages/plugins/plugin-approvals/src/approval-service.ts` | `insert` | `sys_approval_approver` | enabled | elevated | 2 |
 | `packages/plugins/plugin-approvals/src/approval-service.ts` | `insert` | `sys_approval_request` | enabled | elevated | 1 |
 | `packages/plugins/plugin-approvals/src/approval-service.ts` | `update` | `sys_approval_request` | enabled | elevated | 9 |
 | `packages/plugins/plugin-approvals/src/approval-service.ts` | `insert` | `sys_approval_token` | enabled | elevated | 1 |

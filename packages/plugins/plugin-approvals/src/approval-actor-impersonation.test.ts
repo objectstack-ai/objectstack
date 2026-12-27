@@ -87,8 +87,8 @@ function makeFakeEngine() {
       return rows.slice(start, start + (options?.limit ?? 1000));
     },
     async insert(object: string, data: any) {
-      for (const row of [data].flat()) ensure(object).push({ ...row });
-      return Array.isArray(data) ? data.map((row) => ({ ...row })) : { ...data };
+      ensure(object).push({ ...data });
+      return { ...data };
     },
     async update(object: string, idOrData: any, _opts?: any) {
       const data = typeof idOrData === 'object' ? idOrData : _opts;

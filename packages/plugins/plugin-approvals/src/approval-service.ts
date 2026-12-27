@@ -3758,10 +3758,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `organizationId` is not on the envelope — see isOverrideActor().
     const ctxOrg = (context as any)?.organizationId ?? context?.tenantId ?? input.organizationId ?? null;
     const nowDate = this.clock.now();
-    // The ids of the trail rows the opening writes, in the order the trail
-    // lists them. They are written in one insert, so they carry one time, and
-    // a read by time orders those by id.
-    const [submitRowId, rescueRowId, exclusionRowId, noApproverRowId] = Array.from({ length: 4 }, () => uid('aact')).sort();
     // [#10101, the cloud#1395 Option A ruling] The request's organization is
     // the SUBJECT record's organization; the acting context is the fallback,
     // never the primary. Resolved through the SHARED platform-row resolver
@@ -4039,7 +4035,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             },
           );
           adminRescueNote = {
-            action_id: rescueRowId,
+            action_id: uid('aact'),
             abandoned: [...approvers],
             ...(fallbackDegraded ? { fallback: fallbackDegraded } : {}),
             ...(excludedFrom.has('approvers') ? { submitter_excluded: true as const } : {}),
@@ -4052,7 +4048,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         } else {
           slateSource = 'no_one';
           const slots = noApproverSlots(approvers);
-          noApproverNote = { action_id: noApproverRowId, ...(slots ? { slots } : {}) };
+          noApproverNote = { action_id: uid('aact'), ...(slots ? { slots } : {}) };
           // Break-glass stays break-glass (#3424): an organization whose
           // administrators' slate resolves to nobody opens the request on the
           // slate that names no one — the only option that neither waves the
@@ -4122,7 +4118,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#25573] The record shows when the exclusion changed the route: the
     // route the request took once the submitter was off its slate.
     const exclusionNote: SubmitterExclusionNote | undefined = excludedFrom.size
-      ? { action_id: exclusionRowId, route: slateSource === 'approvers' ? 'remaining_approvers' : slateSource }
+      ? { action_id: uid('aact'), route: slateSource === 'approvers' ? 'remaining_approvers' : slateSource }
       : undefined;
     if (exclusionNote) configSnapshot[SUBMITTER_EXCLUSION_NOTE_SNAPSHOT_KEY] = exclusionNote;
     if (noApproverNote) configSnapshot[NO_APPROVER_NOTE_SNAPSHOT_KEY] = noApproverNote;
@@ -4201,17 +4197,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     };
     await this.engine.insert('sys_approval_request', row, { context: SYSTEM_CTX });
     if (first) noteRequestOfActionRow(this.engine, row, { laterStep: false });
-    // The request is new, so its index is empty: nothing in it to compare with.
-    await this.insertApproverIndex(id, ApprovalService.indexedApprovers(approvers, platformSlotOpened), requestOrg, now);
+    await this.syncApproverIndex(id, approvers, requestOrg, now, platformSlotOpened);
     // [ADR-0162 Execution item 8] A new request of the approval ends the
     // passage its earlier decisions began: their marks are cleared.
     await this.clearEarlierMarks(row);
-    // The request's first trail rows, written in one insert, in this order.
-    const trail: Record<string, unknown>[] = [await this.display.actionRow(row, {
-      id: submitRowId, request_id: id, organization_id: requestOrg,
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
+      id: uid('aact'), request_id: id, organization_id: requestOrg,
       step_name: input.nodeId, step_index: 0, action: 'submit',
       actor_id: submitterId, comment: null, created_at: now,
-    })];
+    }), { context: SYSTEM_CTX });
 
     // [#22824] The request's display says why it is with the administrators:
     // one system note on its timeline (no person took it, so `actor_id` is
@@ -4221,36 +4215,35 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // one the snapshot's note names, which is how `listActions` finds the row
     // to render in the reader's language.
     if (adminRescueNote) {
-      trail.push(await this.display.actionRow(row, {
+      await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
         id: adminRescueNote.action_id, request_id: id, organization_id: requestOrg,
         step_name: input.nodeId, step_index: 0, action: 'comment',
         actor_id: null,
         comment: adminRescueNoteText(adminRescueNote),
         created_at: now,
-      }));
+      }), { context: SYSTEM_CTX });
     }
     // [#25573] Its sibling note, the same shape: no person took the submitter
     // off the slate, the node's `excludeSubmitter` did.
     if (exclusionNote) {
-      trail.push(await this.display.actionRow(row, {
+      await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
         id: exclusionNote.action_id, request_id: id, organization_id: requestOrg,
         step_name: input.nodeId, step_index: 0, action: 'comment',
         actor_id: null,
         comment: submitterExclusionNoteText(exclusionNote),
         created_at: now,
-      }));
+      }), { context: SYSTEM_CTX });
     }
     // And the remedy, when no one can decide it: the same shape again.
     if (noApproverNote) {
-      trail.push(await this.display.actionRow(row, {
+      await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
         id: noApproverNote.action_id, request_id: id, organization_id: requestOrg,
         step_name: input.nodeId, step_index: 0, action: 'comment',
         actor_id: null,
         comment: noApproverNoteText(noApproverNote),
         created_at: now,
-      }));
+      }), { context: SYSTEM_CTX });
     }
-    await this.insertTogether('sys_approval_action', trail);
 
     // [ADR-0162 D5, Execution item 8] On a field the object closes on at
     // `approved` or `rejected`, the `pending` is written here: after the row,
@@ -4388,9 +4381,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     //
     // [#24978] And it rides as catalog keys beside that literal, so each
     // approver reads it in their own language, rendered at delivery.
-    //
-    // The record as the opening read it, unless the opening wrote on it since.
-    const about = { ...subjectRecord, ...(input.config.approvalStatusField ? {} : { record: storedRecord }) };
     for (const approver of openedOn) {
       await this.notifier.notify({
         topic: 'approval.requested',
@@ -4399,7 +4389,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         actorContext: context,
         source: { object: 'sys_approval_request', id },
         dedupKey: `approval-requested-${id}-${approver}`,
-        about,
+        about: { object: input.object, recordId: input.recordId },
         text: (subject) => approvalNotificationText({
           title: 'approvalRequestedTitle', body: 'approvalRequestedBody', params: subject,
         }),
@@ -4424,7 +4414,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         audience: [String(submitterId)],
         source: { object: 'sys_approval_request', id },
         dedupKey: `approval-no-approver-${id}`,
-        about,
+        about: { object: input.object, recordId: input.recordId },
         text: (subject) => approvalNotificationText({
           title: 'approvalNoApproverTitle', body, params: { ...subject, ...params },
         }),
@@ -8887,7 +8877,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     now: string,
     platformSlotOpened = false,
   ): Promise<void> {
-    const desired = ApprovalService.indexedApprovers(approvers, platformSlotOpened);
+    const indexed = platformSlotOpened ? approvers : withoutPlatformAdminAddress(approvers);
+    const desired = new Set(indexed.map(a => String(a).trim()).filter(Boolean));
     const existing = await this.engine.find('sys_approval_approver', {
       where: { request_id: requestId }, limit: 500, context: SYSTEM_CTX,
     });
@@ -8900,32 +8891,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // not, and answers an absent row with `RECORD_NOT_FOUND`.
       else await this.engine.delete('sys_approval_approver', { where: { id: { $in: [row.id] } }, multi: true, context: SYSTEM_CTX });
     }
-    await this.insertApproverIndex(requestId, desired, org, now);
-  }
-
-  /** The slots of a slate the approver index lists, each once. */
-  private static indexedApprovers(approvers: string[], platformSlotOpened: boolean): Set<string> {
-    const indexed = platformSlotOpened ? approvers : withoutPlatformAdminAddress(approvers);
-    return new Set(indexed.map(a => String(a).trim()).filter(Boolean));
-  }
-
-  /** List `approvers` in the index of a request that lists none of them. */
-  private async insertApproverIndex(requestId: string, approvers: ReadonlySet<string>, org: string | null, now: string): Promise<void> {
-    await this.insertTogether('sys_approval_approver', [...approvers].map((approver) => ({
-      id: uid('aapr'), request_id: requestId, approver,
-      organization_id: org, created_at: now,
-    })));
-  }
-
-  /**
-   * Insert rows of one table as the system, in one write. Every hook runs once
-   * for each row, in their order, as where each is written by itself, and a row
-   * that is refused refuses the call with its own error. None of them is then
-   * stored, where one after the other would have left the rows before it.
-   */
-  private async insertTogether(object: string, rows: Record<string, unknown>[]): Promise<void> {
-    if (rows.length === 0) return;
-    await this.engine.insert(object, rows.length === 1 ? rows[0] : rows, { context: SYSTEM_CTX });
+    for (const approver of desired) {
+      await this.engine.insert('sys_approval_approver', {
+        id: uid('aapr'), request_id: requestId, approver,
+        organization_id: org, created_at: now,
+      }, { context: SYSTEM_CTX });
+    }
   }
 
   /** [#42744] The request as it reads now while it is still `pending`, else `undefined`. Never throws. */

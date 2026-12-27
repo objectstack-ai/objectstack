@@ -817,11 +817,9 @@ export class ApprovalDisplay {
    * all. A notice reaches one recipient at most call sites, and a slate at
    * the others; the envelope is the one the administrators' slate already
    * resolves per member (`ApproverHolders.organizationAdministrators`).
-   * No record read where the caller hands in `about.record`, the whole record
-   * as it read it as the system and has not written since.
    */
   async subjectNamesFor(
-    about: { readonly object: string; readonly recordId: string; readonly record?: unknown },
+    about: { readonly object: string; readonly recordId: string },
     recipients: readonly string[],
     organizationId: string | undefined,
   ): Promise<Map<string, string>> {
@@ -829,7 +827,7 @@ export class ApprovalDisplay {
     const displayField = this.resolveDisplayField(about.object);
     let record: any;
     try {
-      const rows = about.record ? [about.record] : await this.engine.find(about.object, {
+      const rows = await this.engine.find(about.object, {
         where: { id: about.recordId }, limit: 1, context: this.systemContext,
       });
       record = Array.isArray(rows) ? rows[0] : undefined;

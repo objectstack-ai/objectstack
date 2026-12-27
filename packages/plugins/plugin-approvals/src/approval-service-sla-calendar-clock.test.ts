@@ -76,7 +76,7 @@ function makeEngine() {
       // silently answered with every row.
       return typeof options?.limit === 'number' ? rows.slice(0, options.limit) : rows;
     },
-    async insert(object: string, data: any) { for (const row of [data].flat()) ensure(object).push({ ...row }); return Array.isArray(data) ? data.map((row) => ({ ...row })) : { ...data }; },
+    async insert(object: string, data: Row) { ensure(object).push({ ...data }); return { ...data }; },
     async count(object: string) { return ensure(object).length; },
     registerHook() { /* no-op */ },
     unregisterHooksByPackage() { /* no-op */ },
