@@ -186,15 +186,16 @@ export async function bootUnitDatabase(database: Database, options: UnitDatabase
     evaluate: (server: Server = one, rule = RULE) => server.rules.evaluateRule(rule, SYSTEM),
     /**
      * A write another transaction may refuse to share the file with: on SQLite it is
-     * told so at once and sent again, as its caller would. Elsewhere it waits.
+     * told so at once and sent again, as its caller would, for as long as it takes.
+     * Elsewhere it waits.
      */
     async sent(write: () => Promise<unknown>): Promise<void> {
-      for (let attempt = 0; ; attempt += 1) {
+      for (;;) {
         try {
           await write();
           return;
         } catch (err: any) {
-          if (database.id !== 'sqlite' || !/^(LOCK_CONFLICT|SQLITE_BUSY.*)$/.test(String(err?.code)) || attempt > 100) throw err;
+          if (database.id !== 'sqlite' || !/^(LOCK_CONFLICT|SQLITE_BUSY.*)$/.test(String(err?.code))) throw err;
           await new Promise((resolve) => { setTimeout(resolve, 20); });
         }
       }
