@@ -27,6 +27,7 @@ One-line fix: run `os migrate meta --from 19.0 --write` (`--from 18` for an app 
 
 - `tsc`, `os validate`, `os build`, Studio, `PUT /api/v1/meta/object/NAME` and MCP refuse the value and say how to change it. A draft is refused too.
 - **An installed or stored app keeps loading.** An object of the first kind is served as `'org'`. A private one, or one with an `owner_id` field of its own, is served as it was stored; its next save and its next publish are refused until its ownership changes. The server names the private ones in one warning at start, as before.
+- The fix line of `security-private-no-readable-owner`, which that warning repeats, now says for each choice who reads the records, and that a record already stored has no owner until you assign one.
 
 **For code that uses the package.** The type of `ownership` no longer has the member `'business_unit'`. `@objectstack/spec/automation` adds `OBJECT_OWNERSHIP_BUSINESS_UNIT_RULE_ID`, the id under which a stored body is loaded past the refusal (`AT_REST_TOLERATED_RULES`).
 
