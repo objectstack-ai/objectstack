@@ -32,6 +32,7 @@ import {
     type DeclaredWebhook,
     type DeclaredWebhookReader,
 } from './declared-webhooks.js';
+import { COMPANY_OBJECT, OwningCompanyNames, eventOwningCompanyId } from './webhook-owning-company.js';
 
 /**
  * [#21913] The execution context the subscription cache refresh
@@ -312,6 +313,10 @@ export interface AutoEnqueuerOptions {
  *      enqueue itself is a single INSERT, which runs *after* the user's
  *      request has already returned.
  *
+ * [#44090] A record of a company is sent with that company's name, read once and
+ * then held in memory (`webhook-owning-company.ts`); an enqueue waits for that
+ * read, the write does not.
+ *
  * An event on `sys_http_delivery` or on the subscriptions object stops before
  * step 1: a delivery never triggers another delivery
  * (`webhook-target-gate.ts`, whose write gate refuses such a webhook at save).
@@ -415,6 +420,10 @@ export class AutoEnqueuer {
      * per process, the #8022 say-once rule.
      */
     private readonly declarationWithheldReported = new Set<string>();
+    /** [#44090] The company names the bodies carry, see {@link OwningCompanyNames}. */
+    private readonly companyNames: OwningCompanyNames;
+    /** [#44090] The last enqueue that waits for a company name, see {@link inOrder}. */
+    private waiting: Promise<void> | undefined;
 
     constructor(
         private readonly engine: IDataEngine,
@@ -426,6 +435,7 @@ export class AutoEnqueuer {
         this.refreshIntervalMs = opts.refreshIntervalMs ?? 60_000;
         this.logger = opts.logger;
         this.declared = opts.declaredWebhooks;
+        this.companyNames = new OwningCompanyNames(engine, (message, meta) => this.logger?.warn?.(message, meta));
     }
 
     /**
@@ -575,6 +585,7 @@ export class AutoEnqueuer {
     }
 
     private async doRefresh(): Promise<void> {
+        this.companyNames.forget();
         let rows: any[];
         try {
             rows = await this.engine.find(
@@ -1399,6 +1410,8 @@ export class AutoEnqueuer {
      */
     private handleEvent(event: RealtimeEventPayload): void {
         if (!event.object) return;
+        // [#44090] A company may have been renamed, by one record or in bulk.
+        if (event.object === COMPANY_OBJECT) this.companyNames.forget();
         // A delivery never triggers another delivery, and a change to the
         // subscriptions is the self-heal handler's: whatever is subscribed, an
         // event on either object is matched against nothing, bulk events included.
@@ -1473,6 +1486,8 @@ export class AutoEnqueuer {
         // the record bodies projected once, for every subscription below.
         const outboundBody = this.projectRecordBodies(event.object, payload as Record<string, unknown>);
 
+        const companyId = eventOwningCompanyId(payload as Record<string, unknown>);
+
         for (const sub of subs) {
             if (!sub.triggers.has(trigger)) continue;
             // [#13566] The organization dimension of the match. Decided BEFORE
@@ -1487,7 +1502,24 @@ export class AutoEnqueuer {
             //    the old (event_id, webhook_id) at-most-once enqueue;
             //  - refId = webhookId keeps per-webhook partition affinity / ordering;
             //  - label = event type → X-Objectstack-Event header.
-            void this.enqueue({
+            // [#3946] Envelope keys are written LAST so the event payload
+            // cannot rewrite them. Behaviour-neutral for the engine's own
+            // publishers — since #4626 a `data.record.*` payload is a
+            // `DataEvent` (`id`, `type`, `object`, `recordId`, `changes?`,
+            // `after?`, `userId?`, `timestamp`), whose `object` /
+            // `recordId` / `timestamp` carry the SAME values written here
+            // and whose record fields stay nested under `after`. It is the
+            // shape that was wrong: a publisher that flattened record
+            // fields into the payload would have silently rewritten the
+            // `object` / `action` / `timestamp` a subscriber receives.
+            const body: Record<string, unknown> = {
+                ...outboundBody,
+                object: event.object,
+                recordId,
+                action,
+                timestamp: event.timestamp,
+            };
+            const input: EnqueueHttpInput = {
                 source: 'webhook',
                 refId: sub.id,
                 // [#40712] The stored webhook's lookup; absent for a declared one.
@@ -1512,28 +1544,45 @@ export class AutoEnqueuer {
                 // NULL, a row of no organization. A deployment-wide declared
                 // webhook takes the event's organization instead.
                 organizationId: sub.deploymentWide ? organization.organizationId : sub.organizationId,
-                // [#3946] Envelope keys are written LAST so the event payload
-                // cannot rewrite them. Behaviour-neutral for the engine's own
-                // publishers — since #4626 a `data.record.*` payload is a
-                // `DataEvent` (`id`, `type`, `object`, `recordId`, `changes?`,
-                // `after?`, `userId?`, `timestamp`), whose `object` /
-                // `recordId` / `timestamp` carry the SAME values written here
-                // and whose record fields stay nested under `after`. It is the
-                // shape that was wrong: a publisher that flattened record
-                // fields into the payload would have silently rewritten the
-                // `object` / `action` / `timestamp` a subscriber receives.
-                payload: {
-                    ...outboundBody,
-                    object: event.object,
-                    recordId,
-                    action,
-                    timestamp: event.timestamp,
-                },
-            }).then(
-                () => this.recordedWrite(sub),
-                (err) => this.reportWriteFailure(sub, eventId, err, 'enqueue'),
-            );
+                payload: body,
+            };
+            // [#44090] The company's id is in the event (`owningCompanyId`); its
+            // name is added here. Asked for only where a webhook takes a record
+            // of a company, so no other record costs or waits for a read.
+            const name = companyId === undefined
+                ? undefined
+                : this.companyNames.nameOf(companyId, organization.organizationId);
+            this.inOrder(name, (owningCompanyName) => {
+                if (owningCompanyName !== undefined) body.owningCompanyName = owningCompanyName;
+                void this.enqueue(input).then(
+                    () => this.recordedWrite(sub),
+                    (err) => this.reportWriteFailure(sub, eventId, err, 'enqueue'),
+                );
+            });
         }
+    }
+
+    /**
+     * [#44090] Hand over an enqueue that carries a company's name: at once where
+     * the name is held, as every enqueue was before, else when its read answers.
+     * One enqueued meanwhile waits behind it, so two changes of one record are
+     * still enqueued in the order they were published. The write never waits.
+     */
+    private inOrder(name: string | undefined | Promise<string | undefined>, enqueue: (name: string | undefined) => void): void {
+        if (!(name instanceof Promise) && !this.waiting) {
+            enqueue(name);
+            return;
+        }
+        const before = this.waiting;
+        const waiting: Promise<void> = (async () => {
+            await before;
+            enqueue(await name);
+        })().catch((err) => {
+            this.logger?.warn?.('[webhook-auto-enqueuer] handling a data event failed', { err });
+        }).finally(() => {
+            if (this.waiting === waiting) this.waiting = undefined;
+        });
+        this.waiting = waiting;
     }
 
     /**
@@ -1646,7 +1695,7 @@ export class AutoEnqueuer {
             // branch for the same reason.
             if (!this.admitsOrganization(sub, organization.organizationId, event)) continue;
 
-            void this.enqueue({
+            const input: EnqueueHttpInput = {
                 source: 'webhook',
                 refId: sub.id,
                 // [#40712] The stored webhook's lookup; absent for a declared one.
@@ -1672,10 +1721,14 @@ export class AutoEnqueuer {
                     action,
                     timestamp: event.timestamp,
                 },
-            }).then(
-                () => this.recordedWrite(sub),
-                (err) => this.reportWriteFailure(sub, eventId, err, 'bulk enqueue'),
-            );
+            };
+            // A bulk event names no company; it only keeps its place, see `inOrder`.
+            this.inOrder(undefined, () => {
+                void this.enqueue(input).then(
+                    () => this.recordedWrite(sub),
+                    (err) => this.reportWriteFailure(sub, eventId, err, 'bulk enqueue'),
+                );
+            });
         }
     }
 
