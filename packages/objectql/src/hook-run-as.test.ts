@@ -54,6 +54,7 @@ import {
   HOOK_UNSCOPED_DATA_ACCESS_STATUS,
   SEED_USER_GRANTS,
   hookRunAs,
+  recordFiringHook,
 } from './hook-run-as.js';
 import { assertEngineDeleteDispatch } from './engine-delete-dispatch.js';
 import { assertEngineUpdateDispatch } from './engine-update-dispatch.js';
@@ -751,6 +752,28 @@ describe('#25653 an app-authored hook\'s elevation carries the app-automation ma
 // [#35052] The platform's own system api over a hook's api: elevated as
 // sudo() elevates, without the automation's provenance (the mark, the run).
 // ---------------------------------------------------------------------------
+
+describe('[ADR-0117] the record that fired an app-authored hook', () => {
+  const contract = { id: 'c1', owning_company_id: 'east' };
+  it.each([
+    ['afterInsert', { input: { data: {} }, result: contract }, { object: 'contract', id: 'c1' }],
+    ['beforeUpdate', { input: { id: 'c1', data: {} }, previous: contract }, { object: 'contract', id: 'c1' }],
+    ['afterUpdate', { input: { data: {} }, previous: { ...contract, id: 7 } }, { object: 'contract', id: '7' }],
+    ['beforeDelete', { input: { id: 'c1' }, previous: contract }, { object: 'contract', id: 'c1' }],
+    ['afterDelete', { input: { id: 'c1' }, previous: contract }, { object: 'contract', id: 'c1', deletedCompany: 'east' }],
+    ['afterDelete', { input: { id: 'c1' } }, { object: 'contract', id: 'c1' }],
+  ])('%s: %j', (event, ctx, expected) => {
+    expect(recordFiringHook({ object: 'contract', event, ...ctx } as unknown as HookContext)).toEqual(expected);
+  });
+
+  it.each([
+    ['beforeInsert', { input: { data: { id: 'chosen' } } }],
+    ['afterFind', { input: { id: 'c1' }, result: contract }],
+    ['afterUpdate', { input: { data: {} } }],
+  ])('none for %s: %j', (event, ctx) => {
+    expect(recordFiringHook({ object: 'contract', event, ...ctx } as unknown as HookContext)).toBeUndefined();
+  });
+});
 
 describe("the platform's own system api carries no app-automation provenance", () => {
   /** The context of an insert made through `pick(ctx.api)` on a hook handed `execCtx`. */

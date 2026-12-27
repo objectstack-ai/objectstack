@@ -1,11 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { AutomationContext } from '@objectstack/spec/contracts';
+import { recordChangeTriggerHookEvents } from '@objectstack/spec/automation';
+import { SystemFieldName } from '@objectstack/spec/system';
 import { AuthzPostureSchema, type AuthzPosture } from '@objectstack/spec/security';
 import type { ExecutionContext, PermissionSetAddressParsed } from '@objectstack/spec/kernel';
-import { appAutomationOwnerOf, markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, withAppAutomationOwner, type RunCaller } from '@objectstack/core';
+import { appAutomationOwnerOf, markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, withAppAutomationOwner, withTriggeringRecord, type RunCaller, type TriggeringRecord } from '@objectstack/core';
 import { markGuardRefusal } from './guard-refusal.js';
-import { readRootRun } from './root-run.js';
+import { readRootRun, recordOf } from './root-run.js';
 import { runAgentChain } from './run-agent-chain.js';
 
 /**
@@ -505,6 +507,23 @@ export function runDecidedSegmentCaller(context: AutomationContext | undefined):
   return typeof seeded.triggerUserId === 'string' && seeded.triggerUserId !== '' ? seeded.triggerUserId : null;
 }
 
+/**
+ * [ADR-0117] The stored record the run was started on, which a record that a
+ * `runAs: 'system'` run creates takes its company from
+ * (`triggering-record.ts`, `@objectstack/core`). `undefined` for a run with no
+ * object or no record id: a schedule, a webhook, whose body is a request's own
+ * words, a start by name; and for a record its caller could not read
+ * ({@link AutomationContext.recordLoadDenied}). Read off the run's context, so
+ * a run that goes on after a pause answers the same.
+ */
+function runTriggeringRecord(context: AutomationContext): TriggeringRecord | undefined {
+  const { object, recordId } = recordOf(context);
+  if (object === null || recordId === null || context.recordLoadDenied) return undefined;
+  const deletes = recordChangeTriggerHookEvents(context.event).some((event) => event.endsWith('Delete'));
+  const company = deletes ? context.record?.[SystemFieldName.OWNING_COMPANY_ID] : undefined;
+  return { object, id: recordId, ...(typeof company === 'string' && company !== '' ? { deletedCompany: company } : {}) };
+}
+
 export function runTriggerUserId(context: AutomationContext | undefined): string | undefined {
   const seeded = context as SeededRunContext | undefined;
   if (seeded && Object.prototype.hasOwnProperty.call(seeded, 'triggerUserId')) {
@@ -726,7 +745,7 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
     // this run's record writes (`reference_not_found`, as on the user path),
     // while `isSystem` keeps every authorization exemption below. Not an
     // authorable key; see `markFlowWriteReferenceCheck` (@objectstack/core).
-    const elevated = markFlowWriteReferenceCheck<RunDataContext>(withAppAutomationOwner<RunDataContext>({
+    const elevated = markFlowWriteReferenceCheck<RunDataContext>(withTriggeringRecord(withAppAutomationOwner<RunDataContext>({
       isSystem: true,
       actor,
       // #5494 — elevation is not anonymity. When the trigger resolved a user
@@ -821,7 +840,9 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
       ...(agentChain !== undefined ? { agentChain } : {}),
       // Whose flow this run is, beside the run id that says it is a flow's
       // (`flow-body-owner.ts`): the ledger an app owns takes that app's inserts.
-    }, appAutomationOwnerOf(context)));
+      // Beside it, the record the run was started on: whose company a record
+      // the run creates is, where nothing nearer says ({@link runTriggeringRecord}).
+    }, appAutomationOwnerOf(context)), runTriggeringRecord(context)));
     // Wherever the run's own user is not its caller — a decided segment (its
     // user is the decider, attribution only), a run recorded as begun for no
     // caller, in every segment, and a child run of either — the run carries

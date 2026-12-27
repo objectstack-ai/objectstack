@@ -46,7 +46,9 @@
  * never touches `opCtx.context`, only the api object the handler is handed.
  */
 
-import type { AppAutomationOwner } from '@objectstack/core';
+import type { AppAutomationOwner, TriggeringRecord } from '@objectstack/core';
+import type { HookContext } from '@objectstack/spec/data';
+import { SystemFieldName } from '@objectstack/spec/system';
 import type {
   EngineTransactionInfo,
   EngineTransactionOptions,
@@ -298,7 +300,7 @@ export async function seedHookUnreadMembership(api: unknown): Promise<unknown> {
 export const APP_AUTHORED_HOOK_API: unique symbol = Symbol('objectstack.objectql.appAuthoredHookApi');
 
 interface AppAuthoredDerivableApi {
-  [APP_AUTHORED_HOOK_API](owner: AppAutomationOwner | undefined): IScopedContext;
+  [APP_AUTHORED_HOOK_API](owner: AppAutomationOwner | undefined, firedBy?: TriggeringRecord): IScopedContext;
 }
 
 /**
@@ -306,9 +308,31 @@ interface AppAuthoredDerivableApi {
  * An api that cannot derive one (a hook context assembled by hand) is returned
  * as is. `owner` is whose hook it is (`app-automation-owner.ts`,
  * `@objectstack/core`), `undefined` where the binder could not establish it.
+ * `firedBy` is the record whose write fired it ({@link recordFiringHook}).
  */
-export function deriveAppAuthoredHookApi(api: unknown, owner?: AppAutomationOwner): unknown {
+export function deriveAppAuthoredHookApi(api: unknown, owner?: AppAutomationOwner, firedBy?: TriggeringRecord): unknown {
   const derivable = api as Partial<AppAuthoredDerivableApi> | undefined;
   if (!derivable || typeof derivable[APP_AUTHORED_HOOK_API] !== 'function') return api;
-  return derivable[APP_AUTHORED_HOOK_API](owner);
+  return derivable[APP_AUTHORED_HOOK_API](owner, firedBy);
+}
+
+/** The write events that name a stored record. Before an insert there is none yet. */
+const FIRED_BY_STORED_RECORD: ReadonlySet<string> = new Set(['afterInsert', 'beforeUpdate', 'afterUpdate', 'beforeDelete', 'afterDelete']);
+
+/**
+ * [ADR-0117] The record whose write fired a hook, which a record that the hook
+ * creates as the system takes its company from (`triggering-record.ts`,
+ * `@objectstack/core`). `undefined` for a read, for an insert that is not
+ * stored yet and for a write by condition that names no one record: the api
+ * then keeps the record its own context was derived for.
+ */
+export function recordFiringHook(ctx: Pick<HookContext, 'object' | 'event' | 'input' | 'result' | 'previous'>): TriggeringRecord | undefined {
+  if (!ctx.object || !FIRED_BY_STORED_RECORD.has(ctx.event)) return undefined;
+  const previous = ctx.previous as Record<string, unknown> | undefined;
+  const id = ctx.event === 'afterInsert'
+    ? (ctx.result as { id?: unknown } | null | undefined)?.id
+    : (ctx.input as { id?: unknown } | undefined)?.id ?? previous?.id;
+  if ((typeof id !== 'string' || id === '') && typeof id !== 'number') return undefined;
+  const company = ctx.event === 'afterDelete' ? previous?.[SystemFieldName.OWNING_COMPANY_ID] : undefined;
+  return { object: ctx.object, id: String(id), ...(typeof company === 'string' && company !== '' ? { deletedCompany: company } : {}) };
 }
