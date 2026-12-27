@@ -241,6 +241,20 @@ export const SysSharingRule = ObjectSchema.create({
       group: 'Recipient',
     }),
 
+    // [ADR-0117 D6] The declared rule's `sharedWith.withinRecordCompany`. Hidden:
+    // the rule editor offers it, and only where there is a second company for it
+    // to mean something. The save doors refuse it beside any recipient but a
+    // position. `sharing-rule-service.ts` (`recipientsByCompany`) enforces it.
+    within_record_company: Field.boolean({
+      label: "Only within the record's company",
+      required: false,
+      defaultValue: false,
+      hidden: true,
+      description:
+        "Only for the \"Position\" recipient type. Shares each record only with the holders of the position whose post covers the record's company: a post in that company, or above it. Records without a company go to the holders at the top of the group. Changes nothing while there are fewer than two companies.",
+      group: 'Recipient',
+    }),
+
     access_level: Field.select(
       // `full` was removed because it was declared-but-unenforced (the reason
       // `queue` was off the recipient list until ADR-0142 D7 enforced it). Labelled "Full Access (Transfer, Share,

@@ -166,6 +166,8 @@ export interface DeclaredSharingRule {
   criteria: Record<string, unknown>;
   recipientType: SharingRuleRecipientType;
   recipientId: string;
+  /** [ADR-0117 D6] `true` on a position rule that shares each record only within its company. Absent: with every holder. */
+  withinRecordCompany?: true;
   accessLevel: ShareAccessLevel;
   active: boolean;
   /**
@@ -182,6 +184,7 @@ export type DeclaredSharingRuleSkip =
   | { kind: 'unnamed' }
   | { kind: 'unmappable-recipient'; sharedWith: unknown }
   | { kind: 'owner-rule' }
+  | { kind: 'company-without-position'; sharedWith: unknown }
   | { kind: 'condition'; cause: SharingSkipCause };
 
 /**
@@ -204,6 +207,13 @@ export function translateDeclaredSharingRule(
   // nobody in silence.
   if (recipientType === 'field' && !FIELD_NAME_GRAMMAR.test(String(r.sharedWith.value))) {
     return { skip: { kind: 'unmappable-recipient', sharedWith: r.sharedWith?.type } };
+  }
+  // [ADR-0117 D6] Refused when the rule is authored. A package that carries it
+  // all the same is not served: without the option the rule would share with
+  // more people than it says.
+  const withinRecordCompany = r.sharedWith.withinRecordCompany === true;
+  if (withinRecordCompany && recipientType !== 'position') {
+    return { skip: { kind: 'company-without-position', sharedWith: r.sharedWith.type } };
   }
   // Defensive: `owner`-type rules were removed from the authoring spec
   // (live-membership-dependent, no static criteria equivalent) — this guards
@@ -239,6 +249,7 @@ export function translateDeclaredSharingRule(
       criteria: outcome.filter,
       recipientType,
       recipientId: String(r.sharedWith.value),
+      ...(withinRecordCompany ? { withinRecordCompany } : {}),
       accessLevel: (r.accessLevel ?? 'read') as ShareAccessLevel,
       active: r.active !== false,
       ...(typeof r._packageId === 'string' && r._packageId ? { packageId: r._packageId } : {}),
@@ -296,6 +307,9 @@ const SKIP_WARN: Record<DeclaredSharingRuleSkip['kind'], string> = {
   unnamed: '[sharing-rule] declared rule not served (no name or object)',
   'unmappable-recipient': '[sharing-rule] declared rule not served (unmappable recipient) [experimental]',
   'owner-rule': '[sharing-rule] declared owner-based rule not served (retired authoring shape — use a criteria rule)',
+  'company-without-position':
+    '[sharing-rule] declared rule not served (`sharedWith.withinRecordCompany` works only with a position recipient — ' +
+    'remove it, or share with a position)',
   condition:
     '[sharing-rule] declared rule not served (missing or untranslatable CEL condition — never served as match-all) [experimental]',
 };

@@ -153,6 +153,7 @@ export function declaredRuleVersion(rule: DeclaredSharingRule, unitRows = false)
     active: rule.active,
     ...(criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {}),
     ...(unitRows ? { rows: 'unit' } : {}),
+    ...(rule.withinRecordCompany ? { withinRecordCompany: true } : {}),
   });
 }
 

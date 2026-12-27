@@ -560,6 +560,7 @@ export {
   SHARING_RULE_RUNTIME_VARIABLE_CONDITION,
   SHARING_RULE_OBJECT_NOT_SHAREABLE,
   SHARING_RULE_OBJECT_CONTROLLED_BY_PARENT,
+  SHARING_RULE_OBJECT_WITHOUT_COMPANY,
 } from './validate-sharing-rule-enforceability.js';
 export type {
   SharingRuleEnforceabilityFinding,

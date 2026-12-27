@@ -507,6 +507,26 @@ export const SHARING_RULE_OBJECT_NOT_SHAREABLE_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const SHARING_RULE_OBJECT_WITHOUT_COMPANY_EXPLANATION: RuleExplanation = {
+  rule: 'sharing-rule-object-without-company',
+  covers: 'why a rule within the record\'s company needs records that have one',
+  paragraphs: [
+    '`sharedWith.withinRecordCompany: true` on a position recipient shares each matched record only with the ' +
+      'holders whose post covers the company the record is marked with (`owning_company_id`): a post at that ' +
+      'company, below it or above it. A record marked with no company goes to the holders at the top of the ' +
+      'group.',
+    'The platform marks the records of an object that has an owning person: `ownership: \'user\'`, or no ' +
+      '`ownership` at all. An object of another `ownership`, a `sys_` object and a platform-managed one carry no ' +
+      'such column, so each of its records counts as one without a company. Once the organization has two ' +
+      'companies, the rule then shares every matched record with the people at the top of the group and with ' +
+      'nobody else. With fewer than two companies the option changes nothing.',
+    'To act on it, decide what the rule is for. If every holder of the position should have these records, ' +
+      'whichever company they work in, remove the option. If each company should have its own, the records need ' +
+      'a company: give the object an owning person. If only the top of the group should have them, the rule does ' +
+      'what you want; sharing with a business unit says the same more plainly.',
+  ],
+};
+
 export const SHARING_RULE_OBJECT_CONTROLLED_BY_PARENT_EXPLANATION: RuleExplanation = {
   rule: 'sharing-rule-object-controlled-by-parent',
   covers: 'why a rule on a detail object grants nothing',
