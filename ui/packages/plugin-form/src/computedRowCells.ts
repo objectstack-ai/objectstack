@@ -74,6 +74,13 @@ export interface RowDefaultsInput {
    * child schema has not answered. Absent: the host adds no line before it has.
    */
   readonly startsOn?: Readonly<Record<string, unknown>> | null;
+  /**
+   * The first look at the lines since `startsOn` is known: every new line there
+   * is was added before (objectstack#46101). One added on the page as it was
+   * drawn without the defaults can land in the same commit as they do, so no
+   * look in between marked it.
+   */
+  readonly addedBefore?: boolean;
   /** Re-work the line's computed columns after a fill. */
   readonly recompute?: (row: Row) => Row;
 }
@@ -138,11 +145,11 @@ function settleRow(row: Row, names: readonly string[], input: RowDefaultsInput):
  * held nobody's input is then as Add makes it with the schema at hand:
  * untouched, so no save writes it and no total counts it.
  */
-function withLateDefaults(row: Row, { startsOn, relationshipField, recompute }: RowDefaultsInput): Row {
+function withLateDefaults(row: Row, { startsOn, addedBefore, relationshipField, recompute }: RowDefaultsInput): Row {
   if (startsOn === undefined || idOf(row) != null) return row;
   const { [AWAITS_DEFAULTS]: awaits, ...line } = row as Row & { [AWAITS_DEFAULTS]?: true };
   if (startsOn === null) return awaits ? row : { ...row, [AWAITS_DEFAULTS]: true };
-  if (!awaits) return row;
+  if (!awaits && !addedBefore) return row;
   const late = Object.fromEntries(Object.entries(startsOn).filter(([name]) => isEmptyCell(row[name])));
   const started: Row = { ...line, ...late, ...(holdsNoInput(row, relationshipField) ? { [UNTOUCHED_NEW_ROW]: true } : {}) };
   return recompute ? recompute(started) : started;

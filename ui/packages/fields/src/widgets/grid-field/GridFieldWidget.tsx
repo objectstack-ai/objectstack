@@ -44,6 +44,7 @@ import { PHONE_TOUCH_HEIGHT, PHONE_TOUCH_SQUARE } from '../touchTarget.js';
 import { toHostGroupProps } from '../toHostGroupProps.js';
 import { GRID_CELL_CONTROL_CLASS, GridDateCell, GridPanelCell, GridSelectCell, GrowingCellInput } from '../gridCellPanels.js';
 import { MultiSelectField } from '../MultiSelectField.js';
+import { OptionsEmptyState } from '../OptionsEmptyState.js';
 import { TagsField } from '../TagsField.js';
 import { UserField } from '../UserField.js';
 import { RatingField } from '../RatingField.js';
@@ -51,7 +52,7 @@ import { UnitCodeField } from '../UnitCodeField.js';
 import { useBooleanValueLabel } from '../booleanValueLabel.js';
 import { isImeKey } from '../imeKey.js';
 import { GRID_FIELD_RETIRED_KEYS, type AddressFieldMetadata, type GridFieldMetadata, type GridFieldRetiredKey } from '@object-ui/types';
-import { SchemaRendererContext, usePrintPage } from '@object-ui/react';
+import { SchemaRendererContext, usePredicateScope, usePrintPage } from '@object-ui/react';
 import { GridUnitCell, unitCodeFieldOf } from './GridUnitCell.js';
 import { gridNumberStored, gridNumberText, gridNumberTyped, withoutResidue } from './gridNumber.js';
 import { GridAddressCell, missingAddressParts } from './GridAddressCell.js';
@@ -60,6 +61,7 @@ import { PAPER_FRAME_ATTRIBUTE, paperSheet, staysWhole } from './gridPaper.js';
 import { usePaperFace } from './paperFace.js';
 import { dependentsEmptied, dependsOnLabelsOf, pickerKeysOf } from './lineDependents.js';
 import { LineKeys, lineIdOf } from './lineKeys.js';
+import { optionRecordOf, optionsOffered } from './lineOptions.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { isRefusedCell, RefusedColumnsNote } from './refusedColumns.js';
 import { useAdornmentInset } from '../adornmentInset.js';
@@ -706,7 +708,9 @@ export type GridFieldWidgetProps = FieldWidgetComponentProps<Row[]> & {
    *  leaves it out, and the computed fields it reads. The host that holds the
    *  child schema hands them over, so the total follows the lines; its label
    *  names what the total adds. No cell, header or chooser entry is drawn for
-   *  one. Absent: an amount that is not a column stays as the row holds it. */
+   *  one. Absent: an amount that is not a column stays as the row holds it.
+   *  Also the lookups, persons and selects of the line's full form that hang on
+   *  another field (objectstack#46040): an edit empties them as it does a column. */
   offGridColumns?: readonly GridColumn[];
 };
 
@@ -955,6 +959,8 @@ function GridFieldBody({
   const cellSource = lineReferenceSource(React.useContext(SchemaRendererContext)?.dataSource);
   const cellIdBase = React.useId();
   const onPaper = usePrintPage() !== null;
+  // An option's condition may read the person (objectstack#46040), as on the record form.
+  const predicateScope = usePredicateScope();
   const { ref: paperFrame, face: paperFace } = usePaperFace(onPaper && !!readonly);
   // The tenant default currency (ADR-0053) — the resolver's last step
   // (objectui#10355, see `columnCurrency`).
@@ -1076,7 +1082,8 @@ function GridFieldBody({
    * entry line an empty grid draws once the form refused it (`hasGhost`) —
    * editing it materialises a new real row. Computed columns are recomputed
    * for the touched row on every change, and a lookup or person picked under
-   * another parent is emptied (`dependentsEmptied`), save one this line locks
+   * another parent, or an option the line no longer offers, is emptied
+   * (`dependentsEmptied`), save one this line locks
    * or one the host filled with a computed default, which follows by itself.
    */
   const applyPatch = useCallback(
@@ -1085,8 +1092,9 @@ function GridFieldBody({
       const held = isGhost ? blankRow() : rows[rowIdx];
       const edited = { ...held, ...written };
       const hostFilled = hostFilledCells(held);
-      const patch = { ...written, ...dependentsEmptied(allColumns, held, written, (c) =>
-        c.name in hostFilled || cellRulesOf(c, edited, booleanColumns, contextRecord, fieldAccess).readonly) };
+      const patch = { ...written, ...dependentsEmptied([...allColumns, ...(offGridColumns ?? [])], held, written, (c) =>
+        c.name in hostFilled || cellRulesOf(c, edited, booleanColumns, contextRecord, fieldAccess).readonly,
+      { scope: predicateScope, ruled: (line) => ruleRecordOf(booleanColumns, line) }) };
       if (isGhost) {
         if (maxRows != null && rows.length >= maxRows) return;
         const line = workedOut(workedOutColumns, { ...held, ...patch });
@@ -1096,7 +1104,7 @@ function GridFieldBody({
       }
       emit(rows.map((r, i) => (i === rowIdx ? lineKeys.carry(r, workedOut(workedOutColumns, { ...touched(r), ...patch }, r)) : r)), false);
     },
-    [rows, allColumns, workedOutColumns, maxRows, blankRow, emit, workedOut, booleanColumns, contextRecord, fieldAccess, lineKeys],
+    [rows, allColumns, offGridColumns, workedOutColumns, maxRows, blankRow, emit, workedOut, booleanColumns, contextRecord, fieldAccess, lineKeys, predicateScope],
   );
 
   const applyCell = useCallback(
@@ -1913,9 +1921,17 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
     canDuplicate, canRemove, hostFailedEmpty, newRowRequiredShown, dragRef, act,
   } = face;
   const booleanWord = useBooleanValueLabel();
+  const predicateScope = usePredicateScope();
   const fileText = cellTextOf(t, booleanWord);
   const displayText = (c: GridColumn, value: any, locale: string, cellCurrency?: string) =>
     cellDisplayText(c, value, locale, fileText, cellCurrency);
+  /** The sentence of a list that waits for its parent, which names the parents' columns; the form's own. */
+  const chooseFirst = (c: GridColumn): string | undefined => {
+    const labels = Object.values(dependsOnLabelsOf(c, columns) ?? {});
+    return labels.length > 0
+      ? t('fields.options.selectFirst', { fields: labels.join(t('validation.formInvalidJoiner', { defaultValue: ', ' })) })
+      : undefined;
+  };
   const currencyOf = (c: GridColumn, line: Row) => currencyOfCell(c, line, tenantCurrency, columnCurrencies, columnFields);
   const cellRules = (c: GridColumn, line: Row) => cellRulesOf(c, line, booleanColumns, contextRecord, fieldAccess);
   const hasRowActions = showExpand || allowDelete || allowDuplicate;
@@ -2073,9 +2089,18 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
     // objectstack#36023 — the option list opens under the cell, searchable,
     // and a pick writes the value; the cell keeps showing the label meanwhile.
     if (c.type === 'select') {
+      const ruled = ruleRecordOf(booleanColumns, row);
+      const { options: offered, gated, dependsOnFields } = optionsOffered(c, ruled, predicateScope);
+      const listed = (c.options || []).filter((o) => offered.some((other) => other === o)
+        // A removed option stays on the line that holds it (objectstack#45521).
+        || (!gated && isOptionWithdrawn(o as { visibleWhen?: unknown }) && String(o.value) === String(val)));
       return (
         <GridSelectCell
-          options={(c.options || []).filter((o) => !isOptionWithdrawn(o as { visibleWhen?: unknown }) || String(o.value) === String(val)).map((o) => ({ value: String(o.value), label: o.label }))}
+          options={listed.map((o) => ({ value: String(o.value), label: o.label }))}
+          valueLabel={isEmptyCell(val) ? undefined : displayText(c, val, displayLocale)}
+          empty={gated
+            ? <OptionsEmptyState gated emptyHint={chooseFirst(c)} dependsOnFields={dependsOnFields} testId="line-items-select-empty" className="border-0 bg-transparent" />
+            : undefined}
           value={val}
           onPick={(v) => act.setCell(rowIdx, c, v)}
           disabled={locked}
@@ -2113,7 +2138,8 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
               inCell
               value={draft}
               onChange={(next: string[]) => setDraft(next)}
-              field={{ name: c.name, type: c.type, options: c.options } as any}
+              field={{ name: c.name, type: c.type, options: c.options, dependsOn: pickerKeysOf(c).dependsOn } as any}
+              {...(c.type === 'multiselect' ? { dependentValues: optionRecordOf(c, ruleRecordOf(booleanColumns, row)), emptyHint: chooseFirst(c) } : {})}
             />
           )}
         </GridPanelCell>
