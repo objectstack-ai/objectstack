@@ -587,8 +587,8 @@ const requestsInHand = new WeakMap<object, Map<string, RequestInHand>>();
  */
 export function noteRequestOfActionRow(engine: object, request: any, opened?: { laterStep: false }): void {
   if (request?.id == null || typeof request.process_name !== 'string') return;
-  let held = requestsInHand.get(engine);
-  if (!held) requestsInHand.set(engine, held = new Map());
+  const held: Map<string, RequestInHand> = requestsInHand.get(engine) ?? new Map();
+  requestsInHand.set(engine, held);
   const id = String(request.id);
   const known = held.get(id);
   held.delete(id);

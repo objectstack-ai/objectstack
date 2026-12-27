@@ -215,7 +215,10 @@ describe('what the other approvals on a record leave to one', () => {
     const find = async (object: string, query: any) => {
       if (object !== 'sys_approval_request') return [];
       reads.push(query);
-      const rows = stored.filter((r) => Object.entries(query.where).every(([k, v]) => r[k] === v))
+      const rows = stored.filter((r) => Object.entries(query.where).every(([k, v]) => {
+        if (k.startsWith('$')) throw new Error(`request double: combinator ${k} is not implemented`);
+        return r[k] === v;
+      }))
         .sort((a, b) => (a.created_at < b.created_at ? -1 : 1) * (query.orderBy[0].order === 'desc' ? -1 : 1));
       return rows.slice(0, query.limit).map((r) => ({ ...r }));
     };
