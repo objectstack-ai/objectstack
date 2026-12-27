@@ -27,6 +27,7 @@ import { join } from 'node:path';
 import { saveUnitOf } from '@objectstack/core';
 import { TursoDriver } from '@objectstack/driver-turso';
 import { AuditPlugin } from '@objectstack/plugin-audit';
+import type { ISharingRuleService } from '@objectstack/spec/contracts';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
@@ -245,7 +246,7 @@ describe('[#46215] the round trips of one save under the write lock', () => {
       const unit = await insert('sys_business_unit', { name: 'RTX Unit', kind: 'department' });
       await insert('sys_business_unit_member', { business_unit_id: unit, user_id: inUnit.id });
       await insert('sys_queue_member', { queue: DESK, recipient_type: 'unit_and_subordinates', recipient_id: unit });
-      const rules = stack.kernel.getService('sharingRules') as any;
+      const rules = stack.kernel.getService('sharingRules') as ISharingRuleService;
       const shared = await insert(ACCOUNT, { name: 'Shared', owner_id: rep.id });
       const rule = await rules.defineRule({
         name: 'rtx_shared', label: 'Shared', object: ACCOUNT, criteria: { name: 'Shared' }, recipientType: 'business_unit', recipientId: unit, accessLevel: 'edit',
