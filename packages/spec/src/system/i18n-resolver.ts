@@ -2167,8 +2167,8 @@ function lookupNavLabel(
 }
 
 /**
- * The packaged base's navigation nodes by `id` — the key
- * `apps.<app>.navigation.<id>` addresses a node by, at any depth — with
+ * The packaged base's navigation nodes and `areas` by `id` — the key
+ * `apps.<app>.navigation.<id>` addresses either by, at any depth — with
  * {@link packagedPart}'s three answers per node: `undefined` for every id when
  * no base was supplied, `{}` for an id the known base does not carry (a node
  * authored after the fact), the packaged node otherwise. The first node of an
@@ -2221,11 +2221,12 @@ function packagedNavNodes(base: Record<string, unknown> | undefined): (id: strin
  * {@link labelCatalogs}' order, judged against
  * {@link TranslateDocumentOptions.packagedBase} by
  * {@link valueOverridesPackagedBase}: the app's `label` and `description`
- * against the base's, each navigation node's `label` against the base's node
- * of the same `id` ({@link packagedNavNodes}). A string the override changed
- * reads only the pair's translations and otherwise keeps its own text; a
- * string it left alone takes the pair's translation, then the base's. No base
- * supplied: the catalog applies to every string, as before.
+ * against the base's, the `label` of each navigation node and of each area
+ * against the base's node or area of the same `id`
+ * ({@link packagedNavNodes}). A string the override changed reads only the
+ * pair's translations and otherwise keeps its own text; a string it left alone
+ * takes the pair's translation, then the base's. No base supplied: the catalog
+ * applies to every string, as before.
  *
  * ## A navigation node's `keywords` — the add rule
  *
