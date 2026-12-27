@@ -84,7 +84,11 @@ function isStoredRowRegistration(item: unknown): boolean {
 function disabledBaseOf(
     engine: ProtocolHost['engine'], request: { type: string; name: string }, base: string, hidden: HiddenHolderOf | undefined,
 ): DisabledBase | undefined {
-    return hidden?.(base) === undefined ? undefined : { holder: enabledHoldersOf(engine, request.type, request.name, hidden!)[0] };
+    if (hidden === undefined || hidden(base) === undefined) return undefined;
+    return {
+        holder: enabledHoldersOf(engine, request.type, request.name, hidden)
+            .find((id) => isOwnPackageItem(engine, request.type, request.name, id)),
+    };
 }
 
 export class ProtocolWriteGatesFacet {

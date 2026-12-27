@@ -3265,7 +3265,6 @@ export class SysMetadataRepository implements MetadataRepository {
     const singular = pluralToSingular(type);
     const hides = hidden?.(packageId) !== undefined;
     const where = hides ? holderPhrase(packageId, hidden) : `package '${packageId}'`;
-    const enable = hides ? `Enable the disabled package first (${ENABLE_PACKAGE}). ` : '';
     // [#20910, ADR-0126 §2] A type with a Regime C row is told its row's
     // sanctioned path — never the hatch: a locked Regime C base is customized
     // by its clone or switched off. The opener is shortened to the lock, so the
@@ -3275,8 +3274,9 @@ export class SysMetadataRepository implements MetadataRepository {
     // type.
     const regimePrescription = packagedBaseRegimePrescription(singular);
     const err: any = new Error(regimePrescription !== undefined
-      ? `Cannot overlay '${type}' in ${where}: that package is read-only, and its packaged base `
-        + `is locked against in-place edits. ${enable}${regimePrescription}`
+      ? `Cannot overlay '${type}' in ${where}: ` + (hides
+        ? `its packaged base is locked against in-place edits. Enable that package first (${ENABLE_PACKAGE}), then do this. `
+        : 'that package is read-only, and its packaged base is locked against in-place edits. ') + regimePrescription
       : `Cannot overlay '${type}' in ${where}: that package is read-only (a managed package) `
       + `and the type has no environment overlay channel (allowEnvironmentOverlay=false), so this item is sealed `
       + `against runtime edits, and OS_METADATA_WRITABLE does not open a managed item. `

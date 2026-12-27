@@ -107,7 +107,7 @@ export interface ExtensionRollbackOwner {
  * @throws {PackageScopedNameRefusedError} for a name two or more packages hold.
  */
 export async function refuseAmbiguousExtensionRollback(
-    host: Pick<ProtocolHost, 'engine' | 'readItemActiveRows'>,
+    host: Pick<ProtocolHost, 'readItemActiveRows'> & Partial<Pick<ProtocolHost, 'engine'>>,
     type: string,
     name: string,
 ): Promise<ExtensionRollbackOwner | undefined> {

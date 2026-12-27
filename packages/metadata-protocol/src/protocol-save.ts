@@ -3796,7 +3796,7 @@ export function environmentActionSlotRefusal(
         `Cannot ${door} ${type} '${name}' naming no package ${where(boundObjectOf(item))}: the environment keeps one `
         + `package-less ${slot} of this name, and the stored one (${stored}) is the customization of `
         + `${holdersPhrase(holders, hidden)}, so ${mover} would move it. Nothing was written. `
-        + `To edit that customization, ${holders.every((id) => hidden?.(id) !== undefined) ? `enable the disabled package first (${ENABLE_PACKAGE}), then ` : ''}save it ${stored === 'unreadable' ? 'naming the package' : stored}; for the `
+        + `To edit that customization, ${holders.every((id) => hidden?.(id) !== undefined) ? `enable that package first (${ENABLE_PACKAGE}) and ` : ''}save it ${stored === 'unreadable' ? 'naming the package' : stored}; for the `
         + `environment's own ${type} ${where(boundObjectOf(item))}, `
         + `${verb === 'publish' ? 'discard this draft and save it under another name' : 'use another name'}.`,
     ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };

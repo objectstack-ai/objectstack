@@ -196,11 +196,16 @@ export function refusePackagedBaseOverride(
             : owner;
         const remedy: SealedRemedy | undefined = base === undefined && hidden !== undefined
             ? (isOpenOverrideType(pluralToSingular(request.type))
-                ? { way: 'enable', holder: enabledHoldersOf(this.engine, request.type, request.name, hidden)[0] } : undefined)
+                ? {
+                    way: 'enable',
+                    holder: enabledHoldersOf(this.engine, request.type, request.name, hidden)
+                        .find((id) => isOwnPackageItem(this.engine, request.type, request.name, id)),
+                } : undefined)
             : sealedRemedyOf(request.type, base, request.packageId, installedManifestsOfEngine(this.engine));
         const declare = sealedDeclareOrRenameClause(remedy);
         const err = new Error(
-            (declare === undefined ? undefined : regimeCDeclaredSaveSentence(request.type, request.name, declare))
+            (declare === undefined ? undefined
+                : regimeCDeclaredSaveSentence(request.type, request.name, declare, remedy?.way !== 'enable'))
             ?? managedItemSealedSentence(request.type, request.name, 'save')
                 + sealedDeclareOrRenameTail(remedy),
         );
@@ -218,7 +223,7 @@ type SealedRemedy =
     | { readonly way: 'rename'; readonly base: string; readonly pair: string }
     /** [#43562] A kernel package with no pair installed: an item of one's own under a new name. */
     | { readonly way: 'own'; readonly base: string; readonly kernelScope: string }
-    /** [ADR-0150 D3] Only a disabled package ships it, and the write named none: `holder` is an enabled package with an item of the name. */
+    /** [ADR-0150 D3] Only a disabled package ships it, and the write named none: `holder` is an enabled package whose own item of the name a write naming it changes. */
     | { readonly way: 'enable'; readonly holder: string | undefined };
 
 /**
@@ -278,7 +283,7 @@ function sealedDeclareOrRenameTail(remedy: SealedRemedy | undefined): string {
         case 'enable':
             return remedy.holder === undefined
                 ? ` It ships in a disabled package. To change it, enable that package first (${ENABLE_PACKAGE}), or rename the item.`
-                : ` To change the item of package '${remedy.holder}', name that package (?package=${remedy.holder}). The sealed one `
+                : ` To change the item of package '${remedy.holder}', add ?package=${remedy.holder}. The sealed one `
                     + `ships in a disabled package: enable that package first (${ENABLE_PACKAGE}), or rename the item.`;
     }
 }
@@ -299,8 +304,8 @@ function sealedDeclareOrRenameClause(remedy: SealedRemedy | undefined): string |
         case 'declare':
             return `Declare an override from '${remedy.pair}' or rename it to customize it`;
         case 'enable':
-            return (remedy.holder === undefined ? '' : `Name package '${remedy.holder}' (?package=${remedy.holder}) to change its item. `)
-                + `It ships in a disabled package: enable that package first (${ENABLE_PACKAGE}), rename it`;
+            return (remedy.holder === undefined ? 'It' : `To change the item of package '${remedy.holder}', add ?package=${remedy.holder}. The sealed one`)
+                + ` ships in a disabled package: enable that package first (${ENABLE_PACKAGE}), or rename the item`;
     }
 }
 
@@ -414,7 +419,7 @@ function disabledBaseSentence(
     { holder }: DisabledBase,
 ): string {
     const nothing = operation === 'delete' ? 'Nothing was deleted.' : 'Nothing was written.';
-    const own = holder === undefined ? '' : `To ${operation} the item of package '${holder}', name that package (?package=${holder}). `;
+    const own = holder === undefined ? '' : `To ${operation} the item of package '${holder}', add ?package=${holder}. `;
     return `${own}'${pluralToSingular(request.type)}/${request.name}' ships in a disabled package. To change that item, enable `
         + `the package first (${FIND_DISABLED_PACKAGE}; ${ENABLE_PACKAGE} enables one). ${nothing} Enabled, `
         + `this ${operation} is still closed (ADR-0146 D11); its refusal then says where the change goes.`;
@@ -1375,8 +1380,9 @@ export function judgeOverrideWrite(
         if (hidden?.(base) !== undefined) {
             // Only the enabled package's answer can name what to declare.
             return refuse('undeclared_same_name',
-                `${item} in ${called(packageId)} bears the name of the ${type} that package ships but declares no override. `
-                + `The answer then names the override to declare. Or rename the item (ADR-0146 D2).`, base);
+                `Enable the disabled package that ships ${type} '${name}' first (${ENABLE_PACKAGE}), then send this again: the answer `
+                + `then names the override to declare. Or rename the item (ADR-0146 D2). The ${type} this request reaches is stored in `
+                + `${called(packageId, `package '${packageId}'`)}, bears that name and declares no override.`);
         }
         return refuse('undeclared_same_name',
             `${item} in '${packageId}' bears the name of the ${type} '${base}' ships but declares no override. `
