@@ -776,6 +776,104 @@ refused `403 CHANGE_OWNER_DISABLED`.
 ] } }
 ```
 
+### `POST /data/:object/move-company`
+
+Move records to another company of the organization, that is, change their
+`owning_company_id`. An ordinary `PATCH` cannot: the column is read-only there
+and keeps its value. Each record is written by id, as the caller, and
+needs edit on the record **and** the transfer grant (`allowTransfer` on the
+object, or `modifyAllRecords`), the one a change of owner needs.
+`userActions.transfer` is not asked. A move changes nobody's access and keeps the
+owner, and it leaves an entry in the record's history with the person, the time
+and both companies.
+
+**Body**:
+
+```json
+{ "ids": ["acc_1", "acc_2"], "companyId": "bu_south", "details": ["quote"] }
+```
+
+- `ids`: up to **500** records. An empty list, a longer one and an id named
+  twice are refused `400`.
+- `companyId`: a business unit of kind `company` in the records' organization
+  that the caller can read. The top unit of a group is not one of them.
+- `details` (optional): the detail objects whose records go along. A
+  detail object has exactly one `master_detail` field, pointing at `:object`.
+  Only the records that carry the company their master had move, and what is
+  under them follows by the same rule. Without it, every detail keeps its
+  company.
+- `from` (optional): goes on with details an earlier call left behind, see
+  `remaining` below.
+
+A target that is not on offer, a name in `details` that is no such detail, and
+an object whose records have no company are refused `400 VALIDATION_ERROR`
+before anything is written.
+
+**Response** `200`, with a report. A record that did not move is listed with the
+code and sentence its own update was refused with; the others move.
+
+```json
+{
+  "success": true,
+  "data": {
+    "object": "account", "field": "owning_company_id", "companyId": "bu_south",
+    "updated": 1, "unchanged": 0, "failed": 1,
+    "failures": [{ "id": "acc_2", "code": "PERMISSION_DENIED", "message": "…" }],
+    "moved": [{ "id": "acc_1", "from": "bu_east" }],
+    "details": [
+      { "object": "quote", "field": "account", "updated": 3, "failed": 0, "failures": [], "remaining": 0 }
+    ]
+  }
+}
+```
+
+`unchanged` counts the records that were in the company already. One call starts
+at most **500** details of the named objects; the rest are counted in
+`remaining` and are still in the former company. To go on, send the moved
+records again with `from` set to that company (`null` for none).
+
+### `POST /data/:object/move-company/preview`
+
+What a move of these records would find. Writes nothing. **Body**:
+`{ "ids": ["acc_1"] }`.
+
+```json
+{
+  "success": true,
+  "data": {
+    "object": "account",
+    "companies": [{ "id": "bu_east", "name": "East" }, { "id": "bu_south", "name": "South" }],
+    "records": [{ "companyId": "bu_east", "count": 1 }],
+    "unavailable": 0,
+    "details": [
+      { "object": "quote", "label": "Quote", "field": "account",
+        "byCompany": [{ "companyId": "bu_east", "count": 3 }], "none": 0, "other": 1,
+        "below": [{ "object": "quote_line", "label": "Quote line" }] }
+    ]
+  }
+}
+```
+
+`companies` are the ones to choose from, empty in an organization that has none.
+In `details`, `byCompany` counts the records in the same company as their
+master, which can go along; `none` and `other` count those without a company
+and those of another one, which stay. Every count is of what the caller can
+read, and `unavailable` counts the ids the caller's read did not answer.
+
+### `POST /data/:object/move-company/default`
+
+What a create form starts from: the company the new record would be given if the
+create named none, and the companies to choose from. Writes nothing and needs no
+transfer grant. **Body**: `{ "record": { "account": "acc_1" } }`, the values the
+form holds so far.
+
+```json
+{ "success": true, "data": { "companyId": "bu_east", "companies": [{ "id": "bu_east", "name": "East" }, { "id": "bu_south", "name": "South" }] } }
+```
+
+`companyId` is `null` where no company follows from the values and the caller's
+department. A create sends the choice as `owning_company_id`.
+
 ## Export
 
 ### `GET /data/:object/export`
