@@ -162,11 +162,12 @@ function relatedNodeId(node: any): RelatedCardId | null {
 }
 
 /** The related-list node of relationship `id` among `nodes`, a wrapped one (a `page:section`'s child) included. */
-function relatedNodeWithin(nodes: unknown, id: RelatedCardId): any {
-  if (!nodes || typeof nodes !== 'object') return undefined;
+function relatedNodeWithin(nodes: unknown, id: RelatedCardId, seen = new Set<unknown>()): any {
+  if (!nodes || typeof nodes !== 'object' || seen.has(nodes)) return undefined;
+  seen.add(nodes);
   if (relatedNodeId(nodes) === id) return nodes;
   for (const value of Object.values(nodes)) {
-    const found = relatedNodeWithin(value, id);
+    const found = relatedNodeWithin(value, id, seen);
     if (found) return found;
   }
   return undefined;

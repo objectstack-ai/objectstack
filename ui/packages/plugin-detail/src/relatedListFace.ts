@@ -84,6 +84,9 @@ export const LINES_FRAME = 'overflow-hidden rounded-lg border border-border';
  */
 export const LINES_TABLE = [
   '[&_thead_th]:h-8 [&_thead_th]:px-3 [&_thead_th]:py-0 [&_thead_th]:text-xs',
+  // The sort mark stands before an end-aligned name, so the name ends where
+  // the figures under it end.
+  '[&_thead_th.text-right_[data-auto-width-key]]:flex-row-reverse rtl:[&_thead_th.text-right_[data-auto-width-key]]:flex-row',
   '[&_thead_th]:bg-linear-to-r [&_thead_th]:from-muted/60 [&_thead_th]:to-muted/60',
   '[&_tbody_td]:h-9.25 [&_tbody_td]:px-3 [&_tbody_td]:py-0 [&_tbody_td]:text-sm [&_tbody_td]:leading-tight',
   '[&_tbody_td]:border-e [&_tbody_td]:border-e-border/40 [&_tbody_td:last-child]:border-e-0',

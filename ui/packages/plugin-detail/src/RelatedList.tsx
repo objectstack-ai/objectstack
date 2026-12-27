@@ -4117,17 +4117,28 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     });
   }, [bodyTable, bodyTableColumnsOmitted, bodyTableColumnCap, tableColumns, objectSchema]);
 
+  // The columns the reader left in the table, in the reader's order: the
+  // column menu hides one, a header is dragged. The choice is the table's own
+  // and ends when the table is handed other columns.
+  const [readerColumns, setReaderColumns] = React.useState<{ of: unknown; keys: string[] } | null>(null);
+  const shownColumnKeys = React.useMemo(
+    () => (readerColumns?.of === drawnColumns
+      ? readerColumns!.keys
+      : (drawnColumns ?? []).map((col: any) => String(col?.accessorKey ?? ''))),
+    [readerColumns, drawnColumns],
+  );
+
   // The totals as the table's own last row, each under its column
   // (objectstack#35548's `summaryRow`): 「合计行，与列对齐」. Drawn only while
   // a drawn column has a figure in it: with every summed column left out the
   // line under the table carries them all, and an empty 「合计」 row says nothing.
   // 「合计」 stands beside the first figure, in the cell before it, as in the
   // edit grid (objectstack#46172); a first column with a figure carries both.
+  // Read off the columns shown, so hiding or moving one never loses the word.
   const bodySummaryRow = React.useMemo(() => {
     if (bodyTotals.length <= bodyOmittedTotals.length) return undefined;
     const cells: Record<string, React.ReactNode> = Object.fromEntries(bodyTotals.map((entry) => [entry.key, entry.text]));
-    const keys = drawnColumns.map((col: any) => String(col?.accessorKey ?? ''));
-    const before = keys[keys.findIndex((key: string) => key in cells) - 1];
+    const before = shownColumnKeys[shownColumnKeys.findIndex((key) => key in cells) - 1];
     if (!before) return { lead: totalLabel, cells };
     cells[before] = (
       <span className="block text-end text-xs font-normal text-muted-foreground" data-body-table-total-label="">
@@ -4135,7 +4146,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       </span>
     );
     return { cells };
-  }, [bodyTotals, bodyOmittedTotals, totalLabel, drawnColumns]);
+  }, [bodyTotals, bodyOmittedTotals, totalLabel, shownColumnKeys]);
 
   // The column headers an empty body table still draws (objectstack#35597).
   const emptyTableHeaders = React.useMemo(
@@ -4275,7 +4286,11 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           // The frame is the card's, or `LINES_FRAME` round this table
           // (objectstack#46172); a `bare` list keeps the table's own.
           ...(bodyTable || flushTable ? { borderless: true } : {}),
-          ...(bodyTable ? { className: LINES_TABLE } : {}),
+          ...(bodyTable ? {
+            className: LINES_TABLE,
+            onColumnHide: (key: string) => setReaderColumns({ of: drawnColumns, keys: shownColumnKeys.filter((shown) => shown !== key) }),
+            onColumnsReorder: (columns: Array<{ accessorKey: string }>) => setReaderColumns({ of: drawnColumns, keys: columns.map((col) => col.accessorKey) }),
+          } : {}),
           // A body table wider than its column keeps its first column, the
           // row's identity, in view while it scrolls (objectstack#29945).
           ...(bodyTable && bodyTableOverflows ? { frozenColumns: 1 } : {}),
@@ -4320,7 +4335,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       default:
         return { type: 'div', children: 'No view configured' };
     }
-  }, [type, paginatedData, tableColumns, effectiveColumns, schema, effectivePageSize, hasRowActions, hasCustomRowActions, rowActions, onRowAction, onRowEdit, onRowDelete, handleDeleteRow, deletesOwnOnly, ownDelete, handleRowClick, isMobile, compact, enlargedFace, api, objectSchema, activeSort, handleTableSort, bodyTable, bodyTableOverflows, drawnColumns, flushTable, bodySummaryRow, ownRelationshipId, tabColumnState, tabList, tabConditions.summaries, tabInlineEdit, face.gallery]);
+  }, [type, paginatedData, tableColumns, effectiveColumns, schema, effectivePageSize, hasRowActions, hasCustomRowActions, rowActions, onRowAction, onRowEdit, onRowDelete, handleDeleteRow, deletesOwnOnly, ownDelete, handleRowClick, isMobile, compact, enlargedFace, api, objectSchema, activeSort, handleTableSort, bodyTable, bodyTableOverflows, drawnColumns, shownColumnKeys, flushTable, bodySummaryRow, ownRelationshipId, tabColumnState, tabList, tabConditions.summaries, tabInlineEdit, face.gallery]);
 
   const enlargedGrid = enlargedFace && !schema && (type === 'grid' || type === 'table');
 

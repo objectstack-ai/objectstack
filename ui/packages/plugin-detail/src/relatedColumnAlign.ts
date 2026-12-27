@@ -18,9 +18,11 @@ const FIGURE_ROLL_UPS: ReadonlySet<unknown> = new Set(['count', 'sum', 'avg']);
 /**
  * Whether a column of a document's lines draws figures, so its header, cells
  * and total align at the end, as they do while the lines are edited
- * (objectstack#46172). The list page's grid reads the same rule
- * (`alignsAsNumber` in `@object-ui/plugin-grid`, which depends on this
- * package and so cannot be imported here).
+ * (objectstack#46172). Read off the definition alone, so a column never moves
+ * when its rows arrive. The list page's grid has its own rule
+ * (`alignsAsNumber` in `@object-ui/plugin-grid`, which depends on this package
+ * and so cannot be imported here): it reads the rows for a `min` / `max`
+ * roll-up as well.
  */
 export function drawsFigures(
   columnType: unknown,

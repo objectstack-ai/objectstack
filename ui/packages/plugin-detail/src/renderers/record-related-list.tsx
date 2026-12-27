@@ -266,12 +266,16 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
   // objectstack#46172 — a master-detail child of the record is that document's
   // lines: they take the body-table look wherever the page puts them, a tab or
   // a section of an authored page included, with nothing to declare. The
-  // relationship says so in the child's own definition; the app's object list
-  // answers it on the first paint, before the served definition settles.
+  // relationship says so in the child's own definition, the one read above.
+  // An object registry another reader has already loaded answers on the first
+  // paint. ⛔ Reading `metadata.objects` starts that whole read, so it is
+  // read only once it is there: a related list never asks for it.
   const relationshipField = schema.relationshipField;
   const listedRelationship = useMetadataSelector((metadata) =>
-    (metadata.objects.find((object: any) => object?.name === objectName) as { fields?: Record<string, RelationshipFieldDef | undefined> } | undefined)
-      ?.fields?.[relationshipField ?? '']);
+    ((metadata.getTypeStatus?.('object') ?? 'ready') === 'ready'
+      ? (metadata.objects.find((object: any) => object?.name === objectName) as { fields?: Record<string, RelationshipFieldDef | undefined> } | undefined)
+        ?.fields?.[relationshipField ?? '']
+      : undefined));
   const relationship = relatedObjectDef?.fields?.[relationshipField ?? ''] ?? listedRelationship;
   const relationshipId = objectName && relationshipField ? relatedCardId(objectName, relationshipField) : null;
   const linesOfRecord =

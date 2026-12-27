@@ -23,9 +23,10 @@ import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 const PLACEHOLDER_ROWS = 3;
 
 /**
- * Drawn on the loaded list's own frame (`RelatedList`'s `Card`, header and
+ * Drawn on a related list's own card (`RelatedList`'s `Card`, header and
  * edge-to-edge table, same classes), so when the rows arrive the card stays
- * where it is and only its body fills in.
+ * where it is and only its body fills in. A document's lines, which have no
+ * card, take their own face once the parent is known.
  */
 export const RelatedListPendingSkeleton: React.FC<{ title?: unknown }> = ({ title }) => {
   const { language } = useObjectTranslation();

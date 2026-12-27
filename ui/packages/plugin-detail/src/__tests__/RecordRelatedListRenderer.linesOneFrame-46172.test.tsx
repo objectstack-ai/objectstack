@@ -19,7 +19,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MetadataCtx, RecordContextProvider, SchemaRenderer } from '@object-ui/react';
 import '@object-ui/components';
@@ -149,6 +149,25 @@ describe('the lines of a document on an authored page (objectstack#46172)', () =
     expect(document.querySelector('[data-body-table-total-label]')!.closest('td')).toBe(screen.getByTestId('data-table-summary-amount').previousElementSibling);
   });
 
+  it('the word of the total stays beside the first figure drawn, whatever column the reader hides', async () => {
+    mount();
+    await waitFor(() => expect(screen.getByTestId('data-table-summary-amount')).toHaveTextContent('65'));
+    const word = () => document.querySelector('tfoot [data-body-table-total-label]');
+    // Hides the column before the figure, then the one that took its place.
+    for (const key of ['quantity', 'due']) {
+      fireEvent.contextMenu(head(key)!);
+      fireEvent.click(await screen.findByText('Hide column'));
+      await waitFor(() => expect(head(key)).toBeNull());
+      expect(word()?.closest('td')).toBe(screen.getByTestId('data-table-summary-amount').previousElementSibling);
+    }
+    // The figure's column is the first one now: its cell carries both.
+    fireEvent.contextMenu(head('product')!);
+    fireEvent.click(await screen.findByText('Hide column'));
+    await waitFor(() => expect(head('product')).toBeNull());
+    expect(screen.getByTestId('data-table-summary-lead')).toHaveTextContent('Total');
+    expect(screen.getByTestId('data-table-summary-amount')).toHaveTextContent('65');
+  });
+
   it('no line of its own above what follows the table', async () => {
     mount({ props: { limit: 1 }, find: async () => ({ data: ROWS.slice(0, 1), total: 2 }) });
     await screen.findByText('Anvil');
@@ -174,7 +193,7 @@ describe('the lines of a document on an authored page (objectstack#46172)', () =
     await waitFor(() => expect(frames(list())).toEqual([failed]));
   });
 
-  it('the app\'s object list answers the relationship before the served definition settles', () => {
+  it('an object registry already loaded answers the relationship before the served definition settles', () => {
     const { list } = mount({ objects: Object.values(CHILDREN), getObjectSchema: () => new Promise(() => {}) });
     expect(list()).toHaveClass('border-0');
     cleanup();
