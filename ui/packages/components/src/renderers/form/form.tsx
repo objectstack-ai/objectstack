@@ -40,6 +40,7 @@ import { FullscreenEditor } from '../../custom/fullscreen-editor';
 // the same direction, as `FullscreenEditor` above (objectui#3398 / PR #4193):
 // `fields` depends on `components`, never the reverse.
 import { CharacterCount } from '../../custom/character-count';
+import { CREDENTIAL_FIELD_TYPES } from '../../custom/credentialFieldTypes';
 import { textareaEndRoom } from './textareaEndRoom';
 import { cn } from '../../lib/utils';
 import React from 'react';
@@ -5532,7 +5533,7 @@ const NATIVE_INPUT_FIELD_TYPES: Record<string, string> = {
  * here would be a dead entry. `ui:password` is therefore handled by
  * `NATIVE_INPUT_FIELD_TYPES` alone, and not listed here.
  */
-const SECRET_FIELD_TYPES = new Set(['password', 'secret']);
+const SECRET_FIELD_TYPES = CREDENTIAL_FIELD_TYPES;
 
 /**
  * `field:<type>` ids already reported missing, keyed by widget id + field name.

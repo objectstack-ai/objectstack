@@ -31,7 +31,7 @@ import {
   operatorsForFieldType,
   type FilterBuilderRowGroup,
 } from '../custom/filter-builder';
-import { isFilterCredentialType } from '../custom/filterCredentialTypes';
+import { isFilterCredentialType } from '../custom/credentialFieldTypes';
 
 afterEach(cleanup);
 

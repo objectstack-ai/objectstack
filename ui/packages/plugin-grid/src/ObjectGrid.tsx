@@ -1134,7 +1134,18 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // The CONTEXT VALUE is closed over, never a snapshot of its `objects`
   // getter, which reads the live cache at call time.
   const metadata = useMetadata();
-  const [objectSchema, setObjectSchema] = useState<any>(null);
+  // Starts from the definition the data source already holds, so rows a list
+  // hands down paint once: without it a phone card drew its status a frame
+  // later and grew, moving the cards below it (objectstack#39768).
+  // A grid turned to another object starts over the same way, and never draws
+  // its rows by the last object's definition.
+  const heldDefinition = () => (schema.objectName ? dataSource?.peekObjectSchema?.(schema.objectName) : undefined) ?? null;
+  const [objectSchema, setObjectSchema] = useState<any>(heldDefinition);
+  const [definitionOf, setDefinitionOf] = useState(schema.objectName);
+  if (definitionOf !== schema.objectName) {
+    setDefinitionOf(schema.objectName);
+    setObjectSchema(heldDefinition());
+  }
   // The inline-data schema read failed (the non-inline load says so through
   // `error`). Read only by the undeclared-name warning's readiness below, so a
   // failed read reports the names instead of dropping them silently.
@@ -5149,6 +5160,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           className={cn(
             'flex min-w-0 items-center gap-3 rounded-lg border bg-card px-3 py-2 transition-colors touch-manipulation select-none',
             followsHighlights && '@container',
+            // The copy button a phone or email cell shows on hover: a finger
+            // never sees it, yet it takes room and the tap (objectstack#39768).
+            // A card drawn on a wide screen has none either: a card is one target.
+            '[&_[data-cell-copy]]:hidden',
             (rowOpensRecord !== false || cardSelecting) && 'cursor-pointer hover:bg-accent/50',
             tint.className,
             cardSelected && 'border-primary bg-primary/5',
