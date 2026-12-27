@@ -788,7 +788,9 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
       setFlowName(state.flowName);
       setFlowLabel(state.flowLabel);
       setValues(initialScreenValues(state.screen));
-      // A fresh run must not open under the previous run's refusal.
+      // A fresh run must not open under the previous run's refusal, in the
+      // dialog or in the toast a closed dialog left standing.
+      refusalToast(toast, { name: state.flowName }).close();
       setResumeError(null);
       setRefused(null);
       setReconciled(null);
@@ -891,9 +893,10 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     });
   };
 
-  // The run's one refusal (objectstack#46108): it stays until the person closes
-  // it or tries the step again.
-  const refusal = refusalToast(toast, { name: flowName, recordId: runId });
+  // The flow's one refusal (objectstack#46108): it stays until the person closes
+  // it, tries the step again or starts the flow again. Named without the run,
+  // because a flow started again is a new run.
+  const refusal = refusalToast(toast, { name: flowName });
 
   const resumeWith = async (inputs: Record<string, unknown>, savedRecord: boolean): Promise<void> => {
     setReconciled(null);

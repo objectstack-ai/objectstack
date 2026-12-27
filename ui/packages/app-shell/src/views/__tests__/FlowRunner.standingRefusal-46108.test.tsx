@@ -8,8 +8,8 @@
 
 /**
  * objectstack#46108 — a failed step of a screen flow stays on screen until the
- * person closes it or tries the step again, as a refused action does. `open` is
- * what is on screen.
+ * person closes it, tries the step again or starts the flow again, as a refused
+ * action does. `open` is what is on screen.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
@@ -86,6 +86,22 @@ describe('a failed screen-flow step stays on screen (objectstack#46108)', () => 
     mount('run-2', [() => refused('The discount needs approval.')]);
     await submit();
     await waitFor(() => expect(host.state.open).toMatchObject([{ message: 'The discount needs approval.', duration: Infinity }]));
+  });
+
+  it('closed, then started again: the new run does not open under the old refusal', async () => {
+    mount('run-4', [() => refused('The discount needs approval.')]);
+    await submit();
+    await waitFor(() => expect(host.state.open).toHaveLength(1));
+    cleanup();
+    // The dialog is gone; its refusal is still to be read.
+    expect(host.state.open).toHaveLength(1);
+
+    mount('run-5', []);
+    expect(await screen.findByRole('button', { name: 'Submit' })).toBeInTheDocument();
+    expect(host.state.open).toEqual([]);
+    await submit();
+    await waitFor(() => expect(host.toast.success).toHaveBeenCalledTimes(1));
+    expect(host.state.open).toEqual([]);
   });
 
   it('a value out of bounds: one refusal, however often Submit is pressed', async () => {

@@ -118,6 +118,16 @@ describe('refusalToast (objectstack#46108)', () => {
     expect(open).toEqual([]);
   });
 
+  it('a record is the same record by the number or by the text of its id', () => {
+    const run = { name: 'delete', objectName: 'crm_lead' };
+    refusalToast(toast, { ...run, recordId: 7 }).raise('Locked.');
+    refusalToast(toast, { ...run, recordId: '70' }).close();
+    refusalToast(toast, run).close();
+    expect(open).toHaveLength(1);
+    refusalToast(toast, { ...run, recordId: '7' }).close();
+    expect(open).toEqual([]);
+  });
+
   it('a host that cannot dismiss a toast keeps its own time', () => {
     const error = vi.fn();
     const refusal = refusalToast({ error }, { name: 'delete', objectName: 'crm_lead', recordId: 'a' });

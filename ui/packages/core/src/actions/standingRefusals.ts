@@ -84,12 +84,15 @@ export interface RefusalToast {
  * refused. A sink with no `dismiss` keeps its own duration, because nothing
  * could take a standing toast off its screen when the run succeeds or the
  * person signs out.
+ *
+ * A record id counts by its text: a list hands on the row's `7` where the
+ * record page has the address's `"7"`, and both are the same record.
  */
 export function refusalToast(
   sink: RefusalToastSink,
   run: { name: string; objectName?: unknown; recordId?: unknown },
 ): RefusalToast {
-  const key = refusalKeyOf({ name: run.name }, run.objectName, run.recordId);
+  const key = refusalKeyOf({ name: run.name }, run.objectName, run.recordId == null ? undefined : String(run.recordId));
   return {
     close: () => closeStandingRefusal(key),
     raise: (message, data) => {
