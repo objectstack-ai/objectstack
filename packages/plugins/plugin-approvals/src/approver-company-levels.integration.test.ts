@@ -17,7 +17,7 @@ import { bindSecurityCatalogReader } from '@objectstack/core';
 import { SysBusinessUnit, SysBusinessUnitMember } from '@objectstack/platform-objects/identity';
 import { ApprovalService, ApproverDirectoryUnreadableError, positionStepSourceOf } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
-import { bindCompanyStructureHook } from './lifecycle-hooks.js';
+import { bindCompanyStructureHook } from './approval-service/approver-reresolution.js';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
 const SYS = { context: SYSTEM } as any;

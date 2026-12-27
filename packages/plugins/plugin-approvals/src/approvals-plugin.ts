@@ -33,12 +33,12 @@ import {
 } from './approval-service.js';
 import {
   bindApprovalLockHook,
-  bindCompanyStructureHook,
   bindDetailRowLockHook,
   bindDelegationWriteGuard,
   bindRecordDeleteCancelHook,
   unbindAllHooks,
 } from './lifecycle-hooks.js';
+import { bindCompanyStructureHook } from './approval-service/approver-reresolution.js';
 import { bindRecordLockProducer, unbindRecordLockProducer } from './record-lock-producer.js';
 import { bindRestoreJudge, unbindRestoreJudge } from './restore-judge-producer.js';
 import { bindSnapshotRedactionMiddleware } from './payload-redaction-middleware.js';

@@ -43,6 +43,7 @@ import { slateNamesAPerson } from '../approver-address.js';
 import {
   APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY, APPROVER_ORIGINS_SNAPSHOT_KEY, approverOriginRef, approverOriginsOnSlate, originLabelsFor,
 } from '../approver-origins.js';
+import { APPROVALS_HOOK_PACKAGE } from '../lifecycle-hooks.js';
 import type { ApprovalActors } from './approval-actors.js';
 import type { ApprovalDisplay } from './approval-display.js';
 import type { ApprovalNotifier } from './approval-notifier.js';
@@ -332,4 +333,41 @@ export async function reresolvePositionSteps(deps: ReresolutionDeps, organizatio
     }
   }
   return report;
+}
+
+/** The engine seam the hook is registered at. */
+interface HookEngine {
+  registerHook(event: string, handler: (ctx: any) => Promise<void>, options: { object: string; packageId: string; priority: number }): void;
+}
+
+/**
+ * [ADR-0117 D6, the note of 2026-12-27] A business unit was added, became
+ * another kind or moved: where several companies count in its organization now,
+ * the pending position steps opened before are looked up again, inside the
+ * write.
+ *
+ * A failure here never fails the write of the unit: a request that could not be
+ * looked up is reported there, and one that stops the whole pass here.
+ */
+export function bindCompanyStructureHook(engine: HookEngine, lookUpAgain: PositionStepSource, logger?: TransitionHost['logger']): void {
+  const moved = async (ctx: any) => {
+    const { previous } = ctx ?? {};
+    const unit = ctx?.result && typeof ctx.result === 'object' ? ctx.result : ctx?.input?.data;
+    const changed = (column: string) => (previous?.[column] ?? null) !== (unit?.[column] ?? null);
+    if (!changed('kind') && !changed('parent_business_unit_id')) return;
+    const organization = unit?.organization_id ?? previous?.organization_id;
+    try {
+      await lookUpAgain(organization ? String(organization) : undefined);
+    } catch (err: any) {
+      logger?.error?.(
+        '[approvals] the pending approval steps could not be looked up by company after a business unit changed. Each '
+        + 'keeps the approvers it has. It is tried again when a company is added or moved, and at the next start.',
+        err instanceof Error ? err : undefined,
+        { businessUnit: unit?.id ?? previous?.id, organizationId: organization ?? null, error: err?.message ?? String(err) },
+      );
+    }
+  };
+  for (const event of ['afterInsert', 'afterUpdate']) {
+    engine.registerHook(event, moved, { object: 'sys_business_unit', packageId: APPROVALS_HOOK_PACKAGE, priority: 200 });
+  }
 }
