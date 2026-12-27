@@ -1,6 +1,6 @@
 ---
-'@object-ui/plugin-form': minor
-'@object-ui/i18n': minor
+'@object-ui/plugin-form': patch
+'@object-ui/i18n': patch
 '@object-ui/fields': patch
 ---
 
