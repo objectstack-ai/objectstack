@@ -215,7 +215,9 @@ const FEDERATION_TOOL_LINES = `- **list_remote_tables({ datasource, schema? })**
   import one remote table as a federated object. It is saved at once, not as a
   draft, and is read-only unless \`writable: true\`. A navigation becomes a
   lookup only when its target is already imported, so import targets first; the
-  result's \`review\` names lossy columns and left-out navigations. Where the
+  result's \`review\` names lossy columns, left-out navigations, columns whose
+  digits a field cannot declare, and the digits an import over an existing
+  object narrows. Where the
   deployment keeps its organizations apart, state \`organizationScope\`:
   \`"shared"\` when every organization reads the same rows, or \`{ column }\`,
   the remote column that holds each row's organization id. Ask which one is
@@ -566,8 +568,9 @@ create/update payload.
   flow needs filled in). Send the screen's field values in \`values\`, keyed by
   the names in \`screen.fields\`, and always the screen's \`nodeId\` as
   \`screenNodeId\`: values sent twice are then refused, not taken by the next
-  screen. The run completes, or pauses again on its next screen, which you fill
-  with another \`resume_run\`. Only the user whose call
+  screen, as long as the author gave the screens of the flow, and of the flows
+  it calls, different node ids. The run completes, or pauses again on its next
+  screen, which you fill with another \`resume_run\`. Only the user whose call
   started the run can resume it, under the same gates as \`run_action\`
   (the person's confirmation, in your client or in the app, for an action its
   author declared \`requiresConfirmation\`, the refusal of a call that sends \`confirm\`,

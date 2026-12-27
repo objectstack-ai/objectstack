@@ -2395,6 +2395,7 @@ const pt = {
     publishAdvisoryTitle_one: "Publicado — a verificação de criação gerou {{count}} recomendação",
     publishAdvisoryTitle_many: "Publicado — a verificação de criação gerou {{count}} de recomendações",
     publishAdvisoryTitle_other: "Publicado — a verificação de criação gerou {{count}} recomendações",
+    saveAdvisoryMore: "… e mais {{count}}",
     importMappingsUnavailable: "Não foi possível carregar os mapeamentos de importação salvos de {{object}}",
     importMappingsRefused: "O servidor recusou esta solicitação, portanto esta lista está vazia porque não pôde ser lida, não porque nada esteja registrado. Entre novamente ou peça acesso a um administrador.",
     importMappingsUnreadable: "Esta lista está vazia porque não pôde ser lida, não porque nada esteja registrado. Tente novamente e relate o problema se ele persistir.",

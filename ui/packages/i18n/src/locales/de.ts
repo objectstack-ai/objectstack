@@ -2342,6 +2342,7 @@ const de = {
     publishAdvisoryTitle: "Veröffentlicht — die Autorenprüfung ergab {{count}} Hinweis(e)",
     publishAdvisoryTitle_one: "Veröffentlicht — die Autorenprüfung ergab {{count}} Hinweis",
     publishAdvisoryTitle_other: "Veröffentlicht — die Autorenprüfung ergab {{count}} Hinweise",
+    saveAdvisoryMore: "… und {{count}} weitere",
     importMappingsUnavailable: "Gespeicherte Importzuordnungen für {{object}} konnten nicht geladen werden",
     importMappingsRefused: "Der Server hat diese Anfrage abgelehnt. Die Liste ist also leer, weil sie nicht gelesen werden konnte — nicht, weil nichts registriert ist. Melden Sie sich erneut an oder bitten Sie eine Administratorin oder einen Administrator um Zugriff.",
     importMappingsUnreadable: "Diese Liste ist leer, weil sie nicht gelesen werden konnte, nicht weil nichts registriert ist. Versuchen Sie es erneut und melden Sie das Problem, wenn es weiterhin auftritt.",
