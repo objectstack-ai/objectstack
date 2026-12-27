@@ -148,6 +148,7 @@
 // place that decides it. Imported rather than re-spelled so this module and
 // `RemoteTransport` cannot answer one condition two ways; `turso-driver.ts`
 // already loads both modules together, so the edge costs nothing at runtime.
+import { quoteSqliteIdentifier } from '@objectstack/driver-sql';
 import { unsafeIdentifierError } from './remote-transport.js';
 
 /** The `@libsql/client` surface this module uses — nothing more. */
@@ -476,7 +477,7 @@ const readCount = (result: { rows: unknown[] }, key: string): number => {
 function buildProbeSql(column: RemoteBackfillColumn, sql: ResolvedBackfillSql): string {
   assertSafeIdentifier(column.table);
   assertSafeIdentifier(column.field);
-  const col = `"${column.field}"`;
+  const col = quoteSqliteIdentifier(column.field);
   const canonical = sql.canonical(column.kind, col);
   // Omitted entirely on the bare arm rather than emitted as a zero: the
   // statement's shape is then the honest record of what was measured, and
@@ -651,7 +652,7 @@ export async function backfillRemoteCanonicalColumn(
     assertSafeIdentifier(column.table);
     assertSafeIdentifier(column.field);
     const table = `"${column.table}"`;
-    const col = `"${column.field}"`;
+    const col = quoteSqliteIdentifier(column.field);
     const canonical = rules.canonical(column.kind, col);
     // [#6009] The driver's own backfill-side guard, handed across exactly as the
     // canonical expression is. It never reaches a read path. `null` on the bare
