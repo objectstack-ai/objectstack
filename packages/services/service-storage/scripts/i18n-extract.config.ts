@@ -40,7 +40,7 @@
  */
 
 import { defineStack, type ObjectStackDefinition } from '@objectstack/spec';
-import { SystemFile, SystemUploadSession } from '../src/objects/index.js';
+import { SystemAttachmentVersion, SystemFile, SystemUploadSession } from '../src/objects/index.js';
 import { enObjects } from '../src/translations/en.objects.generated.js';
 import { zhCNObjects } from '../src/translations/zh-CN.objects.generated.js';
 import { jaJPObjects } from '../src/translations/ja-JP.objects.generated.js';
@@ -68,7 +68,7 @@ import { koObjects } from '../src/translations/ko.objects.generated.js';
  * precision: the annotated type is the function's own return type.
  */
 const config: ObjectStackDefinition = defineStack({
-  objects: [SystemFile, SystemUploadSession] as any,
+  objects: [SystemAttachmentVersion, SystemFile, SystemUploadSession] as any,
   translations: [
     { en: { objects: enObjects } },
     { 'zh-CN': { objects: zhCNObjects } },

@@ -115,6 +115,24 @@ describe('rowsSavedTogether', () => {
     expect(reaches('api.read', { handler: 'inProcess' })).toEqual(['doc']);
   });
 
+  it('a kernel package\'s code hook on its own object is not asked, whatever the object is called', () => {
+    // The hosted AI service guards `ai_conversations` in code. HotCRM's lines, whose hooks write other records, went one by one there.
+    const reached = (scope: string | undefined, object = 'ai_conversations') => {
+      const engine = engineOf();
+      if (scope) engine.registry.installPackage({ id: 'com.example.ai', name: 'AI', version: '1.0.0', type: 'plugin', scope } as any, 'code' as any);
+      engine.registry.registerObject({ name: 'ai_conversations', label: 'Conversation', fields: { title: { type: 'text', label: 'Title' } } } as any, 'com.example.ai');
+      engine.registerHook('beforeInsert', async () => {}, { object: 'doc', meta: { name: 'h', object: 'doc', events: ['beforeInsert'], body: body('api.write') } } as any);
+      engine.registerHook('beforeInsert', async () => {}, { object: ['sys_log', object], packageId: 'com.example.ai' } as any);
+      return engine.rowsSavedTogether('line', [{ object: 'doc', action: 'create' }]);
+    };
+    expect(reached('system')).toEqual(['doc']);
+    expect(reached('cloud')).toEqual(['doc']);
+    // An app's object, one of a package nobody installed, and a kernel package's hook on an app's object still count.
+    expect(reached('project')).toBeUndefined();
+    expect(reached(undefined)).toBeUndefined();
+    expect(reached('system', 'line_note')).toBeUndefined();
+  });
+
   it('inside an open transaction the caller could not take a refused save back', async () => {
     const engine = engineOf();
     (engine as any).txStore.run({ transaction: {} }, () => { expect(engine.rowsSavedTogether('line')).toBeUndefined(); });

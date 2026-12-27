@@ -106,6 +106,7 @@ import {
   type FilterNode,
   withHeaderSortPick,
   bulkDeleteRefusalLines,
+  refusalToast,
   formatDate,
   toDisplayDate,
 } from '@object-ui/core';
@@ -2914,10 +2915,17 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * sentence for an external datasource (ADR-0015), else the server's own
    * sentence with its machine prefix stripped. It used to reach the console
    * only, so the dialog closed and the row simply stayed. The row stays and
-   * the dialog closes as before: the toast is the whole answer.
+   * the dialog closes as before: the toast is the whole answer, so it stays
+   * until it is closed or the delete runs again (objectstack#46108).
    */
   const handleConfirmDelete = React.useCallback(async () => {
     if (deleteTarget) {
+      const refusal = refusalToast(toast, {
+        name: 'delete',
+        objectName: api,
+        recordId: deleteTarget.id ?? deleteTarget._id,
+      });
+      refusal.close();
       try {
         await onRowDelete?.(deleteTarget);
         setRefreshNonce((n) => n + 1); // reflect the removal
@@ -2928,7 +2936,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           ?? (isExternalWriteRefusal(err)
             ? t('form.readOnlyExternalSource', { defaultValue: 'This table is read-only. Its records come from an external data source that does not accept changes.' })
             : extractWriteErrorMessage(err));
-        toast.error(
+        refusal.raise(
           t('objectActions.deleteFailed', { label, defaultValue: `Failed to delete ${label}` }),
           description ? { description } : undefined,
         );

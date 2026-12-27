@@ -36,8 +36,7 @@ metadata:
 
 ## A bundle
 
-One `TranslationData` per locale, bundled and registered on the stack; nothing loads a
-directory.
+Nothing loads a directory.
 
 <!-- os:check -->
 ```typescript
@@ -71,7 +70,7 @@ bundles; delete it and the shipped value returns.
 ## Key map
 
 `{path}`, `{column_path}`, `{list}` and `{form}` are the declared string as one key, dots
-included (`'event.related_to'`); `fields.{path}` and `{column_path}` hold plain strings.
+included; `fields.{path}` and `{column_path}` hold plain strings.
 
 ```text
 objects.{object}: label, pluralLabel, description
@@ -102,7 +101,8 @@ pages.{page}.components.{tabs_id}.items.{value}.label
 forms.{form}: label, description, title, submitBehavior.{title,message},
   sections.{section}: the _sections keys
 flows.{flow}: label, successMessage, errorMessage, {approvals,nodes}.{node_id}.label,
-  {notices,refusals}.{node_id}.message, records.{node_id}.fields.{field}
+  approvals.{node_id}.groups.{group}, {notices,refusals}.{node_id}.message,
+  records.{node_id}.fields.{field}
   screens.{node_id}: title, description,
     fields.{field}.{label,placeholder,inlineHelpText,options.{value}}
 hooks.{hook}: texts.{key}.message, and refusals as under _actions
@@ -122,16 +122,17 @@ messages: flat dotted ids; dashboards, metadataForms, settingsCommon
   `preflight`: no `title`.
 - `_relatedLists.{list}` is on the parent, for a `relatedLists` entry that authors a `label`;
   one without has no key and shows the child's plural label.
-- A `books` group is keyed by its `key`; its pages localize through `doc.translations`.
-- A flow step is keyed under `approvals`, `screens` or `nodes` (all others).
+- A book's pages localize through `doc.translations`.
+- A flow step is keyed under `approvals`, `screens`, or else `nodes`.
   `os i18n check` asks for a technical step (`script`, `http`, `connector_action`,
   `assignment`, `boundary_event`, `*_record`) only where a decision's branch leads to it.
+- An approval's `groups.{group}` is a `group` on its `approvers` or `fallbackApprovers`;
+  the groups an `expression` approver forms by `resolveAs` have no key.
 
 ## Traps
 
 1. **An option key is the stored `value`, never the label.** For
-   `{ value: 'direct_mail', label: 'Direct Mail' }` write `options: { direct_mail: '直邮' }`;
-   `'Direct Mail'` resolves to nothing, only warns.
+   `value: 'direct_mail'` the key `'Direct Mail'` resolves to nothing, only warns.
 2. **Double braces only.** `t()` fills `{{variable}}`; a single `{variable}` stays as
    written (a milestone `summary` keeps its `{field}` tokens). No ICU MessageFormat: pick
    the plural form in code before `t()`.

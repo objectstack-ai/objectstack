@@ -11,6 +11,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { ruleRegrantQueue } from './rule-hooks.js';
+import { RulePassUnconfirmedError } from './rule-pass-second-reading.js';
 import { ZoneChangeRecompute, type ZoneChangeRules } from './zone-change-recompute.js';
 
 const DAY = { starts_at: { $lt: '2031-03-10' } };
@@ -178,6 +179,16 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
     await moveZone('west');
     announce();
     await settled();
+    expect(recorded()).toEqual(['packaged_plain']);
+  });
+
+  it('a pass that reported itself unconfirmed adds no second line, and leaves the version to the next boot', async () => {
+    reconcile = async () => { throw new RulePassUnconfirmedError({ id: 'r1', name: 'packaged_day' }, new Error('read failed')); };
+    await moveZone('east');
+    announce();
+    await settled();
+    expect(calls).toEqual(['revoke packaged_day east', 'evaluate east_day', 'grant packaged_day east']);
+    expect(warn).not.toHaveBeenCalled();
     expect(recorded()).toEqual(['packaged_plain']);
   });
 

@@ -3269,6 +3269,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Objeto de referencia",
         helpText: "El objeto del que un parámetro de búsqueda elige su registro."
       },
+      "params.checkAsCaller": {
+        label: "La persona debe poder ver el registro",
+        helpText: "Activado: la acción se rechaza cuando la persona que la ejecuta no puede ver el registro elegido aquí. Desactivado: se acepta cualquier registro, y el propio código de la acción debe comprobarlo."
+      },
       "params.defaultFromRow": {
         label: "Predeterminado desde la fila",
         helpText: "Rellena esta entrada con el mismo campo del registro sobre el que se ejecuta la acción."

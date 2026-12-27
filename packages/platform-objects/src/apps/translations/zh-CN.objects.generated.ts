@@ -132,7 +132,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "身份来源",
-        help: "该身份的创建方式——idp_provisioned（联合 SSO 即时开通或 SCIM 目录同步开通）、env_native（本地注册、本地密码或应用最终用户），或 idp_pending（在托管环境中添加，正在等待通过托管组织的身份提供商首次登录）。系统维护，请勿编辑。",
+        help: "该身份的创建方式：「IdP 开通」（联合 SSO 即时开通或 SCIM 目录同步开通）、「本地账号」（本地注册、本地密码或应用最终用户），或「待 SSO 首次登录」（在托管环境中添加，正在等待通过托管组织的身份提供商首次登录）。系统维护，请勿编辑。",
         options: {
           idp_provisioned: "IdP 开通",
           env_native: "本地账号",
@@ -3542,6 +3542,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       size: {
         label: "大小（字节）"
+      },
+      version_number: {
+        label: "版本",
+        help: "当前文件是第几个版本。上传第二个版本之前为空。"
       },
       uploaded_by: {
         label: "上传人"

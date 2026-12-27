@@ -132,7 +132,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "身分來源",
-        help: "該身分的建立方式——idp_provisioned（聯合 SSO 即時開通）或 env_native（本地註冊 / 應用程式終端使用者）。系統維護，請勿編輯。",
+        help: "該身分的建立方式：「IdP 開通」（聯合 SSO 即時開通或 SCIM 目錄同步開通）、「本地帳號」（本地註冊、本地密碼或應用程式終端使用者），或「待 SSO 首次登入」（在託管環境中新增，正在等待透過託管組織的身分提供者首次登入）。系統維護，請勿編輯。",
         options: {
           idp_provisioned: "IdP 開通",
           env_native: "本地帳號",
@@ -3542,6 +3542,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       size: {
         label: "大小（位元組）"
+      },
+      version_number: {
+        label: "版本",
+        help: "目前的檔案是第幾個版本。上傳第二個版本之前為空。"
       },
       uploaded_by: {
         label: "上傳者"

@@ -17,8 +17,8 @@
  *
  * A data route gets its read admission from the engine middleware, one object
  * per request. A door that sweeps or joins objects beside the one addressed
- * (search, analytics, the related columns of an export) has to decide per
- * object which ones the caller may read, so it asks the `security` service's
+ * (search, analytics, the related columns of an export, the rows inside a
+ * recycle-bin entry) has to decide per object which ones the caller may read, so it asks the `security` service's
  * `canReadObject` itself. That call is the
  * discriminator: every non-test `.ts` source under `packages/` that CALLS
  * `canReadObject` must be classified in {@link CALLERS} below, either as a
@@ -72,7 +72,7 @@ type Classification =
       kind: 'door';
       /** The door, in words, with the operation it is judged as. */
       door: string;
-      operation: 'search' | 'aggregate' | 'export';
+      operation: 'search' | 'aggregate' | 'export' | 'get';
       /** Where the door asks the exposure decision. */
       decisionSite: string;
       /** The behaviour pin that holds the door to it. */
@@ -104,6 +104,17 @@ const CALLERS: Record<string, Classification> = {
     // `RestServer.exportDenial`, asked of each object those columns read before any row is.
     decisionSite: 'packages/rest/src/rest-server.ts',
     pin: 'packages/rest/src/export-related-columns-43831.test.ts',
+  },
+  // The rows of other objects a recycle-bin entry carries.
+  'packages/rest/src/recycle-bin-routes.ts': {
+    kind: 'door',
+    door:
+      'the rows of other objects inside a recycle-bin entry, on the listing (`GET /data/:object/recycle-bin`) and the '
+      + 'overview (`GET /data/recycle-bin`); the listed object itself is judged as `restore`',
+    operation: 'get',
+    // `apiAccessDenialFromEnable`, asked of each such object before its row's values are served.
+    decisionSite: 'packages/rest/src/rest-server.ts',
+    pin: 'packages/rest/src/recycle-bin-routes.test.ts',
   },
   'packages/plugins/plugin-security/src/security-plugin.ts': {
     kind: 'not-a-door',
@@ -284,7 +295,7 @@ describe('[#22640] every row-serving door outside the data routes asks the expos
       const doors = Object.values(CALLERS).filter(
         (c): c is Extract<Classification, { kind: 'door' }> => c.kind === 'door',
       );
-      expect(doors.map((d) => d.operation).sort()).toEqual(['aggregate', 'export', 'search']);
+      expect(doors.map((d) => d.operation).sort()).toEqual(['aggregate', 'export', 'get', 'search']);
 
       for (const door of doors) {
         expect(calls(door.decisionSite, decisionCall), `${door.door} does not ask the exposure decision in ${door.decisionSite}`).toBe(true);

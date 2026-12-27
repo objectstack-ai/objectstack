@@ -101,6 +101,7 @@ import { getRecordDisplayName } from '../utils/record-title.js';
 import { declaredUserMessage } from '../utils/declared-user-message.js';
 import { isExternalWriteRefusal } from '../utils/external-write-refusal.js';
 import { recycleBinRestoreRefusalText, type RecycleBinRefusalLabels } from './recycleBinRestore.js';
+import { refusalToast } from './standingRefusals.js';
 
 /** The `en` pack's `form.readOnlyExternalSource`, for a host with no translation. */
 const READ_ONLY_EXTERNAL_SOURCE_EN =
@@ -129,7 +130,13 @@ interface RecordDeleteDeps {
   /** The host's toast sink (sonner's `toast` in both hosts today). */
   toast: {
     success(message: string, data?: { action?: RecordDeleteToastAction }): unknown;
-    error(message: string, data?: { description?: string }): unknown;
+    error(message: string, data?: { description?: string; duration?: number }): unknown;
+    /**
+     * Takes a toast off the screen by the id `error` answered. With it a refused
+     * delete or restore stays until the person closes it or runs it again
+     * (`refusalToast`, objectstack#46108); without it, the toast's own time.
+     */
+    dismiss?(id?: string | number): unknown;
   };
   /** Re-read the list after a delete, and after an undo. */
   onRefresh?: () => void;
@@ -460,10 +467,12 @@ export const recordDelete = Object.freeze({
     entryId: string,
   ): Promise<boolean> {
     const { t, label, toast } = deps;
+    const refusal = refusalToast(toast, { name: 'restore', recordId: entryId });
+    refusal.close();
     try {
       await deps.restore(entryId);
     } catch (err) {
-      toast.error(t('objectActions.restoreFailed', { label }), {
+      refusal.raise(t('objectActions.restoreFailed', { label }), {
         description: recycleBinRestoreRefusalText(t, err, deps.refusalLabels) ?? (err as Error)?.message,
       });
       return false;
@@ -491,6 +500,10 @@ export const recordDelete = Object.freeze({
 
     // Bulk path — delete every record in parallel and report a summary.
     if (records && records.length > 1) {
+      // One refusal per object: the next batch, whatever it selects, replaces it.
+      const refusal = refusalToast(toast, { name: 'delete', objectName });
+      refusal.close();
+      for (const r of records) refusalToast(toast, { name: 'delete', objectName, recordId: r.id }).close();
       const results = await Promise.allSettled(
         records.map((r) => (deps.deleteOwn ? deps.deleteOwn(String(r.id)) : dataSource.delete(objectName, r.id as string))),
       );
@@ -522,8 +535,7 @@ export const recordDelete = Object.freeze({
         failed,
         defaultValue: `${succeeded} deleted, ${failed} failed`,
       });
-      if (description) toast.error(summary, { description });
-      else toast.error(summary);
+      refusal.raise(summary, description ? { description } : undefined);
       // The summary above is authoritative; returning WITHOUT `error` keeps the
       // runner from toasting the failure a second time.
       return { success: false };
@@ -533,6 +545,8 @@ export const recordDelete = Object.freeze({
       params?.recordId ?? params?.record?.id ?? records?.[0]?.id ?? request.recordId;
     const record = params?.record ?? records?.[0] ?? null;
     if (!recordId) return { success: false, error: t('objectActions.noRecordId') };
+    const refusal = refusalToast(toast, { name: 'delete', objectName, recordId });
+    refusal.close();
 
     try {
       // The entry id is asked for on every one-record delete: whether the
@@ -554,7 +568,7 @@ export const recordDelete = Object.freeze({
       recordDelete.successToast(deps, record, entryId);
       return { success: true, reload: true, silent: true };
     } catch (err) {
-      toast.error(t('objectActions.deleteFailed', { label }), { description: refusalText(deps, err) });
+      refusal.raise(t('objectActions.deleteFailed', { label }), { description: refusalText(deps, err) });
       // The toast above (label + the refusal's reason) is the feedback; returning
       // WITHOUT `error` keeps the runner from toasting the raw message again.
       return { success: false };

@@ -18,6 +18,7 @@
  */
 
 export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
+  "objects.sys_attachment_version.fields.version_number.label": "b74a37c0879ec50e",
   "objects.sys_file.fields.bucket.label": "3aa22e888d1f90c0",
   "objects.sys_file.fields.etag.label": "a62e7fe0bac46fcb",
   "objects.sys_file.fields.status.label": "64a420165247654b",

@@ -665,35 +665,25 @@ export function applySystemFields(
 
   // [ADR-0117 D1] Record-level business-unit ownership. Shaped after
   // `organization_id` (server-stamped scope anchor), NOT after `owner_id`
-  // (a user-assignable business field) — the two differ in exactly the keys
-  // that decide who may write and whether it renders:
-  //
-  //   • `readonly: true` — D3 requires the value to be derived and validated
-  //     server-side (`record.organization_id` must equal the unit's org), so a
-  //     client-supplied value is overwritten, never trusted. Reassignment is a
-  //     TRANSFER-class operation gated on `allowTransfer` (D4), which has not
-  //     landed; until it does, no client write path may set this column.
-  //   • `hidden: true` — nothing stamps the column yet (D2's policy is
-  //     undecided, D8's backfill unwritten), so it is provisioned-but-inert.
-  //     Surfacing a permanently-NULL lookup on every business object's layout
-  //     would advertise a capability the runtime does not deliver (Prime
-  //     Directive #10). Presentation is a one-key flip for the PR that lands
-  //     stamping — a capability grant is not.
+  // (a user-assignable business field) — they differ in exactly the keys that
+  // decide who may write and whether it renders:
+  //   • `readonly: true` — D3 requires a server-derived, validated value
+  //     (`record.organization_id` must equal the unit's org); a client value is
+  //     overwritten. Reassignment is a TRANSFER gated on `allowTransfer` (D4),
+  //     not yet landed, so no client write path may set this column yet.
+  //   • `hidden: true` — nothing stamps it yet (D2 undecided, D8 backfill
+  //     unwritten), so it is provisioned-but-inert; surfacing a permanently-NULL
+  //     lookup would advertise a capability the runtime lacks (Prime Directive
+  //     #10). Presentation is a one-key flip for the PR that lands stamping.
   //   • `required: false` — nullable, like every other injected column.
-  //
-  // ⚠️ None of the three presumes ADR-0117 D2 (`pinned`/`follow_owner`/
-  // `transferable`), which is NOT YET RULED. They are the fail-closed shape:
-  // they grant no capability, so every D2 outcome remains reachable. D2's
-  // `owningBusinessUnit.required` is an INSERT-time rejection rule, not column
-  // nullability — it cannot be read off this definition either. `system: true`
-  // writes (the future stamping middleware, seeds) are checked downstream of
-  // `readonly`, so the flag blocks clients without blocking the platform —
-  // exactly how `organization_id` is stamped today.
-  //
-  // No index: the hierarchical predicate that would use one (`… IN (units)`,
-  // D6) ships with the enterprise scope resolver. An index on a column nothing
-  // writes and nothing filters is dead weight — the same reasoning that gates
-  // `organization_id`'s index on `multiTenant`.
+  // None of the three presumes ADR-0117 D2 (`pinned`/`follow_owner`/
+  // `transferable`), NOT YET RULED: they are the fail-closed shape, granting no
+  // capability, so every D2 outcome stays reachable. D2's `owningBusinessUnit.required`
+  // is an INSERT-time rule, not column nullability. `system: true` writes are checked
+  // downstream of `readonly`, so the flag blocks clients, not the platform —
+  // exactly how `organization_id` is stamped. No index: the predicate that would
+  // use one (`… IN (units)`, D6) ships with the enterprise scope resolver; an
+  // index on a column nothing writes or filters is dead weight.
   if (wantOwningBusinessUnit && !schema.fields?.[OWNING_BUSINESS_UNIT_FIELD]) additions[OWNING_BUSINESS_UNIT_FIELD] = { ...OWNING_BUSINESS_UNIT_FIELD_DEF };
   // [ADR-0117] The company a record belongs to rides with the owner anchor.
   if (plan.owningCompany) provisionOwningCompanyColumn(schema, additions, overrides);
@@ -3758,17 +3748,25 @@ export class SchemaRegistry {
   }
 
   /**
-   * [#28574] Withdraw ONE package's `'extend'` contribution to an object — the
-   * delete of that package's `object_extension` item. The owner, the overlay
-   * layer and every other package's extension stay exactly where they are; a
-   * package's whole set leaves with {@link unregisterObjectsByPackage}.
-   *
-   * @returns whether a contribution was removed (idempotent: `false` when the
-   *   package contributes no extension to the object).
+   * [#28574] Withdraw ONE package's `'extend'` contribution (the delete of its
+   * `object_extension` item). Owner, overlay and every other package's extension
+   * stay put; a package's whole set leaves with {@link unregisterObjectsByPackage}.
+   * @returns whether a contribution was removed (`false` if none; idempotent).
    */
   withdrawObjectExtension(name: string, packageId: string): boolean {
-    // [#33949 codemod] The body moved to `registry-platform-global.ts` (see `PlatformGlobalHost`).
     return PlatformGlobalFacet.withdrawObjectExtension.call(platformGlobalHost.of(this), name, packageId);
+  }
+
+  /**
+   * [ADR-0168 D4.7] Mark the package's `'extend'` layer of `name` not read
+   * (`_unreadableBody`) in place — priority and fold position unchanged, found
+   * under the key it is filed under ({@link registerObjectExtension}); off at its
+   * next registration or withdrawal, and a refused run puts the unmarked layer back.
+   * @returns `true` if a standing layer was marked (idempotent), else `false` — the
+   *   package contributes no `'extend'` layer and the caller marks it itself.
+   */
+  markObjectExtensionUnread(name: string, packageId: string): boolean {
+    return PlatformGlobalFacet.markObjectExtensionUnread.call(platformGlobalHost.of(this), name, packageId);
   }
 
   /**

@@ -139,7 +139,7 @@ describe('the import wizard waits for its strings', () => {
 });
 
 describe('only the wizard reads the namespace', () => {
-  it('no other source file asks for a `grid.import.` key', () => {
+  function readersOf(asks: RegExp): string[] {
     const ui = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
     const readers: string[] = [];
     const walk = (dir: string) => {
@@ -147,7 +147,7 @@ describe('only the wizard reads the namespace', () => {
         const path = join(dir, name);
         if (statSync(path).isDirectory()) {
           if (!['node_modules', 'dist', '__tests__', 'locales', 'namespaces', '.turbo'].includes(name)) walk(path);
-        } else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && /['"`]grid\.import\./.test(readFileSync(path, 'utf8'))) {
+        } else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && asks.test(readFileSync(path, 'utf8'))) {
           readers.push(relative(ui, path).split('\\').join('/'));
         }
       }
@@ -157,10 +157,21 @@ describe('only the wizard reads the namespace', () => {
       if (statSync(src, { throwIfNoEntry: false })?.isDirectory()) walk(src);
     }
     walk(join(ui, 'apps', 'console', 'src'));
-    expect(readers.sort()).toEqual([
+    return readers.sort();
+  }
+
+  it('no other source file asks for a `grid.import.` key', () => {
+    expect(readersOf(/['"`]grid\.import\./)).toEqual([
       'packages/plugin-grid/src/ImportDocumentParts.tsx',
       'packages/plugin-grid/src/ImportWizard.tsx',
       'packages/plugin-grid/src/importIdentityRowErrors.ts',
+    ]);
+  });
+
+  // Drawn in the wizard's slots, and `IdentityImportUnitLabel` for the one label it takes as a prop.
+  it('only the identity import panels ask for a `console.identityImport.` key', () => {
+    expect(readersOf(/['"`]console\.identityImport\./)).toEqual([
+      'packages/app-shell/src/views/IdentityImportPanels.tsx',
     ]);
   });
 });

@@ -3269,6 +3269,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "참조 객체",
         helpText: "조회 매개변수가 레코드를 고르는 개체입니다."
       },
+      "params.checkAsCaller": {
+        label: "실행하는 사람이 레코드를 볼 수 있어야 함",
+        helpText: "켜짐: 실행하는 사람이 여기서 고른 레코드를 볼 수 없으면 작업이 거부됩니다. 꺼짐: 모든 레코드를 받으며, 작업 자체의 코드가 확인해야 합니다."
+      },
       "params.defaultFromRow": {
         label: "행에서 기본값 가져오기",
         helpText: "작업이 실행되는 레코드의 같은 필드로 이 입력을 미리 채웁니다."

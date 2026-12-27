@@ -841,6 +841,9 @@ export function renderBody({
   // failed -- read identically in the body without it, and they point in
   // opposite directions.
   rangeNote = null,
+  // The jobs of a CANCELLED run that reached their own `timeout-minutes`, as
+  // `{ name, detail }`, `detail` being GitHub's own sentence. Empty for a red run.
+  overLimit = [],
 }) {
   // The cadence's words. `cardIdentity` refuses a workflow with no cadence; an
   // identity built by hand without one is refused here for the same reason.
@@ -897,6 +900,16 @@ export function renderBody({
     '',
     ...words.about(identity.workflowName),
     '',
+    ...(overLimit.length > 0
+      ? [
+          '## Jobs cut off by their own time limit',
+          '',
+          'The jobs below ran out of time, so what they check has no result:',
+          '',
+          ...overLimit.map((job) => `- \`${job.name}\`: ${job.detail}`),
+          '',
+        ]
+      : []),
     `⛔ The remedy is never to narrow, skip or delete the failing check to make the ${identity.cadence} run green.`,
     `Fix what it names and let the next ${identity.cadence} run refresh this card; a card nobody reopens is closed by`,
     'the next green run being uneventful, not by editing this one.',
@@ -2809,6 +2822,18 @@ async function selfTest() {
     });
     if (!none.includes('No commit range could be named') || !none.includes('HTTP 422')) {
       throw new Error("body: a missing range, or the caller's reason for it, was not reported");
+    }
+  });
+
+  await check(() => {
+    const cut = { name: 'Test UI (coverage shard 1/8)', detail: 'The job has exceeded the maximum execution time of 40m0s' };
+    const args = { identity: ci, runUrl: 'u', headSha: 'a', conclusion: 'cancelled', sweptAt: 't', rangeNote: 'n' };
+    const named = renderBody({ ...args, overLimit: [cut] });
+    if (!named.includes(cut.name) || !named.includes(cut.detail)) {
+      throw new Error('body: a job cut off by its own limit, or its limit, is not named');
+    }
+    if (renderBody(args) !== renderBody({ ...args, overLimit: [] }) || renderBody(args).includes('time limit')) {
+      throw new Error('body: a run with no job over its limit still carries the time-limit section');
     }
   });
 
