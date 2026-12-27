@@ -219,6 +219,16 @@ clears it, so `AuthGuard` renders its fallback (the Console's sends the visitor
 to `/login?redirect=<current page>`). A `403`, a `404`, an unanswered re-check
 or a `401` with no session held changes nothing.
 
+The provider also reads the session again when the stored token is renewed, and
+on `refreshSession()`. A read that nobody answered (a network failure, a `5xx`,
+`408` or `429`, or a page in place of JSON) keeps the person signed in on the
+same page. The provider then asks again by itself, within seconds at first and
+then about every 30 seconds, and at once when the network comes back or the
+window is focused, until the server answers. That answer decides. If the stored
+token is of another session by then (an impersonation started or stopped), an
+unanswered read signs out on screen, because the page may belong to somebody
+else.
+
 ### Browser storage at sign-out
 
 Every sign-out clears the `localStorage` and `sessionStorage` keys the session
