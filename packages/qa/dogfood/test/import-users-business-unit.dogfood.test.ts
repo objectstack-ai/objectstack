@@ -5,10 +5,11 @@
  * department their row names, over HTTP, on a real database with the real
  * guards, and names every column it did not use.
  *
- * Two boots. The first is one organization with two companies whose
+ * Three boots. The first is one organization with two companies whose
  * departments share names. The second is a walled deployment, where two
  * organizations use the same department codes and one administrator works in
- * both.
+ * both. The third has an administrator who may assign in one department only,
+ * and a database that still has the old key of position assignments (#45334).
  *
  * The import route answers 501 unless better-auth's `admin` plugin is on;
  * `OS_SCIM_ENABLED` is the env knob that reaches it.
@@ -17,6 +18,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import crmStack from '@objectstack/example-crm';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { definePermissionSet } from '@objectstack/spec/security';
 
 const SYS = { isSystem: true } as const;
 const mail = (name: string) => `${name}@import-units.test`;
@@ -131,7 +133,7 @@ describe('#44077: a bulk user import and the department column', () => {
     expect(await h.placed(rows[3].id)).toEqual([[units.east, true]]);
   });
 
-  it('a position is held in the department its row names: 销售经理 in 华东, and nowhere when the department is not found', async () => {
+  it('a position is held in the department its row names: 销售经理 in 华东 and then in a second one too, and nowhere when the department is not found', async () => {
     const huadong = await h.unit({ name: '华东' });
     // The example app's position 「销售经理」.
     const positions = 'crm_sales_manager';
@@ -152,13 +154,41 @@ describe('#44077: a bulk user import and the department column', () => {
     expect(rows[0].positions).toEqual([{ position: positions, outcome: 'assigned', businessUnit: inHuadong }]);
     expect(rows[1].positions).toEqual([{ position: positions, outcome: 'assigned' }]);
 
-    // The hold is one per person, position and organization: it keeps its unit.
-    const again = await h.importUsers({ mode: 'upsert', rows: [{ email: mail('hd'), business_unit: 'PLANT', positions }] });
+    // [#45334] The second import names another department: the person holds the position in both.
+    const id = rows[0].id;
+    const second = { email: mail('hd'), business_unit: 'PLANT', positions };
+    const inPlant = { id: units.plant, code: 'PLANT', name: 'Plant' };
+    const [first] = await h.find('sys_user_position', { user_id: id });
+    const again = await h.importUsers({ mode: 'upsert', rows: [second] });
     expect(again.rows[0]).toMatchObject({
-      businessUnit: { outcome: 'assigned' },
-      positions: [{ position: positions, outcome: 'held_elsewhere', businessUnit: inHuadong }],
+      businessUnit: { outcome: 'assigned' }, positions: [{ position: positions, outcome: 'assigned', businessUnit: inPlant }],
     });
-    expect(await h.held(rows[0].id)).toEqual([[positions, huadong]]);
+    expect(again.rows[0].error).toBeUndefined();
+    const both = [[positions, huadong], [positions, units.plant]].sort();
+    expect((await h.held(id)).sort()).toEqual(both);
+    expect(await h.find('sys_user_position', { id: first.id })).toEqual([first]);
+
+    // The same file once more, and each department by itself, add nothing.
+    for (const [row, businessUnit] of [[second, inPlant], [{ ...second, business_unit: '华东' }, inHuadong]] as const) {
+      const repeat = await h.importUsers({ mode: 'upsert', rows: [row] });
+      expect(repeat.rows[0].positions).toEqual([{ position: positions, outcome: 'already_assigned', businessUnit }]);
+      expect(repeat.summary.positions).toEqual({ assigned: 0, alreadyAssigned: 1, unresolved: 0, refused: 0 });
+    }
+    // Nor does a row that names no department: one without a department would widen the person's access.
+    const nowhere = await h.importUsers({ mode: 'upsert', rows: [{ email: mail('hd'), positions }] });
+    const lowest = (await h.find('sys_user_position', { user_id: id })).sort((a, b) => (a.id < b.id ? -1 : 1))[0];
+    expect(nowhere.rows[0].positions).toEqual([
+      { position: positions, outcome: 'already_assigned', businessUnit: lowest.business_unit_id === huadong ? inHuadong : inPlant },
+    ]);
+    expect((await h.held(id)).sort()).toEqual(both);
+
+    // One held with no department stays the only one, and the row says so.
+    const unanchored = await h.importUsers({ mode: 'upsert', rows: [{ email: mail('hd-none'), business_unit: 'PLANT', positions }] });
+    expect(unanchored.rows[0]).toMatchObject({
+      businessUnit: { outcome: 'assigned' }, positions: [{ position: positions, outcome: 'already_assigned' }],
+      error: expect.stringContaining('already held, with no business unit'),
+    });
+    expect(await h.held(rows[1].id)).toEqual([[positions, null]]);
   });
 
   it('importing again adds a second department without a second primary, and repeats nothing', async () => {
@@ -246,5 +276,89 @@ describe('#44077: in a walled deployment the department is one of the current or
     const positions = await h.find('sys_user_position', { user_id: first.rows[0].id });
     expect(positions.map((p) => [p.organization_id, p.business_unit_id]).sort())
       .toEqual([[orgs[0], sales[0]], [orgs[1], sales[1]]].sort());
+  });
+});
+
+/** A delegated administrator of North: they assign positions there and nowhere else. */
+const northDelegate = definePermissionSet({
+  name: 'crm_north_delegate', label: 'North delegate',
+  objects: {
+    sys_user_position: { allowRead: true, allowCreate: true }, sys_business_unit: { allowRead: true },
+    sys_business_unit_member: { allowRead: true, allowCreate: true }, sys_user: { allowRead: true },
+  },
+  adminScope: { businessUnit: 'North', includeSubtree: true, manageAssignments: true, assignablePermissionSets: ['crm_sales_user'] },
+});
+
+describe('#45334: a position in a second department, where the administrator or the database does not allow it', () => {
+  const app = crmStack as unknown as { permissions: unknown[] };
+  const h = harness(() => bootStack({ ...app, permissions: [...app.permissions, northDelegate] } as never));
+  const position = 'crm_sales_manager';
+  const units: Record<string, string> = {};
+
+  beforeAll(async () => {
+    await h.start();
+    for (const name of ['North', 'West']) units[name] = await h.unit({ name });
+  }, 300_000);
+  afterAll(() => h.stack?.stop?.());
+
+  it('an administrator who may assign in North only is refused in West, and nothing is written there', async () => {
+    const delegate = mail('delegate');
+    const admin = h.admin;
+    await h.stack.signUp(delegate, 'Member!Pass123', 'Delegate');
+    const [{ id: delegateId }] = await h.find('sys_user', { email: delegate });
+    await h.ql.insert('sys_user_permission_set', { user_id: delegateId, permission_set: northDelegate.name }, { context: SYS });
+    // The import door also takes the stored `admin` role, which grants no permission set.
+    await h.ql.update('sys_user', { id: delegateId, role: 'admin' }, { context: SYS });
+
+    const people: Record<string, string> = {};
+    for (const [name, unit] of [['held-west', 'West'], ['held-north', 'North']] as const) {
+      people[name] = (await h.importUsers({ rows: [{ email: mail(name), business_unit: unit, positions: position }] })).rows[0].id;
+    }
+    h.admin = await h.stack.signIn(delegate, 'Member!Pass123');
+    try {
+      const { rows, summary } = await h.importUsers({
+        mode: 'upsert',
+        rows: [
+          { email: mail('held-west'), business_unit: 'North', positions: position },
+          { email: mail('held-north'), business_unit: 'West', positions: position },
+        ],
+      });
+      expect(rows.map((r) => [r.businessUnit.outcome, r.positions])).toEqual([
+        ['assigned', [{ position, outcome: 'assigned', businessUnit: { id: units.North, name: 'North' } }]],
+        ['assigned', [{ position, outcome: 'refused', code: 'DELEGATION_SCOPE_VIOLATION' }]],
+      ]);
+      expect(summary.positions).toEqual({ assigned: 1, alreadyAssigned: 0, unresolved: 0, refused: 1 });
+    } finally {
+      h.admin = admin;
+    }
+    expect((await h.held(people['held-west']!)).sort()).toEqual([[position, units.North], [position, units.West]].sort());
+    expect(await h.held(people['held-north']!)).toEqual([[position, units.North]]);
+  });
+
+  it('a database that still has the old key refuses the second department on the row, and takes it once the key is gone', async () => {
+    const id = (await h.importUsers({ rows: [{ email: mail('old-key'), business_unit: 'North', positions: position }] })).rows[0].id;
+    // The people of the test before this one hold two, which the old key does not allow.
+    for (const row of await h.find('sys_user_position', { position })) {
+      if (row.user_id !== id) await h.ql.delete('sys_user_position', { where: { id: row.id }, context: SYS });
+    }
+    // As an earlier release built it: `USER_POSITION_OLD_KEY_INDEX_NAME` in metadata-protocol.
+    const oldKey = 'uniq_sys_user_position_user_id_position_organization_id';
+    const driver = h.ql.getDriver('sys_user_position');
+    await driver.execute(`CREATE UNIQUE INDEX ${oldKey} ON sys_user_position (user_id, position, organization_id)`);
+
+    const row = { email: mail('old-key'), business_unit: 'West', positions: position };
+    const refused = await h.importUsers({ mode: 'upsert', rows: [row] });
+    expect(refused.rows[0]).toMatchObject({
+      ok: true, businessUnit: { outcome: 'assigned' },
+      positions: [{ position, outcome: 'held_elsewhere', businessUnit: { id: units.North, name: 'North' } }],
+      error: expect.stringContaining('os migrate apply'),
+    });
+    expect(refused.summary.positions).toEqual({ assigned: 0, alreadyAssigned: 0, unresolved: 0, refused: 1 });
+    expect(await h.held(id)).toEqual([[position, units.North]]);
+
+    await driver.execute(`DROP INDEX ${oldKey}`);
+    const taken = await h.importUsers({ mode: 'upsert', rows: [row] });
+    expect(taken.rows[0].positions).toEqual([{ position, outcome: 'assigned', businessUnit: { id: units.West, name: 'West' } }]);
+    expect((await h.held(id)).sort()).toEqual([[position, units.North], [position, units.West]].sort());
   });
 });
