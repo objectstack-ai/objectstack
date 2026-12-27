@@ -262,9 +262,8 @@ export async function unapprovedChange(
   const statusFields = new Set([request, ...others.flatMap((a) => a.requests)].map(statusFieldOf));
   const types = fieldTypesOf(host.engine, object);
   const reads = (values: Row, field: string) => field in values && sameFieldValue(types[field], live[field], values[field]);
-  /** Whether `values` holds a number in the unit the record holds. One that does not name the unit does where that was never another one. */
-  const inUnit = (values: Row, field: string) => (groups.flatMap((g) => g.numbers).find((n) => n.field === field)?.within ?? [])
-    .every((f) => (f in values ? reads(values, f) : settled.every((one) => !(f in one) || reads(one, f))));
+  /** Whether `values` holds a number in the unit the record holds. */
+  const inUnit = (values: Row, field: string) => (groups.flatMap((g) => g.numbers).find((n) => n.field === field)?.within ?? []).every((f) => reads(values, f));
   const fields = [...new Set(settled.flatMap((values) => Object.keys(values)))].filter((field) => !statusFields.has(field)
     && !settled.some((values) => reads(values, field) && inUnit(values, field)));
   if (fields.length === 0) return undefined;

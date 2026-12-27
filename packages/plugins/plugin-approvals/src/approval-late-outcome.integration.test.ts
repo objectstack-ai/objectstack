@@ -721,7 +721,7 @@ it('a late rejection is written on a number its restore put back to a value read
 });
 
 it('a late rejection is written on a number put back to a value another approval read in the old unit', async () => {
-  const { id, write, open, decide } = await parcel();
+  const { id, write, open, decide, resubmit } = await parcel();
   const older = await open('slow_between', { amount: 600 });
   let newer: any;
   // Between its steps somebody sets the tare, which an approval reads that is over by then, and the record is converted.
@@ -729,15 +729,16 @@ it('a late rejection is written on a number put back to a value another approval
     await write({ tare: 30 });
     await recall(await open('one_step_keep', { note: 'kept' }));
     await write({ amount: 0.6, tare: 0.03, unit: 'KGM' });
-    newer = await open('revisable', { name: 'renamed' });
+    newer = await open('revisable_keep', { name: 'renamed' });
     await sendBack(newer);
   };
   try { await decide(older, 'approve'); } finally { meanwhile = async () => undefined; }
   await withoutDoor(async () => { await decide(await requestOf(id, 'pending'), 'reject'); });
+  await resubmit(newer);
 
-  await recall(newer);
+  await recall(await requestOf(id, 'pending'));
 
-  expect(await recordOf('crm_parcel', id)).toMatchObject({ approval_status: 'rejected', amount: 500, tare: 30, unit: 'GRM', note: 'kept', name: id });
+  expect(await recordOf('crm_parcel', id)).toMatchObject({ approval_status: 'rejected', amount: 500, tare: 30, unit: 'GRM', note: 'kept', name: 'renamed' });
 });
 
 describe('a late rejection is not written on half of one state beside half of another', () => {
