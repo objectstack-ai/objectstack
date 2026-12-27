@@ -630,7 +630,9 @@ export const ERROR_CODE_LEDGER = {
   '@objectstack/service-storage': [
     'ATTACHMENT_DELETE_DENIED',
     'ATTACHMENT_DOWNLOAD_DENIED',
+    'ATTACHMENT_HAS_VERSIONS',    // 409: a direct write of `sys_attachment.file_id` on an attachment that has versions; its file changes only by uploading a new version
     'ATTACHMENT_PARENT_ACCESS',   // no access to the record the file is attached to
+    'ATTACHMENT_VERSION_CHANGED', // 409: the attachment moved to another file since the caller, or this call, read it; nothing was replaced and the upload stays pending
     'AUTH_REQUIRED',
     'ERR_FILE_CONSTRAINT',
     'ERR_FILE_REFERENCE_COPY',

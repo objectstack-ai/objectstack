@@ -248,12 +248,13 @@ async function writeTombstone(engine: Pick<AttachmentLifecycleEngine, 'update'>,
  * rule, in ONE place because two write verbs now ask it (`afterDelete`, and
  * `afterUpdate` for a `file_id` re-point). Two copies of "is this file an
  * orphan, and may I tombstone it" is exactly the drift #10171 was filed
- * against; the verbs differ only in how they name the departed file id.
+ * against; the verbs differ only in how they name the departed file id. The
+ * removal of an attachment's oldest versions asks it too.
  *
  * Best-effort throughout: a failure here must never fail the user's write.
  */
-async function tombstoneOrphanedFiles(
-  engine: AttachmentLifecycleEngine,
+export async function tombstoneOrphanedFiles(
+  engine: Pick<AttachmentLifecycleEngine, 'find' | 'findOne' | 'getObject' | 'update'>,
   logger: AttachmentLifecycleLogger,
   fileIds: readonly string[],
 ): Promise<void> {

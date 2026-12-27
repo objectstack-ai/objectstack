@@ -2069,7 +2069,9 @@ function buildFileReadAuthorizer(
  * bare `{ userId }` would not do), and the verb is the file-attachments
  * service's caller-scoped `attachUploadAs`, looked up per request: it asks
  * every check, and its `sys_attachment` insert vouches for that one file id
- * and for nothing else. A request that resolves no user is refused
+ * and for nothing else. An upload that is the next version of an attachment
+ * (`newVersionOf`) goes to `uploadNewVersionAs` the same way. A request that
+ * resolves no user is refused
  * `AUTH_REQUIRED` / `401`; a kernel whose file-attachments service is not
  * registered, `SERVICE_UNAVAILABLE` / `503`. Everything else is the verb's own
  * answer, thrown with its declared `code` and `status` for the door to relay.
@@ -2118,14 +2120,16 @@ function buildUploadAttacher(
     } catch {
       service = undefined;
     }
-    if (!service || typeof service.attachUploadAs !== 'function') {
+    if (!service || typeof service.attachUploadAs !== 'function' || typeof service.uploadNewVersionAs !== 'function') {
       throw refusal(
         503,
         'SERVICE_UNAVAILABLE',
         'The file-attachments service is not registered in this kernel, so an upload cannot be attached.',
       );
     }
-    return service.attachUploadAs(upload, context);
+    return 'attachmentId' in upload
+      ? service.uploadNewVersionAs(upload, context)
+      : service.attachUploadAs(upload, context);
   };
 }
 
