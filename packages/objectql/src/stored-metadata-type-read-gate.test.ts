@@ -453,6 +453,39 @@ describe('handler source is served to authors: the stored rows', () => {
       });
     }
 
+    it('a reference field into the activity stream, expanded by a caller who is no author, serves each copy without the source', async () => {
+      engine.registry.registerObject({
+        name: 'review_note',
+        label: 'Review note',
+        fields: {
+          id: { name: 'id', type: 'text' as const, primaryKey: true },
+          entry: { name: 'entry', type: 'lookup' as const, reference: 'sys_activity' },
+          entries: { name: 'entries', type: 'lookup' as const, reference: 'sys_activity', multiple: true },
+        },
+      } as any);
+      await engine.insert('review_note', { id: 'n_1', entry: 'a_created', entries: ['a_updated', 'a_history', 'a_task'] }, { context: { isSystem: true } });
+
+      for (const [, caller] of NON_AUTHORS) {
+        const rows = await engine.find('review_note', { expand: { entry: {}, entries: {} } as any, context: caller as any });
+        expect(rows).toHaveLength(1);
+        expectNoSource(rows);
+        // Expanded, not left as the stored id: the copy is there, without the source.
+        const entry = rows[0].entry as Record<string, any>;
+        expect(JSON.parse(JSON.parse(entry.metadata).new.metadata)).toEqual(SERVED_BODIES.r_hook);
+        const entries = byId(rows[0].entries as any[]);
+        expect(JSON.parse(JSON.parse(entries.a_updated.metadata).new.metadata)).toEqual(SERVED_BODIES.r_action_draft);
+        expect(entries.a_task.metadata).toBe(TASK_COPY);
+        // A projection of the expansion that names the copy alone is judged the same.
+        const one = await engine.findOne('review_note', { where: { id: 'n_1' }, expand: { entry: { fields: ['id', 'metadata'] } } as any, context: caller as any });
+        expectNoSource(one);
+        expect(JSON.parse(JSON.parse((one!.entry as any).metadata).new.metadata)).toEqual(SERVED_BODIES.r_hook);
+      }
+
+      // An author's expansion carries the copy whole.
+      const author = await engine.find('review_note', { expand: { entry: {} } as any, context: ADMIN as any });
+      expect((author[0].entry as any).metadata).toBe(ACTIVITY_ROWS[0].metadata);
+    });
+
     it('a read that selects the copy without the object it was written for is judged by it all the same', async () => {
       const listed = await engine.find('sys_activity', { fields: ['id', 'metadata'], context: ORG_ADMIN as any } as any);
       const rows = byId(listed);

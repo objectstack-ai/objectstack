@@ -2,6 +2,7 @@
 '@objectstack/metadata-core': minor
 '@objectstack/rest': minor
 '@objectstack/objectql': minor
+'@object-ui/app-shell': patch
 ---
 
 feat(metadata-core,rest,objectql)!: handler source of a hook and of a job is served to authors, as an action's is, wherever the document is served
@@ -19,3 +20,5 @@ Metadata-protocol: semantic — no key and no accepted value changes; who is ser
 - **One rule for every body.** An expression body (`language: 'expression'`) is served like a script body: its `source` to authors.
 - **The compliance ledger is not changed.** `sys_audit_log` is the record of what was changed, and this rule does not narrow it: a ledger row about a stored metadata document, where a reader's row scope reaches one, carries what its author changed, the source of a handler included. Grant `view_all_audit_log` as you would grant the reading of that code.
 - `@objectstack/metadata-core` exports the one statement of the rule: `HANDLER_SOURCE_PLACES` (where a document of each type carries a handler), `withoutHandlerSources`, `handlerSourceWithheldFrom` and `HANDLER_SOURCE_READ_CAPABILITIES`. A new place in the schema that accepts a script body fails that package's tests until the table names it.
+
+In Studio a hook served without its code reads "Run inline script body" where the code would be, as a script action does in the action preview.
