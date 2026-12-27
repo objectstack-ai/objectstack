@@ -11,7 +11,8 @@
  *   its answer incomplete.
  * - A directory with neither a config nor a compiled artifact composes the
  *   installed apps alone (#46124): `--apply` is refused while the database holds
- *   rows in a table none of them declares.
+ *   rows in a table none of them declares. Beside an object made in Studio it
+ *   records the flag and names what it did not examine.
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -322,22 +323,44 @@ describe('files-to-references under a host config that exists and cannot be load
 });
 
 describe('files-to-references in a directory with neither a config nor a compiled artifact', () => {
-  beforeEach(() => install({ loads: true }));
-
-  it('--apply is refused before it converts or moves anything, over a table that nothing here declares', async () => {
+  let artifactPath: string | undefined;
+  beforeEach(() => {
+    install({ loads: true });
     const empty = join(dir, 'empty');
     mkdirSync(empty, { recursive: true });
-    const artifactPath = process.env.OS_ARTIFACT_PATH;
+    artifactPath = process.env.OS_ARTIFACT_PATH;
     process.env.OS_ARTIFACT_PATH = join(empty, 'dist', 'objectstack.json');
     process.chdir(empty);
-    try {
-      const applied = await run('--apply', '--yes', '--json');
-      expect(applied.payload).toMatchObject({ error: 'tables_not_declared', installedPackages: { read: [{ id: INST }], notRead: [] } });
-      expect(applied.payload.message).toContain('Nothing was written.');
-      expect(applied.exitCode).toBe(1);
-      expect(await flagRows()).toEqual([]);
-    } finally {
-      process.env.OS_ARTIFACT_PATH = artifactPath;
-    }
+  });
+  afterEach(() => { process.env.OS_ARTIFACT_PATH = artifactPath; });
+
+  it('--apply is refused before it converts or moves anything, over a table that nothing here declares', async () => {
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ error: 'tables_not_declared', installedPackages: { read: [{ id: INST }], notRead: [] } });
+    expect(applied.payload.message).toContain('Nothing was written.');
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+
+  // This --apply recorded the flag before the installed apps were composed, so
+  // it still does: what changes is that it says what it did not examine.
+  it('with an object made in Studio and an app that does not load, --apply records the flag and names the app and the table', async () => {
+    install({ loads: false });
+    const studio = JSON.stringify({ name: 'studio_note', label: 'Note', fields: { title: { name: 'title', label: 'Title', type: 'text' } } });
+    await sql(db, "INSERT INTO sys_metadata (id, name, type, scope, metadata, state, version) "
+      + `VALUES ('md1', 'studio_note', 'object', 'environment', '${studio}', 'active', 1)`);
+    await sql(db, 'DELETE FROM fri_doc');
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({
+      incomplete: 'installed_packages_not_read', undeclaredTables: ['frh_item'],
+      installedPackages: { read: [], notRead: [expect.objectContaining({ id: INST, reason: 'incompatible_protocol' })] },
+    });
+    expect(applied.exitCode).toBe(0);
+    expect(await flagRows()).toEqual([{ verified_at: expect.any(String), blocking: 0 }]);
+
+    const human = await run('--apply', '--yes');
+    expect(human.exitCode).toBe(0);
+    expect(human.printed).toContain(`But 1 installed package(s) could not be read (${INST}@2.1.0), and `
+      + '1 table(s) of this database hold rows and are declared by nothing here (frh_item). They were NOT examined');
   }, CASE_TIMEOUT_MS);
 });

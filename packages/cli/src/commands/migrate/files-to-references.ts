@@ -128,7 +128,9 @@ async function confirm(question: string): Promise<boolean> {
  * `--apply` is refused while the database holds rows in a table that nothing
  * composed declares: they may be a project's, run from elsewhere. Where an
  * object made in Studio is loaded too, that `--apply` records the flag, as it
- * did before, and names the tables it did not examine.
+ * did before, over such a table and over an app this release does not load, and
+ * names what it did not examine. An install record that cannot be read at all is
+ * refused over there as well.
  */
 export default class MigrateFilesToReferences extends Command {
   static override description =
@@ -397,8 +399,8 @@ export default class MigrateFilesToReferences extends Command {
         await emitJson({
           database: stack.dbLabel,
           installedPackages: installedPackagesOf(stack.composition),
-          // What the check did not cover, or `null`: a full-scope `--apply` is refused over it, except over
-          // tables nothing declares where an object made in Studio is loaded.
+          // What the check did not cover, or `null`: a full-scope `--apply` is refused over it, except where
+          // an object made in Studio is loaded without a project (`verifiedRunRefusal`).
           incomplete: incomplete?.error ?? null,
           ...undeclaredTablesField(stack.composition),
           apply,

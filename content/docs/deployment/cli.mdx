@@ -1637,9 +1637,14 @@ project's source (`meta`) or on an interrupted migration run (`resume`).
   [refused](#when-this-release-cannot-load-an-installed-app). Run it from the
   project's root, or install the app again for that run. Only if the data is no
   longer needed, back the tables up and remove them. A run narrowed with
-  `--object` is not refused. Where an object made in Studio is loaded beside the
-  installed apps, `--apply` is not refused either: it records the flag and names
-  the tables it did not examine.
+  `--object` is not refused.
+- **Without a project, an object made in Studio keeps the full `--apply` open.**
+  Where one is loaded beside the installed apps, `value-shapes --apply` and
+  `files-to-references --apply` are not refused over such a table, nor over an
+  app this release cannot load. They record the flag, and say which apps and
+  tables they did not examine: the flag vouches for those all the same, so
+  settle them and run the command again. An install record that cannot be read
+  at all still refuses the run.
 - **A field that an app not read adds to another table is kept.** `plan` and
   `apply` take it from the app's install record and list it with the app's name;
   it is never dropped, with `--allow-destructive` either. A record that cannot be
@@ -1675,7 +1680,7 @@ knowing it:
 | `os migrate apply --allow-destructive` | the plan holds a destructive change. Without the flag it applies the other changes | `message: refused_installed_packages_not_read` |
 | `os migrate packageless-overlays --apply` | always | `error: installed_packages_not_read` |
 | `os migrate stored-references bind` | always | `error: installed_packages_not_read` |
-| `os migrate value-shapes --apply`, `os migrate files-to-references --apply` | always, unless narrowed with `--object`: the flag they record vouches for every table. The same holds while the project's config exists and cannot be loaded, and, without a project, while a table that nothing declares holds rows | `error: installed_packages_not_read`, `host_config_unloadable` or `tables_not_declared` |
+| `os migrate value-shapes --apply`, `os migrate files-to-references --apply` | always, unless narrowed with `--object`: the flag they record vouches for every table. The same holds while the project's config exists and cannot be loaded, and, without a project, while a table that nothing declares holds rows. The one exception: without a project, where an object made in Studio is loaded, only an install record that cannot be read at all stops them | `error: installed_packages_not_read`, `host_config_unloadable` or `tables_not_declared` |
 | `os migrate protocol --to 19`, the preview included | it would change a stored form that may be the app's: see below | `canSwitch: false`, the forms in `formsOfUnreadPackages` |
 
 The switch changes a stored form when it moves the form, removes it, or folds

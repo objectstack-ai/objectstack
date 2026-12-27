@@ -12,7 +12,8 @@
  *   incomplete.
  * - A directory with neither a config nor a compiled artifact composes the
  *   installed apps alone (#46124): `--apply` is refused while the database holds
- *   rows in a table none of them declares.
+ *   rows in a table none of them declares. Beside an object made in Studio it
+ *   records the flag and names what it did not examine.
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -325,6 +326,12 @@ describe('value-shapes in a directory with neither a config nor a compiled artif
   /** The installed app's own value in the shape the contract takes. */
   const repair = () => sql(db, `UPDATE vsi_place SET spot = '${JSON.stringify({ lat: 1, lng: 2 })}' WHERE id = 'p1'`);
   const verified = [{ verified_at: expect.any(String), blocking: 0 }];
+  /** An object made in Studio, as `sys_metadata` holds one. */
+  const makeStudioObject = () => {
+    const studio = JSON.stringify({ name: 'studio_note', label: 'Note', fields: { title: { name: 'title', label: 'Title', type: 'text' } } });
+    return sql(db, "INSERT INTO sys_metadata (id, name, type, scope, metadata, state, version) "
+      + `VALUES ('md1', 'studio_note', 'object', 'environment', '${studio}', 'active', 1)`);
+  };
 
   beforeEach(async () => {
     install({ loads: true });
@@ -384,9 +391,7 @@ describe('value-shapes in a directory with neither a config nor a compiled artif
   // This --apply recorded the flag before the installed apps were composed, so
   // it still does: what changes is that it says which tables it did not examine.
   it('with an object made in Studio, --apply records the flag and names the tables it did not examine', async () => {
-    const studio = JSON.stringify({ name: 'studio_note', label: 'Note', fields: { title: { name: 'title', label: 'Title', type: 'text' } } });
-    await sql(db, "INSERT INTO sys_metadata (id, name, type, scope, metadata, state, version) "
-      + `VALUES ('md1', 'studio_note', 'object', 'environment', '${studio}', 'active', 1)`);
+    await makeStudioObject();
     const applied = await run('--apply', '--yes', '--json');
     expect(applied.payload).toMatchObject({ gatePassed: true, incomplete: 'tables_not_declared', undeclaredTables: ['vsh_site'] });
     expect(applied.payload.scan.scannedObjects).toContain('vsi_place');
@@ -396,8 +401,62 @@ describe('value-shapes in a directory with neither a config nor a compiled artif
     const human = await run('--apply', '--yes');
     expect(human.exitCode).toBe(0);
     expect(human.printed).toContain('No violation found in what was scanned, and the deployment flag was recorded. '
-      + 'But 1 table(s) of this database hold rows and are declared by nothing here (vsh_site), so they were NOT examined');
+      + 'But 1 table(s) of this database hold rows and are declared by nothing here (vsh_site). They were NOT examined');
     expect(human.printed).not.toContain('Scan clean');
+  }, CASE_TIMEOUT_MS);
+
+  // The same run, over an app this release cannot load: it recorded the flag
+  // before too. It is the only app installed, so no installed app is read.
+  it('with an object made in Studio and an app that does not load, --apply records the flag and names the app', async () => {
+    install({ loads: false });
+    await makeStudioObject();
+    await sql(db, 'DELETE FROM vsh_site');
+    await sql(db, 'DELETE FROM vsi_place');
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({
+      gatePassed: true, incomplete: 'installed_packages_not_read',
+      installedPackages: { read: [], notRead: [expect.objectContaining({ id: INST, reason: 'incompatible_protocol' })] },
+    });
+    expect(applied.payload).not.toHaveProperty('undeclaredTables');
+    expect(applied.exitCode).toBe(0);
+    expect(await flagRows()).toEqual(verified);
+
+    const human = await run('--apply', '--yes');
+    expect(human.exitCode).toBe(0);
+    expect(human.printed).toContain('the deployment flag was recorded. '
+      + `But 1 installed package(s) could not be read (${INST}@2.1.0). They were NOT examined`);
+    expect(human.printed).not.toContain('Scan clean');
+
+    const dry = await run();
+    expect(dry.printed).toContain('this run covers the objects made in Studio alone.');
+    expect(dry.printed).toContain('--apply is not refused over them, and its verified record would vouch for them unexamined.');
+    expect(dry.printed).not.toMatch(/re-run with --apply/i);
+  }, CASE_TIMEOUT_MS);
+
+  it('with an object made in Studio, an app that does not load and a table that nothing declares are both named', async () => {
+    install({ loads: false });
+    await makeStudioObject();
+    await sql(db, 'DELETE FROM vsi_place');
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({
+      gatePassed: true, incomplete: 'installed_packages_not_read', undeclaredTables: ['vsh_site'],
+      installedPackages: { notRead: [expect.objectContaining({ id: INST })] },
+    });
+    expect(await flagRows()).toEqual(verified);
+
+    const human = await run('--apply', '--yes');
+    expect(human.exitCode).toBe(0);
+    expect(human.printed).toContain(`But 1 installed package(s) could not be read (${INST}@2.1.0), and `
+      + '1 table(s) of this database hold rows and are declared by nothing here (vsh_site). They were NOT examined');
+  }, CASE_TIMEOUT_MS);
+
+  it('with an object made in Studio, a record that cannot be read at all still refuses --apply', async () => {
+    writeFileSync(join(ledger, `${INST}.json`), '{ not json');
+    await makeStudioObject();
+    const applied = await run('--apply', '--yes', '--json');
+    expect(applied.payload).toMatchObject({ error: 'installed_packages_not_read', installedPackages: { notRead: [expect.objectContaining({ reason: 'unreadable_file' })] } });
+    expect(applied.exitCode).toBe(1);
+    expect(await flagRows()).toEqual([]);
   }, CASE_TIMEOUT_MS);
 
   it('with no app installed, the refusal does not send the operator to a build this deployment lacks', async () => {

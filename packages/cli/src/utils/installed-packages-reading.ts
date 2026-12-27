@@ -27,6 +27,7 @@
  * verified run each records vouches for the tables of every installed app, so
  * neither records one while an app could not be read ({@link verifiedRunRefusal}),
  * and neither's dry run suggests that `--apply` then ({@link verifiedRunIncomplete}).
+ * One run records it all the same and names the app: {@link InstalledAppsAlone.studioObjects}.
  * Their `--apply` boots with {@link rewritingBoot} and {@link flushBeforeWriting}
  * as well, so an installed app's JSON columns are read as JSON there.
  *
@@ -349,9 +350,9 @@ export function printInstalledPackages(composition: ReadComposition, missing: st
     for (const line of unread) console.log(chalk.yellow(`      • ${line}`));
   }
   if (composition.installedAppsAlone === undefined) return;
-  printInfo(`${NO_PROJECT_HERE}, so this run covers ${coveredAlone(composition.installedAppsAlone)} alone.`);
+  printInfo(`${NO_PROJECT_HERE}, so this run covers ${coveredAlone(composition)} alone.`);
   const outside = tablesOutside(composition);
-  if (outside !== null) printWarning(`This answer is INCOMPLETE: ${outside}. ${WAYS_OUT_OF_UNDECLARED_TABLES}`);
+  if (outside !== null) printWarning(`This answer is INCOMPLETE: ${outside}. ${waysOut(composition)}`);
 }
 
 /** How the two shapes of a missing project are named, for a run and for a refusal. */
@@ -366,10 +367,13 @@ export interface InstalledAppsAlone {
   /**
    * An object made in Studio (a `sys_metadata` row) is loaded beside the
    * installed apps. A full-scope `--apply` ran here before the installed apps
-   * were composed, so it is not refused over what is undeclared: its answer says
-   * what was not examined, whether or not the run is recorded.
+   * were composed, so it is not refused over what is undeclared, nor over an app
+   * that does not load: its answer says what was not examined, whether or not
+   * the run is recorded.
    */
   readonly studioObjects: boolean;
+  /** The files of the ledger that cannot be read at all: that `--apply` was refused over these before too, and still is. */
+  readonly brokenRecords: readonly string[];
 }
 
 /** The columns the SQL driver creates on every table (`BUILTIN_COLUMNS`, `@objectstack/driver-sql`). */
@@ -392,7 +396,7 @@ const DRIVER_TABLES_SQL: Readonly<Record<string, string>> = {
 /**
  * [#46124] Is a boot of installed apps with no project beside them the whole
  * deployment? `null` where the question does not arise: a project was composed,
- * or no installed app was read.
+ * or no app is installed.
  *
  * A deployment made of installed apps alone and a run from a wrong directory
  * compose the same set. The database tells them apart: an app's table that
@@ -411,7 +415,7 @@ export async function measureInstalledAppsAlone(boot: {
   readonly kernel: { getService(name: string): unknown };
 }): Promise<InstalledAppsAlone | null> {
   const { composition, driver } = boot;
-  if (composition.servedBoot?.reason !== 'nothing-to-compose' || !installedPackagesOf(composition)?.read.length) return null;
+  if (composition.servedBoot?.reason !== 'nothing-to-compose' || !hasInstalledPackages(composition)) return null;
   const registry = (boot.kernel.getService('objectql') as {
     registry?: { getAllObjects?: () => unknown[]; getObjectContributors?: (name: string) => Array<{ packageId: string }> };
   } | undefined)?.registry;
@@ -422,7 +426,9 @@ export async function measureInstalledAppsAlone(boot: {
     return typeof name === 'string' && !name.startsWith('sys_')
       && (registry?.getObjectContributors?.(name) ?? []).some((contributor) => !installed.has(contributor.packageId));
   });
-  const unread = (why: string): InstalledAppsAlone => ({ undeclared: [], unread: why, studioObjects });
+  const brokenRecords = (await uncomposedInstalledPackagesReading()).notRead
+    .filter((pkg) => pkg.reason === 'unreadable_file').map((pkg) => pkg.file);
+  const unread = (why: string): InstalledAppsAlone => ({ undeclared: [], unread: why, studioObjects, brokenRecords });
   const { buildKnownTableNames, readManagedTableNames, resolvePlannedDriverExec, rotationBaseOf } = await import('./unmanaged-tables.js');
   const { dialectOfDriver } = await import('@objectstack/metadata-core');
   const { hasPlatformObjectPrefix } = await import('@objectstack/spec/system');
@@ -444,7 +450,7 @@ export async function measureInstalledAppsAlone(boot: {
       const quoted = dialect === 'mysql' ? `\`${table.replaceAll('`', '``')}\`` : `"${table.replaceAll('"', '""')}"`;
       if (normalizeRows(await exec(`SELECT 1 AS found FROM ${quoted} LIMIT 1`, [])).length > 0) undeclared.add(base);
     }
-    return { undeclared: [...undeclared].sort(), unread: null, studioObjects };
+    return { undeclared: [...undeclared].sort(), unread: null, studioObjects, brokenRecords };
   } catch (error) {
     return unread(error instanceof Error ? error.message : String(error));
   }
@@ -478,8 +484,12 @@ const namesOf = (notRead: readonly InstalledPackageNotRead[]): string =>
  * and names the package. `because` completes "…could not be read, so …".
  * `untouched` is for a caller with something to add to "Nothing was written."
  */
-export function refusalWhileUnread(composition: ReadComposition, because: string, untouched = 'Nothing was written.'): string | null {
-  const notRead = refusedOver(composition);
+export function refusalWhileUnread(
+  composition: ReadComposition,
+  because: string,
+  untouched = 'Nothing was written.',
+  notRead = refusedOver(composition),
+): string | null {
   if (notRead.length === 0) return null;
   const named = namesOf(notRead);
   return `Refused: ${notRead.length} installed package(s) could not be read (${named}), so ${because} ${untouched} Install a `
@@ -495,7 +505,9 @@ export function refusalWhileUnread(composition: ReadComposition, because: string
  * (`unloadable`, `describeUnloadableHostConfig`): which packages are installed
  * is not known then. [#46124] And while the installed apps were composed with no
  * project beside them and the database holds rows none of them declares
- * ({@link measureInstalledAppsAlone}). `because` completes "…could not be read, so …".
+ * ({@link measureInstalledAppsAlone}). Where {@link InstalledAppsAlone.studioObjects}
+ * keeps that run open, it is refused over an install record that cannot be read
+ * at all and nothing else. `because` completes "…could not be read, so …".
  *
  * `untouched` is the caller's claim about what this run has done to the
  * database so far, and only the caller knows it: "Nothing was written." holds
@@ -511,15 +523,15 @@ export function verifiedRunRefusal(
   untouched: string,
 ): { error: string; message: string } | null {
   if (unloadable !== null) return { error: HOST_CONFIG_UNLOADABLE, message: unloadable };
-  const refused = refusalWhileUnread(composition, because, untouched);
+  const refused = refusalWhileUnread(composition, because, untouched, verifiedRunRefusedOver(composition));
   if (refused !== null) return { error: INSTALLED_PACKAGES_NOT_READ, message: refused };
   const outside = tablesOutside(composition);
   return outside === null || composition.installedAppsAlone?.studioObjects === true
     ? null
     : {
         error: TABLES_NOT_DECLARED,
-        message: `Refused: ${outside}, so they cannot be checked here, and the verified run this records would vouch for them. `
-          + `${untouched} ${WAYS_OUT_OF_UNDECLARED_TABLES} A run narrowed with --object is not refused: it records nothing.`,
+        message: `Refused: ${outside}, and the verified run this records would vouch for them unexamined. `
+          + `${untouched} ${waysOut(composition)} A run narrowed with --object is not refused: it records nothing.`,
       };
 }
 
@@ -550,17 +562,25 @@ export function verifiedRunIncomplete(
   }
   const answer = incompleteAnswer(composition, found);
   if (answer !== null) {
-    return { error: INSTALLED_PACKAGES_NOT_READ, answer, refused: '--apply is refused until each installed package named above can be read.' };
+    return {
+      error: INSTALLED_PACKAGES_NOT_READ,
+      answer,
+      refused: verifiedRunRefusedOver(composition).length === 0 && refusedOver(composition).length > 0
+        ? NOT_REFUSED_OVER_THEM
+        : '--apply is refused until each installed package named above can be read.',
+    };
   }
   const outside = tablesOutside(composition);
   return outside === null
     ? null
     : {
         error: TABLES_NOT_DECLARED,
-        answer: `${found} in ${coveredAlone(composition.installedAppsAlone)}, but ${outside}.`,
+        answer: `${found} in ${coveredAlone(composition)}, but ${outside}.`,
         refused: composition.installedAppsAlone?.studioObjects === true
-          ? '--apply is not refused over them, and its verified record would vouch for them unexamined.'
-          : '--apply is refused until every table that holds rows is declared here.',
+          ? NOT_REFUSED_OVER_THEM
+          : composition.installedAppsAlone?.unread != null
+            ? '--apply is refused while the tables of this database cannot be listed.'
+            : '--apply is refused until every table that holds rows is declared here.',
       };
 }
 
@@ -571,21 +591,51 @@ export function verifiedRunIncomplete(
  */
 export const TABLES_NOT_DECLARED = 'tables_not_declared';
 
+/** What a dry run says of the `--apply` that {@link InstalledAppsAlone.studioObjects} keeps open. */
+const NOT_REFUSED_OVER_THEM = '--apply is not refused over them, and its verified record would vouch for them unexamined.';
+
+const hasInstalledPackages = (composition: ReadComposition): boolean => {
+  const reading = installedPackagesOf(composition);
+  return reading !== null && reading.read.length + reading.notRead.length > 0;
+};
+
+/**
+ * Those of {@link refusedOver} that a verified run's `--apply` is refused over:
+ * all of them, except where {@link InstalledAppsAlone.studioObjects} keeps that
+ * run open. A record that cannot be read at all is refused over there too.
+ */
+function verifiedRunRefusedOver(composition: ReadComposition): InstalledPackageNotRead[] {
+  const alone = composition.installedAppsAlone;
+  return refusedOver(composition).filter((pkg) => alone?.studioObjects !== true || alone.brokenRecords.includes(pkg.file));
+}
+
 /** What an installs-only boot covers, as its answers name it. */
-const coveredAlone = (alone: InstalledAppsAlone | undefined): string =>
-  alone?.studioObjects === true ? 'the installed apps and the objects made in Studio' : 'the installed apps';
+function coveredAlone(composition: ReadComposition): string {
+  const studio = composition.installedAppsAlone?.studioObjects === true ? 'the objects made in Studio' : null;
+  if (studio === null) return 'the installed apps';
+  return installedPackagesOf(composition)?.read.length ? `the installed apps and ${studio}` : studio;
+}
 
 /**
  * [#46124] How an `--apply` that recorded a verified run closes when it did not
  * examine everything, or `null` when it did: the record was made, and these
- * tables were not examined. Never a clean pass. `recorded` says what was recorded.
+ * apps and tables were not examined. Never a clean pass. `recorded` says what
+ * was recorded.
  */
 export function verifiedRunRecordedOver(composition: ReadComposition, recorded: string): string | null {
+  const notRead = refusedOver(composition);
   const outside = tablesOutside(composition);
-  return outside === null
-    ? null
-    : `${recorded} But ${outside}, so they were NOT examined, and the record vouches for them all the same. `
-      + `${WAYS_OUT_OF_UNDECLARED_TABLES} Then run this again.`;
+  if (notRead.length === 0 && outside === null) return null;
+  const gaps = [
+    ...(notRead.length > 0 ? [`${notRead.length} installed package(s) could not be read (${namesOf(notRead)})`] : []),
+    ...(outside === null ? [] : [outside]),
+  ];
+  const next = [
+    ...(notRead.length > 0 ? ['Install a version of each package that this release loads.'] : []),
+    ...(outside === null ? [] : [waysOut(composition)]),
+  ];
+  return `${recorded} But ${gaps.join(', and ')}. They were NOT examined, and the record vouches for them all the same. `
+    + `${next.join(' ')} Then run this again.`;
 }
 
 /** `{ undeclaredTables }` of a `--json` document whose run left tables unexamined ({@link InstalledAppsAlone}), else nothing. */
@@ -597,10 +647,14 @@ export function undeclaredTablesField({ installedAppsAlone: alone }: ReadComposi
 const WAYS_OUT_OF_UNDECLARED_TABLES = 'If this deployment has a project, run this from the project\'s root. If an app that has since been '
   + 'uninstalled left the tables, install it again for this run. Only if their data is no longer needed, back the tables up and remove them.';
 
+/** {@link WAYS_OUT_OF_UNDECLARED_TABLES}, or the one that is left when the tables could not even be listed. */
+const waysOut = ({ installedAppsAlone: alone }: ReadComposition): string =>
+  alone?.unread != null ? 'If this deployment has a project, run this from the project\'s root.' : WAYS_OUT_OF_UNDECLARED_TABLES;
+
 /** What an installs-only boot leaves out of its answer ({@link measureInstalledAppsAlone}), or `null` when nothing. */
 function tablesOutside({ installedAppsAlone: alone }: ReadComposition): string | null {
   if (alone === undefined) return null;
-  if (alone.unread !== null) return `whether the database also holds the tables of a project could not be read (${alone.unread.replace(/\.$/, '')})`;
+  if (alone.unread !== null) return `the tables of this database could not be listed (${alone.unread.replace(/\.$/, '')}), so any that nothing here declares are not known`;
   if (alone.undeclared.length === 0) return null;
   const shown = alone.undeclared.slice(0, 10).join(', ');
   const more = alone.undeclared.length > 10 ? ` and ${alone.undeclared.length - 10} more` : '';

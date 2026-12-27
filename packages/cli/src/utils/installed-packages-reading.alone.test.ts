@@ -31,6 +31,8 @@ const APP = { id: 'com.example.crm', version: '1.0.0' };
 const UNREAD = { file: 'com.example.old.json', id: 'com.example.old', version: '2.0.0', reason: 'incompatible_protocol', message: 'built for another protocol major' };
 const reading = (read: unknown[], notRead: unknown[] = []) => ({ installedPackages: { reading: { ledger: '/ledger', read, notRead } } });
 const NO_PROJECT = { servedBoot: { mirrored: false, reason: 'nothing-to-compose' } };
+/** No file of the ledger is broken; what each case sets is the rest. */
+const ALONE = { undeclared: [] as string[], unread: null, studioObjects: false, brokenRecords: [] as string[] };
 const kernel = { getService: () => ({ registry: { getAllObjects: () => [], getObjectContributors: () => [] } }) };
 
 const messageOf = (composition: unknown, loaded: string[] = ['sys_user']): string | null => {
@@ -38,7 +40,7 @@ const messageOf = (composition: unknown, loaded: string[] = ['sys_user']): strin
 };
 
 describe('measureInstalledAppsAlone', () => {
-  it('asks nothing where a project was composed, or no installed app was read', async () => {
+  it('asks nothing where a project was composed, or no app is installed', async () => {
     const driver = { execute: () => { throw new Error('asked'); } };
     expect(await measureInstalledAppsAlone({ composition: reading([APP]) as never, driver, kernel })).toBeNull();
     expect(await measureInstalledAppsAlone({ composition: { ...NO_PROJECT, ...reading([]) } as never, driver, kernel })).toBeNull();
@@ -51,15 +53,21 @@ describe('measureInstalledAppsAlone', () => {
     const measured = { ...composition, installedAppsAlone: alone } as never;
     expect(verifiedRunRefusal(measured, 'x', null, 'Nothing was written.')).toMatchObject({
       error: 'tables_not_declared',
-      message: expect.stringContaining('whether the database also holds the tables of a project could not be read'),
+      message: expect.stringContaining('Refused: the tables of this database could not be listed ('),
     });
-    expect(verifiedRunIncomplete(measured, 'No violation found', null)?.error).toBe('tables_not_declared');
+    // Nothing is known of any table, so the one way out is the one that does not speak of them.
+    const message = verifiedRunRefusal(measured, 'x', null, 'Nothing was written.')?.message ?? '';
+    expect(message).toContain('project\'s root');
+    expect(message).not.toMatch(/install it again|back the tables up/);
+    expect(verifiedRunIncomplete(measured, 'No violation found', null)).toMatchObject({
+      error: 'tables_not_declared', refused: '--apply is refused while the tables of this database cannot be listed.',
+    });
   });
 });
 
 describe('the answers over tables that nothing declares', () => {
   const over = (studioObjects: boolean) => ({
-    ...NO_PROJECT, ...reading([APP]), installedAppsAlone: { undeclared: ['gone_a', 'gone_b'], unread: null, studioObjects },
+    ...NO_PROJECT, ...reading([APP]), installedAppsAlone: { ...ALONE, undeclared: ['gone_a', 'gone_b'], studioObjects },
   }) as never;
 
   it('refuse a full --apply, the safest way out first', () => {
@@ -75,14 +83,39 @@ describe('the answers over tables that nothing declares', () => {
     expect(verifiedRunRefusal(over(true), 'x', null, 'Nothing was written.')).toBeNull();
     const incomplete = verifiedRunIncomplete(over(true), 'No violation found', null);
     expect(incomplete).toMatchObject({ error: 'tables_not_declared', refused: expect.stringContaining('--apply is not refused') });
-    expect(verifiedRunRecordedOver(over(true), 'The flag was recorded.')).toMatch(/^The flag was recorded\. But 2 table\(s\) .*\(gone_a, gone_b\), so they were NOT examined/);
+    expect(verifiedRunRecordedOver(over(true), 'The flag was recorded.')).toMatch(/^The flag was recorded\. But 2 table\(s\) .*\(gone_a, gone_b\)\. They were NOT examined/);
   });
 
   it('are absent when every table is declared', () => {
-    const all = { ...NO_PROJECT, ...reading([APP]), installedAppsAlone: { undeclared: [], unread: null, studioObjects: false } } as never;
+    const all = { ...NO_PROJECT, ...reading([APP]), installedAppsAlone: ALONE } as never;
     expect(verifiedRunRefusal(all, 'x', null, 'Nothing was written.')).toBeNull();
     expect(verifiedRunIncomplete(all, 'No violation found', null)).toBeNull();
     expect(verifiedRunRecordedOver(all, 'The flag was recorded.')).toBeNull();
+  });
+});
+
+describe('the answers over an installed app that could not be read, with no project', () => {
+  const over = (studioObjects: boolean, brokenRecords: string[] = []) => ({
+    ...NO_PROJECT, ...reading([], [UNREAD]), installedAppsAlone: { ...ALONE, studioObjects, brokenRecords },
+  }) as never;
+  const refusal = (composition: never) => verifiedRunRefusal(composition, 'x', null, 'Nothing was written.');
+
+  it('refuse a full --apply where no object made in Studio is loaded', () => {
+    expect(refusal(over(false))?.error).toBe('installed_packages_not_read');
+  });
+
+  it('do not refuse it where one is, and never read as a clean pass', () => {
+    expect(refusal(over(true))).toBeNull();
+    expect(verifiedRunIncomplete(over(true), 'No violation found', null)).toMatchObject({
+      error: 'installed_packages_not_read', refused: expect.stringContaining('--apply is not refused'),
+    });
+    expect(verifiedRunRecordedOver(over(true), 'The flag was recorded.'))
+      .toMatch(/^The flag was recorded\. But 1 installed package\(s\) could not be read \(com\.example\.old@2\.0\.0\)\. They were NOT examined/);
+  });
+
+  it('refuse it there too over a record that cannot be read at all', () => {
+    expect(refusal(over(true, [UNREAD.file]))?.error).toBe('installed_packages_not_read');
+    expect(verifiedRunIncomplete(over(true, [UNREAD.file]), 'No violation found', null)?.refused).toContain('--apply is refused until');
   });
 });
 
