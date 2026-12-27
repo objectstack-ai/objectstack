@@ -227,3 +227,29 @@ describe('multi-value-columns under a host config that exists and cannot be load
     expect(human.printed).not.toContain('No stale multi-value columns');
   }, CASE_TIMEOUT_MS);
 });
+
+describe('multi-value-columns in a directory with neither a config nor a compiled artifact', () => {
+  let artifactPath: string | undefined;
+  beforeEach(() => {
+    install({ loads: true });
+    const empty = join(dir, 'empty');
+    mkdirSync(empty, { recursive: true });
+    artifactPath = process.env.OS_ARTIFACT_PATH;
+    process.env.OS_ARTIFACT_PATH = join(empty, 'dist', 'objectstack.json');
+    process.chdir(empty);
+  });
+  afterEach(() => { process.env.OS_ARTIFACT_PATH = artifactPath; });
+
+  it('[#46124] reads the installed app\'s table, and names a table that nothing declares', async () => {
+    const reads = driftReads();
+    const dry = await run('--json');
+    expect(reads.at(-1)).toContain('mvci_place');
+    expect(dry.payload).toMatchObject({ incomplete: 'tables_not_declared', installedPackages: { read: [{ id: INST, version: '2.1.0' }], notRead: [] } });
+    expect(dry.exitCode).toBe(0);
+
+    await sql(db, 'DELETE FROM mvch_site');
+    const alone = await run();
+    expect(alone.printed).toContain('so this run covers the installed apps alone.');
+    expect(alone.printed).toContain('No stale multi-value columns');
+  }, CASE_TIMEOUT_MS);
+});

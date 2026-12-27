@@ -798,8 +798,8 @@ describe('[#33795] grouped roll-up recompute', () => {
     await engine.insert('inv_line', { inv: a.id, amount: 10 });
     expect(hookRuns).toBe(1);
     const reads = log.slice(before).filter((e) => e.op === 'find' && e.object === 'inv_line');
-    // One per summary field, and one more after the write (#46117).
-    expect(reads).toHaveLength(2 * 2);
+    // One question for both fields (#46215), and once more after the write (#46117).
+    expect(reads).toHaveLength(2);
     // The one-parent aggregate's equality on the id, not a grouped `$in`.
     for (const read of reads) expect(JSON.stringify(read.ast?.where)).toContain(`"inv":"${a.id}"`);
     expect(storeFor('inv').get(a.id)).toMatchObject({ line_total: 10, line_count: 1 });

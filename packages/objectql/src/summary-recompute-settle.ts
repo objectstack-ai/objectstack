@@ -14,7 +14,8 @@
  * So a recompute reads the total again AFTER its write ({@link settleTotals}):
  *
  * - it is the total it wrote: done. This is what a save that met no other
- *   costs: one read more for each roll-up, and no write;
+ *   costs: one read more for each roll-up (one for all those over the same
+ *   rows of one parent), and no write;
  * - it moved, and the parent no longer holds the value this recompute wrote:
  *   somebody wrote after it, and that writer reads again after its own write;
  * - it moved, and the parent still holds this recompute's value: it writes the
@@ -75,8 +76,8 @@ export interface WrittenTotals {
 
 /** What {@link settleTotals} asks of the recompute it is a part of. */
 export interface TotalsAccess {
-  /** The totals of `parentIds` now, for one roll-up. */
-  read(desc: SummaryDescriptor, parentIds: string[]): Promise<Map<string, unknown>>;
+  /** The totals now, for the parents asked of each roll-up. One that cannot be read is told to `failed` and left out. */
+  read(asked: ReadonlyMap<SummaryDescriptor, string[]>, failed: (desc: SummaryDescriptor, parentIds: string[], error: unknown) => void): Promise<Map<SummaryDescriptor, Map<string, unknown>>>;
   /** The parent as stored now, or `null` when it is gone. */
   stored(parentObject: string, parentId: string, fields: string[]): Promise<Record<string, unknown> | null>;
   /** Write `fields` on the parent. Answers the row, or `undefined` when there is no such parent any more. */
@@ -98,16 +99,14 @@ export async function settleTotals(written: WrittenTotals[], access: TotalsAcces
 /** The totals that are no longer the ones written, per parent. One that cannot be read is a failure. */
 async function movedTotals(open: readonly WrittenTotals[], writes: number, access: TotalsAccess): Promise<Map<WrittenTotals, Map<SummaryDescriptor, unknown>>> {
   const moved = new Map<WrittenTotals, Map<SummaryDescriptor, unknown>>();
-  for (const desc of new Set(open.flatMap((parent) => [...parent.totals.keys()]))) {
-    const parents = open.filter((parent) => parent.totals.has(desc));
-    let now: Map<string, unknown>;
-    try {
-      now = await access.read(desc, parents.map((parent) => parent.parentId));
-    } catch (error) {
-      for (const parent of parents) access.failed(parent, desc, error);
-      continue;
-    }
-    for (const parent of parents) {
+  const holding = (desc: SummaryDescriptor) => open.filter((parent) => parent.totals.has(desc));
+  const asked = new Map([...new Set(open.flatMap((parent) => [...parent.totals.keys()]))]
+    .map((desc) => [desc, holding(desc).map((parent) => parent.parentId)]));
+  const read = await access.read(asked, (desc, _parentIds, error) => {
+    for (const parent of holding(desc)) access.failed(parent, desc, error);
+  });
+  for (const [desc, now] of read) {
+    for (const parent of holding(desc)) {
       const total = now.get(parent.parentId);
       if (sameTotal(parent.totals.get(desc), total, writes)) continue;
       moved.set(parent, (moved.get(parent) ?? new Map<SummaryDescriptor, unknown>()).set(desc, total));

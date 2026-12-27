@@ -242,6 +242,13 @@ class HostCalls extends Set<QuickJSDeferredPromise> {
     return now > this.wallDeadline + (this.texts.size > 0 ? COMMIT_WAIT_MS : 0);
   }
 
+  /**
+   * The run is over: an answer that comes from now on is dropped, before
+   * anything of it reaches the VM. The call itself goes on, and a write that was
+   * sent is not undone. Asked of the run, never of the context (`vm.alive`).
+   */
+  ended = false;
+
   override add(deferred: QuickJSDeferredPromise): this {
     void deferred.settled.then(() => this.endSleep?.());
     return super.add(deferred);
@@ -424,8 +431,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
     start: number,
     wallCeiling: number,
   ): Promise<ScriptResult> {
-    const vm = mod.newContext();
-    const runtime = vm.runtime;
+    // The runtime is made apart from the context, so that `vm.dispose()` does not
+    // free it (see the end of this method): `mod.newContext()` would tie the two.
+    const runtime = mod.newRuntime();
+    const vm = runtime.newContext();
     runtime.setMemoryLimit(args.memoryMb * 1024 * 1024);
     runtime.setMaxStackSize(512 * 1024);
 
@@ -454,10 +463,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
     const setup: { running: boolean; cut: SandboxError | null } = { running: true, cut: null };
     // Every host call hands the VM a `vm.newPromise()` deferred; the newPromise
     // contract requires each be `dispose()`d. On the settled path the runner
-    // already lets them go, which the old asyncify build tolerated — but the sync
-    // variant's `JS_FreeRuntime` aborts (`Assertion failed: list_empty`) if the
-    // context is torn down while a deferred is still pending (a timed-out
-    // never-settling host call). We track them and dispose any survivors in the
+    // already lets them go; one still pending (a timed-out never-settling host
+    // call) is a survivor. We track them and dispose any survivors in the
     // finally, before `vm.dispose()`.
     const deferreds = new HostCalls(wallDeadline);
     // Fires only while VM code runs, so `now - sliceStart` is the in-flight slice;
@@ -939,6 +946,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
         pumps++;
       }
     } finally {
+      // First, before anything here waits or frees: no answer is taken any more.
+      deferreds.ended = true;
       // If the body left a transaction open — it threw between begin and
       // commit/rollback, or the deadline cut the pump loop off while a tx was
       // live — roll it back before tearing down the VM, so the driver
@@ -965,10 +974,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
           if (Date.now() <= wallDeadline) await rolledBack;
         }
       }
-      // Free every host-side deferred (settled or not) — the `newPromise`
-      // contract, and mandatory before context teardown on the sync variant: a
-      // pending deferred left alive makes `JS_FreeRuntime` abort. Best-effort so
-      // one bad handle can't mask the real outcome.
+      // Free every host-side deferred (settled or not), before the context: the
+      // `newPromise` contract. Best-effort so one bad handle can't mask the real
+      // outcome.
       for (const d of deferreds) {
         if (d.alive) {
           try {
@@ -986,11 +994,16 @@ export class QuickJSScriptRunner implements ScriptRunner {
       releaseEngineRefusalHandles(vm, bodyPromise);
       crossing?.dispose();
       resultCarry?.dispose();
-      // Dispose the context — this frees its runtime + all QuickJS allocations
-      // (QuickJSWASMModule.newContext: "the runtime will be disposed when the
-      // context is disposed"). The sync `QuickJSWASMModule` has no dispose();
-      // GC reclaims its instance. The memory goes back to the runner last: a
-      // teardown that throws never gets here, and its memory is not used again.
+      // Dispose the context, and never the runtime. Freeing the runtime runs an
+      // assertion of the engine (`list_empty(&rt->gc_obj_list)`) that aborts when
+      // the engine's own collector has left something behind, as it does once a
+      // body has built well over 100,000 objects after an `await`. The abort,
+      // thrown from here, would replace what the body answered or threw. Nothing
+      // is lost by not freeing it: all it holds lives in the linear memory of this
+      // run, which is zeroed before a later run gets it, or dropped. The sync
+      // `QuickJSWASMModule` has no dispose(); GC reclaims its instance. The memory
+      // goes back to the runner last: a teardown that throws never gets here, and
+      // its memory is not used again.
       vm.dispose();
       lease?.release();
     }
@@ -1139,11 +1152,11 @@ export class QuickJSScriptRunner implements ScriptRunner {
           try {
             const settled = await run(flag, (then) => { answered = then; });
             answered?.();
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             deferred.resolve(settled === undefined ? vm.undefined : settled ? vm.true : vm.false);
           } catch (err) {
             answered?.();
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const errH = hostErrorToVm(vm, err);
             deferred.reject(errH);
             errH.dispose();
@@ -1165,7 +1178,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         const r = (await (begin as () => Promise<{ ctx: unknown; handle: unknown; owned?: boolean } | null>).call(apiTx)) ?? null;
         // [#44521] The run ended while this waited for a connection, so its
         // teardown found nothing open: give the connection back here.
-        if (r && !vm.alive) {
+        if (r && deferreds.ended) {
           const rollback = apiTx?.rollbackTransaction;
           if (r.owned !== false && typeof rollback === 'function') {
             await (rollback as (h: unknown) => Promise<void>).call(apiTx, r.handle);
@@ -1356,12 +1369,12 @@ export class QuickJSScriptRunner implements ScriptRunner {
             }
             const value = await seam(input);
             txState.stored = true;
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const h = jsonToHandle(vm, value ?? null);
             deferred.resolve(h);
             h.dispose();
           } catch (err) {
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const errH = hostErrorToVm(vm, err);
             deferred.reject(errH);
             errH.dispose();
@@ -1437,12 +1450,12 @@ export class QuickJSScriptRunner implements ScriptRunner {
             // `pool max=1` (SQLite, the `objectstack dev` default).
             const source = txState.api ?? (ctx.api as Record<string, unknown> | undefined);
             const value = await ctx.title!(fieldName, source, at);
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const h = jsonToHandle(vm, value ?? null);
             deferred.resolve(h);
             h.dispose();
           } catch (err) {
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const errH = hostErrorToVm(vm, err);
             deferred.reject(errH);
             errH.dispose();
@@ -1477,13 +1490,13 @@ export class QuickJSScriptRunner implements ScriptRunner {
           try {
             const value = await ctx.text!(String(key), params);
             onAnswer();
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const h = jsonToHandle(vm, value);
             deferred.resolve(h);
             h.dispose();
           } catch (err) {
             onAnswer();
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const errH = hostErrorToVm(vm, err);
             deferred.reject(errH);
             errH.dispose();
@@ -1961,14 +1974,14 @@ function installApiMethod(
           if (inOwnTransaction) txState.wrote = true;
           else txState.stored = true;
         }
-        if (!vm.alive) return; // VM disposed (e.g. timed out) before we settled.
+        if (deferreds.ended) return; // The run ended (e.g. timed out) before we settled.
         const h = jsonToHandle(vm, ret);
         deferred.resolve(h);
         h.dispose();
       } catch (err) {
         // A write can be refused and stored all the same (`hook-result-stored.ts`).
         if (isStoredWriteRefusal(err)) txState.stored = true;
-        if (!vm.alive) return;
+        if (deferreds.ended) return;
         // The load-bearing one: this is the `ctx.api.object(x).<op>()` rejection,
         // i.e. where a record `ValidationError` enters the VM.
         const errH = hostErrorToVm(vm, err);

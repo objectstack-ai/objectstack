@@ -131,11 +131,14 @@ function saysRegistered(engine: IDataEngine, object: string): boolean {
 
 /** Whether the deployment uses single sign-on: any of the four stored facts the module doc lists. */
 async function usesSingleSignOn(engine: IDataEngine, reader: IDataEngine): Promise<boolean> {
-  if (registered(engine, SSO_PROVIDER_OBJECT) && (await anyRow(reader, SSO_PROVIDER_OBJECT, {}))) return true;
-  if (await anyRow(reader, SESSION_OBJECT, { [SESSION_SSO_PROVIDER_FIELD]: { $null: false } })) return true;
-  if (registered(engine, IDP_GROUP_MAPPING_OBJECT) && (await anyRow(reader, IDP_GROUP_MAPPING_OBJECT, { source_kind: SSO_MAPPING_SOURCE_KIND }))) {
-    return true;
-  }
+  // Asked together, since most deployments use none and ask all of them; the
+  // audit log can be large, so it is asked only when these say no.
+  const facts = await Promise.all([
+    registered(engine, SSO_PROVIDER_OBJECT) && anyRow(reader, SSO_PROVIDER_OBJECT, {}),
+    anyRow(reader, SESSION_OBJECT, { [SESSION_SSO_PROVIDER_FIELD]: { $null: false } }),
+    registered(engine, IDP_GROUP_MAPPING_OBJECT) && anyRow(reader, IDP_GROUP_MAPPING_OBJECT, { source_kind: SSO_MAPPING_SOURCE_KIND }),
+  ]);
+  if (facts.some(Boolean)) return true;
   return saysRegistered(engine, AUDIT_LOG_OBJECT)
     && anyRow(reader, AUDIT_LOG_OBJECT, { object_name: SSO_PROVIDER_OBJECT, action: { $in: ROW_WRITE_ACTIONS } });
 }

@@ -130,6 +130,8 @@ interface Arrangement {
     readonly seeds?: readonly Seed[];
     /** The packages that ship the name in code. */
     readonly ships?: readonly string[];
+    /** The package that ships an object `acmeoff_order` carrying the name as one of its `actions`. */
+    readonly shipsInside?: string;
     /** The history versions stored, each recorded for a package. */
     readonly versions?: ReadonlyArray<readonly [version: number, packageId: string | null]>;
     /** What the request's body carries beside {@link BODIES}'. */
@@ -137,7 +139,7 @@ interface Arrangement {
 }
 
 /** Rows stored first, then a boot that hydrates them, then the disable of {@link OFF} (`disabled`). */
-async function arrange({ type, seeds = [], ships = [], versions = [], body = {} }: Arrangement, disabled: boolean) {
+async function arrange({ type, seeds = [], ships = [], shipsInside, versions = [], body = {} }: Arrangement, disabled: boolean) {
     const name = nameOf(type);
     const rows = new Map<string, Row>(seeds.map(([label, state, packageId, extra]) => [label, {
         id: label, type, name, state, package_id: packageId, bundle_member: null, version: 1,
@@ -158,7 +160,10 @@ async function arrange({ type, seeds = [], ships = [], versions = [], body = {} 
     }
     for (const [id, namespace] of [[OFF, 'acmeoff'], [ON, 'acmeon']]) {
         const manifest = { id, name: namespace, version: '1.0.0', namespace, type: 'app', dependencies: { 'test-package': '^1.0.0' } };
-        if (ships.includes(id)) engine.registerApp({ ...manifest, [manifestKeyOf(type)]: [BODIES[type]('shipped')] });
+        if (shipsInside === id) {
+            const order = { name: 'acmeoff_order', label: 'Order', fields: { name: { type: 'text', label: 'Name' } } };
+            engine.registerApp({ ...manifest, objects: [{ ...order, actions: [{ ...BODIES.action('inside'), objectName: order.name }] }] } as any);
+        } else if (ships.includes(id)) engine.registerApp({ ...manifest, [manifestKeyOf(type)]: [BODIES[type]('shipped')] });
         else engine.registry.installPackage(manifest as any, 'authored');
     }
     if (seeds.some(([, , packageId]) => packageId === PAIR)) {
@@ -178,6 +183,9 @@ async function arrange({ type, seeds = [], ships = [], versions = [], body = {} 
         delete: (id) => protocol.deleteMetaItem({ ...at, ...of(id) }),
         'table drop': (id) => protocol.deleteMetaItem({ ...at, dropStorage: true, ...of(id) }),
         rollback: (id) => protocol.rollbackMetaItem({ ...at, toVersion: 1, ...of(id) }),
+        history: (id) => protocol.historyMetaItem({ ...at, ...of(id) }),
+        diff: (id) => protocol.diffMetaItem({ ...at, ...of(id) }),
+        'diff of version 1': (id) => protocol.diffMetaItem({ ...at, toVersion: 1, ...of(id) }),
     };
     return doors;
 }
@@ -372,6 +380,47 @@ describe('the rollback of a name two packages hold', () => {
         const { error, text } = await refusalOf({ type: 'doc', seeds, versions: [[1, OFF]] }, 'rollback', true, 'com.acme.none');
         expect(error).toMatchObject({ status: 409 });
         expect(text).toContain(OFF);
+    });
+});
+
+describe('the history and the diff of a name two packages hold', () => {
+    it.each(['app', 'view', 'action', 'doc', 'form', 'position', 'dashboard'])('%s: 409 counts the disabled package and names the enabled one', async (type) => {
+        for (const door of ['history', 'diff']) {
+            const error = await hides({ type, seeds: [liveOff, liveOn], versions: [[1, OFF]] }, door, 409, 'RESOURCE_CONFLICT',
+                ['is held by 2 packages', `package "${ON}"; a disabled package`, FIND]);
+            expect(error, door).toMatchObject({ refusal: { candidates: [{ kind: 'package', packageId: ON }] } });
+        }
+    });
+
+    it('doc: only the disabled package and its pair hold it', async () => {
+        const arrangement: Arrangement = { type: 'doc', seeds: [liveOff, livePair], versions: [[1, OFF]] };
+        const error = await hides(arrangement, 'diff', 409, 'RESOURCE_CONFLICT', ['is held by 2 packages']);
+        expect(error).toMatchObject({ refusal: { candidates: [] } });
+    });
+
+    it('doc: the diff of a version the disabled package wrote does not say whose it is', async () => {
+        await hides({ type: 'doc', seeds: [liveOn], versions: [[1, OFF]] }, 'diff of version 1', 404, 'VERSION_NOT_FOUND',
+            [`of package '${ON}': that version belongs to a disabled package`]);
+    });
+
+    it('CONTROL: a history and a diff that name a package are answered about it, and name both', async () => {
+        for (const door of ['history', 'diff']) {
+            const { error, text } = await refusalOf({ type: 'doc', seeds: [liveOff, liveOn], versions: [[1, OFF]] }, door, true, 'com.acme.none');
+            expect(error, door).toMatchObject({ status: 409 });
+            expect(text, door).toContain(OFF);
+            expect(text, door).toContain(ON);
+        }
+    });
+});
+
+describe('a save of an action a disabled package ships only inside its object', () => {
+    it('403 names the object, and not the package', async () => {
+        const error = await hides({ type: 'action', shipsInside: OFF, body: { objectName: 'acmeoff_order' } }, 'save', 403, 'NOT_OVERRIDABLE',
+            ["object 'acmeoff_order' of a disabled package: save your own under a new name in a writable package"]);
+        // The action is off with its package, so the switch is not a remedy.
+        expect(error.message).not.toContain('switch it off');
+        const enabled = await refusalOf({ type: 'action', shipsInside: OFF, body: { objectName: 'acmeoff_order' } }, 'save', false);
+        expect(enabled.text).toContain('switch it off');
     });
 });
 

@@ -718,7 +718,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
                   id: 'nav_datasources',
                   type: 'url',
                   label: 'Datasources',
-                  url: '/apps/setup/component/metadata/resource?type=datasource',
+                  url: '/apps/setup/metadata/datasource',
                   icon: 'database',
                   requiredPermissions: ['manage_platform_settings'],
                 },
