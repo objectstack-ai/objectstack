@@ -14,7 +14,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
 const authFetchSpy = vi.fn();
@@ -67,6 +67,11 @@ const VENDOR = {
     at({ name: 'do_modal', label: 'Do modal', type: 'modal', target: 'vendor' }),
   ],
 };
+const RECEIPT = {
+  name: 'receipt',
+  label: 'Receipt',
+  fields: { vendor: { type: 'lookup', label: 'Vendor', reference: 'vendor' } },
+};
 const REQUEST_OBJECT = {
   name: 'sys_approval_request',
   label: 'Approval request',
@@ -75,7 +80,7 @@ const REQUEST_OBJECT = {
     { name: 'approval_approve', label: 'Approve it', type: 'api', target: '/api/v1/approvals/approve', locations: ['record_section'] },
   ],
 };
-const OBJECTS: Record<string, any> = { vendor: VENDOR, sys_approval_request: REQUEST_OBJECT };
+const OBJECTS: Record<string, any> = { vendor: VENDOR, receipt: RECEIPT, sys_approval_request: REQUEST_OBJECT };
 const SAMPLES: Record<string, any> = {
   vendor: { id: 'v1', name: 'Harbor Paper' },
   sys_approval_request: {
@@ -176,6 +181,12 @@ const pressRowAction = async () => {
   await act(async () => { fireEvent.click(entry); });
 };
 
+const pressCreateNew = async () => {
+  const trigger = await screen.findByTestId('lookup-trigger-vendor');
+  await act(async () => { fireEvent.click(trigger); });
+  await press('Create new');
+};
+
 const quick = (name: string) => ({ type: 'record:quick_actions', properties: { actionNames: [name] } });
 const api = { type: 'api', target: '/api/v1/send-statement' };
 const CASES: Array<[string, unknown, () => Promise<void>, string?]> = [
@@ -185,7 +196,11 @@ const CASES: Array<[string, unknown, () => Promise<void>, string?]> = [
   ['quick action, url', quick('do_url'), () => press('Do url')],
   ['quick action, modal', quick('do_modal'), () => press('Do modal')],
   ['page header action', { type: 'page:header', properties: { title: 'Vendor', actions: ['do_api'] } }, () => press('Do api')],
-  ['alert call to action', { type: 'record:alert', properties: { title: 'Look', actionName: 'do_api' } }, () => press('Do api')],
+  [
+    'alert call to action',
+    { type: 'record:alert', properties: { title: 'Look', action: { actionName: 'do_api' } } },
+    () => press('Do api'),
+  ],
   ['action button', { type: 'action:button', properties: { label: 'Do it', actionType: 'api', target: '/api/v1/send-statement' } }, () => press('Do it')],
   ['element button', { type: 'element:button', properties: { label: 'Do it', action: api } }, () => press('Do it')],
   [
@@ -200,6 +215,11 @@ const CASES: Array<[string, unknown, () => Promise<void>, string?]> = [
     },
     pressRowAction,
   ],
+  [
+    'lookup field, Create new',
+    { type: 'object-form', properties: { objectName: 'receipt', mode: 'create', fields: ['vendor'] } },
+    pressCreateNew,
+  ],
   // The bar in it mounts an action runtime of its own.
   ['approval decision', { type: 'record:approval_decision' }, () => press('Approve it'), 'sys_approval_request'],
 ];
@@ -207,6 +227,8 @@ const CASES: Array<[string, unknown, () => Promise<void>, string?]> = [
 describe.each(CASES)('%s', (_block, schema, pressIt, object) => {
   it.each(['design', 'preview'] as const)('runs nothing on the %s face, and says so', async (face) => {
     renderOn(face, [schema], object);
+    // The sample record has arrived: the blocks are drawn again around it.
+    await screen.findByText('Preview record');
     await pressIt();
     await waitFor(() => expect(said()).toEqual([SENTENCE]));
     expect(effects()).toEqual([]);
@@ -223,4 +245,3 @@ describe.each(CASES)('%s', (_block, schema, pressIt, object) => {
 /** Every toast raised, whichever way. */
 const said = () => [toast, toast.info, toast.error, toast.success, toast.warning]
   .flatMap((raise) => vi.mocked(raise as any).mock.calls.map(([message]: any[]) => message));
-void within;
