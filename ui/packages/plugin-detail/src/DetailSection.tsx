@@ -36,7 +36,7 @@ import {
   useRecordContext,
   useRecordPagePreferences,
 } from '@object-ui/react';
-import { fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, withObjectUnitCode } from '@object-ui/core';
+import { fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, nullLabelOf, withObjectUnitCode } from '@object-ui/core';
 import { withHomeAmountSource } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import {
@@ -69,7 +69,7 @@ import { FieldHistoryButton, fieldHistoryOffered } from './FieldHistory';
 import { headerColorClass } from './headerColor';
 import { holdsLargeImages, LargeImages } from './LargeImages';
 import { DetailsColumnCapContext, framelessSectionColumns, useDefaultRecordPage } from './defaultRecordPage';
-import { hasCellValue } from './emptiness';
+import { fieldRowHasContent, hasCellValue, recordFieldValue } from './emptiness';
 import { ProvisionalRecordContext, provisionalPending } from './provisionalRecord';
 import { RecordPageProvenanceContext } from './recordPageProvenance';
 import { useReportBodyFields } from './recordBodyFields';
@@ -467,8 +467,8 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   const provisionalRow = React.useContext(ProvisionalRecordContext);
   const isEmptyValue = React.useCallback((field: DetailViewField) => {
     if (provisionalPending(provisionalRow, field.name)) return false;
-    return !hasCellValue(data?.[field.name] ?? field.value);
-  }, [data, provisionalRow]);
+    return !fieldRowHasContent(data, field, objectSchema?.fields);
+  }, [data, provisionalRow, objectSchema]);
 
   const emptyCount = React.useMemo(
     () => section.fields.filter(isEmptyValue).length,
@@ -607,7 +607,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   if (isEditing && heldFields === null) {
     const savedRow = recordCtx?.data && recordCtx.objectName === objectName ? recordCtx.data : data;
     const filled = section.fields.filter(
-      (field) => provisionalPending(provisionalRow, field.name) || hasCellValue(savedRow?.[field.name] ?? field.value),
+      (field) => provisionalPending(provisionalRow, field.name) || fieldRowHasContent(savedRow, field, objectSchema?.fields),
     );
     const empty = section.fields.length - filled.length;
     const readHidesEmpty =
@@ -796,6 +796,11 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
         return <Skeleton className="h-4 w-24 max-w-full" data-detail-field-pending="" aria-hidden="true" />;
       }
       const isEmpty = !hasCellValue(value);
+      // objectstack#45528 — a `null` the field's author gave a word reads that
+      // word, before "Set <label>" and before the dash. The row's click still
+      // opens the editor where the field takes one.
+      const nullLabel = nullLabelOf(recordFieldValue(data, field), enrichedField);
+      if (nullLabel !== undefined) return <EmptyValue nullLabel={nullLabel} />;
       // On the record page's field face an empty value the reader can fill in
       // reads "Set <label>", light, and the row's one click opens its editor.
       // Only where a click edits: a read-only field, a field without the

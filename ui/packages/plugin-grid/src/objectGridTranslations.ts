@@ -182,6 +182,10 @@ export const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.range.takesChoice': 'This column has no option with that name.',
   'grid.range.takesYesNo': 'This column takes yes or no.',
   'grid.range.undoneSome': 'Records undone: {{count}}. Not undone: {{left}}.',
+  // objectstack#45728 — a bulk action refused because selected records are gone (`BulkActionDialog`).
+  'grid.range.selectedMissing': '{{count}} of the {{total}} selected record(s) no longer exist, or you do not have access to them.',
+  'grid.range.selectedMissing_one': '{{count}} of the {{total}} selected records no longer exists, or you do not have access to it.',
+  'grid.range.selectedMissing_other': '{{count}} of the {{total}} selected records no longer exist, or you do not have access to them.',
 };
 
 /**

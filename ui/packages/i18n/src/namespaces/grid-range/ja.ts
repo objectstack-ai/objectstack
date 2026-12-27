@@ -42,6 +42,9 @@ const ja = {
       takesChoice: 'この列にその名前の選択肢はありません。',
       takesYesNo: 'この列には「はい」か「いいえ」を入力します。',
       undoneSome: '{{count}} 件のレコードを元に戻しました。{{left}} 件は戻していません',
+      selectedMissing: "選択した {{total}} 件のレコードのうち {{count}} 件は、すでに存在しないか、アクセスする権限がありません。",
+      selectedMissing_one: "選択した {{total}} 件のレコードのうち {{count}} 件は、すでに存在しないか、アクセスする権限がありません。",
+      selectedMissing_other: "選択した {{total}} 件のレコードのうち {{count}} 件は、すでに存在しないか、アクセスする権限がありません。",
     },
   },
 };

@@ -3,7 +3,7 @@
 /**
  * [ADR-0019 R2 / R3 / R8, #40399] What a request holds of its record beside the
  * snapshot, as the approvals plugin writes it: `sys_approval_request.prior_values_json`,
- * one JSON value with three members.
+ * one JSON value.
  *
  *  - `prior_values` — for each field the triggering save changed (R2), the
  *    value it held before that save. `null` when an update of this record did
@@ -11,6 +11,8 @@
  *    API call, a schedule, an item of a `map` over other records): holding
  *    none is a recorded fact (R3). Every request of the approval carries the
  *    same set; a revision grows it (R8), and a value once held never changes.
+ *    [#45266] Beside it, `prior_values_from_send_back`: the names of the
+ *    fields a revision grew it by, whose values were read at a send-back.
  *  - `opening_reading` — the stored record as THIS request opened, of the
  *    fields of R2's kind. Kept on every request (▲4).
  *  - `send_back_reading` — the stored record as the request was sent back, as
@@ -38,6 +40,18 @@ const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 /** The parsed column (`HELD_READINGS_COLUMN`). Each member is present only when recorded. */
 export interface HeldReadings {
   prior_values?: Record<string, unknown> | null;
+  /**
+   * [#45266] The fields of {@link prior_values} that joined the set as a revise
+   * window closed: each holds the value read at that send-back. The triggering
+   * save changed every other field of the set, and holds its value before that
+   * save. Written beside a set on every request; absent where an earlier
+   * request of the approval, opened before requests recorded the names, held a
+   * set without them: which of its values came from a send-back is then not
+   * known, and is never guessed. A server of an earlier release that closes a
+   * revise window grows the set and keeps this list as it was, so after a
+   * rollback, or beside an older node, the list can miss a name.
+   */
+  prior_values_from_send_back?: string[];
   opening_reading?: Record<string, unknown>;
   send_back_reading?: Record<string, unknown>;
   /** [N4] When {@link send_back_reading} was taken (ISO text); read by {@link carriedPriorValues}. */
@@ -198,6 +212,10 @@ export function grownPriorValues(
   return grown ?? prior;
 }
 
+/** Whether `v` is a list of field names ({@link HeldReadings.prior_values_from_send_back}). */
+export const isFieldNameList = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.every((name) => typeof name === 'string');
+
 /** The parsed column of a stored request row; `undefined` when it holds nothing. */
 export function storedHeldReadings(raw: unknown): HeldReadings | undefined {
   const parsed = parseJson<unknown>((raw as Record<string, unknown> | null)?.[HELD_READINGS_COLUMN], undefined);
@@ -237,10 +255,16 @@ const CARRY_SCAN_LIMIT = 500;
  */
 export function carriedPriorValues(
   earlier: readonly unknown[],
-): { carried: Record<string, unknown> | null | undefined; unrecorded?: PriorValuesUnrecordedReason } | undefined {
+): {
+  carried: Record<string, unknown> | null | undefined;
+  /** The names carried with the set; `undefined` when an earlier set does not record them. */
+  fromSendBack?: string[];
+  unrecorded?: PriorValuesUnrecordedReason;
+} | undefined {
   const rows = earlier.filter(isPlainObject);
   if (rows.length === 0) return undefined;
   let merged: Record<string, unknown> | null | undefined = null;
+  let fromSendBack: Set<string> | undefined = new Set();
   const candidates = new Map<string, HeldValueCandidate[]>();
   for (const row of rows) {
     const held = storedHeldReadings(row);
@@ -249,6 +273,11 @@ export function carriedPriorValues(
     const set = held.prior_values;
     if (!isPlainObject(set)) continue;
     merged = isPlainObject(merged) ? merged : {};
+    // The triggering save's fields are in every set of the approval, so a name
+    // recorded on any of them joined at a send-back.
+    const names = held.prior_values_from_send_back;
+    if (!isFieldNameList(names)) fromSendBack = undefined;
+    else for (const f of names) fromSendBack?.add(f);
     const readAt = typeof held.send_back_read_at === 'string' ? Date.parse(held.send_back_read_at) : NaN;
     for (const [f, v] of Object.entries(set)) {
       if (!(f in merged)) merged[f] = v;
@@ -280,7 +309,7 @@ export function carriedPriorValues(
       merged[f] = list.reduce((a, b) => (b.readAt! < a.readAt! ? b : a)).value;
     }
   }
-  return { carried: merged };
+  return { carried: merged, ...(isPlainObject(merged) && fromSendBack ? { fromSendBack: [...fromSendBack] } : {}) };
 }
 
 /** One distinct value of a field across the approval's requests, and the earliest time a request read it itself. */
@@ -332,8 +361,10 @@ export async function heldReadingsAtOpening(
     const carry = carriedPriorValues(Array.isArray(earlier) ? [...earlier].reverse() : []);
     if (!carry) {
       held.prior_values = priorValuesOf(input.record, input.previous, fields, input.statusField);
+      if (held.prior_values) held.prior_values_from_send_back = [];
     } else if (carry.carried !== undefined) {
       held.prior_values = carry.carried;
+      if (carry.fromSendBack) held.prior_values_from_send_back = carry.fromSendBack;
     } else {
       held.prior_values_unrecorded = carry.unrecorded ?? 'unreadable';
     }
@@ -403,8 +434,17 @@ export async function heldReadingsAtWindowClose(
     const fields = heldFieldKindOf(engine, String(raw.object_name), statusField)
       ?? fieldsOfRows([stored, held.send_back_reading], statusField);
     const grown = grownPriorValues(held.prior_values, held.send_back_reading, stored, fields);
-    if (grown === held.prior_values) return undefined;
-    return JSON.stringify({ ...held, prior_values: grown });
+    if (!isPlainObject(grown) || grown === held.prior_values) return undefined;
+    const before = held.prior_values;
+    const next: HeldReadings = { ...held, prior_values: grown };
+    // Names not recorded so far stay not recorded: an earlier window may have grown the set.
+    if (isFieldNameList(held.prior_values_from_send_back)) {
+      next.prior_values_from_send_back = [
+        ...held.prior_values_from_send_back,
+        ...Object.keys(grown).filter((f) => !(f in before)),
+      ];
+    }
+    return JSON.stringify(next);
   } catch (err: any) {
     logger?.warn?.('[approvals] the revise window closed without growing the prior values: the record could not be read', {
       request: raw?.id, error: err?.message ?? String(err),

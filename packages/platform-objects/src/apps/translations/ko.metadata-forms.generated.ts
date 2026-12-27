@@ -921,6 +921,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           plain: "일반"
         }
       },
+      nullLabel: {
+        label: "빈 값 표시 문구",
+        helpText: "값이 비어 있을 때 대시 대신 표시할 문구입니다(예: 무제한). 표시 전용이며 필터, 보고서, 내보내기에서는 값이 빈 상태로 유지됩니다. 계산할 수 없는 수식도 비어 있으므로 이 문구가 표시됩니다."
+      },
       currencyConfig: {
         label: "통화 구성",
         helpText: "이 필드의 통화입니다. 통화 필드나 반환 유형이 통화인 수식에 해당합니다. 설정하지 않으면 동적 모드입니다. 값은 모든 모드에서 단순 숫자입니다."

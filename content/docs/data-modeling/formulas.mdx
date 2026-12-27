@@ -156,6 +156,11 @@ honored either way). The CEL source is the
 formula's source; there is no separate `formula` source key.
 </Callout>
 
+A formula may return `null` on purpose, for example `record.credit_limit == null ? null :
+record.credit_limit - record.outstanding`. A [`nullLabel`](/docs/data-modeling/field-types#a-word-for-an-empty-value)
+on the field (`'Unlimited'`) is then shown in place of the dash. A formula that cannot be computed
+is also `null` and shows the same word.
+
 The three CEL tagged-template helpers — `cel`, `F` (formula alias), `P`
 (predicate alias) — are interchangeable; pick whichever reads best at the
 call site. `cron` and `tmpl` produce their respective envelopes.

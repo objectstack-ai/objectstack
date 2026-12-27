@@ -33,6 +33,12 @@
             { "value": "open", "label": "Open" },
             { "value": "closed", "label": "Closed" }
           ]
+        },
+        {
+          "name": "credit_limit",
+          "type": "currency",
+          "label": "Credit limit",
+          "nullLabel": "Unlimited"
         }
       ],
       "validations": [

@@ -1,8 +1,8 @@
 import React, { useRef, useState, useCallback } from 'react';
-import { Button, EmptyValue, cn } from '@object-ui/components';
+import { Button, EmptyValue, FileTypeIcon, cn } from '@object-ui/components';
 import { useUpload } from './UploadProvider.js';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { Upload, X, File as FileIcon, ImageIcon, Images, Camera, Loader2, Lock } from 'lucide-react';
+import { Upload, X, Images, Camera, Loader2, Lock } from 'lucide-react';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { toHostGroupProps } from './toHostGroupProps.js';
@@ -473,10 +473,8 @@ export function FileField({ value, onChange, field, readonly, onUploadingChange,
                     <Lock className="size-4 text-muted-foreground shrink-0" aria-hidden="true" />
                   ) : isImageValue(file) && file.url ? (
                     <img src={file.url} alt={file.name} className="size-8 object-cover rounded shrink-0" />
-                  ) : isImageValue(file) ? (
-                    <ImageIcon className="size-4 text-muted-foreground shrink-0" />
                   ) : (
-                    <FileIcon className="size-4 text-muted-foreground shrink-0" />
+                    <FileTypeIcon mimeType={file.mimeType} name={file.name} />
                   )}
                   {/* The reporter's DOM reading of this row was `<button>` x 1
                       and `<a>` x 0 (objectui#9161): a file already uploaded
@@ -625,7 +623,7 @@ export function FileCell({
           ) : isImageValue(file) && file.url ? (
             <img src={file.url} alt={file.name} className="size-5 shrink-0 rounded object-cover" />
           ) : (
-            <FileIcon className="size-3 shrink-0 text-muted-foreground" />
+            <FileTypeIcon mimeType={file.mimeType} name={file.name} className="size-3" />
           )}
           {/* THE DEFECT (objectui#9485): this chip stated a name and nothing
               else, so an attachment on a line-item grid row could not be

@@ -37,6 +37,7 @@ export {
   syncRecordCurrencyRows,
   type RecordCurrencyFilterField,
 } from './filterRecordCurrency';
+export { FileTypeIcon, fileTypeKind, type FileTypeIconProps, type FileTypeKind } from './file-type-icon';
 export * from './fullscreen-editor';
 export * from './input-group';
 export * from './item';

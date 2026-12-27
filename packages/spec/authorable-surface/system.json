@@ -452,6 +452,7 @@
     "system/FieldTranslation:help",
     "system/FieldTranslation:inlineTitle [RETIRED]",
     "system/FieldTranslation:label",
+    "system/FieldTranslation:nullLabel",
     "system/FieldTranslation:options",
     "system/FieldTranslation:placeholder",
     "system/FieldTranslation:relatedListTitle [RETIRED]",

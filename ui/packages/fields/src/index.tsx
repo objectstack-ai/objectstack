@@ -8,7 +8,7 @@
 
 import React from 'react';
 import type { DateFieldMetadata, DateTimeFieldMetadata, FieldMetadata, SelectOptionMetadata } from '@object-ui/types';
-import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type PercentScale, getRecordDisplayName, humanizeLabel, isEmptyValue, optionDisplayLabel, isMissingForRequired, formatDate, formatDateTime, formatDateTimeCompactParts, formatRelativeDate, toDisplayDate, extractRecords, withoutDeniedFields, type RegistryComponentMeta, type DateDisplayOptions } from '@object-ui/core';
+import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type PercentScale, getRecordDisplayName, humanizeLabel, isEmptyValue, nullLabelOf, optionDisplayLabel, isMissingForRequired, formatDate, formatDateTime, formatDateTimeCompactParts, formatRelativeDate, toDisplayDate, extractRecords, withoutDeniedFields, type RegistryComponentMeta, type DateDisplayOptions } from '@object-ui/core';
 // The platform's own value-shape contract, asked rather than restated
 // (objectui#6744). See `locationStoredValueSchemaFor` below for why the
 // location rule asks `valueSchemaFor` and not a hand-written coordinate range;
@@ -950,7 +950,7 @@ export function NumberCellRenderer({ value, field, dependentValues }: CellRender
   // Tested on the coerced text, not on `value == null` (objectui#8490): `[]`
   // and `''` both coerce to `''`, and `Number('')` is `0` — a digit the record
   // never held, indistinguishable from a real stored zero.
-  if (isBlankCellText(safe)) return <EmptyValue />;
+  if (isBlankCellText(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   const num = Number(safe);
   // A quantity (ADR-0158): its unit's label and display width, through the
@@ -1024,7 +1024,7 @@ export function CurrencyCellRenderer({ value, field, dependentValues }: CellRend
   const safe = coerceToSafeValue(value);
   // Same fabrication as `NumberCellRenderer` (objectui#8490), one step worse:
   // a currency column sums and aligns a fabricated `0` like money.
-  if (isBlankCellText(safe)) return <EmptyValue />;
+  if (isBlankCellText(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   // Resolve the display currency via the shared precedence: field `currency` →
   // `currencyConfig.defaultCurrency` → the tenant default (ADR-0053). When none
@@ -1073,7 +1073,7 @@ export function PercentCellRenderer({ value, field }: CellRendererProps): React.
   const safe = coerceToSafeValue(value);
   // Same fabrication as `NumberCellRenderer` (objectui#8490): `[]` drew a 0%
   // progress bar with a `progressbar` role and `aria-valuenow` of 0.
-  if (isBlankCellText(safe)) return <EmptyValue />;
+  if (isBlankCellText(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   const percentField = field as any;
   // Decimal places come from `scale`, NOT `precision` — the same correction
@@ -2791,7 +2791,7 @@ export function FormulaCellRenderer({ value, field, dependentValues }: CellRende
   const safe = coerceToSafeValue(value);
   // THE FLOOR by name and nothing more (objectui#8496), on the coerced text —
   // same relation as `TextCellRenderer`, which this renderer's text face mirrors.
-  if (isEmptyValue(safe)) return <EmptyValue />;
+  if (isEmptyValue(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   // A NUMERIC result is drawn by the number cell (objectui#11683). This
   // renderer printed every result as raw monospace text, so the showcase's
