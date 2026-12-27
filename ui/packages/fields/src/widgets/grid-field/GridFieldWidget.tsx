@@ -4,7 +4,9 @@ import { FieldWidgetComponentProps } from '../types.js';
 import {
   cn,
   Button,
+  HorizontalOverflowBox,
   Input,
+  PINNED_RIGHT_SEAM_SHADOW_CLASSES,
   Popover,
   PopoverTrigger,
   PopoverContent,
@@ -213,6 +215,33 @@ function widthStyle(c: GridColumn, signRoom = 0): React.CSSProperties {
   const w = (MIN_WIDTH_BY_TYPE[c.type ?? 'text'] ?? 132) + signRoom;
   return { width: w, minWidth: w };
 }
+/**
+ * The buttons of a line stand at the grid's end edge whatever part of a wide
+ * grid is scrolled to (objectstack#46173): the columns pass beneath them, so the
+ * cell is opaque, and it repeats the tint its row, head or foot has. While
+ * columns remain past the edge a rule and the shared seam shadow mark it; a grid
+ * that fits draws neither.
+ */
+const LINE_ACTIONS_CELL = cn(
+  'sticky end-0 z-10 bg-background bg-linear-to-r',
+  'after:pointer-events-none after:absolute after:inset-y-0 after:start-0 after:w-px after:bg-border after:opacity-0 group-data-[overflow-right=true]/hscroll:after:opacity-100',
+  PINNED_RIGHT_SEAM_SHADOW_CLASSES,
+);
+/**
+ * The room those buttons cover, by how many a line has: what the keyboard
+ * reaches in the columns is scrolled clear of them. Wider on a phone, where each
+ * is 44 px. Not a padding of the box: the buttons themselves would then count as
+ * out of view, and each focus put on one would scroll the grid to its end.
+ */
+const LINE_ACTIONS_ROOM = [
+  '',
+  '[&_:not([data-line-actions]_*)]:scroll-me-14 sm:[&_:not([data-line-actions]_*)]:scroll-me-12',
+  '[&_:not([data-line-actions]_*)]:scroll-me-26 sm:[&_:not([data-line-actions]_*)]:scroll-me-20',
+  '[&_:not([data-line-actions]_*)]:scroll-me-38 sm:[&_:not([data-line-actions]_*)]:scroll-me-29',
+];
+/** While the grid is wider than its box its scrollbar is drawn at rest, as a list's is (objectstack#35446). */
+const LINES_SCROLLBAR = '[scrollbar-width:thin]! [scrollbar-color:var(--color-muted-foreground)_transparent]!';
+
 /** True for the three temporal column types, which all need a formatter on the
  *  read-only surfaces rather than the raw stored string (objectui#3569). */
 const isTemporal = (t?: string) => t === 'date' || t === 'datetime' || t === 'time';
@@ -1320,6 +1349,12 @@ function GridFieldBody({
     if (to && (gridRef.current?.contains(to) || to.closest('[data-radix-popper-content-wrapper]'))) return;
     cellVisit.current = null;
   };
+  // The keyboard lands on a part inside a date or time input, which the scroll
+  // margin of the cells ({@link LINE_ACTIONS_ROOM}) does not reach.
+  const onGridKeyUp = (e: React.KeyboardEvent) => {
+    const el = e.target as Element;
+    if (el.matches('[type="date"], [type="datetime-local"], [type="time"]')) el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  };
   const editable = !readonly && !isList;
   React.useEffect(() => {
     if (!editable) return;
@@ -1435,7 +1470,8 @@ function GridFieldBody({
   }));
 
   const hasRowActions = showExpand || allowDelete || allowDuplicate;
-  const actionColWidth = ((showExpand ? 1 : 0) + (allowDuplicate ? 1 : 0) + (allowDelete ? 1 : 0)) * 34 + 12;
+  const lineButtons = (showExpand ? 1 : 0) + (allowDuplicate ? 1 : 0) + (allowDelete ? 1 : 0);
+  const actionColWidth = lineButtons * 34 + 12;
 
   const showTotal = !!totalField;
   const total = showTotal ? sumColumn(rows, totalField!) : 0;
@@ -1484,9 +1520,8 @@ function GridFieldBody({
           <td className="px-3 py-2 text-right font-medium text-foreground tabular-nums" data-testid="line-items-total">
             {totalFace}
           </td>
-          {columns.length - totalColIndex - 1 + actionCells > 0 && (
-            <td colSpan={columns.length - totalColIndex - 1 + actionCells} />
-          )}
+          {columns.length - totalColIndex - 1 > 0 && <td colSpan={columns.length - totalColIndex - 1} />}
+          {actionCells > 0 && <td className={cn(LINE_ACTIONS_CELL, 'from-muted/40 to-muted/40')} />}
         </tr>
       )}
       {totalAwaitsSave(rows, totalField!) && (
@@ -1734,8 +1769,12 @@ function GridFieldBody({
       data-testid="line-items"
     >
       {columnChooser && <div className="flex justify-end">{columnChooser}</div>}
-      <div className="border border-border rounded-lg overflow-x-auto" data-line-items-scroll="">
-        <table ref={gridRef} className="w-full text-sm" onFocus={onGridFocus} onBlur={onGridBlur}>
+      <HorizontalOverflowBox
+        seam="pinned"
+        className={cn('border border-border rounded-lg', LINES_SCROLLBAR, LINE_ACTIONS_ROOM[lineButtons])}
+        data-line-items-scroll=""
+      >
+        <table ref={gridRef} className="w-full text-sm" onFocus={onGridFocus} onBlur={onGridBlur} onKeyUp={onGridKeyUp}>
           <thead className="bg-muted/60 border-b border-border">
             <tr>
               <th className={cn('px-2 py-2 text-right text-xs font-medium text-muted-foreground', allowReorder ? 'w-14' : 'w-10')}>#</th>
@@ -1753,7 +1792,7 @@ function GridFieldBody({
                   <ColumnHeaderHelp help={columnHelp?.[c.name]} />
                 </th>
               ))}
-              {hasRowActions && <th style={{ width: actionColWidth }} />}
+              {hasRowActions && <th className={cn(LINE_ACTIONS_CELL, 'from-muted/60 to-muted/60')} style={{ width: actionColWidth }} />}
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -1799,7 +1838,7 @@ function GridFieldBody({
           </tbody>
           {showTotal && totalFoot(hasRowActions ? 1 : 0)}
         </table>
-      </div>
+      </HorizontalOverflowBox>
 
       {!isList && (
         <RefusedColumnsNote columns={columns} lines={displayRows} context={{ fieldAccess, columnFields, isStored: rowHasId }} />
@@ -2445,7 +2484,10 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
         );
       })}
       {hasRowActions && (
-        <td className="px-1 py-0.5 align-middle whitespace-nowrap">
+        <td
+          className={cn(LINE_ACTIONS_CELL, 'px-1 py-0.5 align-middle whitespace-nowrap', !isGhost && 'group-hover:from-muted/30 group-hover:to-muted/30')}
+          data-line-actions=""
+        >
           <div className="flex items-center justify-center gap-0.5">
             {!isGhost && showExpand && (
               <Button
