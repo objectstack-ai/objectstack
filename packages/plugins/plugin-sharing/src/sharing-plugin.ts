@@ -27,6 +27,7 @@ import {
   rlsOperationForVerb,
   credentialUseClientFor,
   runAfterBoot,
+  storedHookRow,
 } from '@objectstack/core';
 import type { EngineMiddleware, OperationContext } from '@objectstack/objectql';
 import { resolveEngineDeleteDispatch, resolveEngineUpdateDispatch } from '@objectstack/objectql';
@@ -698,11 +699,13 @@ export class SharingServicePlugin implements Plugin {
       // seeding from an admin's `POST /sharing/rules` (both arrive as
       // SYSTEM_CTX from `defineRule`).
       if (!this.ruleGrantsBootReconciled) return;
-      const data = hookCtx?.result ?? hookCtx?.input?.data ?? {};
-      const ruleId = String(data?.id ?? hookCtx?.input?.id ?? '');
+      // The rule as stored, before and after, whatever an app's hook answered.
+      const stored = storedHookRow(hookCtx) as { previous: any; result: any };
+      const data = stored.result ?? hookCtx?.input?.data ?? {};
+      const ruleId = String(stored.previous?.id ?? data?.id ?? hookCtx?.input?.id ?? '');
       if (!ruleId) return;
-      const previous = hookCtx?.previous && typeof hookCtx.previous === 'object'
-        ? hookCtx.previous as Record<string, unknown>
+      const previous = stored.previous && typeof stored.previous === 'object'
+        ? stored.previous as Record<string, unknown>
         : null;
       const current = deleted ? null : { ...(previous ?? {}), ...(data && typeof data === 'object' ? data : {}) };
       if (event !== 'afterInsert' || afterCommitAlone) {

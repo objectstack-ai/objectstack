@@ -38,7 +38,7 @@
  * its pages lock rows, and are transactions of their own.
  */
 
-import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
+import { METADATA_ACTIVATION_TABLE, storedHookRow } from '@objectstack/core';
 import { resolveTenantFieldName, runInSavepoint } from '@objectstack/objectql';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { accessLevelRank } from './share-grant-row.js';
@@ -489,8 +489,10 @@ export function bindUnitRuleWriteOrder(
 ): void {
   engine.unregisterHooksByPackage?.(UNIT_RULE_ORDER_PACKAGE);
   const handler = (deleted: boolean) => async (ctx: any) => {
-    const previous = ctx?.previous && typeof ctx.previous === 'object' ? ctx.previous as Record<string, unknown> : null;
-    const written = ctx?.result && typeof ctx.result === 'object' ? ctx.result : ctx?.input?.data ?? {};
+    // The rule as stored, before and after the write; the payload speaks only where no row was read back.
+    const stored = storedHookRow(ctx) as { previous: any; result: any };
+    const previous = stored.previous && typeof stored.previous === 'object' ? stored.previous as Record<string, unknown> : null;
+    const written = stored.result && typeof stored.result === 'object' ? stored.result : ctx?.input?.data ?? {};
     const id = String(previous?.id ?? written.id ?? ctx?.input?.id ?? '');
     if (!id) throw new Error('[sharing-rule] a write of a sharing rule names no rule, so the rows it shares cannot follow it');
     await rows.followRuleWrite(previous, deleted ? null : { ...previous, ...written }, id, { userId: ctx?.session?.userId });

@@ -107,7 +107,8 @@ import {
   type ICallerFileAttachmentService,
 } from './file-attachment-service.js';
 import { FieldFileService } from './field-file-service.js';
-import { SystemFile, SystemUploadSession } from './objects/index.js';
+import { SystemAttachmentVersion, SystemFile, SystemUploadSession } from './objects/index.js';
+import { findAttachmentParentsOfFiles } from './attachment-held-file.js';
 // ADR-0052 §3 ownership: `sys_attachment` (a file↔record link) belongs with the
 // storage domain, not the audit/compliance ledger. Definition stays in
 // platform-objects; storage now contributes (registers) it instead of audit.
@@ -548,7 +549,7 @@ export class StorageServicePlugin implements Plugin {
         version: '1.0.0',
         type: 'plugin',
         scope: 'system',
-        objects: [SystemFile, SystemUploadSession, SysAttachment],
+        objects: [SystemFile, SystemUploadSession, SysAttachment, SystemAttachmentVersion],
       });
     } catch {
       // manifest service may not be available in all environments
@@ -2190,23 +2191,16 @@ async function judgeFileRead(
       : 'deny';
   }
 
-  // Otherwise: readable via any parent record this file is attached to.
-  const links = (await (engine as any).find('sys_attachment', {
-    where: { file_id: file.id },
-    fields: ['parent_object', 'parent_id'],
-    limit: 500,
-    context: { isSystem: true },
-  })) as Array<Record<string, unknown>>;
+  // Otherwise: readable via any parent record this file is attached to, as an
+  // attachment's current file or as one of its versions.
+  const parents = (await findAttachmentParentsOfFiles(engine as any, [file.id], { limit: 500 })).get(String(file.id)) ?? [];
 
   const byObject = new Map<string, Set<string>>();
-  for (const link of links) {
-    const po = link.parent_object;
-    const pid = link.parent_id;
-    if (typeof po !== 'string' || !po || po === 'sys_attachment') continue;
-    if (pid === undefined || pid === null || pid === '') continue;
-    let ids = byObject.get(po);
-    if (!ids) byObject.set(po, (ids = new Set()));
-    ids.add(String(pid));
+  for (const parent of parents) {
+    if (parent.object === 'sys_attachment') continue;
+    let ids = byObject.get(parent.object);
+    if (!ids) byObject.set(parent.object, (ids = new Set()));
+    ids.add(parent.id);
   }
   for (const [parentObject, idSet] of byObject) {
     const ids = [...idSet];

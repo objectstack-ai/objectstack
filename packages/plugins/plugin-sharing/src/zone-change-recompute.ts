@@ -51,6 +51,7 @@
  * covered the same way: no pass starts for it here, and the next boot runs it.
  */
 
+import { storedHookRow } from '@objectstack/core';
 import {
   recordDeclaredRuleVersion,
   withdrawDeclaredRuleVersions,
@@ -59,6 +60,7 @@ import {
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import { criteriaReadsADay } from './rule-criteria.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
+import { RulePassUnconfirmedError } from './rule-pass-second-reading.js';
 import { isDeclaredSharingRule, type SharingRuleService } from './sharing-rule-service.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
@@ -173,12 +175,18 @@ export class ZoneChangeRecompute {
     await this.running;
   }
 
-  /** Never throws: a setting that was saved is saved. */
+  /**
+   * Never throws: a setting that was saved is saved. Judged by the row as
+   * stored, before and after the write, whatever an app's hook answers.
+   */
   private async onSettingWrite(object: string, hookCtx: any): Promise<void> {
-    const previous = isRecord(hookCtx?.previous) ? hookCtx.previous : {};
-    const row = { ...previous, ...(isRecord(hookCtx?.input?.data) ? hookCtx.input.data : {}) };
+    const stored = storedHookRow(hookCtx);
+    const previous = isRecord(stored.previous) ? stored.previous : {};
+    const written = { ...previous, ...(isRecord(hookCtx?.input?.data) ? hookCtx.input.data : {}) };
+    const row = { ...written, ...(isRecord(stored.result) ? stored.result : {}) };
     if (row.namespace !== ZONE_NAMESPACE || row.key !== ZONE_KEY) return;
-    if ((row.value ?? null) === (previous.value ?? null)) return;
+    const before = previous.value ?? null;
+    if ((row.value ?? null) === before && (written.value ?? null) === before) return;
 
     const organization = object === ORGANIZATION_SETTING_OBJECT ? row.organization_id : null;
     this.listen();
@@ -252,6 +260,7 @@ export class ZoneChangeRecompute {
         if (!(await work())) failed.add(rule);
       } catch (err: any) {
         failed.add(rule);
+        if (err instanceof RulePassUnconfirmedError) return; // already reported, naming the rule and the remedy
         logger?.warn?.(
           '[sharing-rule] time zone changed: a rule that names a day could not be re-evaluated — its grants may still ' +
             'follow the old time zone until the next restart, or until the rule is evaluated',

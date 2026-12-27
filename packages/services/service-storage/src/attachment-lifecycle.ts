@@ -7,6 +7,8 @@ import type { FileRecord } from './metadata-store.js';
 import { isFileUploader } from './upload-ownership.js';
 import { preRecordBindingOf } from './pre-record-upload.js';
 import { deleteFileBytes } from './file-byte-delete.js';
+import { findAttachmentSurfaceHolder, findFilesNamedByAttachments, type AttachmentSurfaceHolder } from './attachment-held-file.js';
+import { deleteVersionRowsOf } from './attachment-version-rows.js';
 
 /**
  * sys_file orphan lifecycle (#2755, ADR-0057).
@@ -25,6 +27,8 @@ import { deleteFileBytes } from './file-byte-delete.js';
  *     never GAINED a join row because its attach was refused takes the same
  *     tombstone, from the attach gate ({@link createRefusedAttachTombstoner},
  *     #22466). Re-attaching before the grace window expires un-tombstones it.
+ *     A file a version row (`sys_attachment_version`) names is held by it and
+ *     is not an orphan; deleting the attachment deletes its version rows first.
  *  2. The `lifecycle` declaration on `sys_file` (system-file.object.ts):
  *     the platform LifecycleService reaps tombstones `30d` after
  *     `deleted_at`, and never-completed `pending` uploads after `7d`.
@@ -79,6 +83,8 @@ export interface AttachmentLifecycleEngine {
    * reap guard's bound-field backstop (#33125) reads it. */
   getObject?(object: string): unknown;
   update(object: string, data: Record<string, unknown>, options: Record<string, unknown>): Promise<unknown>;
+  /** Optional: only the delete of an attachment's version rows needs it. */
+  delete?(object: string, options: Record<string, unknown>): Promise<unknown>;
 }
 
 /** Minimal shape of the engine `OperationContext` the read middleware reads. */
@@ -237,7 +243,8 @@ async function writeTombstone(engine: Pick<AttachmentLifecycleEngine, 'update'>,
 }
 
 /**
- * Tombstone every id in `fileIds` that no longer has a join row — the orphan
+ * Tombstone every id in `fileIds` that no attachment names any more, as its
+ * current file or as a version ({@link findAttachmentSurfaceHolder}) — the orphan
  * rule, in ONE place because two write verbs now ask it (`afterDelete`, and
  * `afterUpdate` for a `file_id` re-point). Two copies of "is this file an
  * orphan, and may I tombstone it" is exactly the drift #10171 was filed
@@ -252,12 +259,7 @@ async function tombstoneOrphanedFiles(
 ): Promise<void> {
   for (const fileId of fileIds) {
     try {
-      const remaining = await engine.find('sys_attachment', {
-        where: { file_id: fileId },
-        limit: 1,
-        context: { ...SYSTEM_CTX },
-      });
-      if (remaining?.length) continue;
+      if ((await findAttachmentSurfaceHolder(engine, fileId)) !== null) continue;
       const file = await engine.findOne('sys_file', { where: { id: fileId }, context: { ...SYSTEM_CTX } });
       if (!isLiveAttachmentsFile(file)) continue;
       await writeTombstone(engine, fileId);
@@ -359,9 +361,14 @@ export function installAttachmentLifecycleHooks(
       // on purpose and identically to the `afterUpdate` leg below: a missed
       // tombstone leaves an orphan lingering, while a tombstone written off a
       // guess puts real bytes on the reap path.
-      const fileId = (storedHookRow(ctx).previous as any)?.file_id;
-      if (fileId === undefined || fileId === null || fileId === '') return;
-      await tombstoneOrphanedFiles(engine, logger, [String(fileId)]);
+      const previous = storedHookRow(ctx).previous as Record<string, unknown> | null | undefined;
+      const fileId = previous?.file_id;
+      const departed = new Set<string>();
+      if (fileId !== undefined && fileId !== null && fileId !== '') departed.add(String(fileId));
+      // The version rows go before the question is asked: each of them holds
+      // its file, so asking first would keep every old version for good.
+      for (const id of await deleteVersionRowsOf(engine, logger, previous)) departed.add(id);
+      await tombstoneOrphanedFiles(engine, logger, [...departed]);
     },
     { object: 'sys_attachment', packageId: PACKAGE_ID },
   );
@@ -468,11 +475,12 @@ export function installAttachmentLifecycleHooks(
  * Which surface still holds a file — `null` when nothing does.
  *
  * Two surfaces can hold one `sys_file`, and they are not interchangeable:
- * `sys_attachment` join rows (the Attachments surface, #2727) and the
- * `ref_*` ownership columns (field-file lineage, ADR-0104 / #3459 PR-5b).
- * A file with ZERO join rows may still be owned through the columns.
+ * the Attachments surface (#2727), through a `sys_attachment` join row or a
+ * `sys_attachment_version` row, and the `ref_*` ownership columns (field-file
+ * lineage, ADR-0104 / #3459 PR-5b). A file with ZERO join rows may still be an
+ * old version of an attachment, or owned through the columns.
  */
-export type FileHolder = 'attachment' | 'field-owner' | null;
+export type FileHolder = AttachmentSurfaceHolder | 'field-owner' | null;
 
 /**
  * The ownership half of the hold question: do the `ref_*` columns name an
@@ -502,22 +510,17 @@ export function hasFieldReferenceOwner(row: Record<string, unknown>): boolean {
  * is a union and not a choice.
  */
 export async function findFileHolder(
-  engine: Pick<AttachmentLifecycleEngine, 'find'>,
+  engine: Pick<AttachmentLifecycleEngine, 'find' | 'getObject'>,
   fileId: string | number,
   row: Record<string, unknown>,
 ): Promise<FileHolder> {
-  const refs = await engine.find('sys_attachment', {
-    where: { file_id: String(fileId) },
-    limit: 1,
-    context: { ...SYSTEM_CTX },
-  });
-  if (refs?.length) return 'attachment';
-  return hasFieldReferenceOwner(row) ? 'field-owner' : null;
+  return (await findAttachmentSurfaceHolder(engine, String(fileId))) ?? (hasFieldReferenceOwner(row) ? 'field-owner' : null);
 }
 
 /** Who {@link findFileHolder} found, in words an operator can look up. */
 function describeHolder(holder: Exclude<FileHolder, null>, row: Record<string, unknown>): string {
   if (holder === 'attachment') return 'an attachment (a sys_attachment row)';
+  if (holder === 'attachment-version') return 'a version of an attachment (a sys_attachment_version row)';
   const field = row.ref_field != null && row.ref_field !== '' ? `.${String(row.ref_field)}` : '';
   return `the record ${String(row.ref_object)}/${String(row.ref_id)}${field}`;
 }
@@ -543,11 +546,12 @@ function describeHolder(holder: Exclude<FileHolder, null>, row: Record<string, u
  *
  * Cost, stated rather than assumed:
  *   - no rows, or every row settled by the columns → ZERO queries;
- *   - otherwise → exactly ONE `$in` read of `sys_attachment`, whatever the
+ *   - otherwise → ONE `$in` read of `sys_attachment`, and one of
+ *     `sys_attachment_version` when that settles not every file, whatever the
  *     number of files or records involved.
  */
 export async function findHeldFiles(
-  engine: Pick<AttachmentLifecycleEngine, 'find'>,
+  engine: Pick<AttachmentLifecycleEngine, 'find' | 'getObject'>,
   rows: Array<Record<string, unknown>>,
 ): Promise<Set<string>> {
   const held = new Set<string>();
@@ -559,14 +563,7 @@ export async function findHeldFiles(
     if (hasFieldReferenceOwner(row)) held.add(id);
     else needJoinCheck.push(id);
   }
-  if (needJoinCheck.length === 0) return held;
-  const refs = await engine.find('sys_attachment', {
-    where: { file_id: { $in: needJoinCheck } },
-    context: { ...SYSTEM_CTX },
-  });
-  for (const ref of refs ?? []) {
-    if (ref?.file_id != null) held.add(String(ref.file_id));
-  }
+  for (const id of await findFilesNamedByAttachments(engine, needJoinCheck)) held.add(id);
   return held;
 }
 
@@ -719,7 +716,8 @@ async function tombstoneRefusedAttachFile(
  *    warn, leaving it `pending`: committing it here would skip the byte check
  *    `/upload/complete` makes. Unheld → best-effort byte delete, then confirm.
  *  - `deleted`: re-verify at sweep time that nothing holds the file on
- *    EITHER surface — zero `sys_attachment` join rows AND empty ownership
+ *    EITHER surface — zero `sys_attachment` join rows, zero
+ *    `sys_attachment_version` rows AND empty ownership
  *    columns (`ref_*`). Either found (hook bypass, restore, re-claim) →
  *    un-tombstone and veto. A tombstone outside the `attachments` scope is
  *    field-file lineage (#3459 PR-5b) and additionally requires this
@@ -874,7 +872,7 @@ export function createSysFileReapGuard(
               { context: { ...SYSTEM_CTX } },
             );
             logger.info(
-              `[storage] reap guard: sys_file ${id} regained ${holder === 'attachment' ? 'references' : 'an owner'} since tombstoning — un-tombstoned, not reaped`,
+              `[storage] reap guard: sys_file ${id} regained ${holder === 'field-owner' ? 'an owner' : 'references'} since tombstoning — un-tombstoned, not reaped`,
             );
             continue;
           }

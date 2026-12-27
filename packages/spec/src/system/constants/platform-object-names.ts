@@ -177,7 +177,7 @@ const OBJECTS_BY_PACKAGE = {
   /** `@objectstack/service-realtime` — presence state. */
   'service-realtime': ['sys_presence'],
   /** `@objectstack/service-storage` — file storage & upload sessions. */
-  'service-storage': ['sys_file', 'sys_upload_session'],
+  'service-storage': ['sys_attachment_version', 'sys_file', 'sys_upload_session'],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 /**
