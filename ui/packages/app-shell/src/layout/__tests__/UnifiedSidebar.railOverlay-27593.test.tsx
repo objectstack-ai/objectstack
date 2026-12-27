@@ -25,7 +25,7 @@
  *   tooltip an entry opens does not take the key (objectstack#28078).
  * - The narrow-window choice and the wide-window choice are kept apart, across
  *   a resize and a reload (objectstack#28079).
- * - A group declared `expanded: false` stays collapsed, with its count, in the
+ * - A group declared `expanded: false` stays collapsed, without a count (objectstack#46234), in the
  *   floated menu as in the expanded sidebar, and its disclosure opens it to
  *   the pointer, and to the keyboard in the sidebar ⌘B docks
  *   (objectstack#32156 listed its entries in the icon rail, which is gone).
@@ -38,9 +38,12 @@
  */
 
 import '@testing-library/jest-dom/vitest';
-// The sidebar reaches the capability lint (via PhoneAppHome → HomePage), which
-// loads @objectstack/lint lazily: pay that load at collection, not in a case.
+// The sidebar reaches these packages lazily (the capability lint via PhoneAppHome → HomePage):
+// pay each load at collection, not in a case.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -554,11 +557,11 @@ describe('a collapsed group in the folded sidebar (objectstack#32156)', () => {
     expect(panel()).toHaveAttribute('inert');
   });
 
-  it('the floated menu keeps the group collapsed, with its count, every time it floats', () => {
+  it('the floated menu keeps the group collapsed, with no count, every time it floats', () => {
     renderShell(1024, COLLAPSED_GROUP_NAVIGATION);
     floatRail();
     expect(disclosure()).toHaveAttribute('aria-expanded', 'false');
-    expect(disclosure()).toHaveTextContent('2');
+    expect(disclosure()).not.toHaveTextContent(/\d/);
     expect(groupEntry('API Keys')).toBeNull();
 
     fireEvent.keyDown(document.body, { key: 'Escape' });

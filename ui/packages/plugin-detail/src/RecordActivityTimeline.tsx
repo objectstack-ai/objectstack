@@ -46,11 +46,13 @@ import { formatCommentTime } from './comments/commentTime';
 import { CommentAuthorAvatar } from './CommentAuthorAvatar';
 import { FieldChangeItem } from './FieldChangeItem';
 import { PerformerPeekRow, PerformerStreamRow } from './PerformerRow';
+import { useNamedCompanyChange } from './companyChange';
 import { useFieldChangeWording } from './fieldChangeText';
 import {
   foldFeedItems,
   readerRecordNameOf,
   withReaderRecordName,
+  type CompanyChangeFact,
   type ActivityTimelineEntry,
 } from './renderers/recordActivityFeed';
 import { actorNamesPerformer } from './renderers/connectedAppActor';
@@ -492,6 +494,10 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
   const readerName = readerRecordNameOf(recordContext?.objectSchema, recordContext?.data, recordContext?.recordId);
   const readerRecordId = readerName?.recordId;
   const readerRecordName = readerName?.name;
+  // objectstack#44086 — a move to another company carries both by id; the line
+  // is drawn once this reader's names for them are read.
+  const companyChanges = handedItems.flatMap((item) => (item as CompanyChangeFact).companyChange ?? []);
+  const namedCompanyChange = useNamedCompanyChange(recordContext?.dataSource, companyChanges);
   const items = React.useMemo(
     () =>
       withReaderRecordName(
@@ -499,8 +505,12 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
         readerRecordId !== undefined && readerRecordName !== undefined
           ? { recordId: readerRecordId, name: readerRecordName }
           : null,
-      ),
-    [handedItems, readerRecordId, readerRecordName],
+      ).map((item) => {
+        const { companyChange } = item as CompanyChangeFact;
+        const named = companyChange && namedCompanyChange(companyChange);
+        return named ? { ...item, fieldChanges: [...(item.fieldChanges ?? []), named] } : item;
+      }),
+    [handedItems, readerRecordId, readerRecordName, namedCompanyChange],
   );
   // The people a comment here may name whole (objectstack#43734).
   const mentionLabels = React.useMemo(() => knownMentionLabels(mentionSuggestions, items), [mentionSuggestions, items]);

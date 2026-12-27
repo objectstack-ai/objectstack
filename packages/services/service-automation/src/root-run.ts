@@ -87,6 +87,8 @@ export const PASSED_STEPS_CONTEXT_KEY = '$passedSteps';
 export const RECORD_RUN_CONTEXT_KEY = '$recordRun';
 /** The context key the record that set the tree off rides on, `null` for none. Engine-owned as well. */
 export const TRIGGERING_RECORD_CONTEXT_KEY = '$triggeringRecord';
+/** The context key that says a run goes on after a pause ({@link markResumed}). Engine-owned as well. */
+const RESUMED_CONTEXT_KEY = '$resumed';
 
 const MAX_DERIVATION_HOPS = 32;
 
@@ -143,6 +145,31 @@ export function sameRecord(a: { object: string | null; recordId: string | null }
 }
 
 /**
+ * The hook events (`afterUpdate`) that the trigger word on `context` stands
+ * for; none for a run no record change started. A record-change run's `event`
+ * is its flow's own word (`record-after-update`), never the name of the hook,
+ * and a run this one starts inherits it.
+ */
+export function triggerHookEventsOf(context: { event?: unknown } | undefined): string[] {
+    const event = context?.event;
+    return typeof event === 'string' ? recordChangeTriggerHookEvents(event) : [];
+}
+
+/**
+ * `context`, of a run that goes on after a pause, with the mark that says so.
+ * The runs it starts from here inherit the mark. The record change that
+ * started the tree was answered when the run paused, so no save waits for it.
+ */
+export function markResumed<C extends AutomationContext | undefined>(context: C): C {
+    return { ...context, [RESUMED_CONTEXT_KEY]: true } as unknown as C;
+}
+
+/** Whether the run of `context`, or a run that started it, went on after a pause ({@link markResumed}). */
+export function isResumed(context: object | undefined): boolean {
+    return (context as Record<string, unknown> | undefined)?.[RESUMED_CONTEXT_KEY] === true;
+}
+
+/**
  * The stored record a run with no parent was started on. `undefined` where its
  * context names no object or no record id: a schedule, a webhook, whose body is
  * a request's own words, a start by name; for a record its caller could not
@@ -152,9 +179,7 @@ export function sameRecord(a: { object: string | null; recordId: string | null }
 function startedOn(context: AutomationContext): TriggeringRecord | undefined {
     const { object, recordId } = recordOf(context);
     if (object === null || recordId === null || context.recordLoadDenied) return undefined;
-    // Only a record-change run's event is one of the trigger's own words.
-    const event: unknown = context.event;
-    const events = typeof event === 'string' ? recordChangeTriggerHookEvents(event) : [];
+    const events = triggerHookEventsOf(context);
     // `record-before-write` is a create or an update; only an update has a row before it.
     if (events.includes('beforeInsert') && !context.previous) return undefined;
     const company = events.some((name) => name.endsWith('Delete')) ? context.record?.[SystemFieldName.OWNING_COMPANY_ID] : undefined;
@@ -215,6 +240,7 @@ export function stampRootRun(
         return;
     }
     delete stamped[PASSED_STEPS_CONTEXT_KEY];
+    delete stamped[RESUMED_CONTEXT_KEY];
     stamped[TRIGGERING_RECORD_CONTEXT_KEY] = startedOn(runContext as AutomationContext) ?? null;
     stamped[ROOT_RUN_CONTEXT_KEY] = {
         runId: self.runId,
