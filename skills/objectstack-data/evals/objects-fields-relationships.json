@@ -835,6 +835,16 @@
         "must_contain": ["autonumber", "TK-{0000}"],
         "must_not_contain_in_code": ["unique: true"]
       }
+    },
+    {
+      "id": 42,
+      "prompt": "We run three companies in one organization. The accountants at headquarters type the invoices of all three, so today an invoice lands in the accountant's own company. Write the `fin_invoice` object so that a new invoice belongs to the company of the sales order it is made from, or of its contract when it has no order. It has a number, an amount, its customer (`crm_account`; the invoice is a detail of it), the order (`crm_sales_order`) and the contract (`crm_contract`).",
+      "expected_output": "The object declares its source documents: `owningCompany: { inheritFrom: ['sales_order', 'contract'] }`, naming two single-value `lookup` fields of `fin_invoice`, the order first. At create the platform asks them in that order and the first one that is filled and whose record has a company gives the invoice its company, which the platform writes into its own column `owning_company_id`; where neither answers, the owner's company is taken. The customer stays a `master_detail` and is not in the list: only a `lookup` can be listed, and an object that declares the list no longer takes its master's company. The object declares no field named `owning_company_id` (it is refused), no field of its own that holds the company, and no hook that copies one from the order. It authors a `sharingModel`. It does not say that the company limits who can read an invoice: the company is recorded, and no permission reads it.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["owningCompany", "inheritFrom"],
+        "must_not_contain_in_code": ["owning_company_id:", "\"owning_company_id\":", "defineHook("]
+      }
     }
   ]
 }

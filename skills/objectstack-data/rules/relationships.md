@@ -1,10 +1,9 @@
 # Relationship Patterns
 
 - [Relationship Types](#relationship-types)
-- [Patterns](#patterns) — [master_detail](#one-to-many-master_detail) · [Junction Object](#many-to-many-junction-object) · [tree](#hierarchical-tree-self-reference)
+- [Patterns](#patterns) — [master_detail](#one-to-many-master_detail) · [Junction Object](#many-to-many-junction-object) · [tree](#hierarchical-tree-self-reference) · [source documents](#source-documents)
 - [Delete Behaviors](#delete-behaviors) · [Roll-up Summaries](#roll-up-summaries)
 - [Inline Editing (Master-Detail Entry)](#inline-editing-master-detail-entry) · [Detail-page related lists](#detail-page-related-lists-the-read-side-mirror)
-- [Incorrect vs Correct](#incorrect-vs-correct)
 
 `check:skill-examples` skips the unmarked blocks, all key fragments.
 
@@ -78,6 +77,8 @@ has, or a scoping field the caller cannot read or the engine cannot filter by
 
 ### Many-to-Many: Junction Object
 
+No `many_to_many` field type exists.
+
 <!-- os:check -->
 ```ts
 import { ObjectSchema } from '@objectstack/spec/data';
@@ -112,15 +113,23 @@ export const Category = ObjectSchema.create({
 });
 ```
 
+### Source documents
+
+A document made from another (quote, contract, order, invoice, payment) lists
+its lookups to it, so an invoice takes its order's company, not that of
+whoever types it: `owningCompany: { inheritFrom: ['sales_order', 'contract'] }`
+([rules](../references/examples-objects.md#a-records-company-owningcompany)).
+A record with no source document declares none.
+
 ## Delete Behaviors
 
 Configure `deleteBehavior` on `master_detail` — `cascade` or `restrict` **only**;
 an authored `set_null` is refused at publish.
 
-| Behavior | Effect | Use Case |
-|:-|:-|:-|
-| `cascade` | Delete all child records | Invoice → Line Items |
-| `restrict` | Prevent parent deletion if children exist | Department → Employees |
+| Behavior | Effect |
+|:-|:-|
+| `cascade` | Delete all child records |
+| `restrict` | Prevent parent deletion if children exist |
 
 The walk also reads `lookup` and `tree` (`set_null` by default — the field is
 cleared; a `multiple` field loses only that member — or an authored `cascade` /
@@ -185,8 +194,7 @@ completion rate = a child count ÷ a capacity) is a `formula` over a working
 A `summary` declared **after its parent rows exist** reads `NULL` on every
 existing parent until a child write that can move it. The backfill is `os migrate summary-nulls --apply`
 (`--recompute-undefined-on-empty OBJECT.FIELD` for a `min` / `max` / `avg`
-declared late) — never an edit to a child. Declare the summary with the object
-where you can; declared late, run the migration before you call the number ready.
+declared late) — never an edit to a child.
 
 **Never finish with `security-rollup-source-unreadable` standing.** The total
 covers every child row and answers only to the parent field's own access, so
@@ -198,9 +206,7 @@ the set's entry for it (the warning becomes a note quoting the reason; refused
 blank or beside `readable: false`); neither → mask the summary on that set.
 Never add the reason to silence a total the request withholds: mask it.
 
-A permission set (in TypeScript, the argument of `definePermissionSet(...)`)
-with no `task` read — warned; `task_count` masked — resolved; `hours_total`,
-which clients are meant to see, acknowledged — a note:
+A set with no `task` read: `task_count` masked, `hours_total` acknowledged:
 
 ```json
 {
@@ -338,10 +344,6 @@ child's `highlightFields`; none: a field walk). Audit FKs
 (`created_by`/`updated_by`/`owner_id`) are never related lists. A child
 referencing the parent via several FKs yields **one related list per FK**; a self-referential FK
 surfaces a "children" list.
-
-## Incorrect vs Correct
-
-No `many_to_many` field type exists: use a junction object.
 
 ## Record owner, and other people on a record
 
