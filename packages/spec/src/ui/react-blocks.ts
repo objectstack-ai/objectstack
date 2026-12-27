@@ -380,7 +380,7 @@ export const REACT_BLOCKS: ReactBlockDef[] = [
   {
     tag: 'ObjectChart',
     schemaType: 'object-chart',
-    summary: 'Chart over aggregated data. Bind it one of three ways: objectName + aggregate, where the axes name the aggregate’s RESULT COLUMNS (see chartAggregateResultKeys); dataset + dimensions + values; or inline data.',
+    summary: 'Chart over aggregated data. Each binding has its own props: objectName + aggregate, where the axes name the aggregate’s RESULT COLUMNS (see chartAggregateResultKeys); dataset + dimensions + values; or inline data.',
     schema: ChartConfigSchema,
     // The spec ChartConfig shape IS the author contract again (#3729): the
     // renderer honors `type`/`xAxis.field`/`yAxis[].field`/`series[].name`
@@ -399,13 +399,18 @@ export const REACT_BLOCKS: ReactBlockDef[] = [
     // `objectName` at all (objectui `ObjectChart`: its fetch asks for
     // `objectName` OR `dataset`, and a dataset chart drills by the object the
     // dataset's answer names). With `objectName` marked required, the publish
-    // gate refused both charts unless the author added an object the chart
-    // never read.
+    // gate refused both charts unless the author added an object they did not
+    // need. (With `dataset` and `objectName` both written the rows come from
+    // the dataset, and the renderer still reads `objectName` first for the
+    // object a drill opens and for the category's option colours.)
+    //
+    // The generated reference prints the rule from this list ("Needs one of"),
+    // so no description below restates it.
     requiresOneOf: ['objectName', 'dataset', 'data'],
     interactions: [
       // NOT the shared OBJECT_NAME, which is `required`: here the object is one
       // binding of three.
-      { name: 'objectName', type: 'string', kind: 'binding', description: 'The object `aggregate` runs against (server-connected). One of `objectName`, `dataset` or `data` is required.' },
+      { name: 'objectName', type: 'string', kind: 'binding', description: 'The object `aggregate` runs against (server-connected).' },
       // The semantic-layer binding (ADR-0021), in the metadata tier's own
       // spelling: a chart list view and a dashboard widget select from a
       // dataset with the same three keys (`ListChartConfigSchema`,

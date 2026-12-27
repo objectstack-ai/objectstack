@@ -77,11 +77,13 @@ Server-connected object table with toolbar and switchable visualizations (grid/k
 
 ## `<ObjectChart>` — `object-chart`
 
-Chart over aggregated data. Bind it one of three ways: objectName + aggregate, where the axes name the aggregate’s RESULT COLUMNS (see chartAggregateResultKeys); dataset + dimensions + values; or inline data.
+Chart over aggregated data. Each binding has its own props: objectName + aggregate, where the axes name the aggregate’s RESULT COLUMNS (see chartAggregateResultKeys); dataset + dimensions + values; or inline data.
+
+**Needs one of:** `objectName`, `dataset`, `data`.
 
 | prop | type | kind | required | description |
 |------|------|------|:--------:|-------------|
-| `objectName` | `string` | binding |  | The object `aggregate` runs against (server-connected). One of `objectName`, `dataset` or `data` is required. |
+| `objectName` | `string` | binding |  | The object `aggregate` runs against (server-connected). |
 | `dataset` | `string` | binding |  | A dataset to chart, by name, in place of objectName + aggregate, so the chart's numbers match every other surface on that dataset. Select from it with `dimensions` and `values`: the category and the series come from that selection. Needs no `objectName`. |
 | `dimensions` | `string[]` | binding |  | With `dataset`: the names of the dimensions to group by. The first is the category; with exactly one value, a second one splits the series. |
 | `values` | `string[]` | binding |  | With `dataset`: the names of the measures to plot, one series each. |

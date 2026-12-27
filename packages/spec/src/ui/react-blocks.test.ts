@@ -251,7 +251,7 @@ describe('REACT_BLOCKS — vocabulary converges on the metadata tier, and the Li
  * `dimensions` + `values`) or from inline `data`, and the index used to mark
  * `objectName` required and declare no dataset prop at all: the publish gate
  * refused a dataset chart and an inline-data chart unless the author added an
- * object the chart never read, while the `drillDown` row already described
+ * object they did not need, while the `drillDown` row already described
  * what a click does "on a dataset chart".
  *
  * `requiresOneOf` is the index's form of "required" for such a block, and the
@@ -270,6 +270,10 @@ describe('REACT_BLOCKS — a block bound more than one way names its alternative
         expect(prop, `<${b.tag}> requiresOneOf names "${name}", which is no overlay prop of the block`).toBeTruthy();
         expect(prop!.required, `<${b.tag}> "${name}" is an alternative and required at once`).toBeFalsy();
         expect(prop!.deprecated, `<${b.tag}> "${name}" is an alternative and deprecated at once`).toBeUndefined();
+        // The generated reference prints the rule from the list ("Needs one
+        // of"). A description that says it again is a hand-typed copy, which
+        // keeps naming the old alternatives after the list changes.
+        expect(prop!.description, `<${b.tag}> "${name}" restates the one-of rule the list already states`).not.toMatch(/\brequired\b/i);
       }
     }
   });

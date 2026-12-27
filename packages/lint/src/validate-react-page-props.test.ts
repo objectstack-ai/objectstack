@@ -446,7 +446,7 @@ describe('validateReactPageProps — <ObjectChart> bindings (#3701)', () => {
 // dataset, inline rows); the gate refuses a chart that writes none of them and
 // passes each one alone. While `objectName` was marked required, a dataset
 // chart and an inline-data chart were refused unless the author added an
-// object the renderer never read for them.
+// object they did not need.
 // ─────────────────────────────────────────────────────────────────────────
 
 describe('validateReactPageProps — <ObjectChart> needs one binding of three', () => {
