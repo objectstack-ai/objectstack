@@ -353,11 +353,15 @@ describe('#45334: a position in a second department, where the administrator or 
       ]);
       expect(summary.positions).toEqual({ assigned: 1, alreadyAssigned: 0, unresolved: 0, refused: 1 });
 
-      const assign = async (user_id: string | undefined, unit: string) => {
-        const res = await h.stack.apiAs(h.admin, 'POST', '/data/sys_user_position', { user_id, position, business_unit_id: units[unit] });
+      const write = async (object: string, data: Record<string, unknown>) => {
+        const res = await h.stack.apiAs(h.admin, 'POST', `/data/${object}`, data);
         const body = (await res.json()) as any;
         return [res.status, body?.error?.code ?? body?.code];
       };
+      const assign = (user_id: string | undefined, unit: string) =>
+        write('sys_user_position', { user_id, position, business_unit_id: units[unit] });
+      // By hand the person is put in the unit first, as the import does. The other one is in both by now.
+      expect(await write('sys_business_unit_member', { user_id: handId, business_unit_id: units[own] })).toEqual([201, undefined]);
       expect(await assign(handId, own)).toEqual([201, undefined]);
       expect(await assign(ownId, other)).toEqual([403, 'DELEGATION_SCOPE_VIOLATION']);
     } finally {
