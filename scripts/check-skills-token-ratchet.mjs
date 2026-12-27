@@ -1192,7 +1192,7 @@ export const CEILINGS = new Map([
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(8967 / 4)
   // 2242 -> 2241 (#46004): LOWERED. The record hooks row also routes to `references/batch-hooks.md`
   // (row below). PAID IN FULL: "never `NOT NULL`" leaves trap 1, which links to where
-  // `rules/field-types.md` says it, and two words of emphasis leave the first checks.
+  // `rules/field-types.md` says it, and three words of emphasis leave the first checks.
   // 8987 -> 8984 bytes, pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(8964 / 4)
   ['skills/objectstack-data/SKILL.md', 2241],
@@ -1756,8 +1756,8 @@ export const CEILINGS = new Map([
   // `references/batch-hooks.md` (#46004): NEW file, initial measurement. How a hook takes all
   // records of one insert in one run (`batch: true`), and how to move one. A file of its own,
   // so that only an author of such a hook loads it; `data-hooks.md` has no headroom.
-  //   ceil($(wc -c < skills/objectstack-data/references/batch-hooks.md) / 4) == ceil(3123 / 4)
-  ['skills/objectstack-data/references/batch-hooks.md', 781],
+  //   ceil($(wc -c < skills/objectstack-data/references/batch-hooks.md) / 4) == ceil(3116 / 4)
+  ['skills/objectstack-data/references/batch-hooks.md', 779],
 
   // objectstack-data — the heaviest unpriced surface by a wide margin.
   // `references/data-hooks.md` alone was larger than nine of the eleven

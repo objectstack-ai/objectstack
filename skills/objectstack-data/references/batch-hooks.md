@@ -6,8 +6,8 @@ for each, so ten lines ask the database for ten prices. With `batch: true` it ru
 **once**, with all of them in `ctx.records`.
 
 Use it on the line object of a document (quote, order, invoice, expense) for a hook
-that reads or writes other records. **One such hook left without `batch` keeps every
-line stored one by one**, so move all of that object's, or gain little. A hook
+that reads or writes other records. **One left without `batch`, or any other
+`afterInsert` hook, keeps every line stored one by one**: move them all. A hook
 without `batch` keeps working as it is.
 
 <!-- os:check -->
@@ -55,11 +55,11 @@ export default defineHook({
   duplicate check compares with the stored records **and** with `ctx.records`; or
   check in `afterInsert`, where one read finds both. A `unique` index refuses a
   duplicate without a hook.
-- **A throw refuses the whole insert**, and a document saved with its lines is not
-  stored at all. The hook may run a second time, record by record, to name the line;
-  what the first run wrote is rolled back.
+- **A throw refuses the whole insert**; a document saved with its lines is not
+  stored. The hook may rerun record by record, and an import stores those that pass
+  alone; what the first run wrote is rolled back.
 - **With one on the line object, a validation rule of the PARENT that reads a total
-  of its lines judges the last total only**, not the total after each line.
+  of its lines may judge the last total only**, not that after each line.
 
 Move a hook: read once before the loop, `ctx.input` becomes `record.input`, a
 `return` that skipped the record becomes `continue`. Test it with one record and

@@ -680,10 +680,11 @@
 >
 > - The hooks run in stretches of the priority order: per-record hooks for every
 >   record, then the batch hook once, then the rest for every record.
-> - A rule of the parent that reads a total of the lines judges the last total
->   only.
-> - The hook's own refusal stands, also when the save would pass line by line. A
->   time limit is no refusal.
+> - Where the lines are stored together, a rule of the parent that reads a total
+>   of the lines judges the last total only.
+> - In a document saved with its lines (`POST /batch`) the hook's own refusal
+>   stands, also when the save would pass line by line. An import stores the
+>   records that pass alone. A time limit is no refusal.
 >
 > **Where the contract text lives.** `batch` in
 > `packages/spec/src/data/hook.zod.ts`, `BatchHookContext` in
