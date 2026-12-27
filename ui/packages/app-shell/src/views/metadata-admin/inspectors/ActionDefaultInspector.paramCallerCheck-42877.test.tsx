@@ -10,7 +10,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { ActionSchema, actionForm } from '@objectstack/spec/ui';
 
 const OBJECTS: Record<string, unknown> = {
@@ -143,7 +143,7 @@ describe('the action inspector (objectstack#42877)', () => {
     expect(control()).toHaveTextContent(/^On$/);
     await choose(control(), 'Off');
     fireEvent.pointerDown(control(), { button: 0, ctrlKey: false, pointerType: 'mouse' });
-    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Default (On)', 'Off']);
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Default (On)', 'Off']));
   });
 
   it('is disabled read-only', () => {
