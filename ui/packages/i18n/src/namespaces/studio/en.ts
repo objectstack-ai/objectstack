@@ -4475,6 +4475,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.landing.dupDefaultName': '{name} copy',
   'engine.studio.landing.dupNamePlaceholder': 'Copy name',
   'engine.studio.landing.dupIdPlaceholder': 'Copy package ID',
+  'engine.studio.landing.dupIdTaken': 'This package ID, or the object namespace it gives, is already taken. Choose another package ID.',
   // objectstack#36748 — the new-app step of the package dialog (`newAppDoor.ts`),
   // run by the create-package dialog's 「同时创建应用」 (objectstack#37134).
   'engine.studio.newApp.nameTaken': 'The app “{label}” already uses the identifier “{name}”. Change the namespace under Advanced.',

@@ -3987,6 +3987,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.landing.dupDefaultName': '{name} 副本',
   'engine.studio.landing.dupNamePlaceholder': '副本名称',
   'engine.studio.landing.dupIdPlaceholder': '副本包 ID',
+  'engine.studio.landing.dupIdTaken': '此软件包 ID 或其对应的对象命名空间已被占用，请换一个软件包 ID。',
   // objectstack#36748 — the package dialog's new-app step, run by 「同时创建应用」 (objectstack#37134).
   'engine.studio.newApp.nameTaken': '应用「{label}」已经在用标识「{name}」。请在“高级”中换一个命名空间。',
   'engine.studio.newApp.appFailed': '「{name}」已创建，但应用没能上线：{reason}。可以在软件包菜单里打开「应用」，点「新建」重试。',

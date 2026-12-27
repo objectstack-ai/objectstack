@@ -389,7 +389,7 @@ function readEnvelopeUserMessage(payload: unknown): string {
  * property at a time so the carrier is legible from both ends: the catch cannot
  * recover either field from the message, and objectui#8051 turns on that.
  */
-export type ApiJsonError = Error & { status: number; userMessage: string };
+export type ApiJsonError = Error & { status: number; userMessage: string; code?: string };
 
 export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await authFetch(path, {
@@ -428,6 +428,11 @@ export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
     // the screen. Empty string when unmarked, which is the overwhelmingly
     // common case and everything the two package doors emit today.
     err.userMessage = readEnvelopeUserMessage(payload);
+    // objectstack#44947 — the envelope's `code` rides too, so a caller can
+    // tell refusals that share a status apart (`422 NAMESPACE_CONFLICT` is a
+    // taken name; another `422` is not), as `packageActions.tsx`'s `request`
+    // already lets its callers do.
+    if (typeof payload?.error?.code === 'string') err.code = payload.error.code;
     throw err;
   }
   return (payload?.data ?? payload) as T;
