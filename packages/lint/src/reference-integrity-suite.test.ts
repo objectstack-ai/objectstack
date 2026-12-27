@@ -112,6 +112,9 @@ describe('reference-integrity suite — membership', () => {
       // [ADR-0162 D5, #37766] The approval opening conditions at authoring,
       // the same two writes and the same subject as the member above.
       'validateApprovalClosedStates',
+      // [#41954] A live hook's condition that reads through a field the object
+      // write makes a reference: the hook half of the same reverse order.
+      'validateHookConditionTraversals',
       // [#13653] The hook-side half of the readonly write judgement: a body's
       // `ctx.api` update to a declared-`readonly` field, placed beside the flow
       // twin that asks the identical question one surface over.
