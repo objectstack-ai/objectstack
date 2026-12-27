@@ -550,3 +550,146 @@ describe('#40399 the restore is the approval\'s own write: its own flow does not
     expect((await requests()).map((r) => r.status)).toEqual(['pending']);
   });
 });
+
+/**
+ * [ADR-0019 amendment R8, #46056] A number and its unit come back from one
+ * moment: a load saved from 500 to 600 gram, which a step of the approval's
+ * own flow rewrites to 0.6 kilogram, holds 500 gram again once the approval
+ * ends without approving.
+ */
+describe('#46056 a number and its unit are put back together', () => {
+  let kernel: ObjectKernel;
+  let ql: ObjectQL;
+  let svc: ApprovalService;
+
+  const load = {
+    name: 'wh_load',
+    label: 'Load',
+    fields: {
+      weight: { name: 'weight', label: 'Weight', type: 'number', scale: 3, unitConfig: { unitMode: 'record', unitField: 'weight_unit', unitDimension: 'mass' } },
+      weight_unit: { name: 'weight_unit', label: 'Weight Unit', type: 'text', unitConfig: { unitMode: 'code' } },
+      note: { name: 'note', label: 'Note', type: 'text' },
+      approval_status: { name: 'approval_status', label: 'Approval Status', type: 'text' },
+    },
+  };
+  const approval = (id: string) => ({
+    id, type: 'approval', label: id,
+    config: { approvers: [{ type: 'user', value: 'approver' }], approvalStatusField: 'approval_status' },
+  });
+  /** Two steps, and the flow's own rewrite before the first one or between them. */
+  const review = (name: string, order: string[]) => ({
+    name, label: name, type: 'record_change', runAs: 'system',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start', config: { objectName: 'wh_load', triggerType: 'record-after-update', condition: `note == "${name}" && previous.note != note` } },
+      {
+        id: 'to_kilogram', type: 'update_record', label: 'To Kilogram',
+        config: { objectName: 'wh_load', filter: { id: { dialect: 'cel', source: 'record.id' } }, fields: { weight: 0.6, weight_unit: 'KGM' } },
+      },
+      approval('first'), approval('second'),
+      { id: 'revise', type: 'approval_revise', label: 'Revise' },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [
+      ...order.slice(1).map((target, i) => ({ id: `n${i}`, source: order[i], target, ...(['first', 'second'].includes(order[i]) ? { label: 'approve' } : {}) })),
+      { id: 'r1', source: 'first', target: 'end', label: 'reject' },
+      { id: 'r2', source: 'second', target: 'end', label: 'reject' },
+      { id: 'v1', source: 'first', target: 'revise', label: 'revise' },
+      { id: 'v2', source: 'revise', target: 'first', label: 'resubmit', type: 'back' },
+    ],
+  });
+
+  afterEach(async () => {
+    try { await kernel?.shutdown(); } catch { /* noop */ }
+  });
+
+  beforeEach(async () => {
+    kernel = new ObjectKernel({ logger: { level: 'silent' } } as any);
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin());
+    await kernel.use(new RecordChangeTriggerPlugin());
+    await kernel.bootstrap();
+    ql = kernel.getService<ObjectQL>('objectql');
+    const automation = kernel.getService<AutomationEngine>('automation');
+    const driver = makeSqliteDriver();
+    noise.captureDriver(driver);
+    await driver.connect();
+    ql.registerDriver(driver, true);
+    noise.captureEngine(ql);
+    for (const def of [load, SysApprovalRequest, SysApprovalAction, SysApprovalApprover]) {
+      ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
+    }
+    for (const o of authzResolverObjects) ql.registry.registerObject(o.def as any, o.owner);
+    ql.registry.registerObject(
+      { name: 'sys_organization', label: 'Organization', managedBy: 'better-auth', fields: { name: { type: 'text', label: 'Name' }, slug: { type: 'text', label: 'Slug' } } } as any,
+      '@objectstack/plugin-auth',
+    );
+    await ql.syncSchemas();
+    await ql.insert('sys_organization', { id: 'org_default', name: 'Default Organization', slug: 'default' }, { context: { isSystem: true } });
+    ql.registry.registerObject(SysApprovalDelegation as any, 'approvals-test', 'approvals-test');
+    for (const id of ['owner', 'approver']) await ql.insert('sys_user', { id, email: `${id}@example.test` }, { context: { isSystem: true } });
+
+    const quiet = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
+    svc = new ApprovalService({ engine: ql, logger: quiet as any });
+    svc.attachAutomation(automation as any);
+    registerApprovalNode(automation as any, svc, quiet as any);
+    automation.registerFlow('converts_first', review('converts_first', ['start', 'to_kilogram', 'first', 'second', 'end']) as any);
+    automation.registerFlow('converts_between', review('converts_between', ['start', 'first', 'to_kilogram', 'second', 'end']) as any);
+    automation.registerFlow('converts_never', review('converts_never', ['start', 'first', 'second', 'end']) as any);
+    await ql.insert('wh_load', { id: 'l1', weight: 500, weight_unit: 'GRM', note: 'old', approval_status: 'draft' }, { context: { isSystem: true } });
+  });
+
+  const SYSTEM = { isSystem: true } as any;
+  const OWNER = { userId: 'owner', isSystem: true, positions: [], permissions: [] } as any;
+  const read = async () => {
+    const { weight, weight_unit } = (await ql.find('wh_load', { where: { id: 'l1' }, context: SYSTEM }))[0] as any;
+    return `${Number(weight)} ${weight_unit}`;
+  };
+  const write = (values: Record<string, unknown>) => ql.update('wh_load', values, { where: { id: 'l1' }, context: SYSTEM });
+  /** The request at `status`, waited for: the record-change trigger starts the flow after the save. */
+  const at = async (status: string): Promise<string> => {
+    for (let i = 0; i < 60; i++) {
+      const found = (await ql.find('sys_approval_request', { where: { record_id: 'l1', status }, context: SYSTEM })) as any[];
+      if (found[0]) return String(found[0].id);
+      await sleep(25);
+    }
+    throw new Error(`no ${status} request`);
+  };
+  const submit = async (flow: string) => {
+    await ql.update('wh_load', { weight: 600, note: flow }, { where: { id: 'l1' }, context: OWNER });
+    await at('pending');
+  };
+  const decide = async (decision: 'approve' | 'reject') => svc.decide(await at('pending'), { decision, actorId: 'approver', comment: 'read' }, APPROVER);
+  const sendBack = async () => svc.sendBack(await at('pending'), { actorId: 'approver' } as any, APPROVER);
+  const resubmit = async () => svc.resubmit(await at('returned'), { actorId: 'owner' } as any, { userId: 'owner', positions: [], permissions: [] } as any);
+  const recall = async () => svc.recall(await at('returned'), { actorId: 'owner' }, { userId: 'owner', positions: [], permissions: [] } as any);
+
+  const revise = async () => { await sendBack(); await write({ weight: 600, weight_unit: 'GRM' }); };
+  const BOTH = { weight: 0.6, weight_unit: 'KGM' };
+
+  it.each<[how: string, flow: string, steps: () => Promise<unknown>]>([
+    ['sent back, revised, approved and rejected at the next step', 'converts_first', async () => { await revise(); await resubmit(); await decide('approve'); await decide('reject'); }],
+    ['sent back, revised and rejected', 'converts_first', async () => { await revise(); await resubmit(); await decide('reject'); }],
+    ['sent back, revised and recalled', 'converts_first', async () => { await revise(); await recall(); }],
+    ['sent back and recalled at once', 'converts_first', async () => { await sendBack(); await recall(); }],
+    ['sent back, submitted again as it was, and rejected', 'converts_first', async () => { await sendBack(); await resubmit(); await decide('reject'); }],
+    ['rejected at the first step', 'converts_first', async () => { await decide('reject'); }],
+    ['rewritten between the steps and rejected at the second', 'converts_between', async () => { await decide('approve'); await decide('reject'); }],
+    ['rewritten by somebody else while pending, sent back, revised and rejected', 'converts_never', async () => { await write(BOTH); await revise(); await resubmit(); await decide('reject'); }],
+    ['rewritten by somebody else while pending, sent back, submitted again as it was, and rejected', 'converts_never', async () => { await write(BOTH); await sendBack(); await resubmit(); await decide('reject'); }],
+    ['rewritten in the revise window and rejected', 'converts_never', async () => { await sendBack(); await write(BOTH); await resubmit(); await decide('reject'); }],
+  ])('500 gram comes back: %s', async (_how, flow, steps) => {
+    await submit(flow);
+    await steps();
+    expect(await read()).toBe('500 GRM');
+  });
+
+  it.each<[what: string, values: Record<string, unknown>, stays: string]>([
+    ['both', BOTH, '0.6 KGM'],
+    ['the unit alone', { weight_unit: 'KGM' }, '600 KGM'],
+  ])('what somebody else changed while the request was pending stays whole: %s', async (_what, values, stays) => {
+    await submit('converts_never');
+    await write(values);
+    await decide('reject');
+    expect(await read()).toBe(stays);
+  });
+});
