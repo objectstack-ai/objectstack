@@ -9,7 +9,7 @@
  * | Name | Namespace |
  * |:--|:--|
  * | Chinese: each character's pinyin initial | `维保复测` → `wbfc` |
- * | one word: the word | `CRM` → `crm` |
+ * | one word, or one Chinese character: the word | `CRM` → `crm` |
  * | several words: each one's initial | `Equipment Maintenance Management` → `emm` |
  * | both: each character and each word gives one | `维保复测 B` → `wbfcb` |
  *
@@ -25,11 +25,10 @@
  * namespace, and the dialogs always declare one.
  */
 
+import { NAMESPACE_PATTERN, deriveNamespaceFromPackageId } from '@objectstack/spec/browser-safe';
 import {
   MAX_CUSTOMIZATION_BASE_NAMESPACE_LENGTH,
-  NAMESPACE_PATTERN,
   PLATFORM_RESERVED_NAMESPACES,
-  deriveNamespaceFromPackageId,
   validateNamespaceNotAddressLiteral,
 } from '@objectstack/spec/kernel';
 import { fetchListedPackageSummaries } from '../studio-design/packageSummaryRead.js';

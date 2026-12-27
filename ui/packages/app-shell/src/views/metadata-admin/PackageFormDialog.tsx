@@ -647,7 +647,6 @@ export function PackageFormDialog({
   React.useEffect(() => {
     if (!open || !createMode) return;
     let current = true;
-    setTaken(NONE_TAKEN);
     void readTakenNamespaces().then((read) => {
       if (current && read.size > 0) setTaken(read);
     });
