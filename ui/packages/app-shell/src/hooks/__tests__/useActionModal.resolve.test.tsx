@@ -292,6 +292,11 @@ describe('useActionModal — a page in a dialog is drawn as its own kind (object
     expect(dialog.getAttribute('aria-describedby')).toBe(within(dialog).getByText('Give this account to a colleague').id);
   });
 
+  it('a description written per language is drawn in the reader\'s', async () => {
+    const dialog = await open(page({ type: 'home', description: { en: 'Written in English', 'zh-CN': '中文说明' } }));
+    expect(within(dialog).getByText('Written in English')).toBeTruthy();
+  });
+
   it('a description the action passes wins over the page\'s', async () => {
     const dialog = await open(page({ type: 'utility' }), { targetName: 'handover', description: 'From the action' });
     expect(within(dialog).getByText('From the action')).toBeTruthy();

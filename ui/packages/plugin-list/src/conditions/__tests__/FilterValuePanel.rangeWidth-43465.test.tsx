@@ -73,13 +73,16 @@ describe('FilterValuePanel — a custom range fits the panel (objectstack#43465)
 
 /**
  * objectstack#39768: beside a long field name the operator was cut to "is…",
- * because the two shared the shortage. The name gives way and keeps its full
- * text as `title`; the operator keeps its words, up to a share of the row that
- * still leaves the name room (a long operator in another language).
+ * because the two shared the shortage. The operator's column grows to its words
+ * before the name's takes what is left, so the name gives way, down to its
+ * first letters. No share of the row caps the operator: a cap cut a long one
+ * ("is none of" in Japanese) beside a short name, with room to spare.
  */
-describe('FilterValuePanel — a long field name does not cut the operator (objectstack#39768)', () => {
-  it('the name shrinks, the operator does not', () => {
-    const label = 'Expected close date agreed with the customer';
+describe('FilterValuePanel — the operator beside the field name (objectstack#39768)', () => {
+  it.each([
+    ['a long name', 'Expected close date agreed with the customer'],
+    ['a short name', '状態'],
+  ])('%s: the name gives way with its full text as title, the operator has no cap', (_what, label) => {
     render(
       <FilterValuePanel
         field={{ value: 'close', label, type: 'text' }}
@@ -91,8 +94,8 @@ describe('FilterValuePanel — a long field name does not cut the operator (obje
     expect(name.classList).toContain('truncate');
     expect(name.getAttribute('title')).toBe(label);
     const operator = screen.getByTestId('filter-values-operator');
-    expect(operator.classList).toContain('shrink-0');
-    expect(operator.classList).not.toContain('min-w-0');
-    expect(operator.classList).toContain('max-w-[60%]');
+    expect(name.parentElement).toBe(operator.parentElement);
+    expect(name.parentElement!.classList).toContain('grid-cols-[minmax(2rem,1fr)_auto]');
+    expect(operator.className).not.toMatch(/(^|\s)max-w-/);
   });
 });

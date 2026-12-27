@@ -267,7 +267,8 @@ export function useActionModal(dataSource?: any) {
       // node, and `pageKindNode` writes its kind ('record' | 'utility' | …)
       // into `type` and `pageType`.
       // The container that draws the title draws the description under it, and
-      // the page then draws neither. A record page draws none anywhere.
+      // the page then draws neither. A record page keeps none here, though its
+      // own address has it in the header on a wide screen.
       const kind = pageKindNode(page as { type?: string });
       return {
         placement: d.placement ?? 'center',

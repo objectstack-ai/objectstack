@@ -221,6 +221,7 @@ describe('a phone number and an email on the card (objectstack#39768)', () => {
     const line = within(card).getByTestId('grid-card-subtitle');
     expect(line.classList).toContain('text-xs');
     expect(line.classList).toContain('[&_a]:text-[length:inherit]');
+    expect(line.classList).toContain('[&_a]:leading-[inherit]');
     // A link button's round corner clips the foot of a first letter at this size.
     expect(line.classList).toContain('[&_a]:rounded-none');
   });

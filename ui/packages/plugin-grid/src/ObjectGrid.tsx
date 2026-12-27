@@ -5162,6 +5162,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             followsHighlights && '@container',
             // The copy button a phone or email cell shows on hover: a finger
             // never sees it, yet it takes room and the tap (objectstack#39768).
+            // A card drawn on a wide screen has none either: a card is one target.
             '[&_[data-cell-copy]]:hidden',
             (rowOpensRecord !== false || cardSelecting) && 'cursor-pointer hover:bg-accent/50',
             tint.className,
