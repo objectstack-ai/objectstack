@@ -2,8 +2,8 @@
  * Français (fr) — the lazy `grid-import` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/fr.ts`, holding only
- * the `grid.import` group, which `./index.ts` deep-merges into an i18next
- * instance when the import wizard opens.
+ * the `grid.import` and `console.identityImport` groups, which `./index.ts`
+ * deep-merges into an i18next instance when the import wizard opens.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
  *
@@ -230,6 +230,53 @@ const fr = {
       requiredMark: "*",
       required: "Obligatoire",
       invalidType: "{{type}} invalide",
+    },
+  },
+  console: {
+    identityImport: {
+      policyTitle: "Configuration de connexion pour les utilisateurs importés",
+      policy: {
+        auto: "Automatique (recommandé)",
+        invite: "Envoyer des invitations",
+        temporary: "Mots de passe temporaires",
+        none: "Aucun mot de passe (identité seulement)",
+      },
+      policyHint: {
+        auto: "Les utilisateurs joignables reçoivent une invitation (e-mail ou SMS) ; ceux que nous ne pouvons pas joindre reçoivent un mot de passe à usage unique, affiché UNE SEULE FOIS sur l'écran de résultat. Fonctionne avec ou sans service e-mail/SMS.",
+        invite: "Chaque utilisateur créé reçoit un e-mail de définition de mot de passe (ou un SMS d'invitation pour les lignes avec téléphone uniquement). Nécessite un service e-mail/SMS configuré — les lignes injoignables échouent.",
+        temporary: "Pour les déploiements sans e-mail/SMS : chaque utilisateur créé reçoit un mot de passe à usage unique, affiché UNE SEULE FOIS sur l'écran de résultat. La première connexion impose un changement.",
+        none: "Les utilisateurs se connectent d'abord avec un code OTP par téléphone, un lien magique ou un lien de réinitialisation, puis définissent leur propre mot de passe.",
+      },
+      passwordsNote: "Mots de passe temporaires — affichés une seule fois, jamais stockés. Enregistrez-les maintenant ; chaque utilisateur doit changer le sien à la première connexion.",
+      passwordsMore: "Autres entrées omises — utilisez le téléchargement.",
+      positionsHint: "Postes : associez une colonne de noms machine de postes, plusieurs séparés par « ; ». Chacun est attribué comme dans Setup ; un nom inexistant, ou que vous ne pouvez pas attribuer, est signalé sur sa ligne, et l’utilisateur est tout de même créé.",
+      businessUnitHint: "Unité commerciale : associez une colonne contenant le code ou le nom de l’unité commerciale de chaque utilisateur. L’utilisateur la rejoint, et les postes de la ligne y sont occupés. Une unité inexistante, ou à laquelle plusieurs unités correspondent, est signalée sur sa ligne sans attribuer ni l’unité ni les postes, et l’utilisateur est tout de même créé.",
+      managerHint: "Responsable : associez une colonne indiquant le responsable de chaque utilisateur, par adresse e-mail (ou numéro de téléphone si la connexion par téléphone est active). Les responsables sont liés une fois toutes les lignes importées, donc un responsable plus bas dans le fichier compte ; un responsable introuvable, ou qui ne peut pas être lié, est signalé sur sa ligne, et l’utilisateur est tout de même créé.",
+      passwordsDownload: "Télécharger le CSV",
+      deliveryTitle: "Comment chaque utilisateur créé se connecte",
+      delivery: {
+        email: "Invitation par e-mail",
+        sms: "Invitation par SMS",
+        temporary: "Mot de passe à usage unique",
+      },
+      notSavedTitle: "Importé, mais une partie de la ligne n’a pas été enregistrée",
+      notSaved: {
+        fields: "Champs",
+        businessUnit: "Unité commerciale",
+        positions: "Postes",
+        manager: "Responsable",
+        notAllowed: "vous ne pouvez pas le modifier",
+        duplicate: "la valeur est déjà utilisée",
+        notFound: "introuvable",
+        ambiguous: "plusieurs unités commerciales correspondent",
+        switchedOff: "l’unité commerciale est désactivée",
+        membershipEnded: "l’utilisateur en faisait partie et cette appartenance a pris fin ; modifiez son champ « En vigueur jusqu’au » pour l’y remettre",
+        unitNotAssigned: "l’unité commerciale n’a pas été attribuée",
+        heldElsewhere: "déjà occupé dans une autre unité commerciale",
+        heldWithoutUnit: "déjà occupé, sans unité commerciale",
+        unreadable: "la cellule n’a pas pu être lue",
+      },
+      ignoredTitle: "Colonnes que l’import n’a pas enregistrées, et nombre de lignes renseignées",
     },
   },
 };
