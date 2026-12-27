@@ -15,7 +15,7 @@
  * that module built. The two wires are scripted at their fetch seams.
  */
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { AuthProvider } from '../AuthProvider';
@@ -48,10 +48,11 @@ let auth: AuthContextValue;
 
 /** The page a signed-in person has open: an open dialog with something typed. */
 function Page() {
-  auth = useAuth() as AuthContextValue;
+  const value = useAuth() as AuthContextValue;
+  useEffect(() => { auth = value; }, [value]);
   return (
     <div role="dialog">
-      <span data-testid="name">{auth.user?.name}</span>
+      <span data-testid="name">{value.user?.name}</span>
       <input aria-label="secret" defaultValue="" />
     </div>
   );

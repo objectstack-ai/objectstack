@@ -214,7 +214,7 @@ export function AuthProvider({
   const [sessionReadOwed, setSessionReadOwed] = useState(false);
   // The token of the session on screen, for `loadSession` to compare.
   const heldSessionToken = useRef<string | null>(null);
-  heldSessionToken.current = session?.token ?? null;
+  useEffect(() => { heldSessionToken.current = session?.token ?? null; }, [session]);
 
   /**
    * The ONE session loader. Runs on mount (below) and on every later
