@@ -23,6 +23,7 @@
  *   framework-owned, app-independent page for this user (see below).
  */
 
+import type { NavigationItem } from '@object-ui/types';
 import { studioItemPath, studioMetadataItemAddress } from '../views/studio-design/studioAddress.js';
 import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
 
@@ -175,6 +176,60 @@ export function canonicalAppPathname(
   if (current !== segment) return null;
   parts[2] = encodeURIComponent(address);
   return parts.join('/');
+}
+
+/**
+ * `navigation` with every in-app `url` entry that points into `app` written on
+ * the app's one address ({@link appAddressSegment}), at every depth.
+ *
+ * An author writes such a `url` with the app's name (`/apps/setup/system/…`),
+ * while the page it opens is on the package id. The menu matches an entry by
+ * its address, so an entry left on the name is never the current page: its row
+ * is not marked, its group stays closed and its area is not elected
+ * (objectstack#46233). A reader that asks which entry the route addresses reads
+ * the tree this returns; the links it draws then need no redirect either.
+ *
+ * Only the app segment changes. A `url` into another app, a server path and an
+ * external address are kept as written.
+ *
+ * Returns `navigation` itself when nothing changes, and an entry whose own
+ * subtree is untouched keeps its identity.
+ */
+export function navigationOnAppAddress(
+  apps: readonly AppRouteLike[] | null | undefined,
+  app: AppRouteLike | null | undefined,
+  navigation: NavigationItem[],
+): NavigationItem[] {
+  let changed = false;
+  const items = navigation.map((item) => {
+    if (!item || item.type === 'separator') return item;
+    const url = item.type === 'url' ? urlOnAppAddress(apps, app, item.url) : null;
+    const children = Array.isArray(item.children) ? navigationOnAppAddress(apps, app, item.children) : item.children;
+    if (url === null && children === item.children) return item;
+    changed = true;
+    return { ...item, ...(url === null ? {} : { url }), ...(children === item.children ? {} : { children }) } as NavigationItem;
+  });
+  return changed ? items : navigation;
+}
+
+/** `url` on `app`'s one address, or `null` when it is there already or does not point into `app`. */
+function urlOnAppAddress(
+  apps: readonly AppRouteLike[] | null | undefined,
+  app: AppRouteLike | null | undefined,
+  url: unknown,
+): string | null {
+  const segment = typeof url === 'string' ? /^\/apps\/([^/?#]+)/.exec(url)?.[1] : undefined;
+  if (segment === undefined || !app) return null;
+  const path = (url as string).split(/[?#]/, 1)[0];
+  let named: string;
+  try {
+    named = decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+  if (matchAppBySegment(apps, named) !== app) return null;
+  const pathname = canonicalAppPathname(apps, named, path);
+  return pathname === null ? null : pathname + (url as string).slice(path.length);
 }
 
 /**
