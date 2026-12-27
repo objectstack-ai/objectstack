@@ -4635,9 +4635,10 @@ const ObjectSchemaBase = strictObject(
    * `owningCompany: { inheritFrom: ['sales_order', 'contract'] }`. At
    * insert the listed lookups are asked in order, and the first one that is
    * filled and whose record has a company answers; where none does, the company
-   * of the record's owner is taken. An object that declares the list never takes
-   * the company of its `master_detail` master; a detail that declares none does.
-   * A company the write names itself always wins.
+   * of the record that set off the flow or hook that creates it as the system
+   * is taken, then that of the record's owner. An object that declares the list
+   * never takes the company of its `master_detail` master; a detail that
+   * declares none does. A company the write names itself always wins.
    *
    * Read once, at insert: changing a listed lookup afterwards leaves the
    * record's company as it is. No permission reads the company. Each name is a
@@ -4648,7 +4649,8 @@ const ObjectSchemaBase = strictObject(
   owningCompany: OBJECT_OWNING_COMPANY_SCHEMA.optional().describe(
     'Which related records give a new record its company (the platform column `owning_company_id`): '
     + '{ inheritFrom: [\'sales_order\', \'contract\'] } asks these lookups of this object in order, and the first one '
-    + 'that is filled and whose record has a company answers; else the company of the record\'s owner is taken. '
+    + 'that is filled and whose record has a company answers; else, for a record a flow or hook creates as the system, the company of the record that set it off; '
+    + 'else the company of the record\'s owner is taken. '
     + 'For documents made from another document (an invoice from an order). Without it, a master_detail detail '
     + 'takes its master\'s company and any other record its owner\'s; an object that declares it never asks its master. '
     + 'A company the write names wins. Read once, at create; no permission reads it.',
