@@ -48,7 +48,7 @@ export function ParamCallerCheckField({ param, objectName, onChange, disabled, l
         }}
         disabled={disabled}
       />
-      <div className="text-[11px] text-muted-foreground/70">{t('engine.inspector.action.paramCallerCheckHint', locale)}</div>
+      <div className="text-2xs text-muted-foreground/70">{t('engine.inspector.action.paramCallerCheckHint', locale)}</div>
     </div>
   );
 }
