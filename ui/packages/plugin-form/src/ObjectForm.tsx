@@ -31,6 +31,7 @@ import {
 } from './submitRedirectNavigation';
 import { usePermissions } from '@object-ui/permissions';
 import { useComputedDefaultsSource } from './useComputedDefaultsSource';
+import { useFormCompanyField } from './formCompanyField';
 import { sectionPredicateUnsupportedWarning } from './sectionPredicateDiagnostic';
 import {
   warnUnresolvedTopLevelField,
@@ -1257,6 +1258,8 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
 
   // The expression defaults a create shows while it is open (objectstack#44589).
   const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
+  // The company of a new record, as the last field (objectstack#44086).
+  const withCompany = useFormCompanyField(schema, objectSchema);
 
   // The ONE field-gate step every layout draws through (objectui#10612):
   // field-level security plus the ADR-0092 D4 managed-object lock, which this
@@ -1908,7 +1911,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
             schema={{
               type: 'form',
               objectName: schema.objectName,
-              fields: laidOutFields,
+              fields: withCompany(laidOutFields),
               layout: formLayout,
               columns: formColumns,
               ...(fieldContainerClass ? { fieldContainerClass } : {}),
@@ -2068,7 +2071,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   const formSchema: FormSchema = {
     type: 'form',
     objectName: schema.objectName,
-    fields: fieldsWithMobile,
+    fields: withCompany(fieldsWithMobile),
     layout: formLayout,
     columns: autoLayoutResult.columns,
     // See the sections path above: the label is the affordance's own

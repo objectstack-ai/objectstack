@@ -1680,6 +1680,11 @@ async function recordsWithOpenApproval(
  * and at its last one, for the records passed over, so that an approval opened
  * while the block ran ends as well. A delete of one record asks about it alone.
  *
+ * A delete of a flow run's own row (`sys_automation_run`) asks nothing: every
+ * resume of a run deletes one, and only the automation engine writes there.
+ * What this gives up: an approval opened about a run row itself stays open
+ * when that row is deleted. Nothing in the platform opens one.
+ *
  * Known limit: no dispatch says that it is the last. Where another writer took
  * the last record of the filter away first, the second question of the last
  * block is not asked, and an approval opened while that block ran stays.
@@ -1698,7 +1703,8 @@ export function bindRecordDeleteCancelHook(
   logger?: MinimalLogger,
 ): void {
   const registration = {
-    excludeObjects: [...APPROVALS_OWN_OBJECTS],
+    // This hook's own exclusion, beside the tables every approvals hook leaves out.
+    excludeObjects: [...APPROVALS_OWN_OBJECTS, 'sys_automation_run'],
     packageId: APPROVALS_HOOK_PACKAGE,
     priority: 50,
   };
