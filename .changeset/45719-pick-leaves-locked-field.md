@@ -6,7 +6,7 @@
 
 A lookup pick no longer changes a field that `readonlyWhen` locks
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 On an edit form, picking a related record filled every field its `lookupAutofill`
@@ -20,3 +20,5 @@ value, and the save left it out without a word. A pick now leaves such a field a
 - On the form, a field locked by `uiReadonlyWhen` is left alone too, because the form
   leaves it out of the save.
 - A new record and a new line are not judged by `readonlyWhen`, so a pick fills them as before.
+
+New and optional for a widget author: `FieldWidgetComponentProps` takes `isPickTargetLocked`, the form's answer to whether a pick must leave a field alone. Without it a lookup widget fills as before.
