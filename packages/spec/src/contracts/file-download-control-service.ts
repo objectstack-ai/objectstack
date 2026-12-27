@@ -6,7 +6,8 @@
  * Whether an organization keeps people who only view a record from taking a
  * copy of its files (objectstack#46121). Where it does, such a person sees the
  * files on screen, and neither downloads nor prints them. Whoever may edit the
- * record downloads its files as before, and so does the uploader of a file.
+ * record downloads its files as before, and so do the uploader of a file and
+ * the platform administrator.
  *
  * The open edition registers no such service: whoever may read a file may
  * download it, and no door asks anything more. A distribution that offers the

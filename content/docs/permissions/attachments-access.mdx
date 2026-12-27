@@ -467,7 +467,7 @@ without one.
 | Withdraw one's own upload (`DELETE /api/v1/attachments/:id`) | the row's `uploaded_by` is the caller, and the caller reads it; no delete grant | `UNAUTHENTICATED` (401) / `RECORD_NOT_FOUND` (404) / `PERMISSION_DENIED` (403) |
 | Rename (`PATCH /api/v1/attachments/:id`) | the caller reads the attachment, then is its uploader (no edit grant), or holds the edit grant and may edit the parent record | `UNAUTHENTICATED` (401) / `VALIDATION_ERROR` (400) / `RECORD_NOT_FOUND` (404) / `RECORD_NOT_ACCESSIBLE` (403) / `PERMISSION_DENIED` (403) |
 | Download | session + owner-or-parent-read (attachments scope); session only for a file with no parent; none for `acl: 'public_read'` | `AUTH_REQUIRED` (401) / `ATTACHMENT_DOWNLOAD_DENIED` (403) |
-| Download where the organization restricts it ([view on screen only](#view-on-screen-only)) | the same, and edit of the record or being the uploader | `FILE_DOWNLOAD_NOT_PERMITTED` (403) |
+| Download where the organization restricts it ([view on screen only](#view-on-screen-only)) | the same, and edit of the record, being the uploader or the platform administrator; not asked for a file no business record holds | `FILE_DOWNLOAD_NOT_PERMITTED` (403) |
 
 ## See also
 

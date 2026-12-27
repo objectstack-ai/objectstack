@@ -276,11 +276,11 @@ describe('#46121 — view a file without the right to download it', () => {
     });
 
     it('asks for the organization the file belongs to', async () => {
-      const row: any = await engine.findOne('sys_file', { where: { id: F_FIELD }, context: SYS } as any);
+      const row = await engine.findOne('sys_file', { where: { id: F_FIELD }, context: SYS });
       const isRestricted = vi.fn(async () => true);
       restrict(isRestricted);
       await ask('/url', F_FIELD);
-      expect(isRestricted).toHaveBeenCalledWith(row.organization_id ? { organizationId: row.organization_id } : {});
+      expect(isRestricted).toHaveBeenCalledWith(row?.organization_id ? { organizationId: row?.organization_id } : {});
     });
 
     it('fails closed: an unreadable switch, and a right to edit that cannot be judged', async () => {
@@ -295,7 +295,7 @@ describe('#46121 — view a file without the right to download it', () => {
     });
 
     it('refuses a copy of a file the writer may only view, and takes one they may download', async () => {
-      const as = { context: { userId: READER } } as any;
+      const as = { context: { userId: READER } };
       const attach = () => engine.insert('sys_attachment', {
         file_id: F_FIELD, parent_object: 'quote', parent_id: 'q1', file_name: 'a.pdf', mime_type: 'application/pdf', size: 1,
       } as any, as);

@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/service-storage': patch
 '@objectstack/plugin-hono-server': patch
 '@objectstack/mcp': patch
@@ -9,7 +9,7 @@
 feat(storage): an organization can keep people who only view a record from downloading its files
 
 Clause-②: yes
-Metadata-protocol: none
+Metadata-protocol: added
 
 Nothing changes until a distribution registers the `file-download-control` service and an administrator turns the restriction on. The open edition registers none: whoever may read a file may download it, as before.
 

@@ -232,7 +232,7 @@ export const MePermissionsAuthenticatedResponseSchema = lazySchema(() => z.objec
     'True when the caller\'s organization keeps people who only view a record from downloading its files. '
     + 'The console then asks `GET /storage/files/:fileId/url` before it offers a download, since the '
     + 'answer is each file\'s own. Absent when downloads are not restricted, and from the open edition, which offers no '
-    + 'such restriction. It tells the console what to draw; the server decides every download itself.',
+    + 'such restriction. Also true when the setting cannot be read. It tells the console what to draw; the server decides every download itself.',
   ),
   hasSeveralCompanies: z.boolean().optional().describe(
     'Whether the caller\'s organization has two or more business units of kind company, a unit that was switched off '
