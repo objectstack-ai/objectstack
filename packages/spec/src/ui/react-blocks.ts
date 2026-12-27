@@ -239,6 +239,21 @@ export interface ReactBlockDef {
   dataProps?: string[];
   /** React-only props absent from the declarative schema (hand-authored). */
   interactions: ReactInteractionProp[];
+  /**
+   * Bindings of which the block needs AT LEAST ONE, by overlay prop name: the
+   * form of "required" for a block that binds more than one way, where no
+   * single prop can carry the `required` mark. `<ObjectChart>` draws from an
+   * object (`objectName`), from a dataset (`dataset`) or from inline rows
+   * (`data`), and any one of them is a complete binding.
+   *
+   * The publish gate (`validate-react-page-props`) reads this list and refuses
+   * an element that writes none of the names, with the rule and severity of a
+   * missing `required` prop. Declared here, not in the gate, for the reason
+   * `required` is: the index is the contract and the gate derives from it.
+   * None of the names is also marked `required`, which would make the
+   * alternative unreachable (`react-blocks.test.ts` pins both halves).
+   */
+  requiresOneOf?: readonly string[];
 }
 
 // Shared overlays ----------------------------------------------------------
@@ -365,7 +380,7 @@ export const REACT_BLOCKS: ReactBlockDef[] = [
   {
     tag: 'ObjectChart',
     schemaType: 'object-chart',
-    summary: 'Chart over an object’s aggregated data. Bind objectName + aggregate; the axes name the aggregate’s RESULT COLUMNS (see chartAggregateResultKeys).',
+    summary: 'Chart over aggregated data. Bind it one of three ways: objectName + aggregate, where the axes name the aggregate’s RESULT COLUMNS (see chartAggregateResultKeys); dataset + dimensions + values; or inline data.',
     schema: ChartConfigSchema,
     // The spec ChartConfig shape IS the author contract again (#3729): the
     // renderer honors `type`/`xAxis.field`/`yAxis[].field`/`series[].name`
@@ -379,11 +394,31 @@ export const REACT_BLOCKS: ReactBlockDef[] = [
     // reads it back. It is published here as the spec spells it; the internal
     // `chartType` spelling is no longer part of the author contract.
     dataProps: ['type', 'title', 'subtitle', 'description', 'height', 'xAxis', 'yAxis', 'series', 'colors', 'showLegend', 'showDataLabels', 'annotations', 'interaction'],
+    // One of the three is a complete binding, so none carries `required`: the
+    // renderer reads a `dataset` chart and an inline `data` chart with no
+    // `objectName` at all (objectui `ObjectChart`: its fetch asks for
+    // `objectName` OR `dataset`, and a dataset chart drills by the object the
+    // dataset's answer names). With `objectName` marked required, the publish
+    // gate refused both charts unless the author added an object the chart
+    // never read.
+    requiresOneOf: ['objectName', 'dataset', 'data'],
     interactions: [
-      OBJECT_NAME,
+      // NOT the shared OBJECT_NAME, which is `required`: here the object is one
+      // binding of three.
+      { name: 'objectName', type: 'string', kind: 'binding', description: 'The object `aggregate` runs against (server-connected). One of `objectName`, `dataset` or `data` is required.' },
+      // The semantic-layer binding (ADR-0021), in the metadata tier's own
+      // spelling: a chart list view and a dashboard widget select from a
+      // dataset with the same three keys (`ListChartConfigSchema`,
+      // `DashboardWidgetSchema`). Published from the OVERLAY for the reason
+      // written beside `drillDown` below: `dataProps` reads `ChartConfigSchema`,
+      // which a dashboard widget's `chartConfig` parses too, and a widget names
+      // its dataset on the widget, not inside `chartConfig`.
+      { name: 'dataset', type: 'string', kind: 'binding', description: "A dataset to chart, by name, in place of objectName + aggregate, so the chart's numbers match every other surface on that dataset. Select from it with `dimensions` and `values`: the category and the series come from that selection. Needs no `objectName`." },
+      { name: 'dimensions', type: 'string[]', kind: 'binding', description: 'With `dataset`: the names of the dimensions to group by. The first is the category; with exactly one value, a second one splits the series.' },
+      { name: 'values', type: 'string[]', kind: 'binding', description: 'With `dataset`: the names of the measures to plot, one series each.' },
       { name: 'filter', type: 'FilterArray', kind: 'controlled', description: 'ObjectQL filter scoping the data; drive from React state.' },
       { name: 'aggregate', type: "{ field?: string; function: 'count' | 'sum' | 'avg' | 'min' | 'max'; groupBy: string | { field: string; dateGranularity?: 'day' | 'week' | 'month' | 'quarter' | 'year' } }", kind: 'binding', description: 'Aggregation run against objectName. Result rows are keyed by the RAW FIELD NAMES: one column named after groupBy (the category) and one named after field (the value; the literal "count" for a fieldless count). Bind xAxis.field / yAxis[].field / series[].name to those names.' },
-      { name: 'data', type: 'any[]', kind: 'binding', description: 'Static/precomputed data to chart directly instead of binding via objectName + aggregate.' },
+      { name: 'data', type: 'any[]', kind: 'binding', description: 'Static/precomputed rows to chart directly, in place of objectName + aggregate or a dataset.' },
       // #5022 — the segment drill. Published from the OVERLAY, not from
       // `dataProps`, and that placement is the whole point of the issue.
       //
@@ -400,7 +435,7 @@ export const REACT_BLOCKS: ReactBlockDef[] = [
       // drifts from it. `renderType` would flatten the nested object to the
       // useless `'object'` anyway, which is why `aggregate` above is spelled out
       // the same way.
-      { name: 'drillDown', type: "{ enabled?: boolean; filter?: Record<string, unknown>; title?: string; target?: 'drawer' | 'dialog' | 'navigate'; columns?: string[]; maxRows?: number }", kind: 'binding', description: "Click a segment to open the underlying records, filtered by the clicked category (and series, on a dataset chart split by a second dimension), in a drawer (or 'dialog', or 'navigate' to open the object's full list page instead — that arm needs host drill navigation and falls back to the drawer without it). Present = on; {} is enough. Omit `filter` to derive it from the chart's grouping. An authored `filter` or `title` reads ${event.*}. In a `filter` on a chart over an object, or on a split chart, `event.category` is the stored value, `event.categoryLabel` the name on screen. On a split chart `event.series` / `event.seriesLabel` are that pair for the second dimension, and a group with no value gives `{ $null: true }`: `{ buyer: '${event.series}' }` works there, `{ buyer: { $in: ['${event.series}'] } }` does not. A date group gives its bucket key, not a date: on a dataset chart leave `filter` out for it. Declared by ChartDrillDownSchema — NOT a dashboard widget key (a dataset-bound widget drills through the semantic layer instead), and not ReportSchema.drilldown (that is lowercase, boolean, report-only)." },
+      { name: 'drillDown', type: "{ enabled?: boolean; filter?: Record<string, unknown>; title?: string; target?: 'drawer' | 'dialog' | 'navigate'; columns?: string[]; maxRows?: number }", kind: 'binding', description: "Click a segment to open the underlying records, filtered by the clicked category (and series, on a dataset chart split by a second dimension), in a drawer (or 'dialog', or 'navigate' to open the object's full list page instead — that arm needs host drill navigation and falls back to the drawer without it). Present = on; {} is enough. Omit `filter` to derive it from the chart's grouping. An authored `filter` or `title` reads ${event.*}. In a `filter` on a chart over an object, or on a split chart, `event.category` is the stored value, `event.categoryLabel` the name on screen. On a split chart `event.series` / `event.seriesLabel` are that pair for the second dimension, and a group with no value gives `{ $null: true }`: `{ buyer: '${event.series}' }` works there, `{ buyer: { $in: ['${event.series}'] } }` does not. A date grouped by a period longer than a day gives the bucket key, such as `2026-04`, not a date: on a dataset chart leave `filter` out for it. Declared by ChartDrillDownSchema — NOT a dashboard widget key (a dataset-bound widget drills through the semantic layer instead), and not ReportSchema.drilldown (that is lowercase, boolean, report-only)." },
     ],
   },
   // NOTE: `<RecordDetails>` / `<RecordHighlights>` / `<RecordRelatedList>` /

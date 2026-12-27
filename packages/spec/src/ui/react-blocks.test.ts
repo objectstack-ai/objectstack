@@ -17,6 +17,7 @@ import {
   reactBlockTagFor,
 } from './react-blocks';
 import { ComponentPropsMap } from './component.zod';
+import { ListChartConfigSchema } from './view.zod';
 
 /** The prop names a block's spec schema declares, as the contract generator reads them. */
 function schemaPropNames(schema: unknown): string[] {
@@ -225,15 +226,85 @@ describe('REACT_BLOCKS — vocabulary converges on the metadata tier, and the Li
   it('ObjectForm and ObjectChart objectName are NOT converged by this step', () => {
     // ObjectForm: objectui#2890 Scope B says its spec counterpart is "not 1:1"
     // and wants an audit before any swap. ObjectChart: chart.zod.ts's own
-    // guidance declares the `objectName` PROP the sanctioned react binding —
-    // the metadata tier binds charts through a dashboard `dataset`, a
-    // different mechanism, so there is no metadata-tier spelling to adopt.
-    // Extending the convergence to either is a new ruling, not a drive-by.
+    // guidance declares the `objectName` PROP the sanctioned react binding of
+    // an object-bound chart, and nothing replaces it there. Extending the
+    // convergence to either is a new ruling, not a drive-by.
+    //
+    // What moved on ObjectChart is not the spelling but the `required` mark:
+    // the block also binds a dataset or inline rows, so `objectName` is one
+    // alternative of `requiresOneOf` (pinned in the describe below) and no
+    // longer required by itself. It is still published and still not deprecated.
+    const form = REACT_BLOCKS.find((x) => x.tag === 'ObjectForm')!.interactions.find((i) => i.name === 'objectName')!;
+    expect(form.required, '<ObjectForm> objectName stays required').toBe(true);
     for (const tag of ['ObjectForm', 'ObjectChart']) {
       const b = REACT_BLOCKS.find((x) => x.tag === tag)!;
-      const objectName = b.interactions.find((i) => i.name === 'objectName')!;
-      expect(objectName.required, `<${tag}> objectName stays required`).toBe(true);
-      expect(objectName.deprecated, `<${tag}> objectName is not deprecated`).toBeUndefined();
+      const objectName = b.interactions.find((i) => i.name === 'objectName');
+      expect(objectName, `<${tag}> objectName stays published`).toBeTruthy();
+      expect(objectName!.deprecated, `<${tag}> objectName is not deprecated`).toBeUndefined();
+    }
+  });
+});
+
+/**
+ * A block that binds more than one way. `<ObjectChart>` reads its rows from an
+ * object (`objectName` + `aggregate`), from a dataset (`dataset` +
+ * `dimensions` + `values`) or from inline `data`, and the index used to mark
+ * `objectName` required and declare no dataset prop at all: the publish gate
+ * refused a dataset chart and an inline-data chart unless the author added an
+ * object the chart never read, while the `drillDown` row already described
+ * what a click does "on a dataset chart".
+ *
+ * `requiresOneOf` is the index's form of "required" for such a block, and the
+ * publish gate reads it. These pins hold the declaration to the two things
+ * that would make it a lie: a name that is no prop of the block, and a name
+ * that is also `required`, which would leave the alternative unreachable.
+ */
+describe('REACT_BLOCKS — a block bound more than one way names its alternatives', () => {
+  it('every requiresOneOf name is an overlay prop of its block, and none is also required', () => {
+    for (const b of REACT_BLOCKS) {
+      if (!b.requiresOneOf) continue;
+      expect(b.requiresOneOf.length, `<${b.tag}> one name is no alternative: mark it required instead`).toBeGreaterThan(1);
+      expect(new Set(b.requiresOneOf).size, `<${b.tag}> requiresOneOf repeats a name`).toBe(b.requiresOneOf.length);
+      for (const name of b.requiresOneOf) {
+        const prop = b.interactions.find((i) => i.name === name);
+        expect(prop, `<${b.tag}> requiresOneOf names "${name}", which is no overlay prop of the block`).toBeTruthy();
+        expect(prop!.required, `<${b.tag}> "${name}" is an alternative and required at once`).toBeFalsy();
+        expect(prop!.deprecated, `<${b.tag}> "${name}" is an alternative and deprecated at once`).toBeUndefined();
+      }
+    }
+  });
+
+  it('ObjectChart binds an object, a dataset or inline rows, and requires no single one', () => {
+    const chart = REACT_BLOCKS.find((b) => b.tag === 'ObjectChart')!;
+    expect(chart.requiresOneOf).toEqual(['objectName', 'dataset', 'data']);
+    expect(chart.interactions.filter((i) => i.required).map((i) => i.name)).toEqual([]);
+    // CONTROL: the mark the alternatives replace is still what a block with
+    // one binding carries, so the loop above has something to be told apart from.
+    const form = REACT_BLOCKS.find((b) => b.tag === 'ObjectForm')!;
+    expect(form.requiresOneOf).toBeUndefined();
+    expect(form.interactions.filter((i) => i.required).map((i) => i.name)).toEqual(['objectName']);
+  });
+
+  it('ObjectChart publishes the dataset binding in the metadata tier\'s own three keys', () => {
+    // A chart list view selects from a dataset with `dataset` + `dimensions` +
+    // `values` (`ListChartConfigSchema`), and so does a dashboard widget. The
+    // react tier takes the same spelling: a second one would be the alias the
+    // ListView retirement above removed.
+    const chart = REACT_BLOCKS.find((b) => b.tag === 'ObjectChart')!;
+    const published = new Map(chart.interactions.map((i) => [i.name, i]));
+    const metadataKeys = new Set(schemaPropNames(ListChartConfigSchema));
+    for (const name of ['dataset', 'dimensions', 'values']) {
+      expect(metadataKeys.has(name), `control: the list chart config declares ${name}`).toBe(true);
+      expect(published.get(name)?.kind, `<ObjectChart> ${name}`).toBe('binding');
+    }
+    expect(published.get('dataset')!.type).toBe('string');
+    expect(published.get('dimensions')!.type).toBe('string[]');
+    expect(published.get('values')!.type).toBe('string[]');
+    // From the overlay, never `dataProps`: that channel is `ChartConfigSchema`,
+    // which a dashboard widget's `chartConfig` parses too, and a widget names
+    // its dataset beside `chartConfig`, not inside it.
+    for (const name of ['dataset', 'dimensions', 'values']) {
+      expect(chart.dataProps ?? []).not.toContain(name);
     }
   });
 });
