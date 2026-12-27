@@ -84,3 +84,18 @@ export function inForceOwnAction(
   if (declaredOverrideBase(inForce) !== packageId) return inForce;
   return withBaseActionGates(copied ? shipped().find(isThisAction) : entry, inForce);
 }
+
+/**
+ * `action`, bound to an object that does not carry it itself, with the gates of
+ * the action it is the declared override of ({@link withBaseActionGates}), read
+ * from `shipped`; else `action`.
+ */
+export function withShippedActionGates(action: any, shipped: () => readonly any[]): any {
+  const packageId = action?._packageId;
+  if (typeof packageId !== 'string' || declaredOverrideBase(action) !== packageId) return action;
+  const owner = standaloneActionOwnerKey(action);
+  return withBaseActionGates(
+    shipped().find((each) => each.name === action.name && each._packageId === packageId && standaloneActionOwnerKey(each) === owner),
+    action,
+  );
+}

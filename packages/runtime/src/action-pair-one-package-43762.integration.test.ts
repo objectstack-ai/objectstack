@@ -588,9 +588,8 @@ describe('[ADR-0146 D9] a declared customization is the action in force wherever
         { pkg: KIT, pair: CUSTOM, ns: 'kit', name: 'kit_none', on: NONE },
         { pkg: PLAIN, pair: CUSTOM, ns: 'plain', name: 'plain_bound', on: 'plain_x' },
     ] as const;
-    const COPIED = BOUND.filter(({ name }) => name === 'shop_bound' || name === 'kit_bound');
     type Bound = typeof BOUND[number];
-    const stacked = (id: string, ns: string, type: 'app' | 'module', version = '1.0.0', gates: Record<string, unknown> = {}): any => {
+    const stacked = (id: string, ns: string, type: 'app' | 'module', version: string, gates: Record<string, unknown>): any => {
         const { manifest, ...rest } = JSON.parse(JSON.stringify(defineStack({
             manifest: { id, name: ns, namespace: ns, version, type, ...(type === 'module' ? { dependencies: { [HOST]: '*' } } : {}) },
             objects: [objectOf(`${ns}_x`)],
@@ -598,9 +597,9 @@ describe('[ADR-0146 D9] a declared customization is the action in force wherever
         } as any)));
         return { ...manifest, ...rest };
     };
-    const packages = (): any[] => [
-        stacked(APP, 'shop', 'app'), stacked(KIT, 'kit', 'module'),
-        { id: PLAIN, name: 'plain', namespace: 'plain', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' }, objects: [objectOf('plain_x')], actions: [script('plain_bound', { on: 'plain_x', asks: false }, 'shipped')] },
+    const packages = (version = '1.0.0', gates: Record<string, unknown> = {}): any[] => [
+        stacked(APP, 'shop', 'app', version, gates), stacked(KIT, 'kit', 'module', version, gates),
+        { id: PLAIN, name: 'plain', namespace: 'plain', version, type: 'module', dependencies: { [HOST]: '*' }, objects: [objectOf('plain_x')], actions: [{ ...script('plain_bound', { on: 'plain_x', asks: false }, 'shipped'), ...gates }] },
     ];
 
     const priorHome = process.env.OS_HOME;
@@ -701,9 +700,8 @@ describe('[ADR-0146 D9] a declared customization is the action in force wherever
 
         it('a permission its base asks for from a later version on is still asked for on the object', async () => {
             const at = await customized(environmentId, 'installed');
-            const gates = { requiredPermissions: [LATER] };
-            await install(at, [stacked(APP, 'shop', 'app', '2.0.0', gates), stacked(KIT, 'kit', 'module', '2.0.0', gates)]);
-            for (const each of COPIED) {
+            await install(at, packages('2.0.0', { requiredPermissions: [LATER] }));
+            for (const each of BOUND.filter(({ on }) => on !== NONE)) {
                 expect(await doors(at, each, MEMBER), each.name).toEqual(five(REFUSED));
                 expect(await doors(at, each, HOLDER), each.name).toEqual(five(REFUSED));
                 expect(await doors(at, each, SECOND_HOLDER), each.name).toEqual(five('custom'));

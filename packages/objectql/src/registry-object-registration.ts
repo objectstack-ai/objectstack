@@ -63,7 +63,7 @@ import { applyProtection } from '@objectstack/spec/shared';
 import { isCustomerLayerPackage } from '@objectstack/spec/kernel';
 import { newFoldedRuleLedger, noteFoldedRules, packageRuleHoldersOf, rememberValidationRuleProvenance, reportHeldPairRules } from './registry-pair-validation-rules.js';
 import { isObjectLessActionKey, standaloneActionOwnerKey } from './action-governance.js';
-import { inForceOwnAction } from './registry-own-action-override.js';
+import { inForceOwnAction, withShippedActionGates } from './registry-own-action-override.js';
 import { recordCurrencyFollowRefusal, recordCurrencySummaryRefusal } from './record-currency-aggregate-door.js';
 import { recordUnitSummaryRefusal } from './record-unit-aggregate-door.js';
 import type { RecordCurrencyFollowRefusedError } from './record-currency-aggregate-door.js';
@@ -1297,7 +1297,7 @@ export class ObjectRegistrationFacet {
       if (standaloneActionOwnerKey(action) !== objectName || present.has(action.name)) continue;
       if (served && this.isActionWithheldByDisabledPackage(action)) continue;
       present.add(action.name);
-      fresh.push(action);
+      fresh.push(served ? withShippedActionGates(action, () => this.boundCodeActions()) : action);
     }
     if (fresh.length === 0 && kept.length === base.length && kept.every((action, i) => action === base[i])) return body;
     // The object's own actions keep their served order, untouched; the

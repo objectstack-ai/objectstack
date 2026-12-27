@@ -693,6 +693,14 @@ describe('[ADR-0146 D2/D9] a declared customization stands where the object carr
         expect(own(engine.registry.getArtifactItem('object', 'crm_a'))).toEqual(['far shipped']);
     });
 
+    it('on an object that does not carry the action itself, it keeps what its base asks for too', async () => {
+        const { engine } = await hostWith([]);
+        engine.registerApp({ id: PKG, name: 'crm', namespace: 'crm', objects: [{ name: 'crm_a', label: 'A', fields: {} }], actions: [url('far', { objectName: 'crm_a', requiredPermissions: ['a', 'b'] })] } as any);
+        customize(engine, 'far', { requiredPermissions: ['b', 'c'] });
+        expect(entry(engine, 'far')).toMatchObject({ label: 'far customized', requiredPermissions: ['b', 'c', 'a'] });
+        expect((engine.registry.getArtifactItem('object', 'crm_a') as any).actions).toMatchObject([{ label: 'far shipped', requiredPermissions: ['a', 'b'] }]);
+    });
+
     it('withheld with the package it launches into, it leaves the object, and the shipped entry does not come back in its place', async () => {
         const { engine } = await hostWith([
             shipping(PKG, 'crm', [url('go')]),
