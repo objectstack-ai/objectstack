@@ -56,10 +56,10 @@
 import * as React from 'react';
 import {
   Button,
-  cn,
   Dialog,
   DialogDescription,
   DialogTitle,
+  FileTypeIcon,
   MobileDialogContent,
   useIsMobile,
 } from '@object-ui/components';
@@ -187,29 +187,11 @@ const DEFAULT_COPY: Record<string, string> = {
   'fields.image.counter': '{{current}} / {{total}}',
 };
 
-/** The type mark: the file's extension on the colour people know it by. */
-const BADGE_COLORS: Record<string, string> = {
-  pdf: 'bg-red-700',
-  doc: 'bg-blue-700',
-  docx: 'bg-blue-700',
-  xls: 'bg-green-700',
-  xlsx: 'bg-green-700',
-  csv: 'bg-green-700',
-  ppt: 'bg-orange-700',
-  pptx: 'bg-orange-700',
-};
-
-function FileBadge({ name }: { name: string }) {
-  const ext = extensionOf(name);
+/** The type mark: the icon the attachment rows and file fields draw too. */
+function FileBadge({ name, mimeType }: { name: string; mimeType?: string }) {
   return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        'flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg text-[10px] font-bold uppercase text-white',
-        BADGE_COLORS[ext] ?? 'bg-slate-600',
-      )}
-    >
-      {ext ? ext.slice(0, 4) : <FileX className="size-4" />}
+    <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+      <FileTypeIcon mimeType={mimeType} name={name} className="size-5" />
     </span>
   );
 }
@@ -975,7 +957,7 @@ export function FilePreviewDialog({
         data-testid="file-preview-dialog"
       >
         <header className="flex h-14 shrink-0 items-center gap-1 border-b pe-13 ps-3 sm:h-16 sm:ps-4">
-          <FileBadge name={file.name} />
+          <FileBadge name={file.name} mimeType={file.mimeType} />
           <div className="min-w-0 flex-1 px-2">
             <DialogTitle className="truncate text-sm font-semibold leading-5" title={file.name}>
               {file.name || t('fields.filePreview.title')}
