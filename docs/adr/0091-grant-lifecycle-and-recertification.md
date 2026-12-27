@@ -2,7 +2,7 @@
 
 **Status**: Accepted
   · **Amended** (2026-10-14, [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D3/D13): `sys_position_permission_set`, which D1 and the non-goals leave undated, and the `sys_position` row L2 adds `delegatable` to, are retired by #15204 stage 8 (`66949b7729`, 2026-10-13); a position's sets and its `delegatable` flag are its metadata-registry definition. D1's dated assignment rows stand.
-  · **Amended** (2026-12-27, [#44458](https://github.com/objectstack-ai/objectstack/pull/44458), adopted by the merge of this note): D2's "no background job is required for correctness" holds for what a request resolves. The records a sharing rule gave through a dated assignment follow the date in a background pass. See the note under D2.
+  · **Amended** (2026-12-27, [#44458](https://github.com/objectstack-ai/objectstack/pull/44458), adopted by the merge of this note): D2's "no background job is required for correctness" holds for what a request resolves. A sharing rule's stored grants follow a passed date in a background pass where they are stored per person. See the note under D2.
 - **Date:** 2026-07-09 (proposed) · 2026-07-10 (accepted)
 - **Deciders:** jack@objectstack.ai
 - **Relates to:** ADR-0090 (Permission Model v2 — named follow-up #1), ADR-0057 (assignment tables), ADR-0049 (no unenforced security properties), ADR-0016 (open-core boundary)
@@ -105,10 +105,11 @@ expired-but-present row as a dedicated contributor state ("held until
 2026-08-01 — expired"), so "why did access disappear" is self-answering.
 
 > **Note (2026-12-27, PR [#44458](https://github.com/objectstack-ai/objectstack/pull/44458)) — a sharing
-> rule's stored grants follow a passed date in a background pass.** This section decides what a request
-> resolves: positions, directly assigned permission sets and delegated scopes end at the instant, with no job.
-> That stands. A sharing rule's grants are not resolved per request. They are stored (`sys_record_share`), and
-> where they are stored per person, nothing is written when a date passes that would move them.
+> rule's stored grants follow a passed date in a background pass where they are stored per person.** This
+> section decides what a request resolves: positions, directly assigned permission sets and delegated scopes
+> end at the instant, with no job. That stands. A sharing rule's grants are not resolved per request. They are
+> stored (`sys_record_share`), and where they are stored per person, nothing is written when a date passes that
+> would move them.
 >
 > - **What follows later.** For a rule that names a position, or a queue holding a position or a business unit,
 >   a period that ends or begins reaches those grants when the pass over passed dates runs: every five minutes
@@ -119,12 +120,16 @@ expired-but-present row as a dedicated contributor state ("held until
 > - **A rule that names a business unit** follows at the instant where its grant is one row for the unit
 >   ([ADR-0170](./0170-a-rules-grant-to-a-business-unit-is-one-row-matched-to-the-callers-units-at-read-time.md),
 >   PR [#45993](https://github.com/objectstack-ai/objectstack/pull/45993)): the membership is read when access is
->   judged. A database that still stores that grant per person follows in the pass.
+>   judged. A deployment that stores that grant per person follows in the pass. Where a deployment stores
+>   one row for the unit, a row per person can remain while such a rule is moved, or while a server of an earlier
+>   release runs beside it. That row can admit a person whose membership ended, until no such server runs and the
+>   rule's own pass has removed it (ADR-0170 D7).
 > - **When a run is missed or fails.** The next run takes the same dates again, so the access follows then. A
 >   scheduled run that left people behind or could not finish is `failed` in the job's run history, and one that
 >   ended because the server was stopping is `degraded` (PR [#45787](https://github.com/objectstack-ai/objectstack/pull/45787)).
 > - **A write does not wait for the pass.** Ending an assignment or a membership early, moving its end into the
->   past or deleting the row ends the access before the write returns.
+>   past or deleting the row ends the access before the write returns. For a rule that names a business unit
+>   this is not promised inside the window of ADR-0170 D7.
 > - **Without the job service** the pass runs after each start only, and the log says so at the start.
 >
 > The sentence "no background job is required for correctness", and the same claim in the TL;DR, are read with
