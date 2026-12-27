@@ -143,26 +143,32 @@ for (const cell of DIALECT_CELLS) {
         expect(await ids()).toEqual(['kept']);
       });
 
-      it('until it is open it holds nobody back, and what others wrote by then is not undone with it', async () => {
+      it('until it is open others write beside it and are not undone with it; from then on they wait', async () => {
+        let whileUnopened: string[] | undefined;
+        let later!: Promise<unknown>;
         await caught(late(trx, async (sp) => {
-          await outside(() => insert('beside'));
-          expect(steps()).toEqual([]);
+          await outside(() => insert('before it opened'));
+          whileUnopened = steps();
+          await insert('mine', sp);
+          later = outside(() => insert('while it was open'));
           await insert('taken again', sp);
         }));
+        await later;
+        expect(whileUnopened).toEqual([]);
         await driver.commit(trx);
-        expect(await ids()).toEqual(['beside']);
+        expect(await ids()).toEqual(['before it opened', 'while it was open']);
       });
 
-      it('once it is open, what others write waits for its end', async () => {
-        let beside!: Promise<unknown>;
-        await caught(late(trx, async (sp) => {
-          await insert('mine', sp);
-          beside = outside(() => insert('beside'));
-          await insert('taken again', sp);
+      it('a refusal met by the one around it while it is not open is that one\'s', async () => {
+        const outcome = await caught(late(trx, async (outer) => {
+          await insert('mine', outer);
+          const inOuter = AsyncLocalStorage.snapshot();
+          await late(outer, async () => { await caught(inOuter(() => insert('taken again', outer))); });
         }));
-        await beside;
+        expect((outcome as { [SAVEPOINT_UNDONE]?: unknown } | undefined)?.[SAVEPOINT_UNDONE]).toBe(abortsOnRefusal ? true : undefined);
+        await insert('after');
         await driver.commit(trx);
-        expect(await ids()).toEqual(['beside']);
+        expect(await ids()).toEqual(abortsOnRefusal ? ['after'] : ['after', 'mine']);
       });
 
       it('bodies asked for together run one at a time, also when none sends', async () => {
