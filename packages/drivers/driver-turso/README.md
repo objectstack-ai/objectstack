@@ -336,6 +336,14 @@ Answered in remote mode, differently from local mode:
   `IDataDriver` contract reads as "cannot say": remote schema sync does not
   count the tables it creates.
 
+### Storage checks after a remote schema sync
+
+After a remote schema sync the driver checks how the stored dates, times, json and
+booleans are spelled, so that filters on those columns can use an index. The checks read
+each table whole, and the sync waits for them. `storageChecksDelayMs: 15_000` runs them
+that long after the sync has answered instead, for a host whose first visitor waits for
+the sync. Answers are the same before and after them.
+
 ### Auto-Detection
 
 Transport mode is automatically detected from the URL:
