@@ -202,15 +202,6 @@ export interface ListedPackageSummary {
   manifest: Readonly<Partial<PackageSummaryManifest>>;
   /** objectstack#40333 — the row's served `admittedTypes` ({@link PkgEntry.admittedTypes}); absent on a package that restricts no type. */
   admittedTypes?: readonly string[];
-}
-
-/**
- * [objectstack#28240] One row of `GET /api/v1/packages` as the package-closure
- * walk reads it: the manifest whole (its `dependencies` are what the walk
- * follows), plus the name and writability the object picker shows beside it.
- */
-export interface ListedPackageManifest extends ListedPackageSummary {
-  manifest: ListedPackageSummary['manifest'] & Record<string, unknown>;
   /**
    * objectstack#37454 — the row's `enabled`, as served (the installed
    * package's switch, turned in Setup → Packages); absent when the row
@@ -220,6 +211,15 @@ export interface ListedPackageManifest extends ListedPackageSummary {
   enabled?: boolean;
   /** objectstack#37454 — the row's served `source` (`code`, `marketplace`, `authored`), read as is; absent when not a string. */
   source?: string;
+}
+
+/**
+ * [objectstack#28240] One row of `GET /api/v1/packages` as the package-closure
+ * walk reads it: the manifest whole (its `dependencies` are what the walk
+ * follows), plus the name and writability the object picker shows beside it.
+ */
+export interface ListedPackageManifest extends ListedPackageSummary {
+  manifest: ListedPackageSummary['manifest'] & Record<string, unknown>;
 }
 
 /**

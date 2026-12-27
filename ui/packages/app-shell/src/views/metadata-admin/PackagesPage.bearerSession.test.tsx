@@ -28,6 +28,9 @@ import { PackagesPage, type InstalledPackageRow } from './PackagesPage';
 import '@objectstack/formula';
 import '@objectstack/lint';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 const TOKEN = 'stored-session-token';
 const MARKET: InstalledPackageRow = {

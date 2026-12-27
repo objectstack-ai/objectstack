@@ -37,6 +37,9 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 import { PackagesPage, type InstalledPackageRow } from './PackagesPage';
 import { t } from './i18n';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 const ACTIONS = t('engine.packages.col.actions', 'en');
 

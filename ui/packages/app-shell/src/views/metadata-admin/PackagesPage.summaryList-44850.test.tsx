@@ -13,7 +13,7 @@
 
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
@@ -208,7 +208,7 @@ describe('the detail sheet reads its package\'s manifest whole (objectstack#4485
         : whole(OTHER),
     );
     render(sheetOf(OTHER));
-    expect(await screen.findByTestId('pkg-detail-manifest-unread')).toHaveTextContent('The registry is restarting.');
+    await waitFor(() => expect(screen.getByTestId('pkg-detail-manifest-unread')).toHaveTextContent('The registry is restarting.'));
     expect(screen.queryByTestId('pkg-detail-description-reading')).toBeNull();
 
     refuse = false;
@@ -226,9 +226,12 @@ describe('the detail sheet reads its package\'s manifest whole (objectstack#4485
     view.rerender(sheetOf(OTHER));
     expect(await screen.findByText(describeOf('com.acme.desk'))).toBeInTheDocument();
 
-    late.release(whole(APP));
-    await waitFor(() => expect(manifestReads('com.acme.desk')).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const landed = whole(APP);
+    late.release(landed);
+    await waitFor(() => expect(landed.bodyUsed).toBe(true));
+    // The body is in memory: what the page does with it is done when act has flushed.
+    await act(async () => {});
+    expect(manifestReads('com.acme.desk')).toHaveLength(1);
     expect(screen.getByText(describeOf('com.acme.desk'))).toBeInTheDocument();
     expect(screen.queryByText(describeOf('com.acme.crm'))).toBeNull();
   });
@@ -236,7 +239,7 @@ describe('the detail sheet reads its package\'s manifest whole (objectstack#4485
   it('a closed sheet reads nothing', async () => {
     await serve();
     render(sheetOf(OTHER, false));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await act(async () => {});
     expect(manifestReads('com.acme.desk')).toEqual([]);
   });
 });

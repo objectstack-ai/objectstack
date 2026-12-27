@@ -44,6 +44,9 @@ import '@objectstack/formula';
 import '@objectstack/lint';
 import { t, tFormat } from './i18n';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 // Each fixture is a row as objectstack serves it since objectstack#24010: the
 // door that registered the package states `source`, beside `writable`.

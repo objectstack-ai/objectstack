@@ -40,6 +40,9 @@ import { PackageDetailSheet, PackagesPage, type InstalledPackageRow } from './Pa
 import type { PackageSource } from './packageSource';
 import { t, tFormat } from './i18n';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 // A row as objectstack serves it since objectstack#24010: `source` (the door
 // that registered it) beside `writable` (what an org may do to it).

@@ -45,6 +45,9 @@ import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-c
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
 // Resident before any case, so the zh rows below read synchronously.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 await loadStudioCatalogue('zh');
 
 const CODE: InstalledPackageRow = {

@@ -31,6 +31,8 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { t } from './i18n';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/formula-return';
 
 const CODE: InstalledPackageRow = {
   manifest: { id: 'com.acme.code', name: 'Code App', version: '1.0.0', scope: 'project' },
