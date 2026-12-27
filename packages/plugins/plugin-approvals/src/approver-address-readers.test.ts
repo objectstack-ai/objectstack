@@ -182,6 +182,10 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: 'the slots it adds, new slate against old',
   },
+  'approval-service/approver-reresolution.ts · lookUpAgain · pending.filter((slot) => !stay.includes(slot))': {
+    role: 'slot-vs-slot',
+    why: '[ADR-0105 D9] the slate less the slots an entry naming another organization left',
+  },
   'approval-service/platform-slot-reach.ts · platformSlotReach · approver: PLATFORM_ADMIN_ADDRESS': {
     role: 'slot-vs-slot',
     why: 'the pending index read for the ONE fixed platform slot (ruling 7626577500): no caller identity is '
@@ -338,7 +342,7 @@ const TYPE_VALUE_TEMPLATES: Readonly<Record<string, { role: TemplateRole; why: s
     role: 'not-a-slot',
     why: 'a per_group group key (#3266), never written to a slate',
   },
-  'approval-service/approver-reresolution.ts · specsOf · `${group}:${value}`': {
+  'approval-service/cross-organization-slots.ts · approversOf · `${group}:${value}`': {
     role: 'not-a-slot',
     why: 'the per_group group key `expandApprovers` gives an expression\'s value, never written to a slate',
   },

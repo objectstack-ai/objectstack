@@ -5,9 +5,10 @@
  * to the holders the record's company leads to, on a real engine (ObjectQL over
  * in-memory SQLite) with the shipped business-unit objects.
  *
- * Three parts: which holders each record's company leads to; the doors at a slot
- * that names the position itself; and the steps that were pending when the second
- * company started to count.
+ * Four parts: which holders each record's company leads to; the doors at a slot
+ * that names the position itself; the steps that were pending when the second
+ * company started to count; and the entries that name another organization, which
+ * the companies of this one change nothing for.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -66,6 +67,7 @@ async function boot(units: Unit[], posts: Record<string, Array<[user: string, un
   await engine.init();
   for (const def of [
     objectDef('sys_user', ['name', 'email']),
+    { ...objectDef('sys_organization', ['name', 'slug', 'parent_organization_id']), systemFields: { tenant: false } },
     objectDef('sys_member', ['user_id', 'organization_id', 'role', 'valid_until']),
     objectDef('sys_user_position', ['user_id', 'position', 'organization_id', 'business_unit_id']),
     objectDef('sys_user_permission_set', ['user_id', 'permission_set', 'organization_id']),
@@ -90,6 +92,9 @@ async function boot(units: Unit[], posts: Record<string, Array<[user: string, un
   };
   const unit = ([id, kind, parent]: Unit) =>
     insert('sys_business_unit', { id, name: id, kind, parent_business_unit_id: parent, active: true });
+  // The organization under test is a plant of a group.
+  await engine.insert('sys_organization', { id: 'org_g', name: 'Group', slug: 'group' }, SYS);
+  await engine.insert('sys_organization', { id: ORG, name: 'Plant', slug: 'plant', parent_organization_id: 'org_g' }, SYS);
   for (const u of units) await unit(u);
   for (const user of ['u_sub', 'u_hand', 'u_named']) await person(user);
   await person('u_boss', 'owner');
@@ -103,7 +108,7 @@ async function boot(units: Unit[], posts: Record<string, Array<[user: string, un
   const errors: any[] = [];
   const emits: any[] = [];
   const svc = new ApprovalService({
-    engine: engine as any,
+    engine: engine as any, tenancyPosture: () => 'group',
     logger: { info() {}, warn() {}, debug() {}, error: (...args: any[]) => { errors.push(args); } } as any,
   });
   svc.attachMessaging({ emit: async (event: any) => { emits.push(event); } } as any);
@@ -397,5 +402,87 @@ describe('the steps pending when the second company starts to count', () => {
     expect(rig.errors).toHaveLength(1);
     expect(await rig.lookUp()).toEqual({ resolved: 1, changed: 1, failed: 0 });
     expect((await rig.stored(request.id)).slate).toEqual(['m_b']);
+  });
+});
+
+describe('an entry that names another organization', () => {
+  const approve = { decision: 'approve' } as any;
+  const NAMED = { type: 'user', value: 'u_named' };
+  const GROUPS = (organization = '$root', value = 'mgr') => ({ type: 'position', value, organization });
+  const inA = as('m_a', ['mgr']);
+  const inB = as('m_b', ['mgr']);
+
+  it('⭐ the slot it leaves is every holder\'s: listed, counted and decided as with one company', async () => {
+    const rig = await boot(GROUP, { mgr: [['m_a', 'deptA'], ['m_b', 'coB'], ['m_top', 'grp']], only_a: [['m_a', 'deptA']] });
+    const finds = vi.spyOn((rig.engine as any).getDriverForObject('crm_deal'), 'find');
+    const counted = async () => {
+      finds.mockClear();
+      const count = await rig.svc.countRequests({ status: 'pending', approverId: ['m_a', 'position:mgr'] }, inA);
+      return { count, reads: finds.mock.calls.length };
+    };
+    const cases: Array<[string, any[], Record<string, unknown>?]> = [
+      ['slug', [NAMED, GROUPS('group')]],
+      ['symbol', [NAMED, GROUPS()]],
+      ['expression', [NAMED, { type: 'expression', value: "['mgr']", resolveAs: 'position', organization: '$parent' }]],
+      ['fallback', POSITION('nobody'), { onEmptyApprovers: 'fallback', fallbackApprovers: [NAMED, GROUPS()] }],
+      // Its own organization's entry asks B's manager; the slot is the other entry's.
+      ['beside its own', [...POSITION('mgr'), GROUPS()]],
+    ];
+    const ids: string[] = [];
+    let one: Awaited<ReturnType<typeof counted>> | undefined;
+    for (const [key, approvers, extra] of cases) {
+      const request = await rig.open(key, 'coB', approvers, extra);
+      ids.push(request.id);
+      expect((await rig.stored(request.id)).slate, key).toEqual(['position:mgr', key === 'beside its own' ? 'm_b' : 'u_named'].sort());
+      one ??= (await counted(), await counted());
+    }
+    expect(await rig.seen(inA)).toEqual([...ids].sort());
+    // …for the reads one request takes: the pages, not the requests.
+    expect(await counted()).toEqual({ count: ids.length, reads: one!.reads });
+
+    await rig.svc.comment(ids[0]!, { comment: 'seen' } as any, inA);
+    await rig.svc.reassign(ids[1]!, { to: 'u_hand' } as any, inA);
+    expect((await rig.stored(ids[1]!)).slate).toEqual(['u_hand', 'u_named']);
+    for (const id of [ids[0]!, ...ids.slice(2)]) {
+      expect((await rig.svc.getRequest(id, inA) as any).viewer.can_act).toBe(true);
+      expect((await rig.svc.decide(id, approve, inA)).request.status).toBe('approved');
+      expect(await rig.actions(id, 'approve')).toMatchObject([{ actor_id: 'm_a', acted_as: 'position:mgr' }]);
+      expect(await rig.svc.getRequest(id, as('m_top', ['mgr']))).not.toBeNull();
+    }
+
+    // The organization named by its own slug is no other one: the record's company decides.
+    const own = await rig.open('own', 'coB', [NAMED, GROUPS('plant', 'only_a')]);
+    expect((await rig.stored(own.id)).slate).toEqual(['position:only_a', 'u_named']);
+    expect(await rig.svc.getRequest(own.id, as('m_a', ['only_a']))).toBeNull();
+  });
+
+  it('a slot handed to the position by hand goes by the record\'s company, on such a step too', async () => {
+    const rig = await boot(GROUP, { mgr: [['m_a', 'deptA'], ['m_b', 'coB']] });
+    await rig.insert('sys_user_position', { user_id: 'u_named', position: 'mgr', organization_id: 'org_g' });
+    const request = await rig.open('d1', 'coB', [GROUPS()]);
+    expect((await rig.stored(request.id)).slate).toEqual(['u_named']);
+    await rig.svc.reassign(request.id, { to: 'position:mgr' } as any, as('u_named'));
+    expect(await rig.seen(inA)).toEqual([]);
+    await expect(rig.svc.decide(request.id, approve, inA)).rejects.toThrow(/^(FORBIDDEN|REQUEST_NOT_FOUND)/);
+    expect(await rig.seen(inB)).toEqual([request.id]);
+    expect((await rig.svc.decide(request.id, approve, inB)).request.status).toBe('approved');
+  });
+
+  it('⭐ the second company takes off nobody it asked, and leaves the slot it left', async () => {
+    const rig = await boot(ONE, { mgr: [['m_a', 'deptA'], ['m_b', 'coB']], only_a: [['a_only', 'deptA']] });
+    const post: any = await rig.insert('sys_user_position', { user_id: 'u_named', position: 'mgr', organization_id: 'org_g' });
+    const only = await rig.open('d1', 'coB', [GROUPS()]);
+    const both = await rig.open('d2', 'coB', [...POSITION('mgr'), GROUPS()]);
+    const slot = await rig.open('d3', 'coB', [...POSITION('only_a'), GROUPS('$root', 'dir')]);
+    await rig.post('dir', 'm_a', 'deptA');
+    // They stay with the request they were asked on, their post in the group lost since.
+    await rig.engine.delete('sys_user_position', { where: { id: post.id }, ...SYS } as any);
+    await rig.engine.update('sys_business_unit', { id: 'coA', kind: 'company' }, SYS);
+    expect(await rig.lookUp()).toMatchObject({ failed: 0 });
+    expect((await rig.stored(only.id)).slate).toEqual(['u_named']);
+    expect((await rig.stored(both.id)).slate).toEqual(['m_b', 'u_named']);
+    // Nobody is left of its own organization's entry: the administrators, beside the slot.
+    expect((await rig.stored(slot.id)).slate).toEqual(['position:dir', 'u_boss']);
+    expect((await rig.svc.decide(slot.id, approve, as('m_a', ['dir']))).request.status).toBe('approved');
   });
 });

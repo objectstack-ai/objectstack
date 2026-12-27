@@ -24,6 +24,7 @@ import { addressedPosition, readsAsPlatformAdminAddress } from '../approver-addr
 import {
   ApproverCompanyLevels, companyOf, groupedBy, recordCompanies, type ApprovalSubject, type HeldPlace, type ReadRows,
 } from './approver-company-levels.js';
+import { organizationsElsewhere, slotsLeftElsewhere } from './cross-organization-slots.js';
 import type { ApprovalEngine, ApprovalServiceOptions, ApproverQueueSource } from './options.js';
 import {
   type ApproverDirectoryUnreadableError,
@@ -601,8 +602,9 @@ export class ApproverHolders {
    * opened, or where a hand-off addressed one. In an organization with several
    * companies it is open to the people the position is looked up to for the
    * request's record now, and to no other holder. With fewer than two companies
-   * it is open to every holder, and nothing but the companies is read. A failed
-   * read throws.
+   * it is open to every holder, and nothing but the companies is read. So is the
+   * slot an entry naming another organization left (ADR-0105 D9), however many
+   * companies there are ({@link slotsLeftElsewhere}). A failed read throws.
    */
   async positionSlotsOpenTo<Slot extends { readonly request: any; readonly position: string }>(
     userId: string, slots: readonly Slot[],
@@ -614,7 +616,10 @@ export class ApproverHolders {
         open.push(...inOrganization);
         continue;
       }
-      for (const [object, ofObject] of groupedBy(inOrganization, ({ request }) => String(request.object_name))) {
+      const elsewhere = await this.positionSlotsLeftElsewhere(organizationId, inOrganization);
+      open.push(...elsewhere);
+      const byCompany = inOrganization.filter((slot) => !elsewhere.has(slot));
+      for (const [object, ofObject] of groupedBy(byCompany, ({ request }) => String(request.object_name))) {
         const companies = await this.recordCompanies(object, ofObject.map(({ request }) => String(request.record_id)));
         const alike = groupedBy(ofObject, ({ request, position }) => JSON.stringify([position, companies.get(String(request.record_id)) ?? null]));
         for (const [key, same] of alike) {
@@ -625,6 +630,18 @@ export class ApproverHolders {
       }
     }
     return open;
+  }
+
+  /** [ADR-0105 D9] Of `slots`, those an entry naming another organization left ({@link slotsLeftElsewhere}). */
+  positionSlotsLeftElsewhere<Slot extends { readonly request: any; readonly position: string }>(
+    organizationId: string, slots: readonly Slot[],
+  ): Promise<ReadonlySet<Slot>> {
+    return slotsLeftElsewhere(this.readRows, organizationId, slots);
+  }
+
+  /** [ADR-0105 D9] Those of `named` that are not `organizationId` ({@link organizationsElsewhere}). */
+  organizationsElsewhere(organizationId: string, named: readonly string[]): Promise<ReadonlySet<string>> {
+    return organizationsElsewhere(this.readRows, organizationId, named);
   }
 
   /**

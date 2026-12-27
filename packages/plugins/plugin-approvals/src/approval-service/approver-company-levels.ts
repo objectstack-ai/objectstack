@@ -100,7 +100,8 @@ export interface HeldPlace {
   readonly unit: string;
 }
 
-function chunksOf<T>(items: readonly T[]): T[][] {
+/** `items` in reads of at most {@link IN_CHUNK} ids. */
+export function chunksOf<T>(items: readonly T[]): T[][] {
   const chunks: T[][] = [];
   for (let at = 0; at < items.length; at += IN_CHUNK) chunks.push(items.slice(at, at + IN_CHUNK));
   return chunks;

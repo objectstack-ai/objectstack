@@ -9387,7 +9387,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * them, less those reached only by the address of a position `caller` holds
    * and may not take there. In an organization with several companies such a
    * slot is for the people the position is looked up to for the record
-   * ({@link ApproverHolders.positionSlotsOpenTo}); with fewer, for every holder.
+   * ({@link ApproverHolders.positionSlotsOpenTo}); with fewer, or where an entry
+   * naming another organization left it, for every holder.
    */
   private async requestsAt(
     rows: readonly { request_id?: unknown; organization_id?: unknown; slot: string }[], caller: ActingCaller | null,
@@ -9409,7 +9410,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const requests = new Map<string, any>();
       for (let at = 0; at < wanted.length; at += 500) {
         const found = await this.engine.find('sys_approval_request', {
-          where: { id: { $in: wanted.slice(at, at + 500) } }, fields: ['id', 'organization_id', 'object_name', 'record_id'],
+          where: { id: { $in: wanted.slice(at, at + 500) } }, fields: ['id', 'organization_id', 'object_name', 'record_id', 'node_config_json'],
           limit: 500, context: SYSTEM_CTX,
         });
         for (const request of found ?? []) requests.set(String(request.id), request);
