@@ -1,0 +1,67 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0150 D4, ruling 6902014292] A save naming no package of an action a
+ * package ships only inside its object's `actions`, on that object.
+ *
+ * An action is keyed by its object and its name. Where a package ships an
+ * action on a key, the package's action is the one served and run there, and a
+ * row stored with no package on that key is never served
+ * ({@link ProtocolHost.declinesStoredRow}). A package ships an action as an
+ * item, or inside its own object's `actions`. For an item, the save door
+ * already refuses the write (`403 NOT_OVERRIDABLE`, the sealed-item refusal);
+ * for an action shipped inside the object no item holds the name, so the save
+ * answered `200` and stored a row that nothing serves or runs.
+ *
+ * Here the save is refused with the code, the status and the opening sentence
+ * the item case reads, judged by the same predicate the reads judge the stored
+ * row by, so a save is refused exactly when the row it would write is not
+ * served. The rest of the sentence says what works for such an action: an
+ * action of one's own under a new name, or the switch. A declared override is
+ * not offered: it replaces a package's action item, and this package ships
+ * none of the name.
+ */
+
+import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
+import { managedItemSealedSentence, regimeCDeclaredSaveSentence } from './packaged-base-regime.js';
+import { canonicalMetaType } from './protocol-meta-type-schema.js';
+import type { ProtocolHost } from './protocol-host.js';
+
+/** The save this refusal judges: its type, its name, the package it names and the body it sends. */
+export interface EmbeddedActionSaveRequest {
+    readonly type: string;
+    readonly name: string;
+    readonly packageId?: string | null;
+    readonly item?: unknown;
+}
+
+/**
+ * The refusal of a save naming no package whose action body is bound to an
+ * object whose shipped definition carries an action of the name, or
+ * `undefined` for every other save. An action a package ships as an item is
+ * not judged here: the sealed-item refusal has answered it before.
+ */
+export function embeddedActionSaveRefusal(
+    host: Pick<ProtocolHost, 'declinesStoredRow' | 'isArtifactBacked' | 'shippedArtifactsOf'>,
+    request: EmbeddedActionSaveRequest,
+): (Error & { code: 'NOT_OVERRIDABLE'; status: 403 }) | undefined {
+    if (canonicalMetaType(request.type) !== 'action') return undefined;
+    if (typeof request.packageId === 'string' && request.packageId !== '') return undefined;
+    const body = request.item;
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) return undefined;
+    const object = boundObjectOf(body);
+    if (object === undefined || host.isArtifactBacked('action', request.name)) return undefined;
+    // The row this save writes, as the reads judge it.
+    if (!host.declinesStoredRow('action', request.name, { type: 'action', package_id: null, metadata: body })) return undefined;
+    const shipper = host.shippedArtifactsOf('object', object)
+        .map((artifact) => (artifact as { _packageId?: unknown })._packageId)
+        .find((id): id is string => typeof id === 'string' && id !== '');
+    const where = shipper === undefined ? `inside object '${object}'` : `inside object '${object}' of '${shipper}'`;
+    const sentence = regimeCDeclaredSaveSentence('action', request.name,
+        `It ships ${where}, which no override replaces: save your own under a new name to customize it`)
+        ?? managedItemSealedSentence('action', request.name, 'save');
+    const err = new Error(sentence) as Error & { code: 'NOT_OVERRIDABLE'; status: 403 };
+    err.code = 'NOT_OVERRIDABLE';
+    err.status = 403;
+    return err;
+}

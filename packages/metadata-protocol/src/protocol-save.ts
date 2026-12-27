@@ -98,6 +98,7 @@ import { reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import { heldNameCreateRefusal, isHeldNameExemptWrite } from './protocol-held-name.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { embeddedActionSaveRefusal } from './protocol-embedded-action-seal.js';
 import { packagelessCreateRefusal } from './protocol-packageless-create.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { saveRegistryQuestion } from './registry-question.js';
@@ -791,6 +792,12 @@ export class ProtocolSaveFacet {
         // the pair's own row: the sealed refusal judges the base's managed
         // item, so it does not apply to it.
         if (!declaredOverride) host.refusePackagedBaseOverride(request);
+        // [ADR-0150 D4] …and an action the package ships only inside its
+        // object's `actions`, on that object: no item holds the name, so the
+        // door above does not judge it, and the row would be served nowhere
+        // ({@link embeddedActionSaveRefusal}).
+        const embeddedAction = embeddedActionSaveRefusal(host, request);
+        if (embeddedAction) throw embeddedAction;
 
         // ADR-0010 L3 — per-item lock. Artifact `_lock` (or persisted
         // overlay `_lock`) blocks save independent of the L1 type-level
