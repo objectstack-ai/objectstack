@@ -258,15 +258,17 @@ class ActionDefinitionReadFault extends Error {
  *
  * One sentence for both, so it has to be true of both: it says what the caller
  * can run, never that the declaration is missing, and names each case only as
- * a possibility, with its remedy. What is wrong with an undeclared handler is
- * told to the app's author by the startup inventory (`[action-governance]`,
- * ADR-0110 D5).
+ * a possibility. "For example": an action is also not shown where the caller's
+ * access to an `objectOverride` param's object cannot be determined. What is
+ * wrong with an undeclared handler is told to the app's author by the startup
+ * inventory (`[action-governance]`, ADR-0110 D5).
  */
 function undeclaredActionRefusal(actionName: string, objectName: string): ActionRefusal {
     return {
         message:
             `There is no action '${actionName}' on '${objectName}' that you can run. ` +
-            `It may name a field that you may not read, or it may not be declared: an app declares it with ` +
+            `It may not be shown to you, for example because it names a field that you may not read, ` +
+            `or it may not be declared: an app declares it with ` +
             `\`defineAction({ name: '${actionName}', … })\`, or registers the handler under a ` +
             `declared action's \`target\`.`,
         status: 404,
