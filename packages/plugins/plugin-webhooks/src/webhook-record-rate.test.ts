@@ -255,11 +255,15 @@ describe('a notice that waits for its count', () => {
         type: 'data.record.updated', object: 'probe_task', timestamp: at(second), payload: { recordId, organizationId: 'org_a' },
     });
 
+    type Count = { options: unknown; answer: (rows: unknown[]) => void };
     async function start() {
-        const counts: Array<{ query: any; options: any; answer: (rows: unknown[]) => void }> = [];
+        const counts: Count[] = [];
+        return { counts, ...await startOver((options) => new Promise((answer) => { counts.push({ options, answer }); })) };
+    }
+    async function startOver(count: (options: unknown) => Promise<unknown[]>) {
         const engine = {
-            find: (object: string, query: unknown, options: unknown) => (object === 'sys_http_delivery'
-                ? new Promise<unknown[]>((answer) => { counts.push({ query, options, answer }); })
+            find: (object: string, _query: unknown, options: unknown) => (object === 'sys_http_delivery'
+                ? count(options)
                 : Promise.resolve([{
                     id: 'wh_1', name: 'first', object_name: 'probe_task', url: 'https://receiver.example/hook',
                     triggers: ['update', 'bulk_update'], active: true, organization_id: 'org_a',
@@ -272,7 +276,7 @@ describe('a notice that waits for its count', () => {
             refreshIntervalMs: 0, logger: { info() {}, error() {}, debug() {}, warn: (m: string) => { warned.push(m); } } as never,
         });
         await enqueuer.start();
-        return { counts, realtime, enqueued, warned, enqueuer };
+        return { realtime, enqueued, warned, enqueuer };
     }
     const order = (enqueued: EnqueueHttpInput[]) => enqueued.map((i) => (i.payload as { recordId?: string }).recordId ?? 'bulk');
     const turn = () => new Promise((r) => setTimeout(r, 10));
