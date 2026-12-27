@@ -410,8 +410,9 @@ fail-closed case).
 >   `os migrate record-depth` gains this comparison with #46190 (today the report assumes a resolver): where no
 >   resolver was registered, "before" is the person's own records. The customer runs the new version's command, which
 >   only reads, against the old database before the new version serves. The first boot names the sets.
-> - One narrowing at the same upgrade, announced beside it: with the guards, a manager who shares no organization with
->   the person is refused. Links of that kind that exist stay and are named in the log.
+> - One small narrowing at the same upgrade, announced beside it: two people who share no organization cannot be
+>   manager and report. The administrator's page and the imports refuse that today; with the guard, seed data and code
+>   that writes the column directly are refused too. Links of that kind that exist stay and are named in the log.
 
 ---
 

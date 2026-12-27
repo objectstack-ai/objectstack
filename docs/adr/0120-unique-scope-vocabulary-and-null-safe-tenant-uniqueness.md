@@ -530,6 +530,13 @@ field-level `unique` and `IndexSchema.unique`:
 > fixture of the acceptance tests: the key reads no posture, so a posture flip still emits no drift. Import matching
 > on such a field counts the company too. That is
 > [#44091](https://github.com/objectstack-ai/objectstack/issues/44091) and is not decided here.
+>
+> **Note of the same date: MongoDB later.** The paragraph above lets the spec accept the word only when all three
+> drivers enforce it. This one part is proposed anew: the SQL and memory drivers enforce the word in that wave, and
+> the MongoDB driver refuses it, because no live MongoDB server could be reached to prove its index. There an object
+> that declares `'company'` is not served: every read and write of it is refused with a sentence that says why. No
+> unique goes unenforced in silence. [#46239](https://github.com/objectstack-ai/objectstack/issues/46239) lifts the
+> refusal after a live run.
 
 Why not silently flip bare `true` to mean `'organization'` after conversion: external
 examples, old snippets, and AI training corpora still carry bare `true` with
