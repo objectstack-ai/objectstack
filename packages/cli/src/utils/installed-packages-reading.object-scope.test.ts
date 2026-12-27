@@ -11,6 +11,11 @@
 
 import { describe, expect, it } from 'vitest';
 import { refuseObjectOutOfReach } from './installed-packages-reading.js';
+// Pay the first transform of these dist-resolved workspace deps at MODULE LOAD: the
+// source under test reaches them through dynamic `import()`s (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
 
 const COMPOSED = { installedPackages: { reading: { ledger: '/ledger', read: [{ id: 'com.example.crm', version: '1.0.0' }], notRead: [] } } };
 

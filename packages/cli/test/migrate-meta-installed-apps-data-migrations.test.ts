@@ -21,6 +21,21 @@ import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { FILE_REFERENCES_MIGRATION_ID, VALUE_SHAPES_MIGRATION_ID } from '@objectstack/spec/system';
 import MigrateMeta from '../src/commands/migrate/meta.js';
+// Pay the first transform of these dist-resolved workspace deps at MODULE LOAD: the
+// source under test reaches them through dynamic `import()`s (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-automation';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/service-storage';
 
 const CLI_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
 const RUN_TIMEOUT = 60_000;
