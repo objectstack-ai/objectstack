@@ -24,6 +24,7 @@ import { useAuth } from '../useAuth';
 import { createAuthClient, TokenStorage } from '../createAuthClient';
 import { createAuthenticatedFetch } from '../createAuthenticatedFetch';
 import { ActiveOrganizationStorage, SessionUserScope } from '../ActiveOrganizationStorage';
+import { notifyActiveOrganizationMayHaveMoved } from '../organization-change-events';
 import type { AuthContextValue } from '../AuthContext';
 
 const AUTH_URL = 'http://localhost/api/v1/auth';
@@ -40,6 +41,14 @@ const offline = async (): Promise<Response> => { throw new TypeError('Failed to 
 const status = (code: number) => async () => json({ message: 'no' }, code);
 const portalPage = async () =>
   new Response('<!doctype html><p>Join this network</p>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+
+const binaryPage = async () =>
+  new Response('<html/>', { status: 200, headers: { 'Content-Type': 'application/xhtml+xml' } });
+/** No answer, and no error either: only the reader's own time limit ends it. */
+const hangs = () => new Promise<Response>(() => {});
+const abortOf = (signal?: AbortSignal | null) => new Promise<never>((_resolve, reject) => {
+  signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+});
 
 /** What `get-session` answers next. */
 let answer: () => Promise<Response>;
@@ -63,13 +72,13 @@ async function pass(ms = 0) {
 }
 
 /** Sign Ada in, open her page and type into it. */
-async function openPage() {
-  answer = sessionOf(ADA);
+async function openPage(session = sessionOf(ADA)) {
+  answer = session;
   const client = createAuthClient({
     baseURL: AUTH_URL,
-    fetchFn: (async (input: RequestInfo | URL) => {
+    fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
-      if (path.endsWith('/get-session')) { sessionReads += 1; return answer(); }
+      if (path.endsWith('/get-session')) { sessionReads += 1; return Promise.race([answer(), abortOf(init?.signal)]); }
       if (path.endsWith('/organization/list')) return json(ORGS);
       if (path.endsWith('/organization/set-active')) return json(ORGS[1], 200, { 'set-auth-token': 'tok-u_1.switched' });
       return json(null);
@@ -90,6 +99,13 @@ async function openPage() {
 /** One data call answers a token (Ada's own, renewed), so the provider reads the session again. */
 async function renewToken(token = 'tok-u_1.renewed') {
   vi.stubGlobal('fetch', vi.fn(async () => json({}, 200, { 'set-auth-token': token })));
+  await act(async () => { await createAuthenticatedFetch()('/api/v1/data/project'); });
+  await pass();
+}
+
+/** One data call answers `401`, so the provider checks that the session still lives. */
+async function refusedCall() {
+  vi.stubGlobal('fetch', vi.fn(status(401)));
   await act(async () => { await createAuthenticatedFetch()('/api/v1/data/project'); });
   await pass();
 }
@@ -132,6 +148,7 @@ describe('a session read that nobody answered (objectstack#46346)', () => {
       ['a 503', status(503)],
       ['a 429', status(429)],
       ['a page in place of JSON, a network\'s own sign-in page (200)', portalPage],
+      ['the same page under a content type read as a Blob (200)', binaryPage],
     ])('on a renewed token: %s', async (_name, unanswered) => {
       await openPage();
       answer = unanswered;
@@ -148,6 +165,18 @@ describe('a session read that nobody answered (objectstack#46346)', () => {
       expectSamePage();
     });
 
+    it('with a session held by its cookie alone, no token stored', async () => {
+      TokenStorage.clear();
+      await openPage(async () => json({ user: ADA, session: { id: 's', activeOrganizationId: 'org_1' } }));
+      expect(TokenStorage.get()).toBeNull();
+      answer = offline;
+      await act(async () => { await auth.refreshSession(); });
+      expectSamePage();
+      answer = status(401);
+      await pass(1_000);
+      expectSignedOut();
+    });
+
     it('on a switch of organization', async () => {
       await openPage();
       answer = offline;
@@ -162,6 +191,7 @@ describe('a session read that nobody answered (objectstack#46346)', () => {
     it.each([
       ['no session (200, null)', async () => json(null)],
       ['no session (200, a body that names no user)', async () => json({})],
+      ['no session (200, a user without a session)', async () => json({ user: ADA })],
       ['revoked or expired (401)', status(401)],
       ['refused, a banned account among them (403)', status(403)],
     ])('%s', async (_name, ended) => {
@@ -283,16 +313,95 @@ describe('a session read that nobody answered (objectstack#46346)', () => {
       expect(sessionReads).toBe(2);
     });
 
-    it('one read at a time', async () => {
+    it('`focus` starts the waits over, from the shortest', async () => {
       await openPage();
       answer = offline;
       await renewToken();
-      answer = () => new Promise<Response>(() => {});
+      await pass(20_000); // the next one would be at 45 s
+      expect(sessionReads).toBe(5);
+      await act(async () => { window.dispatchEvent(new Event('focus')); });
+      await pass();
+      expect(sessionReads).toBe(6);
+      await pass(1_000);
+      expect(sessionReads).toBe(7);
+    });
+
+    it('a read that hangs is given up after ten seconds, and asked again', async () => {
+      await openPage();
+      answer = hangs;
+      await renewToken();
+      await pass(9_999);
+      expect(sessionReads).toBe(1);
+      await pass(1);
       await pass(1_000);
       expect(sessionReads).toBe(2);
-      await act(async () => { window.dispatchEvent(new Event('focus')); });
       await pass(300_000);
+      expect(sessionReads).toBeGreaterThan(8);
+      expectSamePage();
+      answer = status(401);
+      await pass(40_000);
+      expectSignedOut();
+    });
+
+    it('one read at a time: `focus` waits for a read that hangs, then asks', async () => {
+      await openPage();
+      answer = offline;
+      await renewToken();
+      await pass(14_000);
+      expect(sessionReads).toBe(4);
+      answer = hangs;
+      await pass(1_000);
+      expect(sessionReads).toBe(5);
+      answer = status(401);
+      await act(async () => { window.dispatchEvent(new Event('focus')); });
+      await pass(9_999);
+      expect(sessionReads).toBe(5);
+      expectSamePage();
+      await pass(1);
+      await pass(1_000);
+      expect(sessionReads).toBeGreaterThan(5);
+      expectSignedOut();
+    });
+
+    it('a call refused with `401` after a read that hung ends the session at once', async () => {
+      await openPage();
+      answer = offline;
+      await renewToken();
+      answer = hangs;
+      await pass(12_000); // asked at 1 s, given up at 11 s, the next is at 13 s
       expect(sessionReads).toBe(2);
+      answer = status(401);
+      expectSamePage();
+      await refusedCall();
+      expectSignedOut();
+    });
+
+    it('a check after a `401` that hangs does not hold back the next one', async () => {
+      await openPage();
+      answer = hangs;
+      await refusedCall();
+      await pass(10_000);
+      answer = status(401);
+      expectSamePage();
+      await refusedCall();
+      expectSignedOut();
+    });
+
+    it.each([
+      ['for a moved organization', () => { notifyActiveOrganizationMayHaveMoved(); }],
+      ['after a password change', () => { void auth.changePassword('old', 'new', { revokeOtherSessions: true }); }],
+    ])('a read %s that hangs does not end the asking', async (_name, start) => {
+      await openPage();
+      answer = offline;
+      await renewToken();
+      answer = hangs;
+      await act(async () => { start(); });
+      answer = status(401);
+      await pass(9_000);
+      expect(sessionReads).toBe(2);
+      expectSamePage();
+      await pass(3_000);
+      expectSignedOut();
     });
 
     it('leaving the page (unmount) ends the asking', async () => {

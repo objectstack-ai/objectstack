@@ -220,14 +220,15 @@ to `/login?redirect=<current page>`). A `403`, a `404`, an unanswered re-check
 or a `401` with no session held changes nothing.
 
 The provider also reads the session again when the stored token is renewed, and
-on `refreshSession()`. A read that nobody answered (a network failure, a `5xx`,
-`408` or `429`, or a page in place of JSON) keeps the person signed in on the
-same page. The provider then asks again by itself, within seconds at first and
-then about every 30 seconds, and at once when the network comes back or the
-window is focused, until the server answers. That answer decides. If the stored
-token is of another session by then (an impersonation started or stopped), an
-unanswered read signs out on screen, because the page may belong to somebody
-else.
+on `refreshSession()`. A read that nobody answered (a network failure, no answer
+within 10 seconds, a `5xx`, `408` or `429`, or a page in place of JSON) keeps the
+person signed in on the same page. The provider then asks again by itself,
+within seconds at first and then about every 30 seconds, until the server
+answers. When the network comes back or the window is focused it asks at once,
+or as soon as a read that is already running ends. The answer decides. If
+nobody answers and the stored token is of another session (an impersonation
+started or stopped, for example), the provider signs out on screen, because the
+page may belong to somebody else.
 
 ### Browser storage at sign-out
 

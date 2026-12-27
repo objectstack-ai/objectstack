@@ -964,10 +964,11 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       try {
         const res = await betterAuth.getSession(signal ? { fetchOptions: { signal } } : undefined);
         if (!res.error) {
-          const body = res.data as { user?: unknown; session?: unknown } | string | null;
-          if (typeof body === 'string') {
-            // A 200 that is not JSON came from something in between (a proxy, a
-            // network's own sign-in page), so this server has not answered.
+          const body = res.data as { user?: unknown; session?: unknown } | null;
+          if (body && Object.getPrototypeOf(body) !== Object.prototype) {
+            // A 200 that is not JSON (text, or a Blob, by its content type)
+            // came from something in between (a proxy, a network's own sign-in
+            // page), so this server has not answered.
             answered = false;
             faulted = true;
           } else if (body?.user && body.session) {

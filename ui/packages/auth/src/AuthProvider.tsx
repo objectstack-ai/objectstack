@@ -8,7 +8,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { authGateEvents } from './auth-gate-events.js';
-import { readBootSession } from './bootSession.js';
+import { readBootSession, readSessionInTime } from './bootSession.js';
 import { sessionEndEvents } from './session-end-events.js';
 import { keepSameUser, useServerOrganizationAdoption } from './useServerOrganizationAdoption.js';
 import { useOrganizationDetailsFollow } from './useOrganizationDetailsFollow.js';
@@ -230,7 +230,8 @@ export function AuthProvider({
    * that cannot answer yet, it keeps asking and `isLoading` stays up, so the
    * loading frame shows and not the sign-in page (objectstack#43338).
    *
-   * After boot, a read the server could not answer changes nothing on screen:
+   * After boot, a read the server could not answer, or not in time
+   * (`readSessionInTime`), changes nothing on screen:
    * it is not a sign-out (objectstack#46346). It is owed, and asked again. The
    * exception is a stored token of another session: it may be another person's,
    * and the page must not go on under the first one's name.
@@ -240,7 +241,7 @@ export function AuthProvider({
     try {
       const result = atBoot
         ? await readBootSession(client, () => isCancelled?.() ?? false)
-        : await client.getSession();
+        : await readSessionInTime(client);
       if (isCancelled?.()) return;
       if (!result && !atBoot && sessionReadWasUnjudged(client) && sendsAsHeldSession(heldSessionToken.current)) {
         setSessionReadOwed(true);
@@ -360,7 +361,7 @@ export function AuthProvider({
       sessionEndCheckInFlight.current = true;
       void (async () => {
         try {
-          const result = await client.getSession();
+          const result = await readSessionInTime(client);
           if (cancelled || result || sessionReadWasInconclusive(client)) return;
           setUser(null);
           setSession(null);
@@ -790,7 +791,7 @@ export function AuthProvider({
       if (!keepOrgId) return;
       try {
         await client.setActiveOrganization(keepOrgId);
-        const reading = await client.getSession();
+        const reading = await readSessionInTime(client);
         if (reading && sessionLoadGeneration.current === generation) setSession(reading.session);
         sessionLoadInFlight.current = false;
       } catch {

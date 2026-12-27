@@ -12,6 +12,9 @@ import { TokenStorage } from './createAuthClient.js';
 /** The wait before each next read; the last one repeats. */
 const OWED_READ_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 30_000] as const;
 
+/** How soon to look again when another session read is running. */
+const RUNNING_READ_RECHECK_MS = 1_000;
+
 /**
  * A wait moved by up to a quarter either way, so the tabs an outage left
  * waiting do not all ask in the same second.
@@ -54,8 +57,9 @@ export interface OwedSessionReadOptions {
  * A read nobody answered leaves the person signed in on screen, but the
  * question stays open: the session may have ended. So the read is made again
  * after {@link OWED_READ_DELAYS_MS}, for as long as nobody answers, and at once
- * when the network comes back or the window is focused. The first answer
- * decides, the way any session read does.
+ * when the network comes back or the window is focused. A read that is running
+ * then is waited for first; each has a time limit (`readSessionInTime`). The
+ * first answer decides, the way any session read does.
  */
 export function useOwedSessionRead({
   owed,
@@ -69,18 +73,19 @@ export function useOwedSessionRead({
     let cancelled = false;
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const arm = () => {
+    const askIn = (delay: number) => {
       clearTimeout(timer);
-      const delay = OWED_READ_DELAYS_MS[Math.min(tries, OWED_READ_DELAYS_MS.length - 1)];
-      tries += 1;
       timer = setTimeout(ask, withJitter(delay));
+    };
+    const arm = () => {
+      askIn(OWED_READ_DELAYS_MS[Math.min(tries, OWED_READ_DELAYS_MS.length - 1)]);
+      tries += 1;
     };
     const ask = () => {
       if (sessionLoadInFlight.current) {
-        arm();
+        askIn(RUNNING_READ_RECHECK_MS);
         return;
       }
-      clearTimeout(timer);
       const generation = sessionLoadGeneration.current;
       void readSession(() => cancelled || sessionLoadGeneration.current !== generation).then(() => {
         // An answer lowers `owed`, and the cleanup below ends this.
