@@ -7,7 +7,7 @@
 
 feat(storage): a file that an old version of an attachment names is kept, and read by whoever reads the record
 
-Clause-②: yes (widening)
+Clause-②: yes
 Metadata-protocol: none
 
 This prepares attachment versions. Nothing writes a version yet, so upgrading changes nothing for existing attachments and there is nothing to migrate.
