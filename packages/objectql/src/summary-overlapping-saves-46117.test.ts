@@ -45,7 +45,9 @@ function makeDatabase() {
     async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; },
     async find(object: string, ast: any) {
       if (object === 'line' || object === 'task') { await pause.read?.(object); reads.push(object); }
-      return [...rowsOf(object).values()].filter((row) => matches(row, ast?.where)).map((row) => ({ ...row }));
+      const rows = [...rowsOf(object).values()].filter((row) => matches(row, ast?.where));
+      const page = typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
+      return page.map((row) => ({ ...row }));
     },
     async findOne(object: string, ast: any) {
       const row = [...rowsOf(object).values()].find((one) => matches(one, ast?.where));
