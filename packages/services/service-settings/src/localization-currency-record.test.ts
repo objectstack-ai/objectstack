@@ -14,9 +14,10 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { LiteKernel, ObjectKernel } from '@objectstack/core';
+import { LiteKernel, ObjectKernel, resolveLocalizationContext } from '@objectstack/core';
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { ObjectQL, applyDriverQueryInMemory } from '@objectstack/objectql';
+import { SysOrganization } from '@objectstack/platform-objects/identity';
 import { SysExchangeRate, SysPlatformSetting, SysSecret, SysSetting } from '@objectstack/platform-objects/system';
 import { SettingsServicePlugin } from './settings-service-plugin.js';
 import type { SettingsService } from './settings-service.js';
@@ -47,7 +48,7 @@ const INVOICE = {
 };
 
 /** One database: a driver of plain Maps, read through the engine's own in-memory query reading. */
-function database(opts: { recorded?: Record<string, string>; rates?: Array<[string, number, (string | null)?]>; invoices?: boolean } = {}) {
+function database(opts: { recorded?: Record<string, string>; rates?: Array<[string, number, (string | null)?]>; invoices?: boolean; organizations?: string[] } = {}) {
   const store = new Map<string, Map<string, Row>>();
   const rowsOf = (o: string) => {
     let rows = store.get(o);
@@ -96,10 +97,11 @@ function database(opts: { recorded?: Record<string, string>; rates?: Array<[stri
   for (const [currency, rate, organization_id] of opts.rates ?? []) {
     rowsOf(EXCHANGE_RATE_OBJECT).set(`rate_${currency}`, { id: `rate_${currency}`, currency, rate, effective_date: '2025-01-01', organization_id: organization_id ?? null });
   }
+  for (const id of opts.organizations ?? []) rowsOf('sys_organization').set(id, { id, name: id, slug: id });
   const recordOf = (key = homeCurrencyRecordKey(null)) =>
     [...rowsOf('sys_platform_setting').values()].find((r) => r.namespace === HOME_CURRENCY_RECORD_NAMESPACE && r.key === key)?.value;
   const records = () => [...rowsOf('sys_platform_setting').values()].filter((r) => r.namespace === HOME_CURRENCY_RECORD_NAMESPACE).length;
-  return { driver, rowsOf, recordOf, records, invoices: opts.invoices ?? true };
+  return { driver, rowsOf, recordOf, records, invoices: opts.invoices ?? true, organizations: opts.organizations !== undefined };
 }
 type Db = ReturnType<typeof database>;
 
@@ -115,6 +117,7 @@ class EnginePlugin implements Plugin {
     this.engine.registerDriver(this.db.driver, true);
     await this.engine.init();
     for (const o of [SysSetting, SysPlatformSetting, SysSecret, SysExchangeRate]) this.engine.registry.registerObject(o as any, 'test');
+    if (this.db.organizations) this.engine.registry.registerObject(SysOrganization as any, 'test');
     if (this.db.invoices) this.engine.registry.registerObject(INVOICE as any, 'test');
     this.engine.setHomeLocalizationResolver(async (organizationId) => {
       const settings = ctx.getService<SettingsService>('settings');
@@ -162,13 +165,21 @@ function settingsPlugin(env: Record<string, string>, extra: { runPlatformMigrati
   return new SettingsServicePlugin({ registerRoutes: false, env, manifests: [localizationSettingsManifest] as never, actionHandlers: {}, ...extra });
 }
 
-async function boot(db: Db, env: Record<string, string>, opts: { writer?: boolean; kernel?: 'lite' | 'no-boot-phases'; protocol?: ProtocolPlugin } = {}) {
+async function boot(db: Db, env: Record<string, string>, opts: { writer?: boolean; kernel?: 'lite' | 'no-boot-phases'; protocol?: ProtocolPlugin; posture?: string } = {}) {
   const engine = new EnginePlugin(db);
   const writer = new InvoiceWriterPlugin(() => engine.engine);
   const kernel: any = opts.kernel === 'no-boot-phases'
     ? new ObjectKernel({ bootPhaseHooks: false, gracefulShutdown: false, skipSystemValidation: true, logger: { level: 'silent' } } as never)
-    : new LiteKernel({ logger: { level: 'silent' } as never });
+    : opts.posture
+      ? new ObjectKernel({ gracefulShutdown: false, skipSystemValidation: true, logger: { level: 'silent' } } as never)
+      : new LiteKernel({ logger: { level: 'silent' } as never });
   await kernel.use(engine);
+  if (opts.posture) {
+    await kernel.use({
+      name: 'com.objectstack.test.tenancy', version: '0.0.0',
+      init: async (ctx: PluginContext) => ctx.registerService('tenancy', { posture: opts.posture }),
+    } as Plugin);
+  }
   if (opts.writer) await kernel.use(writer);
   if (opts.protocol) await kernel.use(opts.protocol);
   await kernel.use(settingsPlugin(env));
@@ -351,6 +362,82 @@ describe('the lift', () => {
     await b.settings().set('localization', 'currency', 'USD');
     await b.settings().set('localization', 'currency', 'CNY');
     expect(db.recordOf('organization:org_a')).toBe('EUR');
+    await b.kernel.shutdown();
+  });
+});
+
+describe('a caller that names no organization (a job)', () => {
+  const RATE = { currency: 'EUR', rate: 160, effective_date: '2026-01-01' };
+  const currencyOf = async (b: Awaited<ReturnType<typeof boot>>, ctx: Row = {}) => {
+    const one = (await b.settings().get('localization', 'currency', ctx)).value;
+    expect((await b.settings().getMany('localization', ['currency'], ctx))['currency']!.value).toBe(one);
+    return one ?? undefined;
+  };
+  /** What a job's `ctx.currency` is read through, its cache included. */
+  const jobCurrency = async (b: Awaited<ReturnType<typeof boot>>) =>
+    (await resolveLocalizationContext({ ql: b.engine, settings: b.settings() } as never)).currency;
+  /** A boot under a JPY pin that records `org_a`'s currency at its first rate, then the restart without the pin. */
+  async function pinRemoved(db: Db) {
+    const pinned = await boot(db, { OS_LOCALIZATION_CURRENCY: 'JPY' });
+    await pinned.kernel.bootstrap();
+    await pinned.engine.insert(EXCHANGE_RATE_OBJECT, { ...RATE, organization_id: 'org_a' }, SYS);
+    await expect.poll(() => db.recordOf('organization:org_a')).toBe('JPY');
+    await pinned.kernel.shutdown();
+    const b = await boot(db, {});
+    await b.kernel.bootstrap();
+    return b;
+  }
+
+  it('is told the record of the only organization, once the pin is removed', async () => {
+    const db = database({ organizations: ['org_a'], invoices: false });
+    const b = await pinRemoved(db);
+    expect(db.recordOf()).toBeUndefined();
+    expect(await currencyOf(b, { tenantId: 'org_a' })).toBe('JPY');
+    expect(await currencyOf(b)).toBe('JPY');
+    expect(await jobCurrency(b)).toBe('JPY');
+    expect(await b.settings().get('localization', 'currency')).toMatchObject({ source: 'tenant', locked: true });
+    await b.kernel.shutdown();
+  });
+
+  it('is told no organization\'s record once a second organization exists, right after it is added', async () => {
+    const db = database({ organizations: ['org_a'], invoices: false });
+    const b = await pinRemoved(db);
+    expect(await currencyOf(b)).toBe('JPY');
+    expect(await jobCurrency(b)).toBe('JPY');
+    await b.engine.insert('sys_organization', { id: 'org_b', name: 'B', slug: 'org_b' }, SYS);
+    expect(await currencyOf(b)).toBeUndefined();
+    expect(await jobCurrency(b)).toBeUndefined();
+    expect(await currencyOf(b, { tenantId: 'org_b' })).toBeUndefined();
+    expect(await currencyOf(b, { tenantId: 'org_a' })).toBe('JPY');
+    await b.kernel.shutdown();
+  });
+
+  it('is told no organization\'s record behind a wall, one organization or not', async () => {
+    const db = database({ organizations: ['org_a'], recorded: { 'organization:org_a': 'JPY' }, invoices: false });
+    const b = await boot(db, {}, { posture: 'isolated' });
+    await b.kernel.bootstrap();
+    expect(await currencyOf(b)).toBeUndefined();
+    expect(await currencyOf(b, { tenantId: 'org_a' })).toBe('JPY');
+    await b.kernel.shutdown();
+  });
+
+  it("is told the deployment's record where there is no organization, and before the only organization's", async () => {
+    for (const organizations of [[], ['org_a']]) {
+      const db = database({ organizations, recorded: { deployment: 'USD', 'organization:org_a': 'JPY' }, invoices: false });
+      const b = await boot(db, {});
+      await b.kernel.bootstrap();
+      expect(await currencyOf(b)).toBe('USD');
+      await b.kernel.shutdown();
+    }
+  });
+
+  it('a row of no organization converts into the only organization\'s currency, which is then recorded for such rows', async () => {
+    const db = database({ organizations: ['org_a'] });
+    const b = await pinRemoved(db);
+    await b.engine.insert(EXCHANGE_RATE_OBJECT, { ...RATE, organization_id: null }, SYS);
+    const row = await b.engine.insert('fx_invoice', { currency_code: 'EUR', invoice_date: '2026-03-01', amount: 3200 }, SYS) as Row;
+    expect(row).toMatchObject({ amount_rate: 160, amount_home: 20 });
+    await expect.poll(() => db.recordOf()).toBe('JPY');
     await b.kernel.shutdown();
   });
 });

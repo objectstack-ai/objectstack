@@ -12,6 +12,9 @@
  *    included (`SettingsService.registerRecordedValue`). Every reader takes
  *    it: the write-time home-amount projection (through the engine's settings
  *    bridge), a boot-window write, a one-shot CLI command, the settings page.
+ *    A caller that names no organization (a job) is answered the deployment's
+ *    record, else the record of the one organization the cascade reads its
+ *    stored rows as; with several, it is never told the record of one.
  *  - **First use.** Nothing recorded: the cascade answers, and the first row
  *    of an exchange rate or of an object declaring a home amount records the
  *    code in force then, once (`recordOnce`, an `internal:` row of
@@ -106,9 +109,11 @@ export interface HomeCurrencyUninstallRegistry {
 
 /** The settings service surface the record uses. */
 export interface HomeCurrencyRecordHost {
+  /** The value in force: a recorded one, else the cascade. */
+  get(namespace: string, key: string, ctx?: SettingsContext): Promise<{ value: unknown }>;
   getCascade(namespace: string, key: string, ctx?: SettingsContext): Promise<{ value: unknown; source?: string }>;
   recordOnce(namespace: string, key: string, value: unknown): Promise<unknown>;
-  registerRecordedValue(namespace: string, key: string, provider: (ctx: SettingsContext) => Promise<ResolvedSettingValue | undefined>): void;
+  registerRecordedValue(namespace: string, key: string, provider: (ctx: SettingsContext, organization: () => Promise<string | null | undefined>) => Promise<ResolvedSettingValue | undefined>): void;
 }
 
 export interface HomeCurrencyRecordLogger {
@@ -186,13 +191,22 @@ export class HomeCurrencyRecord {
     private readonly engineOf: () => HomeCurrencyRecordEngine | undefined,
     private readonly opts: { write: boolean; logger?: HomeCurrencyRecordLogger },
   ) {
-    host.registerRecordedValue('localization', 'currency', (ctx) => this.answer(ctx));
+    host.registerRecordedValue('localization', 'currency', (ctx, organization) => this.answer(ctx, organization));
   }
 
-  /** The settings read's answer where a record exists: the recorded code, locked, saying why. */
-  private async answer(ctx: SettingsContext): Promise<ResolvedSettingValue | undefined> {
-    const organizationId = ctx.tenantId ?? null;
-    const code = await this.recorded(organizationId);
+  /**
+   * The settings read's answer where a record exists: the recorded code,
+   * locked, saying why. A caller that names no organization is answered the
+   * deployment's own record first (rows of no organization were converted into
+   * it), else the record of the organization the cascade names for it.
+   */
+  private async answer(ctx: SettingsContext, organization: () => Promise<string | null | undefined>): Promise<ResolvedSettingValue | undefined> {
+    let organizationId = ctx.tenantId || null;
+    let code = await this.recorded(organizationId);
+    if (code === undefined && organizationId === null) {
+      organizationId = (await organization()) ?? null;
+      if (organizationId !== null) code = await this.recorded(organizationId);
+    }
     if (code === undefined) return undefined;
     const scope = organizationId === null ? 'global' : 'tenant';
     const lockedReason = `Recorded in this database: its home-currency amounts were converted into ${code}, so ` +
@@ -280,7 +294,9 @@ export class HomeCurrencyRecord {
   private async recordOnce(organizationId: string | null): Promise<string | undefined> {
     const existing = await this.recorded(organizationId);
     if (existing !== undefined) return existing;
-    const inForce = await this.host.getCascade('localization', 'currency', organizationId === null ? {} : { tenantId: organizationId });
+    // Nothing is recorded for this key, so `get` answers its cascade, or, for
+    // rows of no organization, the only organization's record they convert into.
+    const inForce = await this.host.get('localization', 'currency', organizationId === null ? {} : { tenantId: organizationId });
     if (isUnset(inForce.value)) return undefined;
     const stored = String(await this.host.recordOnce(HOME_CURRENCY_RECORD_NAMESPACE, homeCurrencyRecordKey(organizationId), String(inForce.value)));
     this.known.set(homeCurrencyRecordKey(organizationId), stored);
