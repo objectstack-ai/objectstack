@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const enObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "Attachment Version",
+    pluralLabel: "Attachment Versions",
+    description: "The files an attachment has had, one row per version",
+    fields: {
+      id: {
+        label: "Attachment Version ID"
+      },
+      attachment_id: {
+        label: "Attachment",
+        help: "The sys_attachment row this is a version of"
+      },
+      version_number: {
+        label: "Version",
+        help: "Counts up from 1 within one attachment"
+      },
+      file_id: {
+        label: "File",
+        help: "The sys_file row that holds the bytes of this version"
+      },
+      file_name: {
+        label: "File Name"
+      },
+      mime_type: {
+        label: "MIME Type"
+      },
+      size: {
+        label: "Size (bytes)"
+      },
+      uploaded_by: {
+        label: "Uploaded By"
+      },
+      note: {
+        label: "Note",
+        help: "What changed in this version, in the words of the person who uploaded it"
+      },
+      created_at: {
+        label: "Created At"
+      }
+    }
+  },
   sys_file: {
     label: "System File",
     pluralLabel: "System Files",

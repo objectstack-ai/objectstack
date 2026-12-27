@@ -59,6 +59,16 @@ describe('operation message catalog', () => {
       .not.toContain('必填');
   });
 
+  it('the clean-up refusal names the dependent object by its label, and its _opaque form fills without one', () => {
+    for (const locale of Object.keys(BUILTIN_OPERATION_MESSAGES)) {
+      const named = renderOperationMessage({ messageKey: 'delete_cleanup_refused', params: { dependentObject: 'LABEL' } }, { locale });
+      expect(named, locale).toContain('LABEL');
+      const opaque = renderOperationMessage({ messageKey: 'delete_cleanup_refused_opaque' }, { locale });
+      expect(opaque, locale).not.toBe('delete_cleanup_refused_opaque');
+      expect(named + opaque, locale).not.toContain('{{');
+    }
+  });
+
   it('a deployment translation override wins over the built-in', () => {
     const translate = (key: string) =>
       key === 'errors.delete_restricted' ? '不能删除:还有 {{count}} 条下级记录。' : key;
@@ -456,6 +466,28 @@ describe('operation message catalog — an out-of-office delegation that belongs
       expect(catalog[KEY], `${locale} defines ${KEY}`).toBeTypeOf('string');
       expect(catalog[KEY], locale).not.toMatch(/[{}]|FORBIDDEN|sys_|_id\b|valid_until|delegator_id/);
       expect(catalog[KEY], locale).not.toBe(catalog.record_write_denied);
+    }
+  });
+});
+
+/**
+ * A refused manual (ADR-0046 §6.7, #45077): the sign-in refusal and one
+ * sentence per kind of gate. The call sites are pinned in
+ * `packages/rest/src/meta-docs-audience-refusal-locale-45077.test.ts`.
+ */
+describe('operation message catalog — a manual the reader may not open', () => {
+  const KEYS = ['docs_sign_in_required', 'docs_permission_set_required', 'docs_capability_required', 'docs_permission_set_or_capability_required'];
+
+  it('every locale words all four, placeholder-free, each its own, translated outside en', () => {
+    const catalogs = Object.entries(BUILTIN_OPERATION_MESSAGES);
+    expect(catalogs.length).toBeGreaterThanOrEqual(4);
+    for (const [locale, catalog] of catalogs) {
+      expect(new Set(KEYS.map((key) => catalog[key])).size, locale).toBe(KEYS.length);
+      for (const key of KEYS) {
+        expect(catalog[key], `${locale} ${key}`).toBeTruthy();
+        expect(catalog[key], `${locale} ${key}`).not.toMatch(/[{}]/);
+        if (locale !== 'en') expect(catalog[key], `${locale} ${key}`).not.toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
+      }
     }
   });
 });

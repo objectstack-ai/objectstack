@@ -257,7 +257,7 @@ export function StudioPackageSwitcher({
           aria-describedby={openReadOnly ? readOnlyReasonId : undefined}
           title={openLabel}
           className={cn(
-            'flex h-8 min-w-0 items-center gap-2 rounded-md text-left text-sm font-medium text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent',
+            'flex h-8 min-w-0 items-center gap-2 rounded-md text-start text-sm font-medium text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent',
             compact ? 'size-8 shrink-0 justify-center' : 'flex-1 px-1.5',
           )}
         >
@@ -326,7 +326,7 @@ export function StudioPackageSwitcher({
                   aria-current={current ? 'true' : undefined}
                   onClick={() => pick(row.id)}
                   className={cn(
-                    'flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-accent focus-visible:bg-accent',
+                    'flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-start outline-none hover:bg-accent focus-visible:bg-accent',
                     current && 'bg-accent',
                   )}
                 >
@@ -362,7 +362,7 @@ export function StudioPackageSwitcher({
                 setOpen(false);
                 setCreateOpen(true);
               }}
-              className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent"
+              className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-start text-sm outline-none hover:bg-accent focus-visible:bg-accent"
             >
               <span className="flex size-[26px] shrink-0 items-center justify-center rounded-md border border-dashed text-muted-foreground" aria-hidden="true">
                 <Plus className="size-4" />

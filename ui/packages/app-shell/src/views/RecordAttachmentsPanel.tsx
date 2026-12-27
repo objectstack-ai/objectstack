@@ -20,6 +20,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  FileTypeIcon,
   Input,
   Label,
 } from '@object-ui/components';
@@ -35,18 +36,13 @@ import {
   RefreshCw,
   MoreVertical,
   Pencil,
-  File as FileIcon,
-  FileText,
-  FileImage,
-  FileSpreadsheet,
-  FileArchive,
   CheckCircle2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
-import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged } from '@object-ui/react';
+import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged, sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
 import { formatDate, resolveAffordance, type ConfirmationHandler } from '@object-ui/core';
@@ -189,16 +185,6 @@ function formatSize(bytes?: number | null): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/** A file row's type mark, by its MIME type. */
-function fileTypeIcon(mime?: string | null): React.ElementType {
-  const type = (mime ?? '').toLowerCase();
-  if (type.startsWith('image/')) return FileImage;
-  if (type.includes('spreadsheet') || type.includes('excel') || type === 'text/csv') return FileSpreadsheet;
-  if (type.includes('zip') || type.includes('compressed') || type.includes('tar')) return FileArchive;
-  if (type.startsWith('text/') || type === 'application/pdf' || type.includes('word') || type.includes('document')) return FileText;
-  return FileIcon;
 }
 
 /** Whether a drag carries files (a dragged text selection or link does not). */
@@ -394,7 +380,9 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     [t],
   );
 
-  const refresh = React.useCallback(async () => {
+  // `quietly` (objectstack#45464): the rows or the state on screen stand until
+  // the answer lands, and a failed read leaves them.
+  const refresh = React.useCallback(async (quietly = false) => {
     // No data source / no record yet: no read is ISSUED, so `status` stays at
     // whatever it was — `loading` on first mount. Deliberately not forced to
     // `loaded` (that would assert an empty record from zero evidence) and not
@@ -408,7 +396,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     const seq = ++refreshSeqRef.current;
     const isCurrent = () => refreshSeqRef.current === seq;
     if (!dataSource || !objectName || !recordId) return;
-    setStatus('loading');
+    if (!quietly) setStatus('loading');
     try {
       // objectstack#28470 — the record page payload carries this read's
       // answer on the record's open (`seedRecordPageReaders`, under the key
@@ -432,7 +420,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       const items: AttachmentRow[] = Array.isArray(res) ? res : res?.data ?? [];
       // objectui#10684 — a superseded answer is dropped on arrival.
       if (!isCurrent()) return;
-      setRows(items);
+      setRows((shown) => (quietly && sameRelatedRows({ rows: shown }, { rows: items }) ? shown : items));
       // The read ANSWERED — only now is `rows.length === 0` a fact about the
       // record rather than an absence of information, and only now may the
       // empty state below speak.
@@ -440,7 +428,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     } catch (err) {
       // objectui#10684 — and so is a superseded failure: it describes a read
       // for inputs that no longer apply, so it may not end `loading` either.
-      if (!isCurrent()) return;
+      if (!isCurrent() || quietly) return;
       setRows([]);
       // The read did NOT answer. Which of the three unknown states applies
       // turns on two questions, checked in order — is the object's API
@@ -489,6 +477,20 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   React.useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // objectstack#45464 — the record page asks this after a write nobody can name
+  // (the assistant's). The panel takes its rows from the page's one request, or
+  // sends its own query again. No other part shows them, so it draws them itself
+  // and names no object.
+  useRelatedReader({
+    windows: () => (dataSource && objectName && recordId
+      ? [{ object: 'sys_attachment', field: recordAttachmentsCountField(objectName), top: RECORD_PAGE_ATTACHMENT_ROWS }]
+      : []),
+    readAgain: async () => {
+      if (status !== 'loading') await refresh(true);
+      return [];
+    },
+  });
 
   /**
    * objectstack#39274 — each dropped or picked file gets its own row at the
@@ -742,12 +744,6 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   // The in-page preview (objectstack#36442): the row whose name was clicked,
   // and the rows as the dialog's set, so previous / next walk the list.
   const [previewIndex, setPreviewIndex] = React.useState<number | null>(null);
-  const previewFiles: FilePreviewItem[] = rows.map((row) => ({
-    id: row.file_id,
-    name: row.file_name || row.file_id,
-    mimeType: row.mime_type ?? undefined,
-    size: row.size ?? undefined,
-  }));
   const previewSignedUrl = React.useCallback(
     async (file: FilePreviewItem): Promise<string> => {
       const row = rows.find((r) => r.file_id === file.id);
@@ -812,6 +808,13 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     if (!row.created_at || Number.isNaN(new Date(row.created_at).getTime())) return '';
     return formatDate(row.created_at, undefined, { locale: displayLocale });
   };
+  const previewFiles: FilePreviewItem[] = rows.map((row) => ({
+    id: row.file_id,
+    name: row.file_name || row.file_id,
+    mimeType: row.mime_type ?? undefined,
+    size: row.size ?? undefined,
+    detail: [uploaderOf(row), whenOf(row)].filter(Boolean).join(' · ') || undefined,
+  }));
   // A drop anywhere on the panel uploads, like 「+ 上传」. While files are
   // uploading the Upload button is disabled and a drop is taken (so the browser
   // does not open the file) but not uploaded, and no drop hint is offered.
@@ -1025,7 +1028,6 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       ) : (
         <ul className="divide-y border-t">
           {rows.map((row, index) => {
-            const TypeIcon = fileTypeIcon(row.mime_type);
             const name = row.file_name || row.file_id;
             const uploader = uploaderOf(row);
             return (
@@ -1039,7 +1041,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 )}
                 data-attachment-row=""
               >
-                <TypeIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                <FileTypeIcon mimeType={row.mime_type} name={row.file_name} />
                 <button
                   type="button"
                   className="min-w-0 flex-1 truncate text-start hover:underline focus-visible:underline focus-visible:outline-none"

@@ -18,7 +18,7 @@ The types you'll actually use:
 | `script` *(default)* | Run server-side logic | Inline `body`, a [function of `logic/`](/docs/automation/hook-bodies#shared-code--a-handler-from-logic) in `handler`, **or** a handler registered via `target` |
 | `flow` | Launch a flow (e.g. a screen-flow wizard) | `target` names the flow |
 | `url` | Navigate / open a link | `target` is the URL (`${ctx.record.id}` interpolation supported) |
-| `modal` | Open a modal page — client-side only, no server dispatch | `target` names the modal page (to collect input *and* run logic, use `script` + `params`) |
+| `modal` | Open a modal page — client-side only, no server dispatch | `target` names the modal page (to collect input *and* run logic, use `script` + `params`); a `kind: 'react'` page is told the record the action was pressed on in [`recordContext`](/docs/ui/react-pages#action-record) |
 | `api` | Call an HTTP endpoint | `target` is the endpoint; `method` / `bodyShape` / `bodyExtra` shape the request. A same-origin `target` is dispatched through the action doors (REST and MCP), which forward it in-process after their gates; an off-origin one is called by the browser directly |
 | `form` | Open a form view, prefilled with the current record — in-shell, and the submit lands on the created record ([contract](/docs/protocol/objectui/actions#what-type-form-promises)) | `target` names the FormView; routed to `/forms/:target?recordId=…` |
 
@@ -181,6 +181,10 @@ beside the action's other copy —
 `….reasons.<REASON>.message`), or `globalActions.<action>.refusals.…` for an
 action with no `objectName`; `os i18n extract` scaffolds the keys.
 
+A sentence that names a unit of measure writes `{{ unit | unit }}` over a param
+that holds the unit's code, or a list of codes. The caller reads the names, by
+the [same rules as in a hook](/docs/automation/hooks#refusing-in-the-users-language--refusals).
+
 A code the catalogue does not declare, a reason a code with `reasons` does not
 declare, or a throw with no code is refused loudly: at save when the body
 names it literally, otherwise when it runs, as a fault naming the action and
@@ -231,9 +235,9 @@ copy — `objects.<object>._actions.<action>.texts.<key>.message`, or
 
 A key the action does not declare is refused: at save when the body asks for
 it literally, otherwise when it runs, as a fault naming the action and the
-key. A string the body builds itself is written as it is. `texts` is read only
-for a `type: 'script'` action with a `js` body; on any other action it is
-refused.
+key. A string the body builds itself is written as it is. The `unit` formatter
+of `refusals` is refused in a text. `texts` is read only for a `type: 'script'`
+action with a `js` body; on any other action it is refused.
 
 ### Path B: a registered handler (full TypeScript)
 
@@ -598,7 +602,9 @@ dispatch then hands it that row as `ctx.record`.
   `onSuccess: { navigate, openIn }`. A failure toast shows `errorMessage` when
   the action declares one, else the refusal's `userMessage` when the handler
   threw one (the text it wrote for the user, in the request's locale), else
-  the error's own message.
+  the error's own message. It stays until the person closes it, or until the
+  same action runs again on the same record; a success toast leaves after a few
+  seconds.
 - **`undoable`** — on a single-record update, the success toast offers an
   **Undo** that restores the record's prior field values (`Ctrl+Z` works too).
   The runtime only captures the prior values when this flag is set, so an
@@ -660,10 +666,21 @@ defineAction({
 Only the browser knows the zone. A same-origin target goes through the action
 door, which rebuilds the request from the declaration: the Console sends the
 zone with the click (the `browserTimeZone` member of the `/actions` body) and
-the door fills the hole from it. A call that sends none — an agent over MCP, a
+the door fills the hole from it. From code, pass it as the `browserTimeZone`
+option of `client.actions.invoke`. A call that sends none — an agent over MCP, a
 REST call without the member — is refused **400** naming the hole, as for any
-hole the door cannot fill, and a `browserTimeZone` that is not shaped like an
-IANA name is refused as an invalid body. A misspelling such as
+hole the door cannot fill. A `browserTimeZone` that is not shaped like an IANA
+name is refused as an invalid body, with the field code `invalid_format`.
+
+The Console may send no zone: a browser can report none, or an offset such as
+`+01:00`, which is not an IANA name, and the Console withholds both. An action
+whose same-origin target reads the hole is then refused with the 400, which
+tells the person to choose a named time zone in the settings of their device.
+Every other action still runs. A target the browser opens or fetches itself (a
+`url` action, another origin) is sent with an empty value (`?timezone=`), so its
+endpoint needs a default.
+
+A misspelling such as
 `${ctx.timezone}` or `${ctx.tz}` is refused when the action is saved or
 validated (`os validate`), naming `${ctx.browserTimeZone}`: on an action's
 `target`, an `element:button`'s inline action, and a page's `action:button`,
@@ -951,7 +968,7 @@ The endpoint dispatches on the **declared `type`**, exactly like the MCP
 
 | `type` | Over REST |
 |:---|:---|
-| `script` | Runs the registered handler / inline body. |
+| `script` | Runs the registered handler / inline body. The body runs as trusted app code, so an [AI service account](/docs/ai/agents) is refused **403** `PERMISSION_DENIED` unless the action declares `ai.exposed: true`, here as over MCP `run_action`, and nothing runs. The refusal names the declaration to add. An `operation: 'update'` action has no body: it writes as you, and is not judged by this rule. |
 | `flow` | Runs `target` on the automation engine, with your identity forwarded (a `runAs: 'user'` flow enforces RLS as you). Dispatches the same flow as `POST /api/v1/automation/:target/trigger`, without having to know the flow name — **and answers the same way**: a run that ran and was rejected is **400** `FLOW_FAILED`, while a dispatch that never happened is separated out (**404** unknown flow, a stored flow with no `start` node included, as it is never armed / **409** `FLOW_DISABLED` / **422** `FLOW_INPUT_SCHEMA_INVALID`). A target declared `runAs: 'system'` whose type is self-triggered (`autolaunched`, `record_change`, `schedule`) is refused **403** `PERMISSION_DENIED` to every caller but the system principal, exactly as at the trigger door, and nothing runs; holding the action's `requiredPermissions` does not open it. A target that declares its own `requiredPermissions` is refused **403** `PERMISSION_DENIED` to a caller who does not hold every capability it names, even when the action declares none. An [AI service account](/docs/ai/agents) is refused a target declared `runAs: 'system'` **403** `PERMISSION_DENIED` unless the action declares `ai.exposed: true`: an action with the opt-in is the one way an account starts a flow that runs as the system, here and over MCP `run_action`. See [Run a flow via API](/docs/automation/flows#run-a-flow-via-api) for the full table — it is one table, read by both doors. |
 | `api` | **Same-origin `target`** (a path starting with `/`): the door runs its gates — the sign-in floor, `requiredPermissions`, the packaged-action switch, the param contract, the subject-row load — and then **forwards the request in-process** to `target` with your own credentials, assembling the body exactly as the Console does (`recordIdParam` / `recordIdField` from the subject row, `bodyShape`, `bodyExtra` merged last, `organizationId` for an `/api/v1/auth/` target, `method`). The target endpoint still authorizes you itself; its status and body come back as the answer (its `data` unwrapped), and a credential rotation it emits (`Set-Cookie`, `set-auth-token`) is relayed. A `2xx` answer that is not JSON is refused **502** naming its content type, with one exception: a non-JSON **file** the target sends with `Content-Disposition: attachment` (a print's PDF, a CSV export) is relayed byte for byte, with its status, `Content-Type`, `Content-Disposition`, `Cache-Control` and `X-Content-Type-Options` as the target sent them, up to 32 MiB (a larger file is the **502**), and the Console saves it as a download under the name the header gives (`filename*`, else `filename`). A JSON answer is read as JSON whatever its disposition, and a `204` / `205` has no file to relay. Only this door relays a file: MCP `run_action` and `dispatchAction` answer it **502**. A `${ctx.selection.*}` or `{{page.<var>}}` token exists only in the browser and is refused **400** by name. **Off-origin `target`** (another host): **400** — the browser calls it directly, and such an action cannot be switched off in the activation ledger (the write door refuses, **409**, with the reason). |
 | `url` / `modal` / `form` | **400** — client-side navigation; there is nothing for the server to run. |
@@ -983,10 +1000,16 @@ no param contract to check, yet it would execute with system privileges, so the
 server declines it:
 
 ```
-Action 'recalc' on 'crm_account' has no declaration — add
-`defineAction({ name: 'recalc', … })`, or register the handler under a declared
-action's `target`.
+There is no action 'recalc' on 'crm_account' that you can run. It may not be
+shown to you, for example because it names a field that you may not read, or it
+may not be declared: an app declares it with `defineAction({ name: 'recalc', … })`,
+or registers the handler under a declared action's `target`.
 ```
+
+An action that is declared but names a field the caller may not read, for
+example in its `visible`, is answered with the same `404` and the same words, so
+the answer never tells a caller that a hidden action exists. The startup log is
+where to look for a handler without a declaration.
 
 If server-side logic should never be reachable over HTTP at all, do not register
 it as an action — export a plain function and call it from your own code.
@@ -1047,7 +1070,7 @@ Pick the **posture** by who drives your door:
 
 | `posture` | Rules | Use it for |
 |:---|:---|:---|
-| `'rest'` (default) | Exactly the REST door's. It reads `ai.exposed` once: an AI service account starting a `runAs: 'system'` flow needs the action's opt-in (the `flow` row under [Call it over REST](#call-it-over-rest)). It asks for a confirmation once: under an AI service account's own key (an agent acting for itself, for no person) an action declaring `ai.requiresConfirmation: true` is refused **428** `ACTION_CONFIRMATION_REQUIRED` whatever the call sends and nothing runs: hand the action to a person, or its author declares `ai.requiresConfirmation: false` when it is safe unattended. The same holds under `'ai'`. | A door a person drives, or your own server code. |
+| `'rest'` (default) | Exactly the REST door's. It reads `ai.exposed` for an AI service account alone, where the run is elevated: a `script` action, and a `flow` action whose target is declared `runAs: 'system'`, need the action's opt-in (the `script` and `flow` rows under [Call it over REST](#call-it-over-rest)). It asks for a confirmation once: under an AI service account's own key (an agent acting for itself, for no person) an action declaring `ai.requiresConfirmation: true` is refused **428** `ACTION_CONFIRMATION_REQUIRED` whatever the call sends and nothing runs: hand the action to a person, or its author declares `ai.requiresConfirmation: false` when it is safe unattended. The same holds under `'ai'`. | A door a person drives, or your own server code. |
 | `'ai'` | The REST door's, plus the four the MCP `run_action` tool adds: a `sys_*` action needs its own `ai.exposed` and every action needs `ai.exposed: true`, each refused **403** `PERMISSION_DENIED` otherwise (the author did not expose it to an agent, so retrying with new arguments cannot pass), an action the deployment's feature gate withholds (on a cloud-managed environment, the invitation and membership actions the hosting organisation manages) is refused **409** `RESOURCE_CONFLICT` after the `requiredPermissions` check and before any confirmation is asked, with the sentence MCP `list_actions` marks it with, and an action with `ai.requiresConfirmation` is refused **428** `ACTION_CONFIRMATION_REQUIRED` until the call carries `confirm: true` (an AI service account's call, whatever it carries: see `'rest'`). A script action with no handler binding is also refused. A client-side or off-origin `api` action is refused **400** as under `'rest'`, with `run_action`'s sentence (`cannot be invoked via MCP`) instead of the REST prescription, so the agent is not handed the action's `target`. | **A host's in-product AI tool** — an agent picks the action, so it takes the AI door's rules. |
 
 `posture` is `'rest'`, `'ai'` or absent (`'rest'`); any other value is
@@ -1105,7 +1128,9 @@ posture's fourth rule, which the REST door does not run.
 When the MCP `resume_run` tool hands a resume to the person (an action that
 declares `ai.requiresConfirmation: true`, on a host with a pending-confirmation
 service), the hand-off carries the paused run: `run: { runId, values, screenNodeId }`,
-where `screenNodeId` names the screen the values were given for.
+where `screenNodeId` names the screen the values were given for. For a
+[restored run that only needs to be continued](/docs/automation/flows#an-answer-that-was-not-used-is-named),
+which shows no screen, it is a text that stands for that; pass it back the same way.
 Your approve door resumes that run with `dispatchActionResume`, as the person
 who approved it, instead of re-implementing the `resume_run` checks:
 
@@ -1127,13 +1152,17 @@ It asks every `resume_run` check again, as that person: the run must still be
 paused and must have been started by them (otherwise **404**
 `RESOURCE_NOT_FOUND`, the same answer for an unknown run), the flow action
 that admits the run must pass every `run_action` check, the record is read
-again as them, and the run must be paused on a screen (otherwise **409**). The
+again as them, and the run must be paused on a screen, or be a restored run that
+only needs to be continued (otherwise **409**). The
 run then resumes; it never starts a new run and is never handed off again.
 A wizard stays paused under the same run id as it moves from screen to
 screen, so pass `screenNodeId` back: when the run is no longer on that screen
 (an earlier approval of the same item moved it on, or the person advanced it
 in the app) the call is refused **409** `RESOURCE_CONFLICT`, nothing resumes,
-and the run stays where it is. Without `screenNodeId`, the run's current
+and the run stays where it is. A run restored after the flow it called had ended
+shows no screen any more. An approval given on the screen that call first showed
+still continues it, and the answer names the values it did not use in
+`result.unusedAnswer`; one given on any other screen is refused **409**. Without `screenNodeId`, the run's current
 screen is resumed with the values given. A `screenNodeId` that is `null`, empty
 or not a string is refused **400**, so omit the key for an item stored without
 one. A wizard that loops back to the same screen is not told apart by its

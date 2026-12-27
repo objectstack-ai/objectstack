@@ -117,7 +117,7 @@ const METADATA_FORM_BUNDLE: TranslationBundle = {
         fields: {
           name: { label: '名称', helpText: '仪表盘的唯一内部名称：使用小写字母、数字和下划线，以字母开头（例如 sales_overview）。' },
           label: { label: '显示名称', helpText: '使用者看到的仪表盘标题。' },
-          description: { label: '描述' },
+          description: { label: '描述', helpText: '用一句话写明此仪表盘展示什么，显示在标题下方。' },
           columns: { label: '列数', helpText: '组件排布所用的列数，1 到 24。留空时仪表盘会按组件的宽度自动选择。' },
           // The hints of these nine rows are the platform's zh-CN wording
           // (`zh-CN.metadata-forms.generated.ts`), copied when the spec's own

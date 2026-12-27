@@ -50,6 +50,8 @@ const ALL = ['name', 'customer.industry', 'customer.city'];
 const READ_ONLY = { allowRead: true, allowExport: false };
 const EXPORTABLE = { allowRead: true, allowExport: true };
 const SWITCHED_OFF = { ...EXPORTABLE, apiOperations: ['get'] };
+/** Who may edit the list, and so is still drawn a column whose field is gone (#43830). */
+const AUTHOR = ['manage_metadata'];
 const NO_FILE = 'No file was exported. ';
 const SWITCHED_OFF_WORDS = 'These columns can’t be exported: Customer › Industry, Customer › City. The records they come from are not open to export.';
 
@@ -58,9 +60,11 @@ type Access = {
   fields?: Record<string, unknown>;
   /** How the related object's definition is answered; in hand by default. */
   definition?: () => Promise<unknown>;
+  /** What the user may do beyond objects and fields; nothing by default. */
+  capabilities?: string[];
 };
 
-function mount(kind: 'list' | 'grid', { account, fields, definition }: Access, columns: unknown[] = COLUMNS, failure?: unknown, listProps: Record<string, unknown> = {}, language = 'en') {
+function mount(kind: 'list' | 'grid', { account, fields, definition, capabilities = [] }: Access, columns: unknown[] = COLUMNS, failure?: unknown, listProps: Record<string, unknown> = {}, language = 'en') {
   const exportDownload = vi.fn(async (_object: string, _request: { fields?: string[] }) => {
     if (failure) throw failure;
     return new Blob(['x'], { type: 'text/csv' });
@@ -73,7 +77,7 @@ function mount(kind: 'list' | 'grid', { account, fields, definition }: Access, c
     exportDownload,
   } as any;
   const permissions = {
-    authenticated: true, userId: 'u1', positions: [], permissionSets: [], systemPermissions: [], fields: fields ?? {},
+    authenticated: true, userId: 'u1', positions: [], permissionSets: [], systemPermissions: capabilities, fields: fields ?? {},
     objects: { crm_opportunity: EXPORTABLE, ...(account ? { crm_account: account } : {}) },
   } as unknown as MePermissionsResponse;
   const shared = { objectName: 'crm_opportunity', columns, exportOptions: { formats: ['csv'] } };
@@ -219,21 +223,31 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of columns t
     ['a field two relationships away', 'customer.parent.name'],
   ];
   const labelled = (field: string) => ({ field, label: `Column ${field}` });
+  const headed = (field: string) => `Column ${field}${field === 'customer.gone' ? ' (field no longer exists)' : ''}`;
 
   it.each(NOT_SERVED)('leaves out %s, makes the file with the other columns and names it', async (_what, field) => {
-    const { asked, definitionRead } = mount(kind, { account: EXPORTABLE }, [...COLUMNS, labelled(field), { field: 'legacy.code', label: 'Legacy code' }]);
+    const { asked, definitionRead } = mount(kind, { account: EXPORTABLE, capabilities: AUTHOR }, [...COLUMNS, labelled(field), { field: 'legacy.code', label: 'Legacy code' }]);
     await definitionRead();
     await exportCsv();
-    await waitFor(() => expect(toasts()).toEqual([LEFT(`Column ${field}`)]));
+    await waitFor(() => expect(toasts()).toEqual([LEFT(headed(field))]));
     expect(asked()).toEqual([[...ALL, 'legacy.code']]);
   });
 
+  it('names no field that is gone to a user who is drawn no such column', async () => {
+    const { asked, definitionRead } = mount(kind, { account: EXPORTABLE }, [...COLUMNS, labelled('customer.gone')]);
+    await definitionRead();
+    await exportCsv();
+    await waitFor(() => expect(asked()).toEqual([ALL]));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /export as csv/i }), 'the menu has closed').toBeNull());
+    expect(toasts()).toEqual([]);
+  });
+
   it('makes no file when only such columns are listed, and says so', async () => {
-    const { exportDownload, definitionRead } = mount(kind, { account: EXPORTABLE }, NOT_SERVED.map(([, field]) => labelled(field)));
+    const { exportDownload, definitionRead } = mount(kind, { account: EXPORTABLE, capabilities: AUTHOR }, NOT_SERVED.map(([, field]) => labelled(field)));
     await definitionRead();
     fireEvent.click(await screen.findByRole('button', { name: /^export$/i }));
     fireEvent.click(await screen.findByRole('button', { name: /export as csv/i }));
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(NONE(NOT_SERVED.map(([, field]) => `Column ${field}`).join(', '))));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(NONE(NOT_SERVED.map(([, field]) => headed(field)).join(', '))));
     expect(exportDownload).not.toHaveBeenCalled();
   });
 
@@ -245,11 +259,11 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of columns t
   });
 
   it('gives each column its own reason, the missing one before the permission', async () => {
-    const { asked, definitionRead } = mount(kind, { account: READ_ONLY }, [...COLUMNS, labelled('customer.gone')]);
+    const { asked, definitionRead } = mount(kind, { account: READ_ONLY, capabilities: AUTHOR }, [...COLUMNS, labelled('customer.gone')]);
     await definitionRead();
     await exportCsv();
     await waitFor(() => expect(toasts()).toEqual([
-      `${LEFT('Column customer.gone')} The exported file leaves out Customer › Industry, Customer › City. You don’t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.`,
+      `${LEFT(headed('customer.gone'))} The exported file leaves out Customer › Industry, Customer › City. You don’t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.`,
     ]));
     expect(asked()).toEqual([['name']]);
   });
@@ -276,7 +290,7 @@ describe('[#43831] an export run from a menu that closes with the pick', () => {
   it.each<[string, Access, unknown[], unknown, string]>([
     ['the server\'s refusal of a related column', { account: EXPORTABLE }, COLUMNS,
       Object.assign(new Error('refused'), { status: 403, code: 'EXPORT_NOT_PERMITTED', column: 'customer.city' }), 'come from: Customer › City.'],
-    ['a column that no longer exists alone', { account: EXPORTABLE }, [{ field: 'customer.gone', label: 'Gone' }], undefined, 'No file was exported. These columns hold nothing that can be exported: Gone.'],
+    ['a column that no longer exists alone', { account: EXPORTABLE, capabilities: AUTHOR }, [{ field: 'customer.gone', label: 'Gone' }], undefined, 'No file was exported. These columns hold nothing that can be exported: Gone (field no longer exists).'],
     ['no column left', { account: READ_ONLY }, [CITY], undefined, 'come from: Customer › City.'],
     ['any other failure', {}, COLUMNS, new Error('Export timed out'), 'Export timed out'],
   ])('says %s on a toast', async (_what, access, columns, failure, words) => {

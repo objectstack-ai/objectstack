@@ -177,7 +177,7 @@ function namesDeniedField(name: string, denied: ReadonlySet<string>): boolean {
  */
 const PROSE_KEYS: ReadonlySet<string> = new Set([
     'label', 'pluralLabel', 'description', 'title', 'message', 'helpText', 'inlineHelpText',
-    'placeholder', 'confirmText', 'successMessage', 'errorMessage', 'outcomeMessages',
+    'placeholder', 'nullLabel', 'confirmText', 'successMessage', 'errorMessage', 'outcomeMessages',
     'relatedListTitle', 'inlineTitle', 'icon',
 ]);
 
@@ -947,7 +947,7 @@ export const FIELD_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     name: keep, label: keep, type: keep, description: keep, format: keep, required: keep,
     storage: keep, searchable: keep, multiple: keep, unique: keep, maxLength: keep,
     minLength: keep, valueDomain: keep, rows: keep, precision: keep, scale: keep, min: keep,
-    max: keep, useGrouping: keep, percentDisplay: keep, accept: keep, maxSize: keep, picklist: keep, reference: keep,
+    max: keep, useGrouping: keep, percentDisplay: keep, nullLabel: keep, accept: keep, maxSize: keep, picklist: keep, reference: keep,
     deleteBehavior: keep, transferBehavior: keep, inlineEdit: keep, inlineTitle: keep, relatedList: keep,
     relatedListTitle: keep, lookupPageSize: keep, allowCreate: keep, returnType: keep,
     language: keep, step: keep, currencyConfig: keep, dimensions: keep, trackHistory: keep,
@@ -970,6 +970,9 @@ export const FIELD_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     // correspondent address for inbound-mail matching (#22870) and names no
     // field.
     mailAssociation: keep,
+    // The parts of this address that must be filled in: parts of the value,
+    // never fields.
+    requiredParts: keep,
     // A boolean facet of this lookup: it declares the target's name readable
     // by every reader of this record (#29171) and names no field.
     referenceNameVisible: keep,
@@ -1100,6 +1103,12 @@ const ttl: Scrub = (value, denied) => {
     return block({ field: pointer, expireAfter: keep, onlyWhen: fieldKeyed })(value, denied);
 };
 
+/** `owningCompany` says one thing, a list of lookups; with none left to name, the declaration goes. */
+const owningCompany: Scrub = (value, denied, scope) => {
+    const served = block({ inheritFrom: names })(value, denied, scope);
+    return served !== value && served !== REMOVE && Object.keys(served as object).length === 0 ? REMOVE : served;
+};
+
 /** `external.columnMap` is remote column → LOCAL field name; an entry mapping onto a denied field goes. */
 const columnMap = recordOf(pointer);
 
@@ -1175,6 +1184,9 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     imageField: pointer,
     stageField: pointer,
     // Name lists.
+    // [ADR-0117] The lookups a new record takes its company from: names of this
+    // object's own fields. An emptied list goes with its block.
+    owningCompany,
     highlightFields: names,
     searchableFields: names,
     // [#27069] Related-list order: each entry names a CHILD object, or

@@ -32,15 +32,21 @@ import { formatActionLabel } from './RowActionMenu';
  * what decides there is a selection at all). `hasVisibilityGate` rather than
  * truthiness, so a declared `visible: false` still counts as a gate instead of
  * falling through to "ungated → always render".
+ *
+ * objectstack#45546 — a field update (`operation: 'update'`) is gated by each
+ * record's own edit answer too, the one the row menu's Edit reads: it is
+ * withheld when no selected record may be edited.
  */
 function isBulkDefOffered(
   def: BulkActionDef,
   selectedRows: any[],
   scope: Record<string, unknown>,
   objectFields: unknown,
+  recordVerdict: BulkRecordVerdicts | undefined,
 ): boolean {
-  if (!hasVisibilityGate(def)) return true;
-  return partitionVisibleRows(def, selectedRows, { scope, fields: objectFields as never }).eligible.length > 0;
+  const asksEachRecord = def.operation === 'update' && !!recordVerdict && selectedRows.length > 0;
+  if (!hasVisibilityGate(def) && !asksEachRecord) return true;
+  return partitionVisibleRows(def, selectedRows, { scope, fields: objectFields as never, recordVerdict }).eligible.length > 0;
 }
 
 /**
@@ -60,6 +66,18 @@ export interface LegacyBulkActionItem {
    */
   label: string;
   destructive: boolean;
+}
+
+/**
+ * May the caller edit this selected record? What a field update's gate reads
+ * (objectstack#45546). `ObjectGrid` passes the answers its row menu reads; a
+ * host that draws the bar itself passes its own.
+ */
+export interface BulkRecordVerdicts {
+  /** `false` leaves the record out. `undefined` is unanswered, and the record stays in. */
+  (recordId: string | number | null | undefined, operation: 'update'): boolean | undefined;
+  /** Called when a selection has a field update to offer; it may be called again. A host with its answers in hand leaves it out. */
+  readonly requestVerdicts?: () => void;
 }
 
 /** What a selection is offered — the selection bar's buttons, and the selection's context menu. */
@@ -98,19 +116,34 @@ export function useBulkActionItems(input: {
   /** Read, never mutated: `resolveBulkActions` hands its fold over as a readonly list. */
   actionDefs?: readonly BulkActionDef[];
   objectFields?: unknown;
+  /** The grid's per-record edit answers. Absent, a field update is offered on every record. */
+  recordVerdicts?: BulkRecordVerdicts;
+  /**
+   * The run covers every match, not only `selectedRows`: records nobody asked
+   * about are in it, so the answers on screen do not withhold a field update.
+   */
+  allMatchingSelected?: boolean;
 }): BulkActionItems {
-  const { selectedRows, actions, actionDefs, objectFields } = input;
+  const { selectedRows, actions, actionDefs, objectFields, recordVerdicts, allMatchingSelected } = input;
   const mayInvoke = useCapabilityGate();
   const scope = usePredicateScope();
   // `language` keys the memo on the active language itself, so the label
   // follows a switch whatever identity `t` keeps across it.
   const { t, language } = useObjectTranslation();
+  // A selection with a field update to offer is a use of its rows' actions
+  // (objectstack#34208): the first one asks for the page, later calls are free.
+  const requestVerdicts = recordVerdicts?.requestVerdicts;
+  const offersUpdate = selectedRows.length > 0 && !!actionDefs?.some((d) => d?.operation === 'update');
+  React.useEffect(() => {
+    if (offersUpdate) requestVerdicts?.();
+  }, [offersUpdate, requestVerdicts]);
+  const recordVerdict = allMatchingSelected ? undefined : recordVerdicts;
   return React.useMemo(() => {
     const defs = (actionDefs ?? []).filter(
       (d) =>
         mayInvoke(d?.requiredPermissions)
         && !isActionSwitchedOff(d)
-        && isBulkDefOffered(d, selectedRows, scope, objectFields),
+        && isBulkDefOffered(d, selectedRows, scope, objectFields, recordVerdict),
     );
     const legacy = (Array.isArray(actions) ? actions : []).map((action) => {
       const actionStr = String(action).toLowerCase();
@@ -125,7 +158,7 @@ export function useBulkActionItems(input: {
       };
     });
     return { defs, legacy };
-  }, [actionDefs, actions, selectedRows, scope, objectFields, mayInvoke, t, language]);
+  }, [actionDefs, actions, selectedRows, scope, objectFields, recordVerdict, mayInvoke, t, language]);
 }
 
 /** A rich def reads as destructive by its variant or by the delete operation it runs. */

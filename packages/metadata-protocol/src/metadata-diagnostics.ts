@@ -28,7 +28,7 @@ import type { z } from 'zod';
 import { getMetadataTypeSchema, stripReadDecorations } from '@objectstack/spec/kernel';
 import type { MetadataValidationResult } from '@objectstack/spec/kernel';
 import { pluralToSingular } from '@objectstack/spec/shared';
-import { isViewFilterOrGroup } from '@objectstack/spec/ui';
+import { isViewFilterFieldReference, isViewFilterOrGroup } from '@objectstack/spec/ui';
 // [#5598] The READ path's share of the #5364 expansion. `zodIssuesToMetadataIssues`
 // is the ONE ranking this package speaks; the save path's 422 calls the same
 // function, so a document's verdict cannot depend on whether it was being saved
@@ -969,20 +969,25 @@ export function computeViewReferenceDiagnostics(
     };
 
     const userFilters = view?.userFilters as
-        | { fields?: Array<{ field?: string }>; tabs?: Array<{ filter?: Array<{ field?: string }> }> }
+        | { fields?: Array<{ field?: string }>; tabs?: Array<{ filter?: Array<{ field?: string; value?: unknown }> }> }
         | undefined;
+    // [#45477] A rule names its own field, and may name a second one its value
+    // compares with (`{ $field: 'other' }`).
+    const requireRuleFields = (rule: { field?: string; value?: unknown } | undefined, path: string) => {
+        requireField(rule?.field, `${path}.field`);
+        if (isViewFilterFieldReference(rule?.value)) requireField(rule.value.$field, `${path}.value.$field`);
+    };
     userFilters?.fields?.forEach((f, i) => requireField(f?.field, `userFilters.fields.${i}.field`));
     userFilters?.tabs?.forEach((t, i) =>
         t?.filter?.forEach((r, j) => {
             // [#28020] An any-of group element names no field itself; each of
             // its rules names one, and each is checked like a top-level rule.
             if (isViewFilterOrGroup(r)) {
-                const rules = Array.isArray(r.or) ? (r.or as Array<{ field?: string }>) : [];
-                rules.forEach((rule, k) =>
-                    requireField(rule?.field, `userFilters.tabs.${i}.filter.${j}.or.${k}.field`));
+                const rules = Array.isArray(r.or) ? (r.or as Array<{ field?: string; value?: unknown }>) : [];
+                rules.forEach((rule, k) => requireRuleFields(rule, `userFilters.tabs.${i}.filter.${j}.or.${k}`));
                 return;
             }
-            requireField(r?.field, `userFilters.tabs.${i}.filter.${j}.field`);
+            requireRuleFields(r, `userFilters.tabs.${i}.filter.${j}`);
         }));
 
     // A list view's OWN `tabs` and `filterableFields` are not walked: each is a

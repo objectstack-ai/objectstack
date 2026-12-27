@@ -149,6 +149,9 @@ SKILL.md download (`GET /api/v1/mcp/skill`), and API-key minting.
   [Run a flow via API](/docs/automation/flows#run-a-flow-via-api)). A flow
   that runs as the user, the default, it starts at every door under its own
   grants.
+  A script action's code runs as the system too, so an account runs one only
+  where the action declares the same opt-in, over REST as over MCP (see
+  [Call it over REST](/docs/ui/actions#call-it-over-rest)).
   Its lifecycle has doors of its own, each taking a signed-in session only
   (`POST /api/v1/auth/service-account/<door>`):
   - **`suspend`** (its owner or an administrator) stops every key on its
@@ -626,9 +629,10 @@ many credits one used on average. Nothing runs until you confirm.
   and the reason for each one that failed or was skipped.
 - **Stop** keeps the records not started yet from being run. What was written stays
   written, and the record running at that moment may still be written.
-- One batch runs at a time for each agent name. Agents of one name in two packages each
-  run on their own records and list their own batches, and take turns. A record whose turn
-  does not come before the batch's time runs out is skipped.
+- One batch of an agent runs at a time. Agents of one name in two packages each run on
+  their own records and list their own batches, and a batch of one never stops the other
+  from starting its own. A record whose turn does not come before the batch's time runs out
+  is skipped.
 
 <Callout type="warn">
 **The open-source framework runs no agent in the background.** The trigger is valid

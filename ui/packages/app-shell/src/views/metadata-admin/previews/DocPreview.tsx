@@ -413,7 +413,7 @@ export function DocPreview({ draft, onPatch, editing, locale, diagnostics }: Met
           <ul className="border-b bg-destructive/5 px-3 py-1.5 text-xs text-destructive">
             {ownIssues.map((i, n) => (
               <li key={n}>
-                {i.path ? <code className="font-mono mr-1">{i.path}</code> : null}
+                {i.path ? <code className="font-mono me-1 [unicode-bidi:isolate]">{i.path}</code> : null}
                 {i.message}
               </li>
             ))}

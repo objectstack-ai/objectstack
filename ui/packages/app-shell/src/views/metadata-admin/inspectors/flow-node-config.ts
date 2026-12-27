@@ -854,6 +854,15 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     cfg('filter', 'Filter', 'keyValue', {
       help: 'Field/value pairs to match (e.g. status \u2192 active). Each value is a literal, or a CEL expression. Operator values like {"$ne": null} are preserved.',
     }),
+    // The query's own sort entries, first row first. The direction is left
+    // unset by a new row and read as ascending (`SortNodeSchema`).
+    cfg('sort', 'Sort', 'objectList', {
+      help: 'The order the records are read in, applied before the limit; each later row decides the ties before it. Leave it out for no particular order.',
+      columns: [
+        { key: 'field', label: 'Field', kind: 'reference', ref: { kind: 'object-field', objectSource: 'objectName' } },
+        { key: 'order', label: 'Direction', kind: 'select', options: enumOptions(['asc', 'desc']) },
+      ],
+    }),
     cfg('limit', 'Limit', 'number', { placeholder: '100' }),
     cfg('outputVariable', 'Output variable', 'text', { placeholder: 'records' }),
   ],
@@ -1166,6 +1175,17 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     cfg('restorePriorValues', 'Restore prior values', 'boolean', {
       defaultValue: 'true',
       help: 'When a request of this step is rejected, recalled or abandoned, put the record back to its values before the save that started the approval. Only an approval started by an update of the record has values to put back.',
+    }),
+    // [#45520] `defaultValue` mirrors the spec's `.default('platform')`.
+    cfg('outcomeNotice', 'Who tells the submitter the outcome', 'select', {
+      options: [
+        { value: 'platform', label: 'The platform (default)' },
+        { value: 'flow', label: 'This flow' },
+        { value: 'flow_on_approve', label: 'This flow if approved, the platform if rejected' },
+        { value: 'flow_on_reject', label: 'This flow if rejected, the platform if approved' },
+      ],
+      defaultValue: 'platform',
+      help: 'Choose this flow when it sends the submitter its own notice, so that they are not told twice. The platform does not check that the flow really sends something.',
     }),
     cfg('approvalStatusField', 'Status field', 'reference', {
       ref: { kind: 'object-field', objectSource: '$trigger' },

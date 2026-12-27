@@ -472,6 +472,131 @@ describe('a page is written after the objects it shows, on every batch face (#44
     });
 });
 
+// [#44817] The save refuses a row that names an item the target does not hold
+// yet, and the copy writes one row at a time. A row stored before what it names
+// is tried again once that is in, so the stored order decides nothing.
+describe('duplicatePackage copies a row stored before what it names (#44817)', () => {
+    const P = 'com.qa.vwsrc';
+    const Q = 'com.qa.vwdst';
+    type Item = [type: string, item: Record<string, unknown> & { name: string }];
+    const INVOICE = 'vwsrc_invoice';
+    const listView = (key: string, columns = ['title']): Item => ['view', {
+        name: `${INVOICE}.${key}`, label: 'Mine', object: INVOICE, viewKind: 'list', config: { type: 'grid', label: 'Mine', columns },
+    }];
+    const object: Item = ['object', invoice('vwsrc')];
+    const dataset: Item = ['dataset', {
+        name: 'vwsrc_sales', label: 'Sales', object: INVOICE,
+        dimensions: [{ name: 'title', field: 'title', label: 'Title', type: 'string' }],
+        measures: [{ name: 'cnt', label: 'Count', aggregate: 'count' }],
+    }];
+    const dashboard: Item = ['dashboard', {
+        name: 'vwsrc_board', label: 'Board',
+        widgets: [{ id: 'w1', type: 'bar', title: 'W', dataset: 'vwsrc_sales', dimensions: ['title'], values: ['cnt'], layout: { x: 0, y: 0, w: 4, h: 4 } }],
+    }];
+    const report: Item = ['report', { name: 'vwsrc_report', label: 'Report', type: 'summary', dataset: 'vwsrc_sales', rows: ['title'], values: ['cnt'] }];
+    const permission: Item = ['permission', { name: 'vwsrc_clerk', label: 'Clerk', objects: { [INVOICE]: { allowRead: true } } }];
+    const action: Item = ['action', { name: 'vwsrc_open', label: 'Open', objectName: INVOICE, type: 'url', target: 'https://example.com' }];
+    const flow: Item = ['flow', {
+        name: 'vwsrc_welcome', label: 'Welcome', type: 'record_change',
+        nodes: [
+            { id: 's', type: 'start', label: 'Start', config: { objectName: INVOICE, triggerType: 'record-after-create' } },
+            { id: 'e', type: 'end', label: 'End' },
+        ],
+        edges: [{ id: 'a', source: 's', target: 'e' }],
+    }];
+
+    /** Saves `items`, each after what it names, then stores them the other way round. */
+    async function sourcePackage(h: Harness, items: Item[]): Promise<void> {
+        await h.protocol.installPackage({ manifest: { id: P, name: 'Source', type: 'app' } });
+        for (const [type, item] of items) await h.protocol.saveMetaItem({ type, name: item.name, packageId: P, item });
+        const store = h.stores.get('sys_metadata')!;
+        const reversed = [...store.entries()].reverse();
+        store.clear();
+        for (const [id, row] of reversed) store.set(id, row);
+        const stored = [...store.values()].filter((r) => r.package_id === P && r.state === 'active').map((r) => r.name);
+        expect(stored, 'the fixture stores each row before what it names').toEqual(items.map(([, item]) => item.name).reverse());
+    }
+
+    it('copies a list view stored before the object it shows', async () => {
+        const h = await boot();
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await sourcePackage(h, [object, listView('mine')]);
+
+        const res = await h.protocol.duplicatePackage({ sourcePackageId: P, targetPackageId: Q });
+
+        expect(res.failed).toEqual([]);
+        expect(res).toMatchObject({ success: true, copiedCount: 2 });
+        expect(bodyOf(activeRow(h, 'view', 'vwdst_invoice.mine', Q))?.object).toBe('vwdst_invoice');
+        expect(warn.mock.calls.some(([m]) => String(m).includes('copy failed'))).toBe(false);
+    });
+
+    it('copies every other row the same way, through a chain of two (dashboard, dataset, object)', async () => {
+        const h = await boot();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const items = [object, listView('mine'), dataset, dashboard, report, permission, action, flow];
+        await sourcePackage(h, items);
+
+        const res = await h.protocol.duplicatePackage({ sourcePackageId: P, targetPackageId: Q });
+
+        expect(res.failed).toEqual([]);
+        expect(res).toMatchObject({ success: true, copiedCount: items.length });
+    });
+
+    it('answers a view the save refuses for its own fault in failed[], once, and copies the rest', async () => {
+        const h = await boot();
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await sourcePackage(h, [object, listView('mine'), listView('bad')]);
+        // A column the object does not have, stored before the save judged it.
+        const bad = activeRow(h, 'view', `${INVOICE}.bad`, P)!;
+        bad.metadata = JSON.stringify(listView('bad', ['no_such_column'])[1]);
+        const save = vi.spyOn(h.protocol, 'saveMetaItem');
+
+        const res = await h.protocol.duplicatePackage({ sourcePackageId: P, targetPackageId: Q });
+
+        expect(res.failed.map((f: any) => `${f.type}/${f.name}`)).toEqual([`view/${INVOICE}.bad`]);
+        // The last refusal is the one answered: the object is in by then.
+        expect(res.failed[0].error).toContain('list-view-field-unknown');
+        expect(res.copied.map((c: any) => c.name).sort()).toEqual(['vwdst_invoice', 'vwdst_invoice.mine']);
+        expect(activeRow(h, 'view', 'vwdst_invoice.bad', Q)).toBeUndefined();
+        expect(warn.mock.calls.filter(([m]) => String(m).includes('copy failed'))).toHaveLength(1);
+        // Before the object, after it, and after the other view; nothing was copied since.
+        expect(save.mock.calls.filter(([r]: any[]) => r.name === 'vwdst_invoice.bad')).toHaveLength(3);
+    });
+
+    it('answers failed[] in the order the rows were first tried, whenever each was given up', async () => {
+        const h = await boot();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await sourcePackage(h, [object, listView('last'), listView('mine'), listView('first')]);
+        for (const key of ['first', 'last']) activeRow(h, 'view', `${INVOICE}.${key}`, P)!.metadata = JSON.stringify(listView(key, ['no_such_column'])[1]);
+        // Unreadable, so it fails at its one try, between the two that are tried again.
+        activeRow(h, 'view', `${INVOICE}.mine`, P)!.metadata = '{';
+
+        const res = await h.protocol.duplicatePackage({ sourcePackageId: P, targetPackageId: Q });
+
+        expect(res.failed.map((f: any) => f.name)).toEqual([`${INVOICE}.first`, `${INVOICE}.mine`, `${INVOICE}.last`]);
+        expect(res.copied).toEqual([{ type: 'object', name: 'vwdst_invoice' }]);
+    });
+
+    it('tries a row the store failed on once only: that is no refusal of what the row names', async () => {
+        const h = await boot();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await sourcePackage(h, [object, listView('mine')]);
+        const save = h.protocol.saveMetaItem.bind(h.protocol);
+        const tried: string[] = [];
+        vi.spyOn(h.protocol, 'saveMetaItem').mockImplementation(async (...a: any[]) => {
+            tried.push(a[0]?.type);
+            if (a[0]?.type === 'view') throw new Error('injected: the store failed');
+            return save(...a);
+        });
+
+        const res = await h.protocol.duplicatePackage({ sourcePackageId: P, targetPackageId: Q });
+
+        expect(tried).toEqual(['view', 'object']);
+        expect(res.failed.map((f: any) => `${f.type}/${f.name}`)).toEqual([`view/${INVOICE}.mine`]);
+        expect(res.copied).toEqual([{ type: 'object', name: 'vwdst_invoice' }]);
+    });
+});
+
 describe('importUnmanagedPackage: a refused object refuses the import and nothing of the package stays (#32369)', () => {
     const SOURCE = 'com.vendor.billing';
     const Q = 'com.qa.billing-copy';

@@ -722,7 +722,7 @@ describe("#6587 — activateFlowTrigger's trigger-fired-run callback: the Automa
      * the #5912-preserved shape this seam re-splices second-hand.
      */
     async function fireOnce(engine: AutomationEngine): Promise<void> {
-        let fire: ((ctx: AutomationContext) => Promise<void>) | undefined;
+        let fire: Parameters<FlowTrigger['start']>[1] | undefined;
         const trigger: FlowTrigger = {
             type: 'record_change',
             start(_binding, callback) { fire = callback; },

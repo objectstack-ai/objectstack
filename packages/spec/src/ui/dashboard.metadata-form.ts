@@ -14,7 +14,7 @@ export const dashboardForm = defineMetadataForm({
       fields: [
         { field: 'name', type: 'text', required: true, colSpan: 1, helpText: 'A unique internal name for this dashboard: lowercase letters, numbers and underscores, starting with a letter (for example sales_overview).' },
         { field: 'label', type: 'text', required: true, colSpan: 1, helpText: 'The title people see for this dashboard.' },
-        { field: 'description', type: 'textarea', colSpan: 2 },
+        { field: 'description', type: 'textarea', colSpan: 2, helpText: 'One sentence on what this dashboard shows, displayed under its title.' },
       ],
     },
     {

@@ -869,9 +869,11 @@ describe('#19403 round 9 — the population, DERIVED from `reportForm`', () => {
     // a walk that quietly stopped at `fields` would go red.
     // 64 since #41758: the blocks repeater's runtimeFilter row carries help.
     // 68 since #44467: `hideZeroRows`, a label and a help on the report and on a block.
-    expect(PANEL_LEAVES.length).toBe(68);
+    // 120 since #45707: the chart spells its rows out instead of leaving them to
+    // the schema's text, and the report's own label carries help.
+    expect(PANEL_LEAVES.length).toBe(120);
     expect(PANEL_LEAVES.filter((l) => l.kind === 'section').length).toBe(10);
-    expect(PANEL_LEAVES.filter((l) => l.kind === 'field').length).toBe(58);
+    expect(PANEL_LEAVES.filter((l) => l.kind === 'field').length).toBe(110);
     expect(
       PANEL_LEAVES.some((l) => l.kind === 'section' && l.path === 'dataset_binding' && l.prop === 'description'),
       'the section description this round decides is not in the population',
@@ -935,13 +937,13 @@ describe('#19403 round 9 — the population, DERIVED from `reportForm`', () => {
     );
   });
 
-  it('⭐ DARK, INWARD — 62 of this population\'s own 68 leaves come back NON-ECHOING', () => {
+  it('⭐ DARK, INWARD — 114 of this population\'s own 120 leaves come back NON-ECHOING', () => {
     // A hand-list of six echoes can only ever produce positives. This derivation
-    // produces 62 negatives from the same predicate in the same run, including
+    // produces 114 negatives from the same predicate in the same run, including
     // the twin `blocks.runtimeFilter` the runtimeFilter row is copied from.
     const decided = new Set(DECISIONS.map(idOf));
     const negatives = PANEL_LEAVES.filter((l) => !decided.has(idOf(l)));
-    expect(negatives.length).toBe(62);
+    expect(negatives.length).toBe(114);
     for (const leaf of negatives) {
       for (const [locale, forms] of TRANSLATED_LOCALES) {
         expect(catalogLeaf(forms, leaf), `${locale} ${idOf(leaf)} is an echo, not a control`).not.toBe(leaf.en);

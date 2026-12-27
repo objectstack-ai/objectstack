@@ -130,6 +130,8 @@ export const zhCN: TranslationData = {
         nav_search_terms: { label: '检索词条' },
         nav_settings_lifecycle: { label: '数据保留', keywords: ['数据生命周期'] },
         nav_recycle_bin: { label: '回收站' },
+        nav_job_runs: { label: '任务执行' },
+        nav_settings_failing_jobs: { label: '任务失败提醒' },
         nav_public_forms: { label: '对外表单' },
         nav_notification_preferences: { label: '通知偏好' },
         nav_notification_templates: { label: '通知模板' },
@@ -199,6 +201,11 @@ export const zhCN: TranslationData = {
     // objectstack#40333 — the deployment's organization customization package
     // (ADR-0146 D3), where Setup's positions and permission sets are saved.
     'com.objectstack.organization-customization': { name: '组织定制' },
+  },
+
+  books: {
+    setup_manual: { label: '系统设置手册', groups: { all: { label: '文档' } } },
+    studio_manual: { label: '应用搭建手册', groups: { all: { label: '文档' } } },
   },
 
   dashboards: {

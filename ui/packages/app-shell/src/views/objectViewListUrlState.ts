@@ -23,6 +23,7 @@ import {
     parseListPageParam,
     userFilterParamsKey,
     acceptGroupingConfig,
+    acceptsFilterRule,
     type ListStatePatch,
     listFieldGate,
     type ListUrlFieldGate,
@@ -117,7 +118,8 @@ export function acceptStoredSort(
 
 /**
  * objectstack#28949 — the stored Filter panel group through the seed's field
- * gate, at any nesting: a condition naming a refused field is dropped, a
+ * gate, at any nesting: a condition naming a refused field, as its own or as
+ * the second field it compares with (objectstack#45477), is dropped, a
  * nested group left with no condition is dropped with it, and every other
  * entry is kept exactly as stored (ids included: the panel rehydrates them).
  * A group nothing was dropped from is returned as is; one left with no
@@ -135,7 +137,8 @@ export function acceptStoredFilters(
             const nested = acceptStoredFilters(entry as ListFilterGroupPreference, acceptField);
             if (nested !== entry) dropped = true;
             if (nested) conditions.push(nested);
-        } else if (isRecord(entry) && typeof entry.field === 'string' && entry.field && !acceptField(entry.field, 'filter')) {
+        } else if (isRecord(entry) && typeof entry.field === 'string' && entry.field
+            && !acceptsFilterRule({ field: entry.field, value: entry.value }, acceptField)) {
             dropped = true;
         } else {
             conditions.push(entry);

@@ -21,6 +21,10 @@
  *   Design, the go-home shortcut, a page's own crumb. Those call `navigate()`
  *   (or reload the document) from a menu item, which no link listener sees, so
  *   each one goes through {@link confirmUnsavedLeave}.
+ * - **A link the page follows itself** (an authored `a` block runs its address
+ *   as an action): the click asks, and {@link confirmUnsavedLeaveTo} takes that
+ *   answer for the same address, so one departure asks once
+ *   (objectstack#45197).
  *
  * The listeners are installed while at least one page is registered, and
  * removed the moment the last one goes clean (a save, a discard) or unmounts.
@@ -83,6 +87,27 @@ const registrations = new Set<Registration>();
  */
 let leaveConfirmed = false;
 
+/**
+ * The address a link's click was just allowed to leave for, and the page it was
+ * asked on: what {@link confirmUnsavedLeaveTo} need not ask again. It ends with
+ * the next click, once it is used, and once the page is another one.
+ */
+let allowedByClick: { readonly to: string; readonly from: string } | null = null;
+
+/**
+ * An in-app address, read from the app's root whether or not it is written with
+ * a leading slash (an authored page writes `apps/<app>/<object>`), or `null`
+ * when it is none. Neither the page's own address nor the host's `<base>` takes
+ * part: the page that follows its own link does not read them either.
+ */
+function appAddress(address: string): string | null {
+  try {
+    return new URL(address, window.location.origin).href;
+  } catch {
+    return null;
+  }
+}
+
 /** The question of the most recent registration that `url` would drop, every one when no `url`. */
 function latestMessage(url?: URL): string | undefined {
   let message: string | undefined;
@@ -91,6 +116,12 @@ function latestMessage(url?: URL): string | undefined {
     message = registration.message;
   }
   return message;
+}
+
+/** The link a click landed on, if any. */
+function linkOf(e: MouseEvent): HTMLAnchorElement | null {
+  const target = e.target instanceof Element ? e.target : null;
+  return (target?.closest('a[href]') as HTMLAnchorElement | null | undefined) ?? null;
 }
 
 /**
@@ -103,8 +134,7 @@ function latestMessage(url?: URL): string | undefined {
 function leavesThisPage(e: MouseEvent): URL | null {
   if (e.defaultPrevented) return null;
   if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return null;
-  const target = e.target instanceof Element ? e.target : null;
-  const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+  const anchor = linkOf(e);
   if (!anchor) return null;
   if (anchor.target && anchor.target !== '_self') return null;
   if (anchor.hasAttribute('download')) return null;
@@ -126,12 +156,18 @@ function onBeforeUnload(e: BeforeUnloadEvent): void {
 }
 
 function onDocumentClick(e: MouseEvent): void {
+  allowedByClick = null;
   if (registrations.size === 0) return;
   const url = leavesThisPage(e);
   if (!url) return;
   const message = latestMessage(url);
   if (message === undefined) return;
-  if (window.confirm(message)) return;
+  if (window.confirm(message)) {
+    // As the link is written, not as the browser resolves it: see `appAddress`.
+    const to = appAddress(linkOf(e)?.getAttribute('href') ?? '');
+    allowedByClick = to === null ? null : { to, from: window.location.href };
+    return;
+  }
   // Kept: the router never sees the click, so the URL and the edits stay.
   e.preventDefault();
   e.stopPropagation();
@@ -145,6 +181,7 @@ function install(): void {
 function uninstall(): void {
   window.removeEventListener('beforeunload', onBeforeUnload);
   document.removeEventListener('click', onDocumentClick, true);
+  allowedByClick = null;
 }
 
 /**
@@ -198,7 +235,24 @@ export function confirmUnsavedLeave(go: () => unknown): void {
     go();
     return;
   }
-  if (!window.confirm(message)) return;
+  if (window.confirm(message)) leaveAsAgreed(go);
+}
+
+/**
+ * {@link confirmUnsavedLeave} for a departure whose address is known: it does
+ * not ask when the click on a link to that address, on this page, has just been
+ * answered with yes. Every other way to it (an action's button, a shortcut)
+ * asks here, once.
+ */
+export function confirmUnsavedLeaveTo(address: string, go: () => unknown): void {
+  const allowed = allowedByClick;
+  allowedByClick = null;
+  if (allowed && allowed.from === window.location.href && allowed.to === appAddress(address)) leaveAsAgreed(go);
+  else confirmUnsavedLeave(go);
+}
+
+/** Run a departure the user agreed to, with the `beforeunload` prompt quiet meanwhile. */
+function leaveAsAgreed(go: () => unknown): void {
   leaveConfirmed = true;
   let result: unknown;
   try {

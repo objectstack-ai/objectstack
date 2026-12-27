@@ -9,13 +9,20 @@ import {
   resolveAuthSecret,
   resolvePlatformAuthComposition,
   resolveStackTiers,
+  stackSuppliesAuthPlugin,
   type PlatformAuthSkipReason,
 } from '@objectstack/core';
 import { stampSearchPinyinEnabled } from '@objectstack/types';
 import { isDeclaredByHost } from '@objectstack/types/node';
 import { describeAiAutoInjectRefusal, mountsAiServicePlugin, resolveAiServiceLoad } from './ai-service-auto-inject.js';
 import { isAppPluginLike } from './graft-runtime-hooks.js';
-import { createInstalledPackagesProbe, type InstalledPackagesProbe } from './installed-packages-reading.js';
+import {
+  createInstalledPackagesProbe,
+  installLocalDoorFor,
+  unavailableDatasource,
+  uncomposedInstalledPackagesReading,
+  type InstalledPackagesProbe,
+} from './installed-packages-reading.js';
 import {
   describeInstalledPluginLeftOut,
   describeRefusedInstalledPlugin,
@@ -25,6 +32,13 @@ import {
 } from './installed-plugins-reading.js';
 import { mergeBootConfig } from './merge-boot-config.js';
 import { isHostConfig } from './plugin-detection.js';
+import {
+  initWithoutSignIn,
+  meetSignInDependency,
+  requiredServicesWithoutSignIn,
+  signInAwareGetService,
+  type SignInOnThisBoot,
+} from './sign-in-dependency.js';
 import {
   resolveStackCollection,
   stackBootPlugins,
@@ -355,6 +369,8 @@ export interface DeclarationBootLifecycle {
   readonly withheldHooks: readonly WithheldHostHook[];
   /** The `AppPlugin` names whose `onEnable` was withheld, once the boot has started them. */
   readonly withheldOnEnable: readonly string[];
+  /** Whether this boot runs sign-in, and what a host plugin that needs it meets (`./sign-in-dependency.ts`). */
+  readonly signIn: SignInOnThisBoot;
   /** Record an `AppPlugin` this composition constructed with `skipOnEnable`. */
   trackApp(plugin: unknown): void;
   /** @internal what {@link composeForDeclarations} calls on a withheld registration. */
@@ -378,6 +394,7 @@ export function createDeclarationBootLifecycle(): DeclarationBootLifecycle {
   return {
     get withheldHooks(): readonly WithheldHostHook[] { return [...hooks.values()]; },
     get withheldOnEnable(): readonly string[] { return withheldOnEnable(); },
+    signIn: { runs: true, leaveOut: null },
     trackApp(plugin: unknown): void {
       if (plugin && typeof plugin === 'object') apps.push(plugin as (typeof apps)[number]);
     },
@@ -441,6 +458,7 @@ function declarationContext(
   return new Proxy(target, {
     get(t, prop) {
       if (prop === 'hook' && typeof t.hook === 'function') return hook;
+      if (prop === 'getService' && lifecycle?.signIn.runs === false) return signInAwareGetService(t, owner);
       const value = t[prop];
       return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(t) : value;
     },
@@ -531,14 +549,20 @@ function declarationProxy<T extends object>(
       if (prop === 'start') return suppressedStart;
       // Read through the target so getters see the right `this`.
       const value = (target as Record<string | symbol, unknown>)[prop];
+      if (prop === 'requiresServices' && lifecycle?.signIn.runs === false) return requiredServicesWithoutSignIn(value);
       if (prop === 'init' && typeof value === 'function') {
         const owner = (target as { name?: unknown }).name;
         const label = typeof owner === 'string' && owner.length > 0 ? owner : '(unnamed plugin)';
-        return (ctx: unknown, ...rest: unknown[]): unknown => Reflect.apply(
-          value as (...args: unknown[]) => unknown,
-          target,
-          [declarationContext(ctx, label, lifecycle, withheld), ...rest],
-        );
+        return (ctx: unknown, ...rest: unknown[]): unknown => {
+          const init = (): unknown => Reflect.apply(
+            value as (...args: unknown[]) => unknown,
+            target,
+            [declarationContext(ctx, label, lifecycle, withheld), ...rest],
+          );
+          return lifecycle?.signIn.runs === false && ctx !== null && typeof ctx === 'object'
+            ? initWithoutSignIn(target, label, lifecycle.signIn, ctx, init)
+            : init();
+        };
       }
       if (typeof value === 'function' && prop !== 'constructor') {
         return (value as (...args: unknown[]) => unknown).bind(target);
@@ -1443,9 +1467,13 @@ function hardDependencies(p: unknown): string[] {
  * Take out of a composition every plugin with a hard dependency nothing on the
  * boot supplies, and every plugin that depends on one taken out, each named in
  * `notComposed`. The kernel refuses to order any of them, so with this the boot
- * examines the rest where it would otherwise examine nothing.
+ * examines the rest where it would otherwise examine nothing. A plugin whose
+ * `init()` needs the sign-in service is named there too, once the boot reaches it.
  */
 export function leaveOutUnorderable(composition: SchemaMigrationComposition, others: readonly unknown[]): void {
+  if (composition.lifecycle) {
+    composition.lifecycle.signIn.leaveOut = (line) => { (composition.notComposed ??= []).push(line); };
+  }
   for (;;) {
     const names = new Set([...others, ...composition.plugins].map(pluginName));
     const index = composition.plugins.findIndex((p) => hardDependencies(p).some((d) => !names.has(d)));
@@ -1630,10 +1658,12 @@ export async function buildSchemaMigrationPlugins(opts: {
   /**
    * [#44895] Also register the packages installed on the running deployment
    * (the install-local ledger), as the served boot does on `kernel:ready`, and
-   * write nothing. Needs {@link servedPlatform}, which composes the door that
-   * holds the ledger. The caller reports what the reading could not register.
+   * write nothing. Read through the door composed here, or through the one
+   * `serve` would mount when {@link servedPlatform} did not compose it (#44990).
    */
   installedPackages?: boolean;
+  /** [#44990] With {@link installedPackages}: connect their declared datasources too, on a boot that plans those. */
+  connectInstalledDatasources?: boolean;
   /**
    * Also compose the plugins `os plugin install` installed, which `os serve`
    * registers after the config's `plugins` (`registerInstalledPlugins`): loaded
@@ -1662,7 +1692,16 @@ export async function buildSchemaMigrationPlugins(opts: {
   // Or unless plugins are installed, or the caller asked for the installed
   // packages: a bare `os serve` or `os start` registers both kinds too.
   const anyInstalled = installed !== null && installed.load.loaded.length + installed.load.refused.length + installed.leftOut.length > 0;
-  if (!hostConfigPath && !hasArtifactApp && !opts.authGatedSecurity && !opts.installedPackages && !anyInstalled) return NOTHING_COMPOSED;
+  if (!hostConfigPath && !hasArtifactApp && !opts.authGatedSecurity && !anyInstalled) {
+    if (!opts.installedPackages) return NOTHING_COMPOSED;
+    // [#44990] ⛔ Not for a boot that plans tables (`plan`, `apply`,
+    // `unmapped-columns`): run from a wrong directory it would list the columns
+    // the project adds to the platform's tables as orphaned, to be dropped. Each
+    // install record is named as not examined there.
+    if (opts.connectInstalledDatasources) {
+      return { ...NOTHING_COMPOSED, installedPackages: { plugin: null, reading: await uncomposedInstalledPackagesReading() } };
+    }
+  }
 
   // #13332 — armed FIRST, so its `init()` is ordered ahead of every host
   // plugin's: `resolvePluginOrder` is a DFS in registration order, and a host
@@ -1686,6 +1725,8 @@ export async function buildSchemaMigrationPlugins(opts: {
   // [#22371] The loaded config and its own plugins, for the auth gate below.
   let loadedConfig: unknown;
   let loadedHostPlugins: readonly unknown[] = [];
+  // Why `serve` mounts no sign-in here, `null` when it does, unset when this boot did not ask its gate.
+  let signInSkipped: PlatformAuthSkipReason | null | undefined;
 
   if (hostConfigPath) {
     try {
@@ -1841,6 +1882,7 @@ export async function buildSchemaMigrationPlugins(opts: {
       plugins.push(...served.plugins);
       notes.push(...served.notes);
       notComposed.push(...served.notComposed);
+      signInSkipped = served.signInSkipped;
       // [#22580] The stack this boot read, and what `serve` mounts around it:
       // the set the boot-parity pin holds equal to `serve`'s.
       if (hostConfigPath || hasArtifactApp) servedBoot = { mirrored: true };
@@ -1888,14 +1930,31 @@ export async function buildSchemaMigrationPlugins(opts: {
         lifecycle,
       });
       securityPlugin = gated.status;
+      signInSkipped = gated.signInSkipped;
       if (gated.plugin) plugins.splice(1, 0, gated.plugin);
       notes.push(gated.note);
     }
   }
 
+  // `serve` mounts the sign-in plugin around this stack, or would with the
+  // auth secret this environment lacks: a host plugin that depends on it by
+  // name is ordered here as there. Where `serve` would mount none for any other
+  // reason, it refuses such a plugin itself, and the kernel says so here too.
+  if (signInSkipped !== undefined) {
+    lifecycle.signIn.runs = stackSuppliesAuthPlugin([...opts.basePlugins, ...plugins]);
+    if (signInSkipped === null || signInSkipped === 'no-secret') {
+      const note = meetSignInDependency(plugins, opts.basePlugins);
+      if (note !== null) notes.push(note);
+    }
+  }
+
   // [#44895] Last, so the ledger is read over everything composed above.
-  const installedPackages = opts.installedPackages
-    ? await createInstalledPackagesProbe([...opts.basePlugins, ...plugins])
+  // [#44990] Not on an unloadable config: the door it wires is unknown, and that
+  // path is refused on its own terms.
+  const installedPackages = opts.installedPackages && !(hostConfigPath && !hostConfigLoaded)
+    ? await createInstalledPackagesProbe([...opts.basePlugins, ...plugins], {
+        connectDatasources: opts.connectInstalledDatasources === true,
+      })
     : undefined;
   if (installedPackages?.plugin) plugins.push(installedPackages.plugin);
 
@@ -2118,7 +2177,13 @@ async function composeServedPlatform(input: {
    * plugin's `sys_audit_log`) where `os dev` does, without `NODE_ENV`.
    */
   serveFlags?: { readonly dev?: boolean; readonly preset?: string };
-}): Promise<{ authFamily: unknown[]; plugins: unknown[]; notes: string[]; notComposed: string[] }> {
+}): Promise<{
+  authFamily: unknown[];
+  plugins: unknown[];
+  notes: string[];
+  notComposed: string[];
+  signInSkipped: PlatformAuthSkipReason | null;
+}> {
   const { CAPABILITY_PROVIDERS, providesCapability, resolveServedCapabilities, stackItemCapabilities } = await import('@objectstack/core');
   const config = input.config ?? {};
   // `serve`'s `requires` — the rule {@link composeAuthGatedSecurity} states.
@@ -2186,31 +2251,14 @@ async function composeServedPlatform(input: {
   // [#40004] `serve` mounts `MarketplaceInstallLocalPlugin` on both arms of its
   // marketplace wiring, the air-gapped `OS_CLOUD_URL=off` one included, and its
   // `init()` declares `sys_unmanaged_copy` (the door's record of the copies it
-  // makes). Read through `serve`'s own rule ({@link Serve.planMarketplaceWiring}),
+  // makes). Read through `serve`'s own rule ({@link installLocalDoorFor}),
   // never a copy of it: a host that wires its own door keeps it, and a runtime
   // host kernel mounts none. Only this door: the cloud arm's other mounts are
   // not composed here.
-  {
-    const { resolveCloudUrl, MarketplaceInstallLocalPlugin } = (await import(
-      /* webpackIgnore: true */ '@objectstack/cloud-connection'
-    )) as {
-      resolveCloudUrl: () => string;
-      MarketplaceInstallLocalPlugin: new (config?: { controlPlaneUrl?: string }) => object;
-    };
-    const isRuntimeHostKernel = all().some(
-      (p) => pluginName(p) === 'com.objectstack.runtime.objectos-environment'
-        || (p as { constructor?: { name?: string } } | null)?.constructor?.name === 'ObjectOSEnvironmentPlugin',
-    );
-    // Imported here, not at the top: `serve` reaches this module's neighbours.
-    const { default: Serve } = await import('../commands/serve.js');
-    const marketplaceUrl = resolveCloudUrl();
-    const wiring = Serve.planMarketplaceWiring({ isRuntimeHostKernel, marketplaceUrl, plugins: all() });
-    if (wiring.cloudInstallLocal || wiring.offlineInstallLocal) {
-      plugins.push(composeProviderForDeclarations(new MarketplaceInstallLocalPlugin({
-        controlPlaneUrl: marketplaceUrl || Serve.OFFLINE_CONTROL_PLANE,
-      })));
-      composedNames.push('MarketplaceInstallLocalPlugin');
-    }
+  const installDoor = await installLocalDoorFor(all());
+  if (installDoor !== null) {
+    plugins.push(composeProviderForDeclarations(installDoor));
+    composedNames.push('MarketplaceInstallLocalPlugin');
   }
 
   // ── `serve` 5 — the capability providers: `requires` + the always-on slate ──
@@ -2256,7 +2304,7 @@ async function composeServedPlatform(input: {
       + 'for their declarations only: init runs; start and every lifecycle hook do not.',
     );
   }
-  return { authFamily, plugins, notes, notComposed };
+  return { authFamily, plugins, notes, notComposed, signInSkipped: decision.composes ? null : decision.reason };
 }
 
 /**
@@ -2338,6 +2386,7 @@ async function composeAuthGatedSecurity(input: {
   plugin?: unknown;
   status: NonNullable<SchemaMigrationComposition['securityPlugin']>;
   note: string;
+  signInSkipped: PlatformAuthSkipReason | null;
 }> {
   const config = input.config ?? {};
   const requires = !isHostConfig(config) && Array.isArray(input.artifactRequires)
@@ -2355,7 +2404,7 @@ async function composeAuthGatedSecurity(input: {
   });
   if (!decision.composes) {
     const status = { composed: false, reason: decision.reason } as const;
-    return { status, note: describeSecurityPluginComposition(status) };
+    return { status, note: describeSecurityPluginComposition(status), signInSkipped: decision.reason };
   }
   const { SecurityPlugin, appSecurityPluginOptions } = await import('@objectstack/plugin-security');
   const status = { composed: true } as const;
@@ -2363,6 +2412,7 @@ async function composeAuthGatedSecurity(input: {
     plugin: composeForDeclarations(new SecurityPlugin(appSecurityPluginOptions(config)), input.lifecycle),
     status,
     note: describeSecurityPluginComposition(status),
+    signInSkipped: null,
   };
 }
 
@@ -2663,6 +2713,16 @@ export async function measureComposedCoverage(
     // diff one if it wanted to. Counted apart from a real gap rather than
     // folded into it.
     if (isFederatedObject(obj)) { federated++; continue; }
+    // [#44990] Never planned against the primary the engine would fall back to.
+    const unavailable = unavailableDatasource(kernel, obj.name);
+    if (unavailable !== null) {
+      unbound++;
+      notes.push(
+        `${obj.name} of the installed app ${unavailable.package} is NOT in the plan below: the datasource `
+        + `'${unavailable.datasource}' it is kept in could not be connected here.`,
+      );
+      continue;
+    }
     const driver = engine.getDriverForObject(obj.name);
     if (!driver) { unbound++; continue; }
     if (!plannedDrivers.includes(driver)) { otherDriver++; continue; }

@@ -5,7 +5,9 @@
  * in the environment.
  *
  * Backed entirely by the existing `/api/v1/packages` REST surface
- * (see framework `http-dispatcher.handlePackages`).
+ * (see framework `http-dispatcher.handlePackages`): the list is drawn from
+ * `GET /packages/summary`, and one package's manifest is read whole when its
+ * detail sheet opens (`packageListRead.ts`, objectstack#44850).
  *
  * objectstack#36834 — the page had two faces, chosen by the URL's `face`
  * param. objectstack#37401 retired the DEVELOPMENT face (no `face`): its
@@ -74,8 +76,8 @@ import {
   DISABLE_RESTRICTED_BY_VALIDATION_RULE,
   DisablePackageDialog,
   EditPackageDialog,
-  PACKAGES_API,
   deletePackage,
+  packageNoticesToast,
   isPackageEnabled,
   PlatformFixedBadge,
   isPlatformFixedPackage,
@@ -88,6 +90,7 @@ import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { errorCodeIs } from '@object-ui/types';
+import { toast } from 'sonner';
 import { RefusalMessage } from '../../components/RefusalMessage.js';
 import { forgetPackageListReads } from '../studio-design/packages-io.js';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
@@ -109,6 +112,7 @@ import { ProtocolCheckSkippedNote } from '../../console/marketplace/ProtocolChec
 import { OpenAddressesNote } from '../../console/marketplace/OpenAddressesNote.js';
 import type { InstalledPackageAtEitherStage } from '@objectstack/spec/api-assembled';
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress.js';
+import { readPackageListRows, usePackageManifest } from './packageListRead.js';
 import { LooseItemsBanner } from './LooseItemsBanner.js';
 import { PackageCustomizationsPanel } from '../studio-design/PackageCustomizationsPanel.js';
 import { isCustomizationPackage } from '@objectstack/spec/browser-safe';
@@ -132,14 +136,14 @@ import {
 /* -------------------------------------------------------------------------- */
 
 /**
- * The subset of a package manifest this admin LIST renders, kept open.
+ * The subset of a package manifest this page renders, kept open.
  *
  * Named `PackageManifestRow`, not `PackageManifest`, and deliberately NOT
  * derived (objectstack#4115). `@objectstack/spec/cloud` owns `PackageManifest`
  * — the full authored manifest, with `defaultDatasource`, `type`, `scope`,
  * `dependencies`, `contributes`, `capabilities`, `sandboxing` and ~30 more keys
- * required or modelled. This page reads whatever `/api/v1/packages` happens to
- * return, from runtimes of different vintages, and renders six columns from it;
+ * required or modelled. This page reads whatever the package doors happen to
+ * return, from runtimes of different vintages, and renders a few keys of it;
  * every key is optional here because an older control plane really does omit
  * them, and the index signature is load-bearing — it lets a row flow into the
  * spec-driven `PackageFormDialog` (which types the manifest as a loose record)
@@ -157,6 +161,7 @@ export interface PackageManifestRow {
   version?: string;
   type?: string;
   scope?: 'cloud' | 'system' | 'project';
+  /** Not on a list row: `GET /packages/summary` carries none, `GET /packages/:id` does. */
   description?: string;
   /** The packages this one declares (ADR-0141 D1): a module names the app it extends here. */
   dependencies?: Record<string, string>;
@@ -164,7 +169,11 @@ export interface PackageManifestRow {
 }
 
 /**
- * One installed-package row, as `/api/v1/packages` returns it.
+ * One installed-package row, as the list reads it from
+ * `GET /api/v1/packages/summary` (`PackageSummarySchema`, `@objectstack/spec/api`):
+ * the full list's row projected, so its `manifest` holds the summary's members
+ * and no other (objectstack#44850). A key that only the whole manifest carries
+ * is read by `usePackageManifest` when the detail sheet opens.
  *
  * Named `InstalledPackageRow` for the same reason: the spec's
  * `InstalledPackage` (`@objectstack/spec/kernel`) requires `manifest`,
@@ -209,7 +218,7 @@ export interface InstalledPackageRow extends Pick<InstalledPackageAtEitherStage,
 }
 
 /**
- * A `/api/v1/packages` row as the wire hands it, before the list has read its
+ * A `/api/v1/packages/summary` row as the wire hands it, before the list has read its
  * two declared statements: `source` and `writable` are whatever arrived, and
  * only the list's load turns one into an {@link InstalledPackageRow}.
  */
@@ -220,7 +229,6 @@ type UncheckedPackageRow = Omit<InstalledPackageRow, 'source' | 'writable'> & {
 
 // objectstack#37139 — the package REST surface and the whole-package actions
 // live in `packageActions.tsx`, shared with Studio's 「⋯」 package menu.
-const API = PACKAGES_API;
 const apiJson = packagesApiJson;
 
 /* -------------------------------------------------------------------------- */
@@ -380,7 +388,7 @@ interface InstalledAppGroup {
 const PLATFORM_SCOPES: ReadonlyArray<PackageManifestRow['scope']> = ['system', 'cloud'];
 
 /**
- * The app a module row folds under, read from what `/api/v1/packages` serves
+ * The app a module row folds under, read from what the list's row serves
  * and nothing else: the reading the server's disable door makes for "a module
  * of an installed app" (`isDisableableAppModule` in the runtime's packages
  * domain). The row is `manifest.type: 'module'`, not of a platform scope, and
@@ -661,6 +669,19 @@ export function PackageDetailSheet({
     setDeleteOpen(false);
   }, [pkg?.manifest.id]);
 
+  // objectstack#44850 — the list's row carries no manifest whole: Description
+  // and View info read it here, as the sheet opens.
+  const { read: manifestRead, reread: rereadManifest } = usePackageManifest(pkg?.manifest.id, pkg?.manifest.version, open);
+  // View info pressed before the manifest landed opens the form when it does.
+  // The press does not outlive the sheet, its package, or a read that failed.
+  React.useEffect(() => {
+    setViewOpen(false);
+  }, [pkg?.manifest.id, open]);
+  const manifestFailed = manifestRead.state === 'failed';
+  React.useEffect(() => {
+    if (manifestFailed) setViewOpen(false);
+  }, [manifestFailed]);
+
   if (!pkg) return null;
   const id = pkg.manifest.id;
   const enabled = isPackageEnabled(pkg);
@@ -710,7 +731,7 @@ export function PackageDetailSheet({
   // title shows — the package's name in the reader's language where its
   // translation bundle carries one (objectstack#35513), else `manifest.name`.
   const displayName = packageName({ id, name: pkg.manifest.name });
-  const shownDescription = packageDescription({ id, description: pkg.manifest.description });
+  const shownDescription = packageDescription({ id, description: manifestRead.manifest?.description });
 
   // objectui#13339 — the sheet's one message line answers the action the
   // author started LAST. An action that runs straight away clears it as it
@@ -755,8 +776,10 @@ export function PackageDetailSheet({
     setBusy('delete');
     setMsg(null);
     try {
-      await deletePackage(id, mode);
+      const notices = await deletePackage(id, mode);
       setDeleteOpen(false);
+      // The sheet closes over a delete with nothing to say; a notice outlives it as a toast.
+      if (notices.length > 0) toast.success(tFormat('engine.studio.packageMenu.deleted', locale, { name: displayName }), ...packageNoticesToast(notices));
       onChanged();
       onOpenChange(false);
     } catch (e: any) {
@@ -797,9 +820,27 @@ export function PackageDetailSheet({
           <DetailRow label={t('engine.packages.col.status', locale)}>
             <StatusBadge pkg={pkg} />
           </DetailRow>
-          {shownDescription && (
+          {/* The refused read comes first: a translated description is drawn
+              from the bundle, without the manifest, and must not hide it. */}
+          {manifestRead.state === 'failed' ? (
+            <DetailRow label={t('engine.packages.detail.description', locale)}>
+              <div className="flex flex-col items-end gap-2">
+                {shownDescription && <div>{shownDescription}</div>}
+                <div className="font-normal text-destructive" role="alert" data-testid="pkg-detail-manifest-unread">
+                  <RefusalMessage text={manifestRead.message ?? t('engine.packages.loadFailed', locale)} />
+                </div>
+                <Button size="sm" variant="outline" onClick={rereadManifest} data-testid="pkg-detail-manifest-retry">
+                  {t('engine.studio.translationTable.retry', locale)}
+                </Button>
+              </div>
+            </DetailRow>
+          ) : shownDescription ? (
             <DetailRow label={t('engine.packages.detail.description', locale)}>{shownDescription}</DetailRow>
-          )}
+          ) : manifestRead.state === 'reading' ? (
+            <DetailRow label={t('engine.packages.detail.description', locale)}>
+              <Skeleton className="h-4 w-40" data-testid="pkg-detail-description-reading" />
+            </DetailRow>
+          ) : null}
         </div>
 
         {/* objectstack#36834 — the administration face sends an authored
@@ -873,7 +914,10 @@ export function PackageDetailSheet({
             {t('engine.packages.detail.actions', locale)}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => startAction(() => setViewOpen(true))} disabled={!!busy}>
+            <Button size="sm" variant="outline" onClick={() => startAction(() => {
+              if (manifestFailed) rereadManifest();
+              setViewOpen(true);
+            })} disabled={!!busy}>
               <Eye className="me-1.5 h-3.5 w-3.5" />
               {t('engine.packages.detail.viewInfo', locale)}
             </Button>
@@ -942,9 +986,9 @@ export function PackageDetailSheet({
 
         <PackageFormDialog
           mode="view"
-          open={viewOpen}
+          open={viewOpen && manifestRead.state === 'read'}
           onOpenChange={setViewOpen}
-          manifest={pkg?.manifest ?? null}
+          manifest={manifestRead.manifest}
         />
 
         <DeletePackageDialog
@@ -1066,11 +1110,10 @@ export function PackagesPage() {
     setLoading(true);
     setError(null);
     try {
-      const [data, marketplace] = await Promise.all([
-        apiJson<{ packages: UncheckedPackageRow[] }>(API),
+      const [served, marketplace] = await Promise.all([
+        readPackageListRows<UncheckedPackageRow>(),
         marketplaceOn ? readMarketplaceInstalls() : Promise.resolve(null),
       ]);
-      const served = Array.isArray(data?.packages) ? data.packages : [];
       // objectui#12790 — each row's Source is its served `source`, read as is
       // and refused by name when absent or outside the closed set; ⛔ never
       // derived from `writable` or from the marketplace list, and no fallback

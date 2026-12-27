@@ -89,6 +89,8 @@ import {
   getSortValue,
   compareSortValues,
   type ChartSegmentClickEvent,
+  comparePeriodLabelKey,
+  COMPARE_PERIOD_LABELS,
   type CompareToConfig,
   type DatasetResultField,
   type DatasetDrillRange,
@@ -128,7 +130,7 @@ type Row = Record<string, unknown>;
 // `@objectstack/spec/api`'s `DatasetTotals`, which since 17.5.0 is the REQUEST side
 // (`{ groupings }`, what to compute) — objectui#11073.
 interface DatasetResultTotals { dimensions: string[]; rows: Row[] }
-interface DatasetResult { rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Row[]; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: Record<string, unknown> }
+interface DatasetResult { rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Row[]; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; compareDrillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: Record<string, unknown> }
 interface DatasetCapableSource {
   queryDataset?: (dataset: string, selection: unknown, options?: { callerPackage?: string }) => Promise<DatasetResult>;
 }
@@ -231,50 +233,6 @@ export function buildPivot(
 /** Column the executor attaches a comparison window's value under. */
 const COMPARE_SUFFIX = '__compare';
 const compareColumn = (measure: string) => `${measure}${COMPARE_SUFFIX}`;
-
-/**
- * English fallbacks for the `dashboard.trend.*` keys — the SAME vocabulary the
- * inline `MetricWidget` / `ObjectMetricWidget` label their trend with, so a
- * dataset-bound and an inline KPI comparing the same window read identically.
- * No new key is introduced here.
- */
-const TREND_LABEL_DEFAULTS: Record<string, string> = {
-  vsLastQuarter: 'vs last quarter',
-  vsLastMonth: 'vs last month',
-  vsLastWeek: 'vs last week',
-  vsLastYear: 'vs last year',
-  vsYesterday: 'vs yesterday',
-  vsPreviousPeriod: 'vs previous period',
-};
-
-/**
- * The `dashboard.trend.*` key a comparison is labelled with on THIS path, read
- * off `compareTo.kind` alone (objectui#11632).
- *
- * The dataset executor decides the comparison window from the kind: for
- * `previousPeriod` it is the equal-length window immediately before the
- * resolved one, and for `previousYear` the same window one calendar year back
- * (`DatasetCompareTo` in `@objectstack/spec`). So each kind's label holds for
- * every window it is applied to. "vs previous period" is true of a 30-day
- * window and of a quarter alike.
- *
- * ⛔ Not `compareToTrendLabelKey` from `@object-ui/core`. That helper guesses
- * the window from the RAW filter's date-macro tokens (`{today}` reads
- * "vs yesterday"). The guess is faithful on the inline path, where
- * `shiftFilterByCompareTo` really does swap `{today}` for `{yesterday}`. Here
- * no token is swapped, because the executor shifts the whole resolved window.
- * A dashboard date range of `last_30_days` (`{30_days_ago}` to `{today}`)
- * compared the previous 30 days and was labelled "vs yesterday".
- *
- * Both keys already exist (`TREND_LABEL_DEFAULTS` above), so a dataset-bound
- * and an inline KPI comparing one year back still read the same. `satisfies`
- * makes a third kind added to `CompareToConfig` a compile error here instead
- * of a comparison with no label of its own.
- */
-const COMPARE_KIND_TREND_KEY = {
-  previousPeriod: 'vsPreviousPeriod',
-  previousYear: 'vsLastYear',
-} as const satisfies Record<CompareToConfig['kind'], string>;
 
 // The good/bad colour of a delta by the measure's declared polarity is
 // `deltaToneClass` in `./utils` (objectstack#26602): one rule shared with the
@@ -1105,7 +1063,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
 
   // `signature` is the query an `ok` answer was read for, and `refreshing` marks
   // a re-read of that same query in flight (objectui#10815, see the effect).
-  const [state, setState] = useState<{ status: 'idle' | 'loading' | 'ok' | 'error'; rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Array<Record<string, unknown>>; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: unknown; error?: string; forbidden?: boolean; signature?: string; refreshing?: boolean }>({ status: 'idle', rows: [] });
+  const [state, setState] = useState<{ status: 'idle' | 'loading' | 'ok' | 'error'; rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Array<Record<string, unknown>>; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; compareDrillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: unknown; error?: string; forbidden?: boolean; signature?: string; refreshing?: boolean }>({ status: 'idle', rows: [] });
   // The dataset's display label, which the empty state names it by. Read only
   // once an answer came back empty: no other branch draws it.
   const datasetLabel = useDatasetLabel(
@@ -1200,7 +1158,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     }, ...(packageId ? [{ callerPackage: packageId }] : []))
       .then((res) => {
         if (cancelled) return;
-        setState({ status: 'ok', rows: Array.isArray(res?.rows) ? res.rows : [], fields: Array.isArray(res?.fields) ? res.fields : [], object: res?.object, dimensionFields: res?.dimensionFields, drillRawRows: Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined, drillRawTotals: Array.isArray(res?.drillRawTotals) ? res.drillRawTotals : undefined, drillRanges: Array.isArray(res?.drillRanges) ? res.drillRanges : undefined, totals: Array.isArray(res?.totals) ? res.totals : undefined, drillScopes: res?.drillScopes, signature });
+        setState({ status: 'ok', rows: Array.isArray(res?.rows) ? res.rows : [], fields: Array.isArray(res?.fields) ? res.fields : [], object: res?.object, dimensionFields: res?.dimensionFields, drillRawRows: Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined, drillRawTotals: Array.isArray(res?.drillRawTotals) ? res.drillRawTotals : undefined, drillRanges: Array.isArray(res?.drillRanges) ? res.drillRanges : undefined, compareDrillRanges: Array.isArray(res?.compareDrillRanges) ? res.compareDrillRanges : undefined, totals: Array.isArray(res?.totals) ? res.totals : undefined, drillScopes: res?.drillScopes, signature });
         if (typeof res?.object === 'string' && res.object) setDatasetObject(res.object);
       })
       .catch((e) => {
@@ -1543,23 +1501,26 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   const comparedValues = compareTo
     ? values.filter((m) => state.rows.some((r) => r[compareColumn(m)] != null))
     : [];
-  // Window label from the SAME `dashboard.trend.*` vocabulary the inline metric
-  // widget uses, read off `compareTo.kind` and never off the filter's macro
-  // tokens (objectui#11632). The executor shifts the whole resolved window, so
-  // the kind is all there is to say about which window was compared. See
-  // `COMPARE_KIND_TREND_KEY`. This one label names the window on every surface
-  // below: the KPI delta, the table's comparison column header, the cross-tab
-  // caption and the chart's comparison series.
-  const compareTrendKey = compareTo ? COMPARE_KIND_TREND_KEY[compareTo.kind] : '';
-  const compareLabel = compareTo
-    ? tt(`dashboard.trend.${compareTrendKey}`, TREND_LABEL_DEFAULTS[compareTrendKey] ?? 'vs previous period')
+  // One label names the window on every surface below: the KPI delta, the
+  // table's comparison column header, the cross-tab caption and the chart's
+  // comparison series. It is read off the window SENT, by the helper the inline
+  // tile, the object chart and the report share (`comparePeriodLabelKey`),
+  // because the executor steps back the whole resolved window and never reads
+  // the filter's date words. The window is the one the executor picks: the
+  // dimension `compareTo` names, else the only one there is.
+  const comparedWindow = compareTo?.dimension
+    ? compareWindows.find((w) => w.dimension === compareTo.dimension)
+    : compareWindows[0];
+  const compareLabelKey = compareTo ? comparePeriodLabelKey(compareTo, comparedWindow?.dateRange) : undefined;
+  const compareLabel = compareLabelKey
+    ? tt(`dashboard.trend.${compareLabelKey}`, COMPARE_PERIOD_LABELS[compareLabelKey])
     : '';
 
   // --- Drill-through (shared by table/pivot AND chart) -------------------
   // Available when the server returned the dataset's base object + at least one
   // drillable dimension this widget groups by. Tables/pivots drill by row index;
   // charts map a clicked segment back to its dataset row (see handleChartDrill).
-  const { object: drillObject, dimensionFields, drillRawRows, drillRanges } = state;
+  const { object: drillObject, dimensionFields, drillRawRows, drillRanges, compareDrillRanges } = state;
   const drillDims = dimensionFields ? dimensions.filter((d) => d in dimensionFields) : [];
   // objectstack-ai/objectstack#1752: a date-only widget has no equality drill dim but still drills by the
   // server's per-row date RANGE, so the presence of ranges makes it drillable too.
@@ -1574,32 +1535,42 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // that cannot be written so opens the localized notice instead of a list
   // that refuses its own query (`nestWidgetFilterPaths`).
   const drillWidgetFilter = nestWidgetFilterPaths(runtimeFilter);
+  // objectstack#45463 — the same filter without the date windows the query sent
+  // as `timeDimensions`: a comparison counted an earlier window, which
+  // `compareDrillRanges` states in place of the current one.
+  const comparedWidgetFilter = nestWidgetFilterPaths(selectionFilter);
   // objectstack-ai/objectstack#30615 — a drill stands for the MEASURES the
   // clicked mark or cell shows: a chart mark its series' measure, a cross-tab
   // cell its column's, a table row every measure it holds. It opens only when
   // the answer's `drillScopes` states one record list for them (`./measureDrill`).
-  const openDrill = (index: number, title: string, measures: readonly string[]) => {
+  // `compared` stands for the `<measure>__compare` number of the row: the same
+  // measures over the ranges its comparison counted. A row the answer states
+  // none for opens nothing, never the current period's records.
+  const openDrill = (index: number, title: string, measures: readonly string[], compared = false) => {
     if (!drillObject) return;
     const scope = sharedMeasureDrillScope(state, measures);
     if (!scope) return;
+    const ranges = (compared ? compareDrillRanges : drillRanges)?.[index];
+    if (compared && Object.keys(ranges ?? {}).length === 0) return;
+    const widgetFilter = compared ? comparedWidgetFilter : drillWidgetFilter;
     const drillTitle = title || String(widget?.title ?? '');
-    // objectstack-ai/objectstack#36256 item 4 — the list shows the record's
-    // name, the fields this bucket is grouped by and the fields the measure
-    // aggregates; the reader adds the rest. A relationship path
+    // objectstack-ai/objectstack#36256 item 4 — the fields this bucket is
+    // grouped by and the fields the measure aggregates: the list shows them
+    // beside its own columns (`DrillRecordList`). A relationship path
     // (`crm_account.industry`) shows its lookup field (`crm_account`): the
     // list draws no dotted column.
     const columns = Array.from(new Set([
       ...drillDims.map((d) => dimensionFields?.[d]).filter((f): f is string => !!f).map((f) => f.split('.')[0]),
-      ...Object.values(drillRanges?.[index] ?? {}).map((range) => range.field.split('.')[0]),
+      ...Object.values(ranges ?? {}).map((range) => range.field.split('.')[0]),
       ...measuredFieldsOf(scope),
     ]));
     const request = ++drillRequest.current;
-    if (drillWidgetFilter.status === 'unavailable') {
+    if (widgetFilter.status === 'unavailable') {
       setDrill({ title: drillTitle, notice: 'unavailable' });
       return;
     }
     // A window the answer's range already states is listed once, as on a tile.
-    const scopedFilter = scopeDrillFilter(withoutRangeWindows(drillWidgetFilter.filter, drillRanges?.[index]), scope);
+    const scopedFilter = scopeDrillFilter(withoutRangeWindows(widgetFilter.filter, ranges), scope);
     // A dimension whose field is a `relationship.field` path drills as one
     // nested-relation condition (`{ account: { owner: VALUE } }`), which the
     // server matches in the database; no related id is read here. Each hop's
@@ -1615,7 +1586,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
         drillDims,
         dimensionFields: dimensionFields ?? {},
         runtimeFilter: scopedFilter,
-        rawRanges: drillRanges?.[index],
+        rawRanges: ranges,
         dataSource,
       }).then(
         (resolution) => {
@@ -1642,7 +1613,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     let merged: Record<string, unknown>;
     try {
       // The clicked bucket AND the widget filter AND the measure's scope.
-      merged = buildDrillFilter(drillRawRows?.[index], drillDims, dimensionFields ?? {}, scopedFilter, drillRanges?.[index]);
+      merged = buildDrillFilter(drillRawRows?.[index], drillDims, dimensionFields ?? {}, scopedFilter, ranges);
     } catch (error) {
       if (!(error instanceof FilterOperatorError)) throw error;
       console.warn(`[DatasetWidget] drill-down refused — the drilled list cannot be scoped: ${error.message}`);
@@ -1787,9 +1758,9 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
               deltaToneClass(delta.direction, f?.polarity),
               (delta.direction === 'neutral' || f?.polarity === 'neutral') && 'text-muted-foreground',
             )}>
-              {delta.direction === 'up' && <ArrowUpIcon className="mr-1 h-3 w-3" />}
-              {delta.direction === 'down' && <ArrowDownIcon className="mr-1 h-3 w-3" />}
-              {delta.direction === 'neutral' && <MinusIcon className="mr-1 h-3 w-3" />}
+              {delta.direction === 'up' && <ArrowUpIcon className="me-1 h-3 w-3" />}
+              {delta.direction === 'down' && <ArrowDownIcon className="me-1 h-3 w-3" />}
+              {delta.direction === 'neutral' && <MinusIcon className="me-1 h-3 w-3" />}
               {formatMetricDeltaPercent(delta.value)}
             </span>
             <span className="min-w-0 truncate">{compareLabel}</span>
@@ -1922,13 +1893,13 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
         );
       };
       // One caption names the comparison window for the whole table. The
-      // stacked numbers are otherwise unlabeled, and repeating "vs last year"
+      // stacked numbers are otherwise unlabeled, and repeating "vs previous year"
       // in every cell would drown the grid it annotates. The flat table
       // qualifies its comparison COLUMN header instead; a cross-tab has no
       // per-window header to qualify, which is exactly what stacking traded.
       const compareCaption = comparedValues.length > 0 ? (
         <caption
-          className="px-2 pb-1 text-left text-[10px] font-normal text-muted-foreground"
+          className="px-2 pb-1 text-start text-[10px] font-normal text-muted-foreground"
           data-testid="matrix-compare-caption"
         >
           {compareLabel}
@@ -1955,7 +1926,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
             <thead className="bg-muted/40">
               <tr>
                 {rowDims.map((d) => (
-                  <th key={d} className="px-2 py-1.5 text-left font-medium whitespace-nowrap">{headerLabel(d)}</th>
+                  <th key={d} className="px-2 py-1.5 text-start font-medium whitespace-nowrap">{headerLabel(d)}</th>
                 ))}
                 {cellCols.map((cc) => (
                   <th key={`${cc.col.id}-${cc.measure}`} className="px-2 py-1.5 text-right font-medium whitespace-nowrap">{cc.header}</th>
@@ -2182,10 +2153,10 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     const totalRowLabel = tt('dashboard.total', 'Total');
     const sortIcon = (c: string) => {
       if (activeSort?.column !== c) {
-        return <ChevronsUpDown className="ml-0.5 h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-50" aria-hidden="true" />;
+        return <ChevronsUpDown className="ms-0.5 h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-50" aria-hidden="true" />;
       }
       const Arrow = activeSort.dir === 'asc' ? ChevronUp : ChevronDown;
-      return <Arrow className="ml-0.5 h-3 w-3 shrink-0 text-primary" aria-hidden="true" />;
+      return <Arrow className="ms-0.5 h-3 w-3 shrink-0 text-primary" aria-hidden="true" />;
     };
 
     return (
@@ -2200,7 +2171,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
                     key={c}
                     scope="col"
                     aria-sort={activeSort?.column === c ? (activeSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                    className={cn('group px-2 py-1.5 font-medium whitespace-nowrap', numeric ? 'text-right' : 'text-left')}
+                    className={cn('group px-2 py-1.5 font-medium whitespace-nowrap', numeric ? 'text-right' : 'text-start')}
                     data-testid={compareOf(c) ? 'dataset-compare-column' : undefined}
                   >
                     {/* A real button, not a click handler on the `th`: the sort
@@ -2541,10 +2512,9 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // objectstack-ai/objectstack#30615 — the measure a clicked mark stands for.
   // A pivoted chart carries one measure, its series being the second
   // dimension's groups. Otherwise the series key IS the measure: a key that
-  // names no declared measure (a `<measure>__compare` series, the earlier
-  // window, which `drillScopes` gives no entry) stands for no record list. A
-  // mark with no series key belongs to the one measure a single-series chart
-  // draws.
+  // names no declared measure stands for no record list. A mark with no series
+  // key belongs to the one measure a single-series chart draws. A comparison
+  // series is asked for by its base measure (objectstack#45463).
   const chartDrillMeasure = (seriesKey: unknown): string | undefined => {
     if (pivotedSeries) return values[0];
     if (typeof seriesKey === 'string' && seriesKey !== '') return values.includes(seriesKey) ? seriesKey : undefined;
@@ -2590,10 +2560,15 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     const categoryTitle = ev?.category == null
       ? undefined
       : formatMonthBucketLabel(ev.category, displayLocale) ?? ev.category;
-    const title = [categoryTitle, pivoted ? seriesTitle : undefined].filter(Boolean).map(String).join(' / ');
-    const measure = chartDrillMeasure(ev?.series);
+    // objectstack#45463 — a bar of the comparison period: its base measure over
+    // the ranges the comparison counted. The title says which period is listed,
+    // in the words its legend entry adds.
+    const comparedMeasure = pivotedSeries ? undefined : comparedValues.find((m) => compareColumn(m) === ev?.series);
+    const compared = comparedMeasure !== undefined;
+    const title = [categoryTitle, pivoted ? seriesTitle : undefined, compared ? compareLabel : undefined].filter(Boolean).map(String).join(' / ');
+    const measure = comparedMeasure ?? chartDrillMeasure(ev?.series);
     if (measure === undefined) return;
-    openDrill(idx, title, [measure]);
+    openDrill(idx, title, [measure], compared);
   };
 
   // The `chart` schema renders through either ChartRenderer (reads `onChartClick`)

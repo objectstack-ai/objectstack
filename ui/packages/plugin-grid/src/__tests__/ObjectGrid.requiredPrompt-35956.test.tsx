@@ -43,7 +43,7 @@ vi.mock('@object-ui/components', async (importOriginal) => {
 
 import { ObjectGrid } from '../ObjectGrid';
 import { registerAllFields } from '@object-ui/fields';
-import { ActionProvider, notifyDataChanged } from '@object-ui/react';
+import { ActionProvider, RecordChangesProvider, notifyDataChanged, useDroppableRecordChanges } from '@object-ui/react';
 import { __clearRecordCrudVerdictCache } from '../hooks/useRecordCrudVerdicts';
 import { __resetApprovalsServiceLatch } from '../hooks/useRowApprovalLocks';
 import { installExplainDouble } from './explainDouble';
@@ -422,6 +422,14 @@ describe('ObjectGrid — a unit field the change makes required (objectstack#445
  * compared with what the cell held when its editor opened.
  */
 describe('ObjectGrid — a typed value that makes a field required asks for it too (objectstack#44659)', () => {
+  /** The record page around the grid: its Edit drops what is unsaved. */
+  let page: ReturnType<typeof useDroppableRecordChanges>;
+  function PageProbe() {
+    const changes = useDroppableRecordChanges();
+    React.useEffect(() => { page = changes; });
+    return null;
+  }
+
   const RULE = 'record.region == "emea" || record.headcount == 5 || record.brief == "big"';
 
   function setup() {
@@ -439,9 +447,12 @@ describe('ObjectGrid — a typed value that makes a field required asks for it t
       pagination: { pageSize: 50 },
     };
     const { container, unmount } = render(
-      <ActionProvider>
-        <ObjectGrid schema={schema} dataSource={ds} cellSelection />
-      </ActionProvider>,
+      <RecordChangesProvider>
+        <PageProbe />
+        <ActionProvider>
+          <ObjectGrid schema={schema} dataSource={ds} cellSelection />
+        </ActionProvider>
+      </RecordChangesProvider>,
     );
     const at = (col: number, row = 0) =>
       container.querySelectorAll('tbody tr')[row].querySelectorAll<HTMLElement>('td[data-grid-cell]')[col];
@@ -931,6 +942,28 @@ describe('ObjectGrid — a typed value that makes a field required asks for it t
       await letThrough(0);
       await waitFor(() => expect(g.ds.store.d1.region).toBe('latam'));
       expect(g.ds.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('a value dropped on the record page before its read answers is neither written nor asked about (objectstack#45197)', async () => {
+      const g = setup();
+      await screen.findByText('beta');
+      const letThrough = g.holdReads();
+      // `emea` makes another field required, so its read would open the dialog.
+      await g.type(1, 'emea');
+      await g.commit();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      g.ds.update.mockRejectedValueOnce(new Error('No stock'));
+      await g.type(0, 'delta');
+      await g.commit();
+      await waitFor(() => expect(page.droppable).toBe(true));
+      const sent = g.ds.update.mock.calls.length;
+      act(() => page.discard());
+      expect(page.droppable).toBe(false);
+      await letThrough(0);
+      expect(screen.queryByTestId('required-fields-dialog')).toBeNull();
+      expect(g.at(1)).toHaveTextContent('apac');
+      expect(g.ds.store.d1.region).toBe('apac');
+      expect(g.ds.update).toHaveBeenCalledTimes(sent);
     });
 
     it('of two values typed in one cell the last one stands, whichever read answers first', async () => {

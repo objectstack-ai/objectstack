@@ -105,10 +105,15 @@ is the deployment's sentence, which names `OS_AUTOMATION_SCHEDULED_WORK_ENABLED`
 Setting it also stops the pull jobs a person starts by hand on that kernel
 (`POST /api/v1/automation/_sync-run`); the deployment switch does not.
 
-## Error isolation
+## Failed runs
 
-A flow that throws during a scheduled run is logged and swallowed — it never
-crashes the job runner.
+A scheduled run that fails is a failed job run: the job handler rejects with the
+run's error, and the job service records the run `failed`, counts it and goes on
+to the next tick. For a flow with a `schedule`, the failed window can be run
+again with a plain `replay()`, or by an administrator with **Run Again** on the
+job run in Setup, until the next tick begins a new one. It starts from the
+beginning. A run that
+completes or pauses is a successful job run, and nothing is retried by itself.
 
 ## Time-relative trigger (`TimeRelativeTriggerPlugin`)
 
@@ -200,3 +205,42 @@ kernel
 The discovery query runs as a system operation (RLS-bypassing — a background
 sweep sees all rows), is capped at `maxRecords` per tick (logged when it
 clamps), and isolates per-record failures so one bad row never aborts the sweep.
+A sweep in which a record failed is a failed job run whose error says how many
+records failed and why the first one did.
+
+Each record is run once in a window, and the claim that keeps it so records how
+the run ended. What happens to a record that already has a claim:
+
+| The record's run in this window | Later sweep, or `trigger()` | `replay()` | `replay()` with `force` |
+|:---|:---|:---|:---|
+| succeeded (a paused run counts) | skipped | skipped | skipped |
+| failed | skipped, and named | **runs again** | runs again |
+| no result on record | skipped, and named | skipped, and named | **runs again** |
+
+"Skipped, and named" is a `degraded` job run whose error names the records, up
+to five of them. It leaves the job's count of failures in a row as it was. A
+replay that found nothing to run is `degraded` too, and says so.
+
+- A claim has no result while its run is still going, when the process stopped
+  during the run, when the database did not take the result, or when it was
+  written by a version that recorded no results for these flows. Its record may be running on another server or have been
+  handled already. Look first, and use `force` only while no sweep of the job is
+  running: it runs the record once more.
+- `replay()` needs a job service that announces it to the trigger
+  (`setReplayGuard`), as `DbJobAdapter` does. With any other, a replay is a plain
+  sweep.
+- A replay sweeps the window of the moment you call it. It reaches today's
+  failed records today, not yesterday's. An `offsetDays` record that failed
+  yesterday is no longer in a window; handle it yourself.
+- Two processes that call `replay()` for one job at the same moment can both run
+  a failed record. **Run Again** in Setup (`IJobService.runAgain`) is a plain
+  replay under the job's lock, so two presses, or a press beside the sweep, run
+  it once. Across processes that needs a shared cluster driver: the in-memory
+  lock covers one process.
+- When the database does not take the result of a repaired record, the record
+  still counts as failed, and a further replay runs it again. The job run is then
+  `degraded` and names it. After a first run the record has no result instead,
+  and only `force` runs it again.
+- The claims are rows of `sys_flow_dispatch`, kept for 30 days: the row's id
+  names the flow, the day and the record. The flow's own run history keeps its
+  newest 100 runs, which a large sweep can fill in one go.

@@ -19,6 +19,7 @@
  */
 
 import { TokenStorage } from '@object-ui/auth';
+import type { AnchorForbiddenBit } from '@objectstack/spec/security';
 import { consoleApiFetch } from '../views/metadata-admin/metadataClientFactory.js';
 
 /** The console's one authenticated fetch: a read waits there while the system starts, a write is sent once (objectstack#44574). */
@@ -28,6 +29,18 @@ function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
 
 const SERVER_URL = (import.meta.env.VITE_SERVER_URL || '').replace(/\/$/, '');
 const API_BASE = `${SERVER_URL}/api/v1/security/suggested-bindings`;
+
+/**
+ * Why the server leaves an accepted set out of the `everyone` definition
+ * (`AcceptanceNotInForce`, plugin-security): a code, worded by
+ * `views/setup/positions/NotInForceReason.tsx`.
+ */
+export type SuggestedBindingNotInForce =
+  | { kind: 'forbidden_bit'; bit: AnchorForbiddenBit }
+  | { kind: 'not_default' }
+  | { kind: 'not_served' }
+  | { kind: 'other_package'; package_id: string | null }
+  | { kind: 'name_refused' };
 
 export interface SuggestedBinding {
   id: string;
@@ -44,6 +57,14 @@ export interface SuggestedBinding {
    * refuses to dismiss (`409`).
    */
   deployment_decision?: boolean;
+  /**
+   * On an acceptance only: whether the `everyone` definition gives the set
+   * now. An app upgrade can take it out while the decision stands
+   * (objectstack#45238). Absent from a server that does not say.
+   */
+  in_force?: boolean;
+  /** With `in_force: false`: why, where the server's derivation named a cause. */
+  not_in_force?: SuggestedBindingNotInForce;
   resolved_by?: string | null;
   resolved_at?: string | null;
   created_at?: string;
@@ -56,8 +77,8 @@ export interface SuggestedBindingAcceptance {
    * `true` when the `everyone` definition names the set now and did not
    * before this request. `false` on a `200` means the acceptance was RECORDED
    * but the definition did not change on this request — the set was already
-   * named, or the derivation withheld it and the server logged why — so the
-   * caller must not report it as granted.
+   * named, or the derivation withheld it. `suggestion.in_force` tells the two
+   * apart; without it the caller must not report the set as granted.
    */
   bindingCreated: boolean;
 }
@@ -109,8 +130,9 @@ export async function listSuggestedBindings(filter: {
  * `everyone` definition with the set, under the ADR-0090 gates (a
  * high-privilege set is refused with a 403 whose message explains the
  * offending bits; a `guest` row is refused with a 409; surface either
- * verbatim). `bindingCreated` is returned, never dropped: it is the only
- * signal that tells an acceptance in force from one merely recorded.
+ * verbatim). `bindingCreated` is returned, never dropped: on a server whose
+ * row carries no `in_force` it is the only signal that tells an acceptance in
+ * force from one merely recorded.
  */
 export async function confirmSuggestedBinding(id: string): Promise<SuggestedBindingAcceptance> {
   const res = await authFetch(`${API_BASE}/${encodeURIComponent(id)}/confirm`, {

@@ -16,7 +16,7 @@ export function ObjectCreateKind({ locale, onSync, onVirtual }: { locale: Suppor
   return (
     <div role="radiogroup" aria-label={t('engine.studio.sync.kindLabel', locale)} className="grid gap-2" data-testid="object-create-kind">
       {kinds.map(([title, hint, Icon, pick]) => (
-        <button key={title} type="button" role="radio" aria-checked={!pick} onClick={pick} className={cn('flex min-h-11 items-center gap-3 rounded-md border px-3 py-2 text-left', pick ? 'hover:bg-muted/60' : 'border-primary bg-primary/5')}>
+        <button key={title} type="button" role="radio" aria-checked={!pick} onClick={pick} className={cn('flex min-h-11 items-center gap-3 rounded-md border px-3 py-2 text-start', pick ? 'hover:bg-muted/60' : 'border-primary bg-primary/5')}>
           <Icon className={cn('h-4 w-4 shrink-0', pick ? 'text-muted-foreground' : 'text-primary')} />
           <span className="min-w-0"><span className="block text-sm font-medium">{t(title, locale)}</span><span className="block text-xs text-muted-foreground">{t(hint, locale)}</span></span>
         </button>

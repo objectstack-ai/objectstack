@@ -12,12 +12,51 @@
  *
  * The door that is composed is the one asked, so a host that keeps its ledger
  * elsewhere is read where it keeps it; the rules are the door's
- * (`registerInstalledPackagesForReading`, `@objectstack/cloud-connection`). A
- * composition without a door (a runtime host kernel) serves no ledger either:
- * {@link InstalledPackagesProbe.reading} stays `null`.
+ * (`registerInstalledPackagesForReading`, `@objectstack/cloud-connection`).
+ *
+ * [#44990] Most `os migrate` commands do not compose what `os serve` mounts
+ * around the stack, so no door stands there. For them the probe constructs the
+ * one `serve` would mount ({@link installLocalDoorFor}) and asks it, without
+ * composing it: its `init()` declares a table, and a boot that does not hold its
+ * DDL back would create it. A composition `serve` mounts no door on (a runtime
+ * host kernel) serves no ledger either: {@link InstalledPackagesProbe.reading}
+ * stays `null`, which every `os migrate` face says is NOT covered, never "none"
+ * (`os audit verify` carries the `null` in its `--json` only).
+ *
+ * `os migrate value-shapes` and `files-to-references` read them too: the
+ * verified run each records vouches for the tables of every installed app, so
+ * neither records one while an app could not be read ({@link verifiedRunRefusal}),
+ * and neither's dry run suggests that `--apply` then ({@link verifiedRunIncomplete}).
+ * Their `--apply` boots with {@link rewritingBoot} and {@link flushBeforeWriting}
+ * as well, so an installed app's JSON columns are read as JSON there.
+ *
+ * [#45748] So do `blank-multi-values`, `blank-single-values`, `option-codes`,
+ * `text-scalars`, `summary-nulls`, `stored-expressions`, `duplicates` and
+ * `multi-value-columns`. They record no verified run, so nothing is refused:
+ * each goes on over what loads, and asks {@link verifiedRunIncomplete} only for
+ * the answer that takes the place of "nothing to do" while an app could not be
+ * read or the host config could not be loaded (its `error` is the `incomplete`
+ * member of their `--json` documents; its `refused` is not theirs to print).
+ * The six that rewrite rows boot with {@link rewritingBoot} and
+ * {@link flushBeforeWriting}; the two whose report body comes from
+ * `@objectstack/objectql` drop its clean line with {@link withoutCleanAnswer}.
+ *
+ * [#45748] The four that walk one named object, `recompute-base-quantities`,
+ * `recompute-home-amounts`, `record-currency-codes` and `unit-codes`, compose
+ * them as well, so `--object` takes an installed app's object. Where it cannot,
+ * the run is refused before any row is read and says why
+ * ({@link refuseObjectOutOfReach}): the object is not declared while an app
+ * could not be read or the host config could not be loaded, or the object is
+ * an installed app's and kept in a datasource this boot cannot connect. Their
+ * clean answer gives way to {@link verifiedRunIncomplete}'s, as above.
  */
 
+import chalk from 'chalk';
+import { resolveStackCollection } from '@objectstack/core';
 import type { InstalledPackageNotRead, InstalledPackagesReading } from '@objectstack/cloud-connection';
+import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import { printInfo, printWarning } from './format.js';
+import { refuseUndeclaredObjects } from './migrate-object-scope.js';
 
 export interface InstalledPackagesProbe {
   /** Compose this last: it reads the ledger on `kernel:ready`. `null` when no door is composed. */
@@ -28,13 +67,174 @@ export interface InstalledPackagesProbe {
 
 type InstallDoor = { registerInstalledPackagesForReading?: (ctx: unknown) => Promise<InstalledPackagesReading> };
 
-/** Build the probe over the plugins this boot composes. */
-export async function createInstalledPackagesProbe(composed: readonly unknown[]): Promise<InstalledPackagesProbe> {
+/**
+ * The install-local door `os serve` mounts on this composition by itself, by its
+ * own rule (`Serve.planMarketplaceWiring`, never a copy of it): `null` where the
+ * composition carries its own door, and on a runtime host kernel, which mounts
+ * none. The caller composes it, or only asks it.
+ */
+export async function installLocalDoorFor(plugins: readonly unknown[]): Promise<object | null> {
+  const { resolveCloudUrl, MarketplaceInstallLocalPlugin } = (await import(
+    /* webpackIgnore: true */ '@objectstack/cloud-connection'
+  )) as {
+    resolveCloudUrl: () => string;
+    MarketplaceInstallLocalPlugin: new (config?: { controlPlaneUrl?: string }) => object;
+  };
+  const isRuntimeHostKernel = plugins.some((p) => {
+    const plugin = p as { name?: unknown; constructor?: { name?: string } } | null;
+    return plugin?.name === 'com.objectstack.runtime.objectos-environment'
+      || plugin?.constructor?.name === 'ObjectOSEnvironmentPlugin';
+  });
+  // Imported here, not at the top: `serve` reaches this module's neighbours.
+  const { default: Serve } = await import('../commands/serve.js');
+  const marketplaceUrl = resolveCloudUrl();
+  const wiring = Serve.planMarketplaceWiring({ isRuntimeHostKernel, marketplaceUrl, plugins });
+  if (!wiring.cloudInstallLocal && !wiring.offlineInstallLocal) return null;
+  return new MarketplaceInstallLocalPlugin({ controlPlaneUrl: marketplaceUrl || Serve.OFFLINE_CONTROL_PLANE });
+}
+
+/** Why a run that composed nothing looked at no installed package ({@link uncomposedInstalledPackagesReading}). */
+const NOTHING_COMPOSED_HERE = 'this directory has no objectstack.config.ts and no compiled artifact, and this command does '
+  + 'not cover a deployment that consists of installed apps alone. If the deployment has a project, run this from its root';
+
+/**
+ * [#44990] The ledger as a run that composes NOTHING reads it. In a directory
+ * with neither a config nor a compiled artifact, `plan`, `apply` and
+ * `unmapped-columns` compose the data stack alone. That is the first documented
+ * mode of `os start` (an empty kernel, apps installed from the Console) and also
+ * what a run from the wrong directory looks like, and a composition of the
+ * platform without the project would list the columns the project adds to it as
+ * orphaned. So each record there is named as not examined, never as "nothing to
+ * do", and nothing is said against the package.
+ */
+export async function uncomposedInstalledPackagesReading(): Promise<InstalledPackagesReading> {
+  const { LocalManifestSource } = await import('@objectstack/cloud-connection');
+  const { dir, entries, files, skipped } = new LocalManifestSource().listWithoutAdopting();
+  const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
+  return {
+    ledger: dir,
+    read: [],
+    notRead: [
+      ...skipped.map(({ file, cause }): InstalledPackageNotRead => ({
+        file, id: null, version: null, reason: 'unreadable_file', message: cause instanceof Error ? cause.message : String(cause),
+      })),
+      ...entries.map((entry, i): InstalledPackageNotRead => ({
+        file: files[i]!,
+        id: text(entry?.manifestId),
+        version: text(entry?.version),
+        reason: 'not_registered',
+        message: NOTHING_COMPOSED_HERE,
+      })),
+    ],
+  };
+}
+
+type HookContext = {
+  hook: (name: string, handler: () => Promise<void>) => void;
+  getService: (name: string) => unknown;
+};
+type InstalledRegistry = {
+  getPackage?: (id: string) => { source?: unknown; manifest?: { defaultDatasource?: unknown } } | undefined;
+  getObjectOwner?: (name: string) => { packageId?: unknown } | undefined;
+};
+
+/** Per engine: the datasources the installed packages declare and the served boot would connect ({@link connectInstalledDatasources}). */
+const ASKED_FOR = new WeakMap<object, Set<string>>();
+
+/**
+ * [#44990] Connect the datasources the installed packages declare, as the served
+ * boot does after it registers each one (`connectPackageDatasources`, the one
+ * path). Through the `datasource-connection` service this boot publishes, so the
+ * connect policy, the held-back DDL and the write guard are the ones the
+ * compiled packages' datasources meet.
+ *
+ * Read off the whole install record, as the install door reads it: a list, or a
+ * map at the top level, and for a bundle the datasources and objects of every
+ * member together, since one member's object may live in another's datasource.
+ */
+async function connectInstalledDatasources(ctx: HookContext, { ledger, read }: InstalledPackagesReading): Promise<void> {
+  const engine = ctx.getService('objectql') as { convertPackageBodyForward?: (body: unknown) => unknown };
+  const asked = new Set<string>();
+  ASKED_FOR.set(engine, asked);
+  const { connectPackageDatasources } = await import('@objectstack/runtime');
+  const { isDatasourceAddressed } = await import('@objectstack/service-datasource');
+  const { LocalManifestSource } = await import('@objectstack/cloud-connection');
+  const { entries } = new LocalManifestSource(ledger).listWithoutAdopting();
+  for (const { id, version } of read) {
+    const record = entries.find((entry) => entry?.manifestId === id)?.manifest;
+    const body = (engine.convertPackageBodyForward?.(record) ?? record) as Record<string, any>;
+    const top = body.datasources;
+    const datasources: any[] = top && typeof top === 'object' && !Array.isArray(top)
+      ? Object.entries<any>(top).map(([name, definition]) => ({ name, ...definition }))
+      : resolveStackCollection(body, 'datasources');
+    const objects = resolveStackCollection(body, 'objects') as Array<{ name?: string; datasource?: string }>;
+    for (const datasource of datasources) {
+      if (datasource?.name && datasource.active !== false && isDatasourceAddressed(datasource, { objects })) asked.add(datasource.name);
+    }
+    await connectPackageDatasources(ctx as never, {
+      appId: id,
+      source: 'os migrate',
+      datasources,
+      owned: datasources.map((datasource) => ({ datasource, owner: { packageId: id, packageVersion: version } })),
+      objects,
+      installed: true,
+    });
+  }
+}
+
+/**
+ * [#44990] The datasource an installed app keeps `objectName` in while this boot
+ * has no connection to it, or `null`. An object that names the datasource itself
+ * has no driver then. One kept there by its package's `defaultDatasource` is
+ * answered the engine's fallback, the primary, and a plan would create its table
+ * in a database it does not belong in. A default datasource the served boot does
+ * not ask for either (no `autoConnect`, inactive) is no such case: the primary
+ * is where the served engine keeps those tables too.
+ */
+export function unavailableDatasource(
+  kernel: unknown,
+  objectName: string,
+): { package: string; datasource: string } | null {
+  const service = <T>(name: string): T | undefined => {
+    try { return (kernel as { getService?: (n: string) => T } | null)?.getService?.(name); } catch { return undefined; }
+  };
+  const engine = service<{
+    registry?: InstalledRegistry;
+    resolveEffectiveDatasource?: (name: string) => string | undefined;
+    getDriverForObject?: (name: string) => unknown;
+  }>('objectql');
+  const registry = engine?.registry;
+  const owner = registry?.getObjectOwner?.(objectName)?.packageId;
+  const pkg = typeof owner === 'string' ? registry?.getPackage?.(owner) : undefined;
+  if (pkg?.source !== 'marketplace') return null;
+  // A binding of the object's own, a mapping rule, or the live default datasource.
+  const bound = engine?.resolveEffectiveDatasource?.(objectName);
+  if (bound !== undefined) {
+    return engine?.getDriverForObject?.(objectName) ? null : { package: owner as string, datasource: bound };
+  }
+  const datasource = pkg.manifest?.defaultDatasource;
+  if (typeof datasource !== 'string' || datasource === 'default') return null;
+  const state = service<{ getConnectionState?: (name: string) => { availability?: unknown } | undefined }>('datasource-connection')
+    ?.getConnectionState?.(datasource);
+  const outOfReach = ASKED_FOR.get(engine!)?.has(datasource) || (state !== undefined && state.availability !== 'available');
+  return outOfReach ? { package: owner as string, datasource } : null;
+}
+
+/**
+ * Build the probe over the plugins this boot composes. `connectDatasources`: the
+ * boot plans the tables of the declared datasources, so those of the installed
+ * packages are connected too.
+ */
+export async function createInstalledPackagesProbe(
+  composed: readonly unknown[],
+  options: { connectDatasources?: boolean } = {},
+): Promise<InstalledPackagesProbe> {
   // Imported here, not at the top: `serve` reaches this module's neighbours.
   const { default: Serve } = await import('../commands/serve.js');
   // The last one, as the kernel keeps the last plugin registered under a name.
-  const door = [...composed].reverse()
-    .find((p) => Serve.providesCapability([p], Serve.INSTALL_LOCAL_IDENTITIES)) as InstallDoor | undefined;
+  const door = ([...composed].reverse()
+    .find((p) => Serve.providesCapability([p], Serve.INSTALL_LOCAL_IDENTITIES))
+    ?? await installLocalDoorFor(composed)) as InstallDoor | null;
   if (!door) return { plugin: null, reading: null };
   if (typeof door.registerInstalledPackagesForReading !== 'function') {
     throw new Error(
@@ -49,8 +249,11 @@ export async function createInstalledPackagesProbe(composed: readonly unknown[])
       name: 'com.objectstack.cli.installed-packages-reading',
       version: '1.0.0',
       init: async (): Promise<void> => { /* the ledger is read once every plugin has declared */ },
-      start: async (ctx: { hook: (name: string, handler: () => Promise<void>) => void }): Promise<void> => {
-        ctx.hook('kernel:ready', async () => { reading = await door.registerInstalledPackagesForReading!(ctx); });
+      start: async (ctx: HookContext): Promise<void> => {
+        ctx.hook('kernel:ready', async () => {
+          reading = await door.registerInstalledPackagesForReading!(ctx);
+          if (options.connectDatasources && reading.read.length > 0) await connectInstalledDatasources(ctx, reading);
+        });
       },
     },
     get reading(): InstalledPackagesReading | null { return reading; },
@@ -60,6 +263,7 @@ export async function createInstalledPackagesProbe(composed: readonly unknown[])
 /** One installed package that was not read, as an operator reads it. */
 export function describeInstalledPackageNotRead(pkg: InstalledPackageNotRead, ledger: string): string {
   const who = pkg.id === null ? `The install record ${pkg.file} (in ${ledger})` : `The installed package ${pkg.id}${pkg.version ? `@${pkg.version}` : ''}`;
+  if (pkg.message === NOTHING_COMPOSED_HERE) return `${who} was not examined: ${pkg.message}.`;
   const why: Record<InstalledPackageNotRead['reason'], string> = {
     unreadable_file: 'could not be read. Repair the file, or install the package again',
     incompatible_protocol: 'was built for another protocol major, and this release does not load it. Install a version built for this release',
@@ -81,4 +285,355 @@ export function describeInstalledPackagesRead({ ledger, read, notRead }: Install
   }
   const named = read.map(({ id, version }) => `${id}@${version}`).join(', ');
   return `Installed packages: ${read.length} read from ${ledger}${named ? ` (${named})` : ''}`;
+}
+
+/** What {@link installedPackagesOf} reads: a booted stack's composition. */
+type ReadComposition = {
+  readonly installedPackages?: { readonly reading: InstalledPackagesReading | null };
+  readonly hostConfigPath?: string | null;
+  readonly hostConfigLoaded?: boolean;
+};
+
+/**
+ * [#44990] What this boot read of the installed packages: the `installedPackages`
+ * member of the `--json` documents. `null` where no install record was looked at.
+ */
+export function installedPackagesOf(composition: ReadComposition): InstalledPackagesReading | null {
+  return composition.installedPackages?.reading ?? null;
+}
+
+/** How many installed packages this boot could not read. An answer given while there is one is incomplete. */
+export function unreadInstalledPackages(composition: ReadComposition): number {
+  return installedPackagesOf(composition)?.notRead.length ?? 0;
+}
+
+/**
+ * [#44990] The text face of {@link installedPackagesOf}: where the packages were
+ * read from and which, then each one that could not be read, with what this
+ * command's answer is missing for it (`missing`, a whole sentence).
+ */
+export function describeInstalledPackages(composition: ReadComposition, missing: string): { read: string; unread: string[] } {
+  const reading = installedPackagesOf(composition);
+  if (reading === null) {
+    const why = composition.hostConfigPath && composition.hostConfigLoaded === false
+      ? 'The host config could not be loaded'
+      : 'This composition has no install door of its own to read them through';
+    return {
+      read: `Installed packages: NOT covered. ${why}, so no install record was looked at, and whether packages are `
+        + 'installed on this deployment is not known here.',
+      unread: [],
+    };
+  }
+  return {
+    read: describeInstalledPackagesRead(reading),
+    unread: reading.notRead.map((pkg) => `${describeInstalledPackageNotRead(pkg, reading.ledger)} ${missing}`),
+  };
+}
+
+/** Print {@link describeInstalledPackages}. */
+export function printInstalledPackages(composition: ReadComposition, missing: string): void {
+  const { read, unread } = describeInstalledPackages(composition, missing);
+  printInfo(read);
+  if (unread.length === 0) return;
+  printWarning(`${unread.length} installed package(s) could not be read, so this answer is INCOMPLETE:`);
+  for (const line of unread) console.log(chalk.yellow(`      • ${line}`));
+}
+
+/** The end of an answer that would say "nothing to do" had every installed package been read. */
+export function incompleteAnswer(composition: ReadComposition, found: string): string | null {
+  const unread = unreadInstalledPackages(composition);
+  return unread === 0 ? null : `${found} in what could be read, but ${unread} installed package(s) could not be read (named above).`;
+}
+
+/** The error a write is refused with while an installed package could not be read. */
+export const INSTALLED_PACKAGES_NOT_READ = 'installed_packages_not_read';
+
+/**
+ * The packages a write is refused over. Not the ones a run that composed no
+ * deployment left unexamined: nothing is wrong with those, no other version of
+ * them would change it, and that run reaches the metadata tables alone.
+ */
+export const refusedOver = (composition: ReadComposition): InstalledPackageNotRead[] =>
+  (installedPackagesOf(composition)?.notRead ?? []).filter((pkg) => pkg.message !== NOTHING_COMPOSED_HERE);
+
+/** The packages of `notRead` as a refusal names them: `id@version`, or the install record's file. */
+const namesOf = (notRead: readonly InstalledPackageNotRead[]): string =>
+  notRead.map((pkg) => (pkg.id === null ? pkg.file : `${pkg.id}${pkg.version ? `@${pkg.version}` : ''}`)).join(', ');
+
+/**
+ * [#44990] Why a write is refused over an incomplete reading, or `null` when
+ * every installed package was read. Only a write that would lose data or place
+ * something for good on the missing answer asks this; every other run goes on
+ * and names the package. `because` completes "…could not be read, so …".
+ * `untouched` is for a caller with something to add to "Nothing was written."
+ */
+export function refusalWhileUnread(composition: ReadComposition, because: string, untouched = 'Nothing was written.'): string | null {
+  const notRead = refusedOver(composition);
+  if (notRead.length === 0) return null;
+  const named = namesOf(notRead);
+  return `Refused: ${notRead.length} installed package(s) could not be read (${named}), so ${because} ${untouched} Install a `
+    + 'version of each that this release loads, or uninstall it on the release you are running, then run this again. An install '
+    + 'record that cannot be read is repaired, or removed.';
+}
+
+/**
+ * Why a run may not record a verified scan of every table, or `null`. A data
+ * migration's verified record vouches for the stored values of the whole
+ * deployment, so it is refused while an installed package could not be read
+ * (its tables were not scanned), and while the host config could not be loaded
+ * (`unloadable`, `describeUnloadableHostConfig`): which packages are installed
+ * is not known then. `because` completes "…could not be read, so …".
+ *
+ * `untouched` is the caller's claim about what this run has done to the
+ * database so far, and only the caller knows it: "Nothing was written." holds
+ * for a refusal given before the writing boot, never for one given after that
+ * boot's schema sync. The `unloadable` line carries the same claim, through
+ * `describeUnloadableHostConfig`'s `noDdlExecuted`, which only the first site
+ * passes.
+ */
+export function verifiedRunRefusal(
+  composition: ReadComposition,
+  because: string,
+  unloadable: string | null,
+  untouched: string,
+): { error: string; message: string } | null {
+  if (unloadable !== null) return { error: HOST_CONFIG_UNLOADABLE, message: unloadable };
+  const refused = refusalWhileUnread(composition, because, untouched);
+  return refused === null ? null : { error: INSTALLED_PACKAGES_NOT_READ, message: refused };
+}
+
+/** The error a verified run's `--apply` is refused with while the host config exists and cannot be loaded. */
+export const HOST_CONFIG_UNLOADABLE = 'host_config_unloadable';
+
+/**
+ * Why the answer of a verified run's scan does not cover the whole deployment,
+ * or `null` when it does: the two shapes {@link verifiedRunRefusal} refuses a
+ * full-scope `--apply` over, so a dry run that found nothing wrong never ends
+ * by suggesting that `--apply`. `error` is the code that `--apply` is refused
+ * with (the `incomplete` member of the `--json` documents); `answer` ends the
+ * text face's report that found nothing wrong (`found`, as in
+ * {@link incompleteAnswer}); `refused` says what `--apply` waits for.
+ */
+export function verifiedRunIncomplete(
+  composition: ReadComposition,
+  found: string,
+  unloadable: string | null,
+): { error: string; answer: string; refused: string } | null {
+  if (unloadable !== null) {
+    return {
+      error: HOST_CONFIG_UNLOADABLE,
+      answer: `${found} in what could be read, but the host config ${composition.hostConfigPath} could not be loaded, so `
+        + 'which packages are installed on this deployment is not known.',
+      refused: '--apply is refused until the host config loads.',
+    };
+  }
+  const answer = incompleteAnswer(composition, found);
+  return answer === null
+    ? null
+    : { error: INSTALLED_PACKAGES_NOT_READ, answer, refused: '--apply is refused until each installed package named above can be read.' };
+}
+
+/**
+ * The boot options of a data command that rewrites rows, over a composition
+ * that reads the installed apps. A dry run boots read-only. An `--apply` run
+ * boots with its schema DDL held back and flushes it before it writes
+ * ({@link flushBeforeWriting}), as `os migrate apply` does: an installed app's
+ * objects are registered on `kernel:ready`, after a plain boot's sync, and
+ * only a boot that holds its DDL back binds them to their driver
+ * (`measureComposedCoverage`). Unbound, their JSON columns read back as the
+ * stored text, so an empty list stored as `'[]'` was not found. A transport
+ * that cannot hold DDL back skips the sync, and each object is still bound, but
+ * no table or column is created ({@link REWRITE_SKIPPED_SCHEMA_SYNC_NOTE}).
+ */
+export function rewritingBoot(apply: boolean): {
+  deferSchemaDdl: true;
+  readOnlyProbe?: true;
+  deferredDdlUnsupported?: 'skip-schema-sync';
+} {
+  return apply
+    ? { deferSchemaDdl: true, deferredDdlUnsupported: 'skip-schema-sync' }
+    : { deferSchemaDdl: true, readOnlyProbe: true };
+}
+
+/**
+ * What an `--apply` run booted by {@link rewritingBoot} did NOT do when the
+ * primary's transport cannot hold DDL back (the Turso REMOTE transport): its
+ * boot skipped schema sync (`SchemaStack.schemaSync` `'skipped'`), so no table
+ * or column was created and {@link flushBeforeWriting} had none to run. Printed
+ * right after the boot, before any work, so a run whose walk then fails (a
+ * declared column the database lacks) says it too; every `--json` document of
+ * such a run, the error included, carries the same fact as
+ * `schemaSync: 'skipped'` ({@link skippedSchemaSyncField}), as `os migrate plan`
+ * and `apply` do.
+ */
+export const REWRITE_SKIPPED_SCHEMA_SYNC_NOTE =
+  'Schema sync was SKIPPED: this database\'s transport (the Turso REMOTE transport) cannot hold schema DDL back, '
+  + 'so this run created no table or column. A table or column this release declares and the database lacks is '
+  + 'not created here; on this transport the serving boot (os serve / os start) creates it, so start the '
+  + 'deployment on this release before you run --apply.';
+
+/** `{ schemaSync: 'skipped' }` for a boot that skipped schema sync, else nothing ({@link REWRITE_SKIPPED_SCHEMA_SYNC_NOTE}). */
+export function skippedSchemaSyncField(stack: { schemaSync?: string }): { schemaSync?: 'skipped' } {
+  return stack.schemaSync === 'skipped' ? { schemaSync: 'skipped' } : {};
+}
+
+/**
+ * Run the schema work a {@link rewritingBoot} held back, on an `--apply` run,
+ * before the first row is written: the missing tables and columns a plain
+ * boot would have created. The stack is shut down when it fails.
+ */
+export async function flushBeforeWriting<S extends { flushSchemaDdl(): Promise<unknown>; shutdown(): Promise<void> }>(
+  stack: S,
+  apply: boolean,
+): Promise<S> {
+  if (!apply) return stack;
+  try {
+    await stack.flushSchemaDdl();
+  } catch (error) {
+    await stack.shutdown();
+    throw error;
+  }
+  return stack;
+}
+
+/**
+ * A clean line of a report body that `@objectstack/objectql` formats: a check
+ * mark, then what was not found, then "— nothing to backfill." (or "…to
+ * recompute."), as `formatSummaryBackfillReport` and
+ * `formatStoredExpressionBackfillReport` write it.
+ */
+const CLEAN_ANSWER = /^✓ .* — nothing to [a-z]+\.$/;
+
+/**
+ * A report body without its clean line while the run is incomplete
+ * ({@link verifiedRunIncomplete}): that line answers for the whole deployment,
+ * and the incomplete answer the command closes on takes its place. Every other
+ * line, and the whole body of a complete run, is kept as it is.
+ */
+export function withoutCleanAnswer(lines: readonly string[], incomplete: object | null): string[] {
+  return incomplete === null ? [...lines] : lines.filter((line) => !CLEAN_ANSWER.test(line));
+}
+
+/**
+ * [#44990] Say on each destructive entry of a drift report that `os migrate
+ * apply` refuses it for now, in the place of a driver's own apply limit: the
+ * column may be one the unread package uses, so no line may name the command
+ * that drops it.
+ */
+export function limitDestructiveWhileUnread<D extends { category: string }>(
+  limits: Map<D, string>,
+  drift: readonly D[],
+  composition: ReadComposition,
+): void {
+  if (refusedOver(composition).length === 0) return;
+  for (const entry of drift) {
+    if (entry.category !== 'destructive' || limits.has(entry)) continue;
+    limits.set(entry, '"os migrate apply" refuses destructive changes while an installed package could not be read (named above): '
+      + 'the package may declare what this finding misses.');
+  }
+}
+
+/**
+ * [#45748] Refuse the `--object` of a command that walks one object, before
+ * any row is read, when this boot cannot read that object as the served
+ * deployment does, and say why.
+ *
+ * A name the boot does not declare is refused as {@link refuseUndeclaredObjects}
+ * refuses it. While an installed app could not be read, or the host config that
+ * says which apps are installed could not be loaded (`unloadable`,
+ * `describeUnloadableHostConfig`), the name may be one of those apps' objects,
+ * so the refusal says so and names what was not read. An installed app's
+ * object kept in a datasource this boot cannot connect is refused too
+ * ({@link unavailableDatasource}): the engine would read the primary database
+ * in its place, and its answer would be about rows that are not the object's.
+ */
+export function refuseObjectOutOfReach(
+  kernel: unknown,
+  composition: ReadComposition,
+  unloadable: string | null,
+  object: string,
+  declared: Iterable<string>,
+): void {
+  try {
+    refuseUndeclaredObjects([object], declared);
+  } catch (error) {
+    const notRead = refusedOver(composition);
+    const why = unloadable !== null
+      ? `The host config ${composition.hostConfigPath} could not be loaded, so which apps are installed on this `
+        + 'deployment, and which objects they declare, is not known here: fix the config, then run this again.'
+      : notRead.length > 0
+        ? `${notRead.length} installed package(s) could not be read (${namesOf(notRead)}), and the object may be one `
+          + 'of theirs: install a version of each that this release loads, then run this again.'
+        : null;
+    if (why !== null && error instanceof Error) error.message = `${error.message} ${why}`;
+    throw error;
+  }
+  const unavailable = unavailableDatasource(kernel, object);
+  if (unavailable !== null) {
+    throw new Error(
+      `${object} of the installed app ${unavailable.package} is kept in the datasource '${unavailable.datasource}', which `
+      + 'could not be connected here, so nothing was read: the walk would have read the primary database in its place. '
+      + 'Make that datasource reachable from where this runs, then run this again.',
+    );
+  }
+}
+
+/** The parts of a booted stack this reads. */
+export interface PackageKnowingStack {
+  readonly kernel: { getService(name: string): unknown };
+  readonly driver?: unknown;
+}
+
+/** The package a binding stands for: the base of a customization package, or the package itself. */
+export const bindingOwner = (packageId: string): string => customizationBasePackageId(packageId) ?? packageId;
+
+/** Scopes of a package that somebody else delivers (`READ_ONLY_PACKAGE_SCOPES`, `@objectstack/metadata-protocol`). */
+const DELIVERED_SCOPES: readonly unknown[] = ['system', 'cloud'];
+
+/** The rows of a raw select, in each driver's own answer: a list, `[rows, fields]` or `{ rows }`. */
+function rowsOf(answer: unknown): Array<{ id?: unknown; manifest?: unknown }> {
+  const rows = Array.isArray(answer) ? (Array.isArray(answer[0]) ? answer[0] : answer) : (answer as { rows?: unknown } | null)?.rows;
+  return Array.isArray(rows) ? rows : [];
+}
+
+/**
+ * Those of `ids` that `sys_packages` holds as written on this environment. A
+ * table that is absent or cannot be read names none, so its packages count as
+ * not known: that keeps a row, and never loses one.
+ */
+async function packagesWrittenHere(driver: unknown, ids: readonly string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  try {
+    const { getKnex, execute } = (driver ?? {}) as { 
+      getKnex?: () => { raw(sql: string, bindings: readonly string[]): Promise<unknown> };
+      execute?: (sql: string, parameters: readonly string[]) => Promise<unknown>;
+    };
+    const select = `SELECT id, manifest FROM sys_packages WHERE id IN (${ids.map(() => '?').join(', ')})`;
+    const answer = getKnex ? await getKnex.call(driver).raw(select, ids) : await execute?.call(driver, select, ids);
+    for (const { id, manifest } of rowsOf(answer)) {
+      const body = (typeof manifest === 'string' ? JSON.parse(manifest) : manifest) as { scope?: unknown } | null;
+      if (typeof id === 'string' && !DELIVERED_SCOPES.includes(body?.scope)) out.add(id);
+    }
+  } catch { /* as the docblock says */ }
+  return out;
+}
+
+/**
+ * [#44990] The bindings among `packageIds` whose package ({@link bindingOwner})
+ * this boot knows nothing of, asked while an installed package could not be read:
+ * such a row may be that package's, and what the package declares decides what a
+ * migration does with it.
+ *
+ * A package is known when the registry holds it, or when `sys_packages` holds it
+ * as one written on this environment: the `os migrate` boots do not load that
+ * table, and a row of a package made in Studio waits for no installed app. A
+ * customization package is known by its base alone, since its own record says
+ * nothing of whether the base could be read.
+ */
+export async function packagesNotKnownHere(stack: PackageKnowingStack, packageIds: Iterable<string>): Promise<Set<string>> {
+  const registry = (stack.kernel.getService('objectql') as { registry?: { getPackage?: (id: string) => unknown } } | undefined)?.registry;
+  const unregistered = [...new Set(packageIds)].filter((id) => !registry?.getPackage?.(bindingOwner(id)));
+  if (unregistered.length === 0) return new Set();
+  const written = await packagesWrittenHere(stack.driver, [...new Set(unregistered.map(bindingOwner))]);
+  return new Set(unregistered.filter((id) => !written.has(bindingOwner(id))));
 }

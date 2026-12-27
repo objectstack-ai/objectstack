@@ -463,7 +463,8 @@ describe('the place a pass keeps', () => {
     await (kind === 'stored' ? w.stored(rule(), { place }) : w.declared('grant', rule(), { place }));
     expect(said).toEqual([recordId(24), recordId(25)]);
     expect(w.grants.size).toBe(26 * 400);
-  });
+    // Settles 10,400 grants: about 2 s in a green CI job, 5.1 s on a busy runner.
+  }, 30_000);
 
   it.each(['stored', 'declared'] as const)('%s: writes only after its place, and withdraws before it too', async (kind) => {
     const w = world(won(60), userIds(1));
@@ -480,7 +481,8 @@ describe('the place a pass keeps', () => {
     const { said, place } = placeAt();
     await expect(w.stored(rule(), { place })).rejects.toThrow('refused by the database');
     expect(said).toEqual([recordId(24)]);
-  });
+    // As many grants as the case that says each group, and as long.
+  }, 30_000);
 
   it('stands still from the first organization that failed, while the others are settled to the end', async () => {
     const other = 'org_2';

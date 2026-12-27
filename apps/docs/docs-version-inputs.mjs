@@ -15,10 +15,6 @@ import { readFileSync } from 'node:fs';
  * headings (`## 20.0.0-next.1`) are skipped, which is why this is not
  * `packages/spec/package.json`: during a prerelease its `version` is one npm
  * does not serve as `latest`.
- *
- * The heading lands when the Version Packages PR merges and npm has the version
- * when that release's publish job finishes, so a docs build in between names a
- * release that is minutes to hours early.
  */
 const CHANGELOG = new URL('../../packages/spec/CHANGELOG.md', import.meta.url);
 

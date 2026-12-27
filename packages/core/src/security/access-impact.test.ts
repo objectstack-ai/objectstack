@@ -724,16 +724,29 @@ describe('computeAccessImpact: a capability the object requires', () => {
     sys_sso_provider: { name: 'sys_sso_provider', requiredPermissions: [CAP] },
     qa_purgeable: { name: 'qa_purgeable', requiredPermissions: { delete: [CAP] } },
     qa_open: { name: 'qa_open' },
+    qa_order: { name: 'qa_order' },
+    qa_line: { name: 'qa_line', sharingModel: 'controlled_by_parent', fields: { order: { type: 'master_detail', required: true, reference: 'qa_order' } } },
+    // A name like any other: no word stands for "no master".
+    none: { name: 'none' },
+    qa_none_line: { name: 'qa_none_line', sharingModel: 'controlled_by_parent', fields: { master: { type: 'master_detail', required: true, reference: 'none' } } },
+    qa_note: { name: 'qa_note' },
+    qa_reply: { name: 'qa_reply', access: { default: 'private' }, sharingModel: 'controlled_by_parent', fields: { note: { type: 'master_detail', required: true, reference: 'qa_note' } } },
+    qa_part: { name: 'qa_part', sharingModel: 'controlled_by_parent', fields: { line: { type: 'master_detail', required: true, reference: 'qa_line' } } },
   };
   const SUPER = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, viewAllRecords: true, modifyAllRecords: true };
   const MEMBER = { name: 'caps_member', objects: { qa_open: { allowRead: true } } };
   const ADMIN = { name: 'caps_admin', objects: { '*': SUPER }, systemPermissions: [CAP] };
   // Modify All stated on the object itself, and nothing beside it.
   const OWNER = { name: 'caps_owner', objects: { qa_purgeable: { modifyAllRecords: true } }, systemPermissions: [CAP] };
-  const definitions = { permissions: [MEMBER, ADMIN, OWNER], positions: [] };
+  const DELETES = { name: 'caps_deletes', objects: { qa_order: { allowRead: true, allowDelete: true } } };
+  const DELETES_BOTH = { name: 'caps_deletes_both', objects: { qa_order: { allowRead: true, allowDelete: true, allowDeleteOwn: true } } };
+  const OWN_ONLY = { name: 'caps_own_only', objects: { qa_order: { allowRead: true, allowDeleteOwn: true } } };
+  const definitions = { permissions: [MEMBER, ADMIN, OWNER, DELETES, DELETES_BOTH, OWN_ONLY], positions: [] };
 
   async function impact(set: Record<string, any>, after: Record<string, any>) {
-    const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
+    // The set as the edit finds it, which may differ from the declared one of its name.
+    const permissions: Record<string, any>[] = definitions.permissions.map((d) => (d.name === set.name ? set : d));
+    const byName = new Map(permissions.map((d) => [d.name, d] as const));
     const recording = makeRecordingQl({
       sys_user: [{ id: 'u_caps', name: 'u_caps', email: 'u_caps@example.com' }],
       sys_member: [{ id: 'm_caps', user_id: 'u_caps', organization_id: ORG, role: 'member' }],
@@ -744,7 +757,7 @@ describe('computeAccessImpact: a capability the object requires', () => {
       sys_permission_set: [],
       sys_metadata_activation: [],
     });
-    const ql: any = bindStaticSecurityCatalog(recording, definitions);
+    const ql: any = bindStaticSecurityCatalog(recording, { ...definitions, permissions });
     ql.registry = { ...ql.registry, getAllObjects: () => Object.values(SCHEMAS), getObject: (name: string) => SCHEMAS[name] };
     const answer = await computeAccessImpact({
       ql, tenantId: ORG, limit: 50, offset: 0,
@@ -769,7 +782,8 @@ describe('computeAccessImpact: a capability the object requires', () => {
     const lost = Object.fromEntries(person.lost.objects.map((o) => [o.object, o.cells]));
     expect(Object.keys(lost).sort()).toEqual(['qa_purgeable', 'sys_sso_provider']);
     expect(lost.sys_sso_provider).toEqual(expect.arrayContaining(['allowRead', 'allowCreate', 'allowEdit', 'allowDelete']));
-    expect(lost.qa_purgeable).toEqual(['allowDelete']);
+    // [ADR-0148 D2] Deleting every record holds deleting one's own.
+    expect(lost.qa_purgeable).toEqual(['allowDelete', 'allowDeleteOwn']);
     expect(person.gained.objects).toEqual([]);
   });
 
@@ -786,5 +800,56 @@ describe('computeAccessImpact: a capability the object requires', () => {
     } finally {
       definitions.permissions[2] = OWNER;
     }
+  });
+
+  // [ADR-0148 D2] Beside `allowDelete` the key still gives the person their own record's lines.
+  const EVERY = [{ object: 'qa_order', cells: ['allowDelete'] }];
+  const OWN = [{ object: 'qa_order', cells: ['allowDeleteOwn'] }];
+  const change = async (before: Record<string, any>, after: Record<string, any>) => {
+    const { changed, gained, lost } = await impact(before, { ...before, objects: after });
+    return { changed, gained: gained.objects, lost: lost.objects };
+  };
+
+  it('the own-record delete added to a person who deletes every record is a gain, and taken from them a loss', async () => {
+    expect(await change(DELETES, DELETES_BOTH.objects)).toEqual({ changed: true, gained: OWN, lost: [] });
+    expect(await change(DELETES_BOTH, DELETES.objects)).toEqual({ changed: true, gained: [], lost: OWN });
+  });
+
+  it('it is listed too where the delete of every record comes or goes with it', async () => {
+    expect(await change(OWN_ONLY, DELETES.objects)).toEqual({ changed: true, gained: EVERY, lost: OWN });
+    expect(await change(DELETES, OWN_ONLY.objects)).toEqual({ changed: true, gained: OWN, lost: EVERY });
+    // CONTROL: kept beside the delete of every record, it is no change.
+    expect(await change(OWN_ONLY, DELETES_BOTH.objects)).toEqual({ changed: true, gained: EVERY, lost: [] });
+  });
+
+  it('it changes nothing for a person whose own grants delete every line, at every level', async () => {
+    const lines = { qa_line: { allowRead: true, allowDelete: true }, qa_part: { allowRead: true, allowDelete: true } };
+    const beside = (...objects: Record<string, any>[]) => ({ ...DELETES, objects: Object.assign({}, DELETES.objects, ...objects) });
+    const nothing = { changed: false, gained: [], lost: [] };
+    expect(await change(beside(lines), { ...lines, ...DELETES_BOTH.objects })).toEqual(nothing);
+    const { qa_part: _part, ...level } = lines;
+    expect(await change(beside(level), { ...level, ...DELETES_BOTH.objects }), 'a line of a line is one').toEqual({ changed: true, gained: OWN, lost: [] });
+    const none = (own: object) => ({ none: { allowRead: true, allowDelete: true, ...own } });
+    expect((await change(beside(none({})), { ...DELETES.objects, ...none({ allowDeleteOwn: true }) })).gained).toEqual([{ object: 'none', cells: ['allowDeleteOwn'] }]);
+    // An object without details has no line to give.
+    const open = (own: object) => ({ qa_open: { allowRead: true, allowDelete: true, ...own } });
+    expect(await change(beside(open({})), { ...DELETES.objects, ...open({ allowDeleteOwn: true }) })).toEqual(nothing);
+  });
+
+  it('a private line is deleted by no plain wildcard, and by a super-user one', async () => {
+    const plain = { allowRead: true, allowDelete: true };
+    const own = (wild: object, note: object = wild) => ({ '*': wild, qa_note: { ...note, allowDeleteOwn: true } });
+    const OWN_NOTE = [{ object: 'qa_note', cells: ['allowDeleteOwn'] }];
+    expect(await change({ ...DELETES, objects: { '*': plain, qa_note: plain } }, own(plain))).toEqual({ changed: true, gained: OWN_NOTE, lost: [] });
+    expect(await change({ ...DELETES, objects: own(plain) }, { '*': plain, qa_note: plain })).toEqual({ changed: true, gained: [], lost: OWN_NOTE });
+    expect(await change({ ...DELETES, objects: { '*': SUPER, qa_note: SUPER } }, own(SUPER))).toEqual({ changed: false, gained: [], lost: [] });
+  });
+
+  it('nor for Modify All on every object, unless the set\'s own entry for a line withholds it', async () => {
+    const admin = (own: object, more: object = {}) => ({ '*': SUPER, qa_order: { ...SUPER, ...own }, ...more });
+    const line = { qa_line: { allowRead: true } };
+    expect(await change({ ...ADMIN, objects: admin({}) }, admin({ allowDeleteOwn: true }))).toEqual({ changed: false, gained: [], lost: [] });
+    expect((await change({ ...ADMIN, objects: admin({}, line) }, admin({ allowDeleteOwn: true }, line))).gained).toEqual(OWN);
+    expect((await change({ ...ADMIN, objects: admin({ allowDeleteOwn: true }, line) }, admin({}, line))).lost).toEqual(OWN);
   });
 });

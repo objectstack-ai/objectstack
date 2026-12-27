@@ -1,510 +1,75 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The words Setup's access overview says (objectstack#41282, phase 1; the
- * default visibility picker, its dialog and its reasons, phase 2), in the
- * designer locale: `zh` for a Chinese session, `en` for every other language,
- * as `positionsCopy.ts` answers.
+ * The words Setup's access overview says: `setupAccess.accessOverview.*` of the
+ * lazy `setup-access` namespace (`@object-ui/i18n`), read through
+ * `../positions/setupAccessWords.tsx` (objectstack#44832). The page and its
+ * dialogs speak the console's language. The impact panel also stands in save
+ * dialogs of pages that speak two languages, and speaks theirs there.
  *
- * The `zh` values are the approved mockup's copy, word for word
- * (`mockups/positions-v6.html`, screen `ao`; phase 2: `positions-v8.html`,
- * `#phase=2&go=ao` and its `owd` dialog, and the design's S3 (c) to S7 (c)
- * sentences); the states the mockup does not
- * draw (loading, a failed read, an unserved read, a read-only admin) are said
- * the way the positions pages say them.
+ * ⛔ No word is written here. The `zh-Hans` sentences are the approved mockup's
+ * (`mockups/positions-v6.html`, screen `ao`; `positions-v8.html`, its `owd`
+ * dialog; the design's S3 (c) to S7 (c)), except that the explain dialog says
+ * the update operation as 「编辑」 and names the object in an object-level
+ * answer (objectstack#41802, ruling 7881546450).
  *
- * Where the copy departs from the mockup (objectstack#41802, ruling
- * 7881546450): the explain dialog says the update operation as 「编辑」, not
- * the mockup's 「修改」, and an object-level answer's first sentence names the
- * object (「能编辑任务。」, 「不能导出客户。」). The record-level answer
- * (「这条记录」) and every other 「修改」 here stay as drawn.
- *
- * (objectstack#44018) The three default-visibility values are not in this
- * table: they are the served access vocabulary (`../accessVocabularyWords.ts`),
- * the words the upgrade notices and the server's access notice say too. The
- * formatter answers those keys (`value.*`) from it, and a sentence that quotes
- * one takes it as `{owd}`.
- *
- * An English noun that follows a count is `{token|singular|plural}` (`fill`).
+ * (objectstack#44018) The three default-visibility values are not in the
+ * namespace: they are the served access vocabulary (`../accessVocabularyWords.ts`).
+ * The formatter answers those keys (`value.*`) from it, and a sentence that
+ * quotes one takes it as `{{owd}}`.
  */
 
 import * as React from 'react';
-import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
-import { useMetadataLocale } from '../../metadata-admin/i18n.js';
-import { fill } from '../positions/positionsCopy.js';
 import { fillAccessWord, isAccessWordKey, useAccessWords, type AccessWordKey, type AccessWords } from '../accessVocabularyWords.js';
+import { twoLanguageSay, twoLanguageTable, useSetupAccessWords, type SetupAccessKey, type SetupAccessSay, type WordValues } from '../positions/setupAccessWords.js';
 
-const EN = {
-  'title': 'Access Overview',
-  'subtitle': 'Who can use each object, and who sees its records by default. Administrators can always access everything and are not listed.',
-  'explain': 'Check if someone can access',
-  'search': 'Search objects or apps',
-  'filter.all': 'All {n}',
-  'filter.adminOnly': 'Admins only {n}',
-  'byPosition': 'View by position…',
-  'byPosition.option': '{position} · {n} {n|person|people}',
-  'byPosition.optionSource': '{position} ({source}) · {n} {n|person|people}',
-  'byPosition.source': '{position} ({source})',
-  'explain.person': 'Choose a person…',
-  'explain.object': 'Choose an object…',
-  'explain.operation': 'Operation',
-  'explain.record': 'Record (optional)',
-  'explain.op.read': 'View',
-  'explain.op.create': 'Create',
-  'explain.op.update': 'Edit',
-  'explain.op.delete': 'Delete',
-  'explain.op.export': 'Export',
-  'explain.verb.read': 'view',
-  'explain.verb.create': 'create',
-  'explain.verb.update': 'edit',
-  'explain.verb.delete': 'delete',
-  'explain.verb.export': 'export',
-  'explain.pick': 'Choose a person and an object to see whether they can.',
-  'explain.checking': 'Checking…',
-  'explain.yes': 'Can {op} {object}.',
-  'explain.yesRecord': 'Can {op} this record.',
-  'explain.no': 'Cannot {op} {object}.',
-  'explain.noRecord': 'Cannot {op} this record.',
-  'explain.from': 'From: {sources}.',
-  'explain.join': '; ',
-  'explain.list': ', ',
-  'explain.src.position': 'position "{position}" → permission set "{set}"',
-  'explain.src.direct': 'personal exception → permission set "{set}"',
-  'explain.src.directUntil': 'personal exception (until {date}) → permission set "{set}"',
-  'explain.src.directNoEnd': 'personal exception (no end date) → permission set "{set}"',
-  'explain.src.baseline': 'what every member is given → permission set "{set}"',
-  'explain.src.external': 'what every external member is given → permission set "{set}"',
-  'explain.src.unknown': 'permission set "{set}"',
-  'explain.src.admin': 'they are an administrator, and administrators can always access everything',
-  'explain.records': 'Which records they can {op}: {reach}.',
-  'explain.reach.viewAll': 'all of them (View All)',
-  'explain.reach.modifyAll': 'all of them (Modify All)',
-  'explain.reach.scope': 'the ones {scope} own, plus the ones visible by default',
-  'explain.reach.default': 'as the default says ("{owd}")',
-  'explain.reach.rowRule': 'only the ones the row rules of permission set {sets} let them see',
-  'explain.reach.anyRowRule': 'only the ones the row rules let them see',
-  'explain.reach.besideViewAll': ' (they have View All, but the row rules still apply)',
-  'explain.setName': '"{set}"',
-  'explain.scope.own': 'they',
-  'explain.scope.own_and_reports': 'they and their reports',
-  'explain.scope.unit': 'their department',
-  'explain.scope.unit_and_below': 'their department and the ones below it',
-  'explain.scope.org': 'anyone in the organization',
-  'explain.sharing': ' Sharing rules may open more; choose a specific record to check it all the way down.',
-  'explain.rules': ' Row rules may leave fewer; choose a specific record to check it all the way down.',
-  'explain.sharingAndRules': ' Sharing rules may open more and row rules may leave fewer; choose a specific record to check it all the way down.',
-  'explain.why.crud': 'None of the permission sets on {person}\'s positions ({positions}) or personal exceptions lets them {op} "{object}". To allow it, add a permission set that does to one of their positions.',
-  'explain.why.crudNoPosition': '{person} holds no position, and no personal exception lets them {op} "{object}". To allow it, give them a position with a permission set that does.',
-  'explain.why.capability': 'To {op} "{object}" also takes a system permission that none of {person}\'s permission sets gives.',
-  'explain.why.principal': 'The person {person} acts for could not be confirmed, so access is refused.',
-  'explain.why.tenant': 'This record is not in the current organization.',
-  'explain.why.rows': 'Access rules leave no records of "{object}" that {person} can {op}.',
-  'explain.why.recordOutside': 'This record is outside the records of "{object}" that {person} can {op}.',
-  'explain.why.recordMissing': 'This record was not found, or you cannot view it.',
-  'explain.why.other': 'With the current access settings, {person} cannot {op} "{object}".',
-  'explain.forbidden': 'You cannot check other people\'s access.',
-  'explain.failed': 'Could not check: {reason}',
-  'explain.peopleFailed': 'Could not read the people: {reason}',
-  'explain.close': 'Close',
-  'explain.adj.cellOff': 'Permission set "{set}" lets them {op} "{object}" as the app ships it; this organization has adjusted it to not allowed.',
-  'explain.adj.cellOn': ' (adjusted by this organization; app default: not allowed)',
-  'explain.adj.rowAdded': ' ("{object}" was added to this permission set by this organization)',
-  'explain.adj.setAdded': ' (added to this position by this organization)',
-  'explain.adj.setRemoved': 'Position "{position}" comes with permission set "{set}" in the app; this organization has removed it from this position.',
-  'explain.adj.owd': 'The default visibility of "{object}" is "{owd}"{mark}.',
-  'explain.adj.owdMark': ' (adjusted by this organization; app default: {app})',
-  'explain.adj.owdWidenedMark': ' (widened by this organization; app default: {app})',
-  'chip.adjusted': 'Adjusted',
-  'impact.title': 'Who this really affects',
-  'impact.loading': 'Working out who this affects…',
-  'impact.failed': 'Could not work out who this affects. You can still save; the summary above still holds.',
-  'impact.total': 'It reaches {holders} {holders|person|people} and affects {total}:',
-  'impact.none': 'Nobody\'s access changes ({holders} {holders|person|people} checked).',
-  'impact.unchanged': '{n} {n|person has|people have} no change.',
-  'impact.changedStillAllowed': 'Of the {total} {total|person who changes|people who change}, {n} {n|keeps|keep} some or all of what this takes away through another source.',
-  'impact.unchangedStillAllowed': 'Of the {unchanged} {unchanged|person|people} with no change, {n} still {n|holds|hold} what this takes away, because another source gives it.',
-  'impact.truncated': 'Showing {shown} of {holders} {holders|person|people}.',
-  'impact.more': 'Show more',
-  'impact.floor': 'There are too many people to read them all; the real number may be higher.',
-  'impact.person': '{person} — {detail}',
-  'impact.noChange': 'no change.',
-  'impact.noChangeWith': 'no change; {rest}',
-  'impact.lose': 'will no longer be able to {what}',
-  'impact.gain': 'will be able to {what}',
-  'impact.overriding': ', even though {sets} hides {fields}',
-  'impact.keep': 'can still {what}, from {source}',
-  'impact.keepPosition': 'also holds "{position}", which carries this permission set too',
-  'impact.objects': '{verbs} {objects}',
-  'impact.fieldsRead': 'see the fields {fields}',
-  'impact.fieldsEdit': 'edit the fields {fields}',
-  'impact.apps': 'see the apps {apps}',
-  'impact.system': 'use {permissions}',
-  'impact.records': 'the {object} records they see by default change from "{from}" to "{to}"',
-  'impact.seeFewer': 'may see fewer records of {objects}',
-  'impact.seeMore': 'may see more records of {objects}',
-  'impact.seeOther': 'may see different records of {objects} than today',
-  'impact.everyObject': 'every object',
-  'impact.everyOtherObject': 'every other object',
-  'impact.systemObjects': '{n} system {n|object|objects}',
-  'impact.systemObjectNames': 'Which system objects, and how many people on each',
-  'impact.systemObjectPeople': '{object} ({people})',
-  'impact.systemObjectsMore': 'Which system objects people may see more records of',
-  'impact.rec.private': 'the ones they own',
-  'impact.rec.read': 'all to view, their own to edit',
-  'impact.rec.public': 'all to view and edit',
-  'impact.src.position': 'position "{position}"\'s "{set}"',
-  'impact.src.direct': 'a personal exception\'s "{set}"',
-  'impact.src.baseline': 'every member\'s "{set}"',
-  'impact.src.derived': '"{set}", which their standing gives',
-  'impact.quoted': '"{name}"',
-  'impact.sep': ', ',
-  'impact.clauseSep': '; ',
-  'impact.end': '.',
-  'impact.cell.allowRead': 'view',
-  'impact.cell.allowCreate': 'create',
-  'impact.cell.allowEdit': 'edit',
-  'impact.cell.allowDelete': 'delete',
-  'impact.cell.allowExport': 'export',
-  'impact.cell.allowTransfer': 'change the owner of',
-  'impact.cell.allowRestoreOwnDeleted': 'restore their own deleted',
-  'impact.cell.manageRecycleBin': 'manage the recycle bin of',
-  'impact.cell.viewAllRecords': 'view all records of',
-  'impact.cell.modifyAllRecords': 'edit all records of',
-  'impact.cell.viewAllFields': 'view every field of',
-  'impact.cell.other': 'use other permissions on',
-  'impact.notice.sharing_rule_without_read': 'Sharing rule "{rule}" shares {object} with position "{position}"; once view is taken away it no longer shows them anything for {people} of its people.',
-  'impact.notice.app_still_shown': '{people} {people|person still sees|people still see} the app "{app}", because they also hold {sets}, which show it.',
-  'impact.notice.delegated_admin_assignable': 'This permission set is on the list delegated administrators may hand out ({scopes}): what they can give changes with it.',
-  'impact.notice.external_member_holders': 'External members hold this permission set ({positions}). External members see only the records they own or that are shared with them explicitly; default visibility does not open records to them.',
-  'impact.notice.externalPosition': '{people} external {people|member holds|members hold} this position. External members see only the records they own or that are shared with them explicitly; default visibility does not open records to them.',
-  'impact.notice.externalHolder': 'position "{position}", {people} {people|person|people}',
-  'impact.notice.added_set_not_found': 'The permission set "{set}" to be added cannot be found, so it gives nobody anything.',
-  'impact.notice.record_rule_limits_records': 'Permission set {sets} limits which records of {object} people can see. People with no such limit today who may see fewer records after you save: {people}.',
-  'impact.notice.record_rule_lifted': 'Permission set {sets} no longer limits which records of {object} some people can see. People who may see more records after you save: {people}.',
-  'impact.notice.record_rules_changed': 'The rules that limit which records of {object} people can see change with permission set {sets}. People who may no longer see some of the records they see today: {people}.',
-  'impact.notice.systemObjects': 'On {n} system {n|object|objects}, the rules that limit which records people can see change with permission set {sets}. People who may no longer see some of the records they see today: at most {people} on any one of them.',
-  'impact.rowLevel': '{sets} carry record access rules; which records they match is not worked out here.',
-  'col.object': 'Object',
-  'col.who': 'Who can use it',
-  'col.default': 'Who sees records by default',
-  'adminOnly.badge': 'Admins only',
-  'adminOnly.hint': 'Not given to any position yet. Add this object in a permission set.',
-  'exceptions': '{n} more (personal exceptions)',
-  'exceptions.unknown': 'Personal exceptions are not counted here: you cannot read grant records, or there are too many to count.',
-  'noPosition.unknown': 'No position (personal exceptions not counted)',
-  'owd.controlled_by_parent': 'Follows its parent record',
-  'owd.platform': 'Platform object, cannot be changed',
-  'owd.edit': 'Change',
-  'owd.adjusted': 'Adjusted',
-  'owd.appDefault': 'App default: {owd}',
-  'owd.restore': 'Restore app default',
-  'owd.restoreWidens': 'Restore app default (members will see more records)',
-  'owd.restoreWidensEdit': 'Restore app default (more members can edit these records)',
-  'owd.restored': 'Restored "{object}" to the app default: {owd}',
-  'owd.saved': 'Saved: the default visibility of "{object}" is "{owd}"',
-  'owd.reason.controlled_by_parent': 'Follows "{master}"',
-  'owd.reason.no_owner_field': 'Records of this object have no owner; control who can use it with permission sets',
-  'owd.walled': 'In this deployment every organization shares the apps\' settings, so only the platform operator can change who sees records by default.',
-  'owd.readFailed': 'Could not read who sees records by default, so it cannot be changed now: {reason}',
-  'owd.dialog.title': '{object} · Who sees records by default',
-  'owd.dialog.intro': 'Which records the people who can use this object see by default. Record scopes in permission sets and sharing rules can open more on top of it.',
-  'owd.desc.private': 'Everyone sees only the records they own.',
-  'owd.desc.public_read': 'Everyone who can use this object sees all records, and edits only the ones they own.',
-  'owd.desc.public_read_write': 'Everyone who can use this object sees and edits all records.',
-  'owd.current': 'Current',
-  'owd.appDefaultTag': 'App default',
-  'owd.widening': 'This is a widening.',
-  'owd.change.toPrivate': 'After the change to "{owd}", members see only the {object} records they own and the ones shared with them.',
-  'owd.change.toPublicRead': 'After the change to "{owd}", members still see all {object} records, but edit only the ones they own and the ones shared with them for editing.',
-  'owd.change.widenRead': 'After the widening, every member who can view "{object}" sees all of its records; today only their owners and the people they are shared with do.',
-  'owd.change.widenEdit': 'After the widening, every member who can view "{object}" sees all of its records, and those who can edit it edit all of them; today only their owners and the people they are shared with see them.',
-  'owd.change.widenEditFromRead': 'After the widening, every member who can edit "{object}" edits all of its records; today only their owners and the people they are shared with for editing do.',
-  'owd.change.external': 'External members and guests are not affected by this widening.',
-  'owd.change.detailsTighten': '{details} follow "{object}" and tighten with it.',
-  'owd.change.detailsWiden': '{details} follow "{object}" and widen with it.',
-  'owd.confirm': 'I confirm the widening: more members will see these records',
-  'owd.confirmEdit': 'I confirm the widening: more members can edit these records',
-  'owd.confirmNeeded': 'This change is a widening: tick the confirmation to save it.',
-  'owd.widerThanApp': 'This value is still wider than the app default "{owd}": tick the confirmation to save it.',
-  'owd.save': 'Save',
-  'owd.saving': 'Saving…',
-  'owd.cancel': 'Cancel',
-  'owd.saveFailed': 'Could not save: {reason}',
-  'system.more': '{n} more system {n|object|objects}',
-  'system.hint': 'Users, position members, notifications, audit logs… (maintained by the platform; who sees records by default cannot be changed)',
-  'noMatch': 'No object matches.',
-  'readOnly': 'You can view this page but not change it.',
-  'loading': 'Loading…',
-  'failed': 'Could not read the access overview: {reason}',
-  'unserved': 'This deployment does not serve the access overview.',
-  'retry': 'Try again',
-  'more': 'Show {n} more',
-  'app.platform': 'Platform',
-  'app.otherSystem': 'Other system objects ({n})',
-  'app.none': 'Other objects',
-  'object.source': '{object} ({source})',
-  'crumb': 'Access Overview',
-  'notAllowed': 'Opening the access overview needs the {capability} capability.',
-};
+/** A key the namespace spells for the access overview. */
+export type AccessOverviewCopyKey = SetupAccessKey<'accessOverview'>;
 
-export type AccessOverviewCopyKey = keyof typeof EN;
-
-const ZH: Record<AccessOverviewCopyKey, string> = {
-  'title': '访问总览',
-  'subtitle': '每个对象谁能用、默认谁能看到记录。管理员始终可以访问，不在此列出。',
-  'explain': '查某个人能否访问',
-  'search': '搜索对象或应用',
-  'filter.all': '全部 {n}',
-  'filter.adminOnly': '仅管理员 {n}',
-  'byPosition': '按岗位查看…',
-  'byPosition.option': '{position} · {n} 人',
-  'byPosition.optionSource': '{position}（{source}） · {n} 人',
-  'byPosition.source': '{position}（{source}）',
-  'explain.person': '选择人员…',
-  'explain.object': '选择对象…',
-  'explain.operation': '操作',
-  'explain.record': '具体记录（可选）',
-  'explain.op.read': '查看',
-  'explain.op.create': '创建',
-  'explain.op.update': '编辑',
-  'explain.op.delete': '删除',
-  'explain.op.export': '导出',
-  'explain.verb.read': '查看',
-  'explain.verb.create': '创建',
-  'explain.verb.update': '编辑',
-  'explain.verb.delete': '删除',
-  'explain.verb.export': '导出',
-  'explain.pick': '选好人员和对象，这里会回答能不能。',
-  'explain.checking': '正在查…',
-  'explain.yes': '能{op}{object}。',
-  'explain.yesRecord': '能{op}这条记录。',
-  'explain.no': '不能{op}{object}。',
-  'explain.noRecord': '不能{op}这条记录。',
-  'explain.from': '来自：{sources}。',
-  'explain.join': '；',
-  'explain.list': '、',
-  'explain.src.position': '岗位「{position}」 → 权限集「{set}」',
-  'explain.src.direct': '个人例外 → 权限集「{set}」',
-  'explain.src.directUntil': '个人例外（至 {date}） → 权限集「{set}」',
-  'explain.src.directNoEnd': '个人例外（长期） → 权限集「{set}」',
-  'explain.src.baseline': '所有成员的基础权限 → 权限集「{set}」',
-  'explain.src.external': '外部成员的基础权限 → 权限集「{set}」',
-  'explain.src.unknown': '权限集「{set}」',
-  'explain.src.admin': '管理员身份，管理员始终可以访问',
-  'explain.records': '能{op}哪些记录：{reach}。',
-  'explain.reach.viewAll': '全部（查看全部）',
-  'explain.reach.modifyAll': '全部（修改全部）',
-  'explain.reach.scope': '{scope}负责的，加上默认可见的',
-  'explain.reach.default': '按默认：{owd}',
-  'explain.reach.rowRule': '只有权限集{sets}的行级规则放行的记录',
-  'explain.reach.anyRowRule': '只有行级规则放行的记录',
-  'explain.reach.besideViewAll': '（虽然有「查看全部」，行级规则仍然生效）',
-  'explain.setName': '「{set}」',
-  'explain.scope.own': '本人',
-  'explain.scope.own_and_reports': '本人及下属',
-  'explain.scope.unit': '本部门',
-  'explain.scope.unit_and_below': '本部门及下级',
-  'explain.scope.org': '全组织',
-  'explain.sharing': '共享规则可能再放宽，选一条具体记录可以查到底。',
-  'explain.rules': '行级规则可能再收窄，选一条具体记录可以查到底。',
-  'explain.sharingAndRules': '共享规则可能再放宽，行级规则可能再收窄，选一条具体记录可以查到底。',
-  'explain.why.crud': '{person} 的岗位（{positions}）和个人例外里，没有任何权限集给了「{object}」的{op}。要放开，把含这项权限的权限集加到这个人的岗位上。',
-  'explain.why.crudNoPosition': '{person} 没有岗位，个人例外里也没有任何权限集给了「{object}」的{op}。要放开，给这个人一个含这项权限的岗位。',
-  'explain.why.capability': '「{object}」的{op}还需要一项系统权限，{person} 的权限集里都没有。',
-  'explain.why.principal': '{person} 代表的那个人无法确认，所以不能访问。',
-  'explain.why.tenant': '这条记录不在当前组织里。',
-  'explain.why.rows': '访问规则下，「{object}」里没有 {person} 能{op}的记录。',
-  'explain.why.recordOutside': '这条记录不在 {person} 能{op}的「{object}」记录范围内。',
-  'explain.why.recordMissing': '找不到这条记录，或你无权查看它。',
-  'explain.why.other': '按当前的访问设置，{person} 不能{op}「{object}」。',
-  'explain.forbidden': '你无权查看其他人的访问权限。',
-  'explain.failed': '没有查到：{reason}',
-  'explain.peopleFailed': '读取人员没有成功：{reason}',
-  'explain.close': '关闭',
-  'explain.adj.cellOff': '权限集「{set}」原本允许{op}{object}，本组织已调整为不允许。',
-  'explain.adj.cellOn': '（本组织已调整；应用默认：不允许）',
-  'explain.adj.rowAdded': '（「{object}」是本组织添加到这份权限集的）',
-  'explain.adj.setAdded': '（本组织添加到这个岗位）',
-  'explain.adj.setRemoved': '岗位「{position}」原本带权限集「{set}」，本组织已从这个岗位移除。',
-  'explain.adj.owd': '对象「{object}」的默认可见范围是「{owd}」{mark}。',
-  'explain.adj.owdMark': '（本组织已调整；应用默认：{app}）',
-  'explain.adj.owdWidenedMark': '（本组织已放宽；应用默认：{app}）',
-  'chip.adjusted': '已调整',
-  'impact.title': '实际影响',
-  'impact.loading': '正在计算会影响到谁…',
-  'impact.failed': '没能算出会影响到谁。仍可以保存，上面的说明照旧有效。',
-  'impact.total': '涉及 {holders} 人，其中 {total} 人会有变化：',
-  'impact.none': '涉及 {holders} 人，没有人的权限会变化。',
-  'impact.unchanged': '{n} 人没有变化。',
-  'impact.changedStillAllowed': '有变化的 {total} 人中，有 {n} 人还通过别的来源保有其中一部分或全部。',
-  'impact.unchangedStillAllowed': '没有变化的 {unchanged} 人中，有 {n} 人是因为别的来源仍给着这次去掉的权限。',
-  'impact.truncated': '只列出了 {shown} 人，共 {holders} 人。',
-  'impact.more': '再显示一些',
-  'impact.floor': '人数太多，只读到了一部分，实际人数可能更多。',
-  'impact.person': '{person} —— {detail}',
-  'impact.noChange': '没有变化。',
-  'impact.noChangeWith': '没有变化。{rest}',
-  'impact.lose': '将不能{what}',
-  'impact.gain': '将能{what}',
-  'impact.overriding': '，尽管{sets}隐藏了{fields}',
-  'impact.keep': '仍能{what}，来自{source}',
-  'impact.keepPosition': '还担任「{position}」，那个岗位也带这份权限集',
-  'impact.objects': '{verbs}{objects}',
-  'impact.fieldsRead': '看到字段{fields}',
-  'impact.fieldsEdit': '编辑字段{fields}',
-  'impact.apps': '看到应用{apps}',
-  'impact.system': '使用{permissions}',
-  'impact.records': '默认看到的{object}从「{from}」变为「{to}」',
-  'impact.seeFewer': '能看到的{objects}记录可能变少',
-  'impact.seeMore': '能看到的{objects}记录可能变多',
-  'impact.seeOther': '能看到的{objects}记录可能和现在不同',
-  'impact.everyObject': '各对象',
-  'impact.everyOtherObject': '其他各对象',
-  'impact.systemObjects': '系统对象（{n} 个）',
-  'impact.systemObjectNames': '是哪些系统对象，各涉及多少人',
-  'impact.systemObjectPeople': '{object}（{people} 人）',
-  'impact.systemObjectsMore': '可能看到更多记录的是哪些系统对象',
-  'impact.rec.private': '自己负责的',
-  'impact.rec.read': '全部可看、只能改自己负责的',
-  'impact.rec.public': '全部可看可改',
-  'impact.src.position': '岗位「{position}」的「{set}」',
-  'impact.src.direct': '个人例外的「{set}」',
-  'impact.src.baseline': '全体成员的「{set}」',
-  'impact.src.derived': '身份自带的「{set}」',
-  'impact.quoted': '「{name}」',
-  'impact.sep': '、',
-  'impact.clauseSep': '；',
-  'impact.end': '。',
-  'impact.cell.allowRead': '查看',
-  'impact.cell.allowCreate': '新建',
-  'impact.cell.allowEdit': '编辑',
-  'impact.cell.allowDelete': '删除',
-  'impact.cell.allowExport': '导出',
-  'impact.cell.allowTransfer': '转移负责人',
-  'impact.cell.allowRestoreOwnDeleted': '恢复自己删除的',
-  'impact.cell.manageRecycleBin': '管理回收站里的',
-  'impact.cell.viewAllRecords': '查看全部',
-  'impact.cell.modifyAllRecords': '修改全部',
-  'impact.cell.viewAllFields': '查看全部字段的',
-  'impact.cell.other': '使用其他权限操作',
-  'impact.notice.sharing_rule_without_read': '共享规则「{rule}」把{object}共享给岗位「{position}」，去掉查看权限后这条规则对其中 {people} 人不再起作用。',
-  'impact.notice.app_still_shown': '{people} 人仍能看到应用「{app}」，因为他们还持有显示它的权限集{sets}。',
-  'impact.notice.delegated_admin_assignable': '这份权限集在委派管理员可分配的清单里（{scopes}），调整后他们能发出去的内容随之变化。',
-  'impact.notice.external_member_holders': '这份权限集由外部成员持有（{positions}）。外部成员只能看到自己负责的或明确共享给他们的记录，默认可见范围对他们不放开。',
-  'impact.notice.externalPosition': '这个岗位有 {people} 位外部成员。外部成员只能看到自己负责的或明确共享给他们的记录，默认可见范围对他们不放开。',
-  'impact.notice.externalHolder': '岗位「{position}」，{people} 人',
-  'impact.notice.added_set_not_found': '要添加的权限集「{set}」找不到，它不会给任何人权限。',
-  'impact.notice.record_rule_limits_records': '权限集{sets}限定了能看到哪些{object}记录。有 {people} 人现在不受这种限定，保存后能看到的记录可能变少。',
-  'impact.notice.record_rule_lifted': '保存后有 {people} 人能看到的{object}记录可能变多：权限集{sets}的限定不再对他们起作用。',
-  'impact.notice.record_rules_changed': '限定能看到哪些{object}记录的规则会随权限集{sets}改变。有 {people} 人保存后可能看不到现在能看到的一部分记录。',
-  'impact.notice.systemObjects': '在 {n} 个系统对象上，限定能看到哪些记录的规则会随权限集{sets}改变。其中每个对象最多有 {people} 人保存后可能看不到现在能看到的一部分记录。',
-  'impact.rowLevel': '权限集{sets}带有行级规则，这里没有计算它们会匹配哪些记录。',
-  'col.object': '对象',
-  'col.who': '谁能用',
-  'col.default': '默认谁能看到记录',
-  'adminOnly.badge': '仅管理员',
-  'adminOnly.hint': '还没有给任何岗位。在权限集里添加这个对象。',
-  'exceptions': '另有 {n} 人（个人例外）',
-  'exceptions.unknown': '这里没有统计个人例外：你无权查看授权记录，或人数太多无法统计。',
-  'noPosition.unknown': '没有岗位可用（个人例外未统计）',
-  'owd.controlled_by_parent': '跟随所属的主记录',
-  'owd.platform': '平台对象，不能修改',
-  'owd.edit': '修改',
-  'owd.adjusted': '已调整',
-  'owd.appDefault': '应用默认：{owd}',
-  'owd.restore': '恢复应用默认',
-  'owd.restoreWidens': '恢复应用默认（成员会看到更多记录）',
-  'owd.restoreWidensEdit': '恢复应用默认（更多成员能修改这些记录）',
-  'owd.restored': '「{object}」已恢复为应用默认：{owd}',
-  'owd.saved': '已保存，「{object}」的默认可见范围是「{owd}」',
-  'owd.reason.controlled_by_parent': '跟随「{master}」',
-  'owd.reason.no_owner_field': '这个对象的记录不按负责人区分，用权限集控制谁能用它',
-  'owd.walled': '这个部署里各组织共用应用的设置，默认谁能看到记录只能由平台运营方修改。',
-  'owd.readFailed': '读取默认谁能看到记录没有成功，暂时不能修改：{reason}',
-  'owd.dialog.title': '{object} · 默认谁能看到记录',
-  'owd.dialog.intro': '能用这个对象的人，默认能看到哪些记录。权限集的记录范围和共享规则可以在此基础上放宽。',
-  'owd.desc.private': '每个人只看到自己负责的记录。',
-  'owd.desc.public_read': '能用这个对象的人都能看到全部记录，只能改自己负责的。',
-  'owd.desc.public_read_write': '能用这个对象的人都能看到并修改全部记录。',
-  'owd.current': '当前',
-  'owd.appDefaultTag': '应用默认',
-  'owd.widening': '这是放宽。',
-  'owd.change.toPrivate': '改成「{owd}」后，成员只能看到自己负责的{object}，以及共享给自己的。',
-  'owd.change.toPublicRead': '改成「{owd}」后，成员仍能看到全部{object}，但只能修改自己负责的，以及共享给自己可以修改的。',
-  'owd.change.widenRead': '放宽后，所有有「{object}」查看权限的成员都能看到全部{object}，现在只有负责人和被共享的人能看到。',
-  'owd.change.widenEdit': '放宽后，所有有「{object}」查看权限的成员都能看到全部{object}，有修改权限的还能修改全部，现在只有负责人和被共享的人能看到。',
-  'owd.change.widenEditFromRead': '放宽后，所有有「{object}」修改权限的成员都能修改全部{object}，现在只有负责人和被共享可修改的人能改。',
-  'owd.change.external': '外部成员和访客不受这次放宽影响。',
-  'owd.change.detailsTighten': '{details}跟随{object}，一起收紧。',
-  'owd.change.detailsWiden': '{details}跟随{object}，一起放宽。',
-  'owd.confirm': '我确认放宽：更多成员会看到这些记录',
-  'owd.confirmEdit': '我确认放宽：更多成员能修改这些记录',
-  'owd.confirmNeeded': '这次修改是放宽，勾选确认后才能保存。',
-  'owd.widerThanApp': '这个值仍比应用默认「{owd}」宽，勾选确认后才能保存。',
-  'owd.save': '保存',
-  'owd.saving': '正在保存…',
-  'owd.cancel': '取消',
-  'owd.saveFailed': '保存没有成功：{reason}',
-  'system.more': '另有 {n} 个系统对象',
-  'system.hint': '用户、岗位成员、通知、审计日志……（平台维护，默认谁能看到记录不能修改）',
-  'noMatch': '没有符合条件的对象。',
-  'readOnly': '你可以查看这一页，但不能修改。',
-  'loading': '加载中…',
-  'failed': '读取访问总览没有成功：{reason}',
-  'unserved': '当前部署没有提供访问总览。',
-  'retry': '重试',
-  'more': '再显示 {n} 个',
-  'app.platform': '平台',
-  'app.otherSystem': '其他系统对象（{n}）',
-  'app.none': '其他对象',
-  'object.source': '{object}（{source}）',
-  'crumb': '访问总览',
-  'notAllowed': '打开访问总览需要 {capability} 权限。',
-};
-
-/** The copy for one locale: `zh` for a Chinese locale, `en` otherwise. */
+/** The words for a two-language surface: `zh` for a Chinese locale, `en` otherwise. */
 export function accessOverviewCopy(locale: string): Record<AccessOverviewCopyKey, string> {
-  return isZhLocale(locale) ? ZH : EN;
+  return twoLanguageTable('accessOverview', locale);
 }
 
-/** The page's formatter: a key of its own table, or a word of the access vocabulary. */
-export type AccessOverviewC = (
-  key: AccessOverviewCopyKey | AccessWordKey,
-  values?: Record<string, string | number>,
-) => string;
+/** The page's formatter: a key of the namespace, or a word of the access vocabulary. */
+export type AccessOverviewC = (key: AccessOverviewCopyKey | AccessWordKey, values?: WordValues) => string;
 
 const HAN = /\p{Script=Han}/u;
 const LATIN = /[\p{Script=Latin}\p{Nd}]/u;
 
+/** Stands at both ends of a filled value until the sentence is read: a code point no text may hold. */
+const EDGE = '\uFDD0';
+
 /**
- * {@link fill}, with a space where a Chinese character and a Latin letter or a
+ * A sentence with a space where a Chinese character and a Latin letter or a
  * digit meet at the edge of a filled value (「新建 Expense Line」). A value is
  * never changed inside: it may be a name an administrator typed.
  */
-export function fillSpaced(template: string, values: Record<string, string | number>): string {
-  let out = '';
-  for (const part of template.split(/(\{[^{}]*\})/)) {
-    const piece = fill(part, values);
-    const [before, after] = [[...out].slice(-1)[0] ?? '', [...piece][0] ?? ''];
-    const meet = (HAN.test(before) && LATIN.test(after)) || (LATIN.test(before) && HAN.test(after));
-    out += meet ? ` ${piece}` : piece;
-  }
-  return out;
+function spaced(say: SetupAccessSay<'accessOverview'>, key: AccessOverviewCopyKey, values: WordValues): string {
+  const marked = Object.entries(values).map(([name, value]) => [name, typeof value === 'string' ? EDGE + value + EDGE : value]);
+  return say(key, Object.fromEntries(marked) as WordValues)
+    .split(EDGE)
+    .reduce((out, piece) => {
+      const [before, after] = [[...out].slice(-1)[0] ?? '', [...piece][0] ?? ''];
+      const meet = (HAN.test(before) && LATIN.test(after)) || (LATIN.test(before) && HAN.test(after));
+      return meet ? `${out} ${piece}` : out + piece;
+    });
 }
 
-/** The formatter over one locale's table and the access words. */
+const formatterOf = (say: SetupAccessSay<'accessOverview'>, words: AccessWords): AccessOverviewC => (key, values) => {
+  if (isAccessWordKey(key)) return fillAccessWord(words[key], values);
+  return values ? spaced(say, key, values) : say(key);
+};
+
+/** The formatter of a two-language surface, over one locale's words and the access words. */
 export function accessOverviewFormatter(locale: string, words: AccessWords): AccessOverviewC {
-  const table = accessOverviewCopy(locale);
-  return (key, values) => {
-    if (isAccessWordKey(key)) return fillAccessWord(words[key], values);
-    return values ? fillSpaced(table[key], values) : table[key];
-  };
+  return formatterOf(twoLanguageSay('accessOverview', locale), words);
 }
 
-/** The copy in the designer locale, the access words in the console's, and a formatter over both. */
+/** The formatter in the language of the page it is drawn on, and that language. */
 export function useAccessOverviewCopy(): { locale: string; c: AccessOverviewC } {
-  const locale = useMetadataLocale();
+  const { locale, say } = useSetupAccessWords('accessOverview');
   const words = useAccessWords();
-  const c = React.useMemo(() => accessOverviewFormatter(locale, words), [locale, words]);
+  const c = React.useMemo(() => formatterOf(say, words), [say, words]);
   return { locale, c };
 }

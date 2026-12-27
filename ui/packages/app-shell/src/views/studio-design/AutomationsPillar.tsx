@@ -1131,6 +1131,9 @@ export function AutomationsPillar({
     return () => document.removeEventListener('keydown', onKey);
   }, [inSlot, flowSelectionKey]);
 
+  // The flow's name for a reader, in the viewer's language (objectstack#45051).
+  const flowTitle = current ? flowLabels?.flowLabel || current.label || current.name : flowName;
+
   // The Configuration's body, in the aside beside the canvas or, on a folded
   // row, in the drawer over it (objectui#11795). objectstack#26730 — the ref
   // is where a refusal's "Show me" looks for the input it names.
@@ -1173,7 +1176,7 @@ export function AutomationsPillar({
             <FlowSettingsInspector
               draft={draft}
               onPatch={onPatch}
-              label={current.label || current.name}
+              label={flowTitle}
               readOnly={editLocked}
               readOnlyReason={editLocked ? editLockedReason : undefined}
               locale={locale}
@@ -1273,7 +1276,7 @@ export function AutomationsPillar({
               }
             >
               <span className={'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ' + track}>
-                <span className={'inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ' + (flowEnabled ? 'translate-x-[18px]' : 'translate-x-0.5')} />
+                <span className={'inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ' + (flowEnabled ? 'translate-x-[18px] rtl:-translate-x-[18px]' : 'translate-x-0.5 rtl:-translate-x-0.5')} />
               </span>
               {switchLocked && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
               {/* objectstack#29693 — on a narrow header the switch keeps its track; the word stays its name. */}
@@ -1401,7 +1404,7 @@ export function AutomationsPillar({
           }}
           locale={locale}
         />
-        {autoReadOnlyLinkEl && <span className="ml-auto flex items-center self-center pl-3">{autoReadOnlyLinkEl}</span>}
+        {autoReadOnlyLinkEl && <span className="ms-auto flex items-center self-center ps-3">{autoReadOnlyLinkEl}</span>}
       </>
     ) : undefined;
   // objectstack#28567 — New similar on a read-only package's flow and on a
@@ -1426,7 +1429,6 @@ export function AutomationsPillar({
       onCopied: onFlowCopied,
     },
   });
-  const flowTitle = current ? flowLabels?.flowLabel || current.label || current.name : flowName;
 
   return (
     <div className="flex h-full flex-col">
@@ -1707,7 +1709,7 @@ export function AutomationsPillar({
                   </FlowRegistrationContext.Provider>
                 </FlowRuntimeContext.Provider>
               ) : (
-                <pre className="h-full overflow-auto px-6 py-4 text-[11px] text-muted-foreground">
+                <pre dir="ltr" className="h-full overflow-auto px-6 py-4 text-[11px] text-muted-foreground">
                   {JSON.stringify(draft, null, 2)}
                 </pre>
               )}
@@ -1757,7 +1759,7 @@ export function AutomationsPillar({
           const aside = (
             <StudioInspector
               testId="auto-config-aside"
-              className={inSlot ? 'w-full flex-1 border-l-0' : undefined}
+              className={inSlot ? 'w-full flex-1 border-s-0' : undefined}
               eyebrow={heading?.eyebrow ?? t('engine.studio.auto.config', locale)}
               title={heading && <FlowSelectionTitle heading={heading} locale={locale} />}
               onClose={selection ? () => setSelection(null) : undefined}

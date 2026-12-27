@@ -31,6 +31,7 @@ export type { KeyCatalog, KeyColumnHost, KeyTextFilterHost } from './sql-driver-
 export { integerTextAsRead } from './exact-integer-read.js';
 // [#44882] The key of a new row of an external table, for the same reason.
 export { assignInsertKeys } from './sql-driver-federated-key.js';
+export { databaseMakesKey } from './sql-driver-database-key.js';
 export type { InsertKeyHost } from './sql-driver-federated-key.js';
 // [#37345] Which declared fields get a column DEFAULT, and that DEFAULT's SQLite
 // text. Exported because the Turso remote face writes its DDL as text, and must
@@ -168,6 +169,12 @@ export {
   isUniqueScopeDeclared,
   isOrganizationScopedUnique,
   organizationKeyPartSql,
+  // …and the folded company key part (the note of 2026-12-27 under D1)
+  COMPANY_KEY_COLUMN,
+  NO_COMPANY,
+  isCompanyScopedUnique,
+  nullSafeKeyLiteral,
+  nullSafeKeyPartSql,
 } from './schema-drift.js';
 export type {
   DeclaredIndexInput,

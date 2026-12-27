@@ -652,7 +652,8 @@ export function PageBlockInspector({ selection, draft, onPatch, onClearSelection
         return (
           <InspectorSelectField key={k} label={fieldLabel(f.label)}
             value={read(f.name) != null ? String(read(f.name)) : undefined}
-            options={optionLabels(f.options)} onCommit={(v) => write(f.name, v)} disabled={readOnly} />
+            // An option without a value takes the property away: the contract has no `''`.
+            options={optionLabels(f.options)} onCommit={(v) => write(f.name, v === '' ? undefined : v)} disabled={readOnly} />
         );
       case 'json':
         // Same editor the "Advanced" section uses, but reachable for a prop the

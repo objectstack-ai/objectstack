@@ -136,6 +136,8 @@ export const ru: TranslationData = {
         nav_search_terms: { label: 'Поисковые термины' },
         nav_settings_lifecycle: { label: 'Хранение данных', keywords: ['Жизненный цикл данных'] },
         nav_recycle_bin: { label: 'Корзина' },
+        nav_job_runs: { label: 'Запуски заданий' },
+        nav_settings_failing_jobs: { label: 'Сбои заданий' },
         nav_public_forms: { label: 'Публичные формы' },
         nav_notification_preferences: { label: 'Настройки уведомлений' },
         nav_notification_templates: { label: 'Шаблоны уведомлений' },
@@ -205,6 +207,11 @@ export const ru: TranslationData = {
     // objectstack#40333 — the deployment's organization customization package
     // (ADR-0146 D3), where Setup's positions and permission sets are saved.
     'com.objectstack.organization-customization': { name: 'Настройки организации' },
+  },
+
+  books: {
+    setup_manual: { label: 'Руководство по настройке', groups: { all: { label: 'Документация' } } },
+    studio_manual: { label: 'Руководство по App Studio', groups: { all: { label: 'Документация' } } },
   },
 
   dashboards: {

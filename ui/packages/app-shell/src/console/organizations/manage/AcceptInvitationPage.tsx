@@ -616,7 +616,7 @@ function AcceptInvitationPageBody() {
               </p>
             </div>
 
-            <div className="w-full rounded-lg border bg-muted/50 p-4 text-left space-y-2">
+            <div className="w-full rounded-lg border bg-muted/50 p-4 text-start space-y-2">
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">
                   {t('organization.accept.organization', { defaultValue: 'Organization' })}

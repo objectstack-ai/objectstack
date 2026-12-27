@@ -52,7 +52,7 @@ vi.mock('./GanttView', () => ({
   },
 }));
 
-const PLACEHOLDER = 'Loading Gantt chart...';
+const PLACEHOLDER = 'Loading Gantt chart…';
 
 const FIRST_ROWS = [
   { id: '1', name: 'From the first query', start_date: '2024-01-01', end_date: '2024-01-05' },

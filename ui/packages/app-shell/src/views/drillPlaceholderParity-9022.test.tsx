@@ -12,8 +12,7 @@
  * The card's discriminator is that the two arms of the SAME drill disagreed.
  * The drawer arm renders `object-data-table`, whose fetch resolves the filter
  * placeholders itself, so it has always queried the RESOLVED scope. The
- * navigate arm — and the "Open in list →" button in the drawer's own header —
- * went through the host's `openRecordList`, which wrote the authored literal
+ * navigate arm went through the host's `openRecordList`, which wrote the authored literal
  * into the URL. So `{current_user_id}` meant "my records" in the drawer and
  * meant a string nobody owns on the list page, decided only by
  * `drillDown.target`.
@@ -23,8 +22,7 @@
  * and compare the two arms' DESTINATION SCOPES:
  *
  *   - drawer   → the `$filter` handed to `dataSource.find`;
- *   - navigate → the triples the bare data surface reads back out of the URL;
- *   - header   → the same, via `OpenInListButton`.
+ *   - navigate → the triples the bare data surface reads back out of the URL.
  *
  * ## Why the comparison runs through the URL codec
  *
@@ -40,7 +38,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { DrillNavigationProvider, FilterScopeProvider } from '@object-ui/react';
@@ -94,8 +92,7 @@ function makeDataSource() {
 
 /**
  * One arm, mounted alone. Each helper below calls this, so the previous arm is
- * torn down first: two live drawers would put two `drill-open-in-list` buttons
- * in the same document and the header case could not address either.
+ * torn down first.
  */
 function mount(
   target: 'drawer' | 'navigate',
@@ -149,15 +146,6 @@ async function navigateScope(filter: Record<string, unknown>): Promise<FilterTri
   return parseUrlFilterTriples(new URLSearchParams(currentLocation().split('?')[1] ?? ''));
 }
 
-/** The scope the drawer's own header button lands on (`OpenInListButton`). */
-async function openInListScope(filter: Record<string, unknown>): Promise<FilterTriple[]> {
-  const ds = makeDataSource();
-  mount('drawer', filter, ds);
-  fireEvent.click(await screen.findByTestId('drill-open-in-list'));
-  await waitFor(() => expect(currentLocation()).toMatch(/^\/apps\/crm\/opportunity\/data/));
-  return parseUrlFilterTriples(new URLSearchParams(currentLocation().split('?')[1] ?? ''));
-}
-
 afterEach(cleanup);
 
 describe('drill parity — the navigate arm lands where the drawer arm queries (objectui#9022)', () => {
@@ -184,14 +172,6 @@ describe('drill parity — the navigate arm lands where the drawer arm queries (
     expect(bound(viaNavigate)).toBe(bound(viaDrawer));
   });
 
-  it('the drawer header escape hatch lands on that same scope', async () => {
-    const viaDrawer = await drawerScope(PLACEHOLDER_FILTER);
-    const viaButton = await openInListScope(PLACEHOLDER_FILTER);
-
-    expect(viaButton).toEqual(viaDrawer);
-    expect(viaButton).toContainEqual(['owner_id', '=', 'usr_42']);
-  });
-
   it('CONTROL — a placeholder-free drill is unchanged on every arm', async () => {
     const expected: FilterTriple[] = [
       ['owner_id', '=', 'usr_42'],
@@ -200,6 +180,5 @@ describe('drill parity — the navigate arm lands where the drawer arm queries (
 
     expect(await drawerScope(LITERAL_FILTER)).toEqual(expected);
     expect(await navigateScope(LITERAL_FILTER)).toEqual(expected);
-    expect(await openInListScope(LITERAL_FILTER)).toEqual(expected);
   });
 });

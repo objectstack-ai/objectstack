@@ -29,7 +29,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "레코드",
-        help: "object_name 안에서 공유된 레코드의 기본 키"
+        help: "공유된 레코드의 ID입니다. 레코드가 속한 객체는 ‘객체’에 표시됩니다."
       },
       recipient_type: {
         label: "수신자 유형",
@@ -38,12 +38,13 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           user: "사용자",
           group: "그룹",
           position: "직위",
-          unit_and_subordinates: "사업부 및 하위 사업부"
+          unit_and_subordinates: "사업부 및 하위 사업부",
+          business_unit: "사업부"
         }
       },
       recipient_id: {
         label: "수신자",
-        help: "접근 권한을 받는 사용자/그룹/직위의 ID"
+        help: "접근 권한을 받는 사용자/그룹/직위/사업부의 ID"
       },
       access_level: {
         label: "접근 수준",
@@ -223,7 +224,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "레코드",
-        help: "object_name 안에서 공유된 레코드의 기본 키"
+        help: "공유된 레코드의 ID입니다. 레코드가 속한 객체는 ‘객체’에 표시됩니다."
       },
       permission: {
         label: "권한",

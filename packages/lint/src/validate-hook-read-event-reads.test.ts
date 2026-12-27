@@ -42,7 +42,7 @@ const readEventFindings = (hook: Record<string, unknown>) =>
 
 describe('[#33529] a hook condition that reads the record on a read event', () => {
   it('READ_HOOK_EVENTS is every `HookEvent` that is not a write event', () => {
-    expect(HookEvent.options.filter((e) => !/^(before|after)(Insert|Update|Delete)$/.test(e))).toEqual([...READ_HOOK_EVENTS]);
+    expect(HookEvent.options.filter((e) => !/^(before|after)(Insert|Update|Delete|Restore)$/.test(e))).toEqual([...READ_HOOK_EVENTS]);
   });
 
   const refused: Array<[string, string[], unknown, string]> = [

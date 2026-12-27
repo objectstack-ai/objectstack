@@ -48,8 +48,8 @@ import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ValidateDataIssue, ValidateDataResponse } from '@objectstack/spec/api';
 import type { WriteObservabilityOptions } from '@objectstack/spec/contracts';
-import { validateRecordInScope, normalizeBlankTypedValues, normalizeNumericStringValues, ValidationError, valueShapeStrictEffective, mediaStrictEffective } from './validation/record-validator.js';
-import { evaluateValidationRules, hasParentScopedRequiredWhen, stripReadonlyFields, stripRuntimeOwnedFields } from './validation/rule-validator.js';
+import { validateRecordInScope, normalizeBlankTypedValues, normalizeNumericStringValues, ValidationError, authoredEntriesOf, valueShapeStrictEffective, mediaStrictEffective } from './validation/record-validator.js';
+import { evaluateValidationRules, hasParentScopedRequiredWhen, stripReadonlyFields, stripReadonlyWhenFields, stripRuntimeOwnedFields } from './validation/rule-validator.js';
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
 import { attachInsertSummaryDependents } from './engine-update.js';
 import { formulaValuesFor, hookMatchesObject } from './engine-top-level.js';
@@ -59,8 +59,10 @@ import { assertUnitCodes, isUnitCodeRefusal, organizationUnitRowsOf, readOrganiz
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
 import { isHomeAmountRefusal } from './home-amount-projection.js';
 import { treeParentGuard } from './tree-parent-cycle.js';
+import { judgeNamedOwningCompany } from './owning-company-stamp.js';
 import { isBaseQuantityRefusal, projectBaseQuantitiesOntoPatch, projectBaseQuantitiesOntoRows, StaleUnitFactorError, UNIT_FACTOR_MISSING_CODE } from './base-quantity-projection.js';
-import { referencesCheckedBeforeRules } from './engine-referential-integrity.js';
+import { masterDetailHeadersCallerReads, referencesBesideStoredMembers, referencesCheckedBeforeRules } from './engine-referential-integrity.js';
+import { BatchReferenceAnswers } from './reference-check-batch.js';
 import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from './engine-update-dispatch.js';
 import { writeDataOwnKeys } from './write-payload-own-keys.js';
 import {
@@ -152,6 +154,40 @@ function appMayFillBlanks(
   if (context?.skipAutomations) return false;
   return (host.hooks.get(mode === 'insert' ? 'beforeInsert' : 'beforeUpdate') ?? [])
     .some((entry) => entry.meta && hookMatchesObject(entry, object));
+}
+
+/**
+ * [#44006] The part of an update row whose references the write would judge,
+ * for {@link ValidateHost.assertReferencesResolve} alone: `row` without
+ *
+ *  - what `stored` holds already. The write forgives such a value (#29062);
+ *    taken out here, it is not read for either. `stored` holds only what this
+ *    caller's read door serves as stored, the image that forgiveness compares.
+ *  - a field its `readonlyWhen` lock keeps. The write drops that value before
+ *    it checks references. Named limit: a lock that cannot be judged here (it
+ *    reads a `parent` header this preview did not load, or it faults) leaves
+ *    its field unjudged, so the preview may accept what the write refuses.
+ *    It never refuses for that reason a row the write accepts.
+ */
+function addedReferences(
+  schema: { fields?: Record<string, any> } | undefined,
+  row: Record<string, unknown>,
+  stored: Record<string, unknown>,
+  parent: Record<string, unknown> | undefined,
+  timezone: string | undefined,
+): Record<string, unknown> {
+  let added = { ...row };
+  try {
+    added = { ...stripReadonlyWhenFields(schema, added, stored, undefined, parent, { timezone }) };
+  } catch {
+    for (const name of Object.keys(added)) if (schema?.fields?.[name]?.readonlyWhen) delete added[name];
+  }
+  for (const [name, value] of Object.entries(added)) {
+    const members = Array.isArray(value) ? value : [value];
+    const left = referencesBesideStoredMembers({ [name]: members }, stored, name)[name] as unknown[];
+    if (left.length < members.length) added[name] = left;
+  }
+  return added;
 }
 
 /** The body of `ObjectQL#validate`; the method's docblock there is its contract. */
@@ -279,9 +315,14 @@ export async function validate(
   // leaves every row to the strip, exactly as before. ⛔ Nothing here reads
   // the posture or the context's organizations: the verdict is the wall's
   // own, read as a value.
-  const askWriteWall = async (asked: Record<string, unknown>[]) => {
+  //
+  // [#44848] The first ask hands over the caller's rows as sent too, so a row
+  // that names a field the caller may not write is refused with the write's
+  // refusal. `submittedRows`, for the reason the write-gate probe below is
+  // handed them: the middleware judges the keys the caller sent.
+  const askWriteWall = async (asked: Record<string, unknown>[], submitted?: Record<string, unknown>[]) => {
     if (!this._writeWallVerdict || asked.length === 0) return null;
-    const verdicts = await this._writeWallVerdict(object, mode, options?.context, asked);
+    const verdicts = await this._writeWallVerdict(object, mode, options?.context, asked, submitted);
     if (verdicts && verdicts.length !== asked.length) {
       throw new Error(
         `[ObjectQL] the write-wall verdict answered ${verdicts.length} verdict(s) for ` +
@@ -292,7 +333,7 @@ export async function validate(
   };
   const refusalIn = (verdict: WriteWallRowVerdict | undefined) =>
     verdict && verdict.admitted === false ? verdict : undefined;
-  const wallVerdicts = await askWriteWall(rows);
+  const wallVerdicts = await askWriteWall(rows, submittedRows as Record<string, unknown>[]);
   const wallRefusals = rows.map((_, i) => refusalIn(wallVerdicts?.[i]));
   const wallRefusalOf = (i: number) => wallRefusals[i];
   const wallJudgesOrganizationOf = (i: number): boolean => {
@@ -350,7 +391,7 @@ export async function validate(
       // (`insertStaticReadonlySubject`, the write's own view).
       for (let i = 0; i < rows.length; i++) {
         if (wallRefusalOf(i)) continue;
-        const readonlySubject = insertStaticReadonlySubject(schemaForValidation, wallJudgesOrganizationOf(i));
+        const readonlySubject = insertStaticReadonlySubject(schemaForValidation, wallJudgesOrganizationOf(i), options?.context);
         if (!readonlySubject) continue;
         const pass = await this.staticReadonlyCreateStrip(
           object, readonlySubject, rows[i]!, rawRows[i] ?? {}, options?.context,
@@ -559,11 +600,15 @@ export async function validate(
   // the raw payload (defaults are resolved inside the executor, under it).
   // [#20805] Nor the stripped `rawRows`: the middleware runs BEFORE the
   // write's computed-field door, so it judges the caller's keys as sent.
+  // [#44848] Both the gate and the read take the rows not refused above: one
+  // refused row is no reason to leave the others unresolved, and nothing is
+  // read for it.
+  const notRefused = (_: unknown, i: number) => !wallRefusalOf(i);
   const mayWrite = this._writeGateProbe
-    ? await this._writeGateProbe(object, mode, options?.context, submittedRows).catch(() => false)
+    ? await this._writeGateProbe(object, mode, options?.context, submittedRows.filter(notRefused)).catch(() => false)
     : true;
   const previewRelatedForRow = mayWrite
-    ? await this.resolvePredicateRelated(schemaForValidation, judgedViews, options?.context)
+    ? await this.resolvePredicateRelated(schemaForValidation, judgedViews.filter(notRefused), options?.context)
     : () => undefined;
   // [#18783] The preview answers a `can`-gated option with the SAME map the
   // write would — resolved once for the whole set, like every posture input
@@ -600,6 +645,28 @@ export async function validate(
     ? treeParentGuard(schemaForValidation as any, (o, q) => this.find(o, q), options?.context, messages)
     : undefined;
 
+  // [#44006] What each update row adds to the references of its stored row, for
+  // the write's reference check below. A row with no stored row here is not
+  // judged: the write answers "not found" for its id, or matches rows by a
+  // predicate this preview does not run. The records several rows name are read
+  // together, as a multi-row insert reads them (`reference-check-batch.ts`).
+  const updateReferences = mode === 'update' && mayWrite
+    ? rows.map((row, i) => (storedRows[i] && !wallRefusalOf(i)
+        ? addedReferences(schemaForValidation as any, row, storedRows[i]!, previewParents?.parents[i] ?? undefined, options?.context?.timezone)
+        : undefined))
+    : [];
+  const checkUpdateReferences = (i: number, answers: BatchReferenceAnswers | undefined, msgs?: typeof messages) =>
+    this.assertReferencesResolve(schemaForValidation, updateReferences[i], rawRows[i], options?.context, msgs, undefined, undefined, answers);
+  const updateReferenceAnswers = updateReferences.length > 1
+    ? await BatchReferenceAnswers.read({
+        resolveObjectName: (target) => this.resolveObjectName(target),
+        getObject: (name) => this._registry.getObject(name),
+        callerReads: (o, ids, context) => masterDetailHeadersCallerReads.call(this, o, ids, context, 'throw'),
+        find: (o, q) => this.find(o, q),
+        elevated: (context) => ObjectQLStatics.referenceCheckContext(context),
+      }, options?.context, rows.length, checkUpdateReferences)
+    : undefined;
+
   // [#26684] Judged one row after another, as the write's validation loop
   // judges them: a row's admission (the reference check below) is awaited
   // before the next row reads what the earlier rows added.
@@ -626,8 +693,8 @@ export async function validate(
         message: `${field} has an invalid ${type} value: ${detail}`,
       });
     };
-    // [#25062] A row the tenant wall refuses is answered with the write's
-    // refusal, which the write gives before it validates anything.
+    // [#25062, #44848] A row the tenant wall or the field-write check refuses is
+    // answered with the write's refusal, given before it validates anything.
     const wallRefusal = wallRefusalOf(i);
     if (wallRefusal) {
       return {
@@ -650,7 +717,7 @@ export async function validate(
         if (!appMayFill) throw e;
         const refusal = e as { amountField?: string; quantityField?: string };
         const found = e instanceof ValidationError
-          ? e.fields
+          ? authoredEntriesOf(e)
           : e instanceof RecordCurrencyCodeRequiredError || isUnitCodeRefusal(e)
             // A missing factor names the blank factor field; with none declared it names the quantity, which is no blank.
             || (isBaseQuantityRefusal(e) && e.field !== e.quantityField) ? [e] : [];
@@ -785,8 +852,17 @@ export async function validate(
       const checkReferences = async (): Promise<void> => {
         if (mode === 'insert' && mayWrite) {
           await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
+          // [ADR-0117] The company the row names, judged as the write judges it.
+          // Named limit: the company the write would derive for a row that names
+          // none is not worked out here, so a rule that reads it sees it empty.
+          await judgeNamedOwningCompany(
+            { getObject: (name) => this._registry.getObject(name), find: (o, q) => this.find(o, q as never) },
+            schemaForValidation, row, options?.context, messages,
+          );
         }
         if (treeRow) await treeParents?.judge(row, [treeRow]);
+        // [#44006] …and the by-id update's own check, after the tree's as there.
+        if (updateReferences[i]) await checkUpdateReferences(i, updateReferenceAnswers, messages);
       };
       const referencesFirst = referencesCheckedBeforeRules(options?.context);
       if (referencesFirst) await checkReferences();

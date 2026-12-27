@@ -22,7 +22,8 @@
  *   reactions, Mark resolved on a thread's comment only, Edit and Delete only
  *   where the comment thread hands them (the viewer's own comment). The click
  *   that ends the hold opens nothing. The press tells the host, and the sheet
- *   follows the comment's actions while it is up.
+ *   follows the comment's actions while it is up. The menu key and a right
+ *   click raise them every time, and take no click away.
  * - The filter (resolved shown, only mine) is the desktop panel's.
  */
 
@@ -34,7 +35,7 @@ import userEvent from '@testing-library/user-event';
 import { DiscussionContextProvider, type DiscussionContextValue } from '@object-ui/react';
 import type { FeedItem } from '@object-ui/types';
 import { CommentsPage, type CommentsPageProps } from './CommentsPage';
-import { COMMENT_LONG_PRESS_MS } from './useCommentPress';
+import { COMMENT_LONG_PRESS_MS, useCommentPress } from './useCommentPress';
 
 afterEach(() => {
   cleanup();
@@ -254,6 +255,84 @@ describe('CommentsPage — the long press', () => {
     renderPage();
     fireEvent.contextMenu(commentEl('c2'));
     expect(sheet()).not.toBeNull();
+  });
+
+  // objectstack#44431: what the keyboard's menu key fires on a focused comment.
+  const menuKey = (el: HTMLElement) => {
+    fireEvent.keyDown(el, { key: 'ContextMenu' });
+    fireEvent.contextMenu(el);
+  };
+  const pickCloses = (emoji: string) => {
+    fireEvent.click(sheet()!.querySelector(`[data-comment-emoji="${emoji}"]`)!);
+    expect(sheetOpen()).toBe(false);
+  };
+  const sheetOpen = () => sheet()?.getAttribute('data-state') === 'open';
+
+  it('the menu key raises the sheet every time, on the same comment and on another one, after a hold too', () => {
+    renderPage();
+    for (const id of ['c2', 'c2', 'c1']) {
+      menuKey(commentEl(id));
+      expect(sheetOpen()).toBe(true);
+      pickCloses('🎉');
+    }
+    // A hold whose click never comes, as on Android.
+    fireEvent.pointerDown(commentEl('c2'), { pointerType: 'touch', button: 0, clientX: 10, clientY: 10 });
+    act(() => {
+      vi.advanceTimersByTime(COMMENT_LONG_PRESS_MS);
+    });
+    fireEvent.pointerUp(commentEl('c2'), { pointerType: 'touch' });
+    expect(sheetOpen()).toBe(true);
+    pickCloses('🎉');
+    menuKey(commentEl('c2'));
+    expect(sheetOpen()).toBe(true);
+  });
+
+  it('a right click raises the sheet every time', () => {
+    renderPage();
+    for (let i = 0; i < 2; i += 1) {
+      fireEvent.pointerDown(commentEl('c2'), { pointerType: 'mouse', button: 2 });
+      fireEvent.contextMenu(commentEl('c2'));
+      expect(sheetOpen()).toBe(true);
+      pickCloses('🎉');
+    }
+  });
+
+  it('after the menu key the first click on a comment is a click', () => {
+    const { onOpenThread } = renderPage();
+    menuKey(commentEl('c2'));
+    pickCloses('🎉');
+    // A click no pointer brings, as a screen reader's.
+    fireEvent.click(commentEl('c2'));
+    expect(onOpenThread).toHaveBeenCalledWith('c2');
+  });
+
+  it.each([
+    ['before', COMMENT_LONG_PRESS_MS - 50],
+    ['after', COMMENT_LONG_PRESS_MS + 50],
+  ])("a held finger opens the actions once when Android's own menu comes %s the hold completes", (_when, menuAt) => {
+    const onLongPress = vi.fn();
+    const onTap = vi.fn();
+    const Host = () => {
+      const { bind } = useCommentPress({ onLongPress, onTap });
+      return <div data-testid="held" {...bind({ item: ITEMS[0], isRoot: true })} />;
+    };
+    render(<Host />);
+    const el = screen.getByTestId('held');
+    fireEvent.pointerDown(el, { pointerType: 'touch', button: 0, clientX: 10, clientY: 10 });
+    act(() => {
+      vi.advanceTimersByTime(menuAt);
+    });
+    fireEvent.contextMenu(el);
+    act(() => {
+      vi.advanceTimersByTime(COMMENT_LONG_PRESS_MS);
+    });
+    fireEvent.pointerUp(el, { pointerType: 'touch' });
+    fireEvent.click(el);
+    expect(onLongPress).toHaveBeenCalledTimes(1);
+    expect(onTap).not.toHaveBeenCalled();
+    // The hold is over: the next tap is a tap.
+    fireEvent.click(el);
+    expect(onTap).toHaveBeenCalledTimes(1);
   });
 
   it('the press engages before the hold opens, and a verdict that lands while the sheet is up adds its rows', () => {

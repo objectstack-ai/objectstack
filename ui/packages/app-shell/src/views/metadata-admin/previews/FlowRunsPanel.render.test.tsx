@@ -369,3 +369,35 @@ describe('FlowRunsPanel — statuses, node types and triggers in words (objectst
     expect(await line('acme.event', 'zh-CN')).toContain('触发方式：acme.event');
   });
 });
+
+describe('FlowRunsPanel — a completed run with failed steps (objectstack#45767)', () => {
+  const headerOf = async (run: Record<string, unknown>, locale: string) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ success: true, data: { runs: [{ id: 'r1', startedAt: '2026-12-26T04:00:00.000Z', steps: [], ...run }] } }),
+      { status: 200 },
+    )));
+    const { unmount } = render(<FlowRunsPanel flowName="nightly" locale={locale} />);
+    const row = await screen.findByRole('button', { expanded: false });
+    const read = { text: row.textContent ?? '', green: row.innerHTML.includes('emerald') };
+    unmount();
+    return read;
+  };
+
+  it('says how many steps failed, and is not green', async () => {
+    const run = { status: 'completed', summary: { failed: 2 } };
+    expect(await headerOf(run, 'zh-CN')).toEqual({ text: expect.stringContaining('已完成，有 2 步失败'), green: false });
+    expect(await headerOf(run, 'en-US')).toEqual({ text: expect.stringContaining('Completed, failed steps: 2'), green: false });
+  });
+
+  it('stays plain and green with none, or with no count', async () => {
+    for (const summary of [{ failed: 0 }, {}, undefined]) {
+      const read = await headerOf({ status: 'completed', summary }, 'en-US');
+      expect(read.green).toBe(true);
+      expect(read.text).not.toContain('failed steps');
+    }
+  });
+
+  it('a failed run keeps its own word', async () => {
+    expect((await headerOf({ status: 'failed', summary: { failed: 1 } }, 'en-US')).text).toMatch(/^Failed/);
+  });
+});

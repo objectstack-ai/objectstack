@@ -49,8 +49,13 @@
  * | `record_locked` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change a record an approval in progress holds | wait until that approval is complete |
  * | `record_closed` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change or delete a record, or a line of a record, that is in one of its object's closed states | nothing to the record as it stands: its status locks it, and only the app's own action or automation moves it on |
  * | `record_closed_delete_blocked` (and its `_untitled` and `_opaque` forms) | they tried to delete a record whose deletion would also remove a closed record, or a line of one | nothing: the status of the record in the way locks it |
+ * | `delete_cleanup_refused` (and its `_opaque` form) | they tried to delete a record other records point at, and a validation rule on those records could not be judged while the delete cleared the references | ask an administrator: the rule or the reference's delete behaviour is the app's to change |
  * | `record_closed_unjudged` | they made a write the closed-state lock could not judge (a line naming its master by something other than one id, a failed read of the state, or a many-row write past the per-row ceiling), so it was refused rather than taken for open | ask an administrator if it keeps happening |
  * | `record_saved_unanswered` / `record_deleted_unanswered` (and their `_opaque` forms) | their save or delete was done, and only its answer could not be given to them | nothing to repeat: reload to see it, or ask an administrator if it keeps happening |
+ * | `docs_sign_in_required` | they opened documentation that is not public, without being signed in | sign in |
+ * | `docs_permission_set_required` | they opened documentation limited to a permission set they do not hold | ask an administrator for that set |
+ * | `docs_capability_required` | they opened documentation limited to a capability they do not hold | ask an administrator for a set that grants it |
+ * | `docs_permission_set_or_capability_required` | they opened documentation that either a permission set or a capability would open, and they hold neither | ask an administrator for one of them |
  *
  * `record_write_denied` (commit aa5994e17) is NOT `record_access_denied` restated: the
  * sharing middleware's by-id write gate fires on a row the READ path already
@@ -197,6 +202,16 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * structured `object` / `dependentObject` fields), `{{field}}` is the
  * referencing field's label, `{{count}}` the number of dependent records.
  *
+ * `delete_cleanup_refused` is the sentence of a delete refused one step later:
+ * the reference may be cleared, and a validation rule on the referencing record
+ * has no verdict on that write. The wire answer is the rule's own
+ * `400 VALIDATION_FAILED`. `{{dependentObject}}` is the referencing object's
+ * LABEL, named whatever the caller may read, as in `delete_restricted_opaque`.
+ * It has no counted form: whether a count may be disclosed takes a read this
+ * refusal does not make. Its own `_opaque` form is for an object with no
+ * label, since an API name never reaches a user. Rule, reference and repairs
+ * stay on `developerMessage`.
+ *
  * `permission_denied` (#7414) takes NO placeholders, and that is a deliberate
  * divergence from its sibling rather than an omission. `delete_restricted`
  * names the objects because the user must know WHICH related records block
@@ -284,6 +299,14 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * carries its list rules in the same edit — the every-locale-defines-every-key
  * test refuses a locale that omits them — and so they resolve by the same
  * ladder as the sentence, a deployment's `errors.<key>` override included.
+ *
+ * The four `docs_*_required` keys are the refusals of a book or a doc whose
+ * audience does not admit the reader (ADR-0046 §6.7, `docs-audience` in
+ * `@objectstack/rest` `meta-item-read-gate.ts`): `401 UNAUTHENTICATED` for the
+ * sign-in key, `403 PERMISSION_DENIED` for the other three, one per kind of
+ * gate, because each kind is lifted by a different grant. They take no
+ * placeholders: no refusal names the permission set or the capability. Their
+ * English is byte-identical to the fixed sentences it replaces.
  *
  * The three `duplicate_record*` keys are the end user's sentence of a
  * unique-constraint refusal — one wire code (`UNIQUE_VIOLATION`), three
@@ -533,11 +556,21 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * The operator's fault log does not follow the request: the line a declared
  * capability absence earns once per route per process prints the English
  * (the answer's `faultLogMessage`), never the first caller's language.
+ *
+ * The `job_run_again_*` keys are the refusals of the door behind the "Run
+ * Again" button on a background job (`domains/jobs.ts`, `@objectstack/runtime`,
+ * #45722), one for each `JobRunAgainRefusal`. `{{job}}` is the job's name, never
+ * translated; `{{startedAt}}` is the newest run's start, with its time zone.
  */
 export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> = {
   en: {
     permission_denied:
       'You do not have permission to perform this action. Contact your administrator if you need access.',
+    docs_sign_in_required: 'This documentation requires sign-in',
+    docs_permission_set_required: 'This documentation is limited to holders of a permission set you do not have',
+    docs_capability_required: 'This documentation is limited to holders of a capability you do not have',
+    docs_permission_set_or_capability_required:
+      'This documentation is limited to holders of a permission set or a capability you do not have',
     record_access_denied:
       'You do not have access to this record. Contact the person who owns it, or your administrator, if you need access.',
     record_change_not_allowed:
@@ -584,6 +617,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This {{object}} is still referenced by {{dependentObject}} record(s) through “{{field}}”. Delete or reassign them first.',
     delete_restricted_required_opaque:
       'This {{object}} is still referenced by {{dependentObject}} record(s) through “{{field}}”, which is required and cannot be cleared. Delete or reassign them first.',
+    delete_cleanup_refused:
+      'This record cannot be deleted because {{dependentObject}} records still depend on it. Contact your administrator.',
+    delete_cleanup_refused_opaque:
+      'This record cannot be deleted because other records still depend on it. Contact your administrator.',
     duplicate_record: 'A record with this value already exists',
     duplicate_record_field: 'A record with this {{field}} already exists',
     duplicate_record_fields: 'A record with the same {{fields}} already exists',
@@ -736,9 +773,33 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Provided by @objectstack/service-ai in ObjectOS Cloud/Enterprise — no implementation ships in the open framework',
     capability_unavailable_search:
       "No implementation ships for the 'search' slot — a dedicated search engine (Elasticsearch/Meilisearch); register a service under it to enable. Cross-object search does not depend on it: GET {basePath}/search is served by the protocol itself, and whether it is served on this host is reported by capabilities.search — not by this slot.",
+    job_run_again_not_found:
+      'This background job, or this run of it, does not exist any more.',
+    job_run_again_inactive:
+      '“{{job}}” is switched off, or its package is. Switch it on first, then run it again.',
+    job_run_again_not_loaded:
+      '“{{job}}” is not loaded on the server that answered, so nothing was started. Try again; if this stays, ask a developer.',
+    job_run_again_running:
+      '“{{job}}” is running right now, so nothing was started. Its result will be in the job runs.',
+    job_run_again_last_run_succeeded:
+      'The last run of “{{job}}” succeeded, so there is nothing to run again.',
+    job_run_again_never_run:
+      '“{{job}}” has no finished run yet, so there is nothing to run again.',
+    job_run_again_newer_run:
+      '“{{job}}” has a newer run, started {{startedAt}}, so nothing was started from this one. If that run failed too, run it again from there.',
+    job_run_again_already_delivered:
+      '“{{job}}” has already done its work for this period, so it was not run again. Another run would send everything a second time.',
+    job_run_again_unavailable:
+      'The server could not check the runs of this job, or could not record a new one, so nothing was started. Try again later.',
+    job_run_again_unsupported:
+      'Jobs cannot be run again on this deployment: its job service does not support it.',
   },
   'zh-CN': {
     permission_denied: '您没有执行此操作的权限，如需访问请联系管理员。',
+    docs_sign_in_required: '请先登录再阅读这份文档。',
+    docs_permission_set_required: '只有拥有指定权限集的人才能阅读这份文档，您没有该权限集。',
+    docs_capability_required: '只有拥有指定能力的人才能阅读这份文档，您没有该能力。',
+    docs_permission_set_or_capability_required: '只有拥有指定权限集或能力的人才能阅读这份文档，您没有该权限集或能力。',
     record_access_denied: '您无权访问这条记录，如需访问请联系该记录的负责人或管理员。',
     record_change_not_allowed: '您无权将这条记录保存为当前填写的内容，请修改后重试，或联系管理员。',
     record_write_denied: '您无权修改或删除这条记录，如需修改请联系该记录的负责人或管理员。',
@@ -769,6 +830,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       '该{{object}}正被{{dependentObject}}记录通过「{{field}}」引用，请先删除或改派这些记录。',
     delete_restricted_required_opaque:
       '该{{object}}正被{{dependentObject}}记录通过「{{field}}」引用，且该字段为必填、无法清空，请先删除或改派这些记录。',
+    delete_cleanup_refused:
+      '仍有{{dependentObject}}记录关联到该记录，无法删除，请联系管理员。',
+    delete_cleanup_refused_opaque:
+      '仍有其他记录关联到该记录，无法删除，请联系管理员。',
     duplicate_record: '已存在相同值的记录',
     duplicate_record_field: '已存在相同{{field}}的记录',
     duplicate_record_fields: '已存在{{fields}}均相同的记录',
@@ -882,9 +947,36 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     capability_unavailable_ai: '由 ObjectOS Cloud/Enterprise 中的 @objectstack/service-ai 提供，开源框架没有随附的实现。',
     capability_unavailable_search:
       "'search' 槽位没有随附的实现：它对应专用搜索引擎（Elasticsearch/Meilisearch），在该槽位下注册一个服务即可启用。跨对象搜索不依赖它：GET {basePath}/search 由协议本身提供，本主机是否提供它由 capabilities.search 报告，而不是由这个槽位报告。",
+    job_run_again_not_found:
+      '该后台任务或这次执行已不存在。',
+    job_run_again_inactive:
+      '“{{job}}”已停用，或其所属软件包已停用。请先启用，再重新运行。',
+    job_run_again_not_loaded:
+      '当前响应的服务器没有加载“{{job}}”，因此没有启动。请重试；如仍如此，请联系开发人员。',
+    job_run_again_running:
+      '“{{job}}”正在运行，因此没有再次启动。结果会显示在任务执行列表中。',
+    job_run_again_last_run_succeeded:
+      '“{{job}}”最近一次执行已成功，无需重新运行。',
+    job_run_again_never_run:
+      '“{{job}}”还没有已结束的执行，无需重新运行。',
+    job_run_again_newer_run:
+      '“{{job}}”已有更新的执行，开始于 {{startedAt}}，因此没有从这次执行重新运行。如果那次也失败了，请从那次执行重新运行。',
+    job_run_again_already_delivered:
+      '“{{job}}”已完成本周期的工作，因此没有重新运行。再运行一次会把所有内容重复发送。',
+    job_run_again_unavailable:
+      '服务器无法查询该任务的执行记录，或无法记录新的执行，因此没有启动。请稍后重试。',
+    job_run_again_unsupported:
+      '此部署不能重新运行任务：其任务服务不支持此操作。',
   },
   'ja-JP': {
     permission_denied: 'この操作を実行する権限がありません。アクセスが必要な場合は管理者にお問い合わせください。',
+    docs_sign_in_required: 'このドキュメントを読むにはサインインしてください。',
+    docs_permission_set_required:
+      'このドキュメントを読めるのは、指定された権限セットを持つ人のみです。その権限セットが付与されていません。',
+    docs_capability_required:
+      'このドキュメントを読めるのは、指定されたケイパビリティを持つ人のみです。そのケイパビリティが付与されていません。',
+    docs_permission_set_or_capability_required:
+      'このドキュメントを読めるのは、指定された権限セットまたはケイパビリティを持つ人のみです。そのどちらも付与されていません。',
     record_access_denied:
       'このレコードにアクセスする権限がありません。アクセスが必要な場合は、レコードの担当者または管理者にお問い合わせください。',
     record_change_not_allowed:
@@ -931,6 +1023,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'この{{object}}は{{dependentObject}}レコードから「{{field}}」で参照されています。先にそれらを削除するか、参照先を変更してください。',
     delete_restricted_required_opaque:
       'この{{object}}は{{dependentObject}}レコードから「{{field}}」で参照されています。この項目は必須のため空にできません。先にそれらを削除するか、参照先を変更してください。',
+    delete_cleanup_refused:
+      '{{dependentObject}}レコードがこのレコードに依存しているため、削除できません。管理者にお問い合わせください。',
+    delete_cleanup_refused_opaque:
+      '他のレコードがこのレコードに依存しているため、削除できません。管理者にお問い合わせください。',
     duplicate_record: '同じ値のレコードがすでに存在します',
     duplicate_record_field: '同じ{{field}}のレコードがすでに存在します',
     duplicate_record_fields: '{{fields}}がすべて同じレコードがすでに存在します',
@@ -1071,10 +1167,37 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'ObjectOS Cloud/Enterprise の @objectstack/service-ai が提供します。オープンフレームワークには実装が同梱されていません。',
     capability_unavailable_search:
       "'search' スロットには同梱の実装がありません。これは専用の検索エンジン（Elasticsearch/Meilisearch）用のスロットで、有効にするにはこのスロットにサービスを登録してください。オブジェクト横断検索はこれに依存しません。GET {basePath}/search はプロトコル自体が提供し、このホストで提供されているかどうかはこのスロットではなく capabilities.search が報告します。",
+    job_run_again_not_found:
+      'このバックグラウンドジョブ、またはこの実行は、すでに存在しません。',
+    job_run_again_inactive:
+      '「{{job}}」またはそのパッケージは無効です。有効にしてから再実行してください。',
+    job_run_again_not_loaded:
+      '応答したサーバーには「{{job}}」が読み込まれていないため、何も開始していません。もう一度お試しください。解消しない場合は開発者に連絡してください。',
+    job_run_again_running:
+      '「{{job}}」は現在実行中のため、何も開始していません。結果はジョブ実行の一覧に表示されます。',
+    job_run_again_last_run_succeeded:
+      '「{{job}}」の前回の実行は成功しているため、再実行は不要です。',
+    job_run_again_never_run:
+      '「{{job}}」にはまだ完了した実行がないため、再実行するものがありません。',
+    job_run_again_newer_run:
+      '「{{job}}」には {{startedAt}} に開始した新しい実行があるため、この実行からは何も開始していません。その実行も失敗している場合は、そちらから再実行してください。',
+    job_run_again_already_delivered:
+      '「{{job}}」はこの期間の処理をすでに完了しているため、再実行しませんでした。もう一度実行すると、すべてが重複して送信されます。',
+    job_run_again_unavailable:
+      'サーバーがこのジョブの実行履歴を確認できないか、新しい実行を記録できないため、何も開始していません。しばらくしてからもう一度お試しください。',
+    job_run_again_unsupported:
+      'このデプロイメントではジョブを再実行できません。ジョブサービスが対応していません。',
   },
   'es-ES': {
     permission_denied:
       'No tiene permiso para realizar esta acción. Póngase en contacto con su administrador si necesita acceso.',
+    docs_sign_in_required: 'Inicie sesión para leer esta documentación.',
+    docs_permission_set_required:
+      'Solo pueden leer esta documentación quienes tienen un conjunto de permisos determinado, y usted no lo tiene.',
+    docs_capability_required:
+      'Solo pueden leer esta documentación quienes tienen una capacidad determinada, y usted no la tiene.',
+    docs_permission_set_or_capability_required:
+      'Solo pueden leer esta documentación quienes tienen un conjunto de permisos o una capacidad determinados, y usted no tiene ninguno de los dos.',
     record_access_denied:
       'No tiene acceso a este registro. Póngase en contacto con la persona responsable del registro o con su administrador si necesita acceso.',
     record_change_not_allowed:
@@ -1121,6 +1244,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Todavía hay registros de {{dependentObject}} que hacen referencia a este {{object}} mediante «{{field}}». Elimínelos o reasígnelos primero.',
     delete_restricted_required_opaque:
       'Todavía hay registros de {{dependentObject}} que hacen referencia a este {{object}} mediante «{{field}}», un campo obligatorio que no puede vaciarse. Elimínelos o reasígnelos primero.',
+    delete_cleanup_refused:
+      'No se puede eliminar este registro porque todavía hay registros de {{dependentObject}} que dependen de él. Póngase en contacto con su administrador.',
+    delete_cleanup_refused_opaque:
+      'No se puede eliminar este registro porque todavía hay otros registros que dependen de él. Póngase en contacto con su administrador.',
     duplicate_record: 'Ya existe un registro con este valor',
     duplicate_record_field: 'Ya existe un registro con el mismo valor de {{field}}',
     duplicate_record_fields: 'Ya existe un registro con los mismos valores de {{fields}}',
@@ -1276,6 +1403,26 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Lo proporciona @objectstack/service-ai en ObjectOS Cloud/Enterprise; el framework abierto no incluye ninguna implementación.',
     capability_unavailable_search:
       "No se incluye ninguna implementación para la ranura 'search': corresponde a un motor de búsqueda dedicado (Elasticsearch/Meilisearch); registre un servicio en ella para habilitarla. La búsqueda entre objetos no depende de ella: GET {basePath}/search lo sirve el propio protocolo, y si se sirve en este host lo indica capabilities.search, no esta ranura.",
+    job_run_again_not_found:
+      'Esta tarea en segundo plano, o esta ejecución, ya no existe.',
+    job_run_again_inactive:
+      '«{{job}}» está desactivada, o lo está su paquete. Actívela primero y vuelva a ejecutarla.',
+    job_run_again_not_loaded:
+      '«{{job}}» no está cargada en el servidor que respondió, así que no se inició nada. Inténtelo de nuevo; si continúa así, consulte a un desarrollador.',
+    job_run_again_running:
+      '«{{job}}» se está ejecutando en este momento, así que no se inició nada. Su resultado aparecerá en las ejecuciones de tarea.',
+    job_run_again_last_run_succeeded:
+      'La última ejecución de «{{job}}» fue correcta, así que no hay nada que volver a ejecutar.',
+    job_run_again_never_run:
+      '«{{job}}» aún no tiene ninguna ejecución terminada, así que no hay nada que volver a ejecutar.',
+    job_run_again_newer_run:
+      '«{{job}}» tiene una ejecución más reciente, iniciada el {{startedAt}}, así que no se inició nada desde esta. Si esa también falló, vuelva a ejecutarla desde allí.',
+    job_run_again_already_delivered:
+      '«{{job}}» ya hizo su trabajo de este periodo, así que no se volvió a ejecutar. Otra ejecución lo enviaría todo por segunda vez.',
+    job_run_again_unavailable:
+      'El servidor no pudo consultar las ejecuciones de esta tarea, o no pudo registrar una nueva, así que no se inició nada. Inténtelo más tarde.',
+    job_run_again_unsupported:
+      'En esta implementación no se pueden volver a ejecutar tareas: su servicio de tareas no lo admite.',
   },
 };
 

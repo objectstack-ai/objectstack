@@ -6,11 +6,13 @@ import { ChartEmptySource } from './ChartEmptySource';
 import { normalizeChartSchema } from './normalizeChartSchema';
 import { tagObjectAggregateSeries } from './objectAggregateSeries';
 import { drillDatasetMark, type DatasetDrillAnswer } from './splitChartDrill';
-import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, interpolate, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, nestWidgetFilterPaths, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
+import { asDrilled } from './drilledFilter';
+import { dateGroupCondition, objectChartGroup } from './dateGroupDrill';
+import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, interpolate, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, shiftRepeatedPeriod, compareToTrendLabelKey, COMPARE_PERIOD_LABELS, chartTypeIgnoresCompareTo, formatMonthBucketLabel, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, nestWidgetFilterPaths, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
 import { chartLoadFailureKind, chartLoadFailureMessage, type ChartLoadFailureKind } from './chartLoadFailure';
-import { builtinAggregateLabels, useSafeFieldLabel, useSafeTranslate, useObjectTranslation, pickLocalized } from '@object-ui/i18n';
+import { builtinAggregateLabels, useDisplayLocale, useSafeFieldLabel, useSafeTranslate, useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import type { BaseSchema, DrillDownConfig, ObjectChartSchema, ObjectDataTableSchema } from '@object-ui/types';
 
 /**
@@ -270,6 +272,8 @@ export async function resolveGroupByLabels(
   objectSchema: any,
   dataSource?: any,
   translateOption?: (value: string, fallbackLabel: string) => string,
+  /** The object's field the group is made by, when the column carries its alias. */
+  field: string = groupByField,
 ): Promise<any[]> {
   if (!data.length || !groupByField) return data;
 
@@ -279,7 +283,7 @@ export async function resolveGroupByLabels(
   // `groupByField` as before.
   const rawKey = `__raw_${groupByField}`;
 
-  const fieldDef = objectSchema?.fields?.[groupByField];
+  const fieldDef = objectSchema?.fields?.[field];
   if (!fieldDef) {
     // No metadata available — apply humanizeLabel as fallback, but pass
     // ISO-date-like values through untouched so date chart axes can format them.
@@ -575,9 +579,11 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // Drill-down click event — must be declared with the other hooks (above
   // any conditional early return) to keep hook order stable between renders.
   const [drillEvent, setDrillEvent] = useState<DrillEvent | null>(null);
-  // The filter of a clicked mark of a dataset chart, and the parts of the
-  // dataset answer it is written from (`splitChartDrill.ts`).
-  const [datasetDrillFilter, setDatasetDrillFilter] = useState<Record<string, unknown> | undefined>(undefined);
+  // The filter of a clicked mark that takes a read to write: a mark of a dataset
+  // chart (`splitChartDrill.ts`) or of a date group (`dateGroupDrill.ts`). Any
+  // other click leaves it unset, and its filter is derived from the event. Then
+  // the parts of the dataset answer the first kind is written from.
+  const [resolvedDrillFilter, setResolvedDrillFilter] = useState<Record<string, unknown> | undefined>(undefined);
   const [datasetDrill, setDatasetDrill] = useState<DatasetDrillAnswer | undefined>(undefined);
   // P3: semantic per-category colors. The category dimension is usually a
   // select field whose options carry colors (e.g. project health
@@ -617,6 +623,8 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // and the bar's name carries no English literal anywhere — the pack is the
   // only source of it.
   const { t, language } = useObjectTranslation();
+  // The locale a chart axis writes a month bucket in, for the drill heading.
+  const displayLocale = useDisplayLocale();
 
   /**
    * The chart family this block DRAWS, for the two `compareTo` gates below:
@@ -853,7 +861,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
       return Array.isArray(results) ? results : [];
     }
     if (typeof ds.find === 'function') {
-      const results = await ds.find(schema.objectName, { $filter: filterForRun });
+      const results = await ds.find(schema.objectName, { $filter: asDrilled(filterForRun) });
       let data = extractRecords(results);
       // `aggregateRecords` buckets on `record[groupBy]`, so it needs the
       // projected COLUMN, not the raw union: a structured `groupBy` node used
@@ -879,7 +887,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
   const fetchData = useCallback(async (ds: any, mounted: { current: boolean }) => {
       if (!ds || (!schema.objectName && !schema.dataset)) {
         // No way to fetch — clear loading so the no-datasource / empty state
-        // can render instead of an indefinite "Loading chart data…".
+        // can render instead of an indefinite loading state.
         if (mounted.current) setLoading(false);
         return;
       }
@@ -932,9 +940,9 @@ export const ObjectChart = (props: ObjectChartProps) => {
           // this chart is, is `chartFamily`: the one it draws, on either family
           // channel (objectui#11530).
           const wantsComparison = !!compareTo && !chartTypeIgnoresCompareTo(chartFamily);
-          // shiftFilterByCompareTo expects the raw filter (with date macros)
-          // so it can substitute `{current_*}` tokens or re-resolve macros
-          // against a shifted `now`. It only understands the date vocabulary,
+          // shiftFilterByCompareTo expects the raw filter (with date macros),
+          // and answers nothing when the filter states no window to step back,
+          // so no comparison is drawn. It only understands the date vocabulary,
           // so the session tokens still need their pass over the result —
           // otherwise the comparison series silently ignores the owner clause
           // that the primary series honours.
@@ -971,36 +979,37 @@ export const ObjectChart = (props: ObjectChartProps) => {
             // The column this aggregate projects its value under — `field`,
             // or `count` for a fieldless count (framework#3701).
             const valueKey = aggregateValueKey(schema.aggregate);
+            // A group with no value (an average over no rows) stays `null`, a
+            // gap on the chart. `Number(null)` is 0.
+            const num = (value: unknown): number | null => (value == null ? null : Number(value));
             const readValue = (row: Record<string, any>): number | null => {
               if (row == null) return null;
               if (aggField) {
                 const suffixed = `${aggField}_${aggFn}`;
-                if (suffixed in row) return Number(row[suffixed]);
-                if (aggFn === 'count' && `${aggField}_count` in row) return Number(row[`${aggField}_count`]);
+                if (suffixed in row) return num(row[suffixed]);
+                if (aggFn === 'count' && `${aggField}_count` in row) return num(row[`${aggField}_count`]);
               }
-              if (valueKey in row) return Number(row[valueKey]);
-              if ('value' in row) return Number(row.value);
-              if ('count' in row) return Number(row.count);
+              if (valueKey in row) return num(row[valueKey]);
+              if ('value' in row) return num(row.value);
+              if ('count' in row) return num(row.count);
               return null;
             };
             const comparisonKey = `${valueKey}${COMPARISON_SUFFIX}`;
             const gb = groupByField;
-            if (gb && data.some((r: any) => r[gb] != null) && comparisonRows.some((r: any) => r[gb] != null)) {
-              const cmpByKey = new Map<string, number | null>();
-              for (const row of comparisonRows) {
-                const k = String(row[gb] ?? '');
-                cmpByKey.set(k, readValue(row));
-              }
+            // Either period may have no group at all, and the other one's groups
+            // keep their names. The records without a value and those that store
+            // an empty text are two groups.
+            if (gb && [...data, ...comparisonRows].some((r: any) => r != null && gb in r)) {
+              const groupOf = (row: any): string | null => (row[gb] == null ? null : String(row[gb]));
+              const cmpByKey = new Map(comparisonRows.map((row: any) => [groupOf(row), readValue(row)]));
               data = data.map((row: any) => {
-                const k = String(row[gb] ?? '');
-                const v = cmpByKey.get(k);
+                const v = cmpByKey.get(groupOf(row));
                 return v == null ? row : { ...row, [comparisonKey]: v };
               });
-              const seen = new Set(data.map((r: any) => String(r[gb] ?? '')));
+              const seen = new Set(data.map(groupOf));
               for (const row of comparisonRows) {
-                const k = String(row[gb] ?? '');
-                if (!seen.has(k)) {
-                  data.push({ [gb]: k, [comparisonKey]: readValue(row) });
+                if (!seen.has(groupOf(row))) {
+                  data.push({ [gb]: row[gb], [comparisonKey]: readValue(row) });
                 }
               }
             } else {
@@ -1027,6 +1036,8 @@ export const ObjectChart = (props: ObjectChartProps) => {
           // assumed.
           if (groupByField && schema.objectName && typeof ds.getObjectSchema === 'function') {
               const objectName = schema.objectName;
+              // The column may carry the group's alias, which names no field.
+              const labelField = objectChartGroup(schema.aggregate?.groupBy)?.field || groupByField;
               try {
                   const objectSchema = await ds.getObjectSchema(objectName);
                   data = await resolveGroupByLabels(
@@ -1034,7 +1045,8 @@ export const ObjectChart = (props: ObjectChartProps) => {
                     groupByField,
                     objectSchema,
                     ds,
-                    (value, fallback) => fieldOptionLabel(objectName, groupByField, value, fallback),
+                    (value, fallback) => fieldOptionLabel(objectName, labelField, value, fallback),
+                    labelField,
                   );
               } catch {
                   // Schema fetch failed — continue with raw values
@@ -1182,23 +1194,32 @@ export const ObjectChart = (props: ObjectChartProps) => {
   const drillDown = (schema as { drillDown?: DrillDownConfig }).drillDown;
   // Spelled through the shared normalisation rather than `aggregate?.groupBy`
   // raw: this value is used as a ROW INDEX (`row[groupByField]`), as a FIELD
-  // NAME (`fieldOptionLabel`) and as a drill-filter key, and a structured
-  // `groupBy` node is none of those. The comparison-merge leg above has always
+  // NAME (`fieldOptionLabel`), and a structured
+  // `groupBy` node is neither of those. The comparison-merge leg above has always
   // normalised before its own column lookups; this site did not, and `props:
   // any` is why nothing said so (objectui#7946).
   const groupByField = aggregateGroupByKey(schema.aggregate) || schema.xAxisKey;
+  // What a drill filter compares is the stored FIELD instead: the column above
+  // is the group's alias when it declares one, and a record list has no such field.
+  const drillGroup = objectChartGroup(schema.aggregate?.groupBy);
+  const drillField = drillGroup?.field || schema.xAxisKey;
 
   // What a click needs to find the stored value behind the text it was made on.
   // `resolveGroupByLabels` stashes the raw enum/id under `__raw_${groupByField}`,
   // and the drill filter compares against that value, never against the label.
   //
-  // A dataset's rows state it in `drillRawRows` instead, read through
-  // `datasetBucketRows`: the same ids the dataset chart below is built with.
+  // A dataset chart is not read here: `drillDatasetMark` finds its click among
+  // the rows it was drawn from, with the stored values of `drillRawRows`.
   //
   // The label alone names a group only while no other group reads the same: two
   // people can share a name (objectstack#43750). Those rows carry their group's
   // identity as well, the way `buildChartSeries` gives it to a dataset chart's
   // rows, and every click handler reads it back as `categoryId`.
+  //
+  // A group of an object's records without a value is named here, as
+  // `buildChartSeries` names a dataset's. An axis drops a category that is
+  // `null` but keeps its bar, and every bar after it then stands over the next
+  // group's name.
   // NOTE: declared above any conditional early returns to keep hook order stable.
   const datasetDrillRows = schema.dataset && rawData === fetchedData ? datasetRawRows : undefined;
   // The object whose records a drill lists: the one the author wrote, else the
@@ -1206,17 +1227,20 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // the drill reads this value. Without it there is nothing to open.
   const drillObject = schema.objectName
     || (schema.dataset && rawData === fetchedData ? datasetObject : undefined);
+  const noValueLabel = tt('chart.nullCategory', '(None)');
+  const drawsObjectGroups = drawsFetchedObjectRows && !!schema.aggregate;
   const { rows: drillableRows, rawByLabel, rawByBucketId } = useMemo(() => {
     const rawByLabel = new Map<string, unknown>();
     const rawByBucketId = new Map<string, unknown>();
     if (!groupByField) return { rows: finalData, rawByLabel, rawByBucketId };
     const rawKey = `__raw_${groupByField}`;
-    const labelled = finalData.filter((row) => row?.[groupByField] != null);
-    const keyRows = datasetDrillRows
-      ? new Map(datasetBucketRows({ rows: finalData, drillRawRows: datasetDrillRows }).rows.map((key, i) => [finalData[i], key]))
-      : undefined;
-    const rawOf = (row: Record<string, unknown>) =>
-      rawKey in row ? row[rawKey] : (keyRows?.get(row) ?? row)[groupByField];
+    const isNoValue = (row: Record<string, unknown>) =>
+      drawsObjectGroups && !!row && groupByField in row && (rawKey in row ? row[rawKey] : row[groupByField]) == null;
+    const named: typeof finalData = finalData.some(isNoValue)
+      ? finalData.map((row) => (isNoValue(row) ? { ...row, [groupByField]: noValueLabel, [rawKey]: null } : row))
+      : finalData;
+    const labelled = named.filter((row) => row?.[groupByField] != null);
+    const rawOf = (row: Record<string, unknown>) => (rawKey in row ? row[rawKey] : row[groupByField]);
     const idsByLabel = new Map<string, Set<string>>();
     for (const row of labelled) {
       const label = String(row[groupByField]);
@@ -1227,11 +1251,17 @@ export const ObjectChart = (props: ObjectChartProps) => {
     }
     const isShared = (row: Record<string, unknown>) =>
       row?.[groupByField] != null && idsByLabel.get(String(row[groupByField]))!.size > 1;
-    const rows = finalData.some(isShared)
-      ? finalData.map((row) => (isShared(row) ? { ...row, [CHART_BUCKET_ID_KEY]: chartBucketId(rawOf(row)) } : row))
-      : finalData;
+    const rows = named.some(isShared)
+      ? named.map((row) => (isShared(row) ? { ...row, [CHART_BUCKET_ID_KEY]: chartBucketId(rawOf(row)) } : row))
+      : named;
     return { rows, rawByLabel, rawByBucketId };
-  }, [finalData, groupByField, datasetDrillRows]);
+  }, [finalData, groupByField, drawsObjectGroups, noValueLabel]);
+
+  const compareToConfig: CompareToConfig | undefined = schema.compareTo;
+  // The result column this aggregate projects its value under, and the column
+  // the comparison overlay arrives in (framework#3701).
+  const valueKey = schema.aggregate ? aggregateValueKey(schema.aggregate) : undefined;
+  const comparisonKey = valueKey ? `${valueKey}${COMPARISON_SUFFIX}` : undefined;
 
   // The filter the drilled list is scoped by: the widget's own filter narrowed
   // by the click context. Hoisted out of the drawer block below (which runs
@@ -1275,12 +1305,18 @@ export const ObjectChart = (props: ObjectChartProps) => {
     if (own.status !== 'resolved') {
       return { ok: false, refusal: new FilterOperatorError(`no list condition says the chart filter on "${own.field}" (${own.reason}).`) };
     }
+    // The comparison counted the records of the period before, so its mark lists
+    // them by the filter it was counted with. An authored filter that repeats
+    // the chart's period moves with it.
+    const inPeriod = <T,>(filter: T): T => (compareToConfig && !!comparisonKey && drillEvent.series === comparisonKey
+      ? shiftRepeatedPeriod(filter, own.filter, compareToConfig)
+      : filter);
     try {
       return {
         ok: true,
         filter: composeDrillFilter(
-          own.filter,
-          datasetDrillFilter ?? computeDrillFilter(drillDown, drillEvent, { groupByField }),
+          inPeriod(own.filter),
+          inPeriod(resolvedDrillFilter ?? computeDrillFilter(drillDown, drillEvent, { groupByField: drillField })),
         ),
       };
     } catch (error) {
@@ -1288,7 +1324,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
       return { ok: false, refusal: error };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drillEvent, datasetDrillFilter, drillDown, groupByField, filterKey]);
+  }, [drillEvent, resolvedDrillFilter, drillDown, drillField, filterKey, compareToKey, comparisonKey]);
   const drillFilter = drillComposition?.ok ? drillComposition.filter : undefined;
   const drillRefused = drillComposition?.ok === false;
   // Keyed on the MESSAGE, a primitive: one warning per refused declaration,
@@ -1339,42 +1375,31 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // chart implementation renders the comparison overlay (dashed / muted).
   // "Supported" is asked of the family the chart draws (`chartFamily`, either
   // family channel), exactly as the comparison fetch asks it (objectui#11530).
-  const compareToConfig: CompareToConfig | undefined = schema.compareTo;
-  // The result column this aggregate projects its value under, and the column
-  // the comparison overlay arrives in (framework#3701).
-  const valueKey = schema.aggregate ? aggregateValueKey(schema.aggregate) : undefined;
-  const comparisonKey = valueKey ? `${valueKey}${COMPARISON_SUFFIX}` : undefined;
   const enableComparisonSeries =
     !!compareToConfig &&
     !chartTypeIgnoresCompareTo(chartFamily) &&
     !!comparisonKey &&
     finalData.some((row: Record<string, any>) => row[comparisonKey] != null);
 
+  // The words the dashboard tile, the dataset widgets and the report name the
+  // same comparison with. A string, so the memo below keys on the text.
+  const compareLabelKey = compareToConfig ? compareToTrendLabelKey(compareToConfig, schema.filter) : undefined;
+  const compareLabel = compareLabelKey
+    ? tt(`dashboard.trend.${compareLabelKey}`, COMPARE_PERIOD_LABELS[compareLabelKey])
+    : '';
   const augmentedSeries = useMemo(() => {
     const existing = Array.isArray(schema.series) ? schema.series : null;
     if (!enableComparisonSeries) return existing;
     const primary = existing || [{ dataKey: valueKey }];
-    const labelMap: Record<string, string> = {
-      vsLastWeek: 'Previous week',
-      vsLastMonth: 'Previous month',
-      vsLastQuarter: 'Previous quarter',
-      vsLastYear: 'Previous year',
-      vsYesterday: 'Yesterday',
-      vsPreviousPeriod: 'Previous period',
-      vsThisMonth: 'This month',
-      vsThisQuarter: 'This quarter',
-    };
-    const labelKey = compareToTrendLabelKey(compareToConfig!, schema.filter);
-    const friendlyLabel = labelMap[labelKey] || 'Previous period';
     return [
       ...primary.map((s: any) => ({ ...s, variant: s.variant || 'current' })),
       {
         dataKey: comparisonKey,
-        label: friendlyLabel,
+        label: compareLabel,
         variant: 'comparison',
       },
     ];
-  }, [enableComparisonSeries, schema.series, valueKey, comparisonKey, schema.filter, compareToConfig]);
+  }, [enableComparisonSeries, schema.series, valueKey, comparisonKey, compareLabel]);
 
   // ADR-0021 (#1759): when the chart binds to a dataset, derive data/xAxisKey/
   // series from its dimensions/measures via the shared buildChartSeries helper —
@@ -1423,7 +1448,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
         schema.values,
         datasetFields,
         {
-          nullCategoryLabel: tt('chart.nullCategory', '(None)'),
+          nullCategoryLabel: noValueLabel,
           builtinAggregateLabels: builtinAggregateLabels(tt),
           bucketRows: plotOrder.map((i: number) => bucketRows[i]),
         },
@@ -1629,7 +1654,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
           aria-busy="true"
           aria-live="polite"
         >
-          <span className="sr-only">Loading chart data…</span>
+          <span className="sr-only">{tt('chart.loading', 'Loading chart…')}</span>
           <ChartSkeleton className="h-full" />
         </div>
       );
@@ -1647,7 +1672,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
   }
 
   if (!dataSource && schema.objectName && finalData.length === 0) {
-      return <div className={"flex items-center justify-center text-muted-foreground text-sm p-4 " + (schema.className || '')} data-testid="chart-no-datasource">No data source available for &ldquo;{schema.objectName}&rdquo;</div>;
+      return <div className={"flex items-center justify-center text-muted-foreground text-sm p-4 " + (schema.className || '')} data-testid="chart-no-datasource">{tt('dashboard.noDataSourceFor', 'No data source available for')} &ldquo;{schema.objectName}&rdquo;</div>;
   }
 
   // Query succeeded and returned nothing → a self-describing empty state, NOT
@@ -1726,9 +1751,12 @@ export const ObjectChart = (props: ObjectChartProps) => {
   const internalChartClick = isDrillEnabled(drillDown) && (!schema.dataset || drillObject)
     ? (ev: ChartSegmentClickEvent) => {
         const labelCategory = ev.category;
-        // A chart with one grouping resolves its click only for the filter it
-        // derives; an authored `drillDown.filter` reads the event below.
-        if (splitByDimension || (datasetChart && !drillDown?.filter)) {
+        // A click beside every mark names no group. A list of every record would
+        // read as some group's.
+        if (labelCategory === undefined && ev.categoryId === undefined) return;
+        // Every click on a dataset chart is found among the rows it was drawn
+        // from, so an authored `drillDown.filter` reads the stored values too.
+        if (datasetChart) {
           drillDatasetMark(
             ev,
             {
@@ -1736,13 +1764,13 @@ export const ObjectChart = (props: ObjectChartProps) => {
               bucketRows,
               dimensions: schema.dimensions ?? [],
               values: schema.values ?? [],
-              nullCategoryLabel: tt('chart.nullCategory', '(None)'),
+              nullCategoryLabel: noValueLabel,
               answer: rawData === fetchedData ? datasetDrill : undefined,
             },
             { objectName: drillObject, authoredFilter: drillDown?.filter, dataSource },
           ).then((drill) => {
             if (!drill) return;
-            setDatasetDrillFilter(drill.filter);
+            setResolvedDrillFilter(drill.filter);
             setDrillEvent(drill.event);
           });
           return;
@@ -1752,14 +1780,27 @@ export const ObjectChart = (props: ObjectChartProps) => {
           : labelCategory != null && rawByLabel.has(String(labelCategory))
             ? rawByLabel.get(String(labelCategory))
             : labelCategory;
-        setDatasetDrillFilter(undefined);
-        setDrillEvent({
+        // A click beside the marks of a group that only the comparison drew
+        // stands for the comparison: the current period has no such group.
+        const onlyCompared = ev.series == null && !!comparisonKey && !!groupByField && !!valueKey
+          && drillableRows.some((row) => String(row?.[groupByField]) === String(labelCategory)
+            && row[comparisonKey] != null && row[valueKey] == null);
+        const event: DrillEvent = {
           ...ev,
+          ...(onlyCompared ? { series: comparisonKey } : {}),
           // Use the raw value for filter matching; expose label separately for the title.
           category: rawCategory as any,
-          categoryLabel: labelCategory,
+          // An authored title reads the group without a value as blank.
+          categoryLabel: rawCategory === null ? '' : labelCategory,
           scope: 'cell',
-        });
+        };
+        // The empty text is a stored value of its own here, another group than
+        // the records without a value.
+        const categoryCondition = drillGroup?.granularity ? dateGroupCondition(rawCategory, drillGroup)
+          : rawCategory === '' ? { $eq: '' } : undefined;
+        setResolvedDrillFilter(categoryCondition
+          && computeDrillFilter(drillDown, event, { groupByField: drillField, categoryCondition }));
+        setDrillEvent(event);
       }
     : undefined;
   // Host-owned click (dataset drill-through) wins over the widget's own object-drill.
@@ -1784,8 +1825,8 @@ export const ObjectChart = (props: ObjectChartProps) => {
     // and a second answer here would disagree with the published resolver on the
     // same value.
     //
-    // `pickLocalized` answers `''` for an absent value, so `|| 'Details'` keeps
-    // the pre-existing fallback exactly as it was for the string arm.
+    // `pickLocalized` answers `''` for an absent value, so a chart with no title
+    // falls back to the drawer heading every dashboard widget uses.
     //
     // The asymmetry this comment used to record — drill heading locale-aware,
     // chart heading beside it decided by key order — is CLOSED (objectui#8943).
@@ -1805,14 +1846,22 @@ export const ObjectChart = (props: ObjectChartProps) => {
     // Without a second grouping the series is a measure, by its machine name.
     // `${event.series}` in an authored title stays that name. The heading this
     // chart writes itself says the measure's label instead, and only when there
-    // are several measures to tell apart.
-    const measures = datasetChart && !splitByDimension ? datasetChart.series : undefined;
+    // are several measures to tell apart. Over an object, the group is said as
+    // the axis says it, and a group without a value by the name for that.
+    const measures = datasetChart
+      ? splitByDimension ? undefined : datasetChart.series
+      : normalizeChartSchema(finalSchema, language).series ?? [];
     const measure = measures && measures.length > 1 ? measures.find((s) => s.dataKey === drillEvent.series) : undefined;
-    const headingEvent = measures
-      ? { ...titleEvent, series: measure?.label === measure?.dataKey ? undefined : measure?.label }
-      : titleEvent;
+    const headingEvent = {
+      ...titleEvent,
+      ...(measures ? { series: measure?.label === measure?.dataKey ? undefined : measure?.label } : {}),
+      ...(datasetChart ? {} : {
+        categoryLabel: formatMonthBucketLabel(drillEvent.categoryLabel, displayLocale)
+          ?? (drillEvent.categoryLabel || noValueLabel),
+      }),
+    };
     const title = interpolate(drillDown?.title ?? '', titleEvent).trim()
-      || resolveDrillTitle(undefined, headingEvent, pickLocalized(schema.title, language) || 'Details');
+      || resolveDrillTitle(undefined, headingEvent, pickLocalized(schema.title, language) || tt('dashboard.details', 'Details'));
     const target = drillDown?.target ?? 'drawer';
     const tableSchema: ObjectDataTableSchema = {
       type: 'object-data-table',

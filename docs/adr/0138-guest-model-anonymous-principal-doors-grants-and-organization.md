@@ -53,6 +53,13 @@ with the deferral of this note recorded on [#42448](https://github.com/objectsta
 — D2: three more events stop or end a calendar link: an account-scope
 authentication policy that holds its owner, a directory deactivation, and the deletion of an SSO provider that leaves its
 owner no way to sign in ([the 2026-12-22 note under D2's table](#d2--the-closed-list-of-doors)).
+· **Amended** (2026-12-25, card [#42883](https://github.com/objectstack-ai/objectstack/issues/42883), for PRs
+[#42799](https://github.com/objectstack-ai/objectstack/pull/42799) and
+[#43607](https://github.com/objectstack-ai/objectstack/pull/43607); lands with PR
+[#45595](https://github.com/objectstack-ai/objectstack/pull/45595)) — D2: the calendar feed carries a rate limit of
+its own, per link, and three sentences of its uniform refusal are qualified: a link over its budget answers 429, and a
+failed read of the object's metadata or of the link's view answers 500 ([the rewritten rate-limit paragraphs and the
+2026-12-25 note under D2's table](#d2--the-closed-list-of-doors)).
 **Decided by**: the maintainer's ruling on [#22146](https://github.com/objectstack-ai/objectstack/issues/22146)
 (comment [`6054113537`](https://github.com/objectstack-ai/objectstack/issues/22146#issuecomment-6054113537),
 decision batch #290 item 1, 2026-10-08, 「22146 同意」): **A on all eight questions, and G2 on the
@@ -499,34 +506,99 @@ serve, not across faults. Where the server's rate limit is armed (the next parag
 answered 429. On a hosted kernel, a kernel whose `calendar-feeds` slot is empty answers 501, and the
 dispatcher's preamble answers before the door does, as above.
 
-The rate-limit posture: the door carries no rate limit of its own, per address or per token. In this it departs from
-the notes of 2026-10-26 and 2026-11-16, whose three doors each carry one, as those notes read ADR-0121 D6 to require
-of a door that admits an anonymous caller. Class 2's own door, the share-link resolve, carries none of its own
-either. D6's own gate is a publish refusal on a declared `authRequired: false` endpoint; this door is a route the
-platform mounts, so no gate asks it for a limit. What the platform has is the server-wide budget,
-`server.security.rateLimit` (`packages/runtime/src/security/inbound-rate-limit.ts`). It is off by default. Where the
-operator arms it, it meters every request on the kernel's `http.server` but `OPTIONS`, this door included, at 100
-requests per 60 seconds unless set, and answers 429 over budget. A hosted kernel owns no `http.server`, and there the
-declaration alone meters nothing: the same limiter runs only when the host hands a budget to the app that serves the
-kernel (`packages/adapters/hono/src/index.ts`). For a caller with no session it is keyed on the caller's address,
-so the subscribers whose links one hosted calendar service fetches from its own servers
-(`content/docs/ui/calendar-subscriptions.mdx` says this of Google Calendar) share one bucket. What stands in for a
-limit where that budget is not armed, as `main` has it: guessing is not a route in, since a token is 256 random bits
-and a wrong one is told nothing; a malformed token is refused before any store is read; a well-formed unknown token
-costs one lookup on the globally unique index of the hash; and a served read is bounded by the window and the
-1000-record cap. What a working link costs on each request: the lookup, the organization's setting, the owner's row,
-the resolution of the owner's grants (several reads), the view and its object, one query for up to 1000 whole records
-under the owner's row scope, the render, and a write of the link's last-used time about once an hour (read, then
-written, so requests that arrive together may each write). Every answer of the door's own handler is `no-store` and carries no
-validator, so each poll is a full read. What nothing bounds, unless the server budget is armed: how often the holder
-of a working link may ask, and how often anyone may send well-formed unknown tokens. What nothing bounds at all: how
-long a link lives. The events listed above stop a link, an owner's links or an organization's; none of them slows
-requests that carry unknown tokens. This note gives no reason against a per-token limit, and against a per-address one
-only the shared bucket above. The maintainer ruled the posture on 2026-12-21 (recorded on card #42448 in
-[`7901913023`](https://github.com/objectstack-ai/objectstack/issues/42448#issuecomment-7901913023),
-「先合并,限流另开 p2 卡(推荐)」): this note lands with the door as it is, the posture accepted for now, and a per-token
-limit at the read door is card [#42517](https://github.com/objectstack-ai/objectstack/issues/42517). That card
-rewrites this paragraph when the limit lands; until then the door is as this paragraph states it.
+The rate-limit posture *(rewritten 2026-12-25 on card
+[#42883](https://github.com/objectstack-ai/objectstack/issues/42883): this paragraph ended "That card rewrites this
+paragraph when the limit lands", and card [#42517](https://github.com/objectstack-ai/objectstack/issues/42517) landed
+in PR [#42799](https://github.com/objectstack-ai/objectstack/pull/42799), merge `d70670a98`)*: the door carries a rate
+limit of its own, per link, and none per address. A link is admitted 10 reads in each 60-second window
+(`packages/plugins/plugin-auth/src/calendar-feed-rate-limit.ts#CALENDAR_FEED_RATE_LIMIT`). Past that the door answers
+`429 RATE_LIMIT_EXCEEDED` with `Retry-After` and `Cache-Control: no-store`, and the link serves again in the next
+window. The limit needs no setting. It is counted under the token's stored hash, never under the token, and a reset
+link has a new token, so it starts with a full budget. A read is counted once the lookup has found a link that carries
+the token, and before every other read the door makes. So a link over its budget is answered 429 whether or not it
+would serve, and a link that is held but does not serve spends its budget like one that does. A token no link carries
+is never counted and is answered the 404, so a caller cannot decide how many counters the store holds. A request that
+carries a query parameter and a malformed token are answered before the lookup, and are not counted either. The window
+counts in the kernel's `cache` service where one is registered, and in the process otherwise, where each node of a
+deployment enforces the limit on its own. While a registered cache fails, a read is counted in the process and that is
+logged once: an outage does not stop the feeds, and reads are still counted (ADR-0069 D2). One limiter counts for both
+faces of the door, the self-hosted mount and a hosted kernel. Why per link and not per address: one hosted calendar
+service fetches many people's links from its own servers (`content/docs/ui/calendar-subscriptions.mdx` says this of
+Google Calendar), so an address would make strangers share one budget. The feed asks a calendar app to refresh it
+hourly, so several devices on one link stay far under the number.
+
+The notes of 2026-10-26 and 2026-11-16 read ADR-0121 D6 to require a limit of a door that admits an anonymous caller,
+and their three doors are each limited per client address. This door now carries a limit too, and departs from them in
+what it counts by. Class 2's own door, the share-link resolve, carries none of its own. D6's own gate is a publish
+refusal on a declared `authRequired: false` endpoint; this door is a route the platform mounts, so no gate asks it for
+a limit. Beside the door's own limit stands the server-wide budget, `server.security.rateLimit`
+(`packages/runtime/src/security/inbound-rate-limit.ts`). It is off by default. Where the operator arms it, it meters
+every request on the kernel's `http.server` but `OPTIONS`, this door included, at 100 requests per 60 seconds unless
+set, and answers 429 over budget. A hosted kernel owns no `http.server`, and there the declaration alone meters
+nothing: the same limiter runs only when the host hands a budget to the app that serves the kernel
+(`packages/adapters/hono/src/index.ts`). For a caller with no session it is keyed on the caller's address, so the
+subscribers whose links one hosted calendar service fetches share one bucket of it.
+
+What a working link costs on each request: the lookup, the count of the read, the organization's setting, the owner's
+row, the resolution of the owner's grants (several reads), the view and its object, one query for up to 1000 whole
+records under the owner's row scope, the render, and a write of the link's last-used time about once an hour (read,
+then written, so requests that arrive together may each write). Every answer of the door's own handler is `no-store`
+and carries no validator, so each poll the limit admits is a full read. What bounds how often the holder of a working
+link may ask: the link's own budget. What nothing bounds, unless the server budget is armed: how often anyone may send
+well-formed unknown tokens. Guessing is still not a route in, since a token is 256 random bits and a wrong one is told
+nothing; a malformed token is refused before any store is read; a well-formed unknown token costs one lookup on the
+globally unique index of the hash; and a served read is bounded by the window of dates and the 1000-record cap. What
+nothing bounds at all: how long a link lives. The events listed above stop a link, an owner's links or an
+organization's; none of them slows requests that carry unknown tokens.
+
+How the door came to this: it landed with no limit of its own, and the maintainer ruled that posture on 2026-12-21
+(recorded on card #42448 in
+[`7901913023`](https://github.com/objectstack-ai/objectstack/issues/42448#issuecomment-7901913023), 「先合并,限流另开 p2
+卡(推荐)」), accepted for the time being, with a per-token limit at the read door as card #42517. That limit is the one
+above. Card #42517 asked for a limit per token; no limit per address is built at this door. Enforced by
+`packages/plugins/plugin-auth/src/calendar-feed-rate-limit.ts#createCalendarFeedRateLimiter`, taken in
+`packages/plugins/plugin-auth/src/calendar-feed-routes.ts#readCalendarFeed`; the pins are the "per-token budget" cases
+of `calendar-feed.integration.test.ts` in that package.
+
+> **Note (2026-12-25, card [#42883](https://github.com/objectstack-ai/objectstack/issues/42883); built by PR
+> [#42799](https://github.com/objectstack-ai/objectstack/pull/42799) for
+> [#42517](https://github.com/objectstack-ai/objectstack/issues/42517), merge `d70670a98`, and by PR
+> [#43607](https://github.com/objectstack-ai/objectstack/pull/43607), merge `acf5afc93`) — three sentences of "The
+> uniform refusal" no longer hold as written.** That paragraph is left as written. Read it with these three points.
+>
+> - **"every link that does not serve answers one `404 RESOURCE_NOT_FOUND`"** holds for a link inside its budget. A
+>   link over its budget answers `429 RATE_LIMIT_EXCEEDED` whether or not it would serve (the rate-limit paragraphs
+>   above). So the server's rate limit is no longer the only source of a 429 at this door, and it need not be armed
+>   for one. Where that paragraph says "the next paragraph" for the server's rate limit, the server-wide budget is now
+>   in the second of the rate-limit paragraphs, the one that begins "The notes of 2026-10-26 and 2026-11-16"; the
+>   first is the door's own limit. A token no link carries still answers the 404, however often it is sent.
+>
+> - **"One failed read answers neither a fault nor the 404"** no longer holds. Since PR #42799, when the object's
+>   metadata cannot be read at the records step the door answers `500 INTERNAL_ERROR`, and no feed is served without
+>   the object's field types and name field
+>   (`packages/plugins/plugin-auth/src/calendar-feed-source.ts#readObjectDefinition`). A metadata service that can
+>   tell an unreachable store from an object nobody declared is asked for that verdict, so the first is not read as
+>   the second. The reads behind a 500 gain the object's metadata.
+>
+> - **"(a package view whose metadata cannot be read counts as gone)"** no longer holds for a read that fails. Since
+>   PR #43607, when the read of the link's package view fails, or the read of the object whose own list view it is,
+>   the door answers the 500 (`packages/plugins/plugin-auth/src/calendar-feed-source.ts#resolveCalendarView`). A calendar app drops a subscription that
+>   answers 404 and tries one that answers a fault again, so an outage is not answered as a link that is gone. The
+>   create door answers a server error at such a moment too. Two cases still count as gone and answer the 404: a view
+>   whose read refuses its name with a 4xx, as a name that is ambiguous between packages is refused (`packages/plugins/plugin-auth/src/calendar-feed-source.ts#refusesName`),
+>   and a view whose package is disabled or uninstalled (PR
+>   [#43472](https://github.com/objectstack-ai/objectstack/pull/43472), merge `c98655958`). After a refused name and
+>   after a failed read alike, the object's own list views are not read in the view's place: one of that name could
+>   state another audience. The paragraph's 500 names "a personal view"; it now covers the view of either source.
+>
+> No ruling was recorded for the third point when it was built: PR #43607 says of the two pins it moved from 404 to
+> 500 that no ruling stood behind them. This note states what main does. `docs/adr/**` is Tier H, so the note lands
+> with the maintainer's approval of the pull request that carries it, PR
+> [#45595](https://github.com/objectstack-ai/objectstack/pull/45595), and that approval is the record for the third
+> point. The pins are the cases "a served read that fails answers the feed's fault, never the 404 and never another
+> copy of the view" and "a failed read answers the door's fault, never a reduced feed or the 404" of
+> `calendar-feed.integration.test.ts`. The door's other rules are unchanged, and the 2026-12-22 note's pointer to this
+> card is answered by this note and by the rate-limit paragraphs above.
 
 The scope: a personal private link only. The create door refuses a second link for the same view to the same person
 in the same organization; that is the door's check, and no stored constraint holds it. A team or public link, served

@@ -140,11 +140,12 @@
  * record. All of it was already refused under this id while every dotted
  * column was, so nothing stored is newly refused.
  *
- * Two more positions hear a `warning` for a dotted name, because each passed
- * in silence while it cannot work: `sort[].field`, which the server answers
- * `400 INVALID_SORT` on every load of the list, and `rowColor.field`, which the
- * grid reads as a flat key of the row, so it colours nothing. Refusing them
- * would narrow what a stored list may hold: #43970.
+ * A dotted name in `sort` is refused, by the rule that owns that key
+ * (`validate-sortable-fields.ts`, #43970): the server does not sort by it
+ * (`400 INVALID_SORT`). One at `rowColor.field` hears a `warning`: the grid reads
+ * it as a flat key of the row, so it colours nothing, but the list opens with
+ * every row in its place. #43970 decided to leave that one a warning, the grade
+ * of every other dotted name that costs a decoration (below).
  *
  * [#44556] The positions only a board, a gallery, a tree, a calendar, a
  * timeline or a map draws hear the same `warning`: each reads the name as a
@@ -219,11 +220,9 @@
  *    was measured since too, and warns. [#44556] So were the bindings that
  *    show a field: `list-view-flat-names.ts`.
  *
- * `sort[]` keeps its owner, `validate-sortable-fields.ts`, for every verdict
- * but one: it judges a dotted name's head and adds no dotted verdict of its
- * own. [#43828] A dotted name whose head resolves is warned here, under this
- * section's id (the section "A related column" above), so no finding here
- * duplicates one of its.
+ * `sort[]` keeps its owner, `validate-sortable-fields.ts`, for every verdict.
+ * [#43970] It refuses a dotted name whose head resolves under this section's id,
+ * on a list view and on a stored page sort.
  *
  * A new rule id rather than a second use of the first one, per the family's
  * own convention: `validate-sortable-fields` ships `sort-field-unknown` /
@@ -238,8 +237,7 @@
  *  - **`sort[]`** — `validate-sortable-fields.ts` (#9257) owns it, on every
  *    one of the surfaces walked here, and adds a virtuality verdict this rule
  *    has no business restating. Re-measured on this base: a bad `sort[].field`
- *    already reports `sort-field-unknown`. The dotted name with a resolving
- *    head, which that rule leaves alone, is this rule's warning (above).
+ *    already reports `sort-field-unknown`.
  *  - **`searchableFields[]`** — `validate-searchable-fields.ts` (#6674 /
  *    #4830) owns it, with a runtime-admissibility verdict on top of existence.
  *    Re-measured: a bad entry already reports `searchable-field-unknown`.
@@ -589,6 +587,14 @@
  * The filter-bar FIELD list (`userFilters.fields`) is not judged here: it
  * offers a field to filter on, it does not filter.
  *
+ * ## [#45477] A filter that compares two fields
+ *
+ * A rule's `value` may name another field of the record (`{ $field: 'x' }`).
+ * That name is judged like a filter key (it exists on the object), and the pair
+ * by {@link FILTER_FIELD_COMPARISON_REFUSED}, `error`: the two are of one kind,
+ * and two amounts or two quantities are in one currency or unit. The whole
+ * judgement is `filter-field-comparison.ts`, shared with the page rule.
+ *
  * ## Skips — the same three every field-existence rule in this package takes
  *
  * Resolution is {@link resolveFieldPath}'s and its `unknowable` verdicts are
@@ -636,7 +642,8 @@ import {
   isJudgeableAggregateType,
   refusedAggregateRemedy,
 } from './aggregate-pair-verdict.js';
-import { walkFilterFieldKeys } from './filter-walk.js';
+import { FILTER_FIELD_COMPARISON_REFUSED, fieldComparisonRefusal } from './filter-field-comparison.js';
+import { walkFilterFieldKeys, type FilterFieldKey } from './filter-walk.js';
 import { flatNameAdvisories } from './list-view-flat-names.js';
 import { retiredKeyRemedy } from './validate-retired-permission-residue.js';
 import {
@@ -2173,36 +2180,24 @@ export function validateListViewFieldRefs(
   };
 
   /**
-   * [#43828] A dotted name at `sort[].field` or `rowColor.field`: warned, not
-   * refused. The server answers `400 INVALID_SORT` to the first, on every load
-   * of the list; the grid reads the second as a flat key of the row and colours
-   * nothing. Judged where the head resolves: one that does not is
-   * `sort-field-unknown` or `list-view-field-unknown`.
+   * [#43828] A dotted name at `rowColor.field`: warned, not refused. The grid
+   * reads it as a flat key of the row and colours nothing, and the list still
+   * opens with every row. Judged where the head resolves: one that does not is
+   * `list-view-field-unknown`.
    */
-  const checkDottedAdvisories = (listView: AnyRec, object: string, where: string, path: string): void => {
-    const advise = (raw: unknown, at: string, subject: string, cost: string, verb: string): void => {
-      const written = strName(raw);
-      if (!written || !written.includes('.') || graph.get(object)?.names.has(written)) return;
-      const verdict = resolveFieldPath(graph, object, written.split('.')[0]!);
-      if (!verdict || verdict.kind !== 'ok') return;
-      findings.push({
-        severity: 'warning',
-        rule: LIST_VIEW_FIELD_DOTTED,
-        where,
-        path: `${path}.${at}`,
-        message: `${subject} "${written}" is a dotted path: ${cost}`,
-        hint: `${verb} by a field of "${object}" itself, or denormalise the value onto "${object}" and name that`,
-      });
-    };
-    if (Array.isArray(listView.sort)) {
-      listView.sort.forEach((entry, i) => {
-        if (!isRec(entry)) return;
-        advise(entry.field, `sort[${i}].field`, `sort[${i}].field`, 'the server refuses to sort by it, so every load of this list answers 400 INVALID_SORT', 'Sort');
-      });
-    }
-    if (isRec(listView.rowColor)) {
-      advise(listView.rowColor.field, 'rowColor.field', 'rowColor.field', "row colour reads the list's own fields only, so no row is coloured", 'Colour');
-    }
+  const checkRowColorDotted = (listView: AnyRec, object: string, where: string, path: string): void => {
+    const written = isRec(listView.rowColor) ? strName(listView.rowColor.field) : undefined;
+    if (!written || !written.includes('.') || graph.get(object)?.names.has(written)) return;
+    const verdict = resolveFieldPath(graph, object, written.split('.')[0]!);
+    if (!verdict || verdict.kind !== 'ok') return;
+    findings.push({
+      severity: 'warning',
+      rule: LIST_VIEW_FIELD_DOTTED,
+      where,
+      path: `${path}.rowColor.field`,
+      message: `rowColor.field "${written}" is a dotted path: row colour reads the list's own fields only, so no row is coloured`,
+      hint: `Colour by a field of "${object}" itself, or denormalise the value onto "${object}" and name that`,
+    });
   };
 
   /**
@@ -2356,7 +2351,7 @@ export function validateListViewFieldRefs(
       }
     }
 
-    checkDottedAdvisories(listView, bound, where, path);
+    checkRowColorDotted(listView, bound, where, path);
     checkFlatNames(listView, bound, where, path);
     checkKanbanLanes(listView, bound, where, path);
     checkKanbanGroupField(listView, bound, where, path);
@@ -2411,6 +2406,24 @@ export function validateListViewFieldRefs(
       });
     };
 
+    // [#45477] The other half of a rule that compares two fields: the field its
+    // `value` names exists, and the two may be compared. A formula on the left
+    // is `checkFilterVirtual`'s, which says it once.
+    const checkComparedWith = (field: string, comparedWith: FilterFieldKey['comparedWith'], filterWhere: string): void => {
+      if (!comparedWith) return;
+      check(comparedWith.field, bound, 'error', filterWhere, comparedWith.path, 'the field compared with', 'filter');
+      if (resolvesToVirtualField(resolveFieldPath(graph, bound, field))) return;
+      const refusal = fieldComparisonRefusal(graph, bound, field, comparedWith.field);
+      if (!refusal) return;
+      findings.push({
+        severity: 'error',
+        rule: FILTER_FIELD_COMPARISON_REFUSED,
+        where: filterWhere,
+        path: comparedWith.path,
+        ...refusal,
+      });
+    };
+
     // [#43834] `related` judges a key on a field of a related record; only the
     // view's own filter has one, since a preset is sent as it is written.
     const checkFilter = (
@@ -2420,7 +2433,8 @@ export function validateListViewFieldRefs(
       related?: (field: unknown) => ReturnType<typeof relatedCondition>,
     ): void => {
       if (filter === undefined || filter === null) return;
-      walkFilterFieldKeys(filter, filterPath, ({ field, path: at }) => {
+      walkFilterFieldKeys(filter, filterPath, ({ field, path: at, comparedWith }) => {
+        checkComparedWith(field, comparedWith, filterWhere);
         const verdict = related?.(field);
         if (verdict === 'served') return;
         if (verdict !== undefined) {

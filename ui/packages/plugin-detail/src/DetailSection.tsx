@@ -36,7 +36,7 @@ import {
   useRecordContext,
   useRecordPagePreferences,
 } from '@object-ui/react';
-import { fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, withObjectUnitCode } from '@object-ui/core';
+import { fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, nullLabelOf, withObjectUnitCode } from '@object-ui/core';
 import { withHomeAmountSource } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import {
@@ -67,8 +67,9 @@ import { fieldRowPartId, InlineFieldInput } from './InlineFieldInput';
 import { FieldInPlaceEditor, isToggleFieldType, type FieldInPlaceWriter } from './FieldInPlaceEditor';
 import { FieldHistoryButton, fieldHistoryOffered } from './FieldHistory';
 import { headerColorClass } from './headerColor';
+import { holdsLargeImages, LargeImages } from './LargeImages';
 import { DetailsColumnCapContext, framelessSectionColumns, useDefaultRecordPage } from './defaultRecordPage';
-import { hasCellValue } from './emptiness';
+import { fieldRowHasContent, hasCellValue, recordFieldValue } from './emptiness';
 import { ProvisionalRecordContext, provisionalPending } from './provisionalRecord';
 import { RecordPageProvenanceContext } from './recordPageProvenance';
 import { useReportBodyFields } from './recordBodyFields';
@@ -466,8 +467,8 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   const provisionalRow = React.useContext(ProvisionalRecordContext);
   const isEmptyValue = React.useCallback((field: DetailViewField) => {
     if (provisionalPending(provisionalRow, field.name)) return false;
-    return !hasCellValue(data?.[field.name] ?? field.value);
-  }, [data, provisionalRow]);
+    return !fieldRowHasContent(data, field, objectSchema?.fields);
+  }, [data, provisionalRow, objectSchema]);
 
   const emptyCount = React.useMemo(
     () => section.fields.filter(isEmptyValue).length,
@@ -606,7 +607,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   if (isEditing && heldFields === null) {
     const savedRow = recordCtx?.data && recordCtx.objectName === objectName ? recordCtx.data : data;
     const filled = section.fields.filter(
-      (field) => provisionalPending(provisionalRow, field.name) || hasCellValue(savedRow?.[field.name] ?? field.value),
+      (field) => provisionalPending(provisionalRow, field.name) || fieldRowHasContent(savedRow, field, objectSchema?.fields),
     );
     const empty = section.fields.length - filled.length;
     const readHidesEmpty =
@@ -645,9 +646,17 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     : 0;
   const layoutFieldCount = heldFieldCount > 1 ? heldFieldCount : visibleFields.length;
 
+  // Pictures the section draws large take the whole row (objectstack#45681).
+  const drawsLargeImages = (field: DetailViewField): boolean =>
+    section.imageSize === 'large'
+    && !isEditing
+    && holdsLargeImages(field.type ?? objectSchema?.fields?.[field.name]?.type, data?.[field.name] ?? field.value);
+
   // Apply auto-layout: infer columns and auto-span wide fields
   const { fields: layoutFields, columns: rawColumns } = applyDetailAutoLayout(
-    visibleFields,
+    section.imageSize === 'large'
+      ? visibleFields.map((field) => (drawsLargeImages(field) ? { ...field, span: 4 } : field))
+      : visibleFields,
     section.columns ?? (heldFieldCount > 1 ? inferDetailColumns(heldFieldCount) : undefined),
     undefined,
     objectSchema?.fields,
@@ -787,6 +796,11 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
         return <Skeleton className="h-4 w-24 max-w-full" data-detail-field-pending="" aria-hidden="true" />;
       }
       const isEmpty = !hasCellValue(value);
+      // objectstack#45528 — a `null` the field's author gave a word reads that
+      // word, before "Set <label>" and before the dash. The row's click still
+      // opens the editor where the field takes one.
+      const nullLabel = nullLabelOf(recordFieldValue(data, field), enrichedField);
+      if (nullLabel !== undefined) return <EmptyValue nullLabel={nullLabel} />;
       // On the record page's field face an empty value the reader can fill in
       // reads "Set <label>", light, and the row's one click opens its editor.
       // Only where a click edits: a read-only field, a field without the
@@ -911,6 +925,10 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             readonly
           />
         );
+      }
+      // `imageSize: 'large'` (objectstack#45681): every picture, whole.
+      if (drawsLargeImages(field)) {
+        return <LargeImages field={enrichedField as unknown as FieldMetadata} value={value} />;
       }
       if (resolvedType) {
         const CellRenderer = getCellRenderer(resolvedType);
@@ -1064,7 +1082,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     // hairline-separated rows inside the section card. The native-feeling
     // settings/detail form for the mobile target. The edit state takes the
     // stacked layout below for every row, so inputs have room.
-    if (isMobile && !frameless && !isEditing) {
+    if (isMobile && !frameless && !isEditing && !drawsLargeImages(field)) {
       return (
         <div
           key={field.name}
@@ -1081,7 +1099,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
           data-detail-field={field.name}
         >
           <span className="text-[15px] text-muted-foreground shrink-0">{fieldLabelText}</span>
-          <span className="text-[15px] text-foreground text-right break-words min-w-0 leading-snug">{displayValue}</span>
+          <span className="text-[15px] text-foreground text-end break-words min-w-0 leading-snug">{displayValue}</span>
         </div>
       );
     }
@@ -1104,7 +1122,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     // the read-only ones too: an input takes the column's whole width, with
     // the record form's gap between a label and its input.
     const labelOnTop =
-      frameless && (isEditing || isWideDetailField(enrichedField as DetailViewField, objectSchema?.fields));
+      frameless && (isEditing || drawsLargeImages(field) || isWideDetailField(enrichedField as DetailViewField, objectSchema?.fields));
     const drawsInput = isEditing && fieldEditable;
     const labelId = fieldRowPartId(rowIds, field.name, 'label');
     const refusalId = fieldRowPartId(rowIds, field.name, 'refusal');
@@ -1136,7 +1154,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             transform, which only Latin text takes, so a translated label and
             an untranslated one beside it read in one style. */}
         <div
-          id={drawsInput ? labelId : undefined}
+          id={drawsInput || inPlace ? labelId : undefined}
           className={
             frameless
               ? labelOnTop
@@ -1235,6 +1253,8 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
                 writer={inPlaceWriter}
                 toggle={isToggleFieldType(enrichedField.type)}
                 label={fieldLabelText}
+                aria-labelledby={labelId}
+                aria-required={objectDefField?.required === true}
                 onClose={() => closeInPlace(field.name)}
               />
             )}
@@ -1454,7 +1474,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   // (objectstack#36269). Forms, the designer preview and every other face
   // keep reading `collapsible`. An untitled section is the grid alone.
   if (frameless) {
-    const titleRow = 'flex min-h-11 sm:min-h-9 w-full items-center justify-between gap-2 py-1.5 text-left text-sm font-medium text-foreground';
+    const titleRow = 'flex min-h-11 sm:min-h-9 w-full items-center justify-between gap-2 py-1.5 text-start text-sm font-medium text-foreground';
     return (
       <ReferenceChipContext.Provider value>
       <section
@@ -1562,7 +1582,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             <CollapsibleTrigger asChild>
               <button
                 type="button"
-                className="flex w-full items-center justify-between text-left rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 after:absolute after:inset-0"
+                className="flex w-full items-center justify-between text-start rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 after:absolute after:inset-0"
               >
                 <span className="flex items-center gap-2">
                   {section.icon && <SectionIcon name={section.icon} />}

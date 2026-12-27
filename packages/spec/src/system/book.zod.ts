@@ -114,16 +114,16 @@ export const BookGroupSchema = lazySchema(() =>
     key: z
       .string()
       .regex(/^[a-z][a-z0-9_]*$/, 'group key must be lowercase snake_case')
-      .describe('Stable group key (used by overrides, deep links, explicit `doc.group`)'),
-    label: z.string().describe('Section title — first-class, i18n-homed: translated by `books.<book>.groups.<key>.label` in the translation bundle'),
+      .describe('Stable group key (used by overrides, deep links, explicit `doc.group`)').meta({ title: 'Key' }),
+    label: z.string().describe('Section title — first-class, i18n-homed: translated by `books.<book>.groups.<key>.label` in the translation bundle').meta({ title: 'Label' }),
     // TOMBSTONE, not a deletion: `BookGroupSchema` is a plain `z.object` with
     // no `.strict()`, so a bare delete would have zod silently STRIP the key —
     // replacing one silent no-op with another. `retiredKey` types it `never`
     // (a tsc error at the authoring site) and raises the prescription on parse.
     // Its liveness row therefore STAYS: the key is still in the walked shape.
     translations: retiredKey(BOOK_TRANSLATIONS_RETIRED),
-    order: z.number().optional().describe('Order of THIS group within the book'),
-    include: BookIncludeSchema.optional().describe('Rule that derives membership (glob or tag)'),
+    order: z.number().optional().describe('Order of THIS group within the book').meta({ title: 'Order' }),
+    include: BookIncludeSchema.optional().describe('Rule that derives membership (glob or tag)').meta({ title: 'Include' }),
     package: z
       .string()
       .optional()
@@ -135,7 +135,8 @@ export const BookGroupSchema = lazySchema(() =>
           + "package's doc by its exact name in `pages` lists it without publishing it. To publish such a doc, "
           + "claim it from a 'public' book of its own package, move it into a package (Studio's package menu) "
           + "and publish it from that package's book, or declare an override of its package's book (ADR-0046 §6.7)",
-      ),
+      )
+      .meta({ title: 'Package' }),
     // `xReference: 'doc'` declares the binding the property NAME misstates:
     // every string here names a DOC (or is a `'---'` / `'...'` literal), never
     // a `page` item. The reference index (`reference-sites.ts`) derives its
@@ -147,7 +148,7 @@ export const BookGroupSchema = lazySchema(() =>
       .array(BookNodeSchema)
       .meta({ xReference: 'doc' })
       .optional()
-      .describe('OPTIONAL explicit override — hand-pin a curated order; wins over `include`'),
+      .describe('OPTIONAL explicit override — hand-pin a curated order; wins over `include`').meta({ title: 'Pages' }),
   }),
 );
 export type BookGroup = {

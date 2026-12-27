@@ -49,7 +49,7 @@
  */
 
 import { VALID_AST_OPERATORS } from '@objectstack/spec/data';
-import { isViewFilterOrGroup } from '@objectstack/spec/ui';
+import { isViewFilterFieldReference, isViewFilterOrGroup } from '@objectstack/spec/ui';
 import { recordsOf } from './object-graph.js';
 import { subjectCollection } from './subject-reads.js';
 
@@ -190,6 +190,18 @@ export interface FilterFieldKey {
   field: string;
   /** Config path of the position, e.g. `datasets[1].measures[1].filter.last_update_at`. */
   path: string;
+  /**
+   * [#45477] The other field of the record a view filter RULE compares this one
+   * with (`value: { $field: 'on_order' }`), and its config path. Only a rule
+   * carries it: the condition-object and triple forms are not read here.
+   */
+  comparedWith?: { field: string; path: string };
+}
+
+/** [#45477] The field a view filter rule's `value` names, or `undefined` when it holds a value. */
+export function ruleComparedWith(rule: Record<string, unknown>, path: string): FilterFieldKey['comparedWith'] {
+  const { value } = rule;
+  return isViewFilterFieldReference(value) ? { field: value.$field, path: `${path}.value.$field` } : undefined;
 }
 
 /** Recursion guard — an authored filter is a bounded document, not a graph. */
@@ -299,7 +311,8 @@ export function walkFilterFieldKeys(
 
   // View filter rule: { field, operator[, value] }.
   if (typeof node.field === 'string' && typeof node.operator === 'string') {
-    visit({ field: node.field, path: `${path}.field` });
+    const comparedWith = ruleComparedWith(node, path);
+    visit({ field: node.field, path: `${path}.field`, ...(comparedWith ? { comparedWith } : {}) });
     return;
   }
 

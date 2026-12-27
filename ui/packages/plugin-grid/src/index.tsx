@@ -87,7 +87,7 @@ export type { GroupEntry, UseGroupedDataResult, AggregationType, GroupAggregatio
 export type { GroupRowProps } from './GroupRow';
 export type { RowActionMenuProps } from './components/RowActionMenu';
 export type { BulkActionBarProps } from './components/SelectionBar';
-export type { BulkActionItems, LegacyBulkActionItem } from './components/BulkActionBar';
+export type { BulkActionItems, BulkRecordVerdicts, LegacyBulkActionItem } from './components/BulkActionBar';
 export type { ActionLabelResolver, NamedActionDef, SelectionBarActions } from './resolveBulkActions';
 export type {
   UndeclaredActionNameKey,

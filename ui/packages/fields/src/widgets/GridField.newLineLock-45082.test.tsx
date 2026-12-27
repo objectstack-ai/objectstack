@@ -17,11 +17,12 @@ import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { GridFieldWidget as GridField } from './grid-field/GridFieldWidget';
+import type { LineFieldAccess } from './GridField';
 
 type Row = Record<string, unknown>;
 
 /** The grid as a host holds it; `store()` gives the lines their ids, as a save does. */
-function mount(rows: Row[], unit: Row, contextRecord?: Row) {
+function mount(rows: Row[], unit: Row, contextRecord?: Row, fieldAccess?: LineFieldAccess) {
   let set: React.Dispatch<React.SetStateAction<Row[]>> = () => {};
   function Host() {
     const [value, setValue] = React.useState(rows);
@@ -31,6 +32,7 @@ function mount(rows: Row[], unit: Row, contextRecord?: Row) {
         value={value}
         onChange={(next) => setValue(next as Row[])}
         contextRecord={contextRecord}
+        fieldAccess={fieldAccess}
         field={{
           columns: [
             { name: 'unit', label: 'Unit', type: 'text', required: true, ...unit },
@@ -89,15 +91,22 @@ describe('a line grid judges `readonlyWhen` on a stored line only (objectstack#4
   });
 
   it('a column the person may not write is locked on both, and its `requiredWhen` is still judged', () => {
-    // What `applyColumnPermissions` (`@object-ui/plugin-form`) makes of a refused column.
     mount([{ id: 'l1', unit: '', quantity: 2 }, { unit: '', quantity: 2 }, { unit: '', quantity: 3 }], {
       required: false,
       requiredWhen: 'record.quantity == 2',
-      readonlyWhen: 'true',
-      writeDenied: true,
-    });
+    }, undefined, { mayWrite: (name) => name !== 'unit', serverComputes: () => false });
     expect(locked()).toEqual([true, true, true]);
     expect([0, 1, 2].map((i) => screen.queryByTestId(`line-items-invalid-${i}-unit`) !== null)).toEqual([true, true, false]);
+  });
+
+  it('a person who may add lines and not edit them: the stored line is locked, the new one open (objectstack#45309)', () => {
+    mount([{ id: 'l1', unit: 'box', quantity: 2 }, { unit: '', quantity: 2 }], {}, undefined, { mayWrite: (_name, line) => line === 'new', serverComputes: () => false });
+    expect(locked()).toEqual([true, false]);
+  });
+
+  it('a refused column stays locked where its own `readonlyWhen` is false', () => {
+    mount([{ id: 'l1', unit: 'box', quantity: 2 }], { readonlyWhen: 'record.quantity == 9' }, undefined, { mayWrite: (name) => name !== 'unit', serverComputes: () => false });
+    expect(locked()).toEqual([true]);
   });
 
   it('CONTROL: `uiReadonly: true` locks a new line too', () => {

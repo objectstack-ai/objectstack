@@ -848,6 +848,10 @@ export const CLOSURE_CONTEXT_KEY_BY_TYPE = {
     // the batch publishes, or the same package install writes, resolves as a
     // subflow target ({@link withPendingFlowNames}).
     flow: 'flows',
+    // [#41954] A batch's hook drafts, read for the same subtraction on an
+    // OBJECT write of the same batch ({@link objectWriteHookSubjects}) and for
+    // nothing else; never folded in as subjects themselves.
+    hook: 'hooks',
     // [#33152] A batch's extension drafts, folded onto their targets in
     // `objects` ({@link foldPendingObjectExtensions}), never a context
     // collection of their own (see {@link RuntimePendingDeclarations}).
@@ -1100,12 +1104,36 @@ export function objectWriteFlowSubjects(
     pendingFlows: readonly unknown[] | undefined,
 ): readonly unknown[] | undefined {
     if ((type !== 'object' && type !== 'permission') || liveFlows === undefined) return undefined;
-    if (!pendingFlows || pendingFlows.length === 0) return liveFlows;
+    return withoutRedrafted(liveFlows, pendingFlows);
+}
+
+/**
+ * [#41954] The hooks an OBJECT write is judged against as subjects
+ * (`RuntimeStackContext.hooks`): the written package's live hooks, minus every
+ * hook this write's own batch redrafts, for the reasons
+ * {@link objectWriteFlowSubjects} states. A redrafted hook is judged on its own
+ * write against the batch's objects, so a batch that rewrites the condition
+ * and makes the field a reference is the way out, not a refusal.
+ *
+ * `undefined` for every write type but `object`: no other write carries hooks.
+ */
+export function objectWriteHookSubjects(
+    type: string,
+    liveHooks: readonly unknown[] | undefined,
+    pendingHooks: readonly unknown[] | undefined,
+): readonly unknown[] | undefined {
+    if (type !== 'object' || liveHooks === undefined) return undefined;
+    return withoutRedrafted(liveHooks, pendingHooks);
+}
+
+/** The live entries whose name no pending draft carries. */
+function withoutRedrafted(live: readonly unknown[], pending: readonly unknown[] | undefined): readonly unknown[] {
+    if (!pending || pending.length === 0) return live;
     const redrafted = new Set<string>();
-    for (const entry of pendingFlows) {
+    for (const entry of pending) {
         if (isRec(entry) && typeof entry.name === 'string' && entry.name !== '') redrafted.add(entry.name);
     }
-    return liveFlows.filter((entry) => !(isRec(entry) && typeof entry.name === 'string' && redrafted.has(entry.name)));
+    return live.filter((entry) => !(isRec(entry) && typeof entry.name === 'string' && redrafted.has(entry.name)));
 }
 
 /**
@@ -1351,7 +1379,7 @@ export function stampHtmlPageRequires(type: string, body: unknown, sduiManifest:
  * Present only when the rule authors a sentence for this finding; the six
  * other keys are copied as before.
  */
-const issueOf = (locales: readonly (string | undefined)[]) => (f: AuthoringFinding): RuntimeAuthoringIssue => {
+export const issueOf = (locales: readonly (string | undefined)[]) => (f: AuthoringFinding): RuntimeAuthoringIssue => {
     const userMessage = findingUserMessage(f, locales);
     return {
         rule: f.rule,
@@ -1429,6 +1457,15 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     permissions?: readonly unknown[];
     /**
+     * On a `permission` write: `permissions` with what an administrator changed
+     * in Setup on an installed app's sets joined in, as the impure caller read
+     * them (`accessInForce`). Only the flows the write is judged for are judged
+     * by these; the set's own rules keep `permissions`. The written set is as
+     * listed there. Ignored on every other write type. Absent, the flows are
+     * judged by `permissions`.
+     */
+    permissionsInForce?: readonly unknown[];
+    /**
      * [#8309] Live documentation-book declarations, so a `book` write is
      * judged with its siblings present and book-derived findings cancel in
      * the gate's differential for every other write type.
@@ -1453,6 +1490,14 @@ export function evaluateRuntimeAuthoringGate(args: {
      * added ({@link objectWriteFlowSubjects}).
      */
     flows?: readonly unknown[];
+    /**
+     * [#41954] The written package's live hook declarations, stated by the
+     * host on an OBJECT write, whose subjects the hook condition traversal
+     * check judges against the written object (`RuntimeStackContext.hooks`).
+     * Ignored on every other write type; the batch's hook drafts are
+     * subtracted, never added ({@link objectWriteHookSubjects}).
+     */
+    hooks?: readonly unknown[];
     /**
      * [#10377] The declarations this write's own BATCH is publishing alongside
      * it — folded into the five collections above by
@@ -1660,7 +1705,8 @@ export function evaluateRuntimeAuthoringGate(args: {
     servedApps?: readonly unknown[];
     /**
      * On a `flow` or `permission` write: the positions the host serves, as the
-     * impure caller read them. The batch's own position drafts
+     * impure caller read them, with the sets each gives after what was changed
+     * in Setup. The batch's own position drafts
      * (`pending.positions`) are folded in by name before the rules run, and the
      * result is handed to the shared rules as `servedPositions`, where
      * `flow-decider-write-ungranted` reads the permission sets an approver named
@@ -1755,6 +1801,8 @@ export function evaluateRuntimeAuthoringGate(args: {
     );
     // [#32666] The flows an object or permission-set write judges as subjects; none on any other type.
     const subjectFlows = objectWriteFlowSubjects(args.type, args.flows, args.pending?.flows);
+    // [#41954] …and the hooks an object write judges as subjects.
+    const subjectHooks = objectWriteHookSubjects(args.type, args.hooks, args.pending?.hooks);
     // [#32666] …and, on that write, the objects the SUBJECT differential judges
     // them against: the fold WITHOUT the written object's own draft. The item
     // IS that draft, so with it folded in the gate's stored universe was the
@@ -1771,7 +1819,9 @@ export function evaluateRuntimeAuthoringGate(args: {
     // that newly leaves a stored dataset's total ungrouped is this write's at
     // "Publish all" and the package-bound draft verdict, as at the item doors.
     const subjectObjects = args.type === 'object'
-        && ((subjectFlows !== undefined && subjectFlows.length > 0) || carriesWrittenItem(args.pending?.objects, args.name))
+        && ((subjectFlows !== undefined && subjectFlows.length > 0)
+            || (subjectHooks !== undefined && subjectHooks.length > 0)
+            || carriesWrittenItem(args.pending?.objects, args.name))
         ? foldPendingObjectExtensions(
             mergePendingDeclarations(args.objects ?? [], withoutWrittenItem(args.pending?.objects, args.name)),
             args.pending?.objectExtensions,
@@ -1780,7 +1830,7 @@ export function evaluateRuntimeAuthoringGate(args: {
     // The same for a permission-set write that carries subjects: its stored
     // self is the LIVE set, so a right this draft takes away is its own.
     const subjectPermissions = args.type === 'permission' && subjectFlows !== undefined && subjectFlows.length > 0
-        ? mergePendingDeclarations(args.permissions ?? [], withoutWrittenItem(args.pending?.permissions, args.name))
+        ? mergePendingDeclarations(args.permissionsInForce ?? args.permissions ?? [], withoutWrittenItem(args.pending?.permissions, args.name))
         : undefined;
 
     // [#33378] An object write is judged with its own package's extension
@@ -1809,6 +1859,7 @@ export function evaluateRuntimeAuthoringGate(args: {
             books: mergePendingDeclarations(args.books ?? [], args.pending?.books),
             datasets: mergePendingDeclarations(args.datasets ?? [], args.pending?.datasets),
             ...(subjectFlows !== undefined ? { flows: subjectFlows } : {}),
+            ...(subjectHooks !== undefined ? { hooks: subjectHooks } : {}),
         },
         ...(subjectObjects !== undefined ? { subjectObjects } : {}),
         ...(subjectPermissions !== undefined ? { subjectPermissions } : {}),

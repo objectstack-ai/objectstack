@@ -102,6 +102,17 @@ describe('AssignedUsersSection — effective holders (objectui#2382)', () => {
     expect(screen.getAllByText('via position Contributor').length).toBeGreaterThan(0);
   });
 
+  it('a position held in two departments is one badge (objectstack#44073)', async () => {
+    data.sys_user_position.push({ id: 'up_3', user_id: 'u_held', position: 'contributor', business_unit_id: 'bu_south' });
+    try {
+      render(<AssignedUsersSection permissionSetName="showcase_contributor" />);
+      const row = (await screen.findByText('Held Henry')).closest('li')!;
+      expect(within(row).getAllByText('via position Contributor')).toHaveLength(1);
+    } finally {
+      data.sys_user_position.pop();
+    }
+  });
+
   it('surfaces the everyone-anchor binding as a note instead of enumerating members', async () => {
     render(<AssignedUsersSection permissionSetName="showcase_contributor" />);
     await waitFor(() =>

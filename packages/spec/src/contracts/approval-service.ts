@@ -268,6 +268,21 @@ export interface ApprovalRequestRow {
    */
   prior_values?: Record<string, unknown> | null;
   /**
+   * Which of {@link ApprovalRequestRow.prior_values} were first read as a
+   * request of the approval was sent back (ADR-0019 R8), as field names: the
+   * save that started the run left such a field alone, and a revision changed
+   * it. Its value before that save is the one {@link ApprovalRequestRow.payload}
+   * holds, which can differ from its prior value where a step of the flow wrote
+   * it in between. Every prior value not named here is the value before the save.
+   *
+   * `[]`: no prior value was read at a send-back, or, as served, every one
+   * that was is withheld from this reader. Absent: not recorded, on a
+   * request whose approval began before requests recorded the names, and where
+   * `prior_values` is `null` or absent. Narrowed to the fields the reader may
+   * read, and withheld, as `prior_values` is.
+   */
+  prior_values_from_send_back?: string[];
+  /**
    * The record as this request opened (ADR-0019 R3): a reading of the stored
    * record taken at the opening, of the fields the prior values may hold.
    * Kept on every request, also one that holds no prior values. At a later
@@ -435,8 +450,10 @@ export interface ApprovalRequestRow {
    * to its label — e.g. `{ "queue:billing": "Billing Desk" }`. A reference
    * with no entry has no resolved label (no resolver, a failed read, or one
    * bare name resolving to two queues on one step); a client then reads the
-   * name, never another queue's label. Absent when no served reference has
-   * one. Display-only.
+   * name, never another queue's label. A declared queue's label is served in
+   * the reader's language when the language pack carries `queues.<name>.label`
+   * and one package declares the name; otherwise the recorded label stands.
+   * Absent when no served reference has one. Display-only.
    */
   pending_approver_origin_labels?: Record<string, string>;
   /**
@@ -645,6 +662,9 @@ export interface ApprovalRequestRow {
    * multiple approvals: `unanimous` (got/need = approvals of total),
    * `quorum` (got/need = approvals of the M threshold), `per_group`
    * (got/need = satisfied groups of total groups, plus per-group detail).
+   * A group's `label` is its name in the reader's locale, present when the
+   * app's translations name it; `group` is the key `pending_approver_groups`
+   * uses.
    * Absent for `first_response`. Display-only — the engine's finalization
    * tally in decideNode stays authoritative.
    */
@@ -652,7 +672,7 @@ export interface ApprovalRequestRow {
     behavior: 'unanimous' | 'quorum' | 'per_group';
     got: number;
     need: number;
-    groups?: Array<{ group: string; got: number; need: number; satisfied: boolean }>;
+    groups?: Array<{ group: string; label?: string; got: number; need: number; satisfied: boolean }>;
   };
 
   /**

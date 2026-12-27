@@ -28,7 +28,7 @@ import {
 const ENTRY_ID = 'hook-action-body-system-identity-assignment-write-refused';
 const JOB_ENTRY_ID = 'job-system-identity-assignment-and-ledger-write-refused';
 const FOUR = [...IDENTITY_ASSIGNMENT_WRITE_OBJECTS];
-const WRITE_METHODS = ['insert', 'update', 'updateById', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
+const WRITE_METHODS = ['insert', 'update', 'updateById', 'updateEach', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
 const ASSIGNMENT = new Set(['sys_user_position', 'sys_user_permission_set']);
 
 const writeSource = (object: string, method: string = 'insert') =>

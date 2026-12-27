@@ -1186,8 +1186,14 @@ export async function bootSchemaStack(
      * that moves, and fails by file name on a caller it has not been told
      * about.
      *
-     * A WRITE mode that needs the tables to exist before it writes (`--apply`
-     * of the data commands) leaves this off.
+     * A WRITE mode that needs the tables to exist before it writes either
+     * leaves this off (a plain boot, whose sync creates them) or sets it with
+     * {@link deferredDdlUnsupported} `'skip-schema-sync'` and runs
+     * `flushSchemaDdl` before its first write: the `--apply` run of the data
+     * commands that compose the installed apps (`rewritingBoot`,
+     * `./installed-packages-reading.ts`), whose boot binds those apps' objects
+     * to their driver only so. On a transport that cannot hold DDL back that
+     * boot skips the sync and creates nothing.
      */
     deferSchemaDdl?: boolean;
     /**
@@ -1215,7 +1221,14 @@ export async function bootSchemaStack(
      *    only and print {@link SKIPPED_SCHEMA_SYNC_NOTE} (`--json`:
      *    `schemaSync: 'skipped'`). On this transport the serving boot creates
      *    what they do not, and their drift half is the only remedy a
-     *    destructive entry has there.
+     *    destructive entry has there; the `--apply` run of a command that
+     *    rewrites sealed rows, which syncs the tables it writes itself
+     *    (`redaction-seal-boot.ts`); and the `--apply` run of the data commands
+     *    booted by `rewritingBoot` (`./installed-packages-reading.ts`), of which
+     *    `record-currency-codes`, `unit-codes`, `recompute-base-quantities` and
+     *    `recompute-home-amounts` print `REWRITE_SKIPPED_SCHEMA_SYNC_NOTE`
+     *    (`--json`: `schemaSync: 'skipped'`); the other commands booted so do
+     *    not say it yet.
      *
      * Decided from the resolved URL before anything connects, never by catching
      * the driver's refusal, and only for the primary: any other datasource the
@@ -1317,14 +1330,24 @@ export async function bootSchemaStack(
      */
     leaveOutUncomposable?: boolean;
     /**
-     * [#44895] With {@link composeServedPlatform}, also register the packages
-     * installed on the running deployment (`os package install`, Setup), which
-     * the served boot reads from its install ledger once it is up. Read-only:
-     * no ledger file is written or moved. The boot names what it could not
-     * register in `composition.installedPackages.reading`, and the caller has
-     * to say so. Set by a command whose answer is read from what those
-     * packages declare: `os migrate record-depth` (their permission sets) and
-     * `os audit verify` (their sealed objects).
+     * [#44895] Also register the packages installed on the running deployment
+     * (`os package install`, Setup), which the served boot reads from its
+     * install ledger once it is up. Read-only: no ledger file is written or
+     * moved. The boot names what it could not register in
+     * `composition.installedPackages.reading`, and the caller has to say so
+     * (most through `printInstalledPackages`, `./installed-packages-reading.ts`). Set by a
+     * command whose answer is read from what those packages declare: `os audit
+     * verify` (their sealed objects), `os migrate record-depth` (their
+     * permission sets) and, since #44990, by `plan`, `apply`,
+     * `unmapped-columns`, `security-catalog-overlays`, `packageless-overlays`,
+     * `stored-forms`, `protocol`, `stored-references` (and `bind`) and
+     * `organization-ownership --apply`, and by the data commands that take an
+     * installed app's object or rewrite its rows (`record-currency-codes`,
+     * `unit-codes`, `recompute-base-quantities`, `recompute-home-amounts` and
+     * the others whose call site sets it; `./installed-packages-reading.ts`).
+     * With {@link composeDeclaredDatasources}, and not
+     * with {@link composeInstalledPlugins}, the datasources these packages
+     * declare are connected as the compiled ones are.
      */
     composeInstalledPackages?: boolean;
     /**
@@ -1346,8 +1369,12 @@ export async function bootSchemaStack(
      * cover the same datasources, by `os migrate unmapped-columns`, a
      * filter over that plan's own findings, by `os migrate
      * audit-mail-bodies`, which masks the archive datasource a declaration
-     * names (#24899), and by its twin `os migrate audit-key-material`, which
-     * rewrites the same archive; by nothing else.
+     * names (#24899), by its twin `os migrate audit-key-material`, which
+     * rewrites the same archive, and by the data commands that compose the
+     * installed apps (`record-currency-codes`, `unit-codes`,
+     * `recompute-base-quantities`, `recompute-home-amounts` and the others
+     * whose call site sets it), so an installed app's object kept in a declared
+     * datasource is read where `os serve` keeps it.
      *
      * Without it a `datasourceMapping` rule routing objects to a declared
      * datasource left them bound to no driver here, the declared DEFAULT's
@@ -1515,7 +1542,15 @@ export async function bootSchemaStack(
               ...(opts.leaveOutUncomposable === true ? { leaveOutAutoInjectedAi: true } : {}),
             } }
           : {}),
-        ...(opts.composeInstalledPackages === true ? { installedPackages: true } : {}),
+        ...(opts.composeInstalledPackages === true
+          ? {
+              installedPackages: true,
+              // ⛔ Not for the caller that composes the installed plugins too (`os audit verify`): it covers a
+              // deployment of installs alone, which a boot that plans tables does not.
+              // So `os audit verify` does not connect a datasource that only an installed app declares.
+              connectInstalledDatasources: opts.composeDeclaredDatasources === true && opts.composeInstalledPlugins !== true,
+            }
+          : {}),
         ...(opts.composeInstalledPlugins === true ? { installedPlugins: true } : {}),
       }).catch((error: unknown) => {
         releaseStdout();
@@ -1613,7 +1648,7 @@ export async function bootSchemaStack(
   // declaration-phase composition suppressed (and which a host bringing its
   // OWN engine plugin displaces outright, since duplicate registration
   // overwrites by name). Drive that pass here, over the deferral this boot
-  // already armed, and record what it could NOT reach — so a partial plan says
+  // already armed (or DDL-free when it armed none), and record what it could NOT reach — so a partial plan says
   // so instead of reading as coverage. Runs only when this boot actually
   // composed a host; every other caller is untouched.
   const composedHost = opts.composeHostStack === true && composition.notes.length > 0;
@@ -1627,7 +1662,14 @@ export async function bootSchemaStack(
     );
   }
   if (composedHost) {
-    const measured = await underLock(measureComposedCoverage(kernel, plannedDrivers, defer, { ddlFree: skipSchemaSync }));
+    // A boot that neither defers nor skips its sync binds DDL-free too
+    // (`registerObjectMetadata`, the driver's binding that runs no DDL). Its
+    // sync ran in `start()`, before `kernel:ready` registered the installed
+    // apps' objects; unbound, the driver knows none of their field types and
+    // a JSON column reads back as the stored text (`'[]'`). Binding through
+    // `syncObjectSchema` instead would run DDL on a boot that never asked for
+    // it, so a plain boot still creates nothing for them.
+    const measured = await underLock(measureComposedCoverage(kernel, plannedDrivers, defer, { ddlFree: !defer }));
     composition.coverage = measured.coverage;
     composition.notes.push(...measured.notes);
   }
@@ -2131,4 +2173,24 @@ export async function summarizePendingSchemaWork(pending: PendingSchemaWork[]): 
   const { refused } = await splitRefusedSchemaWork(pending);
   if (refused.length > 0) parts.push(`${refused.length} table(s) REFUSED`);
   return parts.join(', ');
+}
+
+/**
+ * [#44990] What a run that boots to write composes, read on a boot that writes
+ * nothing. Which installed packages load is known only once a boot has read
+ * them, and the writing boot has created missing tables and columns by then
+ * (`sys_packages` and the seed of a host among them, which no deferral holds).
+ * So a refusal over the answer is given here, before the writing boot starts.
+ *
+ * It reads no table, so where the transport cannot hold DDL back it skips the
+ * schema sync instead of refusing.
+ */
+export async function compositionBeforeWriting(
+  opts: NonNullable<Parameters<typeof bootSchemaStack>[0]>,
+): Promise<SchemaStack['composition']> {
+  const stack = await bootSchemaStack({
+    ...opts, deferSchemaDdl: true, readOnlyProbe: true, deferredDdlUnsupported: 'skip-schema-sync',
+  });
+  await stack.shutdown();
+  return stack.composition;
 }

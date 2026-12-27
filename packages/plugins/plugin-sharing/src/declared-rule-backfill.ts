@@ -19,7 +19,8 @@
  * The version is a hash of what decides the rule's grants: its object,
  * criteria, recipient, access level (normalised), whether it is active and,
  * for a criteria that names a day, how that day is read
- * ({@link declaredRuleVersion}). It is recorded in `sys_sharing_rule_backfill`,
+ * ({@link declaredRuleVersion}). It also says when the rule's grants name a
+ * business unit. It is recorded in `sys_sharing_rule_backfill`,
  * one row per rule, keyed by the rule's name. A boot whose declaration hashes
  * to the recorded version reads none of the records that rule matches; it only
  * checks the rule's recipients (below).
@@ -49,7 +50,8 @@
  * recorded, every boot withdraws, before listening, the grants held by
  * recipients the rule does not reach now. It creates no grant, and its cost
  * grows with the rule's holders, not with its records
- * (`declared-rule-recipient-check.ts`).
+ * (`declared-rule-recipient-check.ts`). What the checks read of every rule is
+ * read once for all of them.
  *
  * ## A pass a stopped process owed
  *
@@ -132,8 +134,13 @@ const DAY_READING = 'organization';
  * A criteria that names a day also hashes how that day is read
  * ({@link DAY_READING}): the grants such a rule holds from before the reading
  * changed are owed one pass, and no other rule's version moves.
+ *
+ * [ADR-0170 D7] `unitRows`: the rule's grants are stored as rows that name its unit
+ * (`SharingRuleService.storesUnitRows`). The version then says so, and is one that a
+ * release from before those rows does not compute: started again, that release runs
+ * the rule and builds its own grants, and so does this one the other way round.
  */
-export function declaredRuleVersion(rule: DeclaredSharingRule): string {
+export function declaredRuleVersion(rule: DeclaredSharingRule, unitRows = false): string {
   return canonicalHash({
     object: rule.object,
     criteria: rule.criteria,
@@ -142,6 +149,7 @@ export function declaredRuleVersion(rule: DeclaredSharingRule): string {
     accessLevel: normalizeStoredAccessLevel(rule.accessLevel),
     active: rule.active,
     ...(criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {}),
+    ...(unitRows ? { rows: 'unit' } : {}),
   });
 }
 
@@ -154,14 +162,15 @@ export interface DeclaredRuleBackfillEngine {
 
 export interface DeclaredRuleBackfillRules {
   listDeclaredRules(): Promise<DeclaredSharingRule[] | null>;
+  /** Are the grants of such a rule stored as rows that name its unit? Absent: no. */
+  storesUnitRows?(rule: { recipient_type: DeclaredSharingRule['recipientType'] }): boolean;
   reconcileDeclaredRule(
     name: string,
     options: { half?: DeclaredRuleReconcileHalf; organization?: string; shouldStop?: () => boolean; resume?: boolean },
   ): Promise<DeclaredRulePassResult | null>;
-  withdrawDeclaredRuleGrantsFromRetiredRecipients(
-    name: string,
-    options?: { shouldStop?: () => boolean },
-  ): Promise<number>;
+  declaredRuleRecipientChecks(
+    names: ReadonlySet<string>,
+  ): Promise<(name: string, options?: { shouldStop?: () => boolean }) => Promise<number>>;
 }
 
 export interface DeclaredRuleBackfillLogger {
@@ -201,7 +210,12 @@ interface MarkerRow {
   version: string;
 }
 
-async function readMarkers(engine: DeclaredRuleBackfillEngine): Promise<MarkerRow[]> {
+/** The version `rules` records for a completed pass of `rule` in this process. */
+export function versionToRecord(rules: Pick<DeclaredRuleBackfillRules, 'storesUnitRows'>, rule: DeclaredSharingRule): string {
+  return declaredRuleVersion(rule, rules.storesUnitRows?.({ recipient_type: rule.recipientType }) === true);
+}
+
+async function readMarkers(engine: Pick<DeclaredRuleBackfillEngine, 'find'>): Promise<MarkerRow[]> {
   const rows = await engine.find(DECLARED_RULE_BACKFILL_OBJECT, {
     fields: ['id', 'rule', 'version'],
     limit: MARKER_READ_LIMIT,
@@ -210,6 +224,11 @@ async function readMarkers(engine: DeclaredRuleBackfillEngine): Promise<MarkerRo
   return (Array.isArray(rows) ? rows : []).map((row: Record<string, unknown>) => ({
     id: String(row.id), rule: String(row.rule), version: String(row.version),
   }));
+}
+
+/** The version recorded for each declared rule, by its name. */
+export async function recordedDeclaredRuleVersions(engine: Pick<DeclaredRuleBackfillEngine, 'find'>): Promise<Map<string, string>> {
+  return new Map((await readMarkers(engine)).map(({ rule, version }) => [rule, version]));
 }
 
 async function deleteMarker(engine: DeclaredRuleBackfillEngine, id: string): Promise<void> {
@@ -263,7 +282,11 @@ export async function prepareDeclaredRuleBackfill(deps: {
   // No declaration source answers nothing about any name: no marker is judged.
   if (declared === null) return plan;
   const names = new Set(declared.map((r) => r.name));
-  const markers = await readMarkers(engine);
+  // Read together; a failed read of the passes is judged where they are used.
+  const [markers, passRows] = await Promise.all([
+    readMarkers(engine),
+    passes?.rows().then((rows) => ({ rows }), (error: unknown) => ({ error })),
+  ]);
   const recorded = new Map<string, MarkerRow>();
   for (const marker of markers) {
     if (names.has(marker.rule)) {
@@ -281,20 +304,26 @@ export async function prepareDeclaredRuleBackfill(deps: {
     }
   }
 
-  const standing = passes ? await standingPasses(engine, passes, names, logger) : new Map<string, RulePassRow>();
+  const standing = passes && passRows ? await standingPasses(engine, passes, passRows, names, logger) : new Map<string, RulePassRow>();
 
-  for (const rule of declared) {
-    const version = declaredRuleVersion(rule);
+  // A recorded version says the pass for this declaration completed once. A
+  // write since then may have taken the grants away and been stopped before
+  // it gave them back: such a rule is owed a pass whatever its version.
+  const judged = declared.map((rule) => {
+    const version = versionToRecord(rules, rule);
     const marker = recorded.get(rule.name);
-    // A recorded version says the pass for this declaration completed once. A
-    // write since then may have taken the grants away and been stopped before
-    // it gave them back: such a rule is owed a pass whatever its version.
-    const owed = standing.get(rule.name)?.owed === true;
-    if (marker?.version === version && !owed) {
+    return { rule, version, marker, current: marker?.version === version && standing.get(rule.name)?.owed !== true };
+  });
+  const checkRecipients = await rules.declaredRuleRecipientChecks(
+    new Set(shouldStop?.() ? [] : judged.filter((j) => j.current).map((j) => j.rule.name)),
+  );
+
+  for (const { rule, version, marker, current } of judged) {
+    if (current) {
       report.current.push(rule.name);
       if (shouldStop?.()) continue;
       try {
-        const retired = await rules.withdrawDeclaredRuleGrantsFromRetiredRecipients(rule.name, { shouldStop });
+        const retired = await checkRecipients(rule.name, { shouldStop });
         report.recipientsRetired += retired;
         if (retired > 0) {
           logger?.info?.('SharingServicePlugin: declared rule recipient check withdrew grants from recipients the rule no longer reaches', {
@@ -344,11 +373,13 @@ export async function prepareDeclaredRuleBackfill(deps: {
 async function standingPasses(
   engine: DeclaredRuleBackfillEngine,
   passes: RulePassProgress,
+  read: { rows: ReadonlyMap<string, RulePassRow> } | { error: unknown },
   declared: ReadonlySet<string>,
   logger?: DeclaredRuleBackfillLogger,
 ): Promise<ReadonlyMap<string, RulePassRow>> {
   try {
-    const rows = await passes.rows();
+    if ('error' in read) throw read.error;
+    const { rows } = read;
     const others = [...rows.keys()].filter((rule) => !declared.has(rule));
     const stored = new Set<string>();
     for (let i = 0; i < others.length; i += ID_CHUNK) {

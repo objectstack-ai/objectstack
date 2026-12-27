@@ -87,7 +87,7 @@ The full catalog is in
 
 The artifact model maps cleanly onto containers, and this is how the platform
 itself ships: ObjectStack builds and publishes an **official runtime image**
-on every framework release — `ghcr.io/objectstack-ai/objectstack`, Node 22 +
+on every framework release — `ghcr.io/objectstack-ai/objectstack`, Node 24 +
 `@objectstack/cli` + `os start`, running as a non-root user with a built-in
 health check and `OS_ARTIFACT_PATH` / `OS_PORT=8080` preset. Image tags mirror
 `@objectstack/cli` versions: a stable publish pushes that exact version as
@@ -172,7 +172,7 @@ in the project scaffold —
 
 ```dockerfile title="Dockerfile"
 # ── Build stage: compile TypeScript metadata to the artifact ─────────
-FROM node:22-slim AS build
+FROM node:24-slim AS build
 WORKDIR /app
 # Installs from the lockfile this project carries, so commit it: scaffolding
 # writes pnpm-lock.yaml when it installs with pnpm, package-lock.json with npm.
@@ -203,15 +203,9 @@ Prefer to build the runtime yourself (air-gapped registry, custom base
 image)? The official image is nothing more than:
 
 ```dockerfile title="Dockerfile (self-built runtime, equivalent)"
-FROM node:22-slim
-# Installs under a pinned npm 11, deleted in the same layer, as the official
-# image does. node:22-slim's own npm 10 installs the CLI too.
-RUN npm install --prefix /tmp/os-installer-npm --no-save --no-audit --no-fund "npm@11.21.0" \
- && export PATH="/tmp/os-installer-npm/node_modules/.bin:$PATH" \
- && test "$(npm --version)" = "11.21.0" \
- && npm install -g @objectstack/cli@19.0.0 "pg@^8.0.0" "mysql2@^3.0.0" \
- && npm cache clean --force \
- && rm -rf /tmp/os-installer-npm
+FROM node:24-slim
+RUN npm install -g @objectstack/cli@19.0.0 "pg@^8.0.0" "mysql2@^3.0.0" \
+ && npm cache clean --force
 
 WORKDIR /srv/app
 RUN chown node:node /srv/app
@@ -481,7 +475,7 @@ connects to the endpoint) and logs the placement and the Chromium version.
 ### Local placement: Chromium in your image
 
 The simple shape: build your own image `FROM` the official one and add a
-Chromium and a CJK font to it. The official image is `node:22-slim`
+Chromium and a CJK font to it. The official image is `node:24-slim`
 underneath, a Debian base, so the distribution's Chromium package and a Noto
 CJK font package (`fonts-noto-cjk`) are the usual pair. Then set:
 
@@ -627,10 +621,11 @@ replica which *booted* without its database never re-runs its schema sync.
 The minority path, and a deliberate one: reach for it when the host has no
 container runtime available or permitted, when an existing systemd /
 configuration-management estate already owns process supervision, or when you
-are debugging directly on the box. It needs Node 22+ and the CLI on a Linux
-host, and nothing else.
+are debugging directly on the box. It needs Node.js and the CLI on a Linux
+host, and nothing else. Use Node 24, the version the official image runs. Node 22
+is the minimum, and it gets no security fixes after 2027-04-30.
 
-The npm that Node 22 ships installs the CLI. If the install stops with
+If the install stops with
 `Cannot read properties of null (reading 'edgesOut')`, see
 [Troubleshooting](/docs/deployment/troubleshooting#cannot-read-properties-of-null-reading-edgesout-from-npm-install).
 

@@ -103,6 +103,10 @@ export const fieldForm = defineMetadataForm({
           { label: 'Bar', value: 'bar' },
           { label: 'Plain', value: 'plain' },
         ] },
+        // `nullLabel` is shown for exactly the types the schema accepts it on
+        // (NULL_LABEL_FIELD_TYPES in field.zod.ts); this visibleWhen moves with
+        // the set.
+        { field: 'nullLabel', label: 'Empty value text', visibleWhen: "data.type in ['number','currency','percent','formula','summary']", helpText: 'Word shown where the value is empty, instead of a dash, e.g. Unlimited. Display only: the value stays empty in filters, reports and exports. A formula that cannot be computed is empty too and shows this word.' },
         // #19332 G1b (ruling 5861442317, G1) — `currencyConfig` is a strict object
         // with two keys, and both members of its one enum are spellable option
         // values, so it takes the `object.metadata-form.ts` `access` / `lifecycle` face: a
@@ -141,6 +145,11 @@ export const fieldForm = defineMetadataForm({
         // `app.metadata-form.ts` `requiredPermissions` face (`string-tags`, a chip input
         // over `string[]`). Its gate is `maxSize`'s: both are checked by the same
         // server-side file-constraint pass, on the same five media types.
+        // Shown for `address` alone, the one type the schema takes the key on.
+        // No `options`: `postalCode` cannot be an option value, so the pick list
+        // takes the members from the served schema and the help text says what
+        // picking them does.
+        { field: 'requiredParts', visibleWhen: "data.type == 'address'", helpText: 'Parts of the address that must be filled in: street, city, state, postal code, country. An address with nothing filled in is still allowed unless the field is required; once any part is filled, or when the field is required, every part picked here must be filled. Unset: any one part is enough.' },
         { field: 'accept', widget: 'string-tags', visibleWhen: "data.type in ['image','file','avatar','video','audio']", helpText: 'Permitted upload types, as MIME types, type/* wildcards or .ext suffixes (e.g. image/*, .pdf). Offered to the file picker and re-checked server-side on write against the stored file. Unset: any type.' },
         { field: 'dimensions', visibleWhen: "data.type == 'vector'", helpText: 'Vector dimensionality — an integer from 1 to 10000 (e.g. 1536 for OpenAI embeddings).' },
         { field: 'language', visibleWhen: "data.type == 'code'", helpText: 'Editor language for syntax highlighting (e.g. javascript, python, sql).' },

@@ -836,7 +836,7 @@ export interface ListViewExportOptions {
    * XLSX is delivered by the server stream only.
    */
   formats?: ListViewExportFormat[];
-  /** Maximum number of records to export; 0 or absent = unlimited. */
+  /** Maximum number of records to export; 0 or absent = every matching record, up to the most one file holds. */
   maxRecords?: number;
   /** Include column headers in the exported file (default true). */
   includeHeaders?: boolean;
@@ -3805,6 +3805,13 @@ export interface ObjectTreeSchema extends BaseSchema {
    * is stated once, in `./data.ts`.
    */
   filter?: QueryParams['$filter'];
+  /**
+   * Row order, forwarded as `$orderby` on the tree's own fetch and on its
+   * inline rows. Spelled as {@link ObjectGanttSchema.sort}, the array alone.
+   * The rows under one parent, and the roots, are each drawn in this order
+   * (objectstack#43597).
+   */
+  sort?: SortConfig[];
   /**
    * Field holding the parent record reference (single-parent pointer).
    * When omitted, the renderer auto-detects the object's `tree`/self-reference field.

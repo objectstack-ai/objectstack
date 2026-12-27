@@ -2,8 +2,11 @@ import { createMDX } from 'fumadocs-mdx/next';
 import { docsVersionInputs } from './docs-version-inputs.mjs';
 import { referenceRedirects } from './reference-redirects.mjs';
 import { toNextRedirects } from './redirects.mjs';
+import { onSourceRef, sourceRef } from './source-ref.mjs';
 
 const withMDX = createMDX();
+
+const inputs = docsVersionInputs();
 
 /** @type {import('next').NextConfig} */
 const config = {
@@ -32,7 +35,7 @@ const config = {
   agentRules: false,
   // The channel and the latest release, written into the bundle at build time.
   // `lib/version.ts` owns what they mean and refuses a build without them.
-  env: docsVersionInputs(),
+  env: inputs,
   // No `output: 'standalone'` here on purpose. The standalone packer
   // (`writeStandaloneDirectory` -> `copyTracedFiles`) opens
   // `.next/next-server.js.nft.json`, and that open is the ONLY thing in a
@@ -145,7 +148,10 @@ const config = {
     }));
   },
   async redirects() {
-    return toNextRedirects(referenceRedirects);
+    // The rows that lead to a reference page on GitHub lead to what this build's text comes from.
+    const ref = sourceRef(inputs.OS_DOCS_CHANNEL, inputs.OS_DOCS_RELEASE);
+    const reference = referenceRedirects.map(([source, destination]) => [source, onSourceRef(destination, ref)]);
+    return toNextRedirects(reference);
   },
   async rewrites() {
     return [

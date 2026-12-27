@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, act } from '@testing-library/react';
+import { render, screen, cleanup, act, fireEvent } from '@testing-library/react';
 // The canvas reaches a dynamic import of this module; pay its load at collection, not in a test's clock.
 import '@objectstack/formula/eval-permissions';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
@@ -174,6 +174,52 @@ describe('FlowCanvas — a diagram wider than the canvas opens fitted to its wid
     mountAt(0, 0, branching());
 
     expect(view().zoom).toBe(1);
+  });
+});
+
+/**
+ * objectstack#45340 — the label of a branch that leads back stands right of the
+ * cards, so the area the canvas fits holds it.
+ */
+describe('FlowCanvas — the label of a branch that leads back is inside the area that is fitted (objectstack#45340)', () => {
+  const loop = (): { nodes: FlowDesignerNode[]; edges: FlowDesignerEdge[] } => ({
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'review', type: 'approval', label: 'Manager review' },
+      { id: 'window', type: 'approval_revise', label: 'Awaiting revision' },
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'review' },
+      { id: 'e2', source: 'review', target: 'window', label: 'revise' },
+      { id: 'e3', source: 'window', target: 'review', label: 'resubmit', type: 'back' },
+    ],
+  });
+  /** The right end of the return branch's label as drawn, in canvas pixels. */
+  const labelEnd = () => {
+    const v = view();
+    const pill = document.querySelectorAll('[data-branch-label]')[1].closest('foreignObject')!;
+    const centre = Number(pill.getAttribute('x')) + Number(pill.getAttribute('width')) / 2;
+    // "Resubmit" at the pill's 10px face: under 80px with its padding.
+    return v.x + (centre + 40) * v.zoom;
+  };
+
+  it.each([
+    ['a tall narrow canvas', 420, 900],
+    ['a phone', 390, 700],
+  ])('after Fit to view and on opening, on %s', (_where, w, h) => {
+    mountAt(w, h, loop());
+    expect(labelEnd()).toBeLessThanOrEqual(w);
+    fireEvent.click(screen.getByRole('button', { name: 'Fit to view' }));
+    expect(labelEnd()).toBeLessThanOrEqual(w);
+  });
+
+  it('control: a flow with no branch that leads back keeps the size of its cards', () => {
+    const { nodes, edges } = loop();
+    mountAt(1400, 800, { nodes, edges: edges.slice(0, 2) });
+    const cards = view().width;
+    cleanup();
+    mountAt(1400, 800, { nodes, edges });
+    expect(view().width).toBeGreaterThan(cards);
   });
 });
 

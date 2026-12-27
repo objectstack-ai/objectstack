@@ -14,7 +14,7 @@
  * time — the caller's bag, which a `before*` handler reads as passed and an
  * `after*` handler reads after `buildDriverOptions` widened it (it never
  * strips a key) — and hands it the message. A write that passed no listener
- * (a batch, a seed, an import, a flow node's own write) sets nothing; no
+ * (a bulk write, a seed, an import, a flow node's own write) sets nothing; no
  * second channel exists to fall back on.
  *
  * The member, not the listener, judges the message: anything but a non-empty

@@ -5,6 +5,7 @@ import { describe, it, expect, vi } from 'vitest';
 // Loaded at module top, so no clocked case pays the source's first dynamic import
 // (`scripts/check-test-source-alias.mjs`).
 import '@objectstack/spec/security';
+import type { PositionObjectAccess } from '@objectstack/spec/contracts';
 import { RestServer } from './rest-server';
 import { EXPLAIN_REQUEST_KEYS } from './security-routes.js';
 // Paid at collection, not inside a clocked case: the server reaches it lazily.
@@ -601,14 +602,15 @@ describe('GET /security/users/:id/effective-access (ADR-0090 D6/D12)', () => {
 
 describe('GET /security/positions/:name/object-access (#41279)', () => {
   const PATH = '/api/v1/security/positions/:name/object-access';
-  const ANSWER = {
+  const ANSWER: PositionObjectAccess = {
     position: 'sales_rep',
     includesEveryone: false,
     permissionSets: [{ name: 'crm_sales_user', via: 'position' }],
     objects: [{
-      object: 'account', allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false,
-      allowExport: false, allowTransfer: false, readScope: null, writeScope: null, grantedBy: ['crm_sales_user'],
+      object: 'account', allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false, allowDeleteOwn: true,
+      allowExport: false, allowTransfer: false, readScope: null, writeScope: null, fields: [], grantedBy: ['crm_sales_user'],
     }],
+    capabilities: [],
   };
 
   function door(securityProvider?: any, opts: { callerCtx?: any } = { callerCtx: CALLER }) {

@@ -30,6 +30,10 @@
  * and the title is still short, the actions take a line under it. The stub
  * then draws their box as wide as the row and gives the title what the first
  * line leaves; each action answers its own width, which the header reads.
+ *
+ * objectstack#42846 (the kept-item describe block) — the one meta item a
+ * pillar marks to keep takes its width from the title's room, so the chips and
+ * the tools fold for it as they do for the title.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -64,6 +68,8 @@ const ACTION_GLYPH = 28;
 const ACTION_LABEL = 60;
 /** objectstack#29691 — the note line's text: wider than the title row leaves free. */
 const NOTE = 400;
+/** objectstack#42846 — the meta item a pillar keeps (a flow's run status). */
+const META_KEPT = 82;
 const layout = { row: 632 };
 
 const resizeCallbacks = new Set<() => void>();
@@ -99,13 +105,14 @@ const noteInRowWidth = () => {
   const note = document.querySelector('[data-slot="item-note"]');
   return note?.parentElement && isRow(note.parentElement) ? NOTE : 0;
 };
+const keptWidth = () => (document.querySelector('[data-studio-meta-keep]') ? META_KEPT : 0);
 /** The title's box: what the row leaves it, capped at its text. */
 const titleBox = () =>
   Math.max(
     0,
     Math.min(
       TITLE_TEXT,
-      layout.row - ICON - kindChipWidth() - pagerWidth() - (ownLine() ? 0 : actionsWidth()) - noteInRowWidth(),
+      layout.row - ICON - kindChipWidth() - pagerWidth() - (ownLine() ? 0 : actionsWidth()) - noteInRowWidth() - keptWidth(),
     ),
   );
 
@@ -135,6 +142,7 @@ beforeEach(() => {
       if (this.dataset.testid === 'hdr-more') return rect(OWN_MORE);
       if (this.hasAttribute('data-studio-fold-label')) return rect(labelsShown() ? ACTION_LABEL : 1);
       if (this.dataset.testid === 'hdr-title') return rect(titleBox());
+      if (this.hasAttribute('data-studio-meta-keep')) return rect(META_KEPT);
       if (this.dataset.slot === 'item-note') return rect(NOTE);
       if (this.parentElement && isRow(this.parentElement)) {
         // The identity chips' wrapper is a `contents` box in the console;
@@ -287,7 +295,10 @@ function FoldingLeaf({
   note,
   pager = false,
   bare = false,
+  meta,
 }: {
+  /** objectstack#42846 — the header's meta. */
+  meta?: React.ReactNode;
   /** objectstack#42964 — the header has ‹ ›. */
   pager?: boolean;
   /** objectstack#42964 — no chip and no tools: nothing the first two stages could fold. */
@@ -318,6 +329,7 @@ function FoldingLeaf({
       pager={pager ? <div data-testid="probe-pager">‹ ›</div> : undefined}
       foldMenu={foldMenu ? { label: 'More', testId: 'hdr-more' } : undefined}
       note={note}
+      meta={meta}
       tabs={<button type="button">Fields</button>}
       actions={
         <>
@@ -720,5 +732,46 @@ describe('the note line sits under the title row, outside the fold (objectstack#
     render(<FoldingLeaf />);
     expect(note()).toBeNull();
     expect(titleRow().nextElementSibling?.tagName).toBe('NAV');
+  });
+});
+
+describe('the meta item a pillar keeps takes its room before the title does (objectstack#42846)', () => {
+  let rangeSpy: { mockRestore: () => void } | null = null;
+  beforeEach(() => {
+    rangeSpy = vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(() => rect(READABLE));
+    layout.row = 500;
+  });
+  afterEach(() => {
+    rangeSpy?.mockRestore();
+    rangeSpy = null;
+  });
+
+  it('at a 500 px row the chip and the tools fold, and the title keeps its twelve characters beside it', () => {
+    render(<FoldingLeaf meta={<span data-studio-meta-keep="">Status: Stopped</span>} />);
+    // Shown, they would leave the title 500 − 32 − 38 − 146 − 137 − 82 = 65 px.
+    expect(screen.queryByTestId('probe-tools')).toBeNull();
+    expect(screen.getByTestId('hdr-more')).toBeInTheDocument();
+    expect(titleBox()).toBeGreaterThanOrEqual(READABLE);
+  });
+
+  it('once the actions have a line of their own, the kept item starts that line; widened, it is back in the row (objectstack#45504)', () => {
+    layout.row = 330;
+    render(<FoldingLeaf meta={<span data-studio-meta-keep="">Status: Stopped</span>} />);
+    const slot = () => document.querySelector('[data-slot="meta"]')!;
+    const actions = () => document.querySelector('[data-slot="item-actions"]')!;
+    expect(actions()).toHaveAttribute('data-own-line');
+    expect(actions().firstElementChild).toBe(slot());
+    expect(slot()).toHaveTextContent('Status: Stopped');
+    // It is no action: the room for one line again is read without counting it twice.
+    resizeRow(632);
+    expect(actions()).not.toHaveAttribute('data-own-line');
+    expect(slot().parentElement).toBe(screen.getByTestId('hdr-title').parentElement);
+    expect(document.querySelectorAll('[data-slot="meta"]')).toHaveLength(1);
+  });
+
+  it('CONTROL: a meta that keeps no item takes only what is left: nothing folds', () => {
+    render(<FoldingLeaf meta={<span>3 fields</span>} />);
+    expect(screen.getByTestId('probe-tools')).toBeInTheDocument();
+    expect(screen.queryByTestId('hdr-more')).toBeNull();
   });
 });

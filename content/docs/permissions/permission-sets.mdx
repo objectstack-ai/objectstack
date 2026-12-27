@@ -50,13 +50,14 @@ export const SalesUser = definePermissionSet({
 | Permission | Description |
 |------------|-------------|
 | `allowCreate` / `allowRead` / `allowEdit` / `allowDelete` | CRUD on records the user can see |
+| `allowDeleteOwn` | Delete the records the person owns, one at a time, into the recycle bin, see below. Pair it with `allowRestoreOwnDeleted` |
 | `allowExport` | Bulk data egress — an opt-in grant on top of read, see below |
-| `allowTransfer` | Lifecycle class: change record ownership — enforced today via the `owner_id` guard. The former `allowRestore` / `allowPurge` keys were retired (the operations they claimed to gate did not exist then) and do not return: the recycle bin's `restore` / `purge` are granted by `allowRestoreOwnDeleted` and `manageRecycleBin` |
+| `allowTransfer` | Lifecycle class: change record ownership, enforced today via the `owner_id` guard, and [move a record to another company](/docs/api/data-api#post-dataobjectmove-company). The former `allowRestore` / `allowPurge` keys were retired (the operations they claimed to gate did not exist then) and do not return: the recycle bin's `restore` / `purge` are granted by `allowRestoreOwnDeleted` and `manageRecycleBin` |
 | `viewAllRecords` | Read ALL records regardless of ownership (super-user read) |
 | `modifyAllRecords` | Edit and delete ALL records regardless of ownership (super-user write); `allowDelete: false` beside it is refused |
 
 An object permission that edits or deletes a record also reads it. An entry
-granting `allowEdit: true` or `allowDelete: true` must also grant read —
+granting `allowEdit: true`, `allowDelete: true` or `allowDeleteOwn: true` must also grant read —
 `allowRead`, `viewAllRecords` or `modifyAllRecords` — or the permission set is
 refused, one issue at the bit's own path. The evaluator grants edit and delete
 as `read ∧ grant`, merged across the caller's sets like the other bits, so the
@@ -65,6 +66,54 @@ keeps loading, and its unread edit or delete grant grants nothing. In Setup,
 ticking Edit or Delete ticks Read, and unticking any bit that reads (Read,
 View All or Modify All) unticks Edit and Delete once no bit that reads remains
 on the entry.
+
+### `allowDeleteOwn` — deleting one's own records
+
+`allowDelete` covers every record the person can write, so it cannot be in a
+set every member holds. `allowDeleteOwn` is the smaller grant that can: the
+person deletes a record whose owner they are, and nobody else's.
+
+```typescript
+objects: {
+  crm_task: { allowRead: true, allowCreate: true, allowEdit: true, allowDeleteOwn: true, allowRestoreOwnDeleted: true },
+}
+```
+
+- **The owner is the record's current owner** (`owner_id`). Having created the
+  record, holding it through a share, reaching it by write depth or being in
+  the queue that owns it does not count. A record without an owner, and an
+  object without an owner column (`ownership: 'none'`, `'org'` or
+  `'business_unit'`), stay with `allowDelete`.
+- **One record, by its id.** A delete by filter and the permanent delete stay
+  with `allowDelete` and `manageRecycleBin`. An object whose records the
+  recycle bin does not keep gives nothing to this key, and neither does one on
+  an external datasource that a driver plugin serves, such as OData.
+- **The record's own detail lines go with it**, whoever added them: the
+  records of a `controlled_by_parent` object whose master is the record, and
+  their own lines. That needs edit on the record, as every write of a line
+  does. A line deleted on its own still needs `allowDelete` on the line's
+  object, and so does any other record the delete would take along, such as one
+  that points here through a lookup with `deleteBehavior: 'cascade'`.
+- **All or nothing.** Every line is judged before the first one is removed: a
+  line a row rule keeps, or a record elsewhere that must not lose its link,
+  refuses the whole delete. A failure during the delete, such as a hook that
+  refuses or the record being given to somebody else at that moment, is rolled
+  back where the delete is one transaction. It is not on a database without
+  transactions, or when the record or an object that refers to it is outside
+  the default datasource: the lines removed by then are gone.
+- **The way back is a grant of its own.** With `allowRestoreOwnDeleted` the
+  person restores the record and its lines from the recycle bin. Deleting a
+  record whose approval is pending cancels the request, and that restore is
+  then refused.
+
+In the Console the person sees Delete on the records they own and on no other:
+on the record page, in the row menu of a list or a related list, and in the
+bulk bar, which skips the selected records they do not own and says how many.
+
+`allowDelete` and `modifyAllRecords` imply it; it implies neither, so
+`can(object, 'delete')` and `/auth/me/permissions` still answer `false` for
+`delete`. It is granted object by object: on the `'*'` entry it is refused, and
+so is a set that carries it on a `guest` binding.
 
 ### `allowExport` — the export axis
 
@@ -94,9 +143,11 @@ Two consequences worth stating plainly:
 - **`viewAllRecords` / `modifyAllRecords` do not imply it.** Separating "may see
   all data" from "may take a bulk copy of it" is the segregation-of-duties case
   the axis exists for. No built-in set carries `allowExport`: not
-  `admin_full_access`, not `organization_admin`, not `member_default`. An
-  admin holding only the built-in sets sees no Export control, and the export
-  route answers `403 EXPORT_NOT_PERMITTED`. To let an admin export, bind them
+  `admin_full_access`, not `organization_admin`, not `member_default`. For
+  an admin holding only the built-in sets the export route answers
+  `403 EXPORT_NOT_PERMITTED`. One who may edit permission sets sees Export
+  disabled on the object list and data pages, with a link to the permission
+  sets; any other admin sees no Export control. To let an admin export, bind them
   to an app or environment permission set that names each object to export
   with `allowRead: true, allowExport: true`.
 
@@ -405,6 +456,14 @@ uninstall and package publish. No caller writes the definition itself (see
   bit the `everyone` anchor forbids is refused with `403 PERMISSION_DENIED`;
   if a later publish adds such a bit to an accepted set, the derivation
   withholds it and logs why.
+- **An acceptance can stop being in force.** An accepted set also leaves
+  `everyone` when its package no longer marks it `isDefault`, no longer
+  ships it, or is switched off. The decision stays on record, and an accepted row in the list says
+  whether the set is given now (`in_force`) and, when it is withheld, why
+  (`not_in_force.kind`: `forbidden_bit`, `not_default`, `not_served`,
+  `other_package` or `name_refused`). Studio, the Marketplace and the Everyone
+  position in Setup show it with the reason, and it can still be revoked. When
+  a later version is eligible again, the acceptance takes effect again.
 - **Revoke** an acceptance by dismissing the accepted suggestion; uninstalling
   the package removes its suggestions and its sets leave `everyone`.
 - A set the baseline already names (the served app's own `isDefault` set) is

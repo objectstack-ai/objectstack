@@ -76,6 +76,7 @@ import { assertIncrementChange, incrementedNumbers } from './memory-increment.js
 import {
   assertNoUniqueViolation,
   computeAndRecordTenantField,
+  companyUniqueConstraints,
   uniqueConstraintsFromDeclaredIndexes,
   uniqueConstraintsFromFields,
   type MemoryUniqueEnforcement,
@@ -1292,6 +1293,11 @@ export class InMemoryDriver implements IDataDriver {
   // Transaction Management
   // ===================================
 
+  /**
+   * Takes no isolation level, because there is none to give: a write is in the
+   * store, and visible to everyone, as soon as it is made. A transaction here is
+   * a copy to go back to, and `rollback` puts back the whole store.
+   */
   async beginTransaction() {
     const txId = `tx_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
@@ -2323,10 +2329,22 @@ export class InMemoryDriver implements IDataDriver {
     // the field-level and declared-index keys of one object cannot disagree
     // about which partition it lives in.
     const tenantField = computeAndRecordTenantField(this.tenantOptOutByObject, object, schema);
+    const company = companyUniqueConstraints(schema, tenantField);
     this.uniqueConstraints.set(object, [
       ...uniqueConstraintsFromFields(schema, tenantField),
       ...uniqueConstraintsFromDeclaredIndexes(schema, tenantField),
+      ...company.enforced,
     ]);
+    // A scope that cannot be kept is said, never replaced by another one.
+    for (const fields of company.unenforced) {
+      this.logger.error(
+        `One holder per company over (${fields.join(', ')}) on '${object}' is NOT enforced: the object has no ` +
+          `'owning_company_id' column. The platform writes a company only on records with a user owner. Declare the ` +
+          `unique 'organization' or 'global' instead.`,
+        undefined,
+        { object, fields },
+      );
+    }
     if (kinds.size > 0) {
       const table = this.db[object];
       for (let i = 0; i < table.length; i++) {

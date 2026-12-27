@@ -22,6 +22,7 @@
  * Tolerant of an unparsed body: the door reads a stored one.
  */
 
+import { NUMERIC_VALUE_TYPES } from './field-value.zod';
 import { platformProvisionsStorage } from './injected-system-column-provenance';
 import { resolveInjectedSystemColumns, SYNC_PROVENANCE_PREFIX, type SyncProvenanceColumn } from './injected-system-columns';
 import { sourcedMappingShapeRefusals } from './mapping.zod';
@@ -111,6 +112,74 @@ export function externalPullTargetRefusal(targetObject: string, target: Readonly
     `object the platform stores: one managedBy: 'synced' with no external binding.`;
 }
 
+/** The two keys that move an incremental read's start below the committed position. */
+const STRETCH_KEYS = ['rereadSeconds', 'rereadAmount'] as const;
+
+/** What a read position is a value of: the field that holds it, as a sentence names it, and that field's type. */
+export interface ReadPositionField {
+  /** E.g. `source field 'updated_at'`. */
+  field: string;
+  type: string;
+}
+
+/**
+ * [ADR-0153 D2, amendment 2026-12-24] Why the re-read stretch of one source
+ * block (`watermark.rereadSeconds` / `rereadAmount`) cannot be honoured, and
+ * which key it is about; `undefined` for a block that states none, or one a
+ * pull can honour. The build, the metadata door and both pulls say it with this
+ * sentence.
+ *
+ * Seconds move a `datetime` or a `date`, an amount moves a number
+ * (`NUMERIC_VALUE_TYPES`), and a position of ANY other type is kept as text,
+ * which has nothing to subtract from. A pull that left a stretch out would look
+ * healthy and miss the rows it was set for, so a mistake is refused, never
+ * ignored.
+ *
+ * @param position What the position is a value of: `watermark.field` of the
+ *   source object for a datasource source, the target field it is copied onto
+ *   for a connector one. Absent when the caller cannot see it: the rules that
+ *   need the type are then not asked.
+ */
+export function rereadStretchRefusal(
+  source: 'connectorSource' | 'datasourceSource',
+  block: unknown,
+  position?: ReadPositionField,
+): { path: string[]; message: string } | undefined {
+  const watermark = isRecord(block) && isRecord(block.watermark) ? block.watermark : undefined;
+  if (watermark === undefined) return undefined;
+  const stated = STRETCH_KEYS.filter((key) => watermark[key] !== undefined);
+  const key = stated[0];
+  if (key === undefined) return undefined;
+  const at = `${source}.watermark`;
+  const refusal = (message: string) => ({ path: [source, 'watermark', key], message });
+  if (stated.length > 1) {
+    return refusal(`${at} states both rereadSeconds and rereadAmount, and a read position is one kind of value. Keep ` +
+      `rereadSeconds for a date or date-time position, or rereadAmount for a number.`);
+  }
+  if (source === 'datasourceSource' && isRecord(block) && block.full === true) {
+    return refusal(`${at}.${key} moves nothing beside full: true, because every run of a full pull reads from ` +
+      `watermark.start. Remove ${key} while the mapping declares full: true, and put it back when you take full: true out.`);
+  }
+  const value = watermark[key];
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+    return refusal(`${at}.${key} is ${JSON.stringify(value) ?? String(value)}, and it is a positive whole number: ` +
+      `${key === 'rereadSeconds' ? 'how many seconds' : "how much, in the watermark field's own units,"} each pull starts ` +
+      `below the committed position. Remove the key to start at that position.`);
+  }
+  if (position === undefined) return undefined;
+  const takes = position.type === 'datetime' || position.type === 'date' ? 'rereadSeconds'
+    : NUMERIC_VALUE_TYPES.has(position.type) ? 'rereadAmount' : undefined;
+  if (takes === key) return undefined;
+  const kept = `the read position is a value of ${position.field}, of type '${position.type}'`;
+  if (takes === undefined) {
+    return refusal(`${at}.${key} has nothing to subtract from: ${kept}, which a pull keeps as text. Copy watermark.field ` +
+      `onto a datetime, date or number field of the target, or remove ${key}.`);
+  }
+  return refusal(takes === 'rereadSeconds'
+    ? `${at}.rereadAmount is for a number, and ${kept}. Write rereadSeconds: how many seconds each pull starts below it.`
+    : `${at}.rereadSeconds is for a date or a date-time, and ${kept}. Write rereadAmount, in that field's own units.`);
+}
+
 /**
  * The `_sync_` columns a pull fills on every row before the row is matched, so
  * an `upsertKey` that names one is not blank for want of a `fieldMapping`
@@ -155,6 +224,12 @@ function fieldOf(object: Readonly<Rec>, name: string): Rec | undefined {
   return isRecord(field) ? field : undefined;
 }
 
+/** The declared type of an object's field, where the caller sees both. */
+function typeNamed(object: Readonly<Rec> | undefined, name: string): string | undefined {
+  const type = object === undefined ? undefined : fieldOf(object, name)?.type;
+  return typeof type === 'string' ? type : undefined;
+}
+
 /**
  * Every finding on a mapping that names a source; empty for one that names
  * none (a plain import mapping).
@@ -167,6 +242,9 @@ function fieldOf(object: Readonly<Rec>, name: string): Rec | undefined {
  *  - **An `upsertKey` neither a `fieldMapping` entry nor the pull itself
  *    writes** ({@link SYNC_COLUMNS_FILLED_BEFORE_MATCH}): the key of every row
  *    is blank, and every row is refused (#31810).
+ *  - **A re-read stretch no pull could honour** ({@link rereadStretchRefusal}):
+ *    `rereadSeconds` and `rereadAmount` together, either beside `full: true`,
+ *    or one the type of the read position does not take.
  *  - **A source that is the target**: each run would copy the table into itself.
  *  - **A `javascript` transform**, which no pull executes.
  *  - **A `synced` target** (D4): a mapping carrying either source writes an
@@ -282,13 +360,27 @@ export function sourcedMappingFindings(
 
   const since = isRecord(connector?.watermark) && typeof connector.watermark.field === 'string' ? connector.watermark.field : undefined;
   // The connector pull reads the first name of a list, so this asks no more than it does.
-  if (since !== undefined && !entries.some((entry) => (entry.transform === undefined || entry.transform === 'none')
-    && listOf(entry.source)[0] === since && listOf(entry.target)[0]?.includes('.') === false)) {
+  const sinceTarget = since === undefined ? undefined : entries
+    .filter((entry) => (entry.transform === undefined || entry.transform === 'none') && listOf(entry.source)[0] === since)
+    .map((entry) => listOf(entry.target)[0])
+    .find((name) => name?.includes('.') === false);
+  if (since !== undefined && sinceTarget === undefined) {
     add('notice', ['connectorSource', 'watermark', 'field'],
       `${subject} declares connectorSource.watermark.field '${since}', but no fieldMapping entry copies it unchanged ` +
         `(transform none) onto a field of the target, so every run is refused: the next pull starts from the highest ` +
         `value written there. Add { source: '${since}', target: FIELD } to fieldMapping.`);
   }
+
+  // ── What the type of the read position decides, where this caller sees it ─
+  const cut = source === 'datasourceSource' && isRecord(block?.watermark) && typeof block.watermark.field === 'string'
+    ? block.watermark.field : undefined;
+  const cutType = cut === undefined || typeof block?.object !== 'string' ? undefined : typeNamed(objectNamed(block.object), cut);
+  const keptType = sinceTarget === undefined ? undefined : typeNamed(target, sinceTarget);
+  const stretch = rereadStretchRefusal(source, block,
+    // A source field no window can be cut on is refused below, for that.
+    cutType === 'datetime' || cutType === 'date' || cutType === 'number' ? { field: `source field '${cut}'`, type: cutType }
+      : keptType !== undefined ? { field: `target field '${sinceTarget}'`, type: keptType } : undefined);
+  if (stretch !== undefined) refuse(stretch.path, `${subject}: ${stretch.message}`);
 
   // ── What needs the target ───────────────────────────────────────────────
   if (targetObject !== undefined && target === undefined) {

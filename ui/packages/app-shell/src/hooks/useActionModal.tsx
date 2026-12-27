@@ -42,6 +42,7 @@ import {
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
+  PageTitleHostContext,
   RecordHeaderBarContext,
   Sheet,
   SheetContent,
@@ -50,8 +51,9 @@ import {
   SheetTitle,
   cn,
 } from '@object-ui/components';
-import { servedPackageId, type ActionContext, type ActionDef } from '@object-ui/core';
-import { SchemaRenderer, useMetadata } from '@object-ui/react';
+import { actionRecordOf, servedPackageId, type ActionContext, type ActionDef } from '@object-ui/core';
+import { ActionRecordProvider, SchemaRenderer, useMetadata } from '@object-ui/react';
+import type { ActionRecord } from '@object-ui/types';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { useActionDialogReturnFocus } from '../views/actionDialogReturnFocus.js';
 import { LazyModalForm } from '../views/lazyFormSurfaces.js';
@@ -61,6 +63,12 @@ import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics.js';
 
 type Placement = 'center' | 'side' | 'bottom' | 'fullscreen';
 type ModalSize = 'sm' | 'default' | 'lg' | 'xl' | 'full';
+
+/**
+ * A sheet's `left` and `right` turn with the page. A side the action names is
+ * the side its author asked for, in every language, so it is turned back.
+ */
+const OTHER_SIDE = { left: 'right', right: 'left' } as const;
 
 export interface ModalDescriptor {
   placement?: Placement;
@@ -162,7 +170,12 @@ export function normalizeModalSchema(schema: any): ModalDescriptor {
 }
 
 export function useActionModal(dataSource?: any) {
-  const [state, setState] = useState<{ d: ModalDescriptor; resolve: (r: ActionResult) => void } | null>(null);
+  const [state, setState] = useState<{
+    d: ModalDescriptor;
+    /** The record the action was pressed on, as it stood at the press. */
+    from: ActionRecord | null;
+    resolve: (r: ActionResult) => void;
+  } | null>(null);
   // Object metadata — degrades to an empty list outside a MetadataProvider
   // (see useMetadata). Used to lay the create/edit modal out the way the
   // console's New/Edit dialog does: the object's field groups, its listed
@@ -180,7 +193,7 @@ export function useActionModal(dataSource?: any) {
   const metadata = useMetadata();
   const { getItem, ensureType } = metadata;
   // The object form's title when the descriptor names none (below).
-  const { t } = useObjectTranslation();
+  const { t, direction } = useObjectTranslation();
   const { objectLabel } = useObjectLabel();
 
   // What had the focus when the bottom drawer opened (below).
@@ -266,7 +279,7 @@ export function useActionModal(dataSource?: any) {
   // through here, and opens the page of the package it carries
   // (objectstack#43695).
   const modalHandler = useCallback(
-    async (schema: any, _context?: ActionContext, action?: ActionDef): Promise<ActionResult> => {
+    async (schema: any, context?: ActionContext, action?: ActionDef): Promise<ActionResult> => {
       const d = await resolveModalTarget(schema, servedPackageId(action));
       if (!d) {
         const name = normalizeModalSchema(schema).targetName;
@@ -282,7 +295,7 @@ export function useActionModal(dataSource?: any) {
         await ensureType('object');
       }
       return new Promise<ActionResult>((resolve) => {
-        setState({ d, resolve });
+        setState({ d, from: actionRecordOf(context), resolve });
       });
     },
     [resolveModalTarget, ensureType],
@@ -356,8 +369,13 @@ export function useActionModal(dataSource?: any) {
       );
     } else {
       const placement: Placement = d.placement || 'center';
+      // The container that draws `d.title` below says so to the page in it, which
+      // then draws none; with no title the page draws its own, whatever the page
+      // behind was told (objectstack#45856).
       const body = d.content ? (
-        <SchemaRenderer schema={d.content} />
+        <PageTitleHostContext.Provider value={Boolean(d.title)}>
+          <SchemaRenderer schema={d.content} />
+        </PageTitleHostContext.Provider>
       ) : d.description ? (
         <p className="text-sm text-muted-foreground">{d.description}</p>
       ) : null;
@@ -368,7 +386,7 @@ export function useActionModal(dataSource?: any) {
             <SheetContent
               ref={returnFocus.contentRef}
               onCloseAutoFocus={returnFocus.onCloseAutoFocus}
-              side={d.side || 'right'}
+              side={direction === 'rtl' && d.side ? OTHER_SIDE[d.side] : d.side || 'right'}
               className={cn('w-full overflow-y-auto', SIDE_SIZE_CLASS[d.size || 'default'])}
             >
               {d.title && (
@@ -441,9 +459,13 @@ export function useActionModal(dataSource?: any) {
 
   // The modal lies over its host, so a page header inside it must not reach the
   // host's record bar (objectstack#43736): with no bar it draws its own row.
-  if (modalElement) {
+  // The page reads the record it was opened from here, not off the address
+  // (objectstack#45410).
+  if (state && modalElement) {
     modalElement = (
-      <RecordHeaderBarContext.Provider value={null}>{modalElement}</RecordHeaderBarContext.Provider>
+      <ActionRecordProvider record={state.from}>
+        <RecordHeaderBarContext.Provider value={null}>{modalElement}</RecordHeaderBarContext.Provider>
+      </ActionRecordProvider>
     );
   }
 

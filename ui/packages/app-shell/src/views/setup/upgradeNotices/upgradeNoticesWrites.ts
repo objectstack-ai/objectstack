@@ -50,6 +50,7 @@ import {
 import { adjustmentDoorUrl, submitAdjustment, type AdjustmentChange } from '../permission-sets/permissionSetAdjustmentWrites.js';
 import type { ServedPermissionSetUsage, SetDefinition } from '../permission-sets/permissionSetsModel.js';
 import { refusalSentence, submitPositionAdjustment } from '../positions/positionWrites.js';
+import type { AnnounceAdjustmentAdvisories } from '../useAdjustmentAdvisories.js';
 import {
   UPGRADE_FINDINGS_PATH,
   movedLists,
@@ -111,6 +112,8 @@ export interface NoticeWriteIo {
   pairOf: (appPackage: string) => string;
   /** A `position_extension` row as stored in a pair, `null` when none. */
   readPositionRow: (position: string, pair: string) => Promise<Record<string, unknown> | null>;
+  /** Shows what a saved change breaks (`useAdjustmentAdvisories`). */
+  announceAdvisories?: AnnounceAdjustmentAdvisories;
   /** Words a refusal that carried no sentence. */
   fallback: (status: number) => string;
 }
@@ -181,7 +184,10 @@ async function setAction(
     edited = withCellRestored(inForceDefinitionOf(served, adjustment), appDefinitionOf(served), cell.kind, cell.target, cell.cell);
   }
   const outcome = await submitAdjustment(target, edited, confirmed ? { confirmWidening: true } : {}, io.fallback, io.fetchImpl ?? defaultFetch);
-  if (outcome.kind === 'saved') return { kind: 'done' };
+  if (outcome.kind === 'saved') {
+    io.announceAdvisories?.('permission_extension', f.name, outcome.advisories);
+    return { kind: 'done' };
+  }
   if (outcome.kind === 'confirm') return { kind: 'confirm', widened: outcome.widened };
   return { kind: 'refused', message: outcome.message };
 }
@@ -207,7 +213,10 @@ async function submitLists(position: string, lists: PositionLists, io: NoticeWri
     },
     io.fetchImpl ?? defaultFetch,
   );
-  if (outcome.kind === 'published') return { kind: 'done' };
+  if (outcome.kind === 'published') {
+    io.announceAdvisories?.('position_extension', position, outcome.advisories);
+    return { kind: 'done' };
+  }
   return { kind: 'refused', message: refusalSentence(outcome.error) };
 }
 

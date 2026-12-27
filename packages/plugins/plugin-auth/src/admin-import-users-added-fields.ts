@@ -170,9 +170,10 @@ export function addedFieldsPass(engine: AddedFieldsEngine, logger?: { warn(msg: 
   };
 }
 
-/** Read off every row: the identity, the profile, and the two second-pass columns. */
+/** Read off every row: the identity, the profile, and the second-pass columns. */
 const TAKEN_ON_CREATE: ReadonlySet<string> = new Set([
   'email', 'phone_number', 'phoneNumber', 'phone', 'name', 'role', 'manager_id', 'positions',
+  'business_unit',
 ]);
 
 /**

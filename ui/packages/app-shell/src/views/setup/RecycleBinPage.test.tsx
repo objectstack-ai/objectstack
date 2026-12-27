@@ -132,7 +132,7 @@ const PACKS = {
 const fill = (template: string, vars: Record<string, string | number>) =>
   interpolateNames(template, vars);
 
-function grants(objectsMap: Record<string, Record<string, boolean>>): MePermissionsResponse {
+function grants(objectsMap: Record<string, Record<string, boolean | string[]>>): MePermissionsResponse {
   return {
     authenticated: true,
     userId: 'u_1',
@@ -329,6 +329,33 @@ describe.each(['en', 'zh'] as const)('Setup → Recycle bin: restore and empty i
     expect(await screen.findByTestId('recycle-bin-empty')).toBeInTheDocument();
   });
 
+  it('a refused Empty stays on screen until the bin is emptied again (objectstack#46108)', async () => {
+    const toasts = Object.assign(toast, { dismiss: vi.fn() });
+    vi.mocked(toasts.error).mockReturnValueOnce('refusal-1');
+    doors.empty.mockRejectedValueOnce(new Error('The bin is busy.'));
+    renderPage(language, MANAGER, '?object=crm_lead');
+    await screen.findAllByTestId('recycle-bin-entry');
+    const empty = async () => {
+      fireEvent.click(screen.getByTestId('recycle-bin-empty-action'));
+      const dialog = await screen.findByRole('alertdialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: pack.recycleBin.page.emptyAction }));
+    };
+    try {
+      await empty();
+      await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(
+        fill(pack.recycleBin.page.emptyFailed, { object: 'Lead' }),
+        expect.objectContaining({ duration: Infinity }),
+      ));
+      expect(toasts.dismiss).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.getByTestId('recycle-bin-empty-action')).toBeEnabled());
+      await empty();
+      await waitFor(() => expect(toasts.success).toHaveBeenCalledTimes(1));
+      expect(toasts.dismiss).toHaveBeenCalledWith('refusal-1');
+    } finally {
+      Reflect.deleteProperty(toasts, 'dismiss');
+    }
+  });
+
   it('control: Cancel empties nothing', async () => {
     renderPage(language, MANAGER, '?object=crm_lead');
     await screen.findAllByTestId('recycle-bin-entry');
@@ -470,5 +497,48 @@ describe('Setup → Recycle bin: times in the workspace zone (objectstack#43098)
       ['—', '—'],
       ['some day', 'a later day'],
     ]);
+  });
+});
+
+describe("Setup → Recycle bin: an action the object's required permission refuses is not offered (objectstack#45208)", () => {
+  const pack = PACKS.en;
+  const lead = (apiOperations?: string[]) =>
+    grants({ crm_lead: { allowRead: true, manageRecycleBin: true, ...(apiOperations ? { apiOperations } : {}) } });
+  const restoreButtons = () => screen.queryAllByRole('button', { name: pack.recycleBin.page.restore });
+
+  it.each([
+    ['restore refused: no Restore, Empty stays', ['get', 'list', 'delete', 'purge'], 0, true],
+    ['purge refused: no Empty, Restore stays', ['get', 'list', 'update', 'restore'], 2, false],
+    ['both refused: the records alone', ['get', 'list'], 0, false],
+    ['control: both served', ['get', 'list', 'update', 'delete', 'restore', 'purge'], 2, true],
+    ['control: no apiOperations on the entry', undefined, 2, true],
+  ])('one object, %s', async (_label, operations, restores, empties) => {
+    renderPage('en', lead(operations), '?object=crm_lead');
+    await waitFor(() => expect(screen.getAllByTestId('recycle-bin-entry')).toHaveLength(2));
+    expect(restoreButtons()).toHaveLength(restores);
+    expect(screen.queryByTestId('recycle-bin-empty-action') !== null).toBe(empties);
+  });
+
+  it('the overview offers Restore per entry, by its own object', async () => {
+    const entries = [
+      entry(1),
+      entry(2, { object: 'crm_note', recordId: 'n_2', rows: [{ object: 'crm_note', id: 'n_2', values: { id: 'n_2', name: 'Note 2' } }] }),
+    ];
+    const overview = vi.fn(async () => ({
+      counts: [{ object: 'crm_lead', count: 1 }, { object: 'crm_note', count: 1 }],
+      entries,
+      hasMore: false,
+    }));
+    Object.assign(doors, { overview });
+    try {
+      renderPage('en', grants({
+        crm_lead: { allowRead: true, manageRecycleBin: true, apiOperations: ['get', 'list', 'delete', 'purge'] },
+        crm_note: { allowRead: true, manageRecycleBin: true, apiOperations: ['get', 'list', 'update', 'restore'] },
+      }));
+      const rows = await screen.findAllByTestId('recycle-bin-overview-entry');
+      expect(rows.map((row) => within(row).queryByRole('button', { name: pack.recycleBin.page.restore }) !== null)).toEqual([false, true]);
+    } finally {
+      delete (doors as { overview?: unknown }).overview;
+    }
   });
 });

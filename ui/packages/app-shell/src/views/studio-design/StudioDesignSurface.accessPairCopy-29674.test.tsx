@@ -3,37 +3,27 @@
 /**
  * objectstack#29674 (ADR-0146 D3, D4) — a "New similar" copy of a read-only
  * base's permission set lands in the base's pair `<base>.custom`, holding the
- * base set's grants on the BASE's objects. Opened in Studio Access, the copy's
- * matrix was scoped to the pair's own objects, which the pair never declares:
- * it read "0 objects granted · 0 field overrides" and listed nothing, though
- * the server holds 8 objects and 3 field overrides.
+ * base set's grants on the BASE's objects, which the pair never declares. The
+ * copy's page lists every grant the server holds all the same.
  *
- * objectstack#36905 — each set opens at its own metadata address, the copy at
- * its pair's (`/studio/<pair>/metadata/permission/<copy>`, as the base's list
- * links it), in the full-screen page (`StudioPermissionSetPage`). The retired
- * pillar opened the copy on the BASE's address,
- * `/studio/<base>/access?surface=permission:<copy>`: that old bookmark
- * redirects to the pair's address, where the copy opens writable, and the
- * base's own set's old address stays on the base (CONTROL). The address's
- * other parameters ride along through the real surface.
+ * Each set opens in the Access group of the package that holds it, the copy at
+ * its pair's; its metadata address (objectstack#45242) and the retired
+ * pillar's address of it on the BASE,
+ * `/studio/<base>/access?surface=permission:<copy>`, redirect there, and the
+ * base's own set stays on the base (CONTROL). The address's other parameters
+ * ride along through the real surface.
  *
- * The REAL `StudioDesignSurface` (its area), `StudioPermissionSetPage` and
- * `PermissionMatrixEditPage` over the REAL metadata client and a fetch stub serving the package list (the
- * base read-only, its pair writable), the base's customization read, the
- * base's objects and sets, and the copy, published in the pair.
+ * The REAL `StudioDesignSurface` over the REAL metadata client and a fetch
+ * stub serving the package list (the base read-only, its pair writable), the
+ * base's customization read, the base's objects and sets, and the copy,
+ * published in the pair.
  *
  * Pinned:
- *  - the copy lists the base's objects with their grants and counts what the
- *    server holds (8 objects, 3 field overrides), and its note names the base
- *    instead of claiming "this package's objects" only;
+ *  - the copy lists the base's objects with their grants;
  *  - an edit to a base object's grant saves the copy's draft at the pair,
- *    keeping every grant it holds; no write names the base;
- *  - CONTROL: the base's own (read-only) set lists the base's objects and
- *    reads no pair list for them;
- *  - objectstack#29809: the header's provenance chip reads Custom for a set
- *    the pair holds (copied or created there), Package for the base's own
- *    set. Only the header's half is pinned here: the rail that drew the
- *    matching mark beside it went with the Access pillar (objectstack#36905).
+ *    keeping every grant it holds; no write names the base, and none publishes;
+ *  - CONTROL: the base's own (read-only) set lists the same objects and takes
+ *    no edit.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -78,8 +68,8 @@ const BASE_SET = { name: 'showcase_contributor', label: 'Contributor', objects: 
 const COPY_SET = { name: COPY, label: 'My contributor', objects: GRANTS, fields: FIELDS };
 
 const srv = vi.hoisted(() => ({
-  reads: [] as string[],
   saves: [] as Array<{ path: string; search: string; body: Record<string, unknown> }>,
+  publishes: [] as string[],
   pairDrafts: new Map<string, Record<string, unknown>>(),
 }));
 
@@ -97,13 +87,10 @@ vi.mock('sonner', () => ({
 }));
 vi.mock('../../components/SuggestedBindingsPanel', () => ({ SuggestedBindingsPanel: () => null }));
 vi.mock('../metadata-admin/AccessExplainPanel', () => ({ AccessExplainPanel: () => null }));
-vi.mock('../metadata-admin/AssignedUsersSection', () => ({ AssignedUsersSection: () => null }));
 vi.mock('../../preview/DraftChangesPanel', () => ({ DraftChangesPanel: () => null }));
 
 import { StudioDesignSurface } from './StudioDesignSurface';
 import { StudioPillarRedirect } from './StudioPillarRedirect';
-import { pressStudioSave } from './__tests__/studioSaveHarness';
-import { t, tFormat } from '../metadata-admin/i18n';
 
 window.matchMedia = ((query: string) => ({
   matches: false,
@@ -157,8 +144,8 @@ function held(pkg: string | null, type: string, name: string): Record<string, un
 }
 
 beforeEach(() => {
-  srv.reads.length = 0;
   srv.saves.length = 0;
+  srv.publishes.length = 0;
   srv.pairDrafts.clear();
   vi.stubGlobal(
     'fetch',
@@ -167,7 +154,7 @@ beforeEach(() => {
       const path = url.pathname;
       const method = init?.method ?? 'GET';
       const pkg = url.searchParams.get('package') ?? url.searchParams.get('packageId');
-      if (method === 'GET') srv.reads.push(`${path}${url.search}`);
+      if (method === 'POST' && path.includes('publish')) srv.publishes.push(path);
       if (path === '/api/v1/packages/summary') return json({ success: true, data: PACKAGES });
       if (path === `/api/v1/packages/${BASE}/customizations`) return json({ success: true, data: READ });
       // The type registry: a permission set is written at runtime (the matrix's type gate).
@@ -220,28 +207,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A set at its metadata address: the copy and a set created there at the pair's, the base's own at the base's. */
-function renderAccess(set: string) {
-  const pkg = set === BASE_SET.name ? BASE : PAIR;
-  return render(
-    <MemoryRouter initialEntries={[`/studio/${pkg}/metadata/permission/${set}?package=${pkg}`]}>
-      <Routes>
-        <Route path="/studio/:packageId/metadata/*" element={<StudioDesignSurface area="metadata" />} />
-      </Routes>
-    </MemoryRouter>,
-  );
-}
-
 /** Where the router stands. */
 function LocationProbe() {
   const location = useLocation();
   return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
 }
 
-/** The retired pillar's address of `set`, on the base, with `extra` beside its `?surface=`. */
-function renderPillarAddress(set: string, extra = '') {
+function renderAt(address: string) {
   return render(
-    <MemoryRouter initialEntries={[`/studio/${BASE}/access?surface=${encodeURIComponent(`permission:${set}`)}${extra}`]}>
+    <MemoryRouter initialEntries={[address]}>
       <Routes>
         <Route path="/studio/:packageId/metadata/*" element={<StudioDesignSurface area="metadata" />} />
         <Route path="/studio/:packageId/:tab" element={<StudioPillarRedirect><StudioDesignSurface /></StudioPillarRedirect>} />
@@ -251,105 +225,83 @@ function renderPillarAddress(set: string, extra = '') {
   );
 }
 
-const header = () => screen.getByTestId('permission-detail-header');
-const matrix = () => screen.getByTestId('perm-studio-matrix');
-const countsText = (objects: number, fields: number) =>
-  `${tFormat('engine.studio.access.grantedOther', 'en', { count: objects })} · ${tFormat(
-    'engine.studio.access.overridesOther',
-    'en',
-    { count: fields },
-  )}`;
-/** The object list reads, by the package each names. */
-const objectListReads = () =>
-  srv.reads
-    .filter((r) => r.startsWith('/api/v1/meta/object?'))
-    .map((r) => new URL(r, 'http://localhost').searchParams.get('package'));
+/** A set at its metadata address: the copy and a set created there at the pair's, the base's own at the base's. */
+function renderAccess(set: string) {
+  const pkg = set === BASE_SET.name ? BASE : PAIR;
+  return renderAt(`/studio/${pkg}/metadata/permission/${set}?package=${pkg}`);
+}
 
-async function copyOpen(): Promise<void> {
-  await waitFor(() => expect(within(header()).getByText(/(^|· )My contributor$/)).toBeInTheDocument(), { timeout: 8000 });
-  await waitFor(() => expect(within(matrix()).getByText('Showcase account')).toBeInTheDocument(), { timeout: 8000 });
+/** The retired pillar's address of `set`, on the base, with `extra` beside its `?surface=`. */
+const renderPillarAddress = (set: string, extra = '') =>
+  renderAt(`/studio/${BASE}/access?surface=${encodeURIComponent(`permission:${set}`)}${extra}`);
+
+const location = () => screen.getByTestId('location').textContent;
+const at = (pkg: string, set: string, extra = '') => `/studio/${pkg}/access-sets?${extra}set=${set}`;
+const rows = () => screen.getAllByTestId('permission-set-object-row');
+const rowOf = (object: string) => rows().find((row) => row.getAttribute('data-object') === object)!;
+
+async function setOpen(name: string): Promise<void> {
+  await waitFor(() => expect(screen.getByTestId('studio-access-set-page')).toHaveAttribute('data-set', name), { timeout: 8000 });
+  await waitFor(() => expect(screen.getByTestId('studio-access-set-body')).not.toHaveAttribute('aria-busy', 'true'));
+}
+
+/** Untick 「Create」 on `sc_note`, save, and hand back the one write it made. */
+async function saveAnEdit() {
+  fireEvent.click(within(rowOf('sc_note')).getByTestId('permission-set-flag-allowCreate'));
+  fireEvent.click(await screen.findByTestId('studio-access-set-save'));
+  await waitFor(() => expect(srv.saves).toHaveLength(1), { timeout: 8000 });
+  return srv.saves[0]!;
 }
 
 describe('a "New similar" copy in the pair shows the grants it holds on the base’s objects (objectstack#29674)', () => {
-  it('lists the base’s objects and counts what the server holds: 8 objects, 3 field overrides', async () => {
+  it('lists each of the base’s eight objects with its grant', async () => {
     renderAccess(COPY);
-    await copyOpen();
+    await setOpen(COPY);
+    expect(rows().map((row) => row.getAttribute('data-object')).sort()).toEqual(BASE_OBJECTS.map((o) => o.name));
     for (const o of BASE_OBJECTS) {
-      expect(within(matrix()).getByText(o.label)).toBeInTheDocument();
-      expect(within(matrix()).getByLabelText(`${o.name} ${t('perm.action.read', 'en')}`)).toBeChecked();
+      expect(within(rowOf(o.name)).getByTestId('permission-set-flag-allowRead')).toBeChecked();
     }
-    expect(within(matrix()).queryByText(t('perm.filter.empty', 'en'))).toBeNull();
-    await waitFor(() => expect(header()).toHaveTextContent(countsText(8, 3)));
-    // The objects were listed at the pair and at its base, nowhere else.
-    expect(new Set(objectListReads())).toEqual(new Set([PAIR, BASE]));
-  });
-
-  it('names the base in the note, instead of claiming this package’s objects only', async () => {
-    renderAccess(COPY);
-    await copyOpen();
-    expect(header()).toHaveTextContent(tFormat('engine.studio.access.bannerPair', 'en', { package: 'Showcase' }));
-    expect(header()).not.toHaveTextContent(t('engine.studio.access.banner', 'en'));
   });
 
   it('an edit to a base object’s grant saves the copy’s draft at the pair, keeping every grant; nothing is written to the base', async () => {
     renderAccess(COPY);
-    await copyOpen();
-    fireEvent.click(within(matrix()).getByLabelText(`sc_note ${t('perm.action.edit', 'en')}`));
-    // objectstack#36511 — sent by the top bar's Save.
-    await pressStudioSave();
+    await setOpen(COPY);
+    const saved = await saveAnEdit();
+    expect(saved.path).toBe(`/api/v1/meta/permission/${COPY}`);
+    const query = new URLSearchParams(saved.search);
+    expect(query.get('package')).toBe(PAIR);
+    expect(query.get('mode')).toBe('draft');
+    expect(Object.keys(saved.body.objects as object).sort()).toEqual(Object.keys(GRANTS));
+    expect((saved.body.objects as typeof GRANTS).sc_task).toStrictEqual(GRANTS.sc_task);
+    expect((saved.body.objects as Record<string, { allowCreate?: boolean }>).sc_note!.allowCreate).not.toBe(true);
+    expect(saved.body.fields).toStrictEqual(FIELDS);
+    expect(srv.saves).toHaveLength(1);
+    expect(srv.publishes).toEqual([]);
+  });
+});
 
-    await waitFor(() => expect(srv.saves).toHaveLength(1), { timeout: 8000 });
-    const [saved] = srv.saves;
-    expect(saved!.path).toBe(`/api/v1/meta/permission/${COPY}`);
-    expect(new URLSearchParams(saved!.search).get('package')).toBe(PAIR);
-    expect(saved!.body.objects).toStrictEqual({ ...GRANTS, sc_note: { allowRead: true, allowCreate: true, allowEdit: true } });
-    expect(saved!.body.fields).toStrictEqual(FIELDS);
-    expect(srv.saves.filter((s) => new URLSearchParams(s.search).get('package') !== PAIR)).toEqual([]);
-    // Saved, the copy still counts everything it holds.
-    await waitFor(() => expect(header()).toHaveTextContent(countsText(8, 3)));
+describe('the pair’s own Access lists (objectstack#45242)', () => {
+  it('the copy’s page goes back to the pair’s list, which holds the copy', async () => {
+    renderAccess(COPY);
+    await setOpen(COPY);
+    fireEvent.click(screen.getByTestId('studio-access-set-crumb'));
+    await waitFor(() => expect(screen.getByTestId('studio-access-set-row')).toHaveAttribute('data-set', COPY), { timeout: 8000 });
+    expect(location()).toBe(`/studio/${PAIR}/access-sets`);
+  });
+
+  it('CONTROL: any other section of the pair lands on the base', async () => {
+    renderAt(`/studio/${PAIR}/owd`);
+    await waitFor(() => expect(location()).toBe(`/studio/${BASE}/owd`), { timeout: 8000 });
   });
 });
 
 describe('CONTROL: the base’s own set (objectstack#29674)', () => {
-  it('lists the base’s objects, reads no pair object list, and keeps the base’s note', async () => {
+  it('lists the base’s objects, and takes no edit', async () => {
     renderAccess(BASE_SET.name);
-    await waitFor(() => expect(within(header()).getByText(/(^|· )Contributor$/)).toBeInTheDocument(), { timeout: 8000 });
-    await waitFor(() => expect(within(matrix()).getByText('Showcase account')).toBeInTheDocument(), { timeout: 8000 });
-    await waitFor(() => expect(header()).toHaveTextContent(countsText(8, 3)));
-    expect(objectListReads().filter((p) => p === PAIR)).toEqual([]);
-    expect(header()).not.toHaveTextContent(tFormat('engine.studio.access.bannerPair', 'en', { package: 'Showcase' }));
-  });
-});
-
-/**
- * objectstack#29809 (ADR-0146 D3) — the header's provenance chip: a set the
- * pair holds reads Custom, and the base's own set still reads Package. Same
- * harness: the real surface, area and page. The header alone is read here;
- * no list is drawn beside the page.
- */
-describe('the header’s provenance chip: Custom in the pair, Package on the base (objectstack#29809)', () => {
-  /** A set created in the pair: its draft, never published. */
-  const CREATED = 'pair_auditor';
-  const chip = () => within(header()).getByTestId('perm-provenance-badge');
-
-  it('a New similar copy in the pair: Custom in the header', async () => {
-    renderAccess(COPY);
-    await copyOpen();
-    expect(chip()).toHaveTextContent(t('perm.badge.custom', 'en'));
-    expect(chip()).not.toHaveTextContent(t('engine.studio.access.origin.app', 'en'));
-  });
-
-  it('a set created in the pair: Custom in the header', async () => {
-    srv.pairDrafts.set(`permission/${CREATED}`, { name: CREATED, label: 'Pair auditor', objects: {}, fields: {} });
-    renderAccess(CREATED);
-    await waitFor(() => expect(within(header()).getAllByTitle(CREATED).length).toBeGreaterThan(0), { timeout: 8000 });
-    await waitFor(() => expect(chip()).toHaveTextContent(t('perm.badge.custom', 'en')), { timeout: 8000 });
-  });
-
-  it('CONTROL: the base’s own set reads Package', async () => {
-    renderAccess(BASE_SET.name);
-    await waitFor(() => expect(within(header()).getByText(/(^|· )Contributor$/)).toBeInTheDocument(), { timeout: 8000 });
-    await waitFor(() => expect(chip()).toHaveTextContent(t('engine.studio.access.origin.app', 'en')), { timeout: 8000 });
+    await setOpen(BASE_SET.name);
+    expect(rows()).toHaveLength(8);
+    await waitFor(() => expect(screen.getByTestId('studio-access-read-only')).toBeInTheDocument());
+    expect(screen.queryByTestId('studio-access-set-edit')).toBeNull();
   });
 });
 
@@ -360,51 +312,31 @@ describe('the header’s provenance chip: Custom in the pair, Package on the bas
  * pair's address, not to the base's stack, which does not hold it.
  */
 describe('the retired pillar’s address of a set the pair adds opens it at the pair (objectstack#36905)', () => {
-  const location = () => screen.getByTestId('location').textContent;
-
   it('`/studio/<base>/access?surface=permission:<copy>` lands on the pair’s address, and the copy opens writable there', async () => {
     renderPillarAddress(COPY);
-    await waitFor(() => expect(location()).toBe(`/studio/${PAIR}/metadata/permission/${COPY}?package=${PAIR}`), {
-      timeout: 8000,
-    });
-    await copyOpen();
-    await waitFor(() => expect(header()).toHaveTextContent(countsText(8, 3)));
-    expect(within(header()).getByTestId('perm-provenance-badge')).toHaveTextContent(t('perm.badge.custom', 'en'));
-    // Writable: an edit saves the copy's draft at the pair.
-    fireEvent.click(within(matrix()).getByLabelText(`sc_note ${t('perm.action.edit', 'en')}`));
-    await pressStudioSave();
-    await waitFor(() => expect(srv.saves).toHaveLength(1), { timeout: 8000 });
-    expect(new URLSearchParams(srv.saves[0]!.search).get('package')).toBe(PAIR);
+    await waitFor(() => expect(location()).toBe(at(PAIR, COPY)), { timeout: 8000 });
+    await setOpen(COPY);
+    const saved = await saveAnEdit();
+    expect(new URLSearchParams(saved.search).get('package')).toBe(PAIR);
   });
 
   it('a set created in the pair, still a draft, lands on the pair’s address too', async () => {
     const CREATED = 'pair_auditor';
     srv.pairDrafts.set(`permission/${CREATED}`, { name: CREATED, label: 'Pair auditor', objects: {}, fields: {} });
     renderPillarAddress(CREATED);
-    await waitFor(() => expect(location()).toBe(`/studio/${PAIR}/metadata/permission/${CREATED}?package=${PAIR}`), {
-      timeout: 8000,
-    });
+    await waitFor(() => expect(location()).toBe(at(PAIR, CREATED)), { timeout: 8000 });
   });
 
   it('the address’s other parameters ride along through the surface', async () => {
     // A parameter no Studio page consumes (`?changes=review` is, by the surface: it opens the drawer).
     renderPillarAddress(COPY, '&ref=bookmark');
-    await waitFor(
-      () => expect(location()).toBe(`/studio/${PAIR}/metadata/permission/${COPY}?ref=bookmark&package=${PAIR}`),
-      { timeout: 8000 },
-    );
-    await copyOpen();
+    await waitFor(() => expect(location()).toBe(at(PAIR, COPY, 'ref=bookmark&')), { timeout: 8000 });
+    await setOpen(COPY);
   });
 
   it('CONTROL: the base’s own set’s old address stays on the base', async () => {
     renderPillarAddress(BASE_SET.name);
-    await waitFor(
-      () => expect(location()).toBe(`/studio/${BASE}/metadata/permission/${BASE_SET.name}?package=${BASE}`),
-      { timeout: 8000 },
-    );
-    await waitFor(() => expect(within(header()).getByText(/(^|· )Contributor$/)).toBeInTheDocument(), { timeout: 8000 });
-    await waitFor(() => expect(within(header()).getByTestId('perm-provenance-badge')).toHaveTextContent(
-      t('engine.studio.access.origin.app', 'en'),
-    ), { timeout: 8000 });
+    await waitFor(() => expect(location()).toBe(at(BASE, BASE_SET.name)), { timeout: 8000 });
+    await setOpen(BASE_SET.name);
   });
 });

@@ -223,13 +223,23 @@ describe('RichTextField keeps room for what stands at the end of the box (object
     [5000, 'pe-20'],
     [32000, 'pe-24'],
     [131072, 'pe-28'],
-  ])('with a limit of %i the room clears the character counter too', (maxLength, room) => {
-    expect(roomOf({ mobile_fullscreen: true, maxLength })).toContain(room);
+  ])('with a limit of %i the room clears the character counter, with the button and without it', (maxLength, room) => {
+    expect(roomOf({ mobile_fullscreen: true, maxLength })).toEqual(['px-3', room]);
+    expect(roomOf({ maxLength })).toEqual(['px-3', room]);
   });
 
-  it('CONTROL: with no button nothing is reserved', () => {
+  it('CONTROL: with neither the button nor the counter nothing is reserved', () => {
     expect(roomOf({})).toEqual(['px-3']);
-    expect(roomOf({ maxLength: 500 })).toEqual(['px-3']);
+  });
+
+  it('the room follows the limit, not the length, so the text does not move while a person types', () => {
+    const at = (value: string) => {
+      const { container, unmount } = render(<RichTextField value={value} onChange={() => {}} field={fieldMeta({ maxLength: 500 })} />);
+      const { className } = container.querySelector('textarea')!;
+      unmount();
+      return className;
+    };
+    expect(at('x'.repeat(499))).toBe(at(''));
   });
 
   it('the dialog has no button over its text, so its box reserves nothing', () => {

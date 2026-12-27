@@ -757,7 +757,7 @@ Uninstall package response
 | **success** | `boolean` | ✅ | Operation success status |
 | **error** | `{ code: Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| …>; declaredCode?: string; message: string; userMessage?: string; … }` | optional | Error details if success is false |
 | **meta** | `{ timestamp: string; duration?: integer; requestId?: string; traceId?: string }` | optional | Response metadata |
-| **data** | `{ packageId: string; success: boolean; message?: string }` | ✅ |  |
+| **data** | `{ packageId: string; success: boolean; message?: string; advisories?: object[] }` | ✅ |  |
 
 ### Nested Shape: `UninstallPackageApiResponse.error`
 
@@ -792,6 +792,7 @@ Uninstall package response
 | **packageId** | `string` | ✅ | Uninstalled package ID |
 | **success** | `boolean` | ✅ | Whether uninstall succeeded |
 | **message** | `string` | optional | Uninstall status message |
+| **advisories** | `{ rule: string; path: string; where: string; message: string; … }[]` | optional | What the uninstall leaves for a person to know, in the shape a metadata save answers its findings in: one `sync-records-left-shared` for each pull job of the package whose records a job outside it still writes. Those records stay. Absent when there is nothing to say. |
 
 
 ---

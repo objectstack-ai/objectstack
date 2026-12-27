@@ -113,7 +113,7 @@ export function TransitionsField({
                   onChange={(from) => patchRow(row, { from, storedBlank: undefined })}
                   disabled={disabled}
                   ariaLabel={fromLabel}
-                  className={`w-56 max-w-full text-left ${PICKER}`}
+                  className={`w-56 max-w-full text-start ${PICKER}`}
                   testId="transition-from"
                 />
               ) : (
@@ -125,7 +125,7 @@ export function TransitionsField({
                   className={`w-32 ${TEXT_BOX}`}
                 />
               )}
-              <span className="text-muted-foreground">→</span>
+              <span className="text-muted-foreground rtl:-scale-x-100">→</span>
               {options ? (
                 <OptionValuesSelect
                   values={targets}

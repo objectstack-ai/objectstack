@@ -243,6 +243,7 @@ Writes fail loudly rather than silently degrading:
 | Namespace has no manifest | `UnknownNamespaceError` | `SETTINGS_UNKNOWN_NAMESPACE` |
 | Patch would leave a visible required field empty, or violates a declared constraint | `SettingsValidationError` | per-key `FieldError` list |
 | Cloud-managed process only (`OS_CLOUD_MANAGED=1`): the patch names a key the hosting platform manages (any `storage` key, a hidden `ai` key), a clear included; refused whole for every caller, in-process included, before any row, audit row or change event | `SettingsCloudManagedError` (`details.managedBy: 'platform'`) | none on the error; REST answers `409 RESOURCE_CONFLICT` |
+| Cloud-managed process only: any key of `sms`, which a hosted environment does not offer | `UnknownNamespaceError` | none on the error; REST answers `404 UNKNOWN_NAMESPACE` |
 
 ### Scope is declared
 

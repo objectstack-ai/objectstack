@@ -596,7 +596,7 @@ When the batch is not atomic and some records fail, each failing entry carries a
 ```
 
 <Callout type="tip">
-**Batch Limits:** Maximum 200 records per batch request. For larger imports, use the streaming import endpoint `POST /api/v1/data/:object/import`.
+**Batch Limits:** Maximum 501 records per batch request by default: one record and 500 lines. For larger imports, use the streaming import endpoint `POST /api/v1/data/:object/import`.
 </Callout>
 
 ---

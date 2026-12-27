@@ -141,6 +141,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Usuario destinatario",
         help: "El usuario al que va dirigida la entrega. Vacío cuando el destinatario es una dirección de correo electrónico o un número de teléfono que no pertenece a ningún usuario."
       },
+      recipient_address: {
+        label: "Dirección del destinatario",
+        help: "La dirección de correo electrónico o el número de teléfono al que se envía la entrega. Vacío cuando el destinatario es un usuario (calculado al leer)."
+      },
       channel: {
         label: "Canal"
       },

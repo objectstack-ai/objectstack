@@ -56,6 +56,7 @@ import {
   divergingHookPayloadKeys,
   MultiUpdateHookKeyDivergenceError,
 } from './multi-update-hook-key-divergence.js';
+import { markHookSavepoints, type OwnWriteUnit } from './hook-write-unit.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -70,6 +71,7 @@ export interface HookDispatchHost {
   readonly _registry: ObjectQL['_registry'];
   triggerHooks: ObjectQL['triggerHooks'];
   transaction: ObjectQL['transaction'];
+  readonly txStore: ObjectQL['txStore'];
 }
 
 /**
@@ -78,13 +80,19 @@ export interface HookDispatchHost {
  * the middleware chain (#35142, #35167) — so the chain, the authorization gate
  * included, runs before the unit opens and after it closes, and the `before*`
  * hooks' `ctx.api` writes, the row and the `after*` chain run inside it.
+ *
+ * [#44854] In a unit a hook asked for (`kind` is `'required'`) every hook body
+ * runs in a savepoint. Only a unit this call opened is marked so: one a
+ * middleware opened in between is joined and stays its own.
  */
 export async function inAfterAbortUnit<T>(
-  this: Pick<HookDispatchHost, 'transaction'>,
+  this: Pick<HookDispatchHost, 'transaction' | 'txStore'>,
   write: () => Promise<T>,
+  kind?: OwnWriteUnit,
 ): Promise<T> {
   let written: SummaryRecomputeError | undefined;
-  const result = await this.transaction(async () => {
+  const result = await this.transaction(async (_ctx, unit) => {
+    if (kind === 'required' && unit.owned) markHookSavepoints(this.txStore);
     try {
       return await write();
     } catch (e) {
@@ -92,7 +100,7 @@ export async function inAfterAbortUnit<T>(
       written = e;
       return undefined as T;
     }
-  });
+  }, undefined, kind === 'required' ? { require: true } : undefined);
   if (written) throw written;
   return result;
 }

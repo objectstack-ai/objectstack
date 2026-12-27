@@ -136,6 +136,8 @@ export const de: TranslationData = {
         nav_search_terms: { label: 'Suchbegriffe' },
         nav_settings_lifecycle: { label: 'Datenaufbewahrung', keywords: ['Datenlebenszyklus'] },
         nav_recycle_bin: { label: 'Papierkorb' },
+        nav_job_runs: { label: 'Jobausführungen' },
+        nav_settings_failing_jobs: { label: 'Fehlschlagende Jobs' },
         nav_public_forms: { label: 'Öffentliche Formulare' },
         nav_notification_preferences: { label: 'Benachrichtigungseinstellungen' },
         nav_notification_templates: { label: 'Benachrichtigungsvorlagen' },
@@ -205,6 +207,11 @@ export const de: TranslationData = {
     // objectstack#40333 — the deployment's organization customization package
     // (ADR-0146 D3), where Setup's positions and permission sets are saved.
     'com.objectstack.organization-customization': { name: 'Organisationsanpassungen' },
+  },
+
+  books: {
+    setup_manual: { label: 'Setup-Handbuch', groups: { all: { label: 'Dokumentation' } } },
+    studio_manual: { label: 'App-Studio-Handbuch', groups: { all: { label: 'Dokumentation' } } },
   },
 
   dashboards: {

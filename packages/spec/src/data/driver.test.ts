@@ -83,6 +83,10 @@ const RETIRED_BITS = [
  * [#44542] `shortTransactions` is the latest: `beginShortTransaction` is there
  * whether or not a database is switched on for it, so its presence cannot say.
  * The engine's save doors read it through `driverSupportsShortTransactions`.
+ *
+ * `skipLockedRows` follows it, for a caller of the driver's own `find()`. The
+ * engine's driver-option hop (`buildDriverOptions`) passes the request on to no
+ * driver, and reads the bit to say whether the driver could have kept it.
  */
 const LIVE_BITS = [
   'queryDateGranularity',
@@ -92,6 +96,7 @@ const LIVE_BITS = [
   'shortTransactions',
   'aggregationFilter',
   'lockRows',
+  'skipLockedRows',
   'atomicIncrement',
   'zonedDateBucketing',
   'readableIdsLeaf',
@@ -107,6 +112,7 @@ describe('DriverCapabilitiesSchema', () => {
       transactionsUnsupported: true,
       aggregationFilter: true,
       lockRows: true,
+      skipLockedRows: true,
       atomicIncrement: true,
       zonedDateBucketing: true,
       readableIdsLeaf: true,
@@ -130,6 +136,8 @@ describe('DriverCapabilitiesSchema', () => {
     expect(parsed).not.toHaveProperty('aggregationFilter');
     // Absent = the engine sends no lock request with a predicate delete's read.
     expect(parsed).not.toHaveProperty('lockRows');
+    // Absent = a direct caller must not send the request: the driver does not know it.
+    expect(parsed).not.toHaveProperty('skipLockedRows');
     // [#33697] Absent = the engine buckets a non-UTC zone in memory, as before the bit.
     expect(parsed).not.toHaveProperty('zonedDateBucketing');
     // [#33876] Absent = no semi-join leaf: the engine refuses a nested-relation
@@ -146,6 +154,10 @@ describe('DriverCapabilitiesSchema', () => {
 
   it('refuses a non-boolean lockRows', () => {
     expect(DriverCapabilitiesSchema.safeParse({ lockRows: 'yes' }).success).toBe(false);
+  });
+
+  it('refuses a non-boolean skipLockedRows', () => {
+    expect(DriverCapabilitiesSchema.safeParse({ skipLockedRows: 'yes' }).success).toBe(false);
   });
 
   it('refuses a non-boolean zonedDateBucketing', () => {
@@ -557,5 +569,18 @@ describe('DriverOptions.lockRows', () => {
 
   it('refuses a non-boolean lockRows', () => {
     expect(DriverOptionsSchema.safeParse({ lockRows: 'yes' }).success).toBe(false);
+  });
+});
+
+// `DriverOptions.skipLockedRows` — what a locked read does with a row another
+// transaction holds. The schema judges the value only: the pairing with
+// `lockRows` is refused where the transaction is known, in the driver.
+describe('DriverOptions.skipLockedRows', () => {
+  it('keeps a boolean skipLockedRows beside lockRows', () => {
+    expect(DriverOptionsSchema.parse({ lockRows: true, skipLockedRows: true })).toEqual({ lockRows: true, skipLockedRows: true });
+  });
+
+  it('refuses a non-boolean skipLockedRows', () => {
+    expect(DriverOptionsSchema.safeParse({ skipLockedRows: 'yes' }).success).toBe(false);
   });
 });

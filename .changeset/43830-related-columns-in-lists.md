@@ -23,6 +23,6 @@ A list view that names a field of a related record as a column (`account.industr
 - **Phone cards, and the compact and short lists of a page block**, draw the column too. On a phone card a related number or amount stands under its label, and never in the card's amount slot, which stays the record's own.
 - **Refresh**: saving the related record in the console reads the list again in place.
 
-A column whose related field no longer exists draws empty cells. An export leaves such a column out and names it, as it does the columns the reader may not export; every other related column is in the file under its own header (#43831).
+An export leaves out a column whose related field no longer exists and names it where the list draws it, as it does the columns the reader may not export; every other related column is in the file under its own header (#43831).
 
 New for hosts: `TableColumn` takes `cellValue`, a reader for a value that does not stand on the row under `accessorKey`, and `sortDisabledReason`. `useDataInvalidation` takes a list of object names. `@object-ui/core` exports `readRelatedCell` and `relatedColumnTargets`, and `RelatedColumn` carries `target`. `@object-ui/plugin-grid` exports `useRelatedColumns`, `RelatedColumnCell`, `relatedCellValue` and `relatedRecordRefused`.

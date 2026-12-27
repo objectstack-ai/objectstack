@@ -287,7 +287,7 @@ export function ErrorBanner({
           </div>
         </div>
         {expanded && details ? (
-          <pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap break-words rounded border bg-background px-2 py-1 font-mono text-[11px] leading-snug text-muted-foreground">
+          <pre dir="auto" className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap break-words rounded border bg-background px-2 py-1 font-mono text-[11px] leading-snug text-muted-foreground">
             {details}
           </pre>
         ) : null}

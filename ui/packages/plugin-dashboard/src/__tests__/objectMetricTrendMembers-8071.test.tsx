@@ -238,7 +238,7 @@ describe('object-metric — the `trend` member shape (objectui#8071)', () => {
 
     // The derived badge, all three members: 120 vs 100 is +20% and up.
     expect(await screen.findByText('20%')).toBeTruthy();
-    expect(await screen.findByText(/vs last year/i)).toBeTruthy();
+    expect(await screen.findByText(/vs previous year/i)).toBeTruthy();
     expect(glyphsIn(container)).toEqual(['up']);
 
     // And NOT a merge: every member of the authored badge is gone.

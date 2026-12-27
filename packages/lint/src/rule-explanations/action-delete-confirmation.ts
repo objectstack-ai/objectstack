@@ -17,6 +17,12 @@ export const ACTION_DELETE_UNCONFIRMED_EXPLANATION: RuleExplanation = {
       'action the server can run (a script with a body or a target, a flow, an api action on this origin, ' +
       '`operation: \'update\'`). Deletes: its script body calls `delete` or `deleteMany` on ' +
       '`ctx.api.object(…)`, it is an `api` action with `method: \'DELETE\'`, or it declares `mode: \'delete\'`.',
+    'A tool record opens the action it binds (`binding.type: \'action\'`) as well, with no `ai.exposed` on the ' +
+      'action. The tool-record door then holds the call for a person when the record declares ' +
+      '`requiresConfirmation: true` or the action `ai.requiresConfirmation: true`, so the rule reports a record ' +
+      'that binds a deleting action of its own package where neither does, and names the record. An action that ' +
+      'is also `ai.exposed` is reported once, at the action. A record in an app\'s customization package on an ' +
+      'action the base app does not expose is not reported: every call of it is confirmed.',
     'It does not cover a cancel, a void or a close by status change: whether that can be taken back is ' +
       'something only the app\'s author knows, so set `ai.requiresConfirmation: true` on those yourself. It ' +
       'does not read a flow the action starts, an endpoint that deletes on a `POST`, or a named handler ' +
@@ -28,6 +34,7 @@ export const ACTION_DELETE_UNCONFIRMED_EXPLANATION: RuleExplanation = {
     'A warning, never an error: it blocks no save, publish or build. When the action is safe without a ' +
       'person, write `ai.requiresConfirmation: false`; the finding then drops to an info note, which ' +
       '`os validate --strict` does not fail on. It runs on `os validate`, `os build` and `os lint`, and when ' +
-      'an action, or an object that carries it, is published or its draft is judged.',
+      'an action, or an object that carries it, is published or its draft is judged. Those writes carry no tool ' +
+      'records, and a tool record\'s own save does not run it, so a binding is judged by the three commands only.',
   ],
 };

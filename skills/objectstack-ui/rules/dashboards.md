@@ -20,7 +20,7 @@ A widget's `type` is its **chart type** (`ChartTypeSchema`; defaults to
 
 | Family | `type` values |
 |:--|:--|
-| Single value | `metric`, `kpi`, `gauge`, `solid-gauge`, `bullet` (all render the number today; gauge variants gain a dial when a gauge renderer lands) |
+| Single value | `metric` or `kpi`. Not `gauge`, `solid-gauge`, `bullet`: accepted for stored dashboards, but each draws the same plain number, no dial |
 | Comparison | `bar`, `horizontal-bar`, `column` |
 | Trend | `line`, `area` |
 | Mixed | `combo` (bar/line/area on shared dual axes) |
@@ -29,6 +29,12 @@ A widget's `type` is its **chart type** (`ChartTypeSchema`; defaults to
 | Composition | `treemap`, `sankey` |
 | Advanced | `radar` |
 | Tabular | `table`, `pivot` |
+
+A list or chart with no rows says "Nothing to show". Where empty has a meaning (a list of
+exceptions: all is well), declare `emptyState: { title, message, icon, link }`, a list
+view's shape, each part optional. Refused where one number is drawn (no records is 0): a
+single-value type, or no `dimensions`, unless a `table`, a `pivot` or a bar, line, area or
+combo chart draws two or more `values`.
 
 ### Dataset-Bound Widgets
 
@@ -94,8 +100,7 @@ Standardized answers to the recurring ambiguous cases:
   arithmetic over measures → a **derived measure**; time between two
   `datetime` fields of a record → a **`duration` measure**
   (`{ name: 'avg_days_to_close', aggregate: 'avg', duration: { from:
-  'created_at', to: 'closed_at', unit: 'days' } }`); CASE / bins /
-  `revenue*0.8` / computed dimensions → **not** a dataset.
+  'created_at', to: 'closed_at', unit: 'days' } }`).
 - **Total over a computed value.** `sum`/`avg`/`min`/`max` need a STORED numeric
   or boolean field (`percent` not under `sum`; `min`/`max` also dates); a `formula`
   has no column: refused whatever its `returnType` says. Make it a field of its
@@ -111,16 +116,19 @@ Standardized answers to the recurring ambiguous cases:
   `{ tags: { $contains: 'urgent' } }`, or a single-value axis.
 - **Filter by a parent's attribute** → a **dimension** (guaranteed to join); a
   lookup-path *filter* is not a reliable analytics-path construct.
+- **Filter on a `formula` field** → refused at validate, build and publish in a
+  dataset's, measure's or widget's `filter`, a dashboard filter's effective field and
+  a report's `runtimeFilter` (`…-filter-field-virtual`): no stored column. Filter
+  on the stored fields it reads.
 - **A dashboard filter driving several charts** → **not** a dataset: `globalFilters`
-  + per-widget `filterBindings` (below); a parameter that **reshapes**
-  grain/window/join is beyond the envelope.
+  + per-widget `filterBindings` (below).
 
 **Level B — naming is governance, not expressibility.** An inline dataset draft
 (Studio Live Canvas) and a saved named dataset have **identical** expressibility;
 naming one is a reuse/governance call (canonical/shared metric, RLS, shared
 labels/formats → `defineDataset`). Level B only surfaces in Studio previews
 and hand-coded react-page `<ObjectChart>` blocks (a single-object inline
-`aggregate`, no dataset binding).
+`aggregate`, or a named `dataset`).
 
 - **The two paths key their result rows differently — this is the #1 way a
   chart renders blank.** A DATASET returns rows keyed by the declared measure
@@ -232,48 +240,29 @@ query against a shifted time window.
 
 | Key | Value | Behaviour |
 |:--|:--|:--|
-| `kind` | `'previousPeriod'` | The equal-length window immediately before the resolved one. |
+| `kind` | `'previousPeriod'` | The window just before the resolved one. Whole calendar months (a month, a quarter, a year) compare with as many months before: March with all of February. Any other window, with as many days before. A day the earlier window lacks shows no comparison. |
 | `kind` | `'previousYear'` | The same window shifted back one calendar year. |
-| `dimension` | dimension name, **optional** | Which time dimension's window to shift. Omit it when the selection dates exactly one — the executor resolves it. With zero or several it errors, naming the candidates; it never guesses: `{ kind: 'previousYear', dimension: 'close_date' }`. |
+| `dimension` | dimension name, **optional** | Which time dimension's window to shift. Omit it when the selection dates exactly one. With zero or several it errors, naming the candidates: `{ kind: 'previousYear', dimension: 'close_date' }`. |
 
-* **Metric widgets** — a delta arrow plus a trend label from the kind (`vs
-  previous period`). Its colour follows `polarity` (the measure's; an inline
-  `object-metric` declares its own): `'lower'` (turnaround, cost) draws a rise
-  red, `'neutral'` uncoloured; undeclared = rise green. `compareTo` is the trend.
+* **Metric widgets** — a delta arrow plus a trend label naming the unit
+  (`vs previous month` / `quarter` / `year`, else `vs previous period`). Its
+  colour follows `polarity` (the measure's; an inline `object-metric` declares
+  its own): `'lower'` (turnaround, cost) draws a rise red, `'neutral'`
+  uncoloured; undeclared = rise green. `compareTo` is the trend.
 * **Cartesian charts** (`line` / `area` / `bar` / `horizontal-bar` /
-  `scatter`) — the comparison series is appended after the primary series
-  with `variant: 'comparison'`, muted per family (dashed `'4 4'` on
+  `scatter`) — the comparison series follows the primary with
+  `variant: 'comparison'`, muted per family (dashed `'4 4'` on
   line/area only; reduced opacity on all). That muting is the renderer's
   default; `chartConfig.colors` is the one palette channel that remains.
 * **Pie / donut / funnel** — `compareTo` is silently ignored.
-* **Requirements** — a comparison needs a **dated window** to shift. When the
-  selection carries no time dimension with a date range (no resolvable date
-  macro in the widget `filter`, no dashboard `dateRange`), the executor says so
-  rather than render an empty comparison column. The shifted query
-  reuses the original `filter` shape and replaces only the date-bound clauses.
+* **Requirements** — a comparison needs a **dated window** to shift. With none
+  (no resolvable date macro in the widget `filter`, no dashboard `dateRange`),
+  the executor says so. Only the date clauses of `filter` shift.
 * **Date key** — the window travels to the dataset query as a time dimension
   named after the date-range field (`dateRange.field`, default `created_at`),
   so the dataset must declare a date dimension with that name; else the query
-  is refused `400 INVALID_FIELD`, naming the remedy. For a related-record date
-  path, declare a date dimension over it (`field: 'account.signed_at'`)
-  under any name.
-
-<!-- os:check -->
-```typescript
-import type { DashboardWidget } from '@objectstack/spec/ui';
-
-const widgets: DashboardWidget[] = [
-// WoW delta; `done_count` counts `status: 'done'`
-{ id: 'done_this_week', type: 'metric', dataset: 'crm_task_metrics', values: ['done_count'],
-  filter: { owner_id: '{current_user_id}', completed_at: { $gte: '{week_start}' } },
-  compareTo: { kind: 'previousPeriod' } },
-
-// Bar — YoY overlay on a stable category set
-{ id: 'headcount_by_dept', type: 'bar', dataset: 'crm_employee_metrics',
-  dimensions: ['department'], values: ['headcount'],
-  compareTo: { kind: 'previousYear' } },
-];
-```
+  is refused `400 INVALID_FIELD`. For a related-record date path, declare a
+  date dimension over it (`field: 'account.signed_at'`) under any name.
 
 ### Server-side date bucketing — `dateGranularity` (ADR-0021)
 
@@ -350,7 +339,8 @@ const signedByMonth: DashboardWidget = { id: 'signed_by_month', type: 'line',
 * **Human labels are automatic** — the analytics layer formats the bucket value
   to the label above, and resolves `select`/`lookup` dimension values to their
   option label / related-record name. Measures carry their `label` + `format`
-  (e.g. `$0,0`) into KPIs and legends.
+  (e.g. `$0,0`) into KPIs and legends; decimals in brackets show only where the
+  number has them (`0,0.[00000]`: 12 reads `12`, 10.785 `10.785`).
 * **Combines with `compareTo`** — the comparison query is issued with the same
   granularity, so the muted overlay aligns bucket-for-bucket.
 
@@ -388,8 +378,7 @@ const options: DashboardWidget['options'] = { sortBy: 'revenue_sum', sortOrder: 
   scoped by the same drill filter. Today a relationship-path dimension
   (`account.industry`) gets the drawer only, no link.
 * **`metric` / `chart` widgets are not click-drillable** in the dataset form
-  (aggregate only; `compareTo` still applies). Use a
-  `table` / `pivot` widget for the detail.
+  (aggregate only; `compareTo` still applies).
 
 **Reports drill the same way.** A `summary` / `matrix` report (`drilldown`
 defaults `true`) opens the identical drawer on row/cell click.
@@ -431,6 +420,9 @@ export const PipelineCoverageReport = defineReport({
 > matrix reads left-to-right in time with no `order` at all; list the `columns`
 > key first when the across-axis header sequence is what matters. A `joined`
 > report orders per block (`blocks[].order`), never on the container.
+> **`hideZeroRows: true`** leaves out the rows whose every number is 0, on the page and
+> in the export, never by a filter of your own; totals and subtotals do not change. A
+> `joined` report sets it per block, and it is refused beside `chart.showEmptyGroups`.
 > **`exportOptions`** declares the download, never who may download — that is the
 > base object's permission-set `allowExport`; a `joined` report takes neither
 > `dateRange` nor `exportOptions`.

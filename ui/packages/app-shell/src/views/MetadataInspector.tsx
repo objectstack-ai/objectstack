@@ -75,7 +75,7 @@ export function MetadataPanel({ sections, open }: Omit<MetadataInspectorProps, '
   };
 
   return (
-    <div className="w-80 border-l bg-background p-0 overflow-hidden flex flex-col shrink-0 z-20 transition-all">
+    <div className="w-80 border-s bg-background p-0 overflow-hidden flex flex-col shrink-0 z-20 transition-all">
       <div className="px-4 py-3 border-b bg-muted/5 flex items-center justify-between">
         <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t('layout.metadata.panelTitle')}</span>
         <span className="text-[10px] text-muted-foreground/60">{t('layout.metadata.jsonBadge')}</span>
@@ -91,7 +91,7 @@ export function MetadataPanel({ sections, open }: Omit<MetadataInspectorProps, '
               <div className="flex items-center justify-between px-4 py-3 hover:bg-muted/5 transition-colors">
                 <button type="button"
                   onClick={() => toggleSection(sectionId)}
-                  className="flex-1 flex items-center justify-between text-left"
+                  className="flex-1 flex items-center justify-between text-start"
                 >
                   <h4 className="text-xs font-semibold text-foreground">
                     {section.title}
@@ -117,7 +117,7 @@ export function MetadataPanel({ sections, open }: Omit<MetadataInspectorProps, '
               {isExpanded && (
                 <div className="px-4 pb-4">
                   <div className="relative rounded-md border border-border/50 bg-muted/5 overflow-hidden">
-                    <pre className="text-[11px] leading-relaxed p-3 overflow-auto max-h-96 font-mono text-foreground/90">
+                    <pre dir="ltr" className="text-[11px] leading-relaxed p-3 overflow-auto max-h-96 font-mono text-foreground/90">
                       {JSON.stringify(section.data, null, 2)}
                     </pre>
                   </div>

@@ -145,7 +145,7 @@ export function ObjectHooksPanel({
                 type="button"
                 onClick={() => setSelected(h.name ?? null)}
                 className={
-                  'flex w-full items-center gap-2 border-b px-3 py-2 text-left text-[12px] ' +
+                  'flex w-full items-center gap-2 border-b px-3 py-2 text-start text-[12px] ' +
                   (selected === h.name ? 'bg-muted' : 'hover:bg-muted/50')
                 }
               >
@@ -181,7 +181,7 @@ export function ObjectHooksPanel({
             </p>
             <details className="mt-1">
               <summary className="cursor-pointer select-none opacity-80">{t('engine.studio.refusal.details', locale)}</summary>
-              <pre className="mt-1 whitespace-pre-wrap break-words font-mono opacity-90">
+              <pre dir="auto" className="mt-1 whitespace-pre-wrap break-words font-mono opacity-90">
                 {formatMetadataError(refusedHooks.get(selected))}
               </pre>
             </details>

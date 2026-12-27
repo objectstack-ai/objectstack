@@ -2085,6 +2085,9 @@ export function GanttView({
     }
     if (idx < 0) return;
     const row = rows[idx];
+    // The key toward a row's end opens its group, the other one closes it.
+    const [openKey, closeKey] =
+      direction === 'rtl' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowRight', 'ArrowLeft'];
     if (e.key === 'Enter') {
       e.preventDefault();
       onTaskClick?.(row.task);
@@ -2093,14 +2096,14 @@ export function GanttView({
         e.preventDefault();
         onTaskDelete(row.task);
       }
-    } else if (e.key === 'ArrowRight' && row.hasChildren && collapsedIds.has(String(row.task.id))) {
+    } else if (e.key === openKey && row.hasChildren && collapsedIds.has(String(row.task.id))) {
       e.preventDefault();
       toggleCollapsed(row.task.id);
-    } else if (e.key === 'ArrowLeft' && row.hasChildren && !collapsedIds.has(String(row.task.id))) {
+    } else if (e.key === closeKey && row.hasChildren && !collapsedIds.has(String(row.task.id))) {
       e.preventDefault();
       toggleCollapsed(row.task.id);
     }
-  }, [rows, selectedTaskId, onTaskClick, onTaskDelete, collapsedIds, toggleCollapsed, rowHeight, undo, redo]);
+  }, [rows, selectedTaskId, onTaskClick, onTaskDelete, collapsedIds, toggleCollapsed, rowHeight, undo, redo, direction]);
 
   // Calculate timeline range
   const timelineRange = React.useMemo(() => {
@@ -3838,7 +3841,7 @@ export function GanttView({
         {!taskListCollapsed && taskListWidth > 0 && (
           <div
             className="absolute top-0 bottom-0 z-30 group/splitter"
-            style={{ left: taskListWidth - 3, width: 7, cursor: 'col-resize' }}
+            style={{ insetInlineStart: taskListWidth - 3, width: 7, cursor: 'col-resize' }}
             data-testid="gantt-list-resize"
             role="separator"
             aria-orientation="vertical"
@@ -3847,9 +3850,11 @@ export function GanttView({
               e.preventDefault();
               const startX = e.clientX;
               const startW = taskListWidth;
+              // The list starts the row, so it widens to the left in a right-to-left page.
+              const outward = getComputedStyle(e.currentTarget).direction === 'rtl' ? -1 : 1;
               const maxW = Math.max(TASK_LIST_MIN_W, effectiveWidth - 200);
               const onMove = (ev: PointerEvent) => {
-                const next = Math.max(TASK_LIST_MIN_W, Math.min(startW + (ev.clientX - startX), maxW));
+                const next = Math.max(TASK_LIST_MIN_W, Math.min(startW + outward * (ev.clientX - startX), maxW));
                 setTaskListWidthOverride(next);
               };
               const onUp = () => {

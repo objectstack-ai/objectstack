@@ -101,7 +101,7 @@ export function RefusalMessage({
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="mt-2 flex items-start gap-1 rounded border border-destructive/30 bg-background/60 p-2">
-          <pre
+          <pre dir="auto"
             data-testid="refusal-detail"
             className="min-w-0 flex-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs select-text"
           >

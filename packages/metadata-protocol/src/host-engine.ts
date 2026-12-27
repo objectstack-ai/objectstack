@@ -57,6 +57,15 @@ export interface MetadataHostEngine extends IDataEngine {
    */
   assertNoInternalFieldEvaluated?: IObjectQLEngine['assertNoInternalFieldEvaluated'];
   /**
+   * Why the engine does not compute a roll-up, or `undefined`
+   * (`@objectstack/objectql`'s `summary-read-guard.ts`), with `declared` in
+   * place of what is registered. Declared explicitly for the reason
+   * `transaction` is; optional because a host may be a test double or a
+   * metadata-only store, which computes none: see `summaryReadSaveRefusal`.
+   */
+  summaryReadRefusal?(parent: string, field: string, operations: unknown, declared?: ReadonlyMap<string, unknown>):
+    { readonly key: 'relationshipField' | 'field' | 'filter'; readonly object: string; readonly field?: string; readonly withheld?: boolean; readonly message: string } | undefined;
+  /**
    * [#32527] The engine's capture of an object's stored computed fields
    * before a door makes a change to it live, and the fill that change owes
    * (`@objectstack/objectql`'s `captureStoredExpressions`). Declared

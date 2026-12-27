@@ -23,6 +23,7 @@
  */
 
 import React from 'react';
+import { useRecordContext } from './RecordContext.js';
 import { useReportRecordChanges } from './RecordChangesContext.js';
 
 /**
@@ -309,6 +310,30 @@ export interface InlineEditContextValue {
 
 const InlineEditContext = React.createContext<InlineEditContextValue | null>(null);
 
+const isEmptyValue = (value: unknown): boolean => value === null || value === undefined || value === '';
+
+function sameStoredValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b) || (isEmptyValue(a) && isEmptyValue(b))) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether an inline-edit draft holds anything the stored record does not: a
+ * value typed back to the stored one is no change (objectstack#45197). With no
+ * stored record to compare with, any draft is one.
+ */
+export function draftHoldsChanges(
+  draft: Readonly<Record<string, unknown>>,
+  stored: Readonly<Record<string, unknown>> | null | undefined,
+): boolean {
+  return Object.keys(draft).some((field) => !stored || !sameStoredValue(draft[field], stored[field]));
+}
+
 export interface InlineEditProviderProps {
   /**
    * Whether inline editing is allowed (object-lifecycle + permission gate).
@@ -363,6 +388,13 @@ export interface InlineEditProviderProps {
   approvalTagDrawnByHost?: boolean;
   /** Optional human-readable lock reason, surfaced as the band tooltip. */
   lockedReason?: string;
+  /**
+   * The stored record this session edits (objectstack#45197): a draft value
+   * equal to its own is no unsaved change. Omitted ⇒ the record context around
+   * the provider. A session for another record than that one must name its own,
+   * as an overlay over a record page does.
+   */
+  record?: Readonly<Record<string, unknown>> | null;
   children: React.ReactNode;
 }
 
@@ -376,6 +408,7 @@ export const InlineEditProvider: React.FC<InlineEditProviderProps> = ({
   approvalRecallDrawnByHost = false,
   approvalTagDrawnByHost = false,
   lockedReason,
+  record,
   children,
 }) => {
   // A locked record always has an approval running; the converse is what
@@ -394,8 +427,11 @@ export const InlineEditProvider: React.FC<InlineEditProviderProps> = ({
   const [error, setError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string> | null>(null);
   // The page's record actions wait for this session's draft and its save
-  // (objectstack#44855). No `discard`: the page asks for this session itself.
-  useReportRecordChanges({ unsaved: Object.keys(draft).length > 0, saving });
+  // (objectstack#44855), and leaving the page asks for it. No `discard`: ending
+  // the session is its owner's, by Cancel, Esc or the page's Edit.
+  const around = useRecordContext()?.data as Record<string, unknown> | null | undefined;
+  const stored = record === undefined ? around : record;
+  useReportRecordChanges({ unsaved: draftHoldsChanges(draft, stored), saving });
 
   const enter = React.useCallback(
     (field?: string) => {

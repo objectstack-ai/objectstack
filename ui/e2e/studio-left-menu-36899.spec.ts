@@ -22,6 +22,9 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * groups out of sight, opened by a click, and still open after a reload under
  * its own cookie (`studio_menu_advanced`), the collapse cookie untouched.
  *
+ * objectstack#44350 — the rows' height: 44 px in the phone drawer, where a
+ * finger opens them, and 28 px docked.
+ *
  * REAL: `StudioMenuProvider`, `StudioMenuTrigger`, `StudioMenu` and everything
  * they import (the sidebar primitive, the menu model, the i18n), bundled by
  * Vite from source, and the real Tailwind theme compiled for the classes on
@@ -35,6 +38,8 @@ const source = (rel: string) => path.join(REPO_ROOT, rel);
 
 const MENU = source('packages/app-shell/src/views/studio-design/StudioMenu.tsx');
 const THEME_CSS = source('packages/components/src/index.css');
+/** The 28 px row of a docked sidebar, imported by the Console after the theme. */
+const SIDEBAR_FIXES = readFileSync(source('packages/components/src/sidebar-fixes.css'), 'utf8');
 const ORIGIN = 'http://studio-menu.test';
 const ENTRY = '\0studio-left-menu:entry';
 const METADATA_STUB = '\0studio-left-menu:useMetadata';
@@ -153,7 +158,7 @@ async function open(page: Page, width: number): Promise<void> {
       // utf-8 named: the bundle inlines the non-ASCII pinyin dictionary, which a
       // charset-less response would decode as windows-1252.
       contentType: 'text/html; charset=utf-8',
-      body: `<!doctype html><html><head><style>html,body{margin:0}</style><style>${css}</style></head><body><div id="root"></div><script type="module">${bundle}</script></body></html>`,
+      body: `<!doctype html><html><head><style>html,body{margin:0}</style><style>${css}</style><style>${SIDEBAR_FIXES}</style></head><body><div id="root"></div><script type="module">${bundle}</script></body></html>`,
     }),
   );
   await page.goto(`${ORIGIN}/`);
@@ -166,6 +171,11 @@ const rect = (page: Page, selector: string) =>
     const r = el.getBoundingClientRect();
     return { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) };
   });
+/** Every distinct height of the menu's rows (each entry, the 「高级」 button), whatever the drawer's slide-in has reached. */
+const rowHeights = (page: Page) =>
+  page
+    .locator('[data-testid="studio-menu"] [data-testid^="studio-menu-entry-"], [data-testid="studio-menu-advanced-toggle"]')
+    .evaluateAll((rows) => ({ rows: rows.length, heights: [...new Set(rows.map((el) => el.getBoundingClientRect().height))] }));
 /** The docked panel (the sidebar primitive's inner box, which fills its fixed container). */
 const PANEL = '[data-side="left"][data-state] [data-sidebar="sidebar"]';
 
@@ -283,5 +293,21 @@ test.describe('Studio left menu (objectstack#36899)', () => {
     await testInfo.attach('narrow', { body: await page.screenshot(), contentType: 'image/png' });
     await drawer.getByTestId('studio-menu-entry-type:flow').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  // objectstack#44350 — the height is a class that has to win over the primitive's own `h-8`.
+  test('rows: 44 px high in the phone drawer, 28 px docked', async ({ page }) => {
+    for (const { width, height } of [{ width: 767, height: 44 }, { width: 390, height: 44 }, { width: 768, height: 28 }]) {
+      await open(page, width);
+      if (height === 44) await page.getByTestId('studio-menu-toggle').click();
+      const fold = page.getByTestId('studio-menu-advanced-toggle');
+      await expect(fold).toBeVisible();
+      if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.click();
+      await expect(page.getByTestId('studio-menu-entry-allTypes')).toBeVisible();
+      const read = await rowHeights(page);
+      // The overview, the three served types, and the fold's own rows.
+      expect(read.rows, `${width}px`).toBeGreaterThan(5);
+      expect(read.heights, `${width}px`).toEqual([height]);
+    }
   });
 });

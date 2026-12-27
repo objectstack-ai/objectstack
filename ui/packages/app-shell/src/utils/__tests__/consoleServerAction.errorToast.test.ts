@@ -122,7 +122,7 @@ describe('objectui#9151 — a refused script action reaches the toast sink', () 
     // The POST really happened — this is the chain, not a short circuit.
     expect(fetchDouble).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ success: false, error: REFUSAL });
-    expect(toasts).toEqual([{ message: REFUSAL, options: { type: 'error', duration: undefined } }]);
+    expect(toasts).toEqual([{ message: REFUSAL, options: { type: 'error', duration: Infinity } }]);
   });
 
   it('LIT CONTROL — 400 with the same body produces the same toast (the path never reads status)', async () => {
@@ -132,7 +132,7 @@ describe('objectui#9151 — a refused script action reaches the toast sink', () 
 
     await runner.execute(submitContract());
 
-    expect(toasts).toEqual([{ message: REFUSAL, options: { type: 'error', duration: undefined } }]);
+    expect(toasts).toEqual([{ message: REFUSAL, options: { type: 'error', duration: Infinity } }]);
   });
 
   it('LIT CONTROL — a 200 success toasts green, so an empty error list is never the sink being dead', async () => {
@@ -152,7 +152,7 @@ describe('objectui#9151 — a refused script action reaches the toast sink', () 
 
     expect(result.success).toBe(false);
     expect(toasts).toHaveLength(1);
-    expect(toasts[0].options).toEqual({ type: 'error', duration: undefined });
+    expect(toasts[0].options).toEqual({ type: 'error', duration: Infinity });
     expect(String(toasts[0].message)).toBe('Action "submit_contract" failed (HTTP 500)');
   });
 });

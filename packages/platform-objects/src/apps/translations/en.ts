@@ -177,6 +177,8 @@ export const en: TranslationData = {
         nav_search_terms: { label: 'Search Terms' },
         nav_settings_lifecycle: { label: 'Data Retention' },
         nav_recycle_bin: { label: 'Recycle Bin' },
+        nav_job_runs: { label: 'Job Runs' },
+        nav_settings_failing_jobs: { label: 'Failing Jobs' },
         nav_public_forms: { label: 'Public Forms' },
         // Notifications (contributed by @objectstack/service-messaging)
         nav_notification_preferences: { label: 'Notification Preferences' },
@@ -264,6 +266,13 @@ export const en: TranslationData = {
     // objectstack#40333 — the deployment's organization customization package
     // (ADR-0146 D3), where Setup's positions and permission sets are saved.
     'com.objectstack.organization-customization': { name: 'Organization customization' },
+  },
+
+  // The two built-in manuals. The books are titled with the app's bare name; the
+  // documentation page lists them under the app, so here each says it is a manual.
+  books: {
+    setup_manual: { label: 'Setup Manual', groups: { all: { label: 'Documentation' } } },
+    studio_manual: { label: 'App Studio Manual', groups: { all: { label: 'Documentation' } } },
   },
 
   dashboards: {

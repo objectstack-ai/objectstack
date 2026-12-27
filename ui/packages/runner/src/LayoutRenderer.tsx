@@ -162,7 +162,7 @@ export const LayoutRenderer = ({ app, children, currentPath, onNavigate }: Layou
       {layout === 'sidebar' && (
         <aside 
             className={`
-                shrink-0 border-r bg-background hidden md:flex flex-col h-screen sticky top-0 z-30 transition-all duration-300 ease-in-out
+                shrink-0 border-e bg-background hidden md:flex flex-col h-screen sticky top-0 z-30 transition-all duration-300 ease-in-out
                 ${isSidbarOpen ? 'w-64' : 'w-[70px]'}
             `}
         >

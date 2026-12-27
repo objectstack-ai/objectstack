@@ -674,7 +674,7 @@ export const DashboardGridLayout: React.FC<DashboardGridLayoutProps> = ({
                 {isSelfContained ? (
                   <div className="h-full w-full relative">
                     {editMode && (
-                      <div className="drag-handle absolute top-2 right-2 z-10 cursor-move p-1 bg-background/80 rounded border border-border">
+                      <div className="drag-handle absolute top-2 end-2 z-10 cursor-move p-1 bg-background/80 rounded border border-border">
                         <GripVertical className="h-4 w-4" />
                       </div>
                     )}
@@ -688,7 +688,7 @@ export const DashboardGridLayout: React.FC<DashboardGridLayoutProps> = ({
                     datasetMetric && "relative"
                   )}>
                     {datasetMetric && editMode && (
-                      <div className="drag-handle absolute top-2 right-2 z-10 cursor-move p-1 bg-background/80 rounded border border-border">
+                      <div className="drag-handle absolute top-2 end-2 z-10 cursor-move p-1 bg-background/80 rounded border border-border">
                         <GripVertical className="h-4 w-4" />
                       </div>
                     )}
@@ -705,7 +705,7 @@ export const DashboardGridLayout: React.FC<DashboardGridLayoutProps> = ({
                       </CardHeader>
                     )}
                     <CardContent className="p-0 h-full">
-                      <div className={cn("h-full w-full overflow-auto p-4", datasetMetric && editMode && "pr-10")}>
+                      <div className={cn("h-full w-full overflow-auto p-4", datasetMetric && editMode && "pe-10")}>
                         {/*
                           The fork itself, mirroring `DashboardRenderer`'s.
                           The widget arm is passed whole: DatasetWidget reads

@@ -76,6 +76,7 @@ import { packageDependencyClosure, type PackageClosureRegistry } from '@objectst
 import { hasPlatformObjectPrefix, isPlatformProvidedObjectName } from '@objectstack/spec/system';
 import { closureDependencyRemedy, packagesOf, recordsOf, suggestName } from './object-graph.js';
 import { walkPageComponents, type AnyRec } from './page-walk.js';
+import { withoutTopLevelContext } from './top-level-context.js';
 import {
   blockObjectBinding,
   COMPONENT_FIELD_SPECS,
@@ -268,7 +269,9 @@ function commandLineJudge(stack: AnyRec) {
   }
   const resolves = new Set<string>();
   for (const obj of recordsOf(stack.objects)) if (strName(obj.name)) resolves.add(obj.name as string);
-  const universe = resolves.size + holders.size;
+  // [#45158] An object only the top level declares resolves a name and is no universe of its own.
+  const universe = resolves.size + packagesOf(withoutTopLevelContext(stack))
+    .reduce((count, { manifest }) => count + (isRec(manifest) ? recordsOf(manifest.objects).length : 0), 0);
   for (const ext of recordsOf(stack.objectExtensions)) if (strName(ext.extend)) resolves.add(ext.extend as string);
 
   const byId = new Map(bodies.flatMap((body) => (strName(body.id) ? [[body.id as string, { manifest: body }] as const] : [])));

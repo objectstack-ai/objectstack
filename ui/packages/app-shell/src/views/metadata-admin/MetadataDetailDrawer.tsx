@@ -30,6 +30,7 @@ import {
 import { MetadataResourceEditPage } from './ResourceEditPage.js';
 import { EmbeddedItemEditor } from './EmbeddedItemEditor.js';
 import type { RelatedTarget } from './RelatedPanel.js';
+import { t, useMetadataLocale } from './i18n.js';
 
 export interface MetadataDetailDrawerProps {
   /** When non-null, drawer is open and shows this target. */
@@ -57,6 +58,7 @@ export function MetadataDetailDrawer({
   parentReadOnlyReason,
 }: MetadataDetailDrawerProps) {
   const navigate = useNavigate();
+  const locale = useMetadataLocale();
 
   const isMetadata = target?.kind === 'metadata';
   const isEmbedded = target?.kind === 'embedded';
@@ -103,17 +105,17 @@ export function MetadataDetailDrawer({
                     );
                     onClose();
                   }}
-                  title="Open in full page"
+                  title={t('engine.detailDrawer.openFull', locale)}
                 >
                   <ExternalLink className="h-3.5 w-3.5 me-1" />
-                  Open full page
+                  {t('engine.detailDrawer.openFull', locale)}
                 </Button>
               )}
             </div>
           </div>
           {parentContext && (
             <SheetDescription className="text-xs">
-              {isEmbedded ? 'Embedded in ' : 'Related to '}
+              {t(isEmbedded ? 'engine.detailDrawer.embeddedIn' : 'engine.detailDrawer.relatedTo', locale)}{' '}
               <span className="font-mono">
                 {parentContext.type}/{parentContext.name}
               </span>

@@ -193,7 +193,7 @@ export async function fetchListedPackageIds(): Promise<ReadonlySet<string>> {
  * serves it (`fetchListedPackageSummaries`, `packageSummaryRead.ts`): what a
  * page reads that needs no whole manifest. `manifest` has the summary's own
  * members and no other, so reading one the summary does not serve (its
- * `dependencies`, say) is a compile error rather than an `undefined`.
+ * `description`, say) is a compile error rather than an `undefined`.
  */
 export interface ListedPackageSummary {
   id: string;
@@ -202,15 +202,6 @@ export interface ListedPackageSummary {
   manifest: Readonly<Partial<PackageSummaryManifest>>;
   /** objectstack#40333 — the row's served `admittedTypes` ({@link PkgEntry.admittedTypes}); absent on a package that restricts no type. */
   admittedTypes?: readonly string[];
-}
-
-/**
- * [objectstack#28240] One row of `GET /api/v1/packages` as the package-closure
- * walk reads it: the manifest whole (its `dependencies` are what the walk
- * follows), plus the name and writability the object picker shows beside it.
- */
-export interface ListedPackageManifest extends ListedPackageSummary {
-  manifest: ListedPackageSummary['manifest'] & Record<string, unknown>;
   /**
    * objectstack#37454 — the row's `enabled`, as served (the installed
    * package's switch, turned in Setup → Packages); absent when the row
@@ -220,6 +211,15 @@ export interface ListedPackageManifest extends ListedPackageSummary {
   enabled?: boolean;
   /** objectstack#37454 — the row's served `source` (`code`, `marketplace`, `authored`), read as is; absent when not a string. */
   source?: string;
+}
+
+/**
+ * [objectstack#28240] One row of `GET /api/v1/packages` as the package-closure
+ * walk reads it: the manifest whole (its `dependencies` are what the walk
+ * follows), plus the name and writability the object picker shows beside it.
+ */
+export interface ListedPackageManifest extends ListedPackageSummary {
+  manifest: ListedPackageSummary['manifest'] & Record<string, unknown>;
 }
 
 /**
@@ -279,16 +279,21 @@ export function listedPackageEntry(
  * objectstack#43261 — every manifest whole, megabytes on a deployment with a
  * large app, and never revalidated. ⛔ A page that needs a package's name,
  * scope, namespace, version, `writable` or `admittedTypes` reads
- * `fetchListedPackageSummaries` (`packageSummaryRead.ts`). What is left here
- * needs a member the summary does not serve:
- *  - `manifest.dependencies`, the package walk: the object picker
- *    (`objectPickerClosure.ts`), a tool's binding targets
- *    (`ToolBindingFields.tsx`), an agent's skills (`agentSkillCatalog.ts`);
+ * `fetchListedPackageSummaries` (`packageSummaryRead.ts`). Two kinds of reader
+ * are left here. These need the manifest's `description` or the manifest whole,
+ * which the summary does not serve:
  *  - 概览, `StudioPackageOverviewPage.tsx`: `enabled`, `source`, and the
  *    manifest's `description` and `type`;
  *  - the Edit dialog of the package menu, `StudioPackageMenu.tsx`: the
  *    manifest it edits, read when the dialog opens;
- *  - a translation's page, `StudioTranslationTable.tsx`: `description`;
+ *  - a translation's page, `StudioTranslationTable.tsx`: `description`.
+ *
+ * These read a member the summary serves too since objectstack#44850, and have
+ * not moved to it:
+ *  - `manifest.dependencies`, the package walk: the object picker
+ *    (`objectPickerClosure.ts`), a tool's binding targets
+ *    (`ToolBindingFields.tsx`), an agent's skills (`agentSkillCatalog.ts`),
+ *    a refusal about another package's object (`OutsidePackageRemedy.tsx`);
  *  - the Access pages of a read-only package,
  *    `access/StudioAccessSetsSection.tsx`: `source`, which tells one declared
  *    in code from one installed.
@@ -828,7 +833,19 @@ export async function duplicatePackage(
     // to appear, and `error.code` was dropped too. One definition of the rule, in
     // {@link readEnvelopeFailureText}; leaving a copy of it a hundred lines
     // below the import is exactly the drift this extraction exists to stop.
-    throw new Error(readEnvelopeFailureText(payload) ?? `HTTP ${res.status}`);
+    //
+    // objectstack#44947 — the status and the envelope's `code` ride on the
+    // error, as `packageActions.tsx`'s `request` carries them, so the
+    // Duplicate dialog can say a taken copy ID (`409`, `422
+    // NAMESPACE_CONFLICT`) in the reader's language.
+    const err = new Error(readEnvelopeFailureText(payload) ?? `HTTP ${res.status}`) as Error & {
+      status: number;
+      code?: string;
+    };
+    err.status = res.status;
+    const code = (payload?.error as { code?: unknown } | undefined)?.code;
+    if (typeof code === 'string') err.code = code;
+    throw err;
   }
   const answer = payload?.data as DuplicatePackageResponse | undefined;
   if (!answer) throw new Error(`HTTP ${res.status}`);

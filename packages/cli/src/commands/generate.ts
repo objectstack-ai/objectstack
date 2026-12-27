@@ -1935,8 +1935,8 @@ export function generateTypesFromConfig(config: Record<string, unknown>): string
   const objects: Record<string, unknown>[] = [];
   // [#22288] Read off the folded stack: a multi-package `preserve` config
   // carries its objects in its package bodies and none at its top level, so
-  // this emitted nothing for such an app. A stack with no `packages[]` comes
-  // back by identity.
+  // this emitted nothing for such an app. The `objects` of a stack with no
+  // `packages[]` are its own.
   const stack = authoringRuleUnionStack(config) as any;
   const rawObjects = stack.objects ?? stack.data?.objects ?? {};
 
@@ -3731,18 +3731,29 @@ function fileReferenceVarcharChars(fieldType: string): number {
  * vocabulary.
  *
  * Spelled as the driver spells it, over the SAME spec predicate the driver
- * calls: `unique === 'organization' || isUniqueDeclared(unique)`. The disjunct
- * is the driver's SPELLING, kept so the mirror matches it character for
- * character — ⛔ not a scope this predicate adds on top of spec's. Measured
+ * calls: `unique === 'organization' || isCompanyScopedUnique(unique) ||
+ * isUniqueDeclared(unique)`. The first disjunct is the driver's SPELLING, kept
+ * so the mirror matches it character for character — ⛔ not a scope this
+ * predicate adds on top of spec's. Measured
  * against the built spec, `isUniqueDeclared('organization')` is already `true`
- * (`packages/spec/src/data/field.zod.ts` lists all three spellings), so the
- * disjunct is redundant today and BOTH halves are spec's. The driver's own
+ * (`packages/spec/src/data/field.zod.ts` lists all three spellings), so that
+ * disjunct is redundant today and the answer is spec's. The driver's own
  * comment still reads as though the word were accepted ahead of the spec
  * helper (ADR-0120 D1, driver first); that was true when it was written, it is
  * not now, and a mirror must not restate it in the present tense.
  */
 function isUniqueScopeDeclared(unique: unknown): boolean {
-  return unique === 'organization' || isUniqueDeclared(unique);
+  return unique === 'organization' || isCompanyScopedUnique(unique) || isUniqueDeclared(unique);
+}
+
+/**
+ * `schema-drift.ts`'s `isCompanyScopedUnique`: one holder per company the
+ * record itself names. One word on both surfaces, a field and a declared index.
+ * The spec's schemas do not accept the word yet, and its `isUniqueDeclared`
+ * answers `false` for it, so this disjunct is not redundant.
+ */
+function isCompanyScopedUnique(unique: unknown): boolean {
+  return unique === 'company';
 }
 
 /**
@@ -3773,6 +3784,23 @@ function isUniqueScopeDeclared(unique: unknown): boolean {
  */
 function isOrganizationScopedUnique(unique: unknown): boolean {
   return unique === true || unique === 'organization';
+}
+
+/** `schema-drift.ts`'s `COMPANY_KEY_COLUMN`: the column a `unique: 'company'` index keys NULL-safe. */
+const COMPANY_KEY_COLUMN = 'owning_company_id';
+
+/**
+ * `schema-drift.ts`'s `companyScopedKey` — the columns a `unique: 'company'`
+ * over `listed` keys, in the driver's order: the organization column first
+ * where the author did not list it, the company column right after it, then the
+ * listed columns. One reading on both surfaces, a field and a declared index.
+ */
+function companyScopedColumns(listed: readonly string[], tenantField: string | null): string[] {
+  const columns = tenantField && !listed.includes(tenantField) ? [tenantField, ...listed] : [...listed];
+  if (!columns.includes(COMPANY_KEY_COLUMN)) {
+    columns.splice(tenantField ? columns.indexOf(tenantField) + 1 : 0, 0, COMPANY_KEY_COLUMN);
+  }
+  return columns;
 }
 
 /**
@@ -3837,6 +3865,7 @@ function indexKeyColumns(obj: Record<string, any>): ReadonlySet<string> {
   for (const [name, field] of Object.entries(fields)) {
     if (!isUniqueScopeDeclared(field?.unique)) continue;
     out.add(name);
+    if (isCompanyScopedUnique(field.unique)) for (const column of companyScopedColumns([name], tenantField)) out.add(column);
     if (isOrganizationScopedUnique(field.unique) && tenantField != null && tenantField !== name) {
       out.add(tenantField);
     }
@@ -3877,6 +3906,9 @@ function indexKeyColumns(obj: Record<string, any>): ReadonlySet<string> {
     if (!preNormalized && idx?.unique === 'organization' && tenantField && !listed.includes(tenantField)) {
       out.add(tenantField);
     }
+    if (!preNormalized && isCompanyScopedUnique(idx?.unique)) {
+      for (const column of companyScopedColumns(listed, tenantField)) out.add(column);
+    }
   }
   return out;
 }
@@ -3916,9 +3948,11 @@ interface MirroredUniqueIndex {
    * The key parts, in the driver's order (tenant column first when scoped).
    * Every part is a plain column: since ADR-0131 D1 the driver keys the
    * NOT NULL tenant column itself, so an organization composite is a column
-   * list both formats can emit.
+   * list both formats can emit. The exception is {@link companyFold}.
    */
   columns: string[];
+  /** The company part is an EXPRESSION in the driver's key, which neither format spells. */
+  companyFold?: true;
 }
 
 /**
@@ -3940,6 +3974,8 @@ interface MirroredUniqueIndex {
  *   - `unique: true` / `'organization'` with no tenant column → `(field)`.
  *   - a unique declaration ON the tenant column itself stays single-column —
  *     `(organization_id, organization_id)` is not a constraint.
+ *   - `unique: 'company'` → `(tenantField, COALESCE(owning_company_id,
+ *     '__none__'), field)`, {@link companyScopedColumns}.
  *
  * ⛔ OBJECT-LEVEL `indexes[]` is deliberately absent here. `normalizeDeclaredIndex`
  * is the driver's other normalizer and reads the same token differently — a
@@ -3955,6 +3991,11 @@ function uniqueIndexesForObject(obj: Record<string, any>): MirroredUniqueIndex[]
   const out: MirroredUniqueIndex[] = [];
   for (const [name, field] of Object.entries(fields)) {
     if (!isUniqueScopeDeclared(field?.unique)) continue;
+    if (isCompanyScopedUnique(field.unique)) {
+      const columns = companyScopedColumns([name], tenantField);
+      out.push({ name: buildIndexName(table, columns, true), columns, companyFold: true });
+      continue;
+    }
     const scoped =
       isOrganizationScopedUnique(field.unique) && tenantField != null && tenantField !== name;
     const columns = scoped ? [tenantField as string, name] : [name];
@@ -3967,7 +4008,7 @@ function uniqueIndexesForObject(obj: Record<string, any>): MirroredUniqueIndex[]
  * The subset of {@link uniqueIndexesForObject} a format may actually emit, and
  * a line for every one it may not.
  *
- * One exclusion, and it is the driver's own behaviour rather than a
+ * Two exclusions. The first is the driver's own behaviour rather than a
  * convenience here: a key part with no column. `syncDeclaredIndexes` skips a
  * declared index whose columns are not in `physicalColumns` and warns; the
  * generator's equivalent of "not materialized" is a field this file emits no
@@ -3978,6 +4019,12 @@ function uniqueIndexesForObject(obj: Record<string, any>): MirroredUniqueIndex[]
  * plain tenant column, so the bare `(organization_id, field)` IS the platform's
  * constraint, no longer the ADR-0120 D3 `COALESCE` expression neither format
  * could spell.
+ *
+ * The second is the company key (`unique: 'company'`): its company part is that
+ * expression, so that the records without a company are one group. The bare
+ * columns would be a WEAKER constraint under the name the driver looks for, and
+ * it would then never build its own. The platform builds the index at its first
+ * start.
  *
  * ⛔ The exclusion is not silent. A skipped index is named in the generated file
  * itself, with what it would have keyed, because the operator reading that file
@@ -3990,6 +4037,13 @@ function partitionUniqueIndexes(
   const emit: MirroredUniqueIndex[] = [];
   const skipped: Array<{ index: MirroredUniqueIndex; why: string }> = [];
   for (const index of uniqueIndexesForObject(obj)) {
+    if (index.companyFold) {
+      skipped.push({
+        index,
+        why: `its company part is COALESCE(${COMPANY_KEY_COLUMN}, '__none__'), which this file does not write; the platform builds it at its first start`,
+      });
+      continue;
+    }
     const missing = index.columns.filter((c) => !emittedColumns.has(c));
     if (missing.length > 0) {
       skipped.push({ index, why: `no column is generated for ${missing.join(', ')}` });

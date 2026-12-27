@@ -137,15 +137,19 @@ function sweepOnce(engine: ObjectQL) {
 }
 
 describe('LifecycleService.sweep — an object with no tenant column has no tenant partition (#15207)', () => {
-  it('premise: the registered object has no organization_id, and a filter on it is refused by the driver', async () => {
+  it('premise: the registered object has no organization_id, and a filter on it is refused', async () => {
     const box = await lifecycleEngine(COLUMN_LESS);
 
     const registered = box.engine.registry.getObject('sys_job_run') as { fields?: Record<string, unknown> } | undefined;
     expect(Object.keys(registered?.fields ?? {})).not.toContain('organization_id');
+    // A filter on a column the object does not declare is refused up front by
+    // the engine (the data door's answer), before the driver is asked — for a
+    // system caller too. This premise query is constructed here; the sweep
+    // itself never names a column the table does not have (the next test).
     const refusal = await box.engine
       .find('sys_job_run', { where: { organization_id: 'org_reg' }, context: { isSystem: true } })
       .then(() => undefined, (error: unknown) => error as { code?: unknown; status?: unknown });
-    expect(refusal?.code).toBe('INVALID_FILTER');
+    expect(refusal?.code).toBe('INVALID_FIELD');
     expect(refusal?.status).toBe(400);
   });
 

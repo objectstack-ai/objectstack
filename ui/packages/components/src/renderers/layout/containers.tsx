@@ -20,11 +20,13 @@
 
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ComponentRegistry, ExpressionEvaluator, asksBeforeRunning, declaredNameField, isElementDataSourceConfig, evalRowPredicate, formatTitleTemplate, hasDeclaredPredicate, getRecordDisplayName, isActionSwitchedOff, recordDisplayValueAt, resolveNameField, toPredicateRecord } from '@object-ui/core';
+import { ComponentRegistry, ExpressionEvaluator, asksBeforeRunning, declaredNameField, isElementDataSourceConfig, evalRowPredicate, formatTitleTemplate, hasDeclaredPredicate, getRecordDisplayName, isActionSwitchedOff, owningCompanyLabelOf, owningCompanyNameOf, recordDisplayValueAt, resolveNameField, toPredicateRecord } from '@object-ui/core';
 import type { ActionDef, ComponentInput } from '@object-ui/core';
 import { actionRendersAt, detectStatusField, arrangedHeaderActions, placedHeaderActions, resolveDeclaredActionIds } from '@object-ui/types';
 import type { DeclaredActionsRefusal } from '@object-ui/types';
 import { useRecordContext, useAction, useCapabilityGate, usePredicateScope, usePageVariables, useInlineEdit, useRecordActionHold, useActionTextLocalizer, useMetadataItem, reportUnresolvableVisibilityPredicate, resolveInlineAriaProps, buildNodeEvaluationScope } from '@object-ui/react';
+// On a line of its own, so the list above stays out of other cards' way.
+import { useRelatedReader } from '@object-ui/react';
 import { renderChildren, renderNodeSlot, cn } from '../../lib/utils';
 import { LazyIcon } from '../../lib/lazy-icon';
 import { RelatedCountStore, useRelatedCountVersion } from '../../hooks/related-count-store';
@@ -70,7 +72,7 @@ import { renderBlockChildren } from './page-block-grid';
 import { isFileIdToken } from '@objectstack/spec/browser-safe';
 import { readActionEntryParamValues } from '../action/static-params';
 import { useObjectLabel, useSafeFieldLabel, useObjectTranslation, useSafeTranslate, createSafeTranslation, pickLocalized, useDisplayLocale, resolveBuiltInLanguage } from '@object-ui/i18n';
-import { Loader2, MoreHorizontal, RefreshCw } from 'lucide-react';
+import { Building2, Loader2, MoreHorizontal, RefreshCw } from 'lucide-react';
 
 /**
  * The one authorable key the three thin containers publish — `page:section`,
@@ -636,6 +638,78 @@ interface Probe {
 }
 
 /**
+ * Count each probe's list for one parent, through the store's `fetch` (the
+ * first number) or its `recount` (a number on screen, asked again).
+ *
+ * objectui#8882 — the badge asks the SAME question of the parent
+ * relationship that the rows do, and that question's spelling depends on
+ * the relationship field's ARITY. The store compiles it through
+ * `composeParentScopeFilter`, the one compiler `RelatedList` uses for the
+ * ROWS, but that seam can only answer from METADATA — so this call site
+ * owes it the child object's field defs. It is the same `DataSource` the
+ * row side reads them from, one layer up.
+ *
+ * Resolved BEFORE any probe rather than gating on a loaded schema: an
+ * adapter without `getObjectSchema`, or one whose fetch rejects, still
+ * probes — the seam then compiles the historical equality wire, which is
+ * byte for byte what this effect sent before this card. What is NOT done
+ * is probing first and correcting later: the store caches the first
+ * answer it gets, and a lenient backend that answers the wrong question
+ * with a number would have that number cached and never re-probed.
+ */
+async function countProbes(
+  probes: readonly Probe[],
+  { ds, recordObject, parentId, count, isCancelled = () => false }: {
+    ds: any;
+    recordObject: string | undefined;
+    parentId: string | undefined;
+    count: (...args: Parameters<typeof RelatedCountStore.fetch>) => Promise<unknown>;
+    isCancelled?: () => boolean;
+  },
+): Promise<void> {
+  const fieldsFor = new Map<string, unknown>();
+  if (typeof ds.getObjectSchema === 'function') {
+    // The attachments probe's `relationshipField` is a synthetic cache
+    // discriminator, not a field on `sys_attachment`, and its wrapper
+    // below replaces `$filter` outright — there is no arity to read.
+    const names = new Set(probes.filter((probe) => !probe.attachments).map((probe) => probe.objectName));
+    await Promise.all(
+      Array.from(names).map(async (name) => {
+        try {
+          fieldsFor.set(name, (await ds.getObjectSchema(name))?.fields);
+        } catch {
+          // Equality it is — the wire this effect has always sent.
+        }
+      }),
+    );
+  }
+  for (const probe of probes) {
+    if (isCancelled()) return;
+    // RelatedCountStore.fetch is internally deduplicated, so concurrent
+    // mounts of multiple tab strips don't generate redundant requests.
+    // The attachments probe overrides the store-built single-key filter
+    // with the two-key `(parent_object, parent_id)` scope; the synthetic
+    // relationshipField keeps the cache key unique, and the store's
+    // `sys_attachment` invalidation (data-change bus) still hits it.
+    const finder = probe.attachments
+      ? (object: string, query: any) =>
+          ds.find(object, {
+            ...query,
+            $filter: { parent_object: recordObject, parent_id: parentId },
+          })
+      : (object: string, query: any) => ds.find(object, query);
+    void count(
+      finder,
+      probe.objectName,
+      probe.relationshipField,
+      parentId,
+      probe.filter,
+      probe.attachments ? undefined : (fieldsFor.get(probe.objectName) as any),
+    ).catch(() => 0);
+  }
+}
+
+/**
  * Walk a tab's children (depth-first) and return true when a
  * `record:attachments` node is present. The Attachments tab
  * (objectstack#4358) derives its badge from a `sys_attachment` count scoped
@@ -1073,71 +1147,9 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
     if (!ds || typeof ds.find !== 'function') return;
     if (probeTargets.size === 0) return;
     let cancelled = false;
-    void (async () => {
-      // objectui#8882 — the badge asks the SAME question of the parent
-      // relationship that the rows do, and that question's spelling depends on
-      // the relationship field's ARITY. The store compiles it through
-      // `composeParentScopeFilter`, the one compiler `RelatedList` uses for the
-      // ROWS, but that seam can only answer from METADATA — so this call site
-      // owes it the child object's field defs. It is the same `DataSource` the
-      // row side reads them from, one layer up.
-      //
-      // Resolved BEFORE any probe rather than gating on a loaded schema: an
-      // adapter without `getObjectSchema`, or one whose fetch rejects, still
-      // probes — the seam then compiles the historical equality wire, which is
-      // byte for byte what this effect sent before this card. What is NOT done
-      // is probing first and correcting later: the store caches the first
-      // answer it gets, and a lenient backend that answers the wrong question
-      // with a number would have that number cached and never re-probed.
-      const fieldsFor = new Map<string, unknown>();
-      if (typeof ds.getObjectSchema === 'function') {
-        const names = new Set<string>();
-        for (const probes of probeTargets.values()) {
-          for (const probe of probes) {
-            // The attachments probe's `relationshipField` is a synthetic cache
-            // discriminator, not a field on `sys_attachment`, and its wrapper
-            // below replaces `$filter` outright — there is no arity to read.
-            if (!probe.attachments) names.add(probe.objectName);
-          }
-        }
-        await Promise.all(
-          Array.from(names).map(async (name) => {
-            try {
-              fieldsFor.set(name, (await ds.getObjectSchema(name))?.fields);
-            } catch {
-              // Equality it is — the wire this effect has always sent.
-            }
-          }),
-        );
-      }
-      if (cancelled) return;
-      for (const probes of probeTargets.values()) {
-        for (const probe of probes) {
-          // RelatedCountStore.fetch is internally deduplicated, so concurrent
-          // mounts of multiple tab strips don't generate redundant requests.
-          // The attachments probe overrides the store-built single-key filter
-          // with the two-key `(parent_object, parent_id)` scope; the synthetic
-          // relationshipField keeps the cache key unique, and the store's
-          // `sys_attachment` invalidation (data-change bus) still hits it.
-          const finder = probe.attachments
-            ? (object: string, query: any) =>
-                ds.find(object, {
-                  ...query,
-                  $filter: { parent_object: recordObject, parent_id: parentId },
-                })
-            : (object: string, query: any) => ds.find(object, query);
-          void RelatedCountStore.fetch(
-            finder,
-            probe.objectName,
-            probe.relationshipField,
-            parentId,
-            probe.filter,
-            probe.attachments ? undefined : (fieldsFor.get(probe.objectName) as any),
-          ).catch(() => 0);
-          if (cancelled) return;
-        }
-      }
-    })();
+    void countProbes(Array.from(probeTargets.values()).flat(), {
+      ds, recordObject, parentId, count: RelatedCountStore.fetch, isCancelled: () => cancelled,
+    });
     return () => {
       cancelled = true;
     };
@@ -1280,6 +1292,27 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
     (selectedValue && itemsWithValue.some((it) => it.value === selectedValue)
       ? selectedValue
       : undefined) ?? itemsWithValue[0]?.value ?? '';
+
+  // objectstack#45464 — after a write nobody can name (the assistant's), the
+  // number on a closed tab is asked again where the record page's one request
+  // did not carry it (a list it cannot name). The open tab's list compares its
+  // own rows and says so when they differ. Over a source without that request
+  // the numbers stay: asking for each would cost every turn a read a tab.
+  useRelatedReader({
+    windows: () => [],
+    readAgain: async () => {
+      if (typeof ds?.find !== 'function' || typeof ds.getRecordPage !== 'function') return [];
+      const due = Array.from(probeTargets).flatMap(([idx, probes]) =>
+        probes.length === 1
+        && shownListsByItem[idx].length <= 1
+        && (probes[0].attachments || itemsWithValue[idx].value !== activeValue)
+        && !RelatedCountStore.isReading(probes[0].objectName, probes[0].relationshipField, parentId, probes[0].filter)
+          ? probes
+          : []);
+      await countProbes(due, { ds, recordObject, parentId, count: RelatedCountStore.recount });
+      return [];
+    },
+  });
 
   // A horizontal strip with more tabs than fit scrolls sideways, and fades at
   // each edge that hides a tab, so the reader can tell the strip goes on.
@@ -2139,6 +2172,30 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
   const drawnActions = recordHeaderState?.drawnActions;
   const [recordRowDrawn, setRecordRowDrawn] = React.useState(false);
   let drawnEntries: readonly RecordHeaderDrawnAction[] = [];
+  // objectstack#45476 — the `⋯` is one menu to the reader, whichever element
+  // draws it: the record's row, or a state's `group` that took the row while
+  // the menu was open. So whether it is open is held here, not in the menu's
+  // element, and starts from what the host remembers of the header drawn before.
+  // An entry the reader chose ends that (objectstack#45785): while it runs, its
+  // own menu may stay, but no menu drawn after it starts open.
+  const hostMoreMenu = recordHeaderState?.moreMenu;
+  const [moreOpen, setMoreOpen] = React.useState(() => hostMoreMenu?.open ?? false);
+  const entryChosenRef = React.useRef(false);
+  const moreMenu = {
+    open: moreOpen,
+    onOpenChange: (open: boolean) => {
+      entryChosenRef.current = false;
+      setMoreOpen(open);
+      hostMoreMenu?.onOpenChange(open);
+    },
+  };
+  // The state's `group` took the row, or gave it back: another menu element.
+  const stateGroupDrawn = !!stateGroup;
+  React.useLayoutEffect(() => {
+    if (!entryChosenRef.current) return;
+    entryChosenRef.current = false;
+    setMoreOpen(false);
+  }, [stateGroupDrawn, recordRowDrawn]);
   // objectstack#36151 — the phone host's top-bar slot for the `⋯`: handed, the
   // bottom bar keeps the action buttons alone. `undefined` = no such slot.
   const phoneMoreSlot = React.useContext(PageHeaderPhoneContext)?.more;
@@ -3112,8 +3169,14 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
             // of the page, objectstack#36499) closes the menu, as Refresh
             // does: kept open, it stayed over the page it had just changed.
             // One that opens a dialog closes it too (objectstack#42907):
-            // kept open, it stayed behind the dialog.
-            if (runHeaderAction(action, itemKey) && !opensActionDialog(action)) e.preventDefault();
+            // kept open, it stayed behind the dialog. A header drawn anew
+            // while the entry runs starts closed (objectstack#45785): the
+            // menu that stays never says it closed, so the entry says it.
+            if (runHeaderAction(action, itemKey) && !opensActionDialog(action)) {
+              e.preventDefault();
+              entryChosenRef.current = true;
+              hostMoreMenu?.onOpenChange(false);
+            }
           }}
           className={cn(
             'gap-2',
@@ -3147,7 +3210,7 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     // the bar holds the buttons alone.
     const moreInTopBar = barFace && phoneMoreSlot !== undefined;
     const overflowMenu = useOverflow ? (
-          <DropdownMenu>
+          <DropdownMenu {...moreMenu}>
             <DropdownMenuTrigger asChild>
               <Button
                 variant={moreInTopBar ? 'ghost' : 'outline'}
@@ -3236,6 +3299,7 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
                   {stateMenuActions.map((action, idx) => renderMenuItem(action, idx, 'state', stateFirstDestructiveIdx))}
                 </>
               ) : null,
+              moreMenu,
               face,
             })
           : recordRowItems}
@@ -3320,6 +3384,30 @@ function recordStageTag(
     </span>
   );
   return stage ? stage({ field: stageField, label: text, tag }) : tag;
+}
+
+/**
+ * The company the record belongs to, beside its stage (objectstack#44083): the
+ * unit's name, from the record's own read. Nothing where the organization has
+ * no second company, the record has none, or the server served no name: it
+ * withholds the value from a reader who may not read the column or the unit.
+ * A readout: the company is not changed here.
+ */
+function recordCompanyTag(objSchema: any, data: any): React.ReactNode {
+  const name = owningCompanyNameOf(objSchema, data);
+  if (!name) return null;
+  const label = owningCompanyLabelOf(objSchema);
+  return (
+    <span
+      className="inline-flex h-5 min-w-0 max-w-48 items-center gap-1 text-xs text-muted-foreground"
+      data-record-company-tag=""
+      title={`${label}: ${name}`}
+    >
+      <Building2 className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="sr-only">{label}: </span>
+      <span className="truncate">{name}</span>
+    </span>
+  );
 }
 
 const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
@@ -3467,13 +3555,49 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
   // the host to stop drawing its own record crumb while this header holds the
   // bar; it is given back when the header goes.
   const hasRecord = !!(headerRecord && (ctx as any)?.objectSchema);
-  const drawsInBar = !!headerBar && !phoneFace && hasRecord && !disableRecordChromeOf(schema);
-  const claimBar = headerBar?.claim;
+  // objectstack#45476 — a bound record whose read is still out already has its
+  // header's place: the action row is drawn where the loaded record keeps it,
+  // so the same row (its `⋯` open or not, its focus) stays when the record
+  // arrives. The name follows the record, and the bar is claimed with it, so
+  // until then the host's bar names the page as before.
+  const recordPending = !headerRecord && ctx?.recordId != null && !!(ctx as any)?.objectSchema;
+  const drawsRecordHeader = (hasRecord || recordPending) && !disableRecordChrome;
+  const drawsInBar = !!headerBar && !phoneFace && drawsRecordHeader;
+  const claimBar = drawsInBar && hasRecord ? headerBar?.claim : undefined;
   React.useLayoutEffect(() => {
-    if (!drawsInBar || !claimBar) return undefined;
+    if (!claimBar) return undefined;
     claimBar(true);
     return () => claimBar(false);
-  }, [drawsInBar, claimBar]);
+  }, [claimBar]);
+
+  // The two places of a record header, one frame each for the loading and the
+  // loaded record: React keeps the action row only where it stays the same
+  // child of the same parent.
+  const recordHeaderFrame = (title: React.ReactNode): React.ReactElement => {
+    if (drawsInBar && headerBar) {
+      return (
+        <>
+          {title}
+          {headerBar.actionSlot ? createPortal(renderHeaderTail(null, true), headerBar.actionSlot) : null}
+        </>
+      );
+    }
+    return (
+      <header
+        className={cn(
+          'flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center justify-between gap-3 sm:gap-4 pb-4 border-b',
+          className,
+        )}
+        {...designer}
+        {...headerAria}
+      >
+        <div className="flex flex-col min-w-0 sm:min-w-48 flex-1 w-full sm:w-auto" {...provisionalAttrs}>
+          {title}
+        </div>
+        {renderHeaderTail(<div data-page-actions-slot className="shrink-0" />)}
+      </header>
+    );
+  };
 
   // Decide whether to render the record chip. Conditions:
   //   1. There's a live RecordContext with data + an object schema.
@@ -3551,6 +3675,7 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
     // label, exactly as the same field does through the template.
     const labelledData = withOptionLabels(data, objSchema, fieldOptionLabel, rawObjectName);
     const stageTag = recordStageTag(objSchema, labelledData, headerState?.stage);
+    const companyTag = recordCompanyTag(objSchema, data);
     const interpolatedTitleFormat = formatTitleTemplate(objSchema?.titleFormat, labelledData);
     // Unified resolver (ADR-0079): honours the object's declared
     // `nameField`/`displayNameField` and falls back to type-aware field
@@ -3802,77 +3927,78 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
             favoriteElsewhere={ctx?.favoriteElsewhere}
             className="text-foreground [&_h1]:text-base [&_h1]:font-medium [&_h1]:sm:text-base [&>div]:flex-nowrap [&>div]:items-center"
           />
+          {companyTag}
           {stageTag}
           {headerStateTags}
         </span>,
         headerBar.titleSlot,
       ) : null;
-      const actions = headerBar.actionSlot
-        ? createPortal(renderHeaderTail(null, true), headerBar.actionSlot)
-        : null;
-      return (
-        <>
-          {title}
-          {actions}
-        </>
-      );
+      return recordHeaderFrame(title);
     }
-    return (
-      <header
-        className={cn(
-          'flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center justify-between gap-3 sm:gap-4 pb-4 border-b',
-          className,
+    return recordHeaderFrame(
+      <>
+        <RecordTitleChip
+          title={chipTitle}
+          titleNode={chipTitleNode}
+          icon={recordPicture}
+          objectLabel={objectLabel}
+          // Host-injected (objectui#13385): the note a host attaches to the
+          // object label, e.g. how a Setup record's object is managed.
+          objectLabelNote={ctx?.objectLabelNote}
+          resourceId={data?.id ? String(data.id) : undefined}
+          showCopyId={showCopyId}
+          isFavorite={ctx?.isFavorite}
+          onToggleFavorite={
+            ctx?.onToggleFavorite
+              ? () => ctx.onToggleFavorite?.()
+              : undefined
+          }
+          // objectstack#39945 — starred in another app: the star offers
+          // that app's choices instead of toggling.
+          favoriteElsewhere={ctx?.favoriteElsewhere}
+        />
+        {/* objectstack#35593 — the record state's tags (an approval's
+            status) where no host bar takes the record's header; with them
+            the stage tag (objectstack#35891), which a phone otherwise never
+            showed once the default page stopped drawing the stage bar. */}
+        {(companyTag || stageTag || headerStateTags) && (
+          <div className="mt-1 flex flex-wrap items-center gap-2" data-record-header-tags="">
+            {companyTag}
+            {stageTag}
+            {headerStateTags}
+          </div>
         )}
-        {...designer}
-        {...headerAria}
-      >
-        <div className="flex flex-col min-w-0 sm:min-w-48 flex-1 w-full sm:w-auto" {...provisionalAttrs}>
-          <RecordTitleChip
-            title={chipTitle}
-            titleNode={chipTitleNode}
-            icon={recordPicture}
-            objectLabel={objectLabel}
-            // Host-injected (objectui#13385): the note a host attaches to the
-            // object label, e.g. how a Setup record's object is managed.
-            objectLabelNote={ctx?.objectLabelNote}
-            resourceId={data?.id ? String(data.id) : undefined}
-            showCopyId={showCopyId}
-            isFavorite={ctx?.isFavorite}
-            onToggleFavorite={
-              ctx?.onToggleFavorite
-                ? () => ctx.onToggleFavorite?.()
-                : undefined
-            }
-            // objectstack#39945 — starred in another app: the star offers
-            // that app's choices instead of toggling.
-            favoriteElsewhere={ctx?.favoriteElsewhere}
-          />
-          {/* objectstack#35593 — the record state's tags (an approval's
-              status) where no host bar takes the record's header; with them
-              the stage tag (objectstack#35891), which a phone otherwise never
-              showed once the default page stopped drawing the stage bar. */}
-          {(stageTag || headerStateTags) && (
-            <div className="mt-1 flex flex-wrap items-center gap-2" data-record-header-tags="">
-              {stageTag}
-              {headerStateTags}
-            </div>
-          )}
-          {(subtitle || phoneFace?.subtitle) && (
-            <p
-              className={cn('text-sm text-muted-foreground mt-1', !subtitle && 'truncate')}
-              data-page-header-subtitle={subtitle ? undefined : 'host'}
-            >
-              {subtitle || phoneFace?.subtitle}
-            </p>
-          )}
-          {explicitTitle && pageDescription && (
-            <p className="text-sm text-muted-foreground mt-1" data-page-description="">{pageDescription}</p>
-          )}
-        </div>
-        {renderHeaderTail(<div data-page-actions-slot className="shrink-0" />)}
-      </header>
+        {(subtitle || phoneFace?.subtitle) && (
+          <p
+            className={cn('text-sm text-muted-foreground mt-1', !subtitle && 'truncate')}
+            data-page-header-subtitle={subtitle ? undefined : 'host'}
+          >
+            {subtitle || phoneFace?.subtitle}
+          </p>
+        )}
+        {explicitTitle && pageDescription && (
+          <p className="text-sm text-muted-foreground mt-1" data-page-description="">{pageDescription}</p>
+        )}
+      </>,
     );
   }
+
+  const bareTitle = (
+    <>
+      {explicitTitle && (titleDemoted ? (
+        <h2 className="text-2xl font-semibold tracking-tight">{explicitTitle}</h2>
+      ) : (
+        // ADR-0167 D3 — the authored title takes the frame title's place
+        // at the same size (`.page-title`: 24px, 20px below 768px).
+        <h1 className="page-title">{explicitTitle}</h1>
+      ))}
+      {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
+      {explicitTitle && pageDescription && (
+        <p className="text-sm text-muted-foreground" data-page-description="">{pageDescription}</p>
+      )}
+    </>
+  );
+  if (drawsRecordHeader) return recordHeaderFrame(drawsInBar ? null : bareTitle);
 
   // Non-record fallback: keep the original bare-title layout so non-record
   // pages (dashboards, settings) stay unaffected.
@@ -3884,17 +4010,7 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
     >
       <div className="flex items-center justify-between gap-4">
         <div className="flex flex-col gap-1">
-          {explicitTitle && (titleDemoted ? (
-            <h2 className="text-2xl font-semibold tracking-tight">{explicitTitle}</h2>
-          ) : (
-            // ADR-0167 D3 — the authored title takes the frame title's place
-            // at the same size (`.page-title`: 24px, 20px below 768px).
-            <h1 className="page-title">{explicitTitle}</h1>
-          ))}
-          {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
-          {explicitTitle && pageDescription && (
-            <p className="text-sm text-muted-foreground" data-page-description="">{pageDescription}</p>
-          )}
+          {bareTitle}
         </div>
         {renderHeaderTail(<div data-page-actions-slot />)}
       </div>

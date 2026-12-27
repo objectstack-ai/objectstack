@@ -25,11 +25,10 @@
  * Two cells. SQLite runs on every runner and is the control: it read these
  * years right before the change. MySQL runs where `OS_TEST_MYSQL_URL` names a
  * server, and is a named skip otherwise (a failure under
- * `OS_EXPECT_LIVE_DIALECT_MATRIX=1`). ⚠️ No CI job runs this package against a
- * MySQL server today, so the MySQL cell runs only where one is provisioned; the
- * CI-run pin of the same read is driver-sql's
- * `sql-driver-20280-mysql-date-read.test.ts` under `Temporal Conformance (live
- * PG + MySQL)`, and every door here hands the driver's value through.
+ * `OS_EXPECT_LIVE_DIALECT_MATRIX=1`). CI sets it; the pin of the same read at
+ * the driver is driver-sql's `sql-driver-20280-mysql-date-read.test.ts` under
+ * `Temporal Conformance (live PG + MySQL)`, and every door here hands the
+ * driver's value through.
  *
  * `datetime` was outside that change: a MySQL `DATETIME` in years 0..99 still
  * reads a century late (ADR-0053 D-F2 keeps the client parser's `Date` for an

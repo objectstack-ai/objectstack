@@ -126,6 +126,23 @@ export interface ObjectPivotTableProps {
 }
 
 /**
+ * The pivot's own filter as a cell's drill states it, so the rows counted and
+ * the rows listed are read by one filter: `find` drops a bare `null` of the
+ * object form, which the drill's composition says as "has no value". The array
+ * form loses nothing there and goes as it was written, as does a filter the
+ * composition cannot say.
+ */
+function asDrilled(filter: unknown): unknown {
+  if (Array.isArray(filter)) return filter;
+  try {
+    return composeDrillFilter(filter, undefined) ?? filter;
+  } catch (error) {
+    if (!(error instanceof FilterOperatorError)) throw error;
+    return filter;
+  }
+}
+
+/**
  * ObjectPivotTable — Async-aware wrapper around PivotTable.
  *
  * When `objectName` is provided and a `dataSource` is available via context
@@ -255,7 +272,7 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
 
         if (typeof dataSource.find === 'function') {
           const results = await dataSource.find(schema.objectName, {
-            $filter: resolveFilterPlaceholders(schema.filter, filterScope),
+            $filter: resolveFilterPlaceholders(asDrilled(schema.filter), filterScope),
           });
           data = extractRecords(results);
         } else {

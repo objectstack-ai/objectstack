@@ -316,7 +316,9 @@ export type EngineFixedReadLeafClass =
  * (#28001, that shape again), {@link deferSummaryRecompute} (#33795,
  * ruling 6922040858) and {@link fixedReadLeafClassOf} (#35946, ruling
  * 7051956587). Their callers must work with an engine that lacks them, so the
- * optional mark states that requirement in the type.
+ * optional mark states that requirement in the type. Two more,
+ * {@link canRequireTransaction} (#44854) and {@link rowsSavedTogether}
+ * (#32500), are optional for the same reason.
  */
 export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
     // ── Schema access ────────────────────────────────────────────────────
@@ -520,8 +522,53 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              * `excludeObjects` is not.
              */
             accessReads?: () => readonly unknown[] | undefined | Promise<readonly unknown[] | undefined>;
+            /**
+             * Run the write and this hook in one transaction (#44854, ADR-0170
+             * D5). The row and what the hook writes through `ctx.api` are
+             * committed together, another connection sees neither before that
+             * (on a SQL database; the in-memory driver isolates nothing), and
+             * a hook that throws leaves the row unwritten. Valid on
+             * `beforeInsert` / `afterInsert` / `beforeUpdate` / `afterUpdate` /
+             * `beforeDelete` / `afterDelete`; refused on any other event.
+             *
+             * It covers every insert, update and delete of an object the hook
+             * is registered for: one record, a list of records, and a write by
+             * condition. A write inside a transaction that is already open
+             * joins it, and rolls back with it. A write to an object the hook
+             * is not registered for opens none. A hook without `object` is
+             * registered for every object, and so refuses every write no
+             * transaction can cover.
+             *
+             * A transaction covers the default datasource alone. Where none can
+             * cover the write, the write is REFUSED with
+             * `ERR_TRANSACTION_UNSUPPORTED` before anything is written, so ask
+             * {@link canRequireTransaction} first.
+             *
+             * In a transaction opened for this option every hook of the write
+             * runs in a savepoint, those that did not ask included. A hook that
+             * catches a statement PostgreSQL refused therefore does not lose
+             * the write; what that hook itself wrote before is undone.
+             *
+             * An `async` hook runs after the commit, as it does everywhere.
+             *
+             * NOT mirrored onto the authorable `HookSchema`: the consumer is
+             * plugin code, and a metadata hook that can stop the write already
+             * runs in its transaction.
+             */
+            requireTransaction?: boolean;
         },
     ): void;
+    /**
+     * Can a write to `objectName` run in a transaction the engine opens, so that
+     * a hook on it may ask for `requireTransaction`? `false` for an object off
+     * the default datasource, for a driver without transactions, and for an
+     * object no driver serves. The answer is the engine's as it stands: ask when
+     * the datasources are connected.
+     *
+     * Optional (#44854): an engine without it ignores `requireTransaction`
+     * without a word, so an absent member means no.
+     */
+    canRequireTransaction?(objectName: string): boolean;
     unregisterHooksByPackage(packageId: string): number;
     /**
      * The third parameter is the owning `packageId`, or a record that also
@@ -535,7 +582,20 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
     ): void;
     registerMiddleware(
         fn: (opCtx: any, next: () => Promise<void>) => Promise<void>,
-        options?: { object?: string },
+        options?: {
+            /** The object the middleware runs for; absent or `'*'` = every object. */
+            object?: string;
+            /**
+             * [ADR-0148 D2] The middleware is a gate of `delete`: it refuses a
+             * delete, or narrows its rows, before it calls `next()`, and until
+             * then it only reads. The engine may run it with a `next()` that
+             * does nothing, to ask whether the rows of a cascade may go before
+             * the first of them does. Never set it on a middleware that writes,
+             * counts or publishes for a delete, before `next()` or after it. An
+             * engine without the seam ignores it.
+             */
+            judgesDelete?: true;
+        },
     ): void;
     /**
      * Whether a middleware is registered FOR `objectName` — a
@@ -558,7 +618,7 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
     hasObjectMiddleware?(objectName: string): boolean;
     /**
      * [ADR-0155 D4, plan step 5] Which of D4's two classes the fixed-read leaf
-     * `leaf` (`SharedRecordIds`) falls in on this engine, or `null` when
+     * `leaf` (`isFixedReadLeaf`) falls in on this engine, or `null` when
      * neither applies: the engine seam's own recognition
      * (`fixedReadLeafClassOfEngine`), the one the executor boundary runs.
      *
@@ -869,4 +929,26 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      * keeps the per-row recompute — the same values, more statements.
      */
     deferSummaryRecompute?<T>(callback: () => Promise<T>, options?: { readsCurrent?: boolean }): Promise<T>;
+    /**
+     * May the rows of `object` that one save creates one after the other be
+     * stored with one multi-row `insert` instead, with nothing but the number of
+     * statements to tell the two apart?
+     *
+     * `undefined`: no, store them one by one. Otherwise the fields whose value
+     * must be the same in all the rows of one such insert (the parents they
+     * belong to, often one field); rows that differ in one go in another insert.
+     *
+     * The answer is about a save that is stored whole or not at all. One of the
+     * rows can be refused for a reason that names no row, so a caller rolls a
+     * refused save back and runs it again one by one: that says which row, and
+     * the hooks run a second time. `beside` names what else the save writes, so
+     * that a hook whose second run would be seen (it sends mail, or runs in
+     * process) keeps the rows one by one.
+     *
+     * Ask before the save opens its transaction. Inside an open one the answer
+     * is `undefined`: the caller could not take a refused save back by itself.
+     *
+     * OPTIONAL: an engine without it stores them one by one.
+     */
+    rowsSavedTogether?(object: string, beside?: readonly { object: string; action: 'create' | 'update' | 'delete' }[]): readonly string[] | undefined;
 }

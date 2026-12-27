@@ -21,7 +21,8 @@ view / page / dashboard / report metadata.
 - `page-data-bindings.json` — a page element's API `dataSource` drawn with
   `face: 'quiet'` for a small figure inside a line; an action param's own
   `lookupFilters` reading the row its dialog was opened on (`{ $record }`);
-  and a grid grouping level's `label` / `nullLabel`.
+  a grid grouping level's `label` / `nullLabel`; and a react page a `modal`
+  action opens reading its record from `recordContext`, `null` guarded.
 - `record-page.json` — the record page as the object declares it: a tab
   put first, and the attachments tab removed, by the parent's `relatedLists`
   naming every tab it keeps (no page file); a field placed in its group's

@@ -49,7 +49,7 @@ import type { ObjectStackProtocolImplementation, BatchDataLoopOutcome, BatchData
 import { byIdUpdateRecord, rowRequiredIdError, toRowApiError } from './protocol.js';
 import type { BatchUpdateRequest, BatchUpdateResponse, DeleteManyDataRequest, UpdateManyDataRequest } from '@objectstack/spec/api';
 import type { DroppedFieldsEvent, EngineQueryOptionsParsed } from '@objectstack/spec/data';
-import type { ISecurityService, SaveReceipt, StoredSaveRecord } from '@objectstack/spec/contracts';
+import type { IDataDriver, ISecurityService, SaveReceipt, StoredSaveRecord } from '@objectstack/spec/contracts';
 import { engineCanRollBack, engineCanSaveWhole, isSaveUnitOver, recordNotFoundError, saveUnitOf } from '@objectstack/core';
 import { omitInternalFieldsFromWriteResponse } from './write-response-internal-fields.js';
 import { writeAtVersion } from './protocol-record-reads.js';
@@ -962,6 +962,21 @@ export async function insertManyData(
         outcomes,
         ...(merged.length > 0 ? { droppedFields: merged } : {}),
     };
+}
+
+/**
+ * [#44981] The body of `ObjectStackProtocolImplementation#databaseMakesKey`: the
+ * driver's own answer. `false` where the engine names no driver for the object
+ * or the driver has no such member, as `IDataDriver` says to read its absence.
+ */
+export async function databaseMakesKey(
+    this: Pick<BatchDataHost, 'engine'>,
+    request: { object: string, context?: any }): Promise<boolean> {
+    const driver = (this.engine as { getDriverForObject?: (object: string) => IDataDriver | undefined })
+        .getDriverForObject?.(request.object);
+    if (typeof driver?.databaseMakesKey !== 'function') return false;
+    const transaction = request.context?.transaction;
+    return driver.databaseMakesKey(request.object, transaction === undefined ? undefined : { transaction });
 }
 
 /** The body of `ObjectStackProtocolImplementation#updateManyData`; the method's docblock there is its contract. */

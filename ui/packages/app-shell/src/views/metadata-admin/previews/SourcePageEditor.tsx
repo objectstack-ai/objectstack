@@ -127,7 +127,8 @@ function SourceTextarea({
 }) {
   const lines = value.split('\n');
   return (
-    <div className="h-full overflow-auto bg-background" data-testid="source-page-textarea">
+    // Source code reads left to right in every language, its line numbers on the left.
+    <div dir="ltr" className="h-full overflow-auto bg-background" data-testid="source-page-textarea">
       <div className="relative min-h-full py-3 pl-12 pr-3 font-mono text-xs leading-5">
         <div aria-hidden="true">
           {lines.map((line, i) => (

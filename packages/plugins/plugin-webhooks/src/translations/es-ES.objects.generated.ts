@@ -34,6 +34,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Objeto",
         help: "El objeto cuyos cambios en los registros envían este webhook."
       },
+      record_company_id: {
+        label: "Empresa",
+        help: "Enviar solo los cambios de los registros que pertenecen a esta empresa, no a las empresas por debajo de ella. Déjelo vacío para enviar los cambios de todos los registros. No se puede elegir la unidad superior de un grupo."
+      },
       triggers: {
         label: "Desencadenantes",
         help: "Qué cambios en los registros envían este webhook. Las opciones masivas se activan al actualizar o eliminar muchos registros a la vez y envían cuántos registros cambiaron en lugar de los propios registros.",
@@ -126,6 +130,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     _validations: {
       active_webhook_has_trigger: {
         message: "Elija al menos un desencadenante. Un webhook activo sin desencadenantes nunca envía nada. Para conservarlo sin desencadenantes, desactive «Activo»."
+      },
+      company_webhook_has_no_bulk_trigger: {
+        message: "Un webhook limitado a una empresa no puede usar los desencadenantes masivos: un cambio masivo indica cuántos registros cambiaron, no a qué empresa pertenecen. Quite los desencadenantes masivos o deje «Empresa» vacío."
       }
     },
     _relatedLists: {

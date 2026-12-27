@@ -225,7 +225,7 @@ export function InlineEditing({
           <p
             id="inline-editing-error"
             data-slot="inline-editing-error"
-            className="absolute left-0 top-full mt-0.5 text-xs text-destructive"
+            className="absolute start-0 top-full mt-0.5 text-xs text-destructive"
             role="alert"
           >
             {error}

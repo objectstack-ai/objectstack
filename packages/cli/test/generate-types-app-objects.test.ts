@@ -94,7 +94,7 @@ const STACK = {
 const TYPES = generateTypesFromConfig(STACK);
 
 const HEAD = `
-import type { AppObjectName, AppRecord, AppRecordWrite, BodyApi, Hook, HookContext } from '@objectstack/spec/data';
+import type { AppObjectName, AppRecord, AppRecordWrite, AppWhere, BodyApi, Hook, HookContext } from '@objectstack/spec/data';
 import type { ActionContext } from '@objectstack/spec/ui';
 import type { JobContext } from '@objectstack/spec/system';
 `;
@@ -106,6 +106,7 @@ export async function onMove(ctx: HookContext<'app_move', 'beforeUpdate'>) {
   if (kind === 'issue') ctx.input.quantity = -1;
   const late = await ctx.api.object('app_move').find({ where: { id, batch: { expires_on: null } }, orderBy: [{ field: 'quantity', order: 'desc' }] });
   await ctx.api.object('app_batch').update({ colour: 'red' }, { where: { code: 'B1' }, multi: true });
+  await ctx.api.object('app_move').updateEach(late.map((move) => ({ where: { id: move.id, quantity: move.quantity }, data: { quantity: 0 } })));
   return late.map((move) => move.quantity + 1);
 }
 export async function close(ctx: ActionContext<'app_move', { reason: 'sale' | 'own_use' }>) {
@@ -128,6 +129,13 @@ export async function touch(api: BodyApi, name: AppObjectName, id: string) {
 }
 export async function store<O extends AppObjectName>(api: BodyApi, name: O, row: AppRecordWrite<O>): Promise<AppRecord<O>> {
   return api.object(name).insert(row);
+}
+export async function setAll<O extends AppObjectName>(api: BodyApi, name: O, where: { id: string } & AppWhere<O>, data: AppRecordWrite<O> & { id?: never }) {
+  return api.object(name).updateEach([{ where, data }]);
+}
+export async function drain(api: BodyApi, ids: string[]) {
+  const data: AppRecordWrite<'app_move'> & { id?: never } = { quantity: 0 };
+  return api.object('app_move').updateEach(ids.map((id) => ({ where: { id }, data })));
 }
 /** A name known as a string only. */
 export const named = (api: BodyApi, name: string) => api.object(name as AppObjectName).count();

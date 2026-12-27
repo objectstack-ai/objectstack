@@ -60,9 +60,8 @@ import { AiAgentBackgroundNotRunningReasonSchema } from './ai-agent-background.z
  * batch names its package in `packageId`.
  *
  * **One batch at a time.** A start is refused `batch_running` while a batch of
- * the agent runs. A host may refuse it as well while a batch of another
- * package's agent of the same name runs; that batch is not in this package's
- * list.
+ * the same package's agent runs. A batch of another package's agent of the same
+ * name does not stop it.
  *
  * **A preview starts nothing.** It counts the picked records and estimates the
  * time, for the administrator to confirm.
@@ -282,8 +281,8 @@ export const AiAgentBatchErrorCodeSchema = lazySchema(() => z.union([StandardErr
  * - `no_write_back`: the published definition declares no `writeBack`.
  * - `object_mismatch`: the `object` of the request is not the object the
  *   published definition's `writeBack` names.
- * - `batch_running`: a batch of the agent is still running. A host may answer it
- *   for a batch of another package's agent of the same name as well.
+ * - `batch_running`: a batch of the agent is still running. A batch of another
+ *   package's agent of the same name is never the reason.
  *
  * The other words are {@link AiAgentBackgroundNotRunningReasonSchema}'s, why the
  * agent does not run in the background at all, less `no_trigger`: a batch needs

@@ -435,7 +435,9 @@ export function FlowRecipientsField({
           // The Email field type is the whole value: offered only on the sole row.
           const kinds = RECIPIENT_KINDS.filter((k) => k !== 'emailField' || rows.length === 1 || row.kind === 'emailField');
           return (
-            <div key={row.id} className="space-y-1" data-recipient-row={index}>
+            <div key={row.id} className="space-y-1.5 rounded border bg-muted/30 p-2" data-recipient-row={index}>
+              {/* The value has a line of its own: beside the type, the person
+                  picker's own buttons left its name one letter (objectstack#45028). */}
               <div className="flex items-center gap-1.5">
                 <Select
                   value={row.kind}
@@ -444,7 +446,7 @@ export function FlowRecipientsField({
                   disabled={disabled}
                 >
                   <SelectTrigger
-                    className="h-8 w-[7.5rem] shrink-0 text-xs"
+                    className="h-8 min-w-0 flex-1 text-xs"
                     aria-label={t('engine.inspector.recipients.kindLabel', locale)}
                   >
                     <SelectValue />
@@ -457,63 +459,6 @@ export function FlowRecipientsField({
                     ))}
                   </SelectContent>
                 </Select>
-                <div className="min-w-0 flex-1">
-                  {ref ? (
-                    <ReferenceCombobox
-                      resolved={ref}
-                      value={row.value}
-                      onCommit={(v) => patchRow(row.id, { value: v == null ? '' : String(v) }, false)}
-                      onBlur={() => flush(rows)}
-                      onSelect={(v) => patchRow(row.id, { value: v }, true)}
-                      disabled={disabled}
-                      placeholder={placeholder(row.kind)}
-                      context={context}
-                      ariaLabel={kindLabel(row.kind)}
-                    />
-                  ) : row.kind === 'expression' ? (
-                    <VariableTextInput
-                      mode="expression"
-                      mono
-                      value={row.value}
-                      onValueChange={(v) => patchRow(row.id, { value: v }, false)}
-                      onBlur={() => flush(rows)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                      }}
-                      groups={scopeGroups ?? []}
-                      placeholder={placeholder('expression')}
-                      disabled={disabled}
-                    />
-                  ) : row.kind === 'custom' ? (
-                    <Input
-                      value={row.value}
-                      onChange={(e) => patchRow(row.id, { value: e.target.value }, false)}
-                      onBlur={() => flush(rows)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                      }}
-                      placeholder={placeholder('custom')}
-                      aria-label={kindLabel('custom')}
-                      disabled={disabled}
-                      className="h-8 text-sm"
-                    />
-                  ) : (
-                    <Input
-                      type="email"
-                      value={row.value}
-                      onChange={(e) => patchRow(row.id, { value: e.target.value }, false)}
-                      onBlur={() => flush(rows)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                      }}
-                      placeholder={placeholder('email')}
-                      aria-label={kindLabel('email')}
-                      aria-invalid={notEmail || undefined}
-                      disabled={disabled}
-                      className="h-8 text-sm"
-                    />
-                  )}
-                </div>
                 <Button
                   type="button"
                   variant="ghost"
@@ -526,6 +471,63 @@ export function FlowRecipientsField({
                 >
                   <X className="h-3.5 w-3.5" />
                 </Button>
+              </div>
+              <div className="min-w-0">
+                {ref ? (
+                  <ReferenceCombobox
+                    resolved={ref}
+                    value={row.value}
+                    onCommit={(v) => patchRow(row.id, { value: v == null ? '' : String(v) }, false)}
+                    onBlur={() => flush(rows)}
+                    onSelect={(v) => patchRow(row.id, { value: v }, true)}
+                    disabled={disabled}
+                    placeholder={placeholder(row.kind)}
+                    context={context}
+                    ariaLabel={kindLabel(row.kind)}
+                  />
+                ) : row.kind === 'expression' ? (
+                  <VariableTextInput
+                    mode="expression"
+                    mono
+                    value={row.value}
+                    onValueChange={(v) => patchRow(row.id, { value: v }, false)}
+                    onBlur={() => flush(rows)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                    }}
+                    groups={scopeGroups ?? []}
+                    placeholder={placeholder('expression')}
+                    disabled={disabled}
+                  />
+                ) : row.kind === 'custom' ? (
+                  <Input
+                    value={row.value}
+                    onChange={(e) => patchRow(row.id, { value: e.target.value }, false)}
+                    onBlur={() => flush(rows)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                    }}
+                    placeholder={placeholder('custom')}
+                    aria-label={kindLabel('custom')}
+                    disabled={disabled}
+                    className="h-8 text-sm"
+                  />
+                ) : (
+                  <Input
+                    type="email"
+                    value={row.value}
+                    onChange={(e) => patchRow(row.id, { value: e.target.value }, false)}
+                    onBlur={() => flush(rows)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                    }}
+                    placeholder={placeholder('email')}
+                    aria-label={kindLabel('email')}
+                    aria-invalid={notEmail || undefined}
+                    disabled={disabled}
+                    className="h-8 text-sm"
+                  />
+                )}
               </div>
               {row.kind === 'expression' && row.value.trim() !== '' && (
                 <FlowExprIssue value={row.value} role="value" scopeGroups={scopeGroups} />

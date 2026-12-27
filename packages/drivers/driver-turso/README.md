@@ -205,10 +205,24 @@ described above, and so do `updateMany` and `deleteMany` with `options.atomic`.
 A save waits at most 8 seconds for its turn. The option also bounds how many
 other writes wait at the database at once, so that reads still get through.
 
+`onShortTransaction: (reading) => …` is called when one has ended, for the host's log:
+`waitedMs` for the database's first answer, `heldMs` from there until the driver ended
+it, while every other write waited, the number of `requests`, and the `outcome`:
+`committed`, `rolled-back`, or the `reason` from the table below for which it ended
+before its caller was done.
+
 - **Limits.** The transaction ends by itself 5 seconds after its first answer;
   `maxHoldMs` can shorten that. One that held the lock for more than a second is
   named in the log. `maxWaitMs` refuses the caller when the lock was not free in
   that time; without it there is no limit.
+- **The same read once.** A read that the same short transaction has already
+  made is answered from memory: it holds the write lock, so only its own writes
+  can change the rows, and a write forgets what it may have changed. The reads it
+  forgets are asked again in the request of that write, up to a limit, so a save
+  that reads its parent record around every line does not wait for each read. In a
+  database with a trigger, a view, a virtual table, a foreign key or an
+  `AUTOINCREMENT` column a write forgets everything, and nothing is asked again.
+  A read that depends on the clock or on a random number is always sent.
 - **One at a time.** The short transactions of one driver take turns before they
   reach the database. Ten may wait; one more is refused at once with `wait`.
 - **What runs in it.** Every read and write of rows, record numbers included.
@@ -321,6 +335,14 @@ Answered in remote mode, differently from local mode:
 - **`getSchemaSyncStats()`** answers `{ created: 0, existing: 0 }`, which the
   `IDataDriver` contract reads as "cannot say": remote schema sync does not
   count the tables it creates.
+
+### Storage checks after a remote schema sync
+
+After a remote schema sync the driver checks how the stored dates, times, json and
+booleans are spelled, so that filters on those columns can use an index. The checks read
+each table whole, and the sync waits for them. `storageChecksDelayMs: 15_000` runs them
+that long after the sync has answered instead, for a host whose first visitor waits for
+the sync. Answers are the same before and after them.
 
 ### Auto-Detection
 
@@ -542,9 +564,10 @@ The capabilities TursoDriver declares are its `supports` getter, and it
 declares only the flags the engine acts on: everything `SqlDriver` declares,
 plus `batchSchemaSync: true`. Remote mode also declares
 `transactionsUnsupported: true`, `aggregationFilter: false`, `lockRows: false`
-and no native date bucketing (`queryDateGranularity: {}`). It declares nothing about the SQLite features in
-the table below. That table records what each mode was measured to do; the
-engine does not read it.
+and no native date bucketing (`queryDateGranularity: {}`). Remote and
+embedded-replica mode declare `skipLockedRows: false`. It declares nothing about
+the SQLite features in the table below. That table records what each mode was
+measured to do; the engine does not read it.
 
 | Feature | Local and embedded replica | Remote |
 |:---|:---:|:---:|

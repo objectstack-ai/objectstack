@@ -18,7 +18,7 @@ import {
   isPlaceholderEmail,
 } from '@object-ui/components';
 import type { HighlightField } from '@object-ui/types';
-import { EXPANDABLE_FIELD_TYPES, fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, withObjectUnitCode } from '@object-ui/core';
+import { EXPANDABLE_FIELD_TYPES, fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, nullLabelOf, withObjectUnitCode } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { getCellRenderer, resolveCellRendererType, useBooleanValueLabel } from '@object-ui/fields';
 import { useSafeFieldLabel, useInlineEdit, usePredicateScope } from '@object-ui/react';
@@ -34,7 +34,7 @@ import { NON_EDITABLE_SYSTEM_FIELDS } from './systemFields';
 import { useDetailTranslation } from './useDetailTranslation';
 import { hasCellValue } from './emptiness';
 import { useDefaultRecordPage } from './defaultRecordPage';
-import { dropFieldPredicateHidden, lazyPredicateRecord } from './fieldPredicateVisibility';
+import { dropFieldPredicateHidden, recordPredicateGate } from './fieldPredicateVisibility';
 import { formulaReadsAsFieldType } from './formulaFieldType';
 
 export interface HeaderHighlightProps {
@@ -107,21 +107,24 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
 
   // A highlight whose field's own `visibleWhen` is false for this record is
   // not drawn, in either mode: the strip judges it as the form and the details
-  // body do (`../fieldPredicateVisibility`, fail-open), against the SAVED
-  // record, as the details body does, so a draft edit reveals a gated field
-  // after save, not while typing.
+  // body do (`../fieldPredicateVisibility`, fail-open): against the saved
+  // record, and while it is edited against the values being edited.
   const drawnFields = dropFieldPredicateHidden(fields, {
     objectFields: objectSchema?.fields,
-    record: lazyPredicateRecord(data, objectSchema?.fields),
-    scope: predicateScope,
+    gate: recordPredicateGate(data, objectSchema?.fields, predicateScope, draft),
     where: (n) => `field '${n}' of the highlights strip on object '${objectName ?? ''}'`,
   });
 
   // In read mode we hide value-less fields to keep the strip dense; WHILE
-  // EDITING we keep them so the user can fill an empty highlight in place.
+  // EDITING we keep them so the user can fill an empty highlight in place. A
+  // `null` the field's author gave a word ("Unlimited") says something, so its
+  // chip stays (objectstack#45528).
   const hasValue = (f: HighlightField) => {
     const val = data?.[f.name];
-    return val !== null && val !== undefined && val !== '';
+    return (
+      (val !== null && val !== undefined && val !== '') ||
+      nullLabelOf(val, objectSchema?.fields?.[f.name]) !== undefined
+    );
   };
   const visibleFields = editing ? drawnFields : drawnFields.filter(hasValue);
 
@@ -151,20 +154,22 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
             !editing && '@3xl:grid-cols-6',
           ) : cn(
             'flex flex-wrap gap-y-4',
-            // A chip's left border separates it from the chip BEFORE it on its
+            // A chip's start border separates it from the chip BEFORE it on its
             // line (objectui#12523). The first chip of every WRAPPED line used
-            // to keep that border and its left padding, so a second line read
+            // to keep that border and its start padding, so a second line read
             // as an indented list under a flush first line. No selector can
             // name "the first chip of a line", so from `sm` up the row is
-            // pulled left by exactly one chip's border and left padding, and
-            // a clip at the strip's own left edge hides whatever lands there:
+            // pulled back by exactly one chip's border and start padding, and
+            // a clip at the strip's own start edge hides whatever lands there:
             // that is every line-start border and nothing else. The clip
             // leaves `--spacing * 1.5` of the padding visible, the bleed of an
             // editable value's hover background (`-mx-1.5`), and does not clip
             // the other three sides. Below `sm` there is no border to hide
             // (each chip is a separator-less grid cell, see the chip classes).
-            'sm:-ml-[calc(var(--spacing)*5+1px)]',
+            'sm:-ms-[calc(var(--spacing)*5+1px)]',
             'sm:[clip-path:inset(-100vmax_-100vmax_-100vmax_calc(var(--spacing)*3.5+1px))]',
+            // Right to left the lines start at the right edge, so the clip sits there.
+            'sm:rtl:[clip-path:inset(-100vmax_calc(var(--spacing)*3.5+1px)_-100vmax_-100vmax)]',
             // Below `sm` the strip is the default page's phone grid
             // (objectstack#34595): two equal columns, so six highlights read
             // as three rows, not six.
@@ -260,6 +265,9 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
             // (objectui#12523). Both the renderer and the wide-basis rule below
             // read this one value, so a chip is sized for what it shows.
             const drawnType = resolveCellRendererType(enrichedField as any) || resolvedType || 'text';
+            // That renderer names what the value points at: a relational type, or
+            // a widget hint with a naming face (`recipient-picker`, `object-ref`).
+            const drawsAName = EXPANDABLE_FIELD_TYPES.has(drawnType) || drawnType === enrichedField.widget;
 
             // Use type-aware cell renderer — all renderers coerce values via
             // coerceToSafeValue() so even object/array data is safe (no error #310).
@@ -391,12 +399,12 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
               <div
                 key={field.name}
                 className={gridFace ? 'group flex min-w-0 flex-col gap-1' : cn(
-                  'group flex flex-col gap-1 px-5 border-l border-border/60',
+                  'group flex flex-col gap-1 px-5 border-s border-border/60',
                   'grow max-w-max',
                   useWide
                     ? 'basis-[16rem] min-w-[min(16rem,100%)]'
                     : 'basis-[9rem] min-w-[min(9rem,100%)]',
-                  'max-sm:min-w-0 max-sm:max-w-full max-sm:border-l-0 max-sm:px-0',
+                  'max-sm:min-w-0 max-sm:max-w-full max-sm:border-s-0 max-sm:px-0',
                 )}
               >
                 <span
@@ -484,7 +492,7 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                         // typography change — it made the strip's own dash a
                         // different grey from the one a cell renderer draws for
                         // a chip two columns over.
-                        <EmptyValue className="block" />
+                        <EmptyValue className="block" nullLabel={nullLabelOf(value, enrichedField)} />
                       ) : (
                         <span
                           // Hover reveals the full value; for option-backed
@@ -492,9 +500,11 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                           // stored value ('Technology', not 'technology').
                           // A placeholder email is never shown (ruling
                           // 7828495574): the cell draws it as empty, so the
-                          // hover carries nothing either.
+                          // hover carries nothing either. Nor is a stored id
+                          // beside the name the cell draws for it
+                          // (objectstack#45396).
                           title={
-                            (Array.isArray((enrichedField as any).options)
+                            drawsAName ? undefined : (Array.isArray((enrichedField as any).options)
                               ? (enrichedField as any).options.find(
                                   (o: any) => o?.value === value,
                                 )?.label

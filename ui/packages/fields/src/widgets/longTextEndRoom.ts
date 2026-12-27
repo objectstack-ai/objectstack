@@ -7,16 +7,23 @@
  */
 
 /**
- * The end padding a long-text box reserves when the full-screen button stands
- * over its top end corner, so that a line that fills the box stops before the
- * button (objectstack#39768).
+ * The end padding a long-text box reserves for what stands over its end edge,
+ * so that a line that fills the box stops before it (objectstack#39768): the
+ * full-screen button at the top corner, and the character counter at the
+ * bottom one. A box that draws neither calls for no room.
  *
  * The button reaches 34 px in from the end edge (`end-1.5` plus `size-7` in
  * `FullscreenEditor`), which `pe-10` clears: the room the form renderer's
  * built-in `textarea` keeps for the same button. With a declared `maxLength`
  * the character counter stands at the bottom end corner of the same box and
  * reaches further in, the more digits the limit has, so the room is the wider
- * of the two. `pe-*` is the right side, and the left in a right-to-left page.
+ * of the two. It is read off the limit, never off the length typed so far, so
+ * the text does not move while a person types. `pe-*` is the right side, and
+ * the left in a right-to-left page.
+ *
+ * The form renderer's built-in `textarea` keeps the same room
+ * (`textareaEndRoom` in `@object-ui/components`, which cannot import this
+ * package); `longTextEndRoom.parity.test.tsx` holds the two equal.
  */
 export function longTextEndRoom(maxLength: number | undefined): string {
   if (!maxLength) return 'pe-10';

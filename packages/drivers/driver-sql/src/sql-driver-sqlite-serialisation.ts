@@ -57,6 +57,9 @@ import { comparesColumnNamesExactly, mappedColumn } from './sql-driver-field-map
  * the row read, the filter and the write agree on every spelling. Any other
  * string keeps the `Boolean(value)` reading it had.
  *
+ * [#45794] Bytes read as `true` when any bit is set. `mysql2` answers a `BIT`
+ * column as a `Buffer`, and `Boolean()` of a buffer is `true` whatever it holds.
+ *
  * [#34974] `presentReadValue`'s `'boolean'` arm calls this same function, so
  * `distinct()` and an `aggregate()` group key read a stored value as `find()` does.
  */
@@ -65,7 +68,18 @@ export function presentStoredBoolean(value: unknown): boolean {
     const spelled = SQLITE_BOOLEAN_TEXT_READINGS.get(value);
     if (spelled !== undefined) return spelled;
   }
+  if (value instanceof Uint8Array) return value.some((byte) => byte !== 0);
   return Boolean(value);
+}
+
+/**
+ * [#45794] The boolean a PostgreSQL `bit` column's value reads as in a declared
+ * `Field.boolean`. The client answers the column as its digits, `'0'` or `'1'`,
+ * and both are truthy text. Wider bits read as `true` when any bit is set, as
+ * on MySQL. Any other value, a real `boolean` included, is handed on as it is.
+ */
+export function presentBitText(value: unknown): unknown {
+  return typeof value === 'string' && /^[01]+$/.test(value) ? value.includes('1') : value;
 }
 
 /**
@@ -744,6 +758,12 @@ export class SqliteSerialisationFacet {
             data[field] = presentStoredBoolean(data[field]);
           }
         }
+      }
+    } else {
+      // [#45794] PostgreSQL parses a real `boolean` itself, but answers a `bit(1)`
+      // column as the text `'0'` or `'1'`.
+      for (const field of this.booleanFields[object] ?? []) {
+        if (typeof data[field] === 'string') data[field] = presentBitText(data[field]);
       }
     }
 

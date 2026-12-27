@@ -32,6 +32,7 @@ const DECLARED: Record<string, Array<Record<string, unknown>>> = {
     },
   ],
   app: [{ name: 'crm', label: 'CRM', navigation: [] }],
+  queue: [{ name: 'crm_intake', label: 'Intake', members: [] }],
 };
 const PLATFORM: Record<string, Record<string, unknown>> = { sys_user: { name: 'sys_user', label: 'User', fields: {} } };
 
@@ -103,6 +104,15 @@ describe('StudioTranslationTable', () => {
     expect(Number(count.getAttribute('data-untranslated'))).toBe(total - 1);
     expect(count.textContent).toBe(`${total - 1} of ${total} untranslated`);
     expect(document.body.textContent).not.toMatch(/custom renderer|JSON editing/i);
+  });
+
+  it('names a declared queue\'s group and row by the metadata type, and draws no raw catalogue key', async () => {
+    render(<Harness initial={{ name: 'crm_vi', locale: 'vi-VN' }} />);
+    await screen.findByTestId('studio-translation-count');
+    const group = document.querySelector('[data-testid="studio-translation-group"][data-group="queues.crm_intake"]') as HTMLElement;
+    expect(within(group).getAllByText('Queue')).toHaveLength(2);
+    expect(within(rowFor('queues.crm_intake.label')).getByText('Intake')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('engine.');
   });
 
   it('shows only the untranslated rows when filtered', async () => {

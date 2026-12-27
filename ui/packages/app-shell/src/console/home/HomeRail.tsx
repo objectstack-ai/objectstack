@@ -87,7 +87,7 @@ export function WorkRow({
         type="button"
         onClick={onClick}
         data-testid={testId}
-        className="flex h-full w-full items-center gap-2.5 px-3 text-left text-sm transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none max-sm:min-h-11"
+        className="flex h-full w-full items-center gap-2.5 px-3 text-start text-sm transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none max-sm:min-h-11"
       >
         <span className={cn('inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md', tileClass)}>
           <Icon className="h-3.5 w-3.5" />
@@ -659,7 +659,7 @@ export function HomeContinue({
                   onClick={() => onOpen(it.href)}
                   data-testid="home-recent-row"
                   data-recent-type={it.type}
-                  className="flex h-10 w-full items-center gap-2.5 px-3 text-left text-sm transition-colors hover:bg-muted/60 max-sm:h-11"
+                  className="flex h-10 w-full items-center gap-2.5 px-3 text-start text-sm transition-colors hover:bg-muted/60 max-sm:h-11"
                 >
                   {/* objectstack#36141 — the menu's rule: an object row is its
                       object's tile, every other row the neutral tile. */}

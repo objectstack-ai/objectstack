@@ -39,7 +39,7 @@ export { RemoteTransport, type FilterColumnSqlResolver } from './remote-transpor
 
 // [#44244] What a caller of `TursoDriver.beginShortTransaction` handles.
 export { SaveAlreadyStoredError } from './remote-unit-receipt.js';
-export { RemoteUnitError, type RemoteUnitReason, type ShortTransaction, type ShortTransactionOptions } from './remote-unit.js';
+export { RemoteUnitError, type RemoteUnitReason, type ShortTransaction, type ShortTransactionOptions, type ShortTransactionReading } from './remote-unit.js';
 
 // The remote canonical temporal backfill (#5770 / cloud#1005) — the remote-mode
 // exit from the unindexable read-side repair. `TursoDriver` runs it after every

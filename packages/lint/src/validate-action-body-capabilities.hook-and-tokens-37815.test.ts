@@ -216,6 +216,22 @@ describe('arm (b): the tokens besides api.write (#37815)', () => {
     expect(ofRule(granted.errors, ACTION_BODY_CAPABILITY_UNDECLARED)).toEqual([]);
   });
 
+  it('a read that holds its records without `api.write` draws a warning, on both bodies, and stops no publish', () => {
+    const held = "return await ctx.api.object('cb_ticket').findOne({ where: { id: ctx.recordId }, lockRows: true });";
+    const found = (source: string, capabilities: string[]) =>
+      validateActionBodyCapabilities({ objects: [TICKET], actions: [action(source, capabilities)], hooks: [hook(source, capabilities)] })
+        .map((f) => [f.severity, f.rule, f.path]);
+    expect(found(held, ['api.read'])).toEqual([
+      ['warning', ACTION_BODY_WRITE_CAPABILITY_UNDECLARED, 'actions[0].body.capabilities'],
+      ['warning', HOOK_BODY_CAPABILITY_UNDECLARED, 'hooks[0].body.capabilities'],
+    ]);
+    expect(found(held, ['api.read', 'api.write'])).toEqual([]);
+    expect(found(held.replace('true', 'false'), ['api.read'])).toEqual([]);
+    expect(found("return ctx.record.lockRows; // lockRows: true", ['api.read'])).toEqual([]);
+    const published = runRuntimeAuthoringRules({ type: 'action', item: action(held, ['api.read']), context: { objects: [TICKET] } });
+    expect(published.errors).toEqual([]);
+  });
+
   it('os explain has a page for the action id', () => {
     expect(explainRule(ACTION_BODY_CAPABILITY_UNDECLARED)?.paragraphs.join('\n')).toContain('api.transaction');
   });

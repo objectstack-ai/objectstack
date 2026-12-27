@@ -82,7 +82,7 @@ export type { TranslateFn } from '@object-ui/i18n';
  * precisely the dependency that has to stay out of this module.
  */
 export interface SaveAdvisorySink {
-  warning(title: string, options?: { description?: string; duration?: number }): void;
+  warning(title: string, options?: { description?: string; descriptionClassName?: string; duration?: number }): void;
 }
 
 /**
@@ -93,6 +93,13 @@ export interface SaveAdvisorySink {
  * alike.
  */
 const ADVISORY_TOAST_MS = 10_000;
+
+/**
+ * How many findings one toast writes out. One save can raise dozens (a
+ * permission set that fifty approval flows need), and a toast that long covers
+ * the screen. The title keeps the count of all of them.
+ */
+const FINDINGS_SHOWN = 5;
 
 /**
  * Render one finding as a line.
@@ -113,6 +120,14 @@ function formatFinding(f: MetadataSaveAdvisoryEvent['advisories'][number]): stri
   const head = f.where ? `[${f.rule}] ${f.where}` : `[${f.rule}]`;
   const hint = f.hint ? ` ${f.hint}` : '';
   return `${head} — ${f.message}${hint}`;
+}
+
+/** The toast's body: the first {@link FINDINGS_SHOWN} findings, a line each, then how many more there are. */
+function advisoryBody(advisories: MetadataSaveAdvisoryEvent['advisories'], t: TranslateFn): string {
+  const lines = advisories.slice(0, FINDINGS_SHOWN).map(formatFinding);
+  const more = advisories.length - lines.length;
+  if (more > 0) lines.push(t('console.saveAdvisoryMore', { count: more, defaultValue: '… and {{count}} more' }));
+  return lines.join('\n');
 }
 
 /**
@@ -195,7 +210,9 @@ export function emitSaveAdvisories(
   sink.warning(
     advisoryTitle(ev, t),
     {
-      description: ev.advisories.map(formatFinding).join('\n'),
+      description: advisoryBody(ev.advisories, t),
+      // Without it the toast runs the findings together into one paragraph.
+      descriptionClassName: 'whitespace-pre-line',
       duration: ADVISORY_TOAST_MS,
     },
   );

@@ -89,12 +89,12 @@ function Badges({ named, locale }: { named: readonly DerivedRelatedList[]; local
   return (
     <>
       {(hidden || primary) && (
-        <span className="ml-1 rounded bg-muted px-1 text-[10px] text-muted-foreground">
+        <span className="ms-1 [unicode-bidi:isolate] rounded bg-muted px-1 text-[10px] text-muted-foreground">
           {hidden ? t('engine.studio.settings.relatedListsHidden', locale) : t('engine.studio.settings.relatedListsPrimary', locale)}
         </span>
       )}
       {fromPackage !== undefined && (
-        <span className="ml-1 rounded bg-muted px-1 text-[10px] text-muted-foreground" data-testid="related-lists-from-package">
+        <span className="ms-1 [unicode-bidi:isolate] rounded bg-muted px-1 text-[10px] text-muted-foreground" data-testid="related-lists-from-package">
           {tFormat('engine.studio.settings.relatedListsFromPackage', locale, { package: fromPackage })}
         </span>
       )}
@@ -103,7 +103,7 @@ function Badges({ named, locale }: { named: readonly DerivedRelatedList[]; local
 }
 
 function Tag({ children }: { children: React.ReactNode }) {
-  return <span className="ml-1 rounded bg-muted px-1 text-[10px] text-muted-foreground">{children}</span>;
+  return <span className="ms-1 [unicode-bidi:isolate] rounded bg-muted px-1 text-[10px] text-muted-foreground">{children}</span>;
 }
 
 /** A row's label; none for an entry that names no relationship (its spelling is all it has). */
@@ -162,7 +162,7 @@ function EntryDetailsEditor({
           renderRow={(col) => (
             <span className={choices && !known.has(col) ? 'text-destructive' : undefined}>
               {labelOf(col)}
-              <span className="ml-1 font-mono text-[10px] text-muted-foreground">{col}</span>
+              <span className="ms-1 [unicode-bidi:isolate] font-mono text-[10px] text-muted-foreground">{col}</span>
             </span>
           )}
           onMove={(from, to) => write({ columns: moveArray(columns, from, to) })}
@@ -305,8 +305,8 @@ export function RelatedListsEditor({
               <span className="flex min-w-0 items-center gap-1">
                 <span className="min-w-0 flex-1 truncate">
                   {t('engine.studio.settings.relatedListsRemainder', locale)}
-                  <span className="ml-1 font-mono text-3xs text-muted-foreground">{entry}</span>
-                  <span className="ml-1 text-3xs text-muted-foreground">{t('engine.studio.settings.relatedListsRemainderHint', locale)}</span>
+                  <span className="ms-1 [unicode-bidi:isolate] font-mono text-3xs text-muted-foreground">{entry}</span>
+                  <span className="ms-1 [unicode-bidi:isolate] text-3xs text-muted-foreground">{t('engine.studio.settings.relatedListsRemainderHint', locale)}</span>
                 </span>
               </span>
             );
@@ -315,7 +315,7 @@ export function RelatedListsEditor({
             return (
               <span>
                 {builtinLabel(entry)}
-                <span className="ml-1 font-mono text-[10px] text-muted-foreground">{entry}</span>
+                <span className="ms-1 [unicode-bidi:isolate] font-mono text-[10px] text-muted-foreground">{entry}</span>
                 <Tag>{t('engine.studio.settings.relatedListsBuiltin', locale)}</Tag>
               </span>
             );
@@ -326,7 +326,7 @@ export function RelatedListsEditor({
             <span className="flex min-w-0 items-center gap-1">
               <span className={'min-w-0 flex-1 truncate' + (isUnmatched ? ' text-destructive' : '')}>
                 {own.label || entryLabel(entry, named(entry))}
-                <span className={isUnmatched ? 'font-mono text-[10px]' : 'ml-1 font-mono text-[10px] text-muted-foreground'}>{entry}</span>
+                <span className={isUnmatched ? 'font-mono text-[10px]' : 'ms-1 [unicode-bidi:isolate] font-mono text-[10px] text-muted-foreground'}>{entry}</span>
                 <Badges named={named(entry)} locale={locale} />
                 {own.columns && own.columns.length > 0 && (
                   <Tag>{tFormat('engine.studio.settings.relatedListsColumnCount', locale, { count: String(own.columns.length) })}</Tag>
@@ -403,7 +403,7 @@ export function RelatedListsEditor({
                 >
                   <span className="min-w-0 flex-1 truncate">
                     {relationshipLabel(r)}
-                    <span className="ml-1 font-mono text-[10px]">{entry}</span>
+                    <span className="ms-1 [unicode-bidi:isolate] font-mono text-[10px]">{entry}</span>
                     <Badges named={[r]} locale={locale} />
                   </span>
                 </li>

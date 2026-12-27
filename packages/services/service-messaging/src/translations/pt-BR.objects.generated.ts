@@ -141,6 +141,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Usuário destinatário",
         help: "O usuário a quem a entrega se destina. Vazio quando o destinatário é um e-mail ou telefone que nenhum usuário possui."
       },
+      recipient_address: {
+        label: "Endereço do destinatário",
+        help: "O e-mail ou telefone para onde a entrega é enviada. Vazio quando o destinatário é um usuário (calculado na leitura)."
+      },
       channel: {
         label: "Canal"
       },

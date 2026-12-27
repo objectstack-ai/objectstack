@@ -33,6 +33,7 @@ import { readActionPayload } from './actionResponse.js';
 import { answerMessage } from './answerMessage.js';
 import { declaredOutcomeSeverity } from './outcomeSeverity.js';
 import { holdsRecordField, needsRecordValues } from './pendingRecord.js';
+import { closeStandingRefusal, keepStandingRefusal, refusalKeyOf } from './standingRefusals.js';
 import { classifyNavigationTarget, isServerPath } from './navigationTarget.js';
 import { readBrowserTimeZone } from './serverActionHandler.js';
 import { toPredicateRecord, type FieldContainerLike } from '../utils/predicate-record.js';
@@ -685,6 +686,12 @@ export interface ActionDialogNotices {
 
 /**
  * Toast handler — consumers can wire to Sonner or any toast library.
+ *
+ * A refused action's toast arrives with `duration: Infinity` unless the action
+ * sets its own `toast.duration`: it stays until the person closes it
+ * (objectstack#46050). A handler may return a function that closes the toast it
+ * raised; the runner calls it when the same action runs again on the same
+ * record. Any other return value is ignored.
  */
 export type ToastHandler = (message: string, options?: {
   type?: 'success' | 'error' | 'info' | 'warning';
@@ -698,7 +705,7 @@ export type ToastHandler = (message: string, options?: {
   /** When set, the toast offers an "Undo" affordance (the runner has already
    *  pushed the operation onto the global UndoManager). */
   undo?: { label?: string };
-}) => void;
+}) => unknown;
 
 /**
  * The text the runner writes itself, and so the only text
@@ -1035,6 +1042,38 @@ export interface ActionParamDef {
   maxSize?: number;
   /** Allow multiple values (file/image/lookup/user params → array value). */
   multiple?: boolean;
+
+  // ── Settings of the borrowed field ────────────────────────────────
+  // Set by `resolveActionParams()` on a field-backed param, from the field, so
+  // its control stores and shows a value as the record form does. Not
+  // authorable on a param: `ActionParamSchema` declares none of them. Which
+  // ones travel is `borrowedFieldSettings` in `@object-ui/fields`.
+  /** Smallest value the field accepts (`FieldSchema.min`). */
+  min?: number;
+  /**
+   * Largest value the field accepts (`FieldSchema.max`). On a percent field it
+   * also decides the stored value: above 1 the field stores whole percents (13
+   * for 13%), otherwise a fraction (0.13).
+   */
+  max?: number;
+  /** Decimal places (`FieldSchema.scale`). */
+  scale?: number;
+  /** Increment of a slider or number box (`FieldSchema.step`). */
+  step?: number;
+  /** Fewest characters the field accepts (`FieldSchema.minLength`). */
+  minLength?: number;
+  /** Most characters the field accepts (`FieldSchema.maxLength`). */
+  maxLength?: number;
+  /** Height of a multi-line box, in rows (`FieldSchema.rows`). */
+  rows?: number;
+  /** Highlighting language of a code box (`FieldSchema.language`). */
+  language?: string;
+  /** Which currency the amount is in (`FieldSchema.currencyConfig`). */
+  currencyConfig?: unknown;
+  /** Which unit the quantity is in, or that the field holds a unit code (`FieldSchema.unitConfig`). */
+  unitConfig?: unknown;
+  /** Standard code list the value comes from (`FieldSchema.valueDomain`). */
+  valueDomain?: string;
 
   // ── Lookup-/reference-type metadata ───────────────────────────────
   // Populated by `resolveActionParams()` when a field-backed param resolves
@@ -2112,6 +2151,8 @@ export class ActionRunner {
    * and once for the successful one when the session ends.
    */
   private async dispatchCollected(action: ActionDef, actionType: string): Promise<ActionResult> {
+    // The new run answers for itself: the last one's refusal leaves (objectstack#46050).
+    closeStandingRefusal(this.refusalKey(action));
     try {
       return await this.dispatchByType(action, actionType);
     } finally {
@@ -2557,6 +2598,11 @@ export class ActionRunner {
       : (this.context.record as { id?: unknown } | undefined)?.id;
   }
 
+  /** The run a refusal of `action` answers: this action on this record (`standingRefusals`). */
+  private refusalKey(action: ActionDef): string | undefined {
+    return refusalKeyOf(action, readContextObjectName(this.context), dispatchRow(action)?.id ?? this.pageRecordId());
+  }
+
   /**
    * Post-execution: emit toast notifications, handle chaining, callbacks.
    */
@@ -2665,7 +2711,12 @@ export class ActionRunner {
           : (raw && typeof (raw as { message?: unknown }).message === 'string')
             ? (raw as { message: string }).message
             : this.runnerText(RUNNER_TEXT.failed);
-        this.toastHandler(message, { type: 'error', duration });
+        // objectstack#46050 — a refusal says what to do about it, so it stays
+        // until the person closes it; the author's own `toast.duration` wins.
+        // One refusal per action and record: this one replaces the last.
+        const key = this.refusalKey(action);
+        closeStandingRefusal(key);
+        keepStandingRefusal(key, this.toastHandler(message, { type: 'error', duration: duration ?? Infinity }));
       }
     }
 
@@ -3706,7 +3757,9 @@ export class ActionRunner {
       },
       // objectstack#41301 — the viewer's IANA zone (`Asia/Singapore`), so a
       // page action can hand it to its target (`?timezone=${ctx.browserTimeZone}`).
-      // `''` when the browser reports none, like every other unfilled member.
+      // `''` when the browser reports none, or one not shaped like an IANA name
+      // (`+01:00`), like every other unfilled member: the target's endpoint gets
+      // an empty value and judges it.
       // A target the action door forwards is filled there instead, from the
       // `browserTimeZone` member of the door's body (`apiActionDoor`).
       browserTimeZone: readBrowserTimeZone() ?? '',

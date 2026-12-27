@@ -673,8 +673,12 @@ export class PlatformGlobalFacet {
   }
 
   /** The body of `SchemaRegistry#withdrawObjectExtension`; the method's docblock there is its contract. */
-  static withdrawObjectExtension(this: Pick<PlatformGlobalHost, '_objectRevision' | 'closeObjectEntry' | 'log' | 'mergedObjectCache' | 'noteObjectEntry' | 'objectContributors' | 'resolveObjectKey'>, name: string, packageId: string): boolean {
-    const fqn = this.resolveObjectKey(name) ?? name;
+  static withdrawObjectExtension(this: Pick<PlatformGlobalHost, '_objectRevision' | 'closeObjectEntry' | 'extensionSpellingWarned' | 'log' | 'mergedObjectCache' | 'noteObjectEntry' | 'objectContributors' | 'resolveObjectKey'>, name: string, packageId: string): boolean {
+    // The key the contribution was FILED under at registration (`extensionTargetKey`),
+    // so withdrawal reads the one key registration wrote — never `resolveObjectKey`'s
+    // `matches[0]`, which names another key when `name` is itself a key AND an
+    // ambiguous short name of an earlier-registered one (ADR-0168 D4.7).
+    const fqn = PlatformGlobalFacet.extensionTargetKey.call(this, name, packageId);
     const contributors = this.objectContributors.get(fqn);
     if (!contributors) return false;
     const idx = contributors.findIndex(c => c.ownership === 'extend' && c.packageId === packageId);
@@ -688,6 +692,34 @@ export class PlatformGlobalFacet {
     this.mergedObjectCache.delete(fqn);
     this._objectRevision += 1;
     this.log(`[Registry] Withdrew extend contribution to ${fqn} from ${packageId}`);
+    return true;
+  }
+
+  /** The body of `SchemaRegistry#markObjectExtensionUnread`; the method's docblock there is its contract. */
+  static markObjectExtensionUnread(this: Pick<PlatformGlobalHost, '_objectRevision' | 'extensionSpellingWarned' | 'log' | 'mergedObjectCache' | 'noteObjectEntry' | 'objectContributors' | 'resolveObjectKey'>, name: string, packageId: string): boolean {
+    // The key the row is filed under at registration (`judgeRegistrationDoors`), so
+    // the mark and the registration read the one key, never two (ADR-0168 D4.7).
+    const fqn = PlatformGlobalFacet.extensionTargetKey.call(this, name, packageId);
+    const list = this.objectContributors.get(fqn);
+    const idx = list?.findIndex(c => c.ownership === 'extend' && c.packageId === packageId) ?? -1;
+    if (!list || idx === -1) return false;
+    const standing = list[idx];
+    if ((standing.definition as Record<string, unknown>)._unreadableBody === true) return true;
+    // [#35609] Recorded for an open registration run BEFORE the write, so a refusal
+    // later in the run puts the original (unmarked) body back (no-op outside a run).
+    // `noteObjectEntry` holds each contributor's `definition` reference beside it, so
+    // the restore swaps this marked copy back for the one the layer carried.
+    this.noteObjectEntry(fqn);
+    // Mark the layer WHERE IT STANDS: the same contributor keeps its slot and its
+    // identity (two readers tell a layer by it — `replacingPackageBody`'s per-body
+    // withdrawal and the run-end record-currency check), and only its `definition`
+    // is swapped for a shallow copy carrying the mark; the old definition object is
+    // left untouched for the restore to put back. Priority and PLACE in the fold (a
+    // tie's winner is registration order, `reportRedeclaredFields`) do not move.
+    standing.definition = { ...(standing.definition as Record<string, unknown>), _unreadableBody: true } as unknown as typeof standing.definition;
+    this.mergedObjectCache.delete(fqn);
+    this._objectRevision += 1;
+    this.log(`[Registry] Marked extend contribution to ${fqn} from ${packageId} as not read`);
     return true;
   }
 

@@ -99,8 +99,8 @@ describe('[#41801] marks', () => {
     const edited = marksFromEdit(app, inForceDefinitionOf(S15, adj));
     expect([...edited.entries()]).toEqual([...served.entries()]);
     expect(served.get('object:crm_account:allowExport')).toEqual({ source: 'adjusted', appValue: true });
-    expect(rowMarkOf(served, 'object', 'crm_account')).toBe('adjusted');
-    expect(rowMarkOf(served, 'object', 'crm_lead')).toBeNull();
+    expect(rowMarkOf(served, app, 'object', 'crm_account')).toBe('adjusted');
+    expect(rowMarkOf(served, app, 'object', 'crm_lead')).toBeNull();
   });
 
   it('marks an added object (S17), a removed system function (S19) and a hidden app (S28)', () => {
@@ -112,9 +112,35 @@ describe('[#41801] marks', () => {
     };
     const marks = marksFromEdit(app, edited);
     expect(marks.get('object:showcase_project:allowRead')).toEqual({ source: 'added', appValue: undefined });
-    expect(rowMarkOf(marks, 'object', 'showcase_project')).toBe('added');
+    expect(rowMarkOf(marks, app, 'object', 'showcase_project')).toBe('added');
     expect(marks.get('systemPermission:crm.forecast')).toEqual({ source: 'adjusted', appValue: true });
     expect(marks.get('tab:crm')).toEqual({ source: 'adjusted', appValue: 'visible' });
+  });
+
+  it('a row the app names is adjusted, though its only changed cell is one the app never stated, before and after the save (#45983)', () => {
+    // The app grants read on crm_lead and says nothing of "Delete own".
+    const inForce = { ...app, objects: { ...app.objects, crm_lead: { allowRead: true, allowDeleteOwn: true } } } as SetDefinition;
+    const unsaved = marksFromEdit(app, inForce);
+    expect([...unsaved.entries()]).toEqual([['object:crm_lead:allowDeleteOwn', { source: 'added', appValue: undefined }]]);
+    const served = marksFromServed(adjustmentOf({
+      ...S15,
+      _adjustment: {
+        status: 'adjusted', adjusted: true, packageId: PAIR, composed: { objects: inForce.objects },
+        cells: [
+          { kind: 'object', target: 'crm_lead', cell: 'allowRead', source: 'app', value: true },
+          { kind: 'object', target: 'crm_lead', cell: 'allowDeleteOwn', source: 'added', value: true },
+        ],
+      },
+    } as ServedPermissionSetUsage));
+    expect([...served.entries()]).toEqual([...unsaved.entries()]);
+    for (const marks of [unsaved, served]) expect(rowMarkOf(marks, app, 'object', 'crm_lead')).toBe('adjusted');
+  });
+
+  it('a field the app names with one cell unstated is adjusted too (#45983)', () => {
+    const named = { ...app, fields: { 'crm_account.region': { readable: true } } } as SetDefinition;
+    const marks = marksFromEdit(named, { ...named, fields: { 'crm_account.region': { readable: true, editable: true } } });
+    expect(marks.get('field:crm_account.region:editable')?.source).toBe('added');
+    expect(rowMarkOf(marks, named, 'field', 'crm_account.region')).toBe('adjusted');
   });
 
   it('marks a hidden field (S16): an added field entry marks the cells that differ from its object\'s grant', () => {
@@ -138,7 +164,7 @@ describe('an unsaved mark on a field the app\'s set does not name follows the do
     const marks = marksFromEdit(app, readOnly(inForce, 'crm_account', 'region'));
     expect(marks.get('field:crm_account.region:editable')).toEqual({ source: 'added', appValue: undefined });
     expect(marks.has('field:crm_account.region:readable')).toBe(false);
-    expect(rowMarkOf(marks, 'field', 'crm_account.region')).toBe('added');
+    expect(rowMarkOf(marks, app, 'field', 'crm_account.region')).toBe('added');
   });
 
   it('through the set\'s \'*\' entry, and through modifyAllRecords, the same', () => {

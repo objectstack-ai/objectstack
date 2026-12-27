@@ -384,6 +384,14 @@ import { ListView } from '@object-ui/plugin-list';
 />
 ```
 
+When the related object no longer has such a field, a reader who holds
+`manage_metadata` sees the column with "(field no longer exists)" after its
+name, in its header and in the field lists, and can take it off. A reader the
+server says does not hold it is shown no such column: the server leaves a field
+they may not read out of the definition too, so the list cannot tell them which
+of the two it is. Where the server reports no capabilities, the column stays,
+empty and unmarked.
+
 A host with a field picker of its own draws those related fields with
 `useRelatedFieldGroups(groups, query, testId)`, the hook this list's picker uses:
 it holds which lookups are open and what a search finds, and gives the button
@@ -407,12 +415,31 @@ The query sends the nested form the server reads,
 wire is refused. A view's own filter is read in either spelling and shown in the
 same words.
 
+### A condition that compares two fields
+
+A condition's `value` can name another field of the record,
+`{ $field: 'on_order' }`. Its chip names both fields by their labels, "Left to
+deliver: Greater than On order", in the view's own filter and in the reader's.
+The panel shows the second field: the operator can change to another one that
+compares two fields, "Compare with a value" takes the second field out, and the
+condition can be removed. No control picks a second field.
+
 "Is not", "does not contain" and "is empty" leave out the records whose lookup
 is empty, so the panel says so and offers "Show only records with no Account" as
 a condition of its own. A condition whose related field was deleted, or is
 hidden from this reader, is marked and left out of the query, and the list says
 so. Both cases read the same. When the server refuses a condition because the
-related object is closed, the list names the lookup whose condition to remove.
+related object is closed or its package is disabled, the list names the lookup
+whose condition to remove. When it refuses one on a field of the list's own
+object, a formula field in an old address or a stored view, the list names that
+field, also where a card or a block only shows it. If the list also sorts, groups
+or bounds its records by the field, it says that the query was refused. No
+refusal of a field the object has offers a retry: the same query would be
+refused again.
+
+A password or secret field is offered "Is empty" and "Is not empty" only: the
+server compares its value with nothing. A condition already held with another
+operator keeps its chip and can be removed.
 
 A column header's menu in the grid opens the panel on that column's field with
 "Filter by this column", a related column's included, exactly where the panel
@@ -435,7 +462,7 @@ Only the paged grid reads it; the other views fetch one window and draw no
 pager. These are React props for the host app, not schema keys. Without `page`
 the list keeps its page itself and starts at 1, and `onPageChange` only reports
 the move. The console keeps the page in the address, so Back from a record
-opened as a full page, a reload and a copied link land on it.
+opened as a full page and a copied link land on it. A reload opens page 1.
 
 ```tsx
 import { useState } from 'react';
@@ -874,6 +901,46 @@ the entry, since every `managedBy` bucket defaults it on. The setting hides the
 entry and is not a permission: who may export is the permission set's
 `allowExport`. It covers the download of the object's data only: a Gantt view's
 PNG and PDF export of the chart it draws is not gated by it.
+
+### Host prop: `exportGrantLink`
+
+A host that knows where the export right is given, and that this reader may give
+it, passes `exportGrantLink={{ href, onClick }}`. Where the view offers a format
+and only the caller's export grant is missing, the list then draws Export
+disabled, with the reason and that link. A host that passes `toolbarTrailing`
+draws the export itself, as described below, and reads the same link from
+`state.export.grantLink`, whose `formats` is then empty. It never appears for an object or view that switched
+export off, or for an object whose API serves no list. This is a React prop, not
+a schema key; without it such a reader gets no Export entry. The console passes
+Setup's permission sets to a user who may edit them.
+
+### Host prop: `toolbarTrailing`
+
+`toolbarTrailing(tools, state)` draws the toolbar's right end: `tools` is the
+list's search, and `state.export` is the list's export door, `{ formats, run,
+busy, error, grantLink? }`, absent where the reader is offered no export. From
+the `sm` breakpoint up, the host draws that door and the View settings panel
+offers no export of its own, so the toolbar holds one. Below `sm` the state
+carries no door, and View settings keeps the export entries, as it does in a
+list whose host passes no `toolbarTrailing`. The console's object page draws the
+door as its Import / Export menu.
+
+### Host prop: `fieldCreation`
+
+A host whose reader may create a field of the listed object passes `fieldCreation`:
+`label` and `note` for the fixed row that ends "Add column", `onStart()` asked when it
+is pressed (`false` keeps the reader where they are), and `renderForm({ close })`, the
+host's form, drawn in place of the column list. `atTableEnd` also draws a "+" after the
+table's last column, which opens the same list, and `columnMarks` is what a column's
+header carries after its label, by field name; such a column is also tinted. This is a React prop, not a schema key;
+without it nothing is offered, and a phone's list never offers it.
+
+### Host prop: `fieldEditing`
+
+Beside it, `fieldEditing` ends the menu of a column's header with an entry that edits the
+column's field: `label` and `note` for the entry, `offers(field)` for the columns it is on,
+`onStart()` asked when it is pressed (`false` opens nothing), `closeLabel` for its close button, and `renderForm({ field, close })`,
+the host's form, opened under the header. A phone's list never offers it.
 
 ## Sorting (and why relational columns are not offered)
 

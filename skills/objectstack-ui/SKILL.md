@@ -129,9 +129,8 @@ type's keys: [Navigation](./rules/navigation.md).
 **An operation is an `action`, never a view, and a write button must write.**
 "Mark as done", "approve", "set status to X" is an action (`defineAction` in
 TypeScript) with `objectName` and `locations`; with neither `locations` nor a view naming it,
-it renders nowhere. `ctx.record` is a read-only snapshot and the body's return
-value is applied to nothing: a body that returns or assigns the new values
-reports success and changes nothing. Call the API, with the option `value`,
+it renders nowhere. `ctx.record` is a read-only snapshot: a body that returns or
+assigns the new values reports success and changes nothing. Call the API, with the option `value`,
 never its label ([Actions](./rules/actions.md)):
 
 ```json
@@ -144,7 +143,7 @@ never its label ([Actions](./rules/actions.md)):
 
 | `type` | Purpose |
 |:--|:--|
-| `script` | Run a sandboxed JS hook body on the server: `body`, or `target` naming a registered function |
+| `script` | Sandboxed server JS: `body`, `logic/` `handler` + `capabilities` (objectstack-data → Record hooks), or `target` naming a registered function |
 | `url` | Open an in-app route or external URL |
 | `modal` | Open the page named by `target`; a `body` runs only on `script` |
 | `flow` | Launch a flow by name; a multi-step operation is this, with a flow you also author |

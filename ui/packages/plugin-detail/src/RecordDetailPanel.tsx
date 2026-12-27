@@ -50,7 +50,7 @@
  */
 
 import React from 'react';
-import { fieldStaticallyReadOnlyByHand, isExpandableFieldType, resolveAffordance, type SchemaLike } from '@object-ui/core';
+import { fieldStaticallyReadOnlyByHand, isExpandableFieldType, resolveAffordance, withoutOfferedCompany, type SchemaLike } from '@object-ui/core';
 import type { DataSource } from '@object-ui/types';
 import { SYSTEM_MANAGED_FIELD_NAMES } from '@object-ui/types';
 import { InlineEditProvider, RecordContextProvider } from '@object-ui/react';
@@ -139,7 +139,7 @@ export function buildRecordDetailFields(
   // don't yet wire a relation picker inside the panel's inline editor —
   // showing them as plain text inputs would let users overwrite the
   // relation with a free-form string.
-  const schemaFields: Record<string, any> = (objectSchema?.fields ?? {}) as Record<string, any>;
+  const schemaFields: Record<string, any> = (withoutOfferedCompany(objectSchema)?.fields ?? {}) as Record<string, any>;
   const orderedNames = Object.keys(schemaFields).length
     ? Object.keys(schemaFields)
     : Object.keys(record);
@@ -206,6 +206,9 @@ export function buildRecordDetailFields(
         // A percent field's read-only face: `plain` drops the percent cell's
         // progress bar (objectstack#28255).
         percentDisplay: (def as any).percentDisplay,
+        // The word a `null` value reads, in place of the empty placeholder
+        // (objectstack#45528).
+        nullLabel: (def as { nullLabel?: string }).nullLabel,
         format: def.format,
         // Served schemas key the target as `reference` (ObjectStack
         // convention, #2407), the only spelling read here.
@@ -301,8 +304,9 @@ export function RecordDetailPanel({
     /* One inline-edit session scoped to this overlay. `canEdit` gates on
        handler presence so an omitted onFieldSave yields a strictly
        read-only panel (objectui#2407 P1) — and on the `recordEdit` verdict
-       above, so a handler the caller may not use yields the same panel. */
-    <InlineEditProvider canEdit={!!fieldSave}>
+       above, so a handler the caller may not use yields the same panel. The
+       session names its record: the one around the panel may be the page's. */
+    <InlineEditProvider canEdit={!!fieldSave} record={record}>
       <InlineEditUploadGateProvider>
       <DetailView
         dataSource={dataSource}

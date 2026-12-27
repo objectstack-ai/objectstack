@@ -40,10 +40,12 @@
 import { driverSupportsTransactions } from '@objectstack/spec/data';
 import type { IScopedContext } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { appAuthoredSystemContext, appAutomationElevationOf, appAutomationOwnerOf, resolveUserAuthzGrants, withAppAutomationOwner, withoutAppAutomationElevation } from '@objectstack/core';
-import type { AppAutomationOwner, EngineTransactionInfo, EngineTransactionOptions } from '@objectstack/core';
+import { appAuthoredSystemContext, appAutomationElevationOf, appAutomationOwnerOf, resolveUserAuthzGrants, withAppAutomationOwner, withoutAppAutomationElevation, withTriggeringRecord } from '@objectstack/core';
+import type { AppAutomationOwner, EngineTransactionInfo, EngineTransactionOptions, TriggeringRecord } from '@objectstack/core';
 import { rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
+import { beginUnit } from './begin-unit.js';
+import { warmContextTimezone } from './context-timezone.js';
 import { beginShortUnit, endedEarly, opensShortUnit } from './short-unit.js';
 import { closeTrioTransactionScope, recordTrioTransactionScope, trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { redactPropagatedDriverFault } from '@objectstack/types';
@@ -105,10 +107,11 @@ export class ScopedContextFacet {
    * keeps its mark; a user's context is not elevated and needs none.
    *
    * The owner is replaced on every one of them: the triggering write's is the
-   * writer's, and what this hook writes is `owner`'s.
+   * writer's, and what this hook writes is `owner`'s. So is the record it runs
+   * for (`triggering-record.ts`, `@objectstack/core`), where `firedBy` names one.
    */
-  static appAuthoredHookApi(this: Pick<ScopedContextHost, 'engine' | 'executionContext'>, owner?: AppAutomationOwner): ScopedContext {
-    const ctx = withAppAutomationOwner(this.executionContext, owner);
+  static appAuthoredHookApi(this: Pick<ScopedContextHost, 'engine' | 'executionContext'>, owner?: AppAutomationOwner, firedBy?: TriggeringRecord): ScopedContext {
+    const ctx = withTriggeringRecord(withAppAutomationOwner(this.executionContext, owner), firedBy);
     const inheritsElevation = ctx.isSystem && !ctx.flowRunId && !appAutomationElevationOf(ctx);
     const api = new ScopedContext(inheritsElevation ? appAuthoredSystemContext('hook', ctx, owner) : ctx, this.engine);
     scopedContextHost.of(api).appAuthored = true;
@@ -274,7 +277,9 @@ export class ScopedContextFacet {
       return callback(this.facade, { owned: false });
     }
 
-    const trx = shortUnit ? await beginShortUnit(driver) : await driver.beginTransaction();
+    // [#46215] Read before the lock is held, not under it.
+    if (shortUnit) await warmContextTimezone(engine, this.executionContext);
+    const trx = shortUnit ? await beginShortUnit(driver) : await beginUnit(driver);
     const trxCtx = this.derive({ ...this.executionContext, transaction: trx });
     // Publish this transaction into the engine's ambient store so internal
     // queries during writes reuse its connection (ADR-0034) — and so a nested
@@ -311,7 +316,7 @@ export class ScopedContextFacet {
       // stale-roll-up conversion included.
       throw redactPropagatedDriverFault(rolledBackRefusal(endedEarly(trx) ?? error));
     }
-    // Committed: start the waiting runs, outside the `try`, never awaited,
+    // Committed: release the waiting runs, outside the `try`, never awaited,
     // then run the ones this owner awaits (#42804), as the engine surface does.
     settleUnitCommitQueue(commitQueue, true);
     await drainAwaitedRuns(commitQueue);
@@ -381,12 +386,13 @@ export class ScopedContextFacet {
     let driver = this.txDriver();
     let trx: unknown;
     if (driver) {
-      trx = await driver.beginTransaction();
+      trx = await beginUnit(driver);
     } else {
       // [#44542] `ctx.api.transaction` of a sandboxed body, on a driver that has
       // only short transactions (ADR-0119 D4).
       driver = engine?.defaultDriver ? engine.drivers?.get(engine.defaultDriver) : undefined;
       if (!opensShortUnit(driver)) return null;
+      await warmContextTimezone(engine, this.executionContext);
       trx = await beginShortUnit(driver);
     }
     // [#33760] The `async` after-hooks dispatched in this unit wait for the

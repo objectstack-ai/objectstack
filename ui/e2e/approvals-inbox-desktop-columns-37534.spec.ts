@@ -136,7 +136,7 @@ const PAGE = {
   recordLink: grab(P, /onClick=\{\(e\) => e\.stopPropagation\(\)\}\s*className="([^"]+)"\s*title=\{title\}/, ['text-sm']),
   recordTitle: grab(P, /title=\{title\}\s*>\s*<span className="([^"]+)">\{title\}<\/span>/, []),
   recordMeta: grab(P, /<\/Link>\s*\)\}\s*<div className="([^"]+)">\s*\{objectDisplay\(r\)\}/, ['text-xs']),
-  requester: grab(P, /<UserIcon[^\n]*\n\s*<span className="([^"]+)" title=\{r\.submitter_id/, []),
+  requester: grab(P, /<UserIcon[^\n]*\n\s*<span className="([^"]+)" title=\{r\.submitter_name/, []),
   requesterRow: grab(P, /\) : \(\s*<div className="([^"]+)">\s*<UserIcon/, ['flex']),
   actionsWrap: grab(P, /function InlineActions[\s\S]*?<div\s+className="([^"]+)"/, ['flex']),
   approve: grab(P, /variant="ghost"\s+className="([^"]+)"\s+disabled=\{busy \|\| needsInputs\}\s+onClick=\{\(\) => onApprove/, ['h-7']),

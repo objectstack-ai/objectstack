@@ -16,7 +16,7 @@ metadata:
   tags: flow, workflow, trigger, approval, state-machine, scheduled, webhook
 ---
 
-# Automation Design — ObjectStack Automation Protocol
+# Automation Design
 
 ## First checks
 
@@ -25,10 +25,7 @@ metadata:
 2. **Read what exists**: the object's fields and option `value`s, the flows
    bound to it, the stack's functions, queues and connectors.
 3. **Read the type's contract, never recall a key.**
-   [_index.md](./references/_index.md) points at each type's Zod
-   source. A running environment
-   serves the parsed shape (`GET /api/v1/meta/types`): a defaulted key reads
-   as required.
+   [_index.md](./references/_index.md) points at each type's Zod source.
 4. **Verify before reporting done.** `os validate`; CEL checks:
    **objectstack-formula** § Verify your work.
 
@@ -59,11 +56,9 @@ is that literal. Its `type`: `autolaunched`, `screen`, `record_change`, `api`
 `variables` is an **array**; a variable has no `label`:
 `variables: [{ name: 'case_id', type: 'text', isInput: true }]`.
 
-**A trigger is the start node's `config`**; there is no top-level `trigger`,
-`event` or `schedule` key. A record change:
+**A trigger is the start node's `config`.** A record change:
 `{ objectName: 'support_case', triggerType: 'record-after-update', condition: "previous.status != 'escalated' && record.status == 'escalated'" }`.
 Guard a flow that writes its own object, or it re-triggers itself.
-`defineStack({ requires })` lists `automation` and `triggers`.
 
 ### Flow Node Types
 
@@ -74,9 +69,9 @@ A human sign-off is a `type: 'approval'` node.
 | Node | Purpose |
 |:--|:--|
 | `assignment` | Set variable values |
-| `create_record` / `update_record` / `delete_record` | Insert / modify / remove records |
-| `get_record` | Fetch records by filter (**no `query_record`**) |
-| `save_notice` | Tell the saver what this save started — record create/update trigger only, not after a pause; translated under `flows.{flow}.notices.{node_id}.message` in the saver's locale: **objectstack-data** `rules/lifecycle.md` § Save Notice |
+| `create_record` / `update_record` / `delete_record` | `create_record` with a list in `collection` (CEL envelope or inline array, at most 10,000 items) creates one record per item, instead of a `loop`. `fields` read each as `item`; `iteratorVariable` renames it, refused without `collection` |
+| `get_record` | Fetch one record by filter; with `limit` above 1, a list (**no `query_record`**) |
+| `save_notice` | Tell the saver what this save started — not after a pause; translated under `flows.{flow}.notices.{node_id}.message` in the saver's locale: **objectstack-data** `rules/lifecycle.md` § Save Notice |
 
 #### External Integration
 
@@ -147,15 +142,17 @@ operand that evaluates to `null` refuses the node.**
 1. **A value slot takes a literal or a CEL envelope — never a `{…}` token.**
    In `assignments.*`, `fields.*`, `inputs.*`, notify `recipients`, `http`
    `body` and every `filter` operand a string is the literal text it spells,
-   and a `{…}` token is **refused** (`objectstack validate`:
-   `expression-invalid`). Compute with
-   `{ dialect: 'cel', source: '…' }`. Text slots (notify `title` / `message`,
-   `http` `url`) render `{{ }}` holes.
-2. **`create_record`'s `outputVariable` holds the created RECORD, not its id.**
-   ✅ `source: 'newRec.id'`
+   and a `{…}` token is **refused** (`os validate`: `expression-invalid`).
+   Compute with `{ dialect: 'cel', source: '…' }`. Text slots (notify
+   `title` / `message`, `http` `url`) render `{{ }}` holes.
+2. **`create_record`'s `outputVariable` holds the RECORD, not its id**
+   (✅ CEL `newRec.id`); with `collection`,
+   `{ total, created, refused, ids, refusals }`. That step can succeed with
+   records refused: check `refused`.
 3. **`script` nodes call a registered function — nothing else.**
-   `config.function` names one in `defineStack({ functions })`: a
-   PURE compute step that receives `ctx.input` and **returns** a value:
+   `config.function` names one in `defineStack({ functions })`: a PURE compute
+   step that receives `ctx.input` and **returns** a value a later
+   `update_record` persists:
 
    ```json
    [
@@ -164,8 +161,6 @@ operand that evaluates to `null` refuses the node.**
        "inputs": { "id": { "dialect": "cel", "source": "record.id" } } } }
    ]
    ```
-
-   A later `update_record` persists its `outputVariable`.
 
    A function that writes where the platform cannot see declares it (project
    code, no JSON form):

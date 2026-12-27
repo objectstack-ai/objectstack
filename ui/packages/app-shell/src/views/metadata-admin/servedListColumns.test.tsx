@@ -126,11 +126,11 @@ describe('a type badge shows the value by name', () => {
     return render(<>{col.render!(value, { [field]: value })}</>).container;
   };
 
-  it('zh-CN: report, action and flow types read in Chinese, the raw value on the tooltip', () => {
+  it('zh-CN: report, action and flow types read in Chinese, the raw value nowhere', () => {
     readerLocale = 'zh-CN';
     expect(cell('report', 'summary').textContent).toBe('汇总');
     expect(cell('report', 'matrix').textContent).toBe('矩阵');
-    expect(cell('report', 'summary').querySelector('[title]')?.getAttribute('title')).toBe('summary');
+    expect(cell('report', 'summary').querySelector('[title]')).toBeNull();
     expect(cell('action', 'script').textContent).toBe('脚本');
     expect(cell('flow', 'record_change').textContent).toBe('记录变更');
   });

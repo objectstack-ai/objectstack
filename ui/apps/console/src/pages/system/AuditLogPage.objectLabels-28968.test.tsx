@@ -186,14 +186,14 @@ function recordCells(): string[] {
  * objectstack#33864 — the Record column names the audited record by its
  * display name (`ux-conventions.labels-over-machine-names`), read through the
  * grid's batched `referenceVia` pointer resolver (`record_id` is the id half
- * of the pair `object_name` types). The raw id stays the cell's tooltip.
+ * of the pair `object_name` types). The tooltip is that name, whole.
  */
 describe('AuditLogPage — the Record column names the audited record (objectstack#33864)', () => {
-  it("shows a readable record's display name, the raw id as its tooltip", async () => {
+  it("shows a readable record's display name, and has it as its tooltip", async () => {
     renderPage();
     await waitFor(() => expect(recordCells()[0]).toBe('Acme Corp'));
     const cell = bodyRows()[0]!.querySelectorAll('td')[3]!;
-    expect(cell.querySelector('[data-record-pointer="readable"]')).toHaveAttribute('title', 'acc_1');
+    expect(cell.querySelector('[data-record-pointer="readable"]')).toHaveAttribute('title', 'Acme Corp');
     expect(recordCells()[0]).not.toContain('acc_1');
   });
 

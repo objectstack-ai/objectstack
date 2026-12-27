@@ -25,8 +25,9 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * Conventions:
  *  - `object_name` is the short object name (e.g. `account`, `lead`).
  *  - `recipient_type` mirrors `RecordShareRecipientType` from
- *    `@objectstack/spec/contracts` (`user` is enforced today;
- *    `group`/`position` are persisted for forward-compatibility).
+ *    `@objectstack/spec/contracts`. The gates read `user` rows, and a
+ *    rule's rows for the two business-unit words (ADR-0170);
+ *    `group`/`position` are persisted for forward-compatibility.
  *  - `source = 'manual'` rows are created by a user via the REST
  *    `POST /data/:object/:id/shares` endpoint. `source = 'rule'` rows
  *    are materialised by the sharing-rule evaluator (future); the
@@ -93,9 +94,12 @@ export const SysRecordShare = ObjectSchema.create({
       name: 'granted_to_me',
       label: 'Granted to Me',
       data: { provider: 'object', object: 'sys_record_share' },
-      columns: ['record_id', 'access_level', 'source', 'granted_by', 'created_at'],
+      // [ADR-0170 D4] What reaches the reader, by name or through one of their
+      // business units: the server answers their own id here with both
+      // (`own-share-read.ts`). So no recipient type is named, and the recipient
+      // columns say which of the two a row is.
+      columns: ['record_id', 'access_level', 'recipient_type', 'recipient_id', 'source', 'granted_by', 'created_at'],
       filter: [
-        { field: 'recipient_type', operator: 'equals', value: 'user' },
         { field: 'recipient_id', operator: 'equals', value: '{current_user_id}' },
       ],
       sort: [{ field: 'created_at', order: 'desc' }],
@@ -178,7 +182,7 @@ export const SysRecordShare = ObjectSchema.create({
       label: 'Record',
       required: true,
       maxLength: 100,
-      description: 'Primary key of the shared record within object_name',
+      description: 'ID of the shared record. Its object is the one named in Object.',
       // [#11386] The id half of this object's pointer pair (ADR-0052 §5),
       // adopting the #11339 carrier. VERIFIED for THIS object: the pair is
       // dereferenced as a real record address, not stored as a label —
@@ -227,6 +231,8 @@ export const SysRecordShare = ObjectSchema.create({
           { value: 'group', label: 'Group' },
           { value: 'position', label: 'Position' },
           { value: 'unit_and_subordinates', label: 'Business unit and subordinates' },
+          // [ADR-0170 D1] That unit alone.
+          { value: 'business_unit', label: 'Business unit' },
         ],
         label: 'Recipient Type',
         required: true,
@@ -240,7 +246,7 @@ export const SysRecordShare = ObjectSchema.create({
       label: 'Recipient',
       required: true,
       maxLength: 100,
-      description: 'ID of the user/group/position that receives access',
+      description: 'ID of the user, group, position or business unit that receives access',
       group: 'Recipient',
       // [#24701] Drawn as the recipient it names, not as the stored id: the
       // console's `recipient-picker` face (objectui#12613) reads the kind from
@@ -369,6 +375,9 @@ export const SysRecordShare = ObjectSchema.create({
     { fields: ['object_name', 'record_id'] },
     // Reconciliation key for rule-driven shares.
     { fields: ['source', 'source_id'] },
+    // Which kind of recipient a rule has rows for, from the index alone: what
+    // `unit-row-upgrade.ts` asks every few minutes, however many grants there are.
+    { fields: ['source', 'source_id', 'recipient_type'] },
     // One row per grant, installation-wide: a record belongs to one organization.
     { fields: ['grant_key'], unique: 'global' },
   ],

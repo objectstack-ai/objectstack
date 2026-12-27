@@ -58,7 +58,7 @@ import {
 import { InlineEditProvider, useInlineEdit, useOpenRowEdit } from '@object-ui/react';
 import type { FieldMetadata } from '@object-ui/types';
 import { InlineEditSaveBar, type InlineEditSave } from './InlineEditSaveBar';
-import { InlineFieldInput } from './InlineFieldInput';
+import { InlineFieldInput, fieldRowPartId } from './InlineFieldInput';
 import { InlineEditUploadGateProvider, useInlineEditUploadGate } from './inlineEditUploadGate';
 import {
   LONG_CONTENT_LAYER_CLASS,
@@ -91,6 +91,14 @@ export interface FieldInPlaceEditorProps {
   onClose: () => void;
   /** The field's label, as the row shows it (the long-content panel's header). */
   label?: string;
+  /**
+   * The id of the label the row draws beside the value: the accessible name of
+   * the editor and of its input, as in the whole-record edit
+   * (`InlineFieldInputProps`, objectstack#44886).
+   */
+  'aria-labelledby'?: string;
+  /** The field must have a value, as its object declares it. */
+  'aria-required'?: boolean;
 }
 
 /** Types whose editor is multi-line: Enter is a new line there. */
@@ -106,6 +114,13 @@ const MULTI_LINE_TYPES = new Set(['textarea', 'markdown', 'html', 'richtext']);
 const ANCHOR_WIDE = 'min-w-[max(var(--radix-popper-anchor-width),12rem)]';
 // Written out whole, not composed: Tailwind finds a class only as literal text.
 const CONTENT_WIDE = 'min-w-48 has-[[data-in-cell-face=input]]:min-w-[max(var(--radix-popper-anchor-width),12rem)]';
+
+/**
+ * An address is five inputs, two side by side. At the 12rem floor each half
+ * shows about four characters, so the layer takes a width that shows a city
+ * and a postal code whole, or all the room there is on a narrow screen.
+ */
+const ADDRESS_WIDE = 'min-w-[min(28rem,var(--radix-popper-available-width))]';
 
 /** Whether a field type flips between two states on a click. */
 export function isToggleFieldType(type: unknown): boolean {
@@ -142,7 +157,10 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
   toggle = false,
   onClose,
   label,
+  'aria-labelledby': labelledBy,
+  'aria-required': required,
 }) => {
+  const refusalId = fieldRowPartId(React.useId(), name, 'refusal');
   const session = useInlineEdit();
   const uploadGate = useInlineEditUploadGate();
   const uploading = !!uploadGate?.uploading;
@@ -284,6 +302,11 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
     );
   }
 
+  const aria = {
+    'aria-labelledby': labelledBy,
+    'aria-describedby': reason ? refusalId : undefined,
+    'aria-required': required || undefined,
+  };
   const onChange = (next: unknown) => {
     stage(next);
     if (discrete) commit();
@@ -310,6 +333,8 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         setFullscreen(true);
       }}
       saving={!!session?.saving}
+      error={reason}
+      aria={aria}
     />
   ) : type && (hasFieldEditWidget(type) || hasInCellPanelEditWidget(type)) ? (
       <FieldEditWidget
@@ -320,6 +345,9 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         onCommit={commit}
         autoFocus
         error={reason}
+        {...aria}
+        // With an id a checkbox leaves out its own hidden label, as in `InlineFieldInput`.
+        id={labelledBy ? `${labelledBy}-control` : undefined}
         dataSource={writer.dataSource}
         dependentValues={record}
       />
@@ -331,6 +359,7 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         dataSource={writer.dataSource}
         autoFocus
         error={reason}
+        {...aria}
         dependentValues={record}
       />
     );
@@ -345,6 +374,9 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         side="bottom"
         align="start"
         sideOffset={-anchorHeight}
+        // Wide enough to reach a phone's edges: keep the page's margin there.
+        collisionPadding={type === 'address' ? 16 : undefined}
+        aria-labelledby={labelledBy}
         data-field-in-place-editor={name}
         data-owns-escape=""
         className={cn(
@@ -352,8 +384,9 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
             ? cn(LONG_CONTENT_LAYER_CLASS, 'max-h-(--radix-popper-available-height) overflow-auto p-0 shadow-lg')
             : cn(
                 'w-max max-w-[min(32rem,var(--radix-popper-available-width))]',
-                multiLine ? ANCHOR_WIDE : CONTENT_WIDE,
-                'max-h-(--radix-popper-available-height) overflow-auto p-1 shadow-lg',
+                type === 'address' ? ADDRESS_WIDE : multiLine ? ANCHOR_WIDE : CONTENT_WIDE,
+                'max-h-(--radix-popper-available-height) overflow-auto shadow-lg',
+                type === 'address' ? 'p-3' : 'p-1',
                 'has-[[data-in-cell-face=input]]:p-0 has-[[data-in-cell-face=input]]:border-2 has-[[data-in-cell-face=input]]:border-primary',
               ),
         )}
@@ -389,7 +422,7 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
           </div>
         )}
         {reason && (
-          <p role="alert" data-inline-field-hint={name} className={cn(
+          <p id={refusalId} role="alert" data-inline-field-hint={name} className={cn(
               'px-2 py-1 text-xs',
               reason === notExecutedNotice ? 'bg-warning-subtle text-warning-subtle-foreground' : 'text-destructive',
             )}>

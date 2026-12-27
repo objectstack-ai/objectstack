@@ -142,7 +142,7 @@ const markers = () =>
     color: el.style.borderColor,
   }));
 /** The gantt's axis headers. */
-const axis = () => texts('.border-r.text-xs.font-medium.text-center');
+const axis = () => texts('.border-e.text-xs.font-medium.text-center');
 const refusal = () => screen.queryByTestId('timeline-unusable-date-range');
 
 type FindCall = [string, Record<string, unknown> | undefined];

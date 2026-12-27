@@ -71,10 +71,11 @@ export function ColumnChip({
   onDragOverChip: () => void;
   onDropChip: () => void;
 }) {
+  const locale = useMetadataLocale();
   return (
     <div className="relative flex items-stretch">
       {dropBefore && (
-        <span className="pointer-events-none absolute -left-1 top-0 h-full w-0.5 rounded bg-primary" />
+        <span className="pointer-events-none absolute -start-1 top-0 h-full w-0.5 rounded bg-primary" />
       )}
       <div
         role="button"
@@ -124,7 +125,7 @@ export function ColumnChip({
           <span
             role="button"
             tabIndex={0}
-            aria-label={`Remove ${label}`}
+            aria-label={tFormat('engine.viewColumnPanes.remove', locale, { label })}
             onClick={(e) => {
               e.stopPropagation();
               onRemove();
@@ -367,7 +368,7 @@ export function AddFieldPopover({
       key={name}
       type="button"
       onClick={add}
-      className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
+      className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-1.5 text-start text-xs hover:bg-accent"
     >
       <FieldIcon type={type} />
       <span

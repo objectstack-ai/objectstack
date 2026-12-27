@@ -49,11 +49,11 @@ import type {
     DeleteManyDataRequest,
 } from '@objectstack/spec/api';
 import { zodIssuesToFields } from '@objectstack/spec/api';
-import type { DroppedFieldsEvent } from '@objectstack/spec/data';
+import type { DroppedFieldsEvent, ValidationAdvisoryEvent } from '@objectstack/spec/data';
 import type { SaveReceipt, StoredSaveRecord } from '@objectstack/spec/contracts';
 // The write-response rules (credential-class mask, `internal` omit) for
 // the cross-object batch's direct-engine update arm.
-import { engineStoresSaveOnce, omitInternalFieldsFromWriteResponse, saveUnitOf } from '@objectstack/core';
+import { engineStoresSaveOnce, isSaveUnitOver, omitInternalFieldsFromWriteResponse, saveUnitOf } from '@objectstack/core';
 // Managing API keys is a signed-in-session act: the rule every other data
 // route of this server asks at `enforceApiAccess`, asked per op here because
 // this route judges each op's object itself.
@@ -71,6 +71,7 @@ import { applyDroppedFieldsHeader, handleRouteError, type RouteErrorOptions } fr
  * (`toRowApiError`, `@objectstack/metadata-protocol`).
  */
 const PACKAGE_SCOPED_CANDIDATES: RouteErrorOptions = { packageScopedCandidates: true };
+import { createRunLength, rowsTogetherOf } from './batch-create-runs.js';
 import { lockVersionedRows, lockableVersionedRows } from './batch-version-lock.js';
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import {
@@ -262,7 +263,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
     // [#3939] One cap, read once, applied by every bulk route below via
     // {@link enforceBatchSize} — see that method for why it lives here and
     // not in the Zod schemas.
-    const maxBatch = batch.maxBatchSize ?? 200;
+    const maxBatch = batch.maxBatchSize;
 
     // POST /batch — cross-object transactional batch (issue #1604 / ADR-0034).
     // Runs heterogeneous create/update/delete across objects in ONE engine
@@ -523,6 +524,17 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // index, since `results` entries are bare record echoes with no
                 // envelope to hang a per-row list on.
                 const dropped: Array<DroppedFieldsEvent & { index: number }> = [];
+                // [#45421] What a hook on an op's write told the person who
+                // saves (`ctx.notice`), a parent's and a child's alike. One per
+                // op, the last message winning, as `createData` / `updateData`
+                // answer it on the single-record door; beside `results` for the
+                // same reason as `dropped`.
+                const notices = new Map<number, string>();
+                // [#45523] The advisory (`warning` / `info`) validation-rule
+                // hits of each op, which `createData` / `updateData` answer as
+                // `warnings`. A hit is reported before the driver write, so it
+                // is answered only once the whole batch has committed.
+                const warnings: Array<ValidationAdvisoryEvent & { index: number }> = [];
                 // [#32604] `{ require: true }` (#5696, ADR-0119 D1): this batch is
                 // all-or-nothing by construction, so it must never take the
                 // engine's declared degrade. Without it, a default driver that
@@ -552,9 +564,26 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     context,
                 );
                 const stored: StoredSaveRecord[] = [];
+                // Which creates in a row one insert may store (`batch-create-runs.ts`):
+                // asked here, before the save opens its transaction. The engine sees a
+                // rule read the total only while it puts the roll-ups off, below.
+                let rowsTogether = typeof p.createRowsData === 'function' && typeof ql.rowsSavedTogether === 'function' && typeof ql.deferSummaryRecompute === 'function'
+                    ? rowsTogetherOf(ops, (object, beside) => ql.rowsSavedTogether!(object, beside))
+                    : undefined;
+                let storedTogether = false;
+                let refusedInside = false;
+                // [#46004] The refusal of a hook with `batch: true`, of lines
+                // stored together. Such a hook can refuse what only the lines
+                // together show (two that are the same), so one by one the save
+                // may pass, and is refused all the same (`runOnce`).
+                let batchHookRefused = false;
+                let standing: { refusal: unknown } | undefined;
                 const openSave = saveUnitOf(ql, named && { ...named, records: () => stored })!;
                 const runOps = async (trxCtx: any): Promise<any[]> => {
                     entered = true;
+                    // A second run answers for itself alone.
+                    for (const told of [dropped, warnings, stored]) told.length = 0;
+                    notices.clear();
                     // [#42729] The version phase: every operation that carries
                     // `expectedVersion` is judged by the protocol's comparison
                     // (`assertRecordVersion`, the `assertVersionMatch` that
@@ -590,8 +619,28 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     }
                     versionPhaseObject = undefined;
                     const out: any[] = [];
-                    for (const [index, op] of ops.entries()) {
+                    // What one create answers with, whichever insert stored it.
+                    const answerCreated = (index: number, created: any): void => {
+                        for (const e of (created?.droppedFields ?? []) as DroppedFieldsEvent[]) dropped.push({ ...e, index });
+                        for (const e of (created?.warnings ?? []) as ValidationAdvisoryEvent[]) warnings.push({ ...e, index });
+                        if (created?.notice) notices.set(index, created.notice);
+                        out.push(created?.record);
+                        stored.push({ object: ops[index]!.object, id: String(created?.record?.id ?? created?.id ?? ''), action: 'create' });
+                    };
+                    for (let index = 0; index < ops.length; index++) {
+                        const op = ops[index]!;
                         failedOperation = { index, object: op.object };
+                        const run = createRunLength(ops, index, rowsTogether);
+                        if (run > 1) {
+                            storedTogether = true;
+                            const records = ops.slice(index, index + run).map((each) => resolveRefs(each.data, out));
+                            const created = await p.createRowsData!({
+                                object: op.object, records, context: trxCtx, onBatchHookRefusal: () => { batchHookRefused = true; },
+                            });
+                            created.forEach((row, i) => { answerCreated(index + i, row); });
+                            index += run - 1;
+                            continue;
+                        }
                         const data = resolveRefs(op.data, out);
                         const wrote = (id: unknown) => { stored.push({ object: op.object, id: String(id ?? ''), action: op.action }); };
                         if (op.action === 'create') {
@@ -620,19 +669,17 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                                 object: op.object, data, context: trxCtx,
                             };
                             const created: any = await p.createData(batchCreateRequest);
-                            for (const e of (created?.droppedFields ?? []) as DroppedFieldsEvent[]) {
-                                dropped.push({ ...e, index });
-                            }
-                            out.push(created?.record);
-                            wrote(created?.record?.id ?? created?.id);
+                            answerCreated(index, created);
                         } else if (op.action === 'update') {
                             // Update needs no ingress detour for the WRITE half:
                             // the engine enforces both static `readonly` (#2948)
                             // and `readonlyWhen` (#3042) on its own update path,
                             // and reports them through this listener.
                             const onFieldsDropped = (e: DroppedFieldsEvent) => { dropped.push({ ...e, index }); };
+                            const onNotice = (message: unknown) => { if (typeof message === 'string' && message.trim() !== '') notices.set(index, message); };
+                            const onValidationAdvisory = (e: ValidationAdvisoryEvent) => { warnings.push({ ...e, index }); };
                             const id = batchOpRowAddress(op, data);
-                            const updated = await ql.update(op.object, { ...data, id }, { context: trxCtx, onFieldsDropped });
+                            const updated = await ql.update(op.object, { ...data, id }, { context: trxCtx, onFieldsDropped, onValidationAdvisory, onNotice });
                             // [#7823] …but the RESPONSE half moved to the ingress
                             // (A-prime ruling, 2026-08-13): the engine keeps its
                             // write results whole, so this direct-`ql.update`
@@ -672,9 +719,20 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // the batch rolls back and the answer names no operation.
                 // Optional on the contract: an engine without the member
                 // recomputes after each op, the same values.
-                const runOnce = (trxCtx: any): Promise<any[]> => typeof ql.deferSummaryRecompute === 'function'
-                    ? ql.deferSummaryRecompute(() => runOps(trxCtx), { readsCurrent: true })
-                    : runOps(trxCtx);
+                const runOnce = async (trxCtx: any): Promise<any[]> => {
+                    try {
+                        const out = typeof ql.deferSummaryRecompute === 'function'
+                            ? await ql.deferSummaryRecompute(() => runOps(trxCtx), { readsCurrent: true })
+                            : await runOps(trxCtx);
+                        // Thrown inside the unit, so all of this run is rolled back too.
+                        // It names no operation: it is about the lines together.
+                        if (standing) throw standing.refusal;
+                        return out;
+                    } catch (error: unknown) {
+                        refusedInside = true;
+                        throw error;
+                    }
+                };
                 let results: any[];
                 // Who owns this unit: with none open, the engine opens it and
                 // commits or rolls it back itself; inside a unit an outer
@@ -686,8 +744,18 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // only, refused above before the unit opens), so its rollback
                 // never takes back a metadata write a cached read still serves.
                 // `rest-batch-no-rollback-driver.test.ts` pins both halves.
+                const save = (): Promise<any[]> => openSave(runOnce, context, { require: true });
                 try {
-                    results = await openSave(runOnce, context, { require: true });
+                    results = await save().catch((error: unknown) => {
+                        // Refused with rows stored together: the refusal may name
+                        // no operation, or the wrong one. All of it is rolled back,
+                        // so the save runs again one by one, and that is the answer.
+                        // ⛔ Not when the commit failed: that save may be stored.
+                        if (!storedTogether || !refusedInside || isSaveUnitOver(error)) throw error;
+                        rowsTogether = undefined;
+                        if (batchHookRefused) standing = { refusal: error };
+                        return save();
+                    });
                 } catch (error: unknown) {
                     if (!entered && isTransactionUnsupportedRefusal(error)) {
                         refuseNoTransaction();
@@ -701,7 +769,12 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     throw error;
                 }
 
-                const answer = { results, ...(dropped.length > 0 ? { droppedFields: dropped } : {}) };
+                const answer = {
+                    results,
+                    ...(dropped.length > 0 ? { droppedFields: dropped } : {}),
+                    ...(warnings.length > 0 ? { warnings } : {}),
+                    ...(notices.size > 0 ? { notices: Array.from(notices, ([index, notice]) => ({ index, notice })) } : {}),
+                };
                 // [#3431] The ops' strips in the header too: one token per
                 // field and reason, the union across ops (the header names no
                 // op or object); the body keeps each op's event with its index.

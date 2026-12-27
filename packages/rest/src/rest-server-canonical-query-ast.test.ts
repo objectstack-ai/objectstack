@@ -104,6 +104,8 @@ const REGISTRAR_SOURCES = new Map<string, string>(REST_SERVER_REGISTRAR_FILES.ma
 const DATA_ACTION_ROUTES = REGISTRAR_SOURCES.get('data-action-routes.ts')!;
 // [#20919] The runner moved to `@objectstack/core`, beside `bulkWrite`.
 const IMPORT_RUNNER = readFileSync(resolve(HERE, '../../core/src/utils/import-runner.ts'), 'utf8');
+// [#44963] The import of documents with their lines, which reads through the runner's envelope.
+const IMPORT_DOCUMENTS = readFileSync(resolve(HERE, '../../core/src/utils/import-documents.ts'), 'utf8');
 
 interface CensusEntry {
     /** File name, relative to this test — the census reads package sources only. */
@@ -257,6 +259,9 @@ const REGISTRAR_QUERY_SLOT_FLOORS: Readonly<Record<RestServerRegistrarFile, numb
     // [#35402] The Change Owner doors: no slot (the by-id updates are built
     // inside `@objectstack/core`'s `changeRecordOwner` / `changeRecordsOwner`).
     'change-owner-routes.ts': 0,
+    // [#44086] The company doors: no slot (the reads and the by-id updates are
+    // built in `@objectstack/core`'s `move-record-company.ts`).
+    'move-company-routes.ts': 0,
     // [#37770] The record lock read's doors: no slot (the readability read is
     // built inside `@objectstack/objectql`'s `getRecordLock` / `getRecordLocks`).
     'record-lock-routes.ts': 0,
@@ -285,6 +290,7 @@ const CENSUS: CensusEntry[] = [
         file, source: REGISTRAR_SOURCES.get(file)!, minQuerySlots: REGISTRAR_QUERY_SLOT_FLOORS[file], noDoor: false,
     })),
     { file: 'import-runner.ts', source: IMPORT_RUNNER, minQuerySlots: 3, noDoor: true },
+    { file: 'import-documents.ts', source: IMPORT_DOCUMENTS, minQuerySlots: 2, noDoor: true },
 ];
 
 // ---------------------------------------------------------------------------
@@ -518,7 +524,7 @@ describe('[#16638] §1 CONTROLS on the census instrument itself', () => {
     it('dropping comment lines leaves the code that is being censused', () => {
         // The stripper is the one step that could silently empty the input.
         const stripped = withoutCommentLines(IMPORT_RUNNER);
-        expect(stripped).toContain('const findArgsBase = (request: FindDataRequest) => ({');
+        expect(stripped).toContain('const findArgsBase = (request: FindDataRequest) => importReadRequest(request, ');
         expect(stripped.split('\n').length).toBeGreaterThan(400);
         // And it really does drop prose: the header of the helper names the
         // retired spellings, and that prose must not be censused.
@@ -555,7 +561,7 @@ describe('[#16638] §1 the three sites import-runner.ts names are canonical, and
         // what actually holds the ground — reverting this signature alone
         // changes no spelling — but naming it here says which line is load
         // bearing, and the second assertion closes the vector class-wide.
-        expect(IMPORT_RUNNER).toMatch(/const findArgsBase = \(request: FindDataRequest\) => \(\{/);
+        expect(IMPORT_RUNNER).toMatch(/export const importReadRequest = \(\s*request: FindDataRequest,/);
         const erased = withoutCommentLines(IMPORT_RUNNER).match(ERASED_PARAM) ?? [];
         expect(erased, 'a query-carrying parameter typed as any puts every literal handed to it back outside the compiler').toEqual([]);
     });

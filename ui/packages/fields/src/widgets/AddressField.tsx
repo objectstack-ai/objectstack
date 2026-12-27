@@ -1,7 +1,9 @@
 import React, { useId } from 'react';
 import { Input, Label, EmptyValue } from '@object-ui/components';
+import { missingRequiredParts } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { FieldWidgetComponentProps } from './types.js';
+import type { AddressFieldMetadata } from '@object-ui/types';
 import { toDomProps } from './toDomProps.js';
 import { toHostGroupProps } from './toHostGroupProps.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
@@ -24,6 +26,11 @@ import {
 // local declaration of a name the spec owns.
 export type { AddressValue } from './address-format.js';
 
+/** The parts this widget has an input for. */
+type AddressPart = 'street' | 'city' | 'state' | 'postalCode' | 'country';
+
+const isTrue = (state: unknown) => state === true || state === 'true';
+
 /**
  * Address field widget - provides a structured address input
  * Supports street, city, state, postal code, and country
@@ -34,7 +41,9 @@ export function AddressField({ value, onChange, field, readonly, error, ...props
   // sub-input (street) — one carrier for the form renderer's aria-describedby;
   // the composite's validation state goes onto EVERY focusable sub-input via
   // `aria-invalid={!!error}` (a form-level failure means the whole address is
-  // missing/invalid, and whichever sub-input the user reaches must announce it).
+  // missing/invalid, and whichever sub-input the user reaches must announce it),
+  // unless the field names its required parts: then the inputs of the parts
+  // that are missing carry it (`requiredParts`, below).
   //
   // Two keys are held back from that spread and land on the group CONTAINER
   // instead (objectui#3961), because they address the field as a WHOLE:
@@ -132,6 +141,65 @@ export function AddressField({ value, onChange, field, readonly, error, ...props
     );
   }
 
+  // `requiredParts`: the star says which inputs must be filled as things stand,
+  // so an optional address with nothing in it shows none and the first part
+  // filled brings them out. An error marks the listed inputs that are blank and
+  // says so under each; with none blank it is about the address as a whole, and
+  // every input carries it.
+  const requiredParts: readonly string[] = (field as AddressFieldMetadata | undefined)?.requiredParts ?? [];
+  const listed = { ...address, postalCode };
+  const isEmpty = isBlankAddress(address);
+  const partsNeeded = !isEmpty || !!field?.required || isTrue(props['aria-required']);
+  const missingParts = !error ? [] : isEmpty ? requiredParts : missingRequiredParts(requiredParts, listed);
+
+  const partLabels: Record<AddressPart, string> = {
+    street: t('fields.address.street'),
+    city: t('fields.address.city'),
+    state: t('fields.address.state'),
+    postalCode: t('fields.address.postalCode'),
+    country: t('fields.address.country'),
+  };
+
+  const partInput = (
+    part: AddressPart,
+    partValue: string | undefined,
+    { 'aria-describedby': describedBy, ...inputProps }: React.ComponentProps<typeof Input> = {},
+  ) => {
+    const id = subId(part);
+    const label = partLabels[part];
+    const starred = partsNeeded && requiredParts.includes(part);
+    const missing = missingParts.includes(part);
+    const errorId = `${id}-error`;
+    return (
+      <div>
+        <Label htmlFor={id} className="text-xs">
+          {label}
+          {starred && (
+            // Sighted readers only: `aria-required` on the input is the state
+            // assistive tech announces, as on the form's own label.
+            <span className="text-destructive ms-1" data-required-marker="true" aria-hidden="true">*</span>
+          )}
+        </Label>
+        <Input
+          {...inputProps}
+          id={id}
+          type="text"
+          value={partValue || ''}
+          onChange={(e) => handleFieldChange(part, e.target.value)}
+          disabled={readonly || props.disabled}
+          aria-invalid={missingParts.length > 0 ? missing : !!error}
+          aria-describedby={[missing && errorId, describedBy].filter(Boolean).join(' ') || undefined}
+          {...(requiredParts.length > 0 ? { 'aria-required': starred || undefined } : null)}
+        />
+        {missing && (
+          <p id={errorId} className="mt-1 text-xs font-medium text-destructive" data-address-part-error={part}>
+            {t('validation.required', { field: label })}
+          </p>
+        )}
+      </div>
+    );
+  };
+
   return (
     // `role="group"` only when a host actually named this container
     // (objectui#3961): an unnamed group adds nothing for assistive tech, and
@@ -165,19 +233,7 @@ export function AddressField({ value, onChange, field, readonly, error, ...props
     //     inside zh/ja/ko/ru/ar would need an `untranslated-identity-4376`
     //     allowlist entry — an explicit admission the "translation" is not one.
     <div className="space-y-3" {...hostGroupProps}>
-      <div>
-        <Label htmlFor={subId('street')} className="text-xs">{t('fields.address.street')}</Label>
-        <Input
-          {...domProps}
-          id={subId('street')}
-          type="text"
-          value={address.street || ''}
-          onChange={(e) => handleFieldChange('street', e.target.value)}
-          disabled={readonly || props.disabled}
-          className={props.className}
-          aria-invalid={!!error}
-        />
-      </div>
+      {partInput('street', address.street, { ...domProps, className: props.className })}
 
       {/*
         Street keeps its own row; the four short parts share ONE grid, two per
@@ -191,53 +247,10 @@ export function AddressField({ value, onChange, field, readonly, error, ...props
       */}
       <div className="@container" data-slot="address-parts">
         <div className="grid grid-cols-2 gap-3 @xl:grid-cols-4">
-          <div>
-            <Label htmlFor={subId('city')} className="text-xs">{t('fields.address.city')}</Label>
-            <Input
-              id={subId('city')}
-              type="text"
-              value={address.city || ''}
-              onChange={(e) => handleFieldChange('city', e.target.value)}
-              disabled={readonly || props.disabled}
-              aria-invalid={!!error}
-            />
-          </div>
-
-          <div>
-            <Label htmlFor={subId('state')} className="text-xs">{t('fields.address.state')}</Label>
-            <Input
-              id={subId('state')}
-              type="text"
-              value={address.state || ''}
-              onChange={(e) => handleFieldChange('state', e.target.value)}
-              disabled={readonly || props.disabled}
-              aria-invalid={!!error}
-            />
-          </div>
-
-          <div>
-            <Label htmlFor={subId('postalCode')} className="text-xs">{t('fields.address.postalCode')}</Label>
-            <Input
-              id={subId('postalCode')}
-              type="text"
-              value={postalCode || ''}
-              onChange={(e) => handleFieldChange('postalCode', e.target.value)}
-              disabled={readonly || props.disabled}
-              aria-invalid={!!error}
-            />
-          </div>
-
-          <div>
-            <Label htmlFor={subId('country')} className="text-xs">{t('fields.address.country')}</Label>
-            <Input
-              id={subId('country')}
-              type="text"
-              value={address.country || ''}
-              onChange={(e) => handleFieldChange('country', e.target.value)}
-              disabled={readonly || props.disabled}
-              aria-invalid={!!error}
-            />
-          </div>
+          {partInput('city', address.city)}
+          {partInput('state', address.state)}
+          {partInput('postalCode', postalCode)}
+          {partInput('country', address.country)}
         </div>
       </div>
     </div>

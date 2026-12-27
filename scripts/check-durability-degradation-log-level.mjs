@@ -98,8 +98,16 @@
  *      that a green over any site it lists means NOT MEASURED for that site,
  *      never "level approved".
  *
- *      What to DO about it is deliberately not decided here — re-keying on the
- *      enclosing function, reading the declared return TYPE, and recording the
+ *      What an AUTHOR does at such a seam is decided: ⛔ never add it to
+ *      `DURABILITY_CRITICAL_CALLEES` or to either `FAILURE_PROPAGATION_*` map,
+ *      never baseline it, never bolt on a `logger.error` to green this checker.
+ *      Pin it in ITS OWN FILE'S TEST, asserting the returned failure outcome
+ *      (the `failed`-receipt case is the reference shape), and read the
+ *      population from the census above. The invariant does not move: silent
+ *      data loss must be loud, so what this checker cannot see, that test holds.
+ *
+ *      How this CHECKER might reach the shape is deliberately not decided here —
+ *      re-keying on the enclosing function, reading the declared return TYPE, and recording the
  *      shape as out of scope are all open, and they are not equivalent: the
  *      first moves the question from "what did this call do" to "who is asking"
  *      and could weaken the seams the gate holds today.
@@ -742,7 +750,8 @@ const FAILURE_PROPAGATION_SITES = new Map([
 // two are literally the same bytes. The consumer rendered a bare id as "this
 // record has no attachment" (ADR-0110 D3). The rule's name says "invention",
 // but what it protects is DISTINGUISHABILITY — not whether the returned value
-// is spelled like a zero.
+// is spelled like a zero. So the fix asks the error's type or reports the
+// failure once; it never invents a different empty.
 //
 // This is a SEPARATE criterion, not another row in the empty-value table, and
 // the distinction is load-bearing: `inventedEmptyValue` judges an expression on
@@ -4411,6 +4420,9 @@ function baselineEntryKey(e) {
  * purpose. Two rules, two verdicts, two ledgers: a shared file would make
  * "which rule licensed this?" unanswerable without reading the script, and a
  * seam fixed for one reason would go stale against the other.
+ *
+ * Unlike the log-level ledger, its steady state is NOT empty: a reviewed-
+ * legitimate seam stays. Read the entries and their reasons, never the count.
  */
 function loadReadInventionBaseline() {
     if (!existsSync(READ_INVENTION_BASELINE_PATH)) return { entries: [] };

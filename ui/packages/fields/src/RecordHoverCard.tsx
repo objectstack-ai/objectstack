@@ -268,7 +268,7 @@ function CardTitle({
   const open =
     onOpen ?? (host?.openRecord ? () => host.openRecord!(objectName, recordId) : undefined);
   const className =
-    'block max-w-full truncate rounded-sm text-left text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+    'block max-w-full truncate rounded-sm text-start text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
   if (href) {
     return (
       <a

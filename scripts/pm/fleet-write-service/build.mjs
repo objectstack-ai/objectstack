@@ -6,6 +6,7 @@
  *
  *   node scripts/pm/fleet-write-service/build.mjs                    # writes the bundle (OUTFILE), prints its stamp
  *   node scripts/pm/fleet-write-service/build.mjs --check-live URL   # compare the service at URL with this checkout
+ *   node scripts/pm/fleet-write-service/build.mjs --check-live URL DEPLOY   # …and wait for that deploy's own version
  *
  * The bundle takes the validator and the op table from `scripts/pm/fleet-write/` as they stand in the checkout. The
  * stamp is the commit, whether the tree was dirty, and one digest over every repository file the bundle holds. Two
@@ -119,16 +120,16 @@ function gitState() {
   return { commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain') !== '' };
 }
 
-/** Whether a service's `/version` answer names this checkout's source; `null` when it is not such an answer. */
-export function lagOf(live, stamp) {
+/** Whether a service's `/version` answer names this checkout's source, and the deploy when one is asked for; `null` when it is not such an answer. */
+export function lagOf(live, stamp, deploy) {
   if (live?.service !== 'fleet-write-service' || !('sourceDigest' in live)) return null;
-  return { lags: live.sourceDigest !== stamp.sourceDigest, live: { commit: live.commit, sourceDigest: live.sourceDigest } };
+  return { lags: live.sourceDigest !== stamp.sourceDigest || (deploy !== undefined && live.deploy !== deploy), live: { commit: live.commit, sourceDigest: live.sourceDigest } };
 }
 
 export async function main(argv) {
-  const live = argv[0] === '--check-live' ? argv[1] : null;
-  if (argv.length !== (live ? 2 : 0) || (argv.length > 0 && !live)) {
-    console.error('usage: build.mjs [--check-live URL]');
+  const [flag, live, deploy] = argv;
+  if (argv.length > 0 && (flag !== '--check-live' || !live || argv.length > 3)) {
+    console.error('usage: build.mjs [--check-live URL [DEPLOY]]');
     return EXIT_USAGE;
   }
   let built;
@@ -147,7 +148,7 @@ export async function main(argv) {
   }
   let lag = null;
   try {
-    lag = lagOf(await (await fetch(new URL('/version', live))).json(), stamp);
+    lag = lagOf(await (await fetch(new URL('/version', live))).json(), stamp, deploy);
   } catch {
     // Unreadable and "not this service" are one answer: nothing was judged.
   }

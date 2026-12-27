@@ -136,6 +136,8 @@ export const ko: TranslationData = {
         nav_search_terms: { label: '검색어' },
         nav_settings_lifecycle: { label: '데이터 보존', keywords: ['데이터 수명 주기'] },
         nav_recycle_bin: { label: '휴지통' },
+        nav_job_runs: { label: '작업 실행' },
+        nav_settings_failing_jobs: { label: '작업 실패 알림' },
         nav_public_forms: { label: '공개 양식' },
         nav_notification_preferences: { label: '알림 기본 설정' },
         nav_notification_templates: { label: '알림 템플릿' },
@@ -205,6 +207,11 @@ export const ko: TranslationData = {
     // objectstack#40333 — the deployment's organization customization package
     // (ADR-0146 D3), where Setup's positions and permission sets are saved.
     'com.objectstack.organization-customization': { name: '조직 맞춤 설정' },
+  },
+
+  books: {
+    setup_manual: { label: '설정 설명서', groups: { all: { label: '문서' } } },
+    studio_manual: { label: 'App Studio 설명서', groups: { all: { label: '문서' } } },
   },
 
   dashboards: {

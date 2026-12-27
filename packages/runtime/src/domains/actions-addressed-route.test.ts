@@ -308,7 +308,7 @@ describe('carry-in: an addressed call on an object falls back to the holder\'s o
         // [#31923] C3: the REST door's undeclared 404 (was the bridge's own
         // uncoded "not found on object" sentence).
         expect(err.status).toBe(404);
-        expect(String(err.message)).toContain("Action 'log_call' on 'lead' has no declaration");
+        expect(String(err.message)).toContain("There is no action 'log_call' on 'lead' that you can run");
         expect(ran).toEqual([]);
     });
 
@@ -657,6 +657,48 @@ describe('[ADR-0106 D1] an addressed call of an action the caller is not shown i
         expect((await post(`/crm/${DEAL.name}/rename_deal`)).status).toBe(200);
         await bridge.runAction('rename_deal', { namespace: 'crm', objectName: DEAL.name });
         expect(ran.map((r) => r.key)).toEqual(['rename_deal', 'rename_deal']);
+    });
+});
+
+describe('[ADR-0106 D1] a bare call of an action the caller is not shown is answered as a name nothing declares, in words true of both', () => {
+    const THING = {
+        name: 'min_thing',
+        label: 'Thing',
+        fields: { title: { name: 'title', type: 'text' }, price: { name: 'price', type: 'currency' } },
+    };
+    /** The caller reads the thing's `title` and not its `price`. */
+    const security = { getMetadataReadableFields: async (object: string) => (object === THING.name ? ['title'] : undefined) };
+    const thing = () => dispatcherWith(
+        [THING],
+        [act('shown_by_price', undefined, { objectName: THING.name, visible: 'record.price > 0' })],
+        undefined,
+        { security },
+    );
+    const asUnknown = (text: string) => text.split('no_such_action').join('shown_by_price');
+    /** The answer may not say that the declaration is missing: the withheld action has one. */
+    const NOT_CLAIMED = /has no declaration|cannot be permission-gated|action-governance/;
+
+    it('REST /actions/:object/:action: byte-identical to an unknown name, 404, never "has no declaration", and nothing runs', async () => {
+        const { post, ran } = thing();
+        const unknown = await post(`/${THING.name}/no_such_action`);
+        const withheld = await post(`/${THING.name}/shown_by_price`);
+        expect({ status: unknown.status, code: codeOf(unknown) }).toEqual({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+        expect(JSON.stringify(withheld)).toBe(asUnknown(JSON.stringify(unknown)));
+        expect(JSON.stringify(withheld)).toContain("There is no action 'shown_by_price' on 'min_thing' that you can run.");
+        expect(JSON.stringify(withheld)).not.toMatch(NOT_CLAIMED);
+        expect(ran).toEqual([]);
+    });
+
+    it('MCP run_action naming the object: the same answer, and nothing runs', async () => {
+        const { bridge, ran } = thing();
+        const fields = (e: any) => JSON.stringify({ message: String(e?.message), code: e?.code, status: e?.status });
+        const unknown = fields(await refusalOf(bridge.runAction('no_such_action', { objectName: THING.name })));
+        const withheld = fields(await refusalOf(bridge.runAction('shown_by_price', { objectName: THING.name })));
+        expect(unknown).toContain('"status":404');
+        expect(withheld).toBe(asUnknown(unknown));
+        expect(withheld).toContain("There is no action 'shown_by_price' on 'min_thing' that you can run.");
+        expect(withheld).not.toMatch(NOT_CLAIMED);
+        expect(ran).toEqual([]);
     });
 });
 

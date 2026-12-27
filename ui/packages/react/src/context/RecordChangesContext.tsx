@@ -12,8 +12,9 @@
  * ({@link useReportRecordChanges}): the inline-edit session, the body tables of
  * the edit state, a line-items panel, a grid whose cells save one by one. What
  * must not run over them READS the answer: every control that runs a declared
- * action on the page's record (`useRecordActionHold`), the page's own Edit, and
- * the shell's leave question ({@link useDroppableRecordChanges}).
+ * action on the page's record (`useRecordActionHold`), the shell's leave question
+ * ({@link useRecordChangesHold}), and the page's own Edit
+ * ({@link useDroppableRecordChanges}).
  *
  * A store read through `useSyncExternalStore`, not a context value: a reader
  * renders again only when the answer changes, never once per keystroke. The
@@ -35,9 +36,10 @@ export interface RecordChangesReport {
   saving: boolean;
   /**
    * Drop the changes and show what is stored. Handed by a part that keeps its
-   * changes to itself, so that leaving it is what loses them: the page asks
-   * before it does (see {@link useDroppableRecordChanges}). A part the page
-   * already asks for (the inline-edit session) hands none.
+   * changes to itself, so the page can drop them once its user agreed (see
+   * {@link useDroppableRecordChanges}). A part that ends its own changes (the
+   * inline-edit session, by Cancel or Esc) hands none. Leaving the page asks
+   * for every part that holds unsaved changes, whether it hands one or not.
    */
   discard?: () => void;
 }

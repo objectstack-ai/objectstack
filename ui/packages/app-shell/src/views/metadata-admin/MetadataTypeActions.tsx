@@ -47,9 +47,10 @@ import {
   AlertDialogTitle,
   Button,
 } from '@object-ui/components';
-import { createAuthenticatedFetch } from '@object-ui/auth';
-import type { ActionParamDef } from '@object-ui/core';
+import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
+import { readBrowserTimeZone, type ActionParamDef } from '@object-ui/core';
 import { actionRendersAt, type ActionLocation } from '@object-ui/types';
+import { actionContextOrg } from '../../utils/actionContextOrg.js';
 import { getIcon } from '../../utils/getIcon.js';
 import { ActionParamDialog, type ParamDialogState } from '../ActionParamDialog.js';
 import { ActionResultDialog, type ResultDialogState } from '../ActionResultDialog.js';
@@ -77,6 +78,11 @@ const VARIANT_MAP: Record<NonNullable<MetadataTypeAction['variant']>, React.Comp
  * Substitute `${ctx.X}` / `${param.X}` tokens in an action target. Values are
  * `encodeURIComponent`'d — opaque ids in a path segment (datasource name) are
  * the only use today, and encoding is the correct behaviour for those.
+ *
+ * `${ctx.apiBase}` and `${ctx.origin}` at the head of the target are the one
+ * exception: there they are the address itself, and an encoded `https://` is no
+ * longer an address. Anywhere else (a return address in the query) they are
+ * encoded like every other value.
  */
 function interpolateTarget(
   target: string,
@@ -84,12 +90,14 @@ function interpolateTarget(
   params: Record<string, unknown>,
 ): string {
   if (target.indexOf('${') === -1) return target;
-  return target.replace(/\$\{(param|ctx)\.([\w.]+)\}/g, (_m, scope: string, path: string) => {
+  return target.replace(/\$\{(param|ctx)\.([\w.]+)\}/g, (_m, scope: string, path: string, offset: number) => {
     const root = scope === 'param' ? params : ctx;
     const value = path
       .split('.')
       .reduce<unknown>((o, k) => (o == null ? undefined : (o as Record<string, unknown>)[k]), root);
-    return value == null ? '' : encodeURIComponent(String(value));
+    if (value == null) return '';
+    const isAddress = offset === 0 && scope === 'ctx' && (path === 'apiBase' || path === 'origin');
+    return isAddress ? String(value) : encodeURIComponent(String(value));
   });
 }
 
@@ -120,6 +128,7 @@ export function MetadataTypeActions({ entry, location, recordId, onAfter }: Meta
   const [confirmState, setConfirmState] = React.useState<ConfirmState | null>(null);
   const locale = useMetadataLocale();
   const authFetch = React.useMemo(() => createAuthenticatedFetch(), []);
+  const { user, activeOrganization } = useAuth();
 
   // Placement is `actionRendersAt`'s call (objectui#3142). These actions come
   // from the server's `/meta/types` feed, so a type shipping an action with no
@@ -179,7 +188,9 @@ export function MetadataTypeActions({ entry, location, recordId, onAfter }: Meta
     // Only `type:'api'` is wired today. Default (`undefined`) is treated as
     // `script` by the spec, which the engine cannot execute — fail loud.
     if (action.type !== 'api') {
-      toast.error(`Action “${title}”: type "${action.type ?? 'script'}" is not supported here yet.`);
+      toast.error(
+        tFormat('engine.typeAction.unsupported', locale, { action: title, type: action.type ?? 'script' }),
+      );
       return;
     }
 
@@ -196,17 +207,30 @@ export function MetadataTypeActions({ entry, location, recordId, onAfter }: Meta
       params = (action.params as Record<string, unknown> | undefined) ?? {};
     }
 
-    const ctx = { recordId, origin: window.location.origin };
-    const resolved = interpolateTarget(action.target ?? '', ctx, params);
+    // Split SPA + backend dev: promote same-origin `/api/...` paths to the
+    // backend origin so the request (and its auth cookie) reaches :3000.
+    const apiBase = (import.meta.env.VITE_SERVER_URL || '').replace(/\/+$/, '');
+    // The members the console's action runner fills on a record page
+    // (`ActionRunner.buildInterpolationContext`), but `record` and `selection`:
+    // a metadata item is neither. A missing one is an empty value.
+    const ctx = {
+      recordId,
+      origin: window.location.origin,
+      apiBase,
+      user,
+      org: actionContextOrg(activeOrganization),
+      browserTimeZone: readBrowserTimeZone(),
+    };
+    const target = action.target ?? '';
+    const resolved = interpolateTarget(target, ctx, params);
     if (!resolved) {
-      toast.error(`Action “${title}” has no target.`);
+      toast.error(tFormat('engine.typeAction.noTarget', locale, { action: title }));
       return;
     }
 
-    // Split SPA + backend dev: promote same-origin `/api/...` paths to the
-    // backend origin so the request (and its auth cookie) reaches :3000.
-    const apiBase = ((import.meta as { env?: Record<string, string> }).env?.VITE_SERVER_URL || '').replace(/\/+$/, '');
-    const url = /^https?:\/\//i.test(resolved) ? resolved : `${apiBase}${resolved}`;
+    // A target that starts with `${ctx.apiBase}` carries the backend origin already.
+    const hasBase = target.startsWith('${ctx.apiBase}') || /^https?:\/\//i.test(resolved);
+    const url = hasBase ? resolved : `${apiBase}${resolved}`;
     const method = (action.method || 'POST').toUpperCase();
 
     setBusy(action.name);

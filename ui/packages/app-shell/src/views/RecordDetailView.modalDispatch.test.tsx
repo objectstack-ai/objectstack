@@ -106,7 +106,7 @@ vi.mock('../utils/consoleServerAction', () => ({
 // is gone: the record page no longer registers a bespoke approval handler).
 // The page body itself is orthogonal here — SchemaRenderer is stubbed so the
 // file stays about the wiring, not the render tree.
-const captured: Array<{ handlers: Record<string, (action: any) => Promise<any>>; context: any }> = [];
+const captured: Array<{ handlers: Record<string, (action: any, context?: any) => Promise<any>>; context: any }> = [];
 vi.mock('@object-ui/react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/react')>();
   return {
@@ -233,14 +233,16 @@ describe("RecordDetailView modal dispatch — CLIENT-SIDE ONLY (objectstack#3959
   it('opens the resolved target client-side and never POSTs to /actions', async () => {
     const handlers = await mountAndCaptureHandlers();
     resolveTargetSpy.mockResolvedValue({ content: { name: 'log_call', type: 'utility' } });
+    // The runner's context rides along: the opened page reads its record off it (objectstack#45410).
+    const context = { objectName: OBJECT_NAME, record: { id: RECORD_ID } };
 
     let r: any;
     await act(async () => {
-      r = await handlers.modal({ name: 'log_call', type: 'modal', target: 'log_call' });
+      r = await handlers.modal({ name: 'log_call', type: 'modal', target: 'log_call' }, context);
     });
 
     expect(resolveTargetSpy).toHaveBeenCalledWith('log_call');
-    expect(modalHandlerSpy).toHaveBeenCalledWith({ content: { name: 'log_call', type: 'utility' } });
+    expect(modalHandlerSpy).toHaveBeenCalledWith({ content: { name: 'log_call', type: 'utility' } }, context);
     expect(serverActionSpy).not.toHaveBeenCalled();
     expect(authFetchSpy).not.toHaveBeenCalled();
     expect(r).toMatchObject({ success: true });

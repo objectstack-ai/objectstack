@@ -34,7 +34,7 @@ import {
   RecordHeaderBarContext,
   toast,
 } from '@object-ui/components';
-import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, apiMethodRefusalMessage, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
+import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, saveOutcomeMessage, apiMethodRefusalMessage, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
 import {
   Plus,
   ExternalLink,
@@ -51,8 +51,9 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { DataSource, FieldMetadata } from '@object-ui/types';
+import type { LookupFilterEntry } from '@objectstack/spec/data';
 import type { ViewFilterElement } from '@objectstack/spec/ui';
-import { getCellRenderer, resolveCellRendererType, RecordPickerDialog, deriveLookupColumns, MaskedCellRenderer, RecordHoverCard, formatCurrency } from '@object-ui/fields';
+import { getCellRenderer, resolveCellRendererType, RecordPickerDialog, lookupFiltersToRecord, deriveLookupColumns, MaskedCellRenderer, RecordHoverCard, formatCurrency } from '@object-ui/fields';
 import {
   fieldStaticallyReadOnlyByHand,
   buildExpandFields,
@@ -74,6 +75,7 @@ import {
   optionRanksOf,
   parentRelationshipFieldDef,
   parseRelatedColumn,
+  relatedCreateVisible,
   type FieldContainerLike,
   PLATFORM_RECORD_COLUMNS,
   shownQuantityUnitReads,
@@ -91,16 +93,23 @@ import {
   toFilterNodeSafely,
   userActionPredicates,
   resolveAffordance,
+  deletesOwnRowsOnly,
+  ownRowDeleteField,
+  ownRowDeleteOf,
   isDeadlineSettled,
   isActionSwitchedOff,
+  nullLabelOf,
   ActionRunner,
+  type ActionContext,
   type ActionDef,
   type ActionResult,
   type FilterNode,
   withHeaderSortPick,
   bulkDeleteRefusalLines,
+  refusalToast,
   formatDate,
   toDisplayDate,
+  withoutOfferedCompany,
 } from '@object-ui/core';
 import { useSafeFieldLabel, useRecordContext, useRecordPagePreferences, type RelatedListPreference } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
@@ -125,9 +134,11 @@ import { relatedCardId } from './synth/relatedArrangement';
 import { relatedTabConditionsChanged, useRelatedTabConditions } from './relatedTabConditions';
 import { RelatedCardMenu, RelatedPanelHandle } from './RelatedCardMenu';
 import { RelatedImportButton } from './RelatedImportButton';
+import { RelatedTabMenu } from './RelatedTabMenu';
 import { relatedListFace, type RelatedListVariant } from './relatedListFace';
 import { normalizeSortSpec } from './relatedListSort';
 import { dependsOnFromParent } from './relatedParentScope';
+import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { useRelatedCardTitleField } from './relatedCardTitle';
 import { useRelatedDeleteCopy } from './relatedDeleteCopy';
 import { detectStatusField } from '@object-ui/types';
@@ -439,7 +450,7 @@ type FieldReadPolicy = ReturnType<typeof usePermissions>;
  */
 function localActionContext(runner: ActionRunner): React.ContextType<typeof ActionCtxReact> & object {
   return {
-    execute: (action) => runner.execute(action),
+    execute: (action, callContext) => runner.execute(action, callContext),
     executeChain: (actions, mode) => runner.executeChain(actions, mode),
     loading: false,
     error: null,
@@ -616,6 +627,13 @@ async function rawUrlReadFailure(res: Response): Promise<Error> {
   });
 }
 
+/** The rows of a `find` answer, bare or enveloped. */
+function rowsOf(result: unknown): any[] {
+  if (Array.isArray(result)) return result;
+  const data = (result as { data?: unknown } | null | undefined)?.data;
+  return Array.isArray(data) ? data : [];
+}
+
 /**
  * What a failed related-list read says, per `classifyLoadError` kind. A list of
  * records says it in the list view's words: the `list.*` keys ListView's
@@ -691,7 +709,7 @@ const RelatedListLoadFailed: React.FC<{ error: unknown; onRetry: () => void }> =
         <Button
           variant="outline"
           size="sm"
-          className="ml-auto h-11 sm:h-7 gap-1 text-xs shadow-none"
+          className="ms-auto h-11 sm:h-7 gap-1 text-xs shadow-none"
           data-testid="related-list-load-failed-retry"
           onClick={(e) => { e.stopPropagation(); onRetry(); }}
         >
@@ -1080,6 +1098,16 @@ export function bodyTableColumnsThatFit(
 /** The add config of {@link RelatedListProps.add}, as `derivedAddOf` derives one. */
 type RelatedListAdd = NonNullable<RelatedListProps['add']>;
 
+/**
+ * A derived add also carries the catalog lookup's own `lookupFilters`
+ * (objectstack#45600): the records the form's picker of that field leaves out,
+ * the list's picker leaves out too. A field declaration, so it is lowered as
+ * the form's picker lowers it, not as an authored `filter` rule list.
+ */
+interface DerivedRelatedListAdd extends RelatedListAdd {
+  picker: RelatedListAdd['picker'] & { limit?: readonly LookupFilterEntry[] };
+}
+
 interface RelationFieldDef {
   name?: unknown;
   type?: unknown;
@@ -1127,7 +1155,8 @@ function relationFieldEntries(fields: unknown): Array<[string, RelationFieldDef]
  *  - `master_detail` with a source catalog: the picker lists the catalog and
  *    a pick creates a row of this list naming it (`linkField`). The catalog
  *    is the child's one other REQUIRED single-valued `lookup` (a line's
- *    product): the field every row must name, so a pick is a whole row;
+ *    product): the field every row must name, so a pick is a whole row. The
+ *    lookup's own `lookupFilters` limit the picker as they limit the form's;
  *  - `master_detail` with no catalog (none, or more than one required
  *    lookup): `undefined`, and 「+ 添加」 creates a new row directly.
  *
@@ -1155,7 +1184,7 @@ export function derivedAddOf(
   referenceField: string | undefined,
   childObject: string | undefined,
   parentRecord?: Record<string, unknown>,
-): RelatedListAdd | undefined {
+): DerivedRelatedListAdd | undefined {
   if (!referenceField || !childObject) return undefined;
   const entries = relationFieldEntries(childFields);
   const rel = entries.find(([name]) => name === referenceField)?.[1];
@@ -1187,7 +1216,15 @@ export function derivedAddOf(
     && !fieldStaticallyReadOnlyByHand(def)
     && !isComputedFieldType(undefined, def.type));
   if (leftToWrite) return undefined;
-  return { picker: { object: catalogDef.reference as string }, linkField: catalogField };
+  return {
+    picker: {
+      object: catalogDef.reference as string,
+      ...(Array.isArray(catalogDef.lookupFilters) && catalogDef.lookupFilters.length > 0
+        ? { limit: catalogDef.lookupFilters as readonly LookupFilterEntry[] }
+        : {}),
+    },
+    linkField: catalogField,
+  };
 }
 
 /**
@@ -1523,7 +1560,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // The record this list hangs under (ADR-0144 D2 as amended): a child amount
   // that follows its parent's currency reads the code off it, since this list
   // never expands its own foreign key (`filterFK`).
-  const parentRecord = useRecordContext()?.data as Record<string, unknown> | undefined;
+  const recordContext = useRecordContext();
+  const parentRecord = recordContext?.data as Record<string, unknown> | undefined;
+  const parentFields = (recordContext?.objectSchema as { fields?: unknown } | undefined)?.fields;
   // The compact card's date chip formats in the reader's display locale.
   const displayLocale = useDisplayLocale();
   const [collapsed, setCollapsed] = React.useState(defaultCollapsed);
@@ -1635,6 +1674,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     [enlargedFace, authoredAdd, schema, objectSchema, referenceField, api, parentRecord],
   );
   const add = authoredAdd ?? derivedAdd;
+  const catalogLimit = authoredAdd ? undefined : derivedAdd?.picker.limit;
+  const catalogFilter = React.useMemo(() => (catalogLimit ? lookupFiltersToRecord(catalogLimit) : undefined), [catalogLimit]);
   // objectstack#27056 — the card's count, asked up front with the column's
   // other cards (`RelatedCardStack`); `null` when nothing counted it.
   const cardCount = React.useContext(RelatedCardCountContext);
@@ -2068,6 +2109,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           projection.add(declaredName);
         }
       }
+      // ADR-0148 D2 — the owner, where the caller may delete only the rows they
+      // own: the row menu and the bulk Delete tell their rows by it.
+      const ownerField = ownRowDeleteField({ objectSchema, objectName: relatedObjectName, perms, userId: perms?.userId });
+      if (ownerField && !redactedFields.has(ownerField) && readable(ownerField)) projection.add(ownerField);
       // [objectstack#37891] The child object's `highlightFields` (ADR-0085).
       // On a phone the enlarged tab's grid draws each row as a card whose
       // amount and subtitle are those fields, in that order, whether or not a
@@ -2202,6 +2247,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       if (known && perms?.isLoaded && relatedObjectName && !perms.checkField(relatedObjectName, field, 'read')) continue;
       projection.add(field);
     }
+    // ADR-0148 D2 — the owner the row Delete is offered by, as the list's own projection asks it.
+    const ownerField = ownRowDeleteField({ objectSchema, objectName: relatedObjectName, perms, userId: perms?.userId });
+    if (ownerField && !redactedFields.has(ownerField)
+        && (!perms?.isLoaded || perms.checkField(relatedObjectName, ownerField, 'read'))) projection.add(ownerField);
     return Array.from(projection);
   }, [compact, objectSchema, objectName, api, perms, redactedFields, compactChipField, compactNameField]);
   /** The field that names a row of this list: the compact card's stand-in, else the child's own name field, unless redacted. */
@@ -2299,12 +2348,15 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // definition settling re-runs the effect without reading. Any other read is
   // the card's own, as before.
   const seededRead = React.useRef<{ key: string; read: Promise<{ total: number; rows: unknown[] }> } | null>(null);
+  // The query this list sent for the rows it shows; null while it sent none.
+  const sentQuery = React.useRef<Record<string, unknown> | null>(null);
 
   React.useEffect(() => {
     // Stale-response guard: page flips re-run this effect while an earlier
     // window may still be in flight — a slow page-2 response must not
     // overwrite page 3 after the fact.
     let cancelled = false;
+    sentQuery.current = null;
     // Every run is a new read, so an earlier failure no longer describes it.
     setLoadFailure(null);
     // A refused filter never reaches the wire (objectui#9050). The render
@@ -2500,14 +2552,11 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             };
           }
         }
+        sentQuery.current = params;
         dataSource.find(api, params).then((result) => {
           if (cancelled) return;
           const isArrayResult = Array.isArray(result);
-          const items = isArrayResult
-            ? (result as any[])
-            : Array.isArray((result as any)?.data)
-              ? (result as any).data
-              : [];
+          const items = rowsOf(result);
           setRelatedData(items);
           if (tabList) setTabFindParams(asked);
           if (windowed) {
@@ -2650,6 +2699,38 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     // record page's payload may serve the read (objectstack#27627), a boolean.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, dataProvided, dataSource, referenceField, referenceFieldIsMultiValue, parentId, refreshNonce, windowed, effectivePageSize, fetchPage, fetchSortKey, tabGrows, tabFilterKey, defaultSortKey, filterKey, expandKey, selectKey, wireExpandKey, wireSelectKey, rowsWanted, objectSchemaReady, compact]);
+
+  // objectstack#45359 — the record page asks this after a write nobody names
+  // (the assistant's). A list showing its first rows in its declared order takes
+  // them from the page's one request; any other window is the list's own query,
+  // sent again. A list that failed to load asks too: any answer is news to it
+  // (objectstack#45464).
+  const showsFirstRows = windowed && fetchPage === 0 && !fetchSortSpec && tabFilterNode === undefined && !!referenceField;
+  const showsOwnRows = !!api && !dataProvided && rowsWanted && !loading;
+  useRelatedReader({
+    windows: () => (showsOwnRows && showsFirstRows ? [{ object: api!, field: referenceField!, top: effectivePageSize }] : []),
+    readAgain: async () => {
+      if (!showsOwnRows) return [];
+      const taken = showsFirstRows
+        ? RelatedCountStore.takeRows(
+            api!,
+            referenceField!,
+            String(parentId),
+            filter as any,
+            effectivePageSize,
+            defaultSortSpec.length > 0 ? JSON.stringify(defaultSortSpec) : undefined,
+          )
+        : undefined;
+      let read = await taken;
+      if (!read) {
+        if (!sentQuery.current || !dataSource?.find) return [];
+        const result: any = await dataSource.find(api!, sentQuery.current);
+        read = { rows: rowsOf(result), total: result?.total };
+      }
+      if (loadFailure) return [api!];
+      return sameRelatedRows({ rows: relatedData, total: windowed ? total : null }, read) ? [] : [api!];
+    },
+  });
 
   // Windowed mode: a page beyond the (shrunken) collection — e.g. the last
   // row of the last page was just deleted — comes back empty. Step back one
@@ -2835,10 +2916,17 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * sentence for an external datasource (ADR-0015), else the server's own
    * sentence with its machine prefix stripped. It used to reach the console
    * only, so the dialog closed and the row simply stayed. The row stays and
-   * the dialog closes as before: the toast is the whole answer.
+   * the dialog closes as before: the toast is the whole answer, so it stays
+   * until it is closed or the delete runs again (objectstack#46108).
    */
   const handleConfirmDelete = React.useCallback(async () => {
     if (deleteTarget) {
+      const refusal = refusalToast(toast, {
+        name: 'delete',
+        objectName: api,
+        recordId: deleteTarget.id ?? deleteTarget._id,
+      });
+      refusal.close();
       try {
         await onRowDelete?.(deleteTarget);
         setRefreshNonce((n) => n + 1); // reflect the removal
@@ -2849,7 +2937,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           ?? (isExternalWriteRefusal(err)
             ? t('form.readOnlyExternalSource', { defaultValue: 'This table is read-only. Its records come from an external data source that does not accept changes.' })
             : extractWriteErrorMessage(err));
-        toast.error(
+        refusal.raise(
           t('objectActions.deleteFailed', { label, defaultValue: `Failed to delete ${label}` }),
           description ? { description } : undefined,
         );
@@ -2900,7 +2988,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           const byId = new Map(rows.map((row, i) => [ids[i], row]));
           refused = (answer.errors ?? []).flatMap((rowError) => {
             const record = byId.get(String(rowError.id));
-            return record ? [{ record, err: rowError.error }] : [];
+            return record ? [{ record, err: declaredUserMessage(rowError) ?? rowError.error }] : [];
           });
         }
       } catch (err) {
@@ -2939,11 +3027,26 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * The button and its dialog are withheld when the row is closed: the server
    * refuses that write for this caller. With no permission provider every
    * grant reads open, as before.
+   *
+   * A link row is a child created under the page's record, so the child's
+   * `create.visibleWhen` is judged against that record too, by New's own
+   * function (objectstack#45599). With no record in context it is not judged.
    */
+  const addLinkField = add?.linkField;
+  const parentInContext = recordContext?.recordId != null;
+  const addCreateAllowed = React.useMemo(() => {
+    if (!addLinkField) return false;
+    const verdict = resolveAffordance('relatedNew', { objectSchema, objectName: api, perms });
+    return verdict.allowed && (!parentInContext || relatedCreateVisible(verdict.predicates, {
+      record: parentRecord,
+      fields: parentFields,
+      scope: predicateScope,
+    }));
+  }, [addLinkField, objectSchema, api, perms, parentInContext, parentRecord, parentFields, predicateScope]);
   const addGranted = !add
     ? false
     : add.linkField
-      ? resolveAffordance('relatedNew', { objectSchema, objectName: api, perms }).allowed
+      ? addCreateAllowed
       : resolveAffordance('relatedRowEdit', {
           objectSchema: add.picker?.object === api ? objectSchema : null,
           objectName: add.picker?.object,
@@ -3010,6 +3113,13 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       await ds.batchTransaction(operations);
       setRefreshNonce((n) => n + 1);
     } catch (err: any) {
+      const outcome = saveOutcomeMessage(err, t);
+      if (outcome) {
+        // The rows may be linked all the same (objectstack#44545): the list says.
+        setRefreshNonce((n) => n + 1);
+        setAddError(outcome);
+        return;
+      }
       const raw = err?.body?.error ?? err?.error ?? err?.message ?? String(err);
       const serverReason = typeof raw === 'string' ? raw : typeof raw?.message === 'string' ? raw.message : 'Failed to add';
       // An object whose API does not serve the write the link uses answers
@@ -3041,23 +3151,32 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   }, [add, dataSource, api, referenceField, parentId, pickerDisplayField, objectLabel, objectSchema, t]);
 
   /**
-   * The related tab's one 「+ 添加」 (objectstack#35601): with a picker it
-   * opens it — the picker's first row is 「新建」 when New is offered too —
-   * and with none it creates a new row directly (New). `null` when neither is
-   * offered.
+   * The related tab's one visible add button. With a picker it opens it — the
+   * picker's first row is 「新建」 when New is offered too — and with none it
+   * creates a new row directly (New). `null` when neither is offered.
    *
    * objectstack#37251 — the entry is named for what it does: 「添加」 / Add
    * (or the authored `add.label`) only where it opens a picker; where it can
    * only create (a `master_detail` child with no catalog, since
    * objectstack#36704) it reads 「新建」 / New, the create form's own name.
+   *
+   * objectstack#45922 — where the relationship is a plain lookup and the page
+   * authored no `add` (`relinksChildren`), the picker re-parents rows that
+   * already exist, which is the less used way to add one. There New is the
+   * button, and the picker, named 「关联已有」 / Link existing, sits with Import
+   * in the ⋮ beside it (`RelatedTabMenu`). With no New to offer, Link existing
+   * is the button itself.
    */
   const pickerOffered = !!add && !!add.picker?.object && !!dataSource && addGranted && addBatchable && addWritable;
-  const addEntry: { label: string; disabled: boolean; onClick: () => void } | null = pickerOffered
-    ? {
-        label: add!.label || t('detail.add', { defaultValue: 'Add' }),
-        disabled: addBusy,
-        onClick: () => { setAddError(null); setPickerOpen(true); },
-      }
+  const relinksChildren = !!derivedAdd && !derivedAdd.linkField;
+  const pickerLabel = add?.label
+    || (relinksChildren
+      ? t('detail.linkExisting', { defaultValue: 'Link existing' })
+      : t('detail.add', { defaultValue: 'Add' }));
+  const openPicker = () => { setAddError(null); setPickerOpen(true); };
+  const linkInMenu = relinksChildren && pickerOffered && !!onNew;
+  const addEntry: { label: string; disabled: boolean; onClick: () => void } | null = pickerOffered && !linkInMenu
+    ? { label: pickerLabel, disabled: addBusy, onClick: openPicker }
     : onNew
       ? {
           label: t('detail.new', { defaultValue: 'New' }),
@@ -3160,7 +3279,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       return cols.filter((c) => {
         const key = c?.accessorKey || columnIdentity(c);
         if (!key) return true;
-        return relatedData.some((r) => !isValueEmpty(r?.[key]));
+        // A `null` the field has a word for ("Unlimited") is a cell that says
+        // something, so its column stays (objectstack#45528).
+        const def = objectSchema?.fields?.[key];
+        return relatedData.some((r) => !isValueEmpty(r?.[key]) || nullLabelOf(r?.[key], def) !== undefined);
       });
     };
 
@@ -3315,7 +3437,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         // whitespace-only string or an empty array through to a renderer that
         // paints nothing, in a column `pruneEmpty` had already judged empty.
         if (isValueEmpty(value)) {
-          return React.createElement(EmptyValue);
+          return React.createElement(EmptyValue, { nullLabel: nullLabelOf(value, def) });
         }
         return React.createElement(CellRenderer, {
           value: resolveUserValue(value),
@@ -3491,7 +3613,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       'code',
       'number',
     ];
-    const entries = Object.entries(objectSchema.fields)
+    // objectstack#44083 — a list whose columns nobody declared does not gain the company's.
+    const entries = Object.entries(withoutOfferedCompany(objectSchema).fields)
       .filter(([key, def]: [string, any]) => {
         if (key.startsWith('_')) return false;
         if (key === 'id' || key === referenceField) return false;
@@ -4020,9 +4143,17 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // (unrestricted object, no provider) keeps the default-allow answer.
   const tabDeleteOps = api ? perms?.getObjectApiOperations?.(api) : undefined;
   const tabBulkDeleteServed = !Array.isArray(tabDeleteOps) || tabDeleteOps.includes('bulk');
+  //
+  // ADR-0148 D2 — a caller who may delete only the rows they own is offered it
+  // too: the grid leaves the other rows out before it hands them on.
+  const deletesOwnOnly = deletesOwnRowsOnly({ objectName: api, perms, userId: perms?.userId });
+  const ownDelete = React.useMemo(
+    () => ownRowDeleteOf('relatedRowDelete', { objectSchema, objectName: api, perms, userId: perms?.userId }),
+    [objectSchema, api, perms],
+  );
   const tabBulkDelete = !!onRowDelete
     && tabBulkDeleteServed
-    && resolveAffordance('relatedRowDelete', { objectSchema, objectName: api, perms }).allowed;
+    && (resolveAffordance('relatedRowDelete', { objectSchema, objectName: api, perms }).allowed || ownDelete !== null);
   const viewSchema = React.useMemo(() => {
     if (schema) return schema;
 
@@ -4146,6 +4277,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           rowActions: hasRowActions,
           onRowEdit,
           onRowDelete: onRowDelete ? handleDeleteRow : undefined,
+          // Only the caller's own rows, from the first frame: until the child's
+          // definition is here no row is known to be theirs.
+          ...(deletesOwnOnly ? { isRowDeletable: (row: any) => !!ownDelete?.owns(row) } : {}),
           rowEditPredicates,
           rowDeletePredicates,
           onRowClick: handleRowClick,
@@ -4163,7 +4297,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       default:
         return { type: 'div', children: 'No view configured' };
     }
-  }, [type, paginatedData, tableColumns, effectiveColumns, schema, effectivePageSize, hasRowActions, hasCustomRowActions, rowActions, onRowAction, onRowEdit, onRowDelete, handleDeleteRow, handleRowClick, isMobile, compact, enlargedFace, api, objectSchema, activeSort, handleTableSort, bodyTable, bodyTableOverflows, bodyTableColumnsOmitted, bodyTableColumnCap, bodySummaryRow, ownRelationshipId, tabColumnState, tabList, tabConditions.summaries, tabInlineEdit, face.gallery]);
+  }, [type, paginatedData, tableColumns, effectiveColumns, schema, effectivePageSize, hasRowActions, hasCustomRowActions, rowActions, onRowAction, onRowEdit, onRowDelete, handleDeleteRow, deletesOwnOnly, ownDelete, handleRowClick, isMobile, compact, enlargedFace, api, objectSchema, activeSort, handleTableSort, bodyTable, bodyTableOverflows, bodyTableColumnsOmitted, bodyTableColumnCap, bodySummaryRow, ownRelationshipId, tabColumnState, tabList, tabConditions.summaries, tabInlineEdit, face.gallery]);
 
   const enlargedGrid = enlargedFace && !schema && (type === 'grid' || type === 'table');
 
@@ -4311,13 +4445,13 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   const enlargedGridActions = React.useMemo(() => {
     if (!enlargedGrid || !hasCustomRowActions || !onRowAction) return null;
     const surrounding = outerActions ?? localActionContext(new ActionRunner());
-    const execute = async (action: ActionDef): Promise<ActionResult> => {
+    const execute = async (action: ActionDef, callContext?: Partial<ActionContext>): Promise<ActionResult> => {
       const params = action?.params as Record<string, unknown> | undefined;
       const row = params?._rowRecord;
       const def = row && typeof action?.name === 'string'
         ? rowActions!.find((candidate) => candidate.name === action.name)
         : undefined;
-      if (!def) return surrounding.execute(action);
+      if (!def) return callContext ? surrounding.execute(action, callContext) : surrounding.execute(action);
       await onRowAction(def, row);
       return { success: true };
     };
@@ -4567,7 +4701,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             multiple
             dataSource={dataSource as any}
             objectName={pickerObject}
-            title={add.label || t('detail.add', { defaultValue: 'Add' })}
+            title={pickerLabel}
             displayField={pickerDisplayField}
             columns={pickerColumns}
             cellRenderer={getCellRenderer}
@@ -4577,7 +4711,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             // filter-bar rows the user can edit, i.e. demotes the restriction to a
             // suggestion. The picker lowers the rule array through the repo's
             // single filter sink, so no conversion belongs on this side.
-            baseFilter={add.picker.filter}
+            // A derived catalog's own `lookupFilters` take the same place, so no
+            // search brings back a record they leave out.
+            baseFilter={add.picker.filter ?? catalogFilter}
             onSelect={() => {}}
             onSelectRecords={(records: any[]) => { void handleAddRecords(records); }}
             // objectstack#35601 — on the related tab the picker's first row is
@@ -4663,7 +4799,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             // lands on the header and the click never reaches the button.
             <button
               type="button"
-              className="flex min-w-0 cursor-pointer items-center gap-1.5 self-stretch rounded-sm text-left after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-w-0 cursor-pointer items-center gap-1.5 self-stretch rounded-sm text-start after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               style={{ transform: 'none' }}
               title={viewAll}
               data-related-panel-open=""
@@ -4690,7 +4826,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           {/* Drawn on hover or focus, and while the ⋯ menu is open: its
               content is portaled, so neither holds there. */}
           <span
-            className="relative z-10 ml-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/panel-head:opacity-100 group-focus-within/panel-head:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100"
+            className="relative z-10 ms-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/panel-head:opacity-100 group-focus-within/panel-head:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100"
             data-related-panel-controls=""
           >
             {cardChrome && <RelatedPanelHandle chrome={cardChrome} title={title} />}
@@ -4770,7 +4906,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                   {handleRowClick ? (
                     <button
                       type="button"
-                      className="min-h-11 min-w-0 truncate text-left text-primary hover:underline sm:min-h-0"
+                      className="min-h-11 min-w-0 truncate text-start text-primary hover:underline sm:min-h-0"
                       onClick={(e) => handleRowClick(row, e)}
                     >
                       {name}
@@ -4792,7 +4928,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // objectstack#35892 — the record page's related tab is the child object's
   // full list (it was objectstack#35601's bare table). Row one: the child
   // list's tile and name on the left; the child object's toolbar actions and
-  // 「+ 添加」, the one add entry (`addEntry`), on the right. Row two: the list
+  // the one add button (`addEntry`), with its ⋮ where the child is linked by a
+  // plain lookup (objectstack#45922), on the right. Row two: the list
   // page's own condition row (the host's `RelatedListConditionsSlotContext`):
   // 「排序」 and 「筛选」, no view switch, view settings or search, and 「放弃」
   // at its end while the reader changed anything. The tab title keeps the
@@ -4829,7 +4966,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             {onToolbarAction && permittedToolbarActions.map((a) => (
               <RelatedToolbarButton key={a.name} action={a} onToolbarAction={onToolbarAction} />
             ))}
-            {onImport && (
+            {onImport && !relinksChildren && (
               <RelatedImportButton variant="outline" className="sm:h-8" disabled={importDisabled} onImport={onImport} />
             )}
             {addEntry && (
@@ -4844,6 +4981,13 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 <Plus className="h-3.5 w-3.5" />
                 {addEntry.label}
               </Button>
+            )}
+            {relinksChildren && (
+              <RelatedTabMenu
+                title={title}
+                linkExisting={linkInMenu ? { label: pickerLabel, disabled: addBusy, onSelect: openPicker } : undefined}
+                importRows={onImport ? { disabled: importDisabled, onSelect: () => onImport() } : undefined}
+              />
             )}
           </div>
         </div>
@@ -4915,7 +5059,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             )}
             {showPagination && !tabGrows && (
               <div className="flex items-center justify-end gap-2">
-                <span className="mr-auto text-xs text-muted-foreground" data-related-enlarged-status="">
+                <span className="me-auto text-xs text-muted-foreground" data-related-enlarged-status="">
                   {t('detail.pageOf', { current: currentPage + 1, total: totalPages })}
                 </span>
                 <Button
@@ -4983,7 +5127,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             {/* A body table says it under its header instead, where its
                 table would be (objectstack#29944). */}
             {isEmpty && !bodyTable && (
-              <span className="text-xs text-muted-foreground/70 italic ml-1 truncate">
+              <span className="text-xs text-muted-foreground/70 italic ms-1 truncate">
                 {t('detail.noRelatedRecords')}
               </span>
             )}
@@ -5121,7 +5265,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 <thead>
                   <tr className="border-b border-border/60">
                     {emptyTableHeaders.map((header) => (
-                      <th key={header.key} className="h-8 px-3 text-left font-medium text-muted-foreground whitespace-nowrap">
+                      <th key={header.key} className="h-8 px-3 text-start font-medium text-muted-foreground whitespace-nowrap">
                         {header.label}
                       </th>
                     ))}

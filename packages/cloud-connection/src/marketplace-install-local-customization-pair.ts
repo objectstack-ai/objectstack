@@ -51,15 +51,26 @@
  *    body carrying any is refused, naming the sets: an app's permission set
  *    is adjusted only through Setup (ADR-0168 D3.3), and the save door this
  *    install writes through refuses any change of the row;
+ *  - `translations`, the export's bundles (#43949): each language one
+ *    `translation` item of the pair, named and merged by
+ *    `packageTranslationItems` (`@objectstack/metadata-protocol`), the
+ *    conversion the unmanaged install runs. A bundle carries no item name, so
+ *    the item is named by the pair's `namespace` and the language
+ *    (`<namespace>_<locale>`, `showcase_custom_zh_cn`): a second install saves
+ *    over the same items, so the texts are there once, and the bundles of one
+ *    language — one per item the source pair held, in the order the server
+ *    merged them there — are merged into one item, so no text either served is
+ *    lost. An item the target pair holds under another name is left as it is,
+ *    as every other item the body does not carry;
  *  - the package's own keys, classified by `UNMANAGED_INSTALL_KEY_DISPOSITIONS`
  *    (`@objectstack/spec/kernel`), the one table of a package body's
  *    non-collection keys: `identity` / `base` keys describe the package, `door`
  *    keys are this door's (seed `data` is reported as not loaded), and
  *    `deployment` keys are read by a stack's boot and by no install.
  *
- * Every other key that carries content — code, a `translations` bundle, a
- * contribution the item rows cannot hold, an artifact envelope, a key the
- * table does not classify — is refused before anything is written, naming
+ * Every other key that carries content — code, a contribution the item rows
+ * cannot hold, an artifact envelope, a key the table does not classify — is
+ * refused before anything is written, naming
  * each key: an export of a pair never writes one, and dropping it would be the
  * silent partial install this door exists to refuse.
  *
@@ -74,6 +85,13 @@
  * does not carry the same value. {@link pairReplacedAdjustments} names each
  * one before anything is written; the door logs them and lists them in its
  * answer. The two other adjustment rows never travel here (refused above).
+ *
+ * The same whole save drops each field the held extension adds and the body's
+ * does not carry, and retypes one it carries with another type. A roll-up that
+ * moves to a new field does that by design, so the install goes ahead without
+ * asking, and {@link replacedExtensionFields} names each such field, in the
+ * log and in the answer. The organization customization package is written the
+ * same way and says the same.
  *
  * ## When an adjustment names what the installed app lacks (S43, ruling A)
  *
@@ -100,6 +118,7 @@ import { ITEM_KEY_DISCRIMINATORS, itemDiscriminator } from '@objectstack/metadat
 import { ASSEMBLED_VIEW_ITEMS_KEY, deriveViewContainerObject, isAggregatedViewContainer } from '@objectstack/spec/ui';
 import { CUSTOM_ACCESS_KEYS } from '@objectstack/spec/data';
 import { appAccessSideOf } from '@objectstack/core';
+import { packageTranslationItems } from '@objectstack/metadata-protocol';
 
 /**
  * The collection a pair's object extensions travel in, and the metadata type
@@ -159,6 +178,10 @@ export type PairInstallPlan =
 
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** [#43949] The body key whose bundles are written as `translation` items ({@link packageTranslationItems}). */
+const TRANSLATIONS_KEY = 'translations';
+const TRANSLATION_TYPE = 'translation';
 
 /** The keys of a pair body that are NOT items and whose content no pair install can write. */
 const REFUSED_DISPOSITIONS: ReadonlySet<string> = new Set(['code', 'uncopyable', 'envelope', 'converted']);
@@ -287,6 +310,23 @@ export function planCustomizationPairInstall(
         .filter((adjustment) => adjustment.refusal === 'always')
         .map((adjustment) => [adjustment.key, adjustment] as const));
     Object.entries(body).forEach(([key, value], keyIndex) => {
+        // [#43949] The export's bundles, one `translation` item per language,
+        // named by the package's namespace (module doc, "What the body carries").
+        if (key === TRANSLATIONS_KEY && unmanagedInstallValueCarries(value)) {
+            const namespace = body.namespace;
+            if (typeof namespace !== 'string' || namespace === '') {
+                problems.push(`\`${key}\` is written as one translation item per language, named after the package's `
+                    + '`namespace`, and the body declares none');
+                return;
+            }
+            packageTranslationItems(value, namespace, problems).forEach(({ name, locale, body: item }, index) => {
+                ranked.push({
+                    type: TRANSLATION_TYPE, name, item, path: `${key}.${locale}`,
+                    rank: [loadOrderOf(TRANSLATION_TYPE), keyIndex, index],
+                });
+            });
+            return;
+        }
         const type = pairItemTypeOfKey(key);
         if (type === undefined) {
             if (!unmanagedInstallValueCarries(value)) return;
@@ -400,6 +440,116 @@ export function pairReplacedAdjustmentsSentence(pairId: string, replaced: readon
         + `${c.incoming === undefined || c.incoming === null ? 'not set' : String(c.incoming)}`).join(', ')})`);
     return `The install replaces ${replaced.length} access adjustment(s) '${pairId}' holds here with the package's: `
         + `${listed.join('; ')}. The package's row is saved whole over the one held here; review the result in Setup.`;
+}
+
+/** One field a held extension adds that the body's extension of the same object removes or retypes. */
+export interface ReplacedExtensionField {
+    readonly field: string;
+    readonly change: 'removed' | 'retyped';
+    /** The type the field has here now. */
+    readonly held: string;
+    /** The type it has after the install; absent for a removed field. */
+    readonly incoming?: string;
+}
+
+/** The fields an install removes or retypes on one object. */
+export interface ReplacedExtensionFields {
+    readonly type: typeof PAIR_OBJECT_EXTENSION_TYPE;
+    /** The object the row extends. */
+    readonly name: string;
+    readonly changes: readonly ReplacedExtensionField[];
+}
+
+/** What {@link replacedExtensionFields} asks about the target environment, before anything is written. */
+export interface HeldExtensionFields {
+    /** The package's stored extension of an object, `undefined` when it holds none. */
+    held(object: string): unknown;
+    /** The type `object.field` is served with now, every layer folded. */
+    servedType(object: string, field: string): string | undefined;
+    /** The type `object.field` is served with when the package's own extension is left out. */
+    typeWithoutPackage(object: string, field: string): string | undefined;
+}
+
+/** The engine registry members {@link heldExtensionFieldsOf} reads. */
+export interface HeldExtensionFieldsRegistry {
+    getObjectExtensionsOf?(packageId: string): unknown;
+    getObject?(name: string): unknown;
+    getAllObjects?(packageId?: string, options?: { withoutExtensionsOf?: string }): readonly unknown[];
+}
+
+/** A field's declared type in an object or extension body. */
+function fieldTypeOf(body: unknown, field: string): string | undefined {
+    const declared = objectField(body, field);
+    return isPlainRecord(declared) && typeof declared.type === 'string' ? declared.type : undefined;
+}
+
+/**
+ * {@link HeldExtensionFields} of `packageId`, off the engine registry. What
+ * the other layers serve is the registry's own fold with the package's
+ * extension left out, resolved only when a field is in question.
+ */
+export function heldExtensionFieldsOf(registry: HeldExtensionFieldsRegistry | undefined, packageId: string): HeldExtensionFields {
+    const extensions = registry?.getObjectExtensionsOf?.(packageId);
+    let others: readonly unknown[] | undefined;
+    return {
+        held: (object) => (Array.isArray(extensions)
+            ? extensions.find((row: unknown) => isPlainRecord(row) && row.extend === object)
+            : undefined),
+        servedType: (object, field) => fieldTypeOf(registry?.getObject?.(object), field),
+        typeWithoutPackage: (object, field) => {
+            others ??= registry?.getAllObjects?.(undefined, { withoutExtensionsOf: packageId }) ?? [];
+            return fieldTypeOf(others.find((o) => isPlainRecord(o) && o.name === object), field);
+        },
+    };
+}
+
+/**
+ * The fields an install of `items` would remove or retype (module doc, "What
+ * an install replaces"). An extension the body does not carry stays as it is,
+ * so it loses nothing. A field another layer declares stays served from there:
+ * it is no loss with the same type, and a retype with another one. A field
+ * another layer already serves over the held one is not this install's to
+ * change. Pure.
+ */
+export function replacedExtensionFields(items: readonly PairInstallItem[], here: HeldExtensionFields): ReplacedExtensionFields[] {
+    const out: ReplacedExtensionFields[] = [];
+    for (const entry of items) {
+        if (entry.type !== PAIR_OBJECT_EXTENSION_TYPE) continue;
+        const row = here.held(entry.name);
+        if (!isPlainRecord(row) || !isPlainRecord(row.fields)) continue;
+        const changes: ReplacedExtensionField[] = [];
+        for (const field of Object.keys(row.fields)) {
+            const held = fieldTypeOf(row, field);
+            if (held === undefined || fieldTypeOf(entry.item, field) === held) continue;
+            // A disabled package's field is served by nobody now, and is still named: enabling it no longer brings it back.
+            if ((here.servedType(entry.name, field) ?? held) !== held) continue;
+            const incoming = fieldTypeOf(entry.item, field) ?? here.typeWithoutPackage(entry.name, field);
+            if (incoming === held) continue;
+            changes.push(incoming === undefined ? { field, change: 'removed', held } : { field, change: 'retyped', held, incoming });
+        }
+        if (changes.length > 0) out.push({ type: PAIR_OBJECT_EXTENSION_TYPE, name: entry.name, changes });
+    }
+    return out;
+}
+
+/** The sentences naming every removed and retyped field, for the door's log line and answer note. */
+export function replacedExtensionFieldsSentence(packageId: string, replaced: readonly ReplacedExtensionFields[]): string {
+    const changes = replaced.flatMap((r) => r.changes);
+    const listed = replaced.map((r) => `object '${r.name}' (${r.changes.map((c) => (c.change === 'removed'
+        ? `${c.field} removed` : `${c.field} ${c.held} → ${c.incoming}`)).join(', ')})`);
+    return `The install removes or retypes ${changes.length} field(s) '${packageId}' added here: ${listed.join('; ')}. `
+        + 'The package\'s row is saved whole over the one held here. The values already stored stay in the table'
+        + `${changes.some((c) => c.change === 'retyped') ? ', and a value of a retyped field may not fit the new type' : ''}.`;
+}
+
+/** The two answer keys that name `replaced`; none when there is nothing to name, so that answer's key set is unchanged. */
+export function replacedExtensionFieldsAnswer(
+    packageId: string,
+    replaced: readonly ReplacedExtensionFields[],
+): { replacedFields?: readonly ReplacedExtensionFields[]; replacedFieldsNote?: string } {
+    return replaced.length > 0
+        ? { replacedFields: replaced, replacedFieldsNote: replacedExtensionFieldsSentence(packageId, replaced) }
+        : {};
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -588,12 +738,15 @@ export interface PairInstalledAppRegistry {
 }
 
 /** A field of an object body by name — a name-keyed record or a `name`-bearing array. */
-function objectHasField(object: unknown, field: string): boolean {
-    if (!isPlainRecord(object)) return false;
+function objectField(object: unknown, field: string): unknown {
+    if (!isPlainRecord(object)) return undefined;
     const fields = object.fields;
-    if (Array.isArray(fields)) return fields.some((f) => isPlainRecord(f) && f.name === field);
-    return isPlainRecord(fields) && Object.prototype.hasOwnProperty.call(fields, field);
+    if (Array.isArray(fields)) return fields.find((f) => isPlainRecord(f) && f.name === field);
+    return isPlainRecord(fields) && Object.prototype.hasOwnProperty.call(fields, field) ? fields[field] : undefined;
 }
+
+/** Whether an object body has a field of that name. */
+const objectHasField = (object: unknown, field: string): boolean => objectField(object, field) !== undefined;
 
 /**
  * The app `baseId` as installed here, read off the engine registry: its

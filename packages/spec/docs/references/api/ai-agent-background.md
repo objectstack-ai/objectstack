@@ -56,6 +56,11 @@ and never matches on it. The answer describes the agent addressed:
 `writeBackAccess` its `writeBack`, and `lastRun`, `runsLast24Hours` and
 `lastRefusal` its runs, as its runs list does.
 
+**Each package's agent has its own.** The account, the background switch and
+the monthly credit limit are kept for the agent of one package, so binding,
+switching or limiting it changes no other package's agent of the same name,
+and the agents of a copied package start with none of the three (cloud#6313).
+
 **A binding grants nothing.** Binding an account adds no grant to it: a
 background run reads and writes with the account's own grants (D4, "The
 platform adds no grant").

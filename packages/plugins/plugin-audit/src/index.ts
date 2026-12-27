@@ -266,13 +266,15 @@ export type {
 // this one reads: the `sys_secret` reference union (`@objectstack/cli`) finds
 // the sealer's secrets through the holder list, the coordinate predicate and
 // the two sealing contexts, and `os audit verify` runs the live check (D9),
-// writes its proof bundle, and checks one offline. The `os migrate audit-*`
-// rewrites hold the audit seal lock for their whole `--apply` run (D3 as
+// writes its proof bundle, and checks one offline. The rewrites of sealed rows
+// hold the audit seal lock for their whole `--apply` run (D3 as
 // amended by seat ruling 6885005594). A checkpoint sink off the host (D11)
 // rebuilds a stored checkpoint or amendment row into the exact body it was
 // handed, so it can re-deliver what a failed call missed
 // (`checkpointBodyFromRow`, `amendmentBodyFromRow`, and the two body types
-// they answer).
+// they answer). `os migrate blank-single-values` and `blank-multi-values`
+// rewrite the sealed rows of an app's own object, and amend each first through
+// the one writer (D7, `RedactionAmender`).
 // The rest of the pure core (`./audit-seal/`) is reached by path inside this
 // package.
 export {
@@ -288,6 +290,7 @@ export {
   checkpointSeedContext,
   holdAuditSealLock,
   isAuditSealSecretCoordinate,
+  RedactionAmender,
   signingKeyContext,
   verifyAuditLedger,
   verifyAuditProofBundle,
@@ -295,6 +298,7 @@ export {
 export type {
   AmendmentSignedBody,
   AuditProofBundle,
+  AuditRedactionSeal,
   AuditRowVerdict,
   AuditUncoveredRows,
   AuditUncoveredStop,
@@ -303,4 +307,6 @@ export type {
   AuditSealLockHold,
   AuditVerifyReport,
   CheckpointSignedBody,
+  RedactionDecision,
+  SealedRowReader,
 } from './audit-seal/index.js';

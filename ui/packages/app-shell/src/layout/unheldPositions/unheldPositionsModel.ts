@@ -56,6 +56,17 @@ export function unheldPositionsOf(
   );
 }
 
+/**
+ * The app's page open at `pathname`, for where the line stands: the path below
+ * the app's own address, which the console may respell while a page is open.
+ * Another view of the same list, another page of the same record and another
+ * inbox tab keep the page's header on screen, so they are the same page.
+ */
+export function openPageOf(pathname: string): string {
+  const path = pathname.replace(/^\/apps\/[^/]+/, '').replace(/\/+$/, '');
+  return /^\/(?:inbox(?=\/)|[^/]+\/record\/[^/]+(?=\/page\/)|[^/]+(?=\/view\/))/.exec(path)?.[0] ?? path;
+}
+
 // ── Putting the notice away ──────────────────────────────────────────
 
 /** Whose choice it is, and about which app: another organization or person decides for themselves. */

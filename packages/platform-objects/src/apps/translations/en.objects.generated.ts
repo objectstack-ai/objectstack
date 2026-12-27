@@ -132,7 +132,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Identity Source",
-        help: "How this identity was created — idp_provisioned (federated SSO JIT or SCIM directory provisioning), env_native (local signup, a local password, or an app end-user), or idp_pending (added on a managed environment and waiting for the first sign-in through the hosting organisation identity provider). System-managed; do not edit.",
+        help: "How this identity was created: IdP-Provisioned (federated SSO just in time, or a SCIM directory), Local Account (local sign-up, a local password, or an app end user), or Pending SSO Sign-In (added on a managed environment, waiting for the first sign-in through the hosting organisation's identity provider). System-managed; do not edit.",
         options: {
           idp_provisioned: "IdP-Provisioned",
           env_native: "Local Account",
@@ -191,11 +191,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -830,11 +830,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -950,11 +950,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -1130,11 +1130,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -1292,7 +1292,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Kind",
-        help: "For grouping and reporting. A unit of kind Company also has a company profile on its form: legal name, tax number, address, bank account and logo. The kind does not change where the unit sits in the organization or who it covers.",
+        help: "A new record belongs to a unit of kind Company, normally the nearest one above its owner; a top unit with companies below it is never used. A unit of kind Company also has a company profile on its form: legal name, tax number, address, bank account and logo. The other kinds are for grouping and reporting. The kind does not change where the unit sits in the organization or who it covers.",
         options: {
           company: "Company",
           division: "Division",
@@ -1422,7 +1422,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Primary Assignment",
-        help: "The person's main business unit; a person has at most one in each organization. The first business unit a person joins there is the main one. Turning it on here turns it off on their other business units in that organization."
+        help: "The person's main business unit; a person has at most one in each organization. The first business unit a person joins there is the main one. So is the next one joined after the main one has ended. Turning it on here turns it off on their other business units in that organization."
       },
       effective_from: {
         label: "Effective From",
@@ -3543,6 +3543,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "Size (bytes)"
       },
+      version_number: {
+        label: "Version",
+        help: "Which version the current file is. Empty until a second version is uploaded."
+      },
       uploaded_by: {
         label: "Uploaded By"
       },
@@ -3872,11 +3876,30 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Failure Count"
       },
+      failures_in_a_row: {
+        label: "Failures in a Row",
+        help: "Runs that have failed since the last successful one. A run with retries counts once."
+      },
+      failing_since: {
+        label: "Failing Since",
+        help: "Start of the first failed run after the last successful one. Empty while the job works."
+      },
+      failure_notice_at: {
+        label: "Last Failure Notice At",
+        help: "When the administrators were last told that this job keeps failing"
+      },
       created_at: {
         label: "Created At"
       },
       updated_at: {
         label: "Updated At"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Run Again",
+        confirmText: "Run {{ record.name }} again now? Its last run, of {{ record.last_run_at | datetime }}, did not do all of its work. It runs as of now, not for the day of that run. A flow that goes through records by date leaves out the records it has already done. Any other job starts from the beginning, so it may repeat what it did before it failed.",
+        successMessage: "{{ result.job }} has started. Its new run is in this list."
       }
     }
   },
@@ -3927,6 +3950,22 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Created At"
+      }
+    },
+    _views: {
+      recent: {
+        label: "Recent",
+        emptyState: {
+          title: "No job runs",
+          message: "No background job has run yet."
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Run Again",
+        confirmText: "Run {{ record.job_name }} again now? Its run of {{ record.started_at | datetime }} did not do all of its work. It runs as of now, not for the day of that run. A flow that goes through records by date leaves out the records it has already done. Any other job starts from the beginning, so it may repeat what it did before it failed.",
+        successMessage: "{{ result.job }} has started. Its new run is in this list."
       }
     }
   },
@@ -4053,6 +4092,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "Errors"
+      },
+      document_counts: {
+        label: "Documents and Lines",
+        help: "Set when an import of documents with their lines has ended: how many documents and how many lines. An import that was broken off may leave it empty. The counts above are rows of the file"
       },
       write_mode: {
         label: "Write Mode",
@@ -5328,6 +5371,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Source",
         help: "The source as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise."
+      },
+      source_label: {
+        label: "Source Name",
+        help: "The source's own label, as its author wrote it. Written again whenever the source is registered with another one."
       },
       package_id: {
         label: "Package",

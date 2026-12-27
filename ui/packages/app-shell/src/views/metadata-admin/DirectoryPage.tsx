@@ -622,8 +622,8 @@ function TypeTile({
             <Badge
               variant="outline"
               className="text-[10px] border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/[0.06] inline-flex items-center gap-0.5 px-1.5"
-              title={`${lockedCount} locked item${lockedCount === 1 ? '' : 's'} — see ADR-0010`}
-              aria-label={`${lockedCount} locked items`}
+              title={tFormat('engine.directory.lockedTooltip', locale ?? 'en', { count: lockedCount })}
+              aria-label={tFormat('engine.directory.lockedTooltip', locale ?? 'en', { count: lockedCount })}
             >
               <Lock className="h-2.5 w-2.5" />
               {lockedCount}

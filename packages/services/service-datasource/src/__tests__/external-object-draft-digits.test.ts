@@ -3,8 +3,9 @@
 /**
  * What a draft says about its columns as DATA, for a caller that builds on it
  * (the Studio sync wizard, objectstack#32064): the primary key, the digits of a
- * number and how low an integer goes. The digits stay out of the object itself:
- * a field that declares them refuses writes its remote column takes.
+ * number and how low an integer goes. The digits stay out of the drafted object:
+ * a field that declares them refuses a longer value. An import stores them
+ * (`external-import-digits-45055.test.ts`).
  */
 
 import '@objectstack/driver-sql'; // its first load is paid here, not inside a clocked case
@@ -67,15 +68,16 @@ describe('the draft says the digits a column declares, beside the object', () =>
     expect([parsed(draft.digits!.fine!.scale), parsed(101)]).toEqual([true, false]);
   });
 
-  it('and leaves them out of the definition, of its source and of an imported object', async () => {
-    const plain = { amount: { type: 'number', label: 'Amount' }, qty: { type: 'number', label: 'Qty' } };
+  it('and leaves them out of the definition and of its source, while an import stores them', async () => {
     const draft = await draftOf(amount);
-    expect(draft.definition.fields).toEqual(plain);
+    expect(draft.definition.fields).toEqual({ amount: { type: 'number', label: 'Amount' }, qty: { type: 'number', label: 'Qty' } });
     expect(draft.source).not.toMatch(/precision|scale/);
     const saved: Array<Record<string, unknown>> = [];
     await serviceOver(amount, 'postgres', { getObject: async () => undefined, persistObject: async (_: string, definition: Record<string, unknown>) => { saved.push(definition); } })
       .importObject('shop', 'orders', { writable: true });
-    expect(saved.map((o) => o.fields)).toEqual([plain]);
+    expect(saved.map((o) => o.fields)).toEqual([
+      { amount: { type: 'number', label: 'Amount', precision: 12, scale: 2 }, qty: { type: 'number', label: 'Qty', scale: 0 } },
+    ]);
   });
 
   it('and none at all where no column declares any', async () => {

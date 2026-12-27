@@ -60,7 +60,7 @@ const CALLBACK_METHODS: ReadonlySet<string> = new Set([
 /** `part` is the result or something inside it; `list` is a new list of its records. */
 type Reach = 'ctx' | 'part' | 'list' | undefined;
 
-// Loaded only when an `async` hook's body names the result: `@objectstack/lint`
+// Loaded only when the body of a hook these rules judge names the result: `@objectstack/lint`
 // is on the kernel boot path and the compiler is not
 // (`validate-hook-body-writes.ts` has the history, `lazy-deps.test.ts` the guard).
 let cachedTs: typeof ts | undefined;
@@ -76,9 +76,20 @@ function loadTypeScript(): typeof ts {
   return cachedTs;
 }
 
-/** Does this body change `ctx.result`, in a shape the header names? */
-export function bodyChangesResult(source: string): boolean {
-  if (!/\bresult\b/.test(source)) return false;
+/** A parsed body, and how its expressions reach `ctx.result` (see the header). */
+interface FollowedResult {
+  tsc: typeof ts;
+  sourceFile: ts.SourceFile;
+  reachOf(node: ts.Expression): Reach;
+  /** Is this the target of a change to the result: the result itself, or a member of it? */
+  isTarget(node: ts.Expression): boolean;
+  /** Is this `ctx.result` itself, and not a member of it? */
+  isResult(node: ts.Expression): boolean;
+}
+
+/** Parse a body and follow `ctx.result` through it. `undefined`: the body does not name the result. */
+export function followResult(source: string): FollowedResult | undefined {
+  if (!/\bresult\b/.test(source)) return undefined;
   const tsc = loadTypeScript();
   const { sourceFile } = createSourceFileChecked(tsc, 'hook-body.ts', `async function __body(ctx) {\n${source}\n}`, {
     target: tsc.ScriptTarget.Latest,
@@ -149,13 +160,13 @@ export function bodyChangesResult(source: string): boolean {
     return undefined;
   };
 
-  /** Is this the target of a change to the result: the result itself, or a member of it? */
-  const isTarget = (node: ts.Expression): boolean => {
-    if (tsc.isParenthesizedExpression(node) || tsc.isNonNullExpression(node) || tsc.isAsExpression(node)) return isTarget(node.expression);
-    if (!tsc.isPropertyAccessExpression(node) && !tsc.isElementAccessExpression(node)) return false;
-    const of = reachOf(node.expression);
-    return of === 'ctx' ? reachOf(node) === 'part' : of === 'part';
+  /** The reach of what a member is taken from, or `undefined` where the node is no member. */
+  const memberOf = (node: ts.Expression): Reach => {
+    if (tsc.isParenthesizedExpression(node) || tsc.isNonNullExpression(node) || tsc.isAsExpression(node)) return memberOf(node.expression);
+    return tsc.isPropertyAccessExpression(node) || tsc.isElementAccessExpression(node) ? reachOf(node.expression) : undefined;
   };
+  const isResult = (node: ts.Expression): boolean => memberOf(node) === 'ctx' && reachOf(node) === 'part';
+  const isTarget = (node: ts.Expression): boolean => memberOf(node) === 'part' || isResult(node);
 
   const recordsHandedTo = new Set<ts.Node>();
   const visitBindings = (node: ts.Node): void => {
@@ -177,6 +188,15 @@ export function bodyChangesResult(source: string): boolean {
     tsc.forEachChild(node, visitBindings);
   };
 
+  visitBindings(sourceFile);
+  return { tsc, sourceFile, reachOf, isTarget, isResult };
+}
+
+/** Does this body change `ctx.result`, in a shape the header names? */
+export function bodyChangesResult(source: string): boolean {
+  const followed = followResult(source);
+  if (!followed) return false;
+  const { tsc, sourceFile, reachOf, isTarget } = followed;
   let changes = false;
   const visitWrites = (node: ts.Node): void => {
     if (changes) return;
@@ -198,7 +218,6 @@ export function bodyChangesResult(source: string): boolean {
     if (!changes) tsc.forEachChild(node, visitWrites);
   };
 
-  visitBindings(sourceFile);
   visitWrites(sourceFile);
   return changes;
 }

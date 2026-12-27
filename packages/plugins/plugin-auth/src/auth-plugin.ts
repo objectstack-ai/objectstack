@@ -15,6 +15,7 @@ import {
   AUTHZ_STORE_UNAVAILABLE_STATUS,
   publicOriginService,
   runAfterBoot,
+  storedHookRow,
   type RequestAuthService,
 } from '@objectstack/core';
 import { registerAuthBaseUrl } from './auth-public-origin.js';
@@ -53,7 +54,8 @@ import { inProcessSessionReadInput, resolveThrownHttpError, INTERNAL_ERROR_MESSA
 // [#32637] The private per-kernel route table `auth.handleRequest` answers through.
 import { Hono } from 'hono';
 import { postureEnforcesWall, type OrgScopingEntitlement } from '@objectstack/spec/security';
-import type { AuthSessionApi, IDataEngine, IEmailService, II18nService, IObjectQLEngine, ISmsService } from '@objectstack/spec/contracts';
+import type { AuthSessionApi, IDataEngine, IEmailService, II18nService, IObjectQLEngine, IScreenWatermarkService, ISmsService } from '@objectstack/spec/contracts';
+import { SCREEN_WATERMARK_SERVICE } from '@objectstack/spec/contracts';
 import {
   AuthManager,
   resolveOidcProviderEnabled,
@@ -125,6 +127,7 @@ import { SYS_USER_PROFILE_EDIT_FIELDS } from './sys-user-writable-fields.js';
 import { backfillScimProvisionedIdentitySource } from './scim-identity-source.js';
 import { MANAGED_EXTENSION_EDITABLE_FIELDS } from './managed-extension-fields.js';
 import { runSetInitialPassword } from './set-initial-password.js';
+import { settleTogether } from './settle-together.js';
 import { unlinkedSignInWays } from './unlinked-sign-in.js';
 import { createEngineSsoProviderConfigReader, runRegisterSsoProviderFromForm, runRegisterSamlProviderFromForm, runReadSsoGroupsClaim, runRequestDomainVerification, runSetSsoAttributeMapping, runSetSsoGroupsClaim, runShowSsoAttributeMapping, runShowSsoGroupsClaim, runSsoProviderDeleteImpact, runUpdateSsoProviderFromForm, runVerifyDomain, type AuthRequestHandler, type SsoProviderConfigEngine } from './register-sso-provider.js';
 import { runResendVerificationEmail } from './send-verification-email.js';
@@ -734,12 +737,11 @@ export class AuthPlugin implements Plugin {
    * `start()` registers `kernel:ready` hooks that reach
    * {@link ensureAuthSettingsBound} → {@link bindAuthSettings}, which resolves
    * the `settings` service and reads `getNamespace('auth')`.
-   * `SettingsServicePlugin` binds its data engine from ITS `kernel:ready`
-   * hook, registered in ITS `start()`, so the plugin that starts first
-   * registers the earlier hook and the earlier hook runs first. Start order is
-   * the topological order over these declarations (`resolvePluginOrder`, used
-   * for BOTH phases in `ObjectKernel.bootstrap`), so declaring the edge is
-   * what puts the bind ahead of the read.
+   * `SettingsServicePlugin` lets reads through to its data engine from ITS
+   * `start()`, ahead of every hook (writes open in its `kernel:ready` hook).
+   * Start order is the topological order over these declarations
+   * (`resolvePluginOrder`, used for BOTH phases in `ObjectKernel.bootstrap`),
+   * so declaring the edge is what puts the bind ahead of the read.
    *
    * Without it the order was WRONG on the shipped composition, not merely
    * incidental: `os serve` does `kernel.use(new AuthPlugin(...))` before the
@@ -1094,6 +1096,16 @@ export class AuthPlugin implements Plugin {
     this.declaredAuthOptions = captureDeclaredAuthOptions(authConfig);
     // Initialize auth manager with data engine
     this.authManager = new AuthManager(authConfig);
+    // The screen watermark's switch, on an edition that offers one. Looked up
+    // per session answer: the service may register after this plugin.
+    this.authManager.setScreenWatermarkSource(() => {
+      try {
+        return ctx.getService<IScreenWatermarkService>(SCREEN_WATERMARK_SERVICE);
+      } catch {
+        // Not registered: this edition has no screen watermark.
+        return undefined;
+      }
+    });
     // [#30300] Deleting the last identity provider is judged by the same
     // sign-in method floor as the auth settings save (`sign-in-method-floor.ts`).
     const floorDeps = this.signInMethodFloorDeps(ctx, this.authManager);
@@ -1543,8 +1555,8 @@ export class AuthPlugin implements Plugin {
     // API-key lifecycle policy — ONCE, in an internal settings record, so the anchor
     // survives restarts and every node reads the same instant (⛔ never the
     // process start). On `kernel:bootstrapped`, strictly after every
-    // `kernel:ready` handler, because the settings engine binds from one of
-    // them and a write inside that window is refused
+    // `kernel:ready` handler, because settings writes open in one of them and a
+    // write before that is refused
     // (`SETTINGS_ENGINE_NOT_BOUND`). Registered independently of
     // `registerRoutes`: the policy is judged wherever keys are admitted.
     ctx.hook('kernel:bootstrapped', async () => {
@@ -2024,20 +2036,18 @@ export class AuthPlugin implements Plugin {
       let ql: DevSeedRetirementEngine | undefined;
       try { ql = ctx.getService<DevSeedRetirementEngine>('objectql'); } catch { ql = undefined; }
       const authManager = this.authManager;
-      await retireDevSeedCredentials({
-        engine: ql,
-        authContext: async () => (authManager ? await authManager.getAuthContext() : undefined),
-        logger: ctx.logger,
-      });
-    });
-
-    // Sessions opened as another user before this release end at upgrade:
-    // on `kernel:ready`, so it has settled before the socket opens. Never
-    // fails the boot (`opened-as-sessions-end-at-upgrade.ts`).
-    ctx.hook('kernel:ready', async () => {
-      let ql: OpenedAsUpgradeEngine | undefined;
-      try { ql = ctx.getService<OpenedAsUpgradeEngine>('objectql'); } catch { ql = undefined; }
-      await endOpenedAsSessionsAtUpgrade({ engine: ql, logger: ctx.logger });
+      // Sessions opened as another user before this release end at upgrade, in
+      // the same hook: [#46223] neither needs the other's answer, so the boot waits
+      // for both at once, and for both to end even when the first one fails. That
+      // one never fails the boot (`opened-as-sessions-end-at-upgrade.ts`).
+      await settleTogether([
+        retireDevSeedCredentials({
+          engine: ql,
+          authContext: async () => (authManager ? await authManager.getAuthContext() : undefined),
+          logger: ctx.logger,
+        }),
+        endOpenedAsSessionsAtUpgrade({ engine: ql as OpenedAsUpgradeEngine | undefined, logger: ctx.logger }),
+      ]);
     });
 
     // Dev-only: provision a known, loginable platform admin on an empty DB.
@@ -2191,14 +2201,14 @@ export class AuthPlugin implements Plugin {
       let backfillDecided = false;
       // [#22257] Armed by this pass's own `kernel:ready` hook below; every
       // trigger before it is a no-op. The pass's policy is a SETTING, and the
-      // settings data engine binds in `SettingsServicePlugin`'s `kernel:ready`
-      // hook. The `optionalDependencies` edge orders that hook ahead of this
-      // plugin's hooks, and orders nothing else: an event fired during Phase 2
-      // reaches this pass before the bind. `app:seeded` is one —
-      // `AppPlugin.start()` emits it when its inline seed lands, after this
-      // plugin started — and on a seeded boot it bound the `auth` namespace
-      // from the manifest defaults (the `Pre-bind READ` warning), so the
-      // one-time pass could decide under a policy the deployment never chose.
+      // settings data engine used to bind in `SettingsServicePlugin`'s
+      // `kernel:ready` hook, so an event fired during Phase 2 reached this pass
+      // before the bind. `app:seeded` is one — `AppPlugin.start()` emits it when
+      // its inline seed lands, after this plugin started — and on a seeded boot
+      // it bound the `auth` namespace from the manifest defaults (the `Pre-bind
+      // READ` warning), so the one-time pass could decide under a policy the
+      // deployment never chose. Reads now reach the engine from that plugin's `start()`,
+      // which the `optionalDependencies` edge puts ahead of this one's.
       // A pre-ready trigger loses nothing: the `kernel:ready` pass is still
       // ahead, and it scans every row such a trigger was about.
       let backfillArmed = false;
@@ -2308,7 +2318,8 @@ export class AuthPlugin implements Plugin {
         engine.registerHook('afterInsert', async (hookCtx: any) => {
           try {
             if (hookCtx?.object !== 'sys_account') return;
-            const acct: any = hookCtx.result ?? {};
+            // The account row as stored.
+            const acct: any = storedHookRow(hookCtx).result ?? {};
             const providerId = acct.provider_id ?? acct.providerId;
             const userId = acct.user_id ?? acct.userId;
             // Only federated/SCIM accounts mark the user managed; a local
@@ -2558,9 +2569,14 @@ export class AuthPlugin implements Plugin {
           packageId: IDP_GROUP_MAPPING_MATCH_PACKAGE_ID,
           logger: ctx.logger,
         });
-        try {
-          await refreshAllMappingMatches(engine);
-        } catch (e) {
+        // [#46223] That pass and the next judge different columns and neither needs the
+        // other's answer, so the boot waits for both at once.
+        const [matches, projected] = await Promise.allSettled([
+          refreshAllMappingMatches(engine),
+          nameProjectedPermissionSets(engine),
+        ]);
+        if (matches.status === 'rejected') {
+          const e: unknown = matches.reason;
           ctx.logger.error(
             '[auth] re-judging which IdP group mappings match a current SCIM group FAILED at boot, so a mapping '
               + 'saved before match_status existed may read empty, and one whose group moved below the engine may '
@@ -2571,9 +2587,8 @@ export class AuthPlugin implements Plugin {
         }
         // A SCIM projection record names the permission set it stands for. One
         // written before #43518 holds its group mapping's id, renamed here.
-        try {
-          await nameProjectedPermissionSets(engine);
-        } catch (e) {
+        if (projected.status === 'rejected') {
+          const e: unknown = projected.reason;
           ctx.logger.error(
             '[auth] naming the permission set in SCIM projection records that still hold a group mapping id FAILED at '
               + 'boot, so those records show the id (it never changes a grant). Each heals on the next push of its '

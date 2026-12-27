@@ -34,8 +34,17 @@ import { RECORD_PAGE_BUILTIN_TABS, RELATED_LISTS_REMAINDER, isRelatedListsRemain
 // blueprint object (`ai/solution-blueprint.zod.ts`) runs this same refinement.
 import { refuseStageFieldWithoutKinds } from './stage-field-kinds';
 import { refuseDishonestClosedStates } from './closed-states';
+import {
+  EXTENSION_OWNING_COMPANY_SCHEMA,
+  OBJECT_OWNING_COMPANY_SCHEMA,
+  refuseDishonestExtensionInheritFrom,
+  refuseDishonestInheritFrom,
+  refuseOwnOwningCompanyColumn,
+} from './owning-company';
 import { refuseDishonestSuggestFrom } from './field-suggest-from';
 import { refuseDishonestBaseQuantity } from './base-quantity';
+import { resultNotAdded } from './extension-result';
+import { homeAmountRateFromAmountError, homeAmountRateFromLookupError, homeAmountRateFromOf } from './record-currency-path';
 // [#32763] The `icon` leaf, shared with the AI blueprint object.
 import { OBJECT_COLOR_SCHEMA, OBJECT_ICON_SCHEMA } from './object-icon';
 // [#36366] The action arrangement per scope (pinned, more), shared with the object extension.
@@ -2910,9 +2919,14 @@ const HOME_AMOUNT_RATE_SCALE = 12;
  *    currency), or is already another amount's home field (one column, two
  *    writers);
  *  - `rateDate` is not a declared `date` / `datetime` field;
+ *  - `rateFrom`, when written, does not start at a single-value `lookup`
+ *    declaring `deleteBehavior: 'restrict'`, or, where that lookup references
+ *    this object, names no amount with its own `homeAmount`. An amount on
+ *    another object is judged where both are held (`defineStack` and the
+ *    engine registry), in the same words (`record-currency-path.ts`);
  *  - `rateField` is not a declared `number` field, or is shared with an amount
- *    that names another code field or another document date (the two would
- *    store two different rates into one column), or declares a `scale` below
+ *    that names another code field, another document date or another `rateFrom`
+ *    lookup (the two would store two different rates into one column), or declares a `scale` below
  *    the rate's twelve decimals ({@link HOME_AMOUNT_RATE_SCALE}; an undeclared
  *    `scale` is accepted, since it shows every stored digit);
  *  - the home field or the rate field is not marked platform-written. The
@@ -2922,17 +2936,22 @@ const HOME_AMOUNT_RATE_SCALE = 12;
  *    value in the same column.
  *
  * Judged against the AUTHORED (parsed) field map, so a field an extension or
- * the registry adds is not a candidate. Not judged on `ObjectExtensionSchema`,
- * for the reason {@link refuseDishonestRecordCurrencyField} gives.
+ * the registry adds is not a candidate. `ObjectExtensionSchema` calls it too,
+ * with `extension`: `field` and `rateField` are results, which the extension
+ * adds itself (one column, one writer), so both are judged in full there.
+ * `rateDate` is only read and may name a field of the extended object, which
+ * the extension does not hold: one it does not add is left to the engine. So
+ * is the lookup of `rateFrom`, to the engine registry.
  */
 function refuseDishonestHomeAmount(
   ownName: unknown,
   fields: unknown,
   ctx: z.RefinementCtx,
+  { extension = false }: { extension?: boolean } = {},
 ): void {
   if (fields === null || typeof fields !== 'object') return;
   const objectName = typeof ownName === 'string' ? ownName : '<unnamed>';
-  type HomeAmount = { field?: unknown; rateDate?: unknown; rateField?: unknown };
+  type HomeAmount = { field?: unknown; rateDate?: unknown; rateField?: unknown; rateFrom?: unknown };
   type CurrencyConfigView = { currencyMode?: unknown; currencyField?: unknown; homeAmount?: HomeAmount };
   type FieldView = { type?: unknown; readonly?: unknown; expression?: unknown; scale?: unknown; currencyConfig?: CurrencyConfigView } | null;
   const map = fields as Record<string, FieldView>;
@@ -2948,7 +2967,7 @@ function refuseDishonestHomeAmount(
     return config?.currencyMode === 'record' && config.homeAmount !== null && typeof config.homeAmount === 'object';
   });
   const homeOwner = new Map<string, string>();
-  const rateOwner = new Map<string, { amount: string; currencyField: unknown; rateDate: unknown }>();
+  const rateOwner = new Map<string, { amount: string; currencyField: unknown; rateDate: unknown; rateFromVia: unknown }>();
 
   for (const [name, f] of declaring) {
     const config = f!.currencyConfig!;
@@ -2991,8 +3010,19 @@ function refuseDishonestHomeAmount(
       });
     };
 
+    // On an extension, a result it does not add: refused here, and the pointer is not judged further.
+    const refuseNotAdded = (key: 'field' | 'rateField', target: string, example: string): boolean => {
+      if (!extension || target === name || has(target)) return false;
+      ctx.addIssue({
+        code: 'custom',
+        path: [...base, key],
+        message: `${at}.${key}\` names \`${target}\`, ${resultNotAdded(objectName, name, target, 'an amount', example)}`,
+      });
+      return true;
+    };
+
     // `field` — a stored `dynamic`-mode `currency` sibling, claimed by this amount alone.
-    if (typeof home.field === 'string') {
+    if (typeof home.field === 'string' && !refuseNotAdded('field', home.field, `${name}_home: Field.currency({ readonly: true })`)) {
       const target = home.field;
       const candidates = Object.keys(map).filter((k) => k !== name && isHomeCandidate(map[k]!) && !homeOwner.has(k));
       const remedy = `\`homeAmount.field\` must name a stored \`currency\` field of this object in \`dynamic\` mode — `
@@ -3034,7 +3064,7 @@ function refuseDishonestHomeAmount(
     }
 
     // `rateDate` — a declared `date` / `datetime` sibling.
-    if (typeof home.rateDate === 'string') {
+    if (typeof home.rateDate === 'string' && (!extension || has(home.rateDate))) {
       const target = home.rateDate;
       const t = map[target];
       if (!has(target) || typeof t?.type !== 'string' || !HOME_AMOUNT_RATE_DATE_TYPES.has(t.type)) {
@@ -3053,6 +3083,17 @@ function refuseDishonestHomeAmount(
       }
     }
 
+    // `rateFrom` — optional; its spelling is the schema's, so an unreadable one is refused already.
+    const rateFrom = homeAmountRateFromOf(f);
+    if (rateFrom !== undefined && (!extension || has(rateFrom.via))) {
+      const pointer = { object: objectName, field: name, ...rateFrom };
+      const refusal = homeAmountRateFromLookupError(pointer, map)
+        ?? (!extension && (map[rateFrom.via] as { reference?: unknown }).reference === ownName
+          ? homeAmountRateFromAmountError(pointer, map, objectName, map)
+          : undefined);
+      if (refusal !== undefined) ctx.addIssue({ code: 'custom', path: [...base, 'rateFrom'], message: refusal });
+    }
+
     // `rateField` — a declared `number` sibling, shared only by amounts that store the same rate.
     // Two amounts store the same rate when they convert from the same code on the same date, and a
     // `currencyField` names its code by its spelling: a path `PARENT_FIELD.CODE_FIELD` (ADR-0144 D2,
@@ -3060,7 +3101,7 @@ function refuseDishonestHomeAmount(
     // another pointer exactly when the spellings are equal. A path and a one-segment sibling never
     // share (the child's own code and its parent's are two values), nor do two paths through two
     // different `master_detail` fields (two parent rows).
-    if (typeof home.rateField === 'string') {
+    if (typeof home.rateField === 'string' && !refuseNotAdded('rateField', home.rateField, `${name}_rate: Field.number({ readonly: true })`)) {
       const target = home.rateField;
       const t = map[target];
       const holder = rateOwner.get(target);
@@ -3076,19 +3117,21 @@ function refuseDishonestHomeAmount(
             + ' `homeAmount.rateField` must name the field that stores the exchange rate the conversion used — '
             + list(candidates, `declare one, conventionally \`${name}_rate: Field.number({ readonly: true })\``),
         });
-      } else if (holder !== undefined && (holder.currencyField !== config.currencyField || holder.rateDate !== home.rateDate)) {
+      } else if (holder !== undefined && (
+        holder.currencyField !== config.currencyField || holder.rateDate !== home.rateDate || holder.rateFromVia !== rateFrom?.via
+      )) {
         ctx.addIssue({
           code: 'custom',
           path: [...base, 'rateField'],
           message: `${at}.rateField\` names \`${target}\`, which already stores the rate of \`${holder.amount}\`, an `
-            + 'amount with another code field or another document date, so the two rates can differ and one column '
-            + `cannot store both. Give \`${name}\` its own \`number\` rate field, or the same \`currencyField\` and `
-            + '`rateDate` as the amount it shares with.',
+            + 'amount with another code field, another document date or another `rateFrom` lookup, so the two rates can '
+            + `differ and one column cannot store both. Give \`${name}\` its own \`number\` rate field, or the same `
+            + '`currencyField`, `rateDate` and `rateFrom` lookup as the amount it shares with.',
         });
       } else if (holder === undefined) {
         // The first holder is judged for the platform-written mark; a consistent
         // sharer stores the same rate into the same, already judged, column.
-        rateOwner.set(target, { amount: name, currencyField: config.currencyField, rateDate: home.rateDate });
+        rateOwner.set(target, { amount: name, currencyField: config.currencyField, rateDate: home.rateDate, rateFromVia: rateFrom?.via });
         refuseUnlessPlatformWritten('rateField', target, 'the rate field');
         // The rate is stored at twelve decimals whatever the field declares, so
         // a narrower `scale` only rounds the rate a reader is shown (ruling
@@ -4552,7 +4595,8 @@ const ObjectSchemaBase = strictObject(
    *
    *   - `user` (default) — per-record owner: injects the reassignable `owner_id`
    *     lookup, engaging owner-scoped RLS, "My" views, owner reports and
-   *     first-admin bootstrap. Also carries `owning_business_unit_id`.
+   *     first-admin bootstrap. Also carries `owning_business_unit_id` and
+   *     `owning_company_id`.
    *   - `business_unit` — owned by an org UNIT, not by a person (inventory,
    *     equipment ledgers, departmental budgets): `owner_id` is NOT injected,
    *     `owning_business_unit_id` IS. [ADR-0117 D1] Not with `sharingModel:
@@ -4582,7 +4626,35 @@ const ObjectSchemaBase = strictObject(
       "`ownership` is the record-ownership model — one of 'user' (default) | 'business_unit' | 'org' | 'none'. " +
       "The package-contribution kind 'own'/'extend' is set via registerObject, not on the object schema.",
   }).optional().describe(
-    "Record-ownership model: user (default — injects reassignable owner_id plus owning_business_unit_id) | business_unit (unit-owned: owning_business_unit_id only, no owner_id) | org | none (no per-record owner, neither anchor). Distinct from the package own/extend contribution kind.",
+    "Record-ownership model: user (default — injects reassignable owner_id plus owning_business_unit_id and owning_company_id) | business_unit (unit-owned: owning_business_unit_id only, no owner_id) | org | none (no per-record owner, neither anchor). Distinct from the package own/extend contribution kind.",
+  ),
+
+  /**
+   * [ADR-0117] Which related records give a NEW record of this object its
+   * company, the value of the platform's `owning_company_id` column:
+   * `owningCompany: { inheritFrom: ['sales_order', 'contract'] }`. At
+   * insert the listed lookups are asked in order, and the first one that is
+   * filled and whose record has a company answers; where none does, the company
+   * of the record's owner is taken. An object that declares the list never takes
+   * the company of its `master_detail` master; a detail that declares none does.
+   * With or without the list, a record that a flow or hook creates as the system
+   * takes the company of the record that set it off before that of its owner.
+   * A company the write names itself always wins.
+   *
+   * Read once, at insert: changing a listed lookup afterwards leaves the
+   * record's company as it is. No permission reads the company. Each name is a
+   * single-value `lookup` of this object (`refuseDishonestInheritFrom`,
+   * `./owning-company.ts`); an object extension adds lookups of its own
+   * through its own `owningCompany`.
+   */
+  owningCompany: OBJECT_OWNING_COMPANY_SCHEMA.optional().describe(
+    'Which related records give a new record its company (the platform column `owning_company_id`): '
+    + '{ inheritFrom: [\'sales_order\', \'contract\'] } asks these lookups of this object in order, and the first one '
+    + 'that is filled and whose record has a company answers; else the company of the record\'s owner is taken. '
+    + 'For documents made from another document (an invoice from an order). Without it, a master_detail detail '
+    + 'takes its master\'s company and any other record its owner\'s; an object that declares it never asks its master. '
+    + 'With or without it, a record that a flow or hook creates as the system takes the company of the record that set it off before that of its owner. '
+    + 'A company the write names wins. Read once, at create; no permission reads it.',
   ),
 
   /**
@@ -4689,7 +4761,7 @@ const ObjectSchemaBase = strictObject(
     delete: z.union([z.boolean(), RowCrudActionOverrideSchema]).optional().describe(
       'Show row-level delete + bulk delete. Boolean, or an object adding per-record visibleWhen/disabledWhen CEL predicates.',
     ),
-    exportCsv: z.boolean().optional().describe(
+    exportCsv: z.boolean().optional().meta({ default: true }).describe(
       "Show the Export entry that downloads this object's data as CSV, XLSX or JSON: the grid's Export menu and its table CSV button, the list view's Export, and a dataset report's Export over this object; false hides it. A view's export of the picture it draws (the Gantt chart's PNG / PDF) is not covered. Omitted: shown, in every managedBy bucket. It hides the entry and refuses no export request: who may export is the permission set's allowExport.",
     ),
     transfer: z.union([z.boolean(), RowCrudActionOverrideSchema]).optional().describe(
@@ -4731,6 +4803,11 @@ const ObjectSchemaBase = strictObject(
    *     **inert**: the stamping middleware (ADR-0117 D2/D4) has not landed, so
    *     nothing writes a value yet — including on `'business_unit'` objects,
    *     where the declaration is authorable (#5678) while the stamp is not.
+   *   - `owning_company_id` — `lookup → sys_business_unit`, the company the
+   *     record belongs to. [ADR-0117] Injected exactly where `owner_id` is.
+   *     The engine writes it when a record is created (see the `owningCompany`
+   *     key); a create may name one, an update by a caller may not. An author's
+   *     own field under this name is refused on such an object.
    *
    * The authority on which of these an object actually carries is
    * `resolveInjectedSystemColumns` (`@objectstack/spec/data`): `applySystemFields`
@@ -4738,7 +4815,8 @@ const ObjectSchemaBase = strictObject(
    * re-deriving the conditions from this prose.
    *
    * Author-declared fields with the same name always win over injection
-   * (no overwrite). Objects with `managedBy` set (and the `sys_*` namespace)
+   * (no overwrite), except `queue` and `owning_company_id`, which an author
+   * cannot declare where the platform adds them. Objects with `managedBy` set (and the `sys_*` namespace)
    * are skipped for ownership; `managedBy: 'better-auth'` is skipped entirely —
    * better-auth's own migrations own that column layout.
    *
@@ -5189,14 +5267,14 @@ const ObjectSchemaBase = strictObject(
    * [ADR-0085] Semantic role: the object's most important fields, in priority
    * order (the first entry wins wherever only one field fits, e.g. child-record
    * previews). Cross-surface by definition — drives default list/grid columns,
-   * cards, hover/lookup previews, a related list's default columns and the
-   * record picker's columns. The default record page draws no key-field strip
-   * from it and leaves these fields in their groups; a page that places a
-   * `record:highlights` block draws them there. Renamed from `compactLayout`
-   * (the value is an ordered field list, not a layout); Salesforce
-   * compact-layout semantics.
+   * the cards of a list or board that names no fields of its own, hover/lookup
+   * previews, a related list's default columns and the record picker's columns.
+   * The default record page draws no key-field strip from it and leaves these
+   * fields in their groups; a page that places a `record:highlights` block draws
+   * them there. Renamed from `compactLayout` (the value is an ordered field
+   * list, not a layout); Salesforce compact-layout semantics.
    */
-  highlightFields: z.array(z.string()).optional().describe('[ADR-0085] Ordered most-important fields; first entry wins where only one fits. Drives default list and related-list columns, cards, hover cards, previews and the record picker; the default record page draws no strip from it. Renamed from compactLayout.'),
+  highlightFields: z.array(z.string()).optional().describe('[ADR-0085] Ordered most-important fields; first entry wins where only one fits. Drives default list and related-list columns, the phone cards of a list that declares no columns (a list that declares columns draws its card from those) and of a related list whose relationship names none, the cards of a board whose view names neither card fields nor columns, hover cards, previews and the record picker; the default record page draws no strip from it. Renamed from compactLayout.'),
   // `compactLayout` (the pre-ADR-0085 spelling of `highlightFields`) was an
   // accepted parse-time alias for one deprecation window and is now RETIRED
   // (framework#2536): authoring it is rejected by `create()` like any unknown
@@ -5327,7 +5405,7 @@ const ObjectSchemaBase = strictObject(
    * `kind: 'full' | 'html' | 'react'` pages do not read it. Not an object-extension key: on an installed
    * object it is the base package's to write.
    */
-  pinOverview: z.boolean().optional().describe('Whether the desktop full standard record page pins the overview (the record\'s own fields) to a left column beside its other tabs. Absent or true: derived as before (a full page wide enough for both columns, with another tab and no related table among the fields, pins). false: the desktop full page never pins, at any width; the overview is its first tab, open by default, and its fields lay out by width in up to three columns, also when the overview holds a related table. Read by the desktop full standard record page alone: the side preview and a phone draw the same either way, and print pages and authored kind: full | html | react pages do not read it. Not accepted on an object extension.'),
+  pinOverview: z.boolean().optional().meta({ default: true }).describe('Whether the desktop full standard record page pins the overview (the record\'s own fields) to a left column beside its other tabs. Absent or true: derived as before (a full page wide enough for both columns, with another tab and no related table among the fields, pins). false: the desktop full page never pins, at any width; the overview is its first tab, open by default, and its fields lay out by width in up to three columns, also when the overview holds a related table. Read by the desktop full standard record page alone: the side preview and a phone draw the same either way, and print pages and authored kind: full | html | react pages do not read it. Not accepted on an object extension.'),
   /**
    * [ADR-0085, Note of 2026-11-27, a ruled exception] Field groups the
    * standard record page draws as tabs of their own instead of in the
@@ -5843,6 +5921,11 @@ const ObjectSchemaBase = strictObject(
   // THIS object with inline options, and each listed value one of them — the
   // same door: only the object holds the field map. See the helper's docblock.
   refuseDishonestClosedStates(object.name, object.closedStates, object.fields, ctx);
+  // [ADR-0117] Each `owningCompany.inheritFrom` name is a single-value
+  // lookup of THIS object, and no field of its own takes the name of the
+  // column the platform writes the company in.
+  refuseDishonestInheritFrom(object, ctx);
+  refuseOwnOwningCompanyColumn(object, ctx);
   // [cloud#3652 ruling D3] Each `renamedFrom` entry names one earlier key of
   // its field — not its own, not a live sibling's, not one another field
   // claims, once — the same door: only the object holds the field map.
@@ -7598,6 +7681,22 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
   place: z.array(ObjectExtensionPlacementSchema).optional().describe(objectExtensionPlaceDescription()),
 
   /**
+   * [ADR-0117] Lookups this extension adds to the extended object's
+   * `owningCompany.inheritFrom`, each at a place in the order, in `place`'s
+   * words: `{ inheritFrom: [{ field: 'quote', before: 'contract' }] }`. Applied
+   * by the registry merge; on an object that declares no list, the entries start
+   * one. An anchor nobody lists puts the entry last, and the log names it.
+   */
+  owningCompany: EXTENSION_OWNING_COMPANY_SCHEMA.optional().describe(
+    'Lookups this extension adds to the extended object\'s `owningCompany.inheritFrom` (which related records '
+    + 'give a new record its company), each at a place in the order: '
+    + '{ inheritFrom: [{ field: \'quote\', before: \'contract\' }] }. `field` is a single-value lookup of this extension\'s own '
+    + '`fields`; write `after` or `before` (a lookup of the list), or neither to be asked last. On an object that '
+    + 'declares no list, the entries start one, and the object then no longer takes its master\'s company. An anchor '
+    + 'nobody lists puts the entry last, named in the boot log.',
+  ),
+
+  /**
    * [ADR-0146 D10] The whole field arrangement of the extended object, written
    * by the object extension of the base's paired `.custom` package and by no
    * other: an object's `fieldGroups` ({@link ObjectFieldGroupSchema}), in the
@@ -7666,12 +7765,16 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
   // [ADR-0158 U7 R2] The object's rule, over the fields this extension adds:
   // a base quantity and its factor are stored in fields of its own.
   refuseDishonestBaseQuantity(extension.extend, extension.fields, ctx, { extension: true });
+  // [ADR-0144 D5] …and so are a home amount and its rate.
+  refuseDishonestHomeAmount(extension.extend, extension.fields, ctx, { extension: true });
   // [ADR-0146 D10] A `__c` name is the customer's own field, not a patch target…
   refuseExtensionFieldPatchKeys(extension.fieldPatches, ctx);
   // …and a field the extension takes over in `fields` is not one either.
   refuseFieldPatchOfReplacedField(extension.fields, extension.fieldPatches, ctx);
   // [#35901] An extension places only what it brings, each item once, with one anchor.
   refuseForeignPlacements(extension.fields, extension.place, ctx);
+  // [ADR-0117] …and adds only its own lookups to the list a new record's company is read from.
+  refuseDishonestExtensionInheritFrom(extension, ctx);
   // [ADR-0146 D10] The `.custom` arrangement: the object's own two membership
   // rules, over the fields this extension adds (a base field's `group` is
   // not in this body; the registry fold lets the list win over it)…

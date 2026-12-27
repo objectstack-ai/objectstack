@@ -39,6 +39,14 @@ export interface StoredHookRow {
   readonly result: unknown;
   /** Update / delete: the row before the write. `undefined` on a create and on a read. */
   readonly previous: unknown;
+  /**
+   * `true` on the delete of a record by the platform's own clean-up, because the
+   * time its object declares (`lifecycle`, ADR-0057) is over. The clean-up's
+   * deletes are not audited (ADR-0057 §3.3), and this is how a recorder knows
+   * one. Absent on every other write: a delete by a person, by an app's code or
+   * by another system process, and what the clean-up's delete cascades to.
+   */
+  readonly expired?: true;
 }
 
 /** What an engine answers for a context it dispatched: a copy the caller owns, or `undefined` for a context it does not know. */

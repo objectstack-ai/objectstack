@@ -19,9 +19,7 @@
  * Who may do this is the host's answer: a caller the list refuses with
  * PERMISSION_DENIED, and a deployment that serves no batches, get no section.
  * An agent's name is unique inside its package only, so every call names the
- * package holding this one. Two packages' agents of one name still take turns:
- * a start refused because the other one is running a batch says so, since that
- * batch is not in this list.
+ * package holding this one.
  * A start whose answer never arrived may have started, so the list is read
  * again and the same start is not offered a second time.
  */
@@ -64,7 +62,6 @@ import {
   AGENT_BATCH_MAX_RECORDS,
   AGENT_BATCH_POLL_MS,
   batchNotStarted,
-  fetchAgentBatches,
   isBatchLive,
   previewAgentBatch,
   startAgentBatch,
@@ -76,7 +73,6 @@ import {
 import type { AgentBackgroundState } from './agent-run-state.js';
 import { batchSkipReasonText, failureReasonText, formatRunStart, skipReasonText } from './AgentRunsPanel.js';
 import { quotedFieldList, writeBackFieldNames, type AgentWriteBack } from './agent-write-back-fields.js';
-import { useAgentNameShared } from './useAgentNameShared.js';
 
 type PickerDataSource = React.ComponentProps<typeof RecordPickerDialog>['dataSource'];
 
@@ -271,7 +267,6 @@ export function AgentBatchPanel({ agentName, packageId, writeBack, published, ba
   const current = state.status === 'ready' ? state.current : null;
   const object = writeBack?.object ?? '';
   const schema = useObjectSchema(adapter, object);
-  const nameShared = useAgentNameShared(agentName);
   const objectName = object ? objectLabel({ name: object, label: schema?.label || object }) : '';
   const fieldNames = (fields: readonly string[]) =>
     quotedFieldList(fields.map((f) => fieldLabel(object, f, schema?.fields?.[f]?.label || f)), locale);
@@ -344,16 +339,6 @@ export function AgentBatchPanel({ agentName, packageId, writeBack, published, ba
     setConfirm(null);
   };
 
-  /**
-   * Whether the batch a start was refused for is the other package's agent's:
-   * the name is shared and this package's list, read now, holds none running.
-   */
-  const otherHolderRuns = async () => {
-    if (!nameShared || !packageId) return false;
-    const list = await fetchAgentBatches(agent);
-    return list.kind === 'ok' && !list.data.batches.some((b) => b.status === 'running');
-  };
-
   const start = async (shown: AiAgentBatchPreview) => {
     setConfirm({ step: 'starting', preview: shown });
     const result = await startAgentBatch(agent, { object, recordIds: picked });
@@ -369,15 +354,8 @@ export function AgentBatchPanel({ agentName, packageId, writeBack, published, ba
       reload();
       return;
     }
-    const batchRunning = result.kind === 'refused' && result.error.details?.reason === 'batch_running';
-    const message =
-      batchRunning && (await otherHolderRuns())
-        ? tFormat('engine.agentBatch.refused', locale, {
-            reason: tFormat('engine.agentBatch.refusal.otherPackageRunning', locale, { name: agentName }),
-          })
-        : refusalText(result, locale);
-    setConfirm({ step: 'refused', message, retry: false });
-    if (batchRunning) reload();
+    setConfirm({ step: 'refused', message: refusalText(result, locale), retry: false });
+    if (result.kind === 'refused' && result.error.details?.reason === 'batch_running') reload();
   };
 
   const stop = async (batch: AiAgentBatch) => {

@@ -152,7 +152,7 @@ export interface LanguageOptionsProps {
 }
 
 const CELL_CLASS =
-  'flex min-h-11 w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors ' +
+  'flex min-h-11 w-full items-center gap-2 rounded-md border px-3 py-2 text-start text-sm transition-colors ' +
   'hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
   'disabled:cursor-not-allowed disabled:opacity-60';
 const CELL_SELECTED = 'border-primary/40 bg-primary/10';

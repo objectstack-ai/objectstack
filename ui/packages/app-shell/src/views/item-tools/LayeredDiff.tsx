@@ -245,7 +245,7 @@ export function LayeredDiff({ layered, loading, locale }: LayeredDiffProps) {
       <TabsContent value="effective" className="mt-3">
         <LayerPanel
           payload={layered.effective}
-          emptyHint="No effective value resolved."
+          emptyHint={t('engine.layers.noEffective', locale)}
         />
       </TabsContent>
     </Tabs>
@@ -409,7 +409,7 @@ function LayerPanel({
     pretty = String(payload);
   }
   return (
-    <pre className="rounded border bg-muted/30 p-3 text-xs font-mono overflow-auto max-h-[420px]">
+    <pre dir="ltr" className="rounded border bg-muted/30 p-3 text-xs font-mono overflow-auto max-h-[420px]">
       {pretty}
     </pre>
   );

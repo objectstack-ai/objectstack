@@ -403,6 +403,8 @@ import {
     isVersionGapItem,
     pairReplacedAdjustments,
     pairReplacedAdjustmentsSentence,
+    heldExtensionFieldsOf, replacedExtensionFields, replacedExtensionFieldsAnswer, replacedExtensionFieldsSentence,
+    type HeldExtensionFieldsRegistry,
     pairVersionGapNoticeOf,
     planCustomizationPairInstall,
     type PairInstallItem,
@@ -477,7 +479,7 @@ import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } f
 // [#42515] The organization customization package, checked whole before its first write.
 import {
     addedDetails, addedMeanwhile, causeOf, checkPairItems, createdPairStays, leftBehindSentences, pairCheckFailureBody, pairCheckRefusalBody,
-    removeCreatedPair, undoneDetails, undoSentences, wasLiveSentence,
+    removeCreatedPair, replacesLiveFields, undoneDetails, undoSentences, wasLiveSentence,
 } from './marketplace-install-local-pair-check.js';
 import { checkOrganizationCustomizationItems, inOrganizationWriteOrder, nothingWrittenSentence, organizationCheckRefusalBody, requestObjectExtensionsOf } from './marketplace-install-local-organization-check.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
@@ -6724,6 +6726,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *    reason — is the verb's own
      *    list, relayed as the verb states it, so the installer reads why the
      *    vendor locked an item before editing it;
+     *  - `notes` — each change the verb made to an item it did copy (a form
+     *    written without a public link another form holds, #43630) — is the
+     *    verb's own list too, relayed as it states it; absent when it states none;
      *  - `withheldMaps` — every connector map the package export withheld
      *    whole, read by {@link handleInstall} before the verb runs — is on the
      *    answer and on a `warn` line: the copy carries each map absent.
@@ -6903,6 +6908,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 copiedCount: result.copiedCount,
                 copied: result.copied,
                 strippedLocks: result.strippedLocks,
+                // [#43630] Each change the copy made to an item it copied
+                // (today a form written without a public link another form
+                // holds), relayed as the import states it. Omitted when the
+                // import states none, so that answer's key set is unchanged.
+                ...(result.notes !== undefined && result.notes.length > 0 ? { notes: result.notes } : {}),
                 // [#28640 ruling ③A] Each connector map the package export
                 // withheld whole, so its copy carries it absent. Omitted when
                 // there are none, so that answer's key set is unchanged.
@@ -7153,7 +7163,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * writes the package's items, it deletes none. An item it carries is saved
      * whole over the pair's row of that name, so each access adjustment it
      * replaces with another value is logged once every item is written, and
-     * listed in the answer (`replacedAdjustments`). Seed `data` is not loaded
+     * listed in the answer (`replacedAdjustments`), and so is each field it
+     * removes or retypes (`replacedFields`). Seed `data` is not loaded
      * (it is data, not an item), and the answer says so.
      */
     private installCustomizationPair = async (
@@ -7273,6 +7284,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const replacedAdjustments = pairReplacedAdjustments(plan.items, (target) => (Array.isArray(heldExtensions)
             ? heldExtensions.find((row: unknown) => isPlainObject(row) && row.extend === target) as Record<string, unknown> | undefined
             : undefined));
+        //     …and the fields those rows remove or retype ({@link replacedExtensionFields}).
+        const replacedFields = replacedExtensionFields(
+            plan.items, heldExtensionFieldsOf(ql?.registry as HeldExtensionFieldsRegistry | undefined, manifestId));
 
         let created: boolean;
         try {
@@ -7342,6 +7356,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     item: entry.item,
                     mode: 'publish',
                     packageId: manifestId,
+                    ...replacesLiveFields(entry.type),
                     ...(userId ? { actor: userId } : {}),
                 });
                 written.push({ type: entry.type, name: entry.name });
@@ -7369,6 +7384,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
                 + pairReplacedAdjustmentsSentence(manifestId, replacedAdjustments));
         }
+        if (replacedFields.length > 0) {
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
+                + replacedExtensionFieldsSentence(manifestId, replacedFields));
+        }
 
         ctx.logger?.info?.(
             `[MarketplaceInstallLocal] installed ${manifestId} into the writable pair of '${baseId}'`
@@ -7395,6 +7414,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 ...(replacedAdjustments.length > 0
                     ? { replacedAdjustments, replacedAdjustmentsNote: pairReplacedAdjustmentsSentence(manifestId, replacedAdjustments) }
                     : {}),
+                // The fields it removed or retyped (step 3c), omitted the same way.
+                ...replacedExtensionFieldsAnswer(manifestId, replacedFields),
                 // [#28640 ruling ③A] Omitted when the export withheld none.
                 ...(withheldMaps.length > 0 ? { withheldMaps: [...withheldMaps] } : {}),
                 // [#30326] Omitted when the handshake checked the package's range.
@@ -7544,6 +7565,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const items = inOrganizationWriteOrder(plan.items);
         let engine: unknown;
         try { engine = ctx.getService('objectql'); } catch { /* no data engine: no catalog, so nothing extra is accepted */ }
+        // The fields the body's object extensions remove or retype here, read
+        // before the first write ({@link replacedExtensionFields}).
+        const replacedFields = replacedExtensionFields(
+            items, heldExtensionFieldsOf((engine as { registry?: HeldExtensionFieldsRegistry } | undefined)?.registry, manifestId));
         const check = await checkOrganizationCustomizationItems({
             // The slot holds the class: only it carries the two doors asked for above.
             protocol: protocol as ObjectStackProtocolImplementation,
@@ -7575,17 +7600,20 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     mode: 'publish',
                     packageId: manifestId,
                     inheritedGrantObjects: check.inheritedGrantObjects, requestObjectExtensions: requestObjectExtensionsOf(items),
-                    ...(userId ? { actor: userId } : {}),
+                    ...replacesLiveFields(entry.type), ...(userId ? { actor: userId } : {}),
                 });
                 written.push({ type: entry.type, name: entry.name });
             } catch (err: any) {
                 const notWritten = items.slice(at + 1).map((i) => ({ type: i.type, name: i.name }));
+                // What was written stays published, so the fields it took are gone too.
+                const replacedSoFar = replacedFields.filter((r) => written.some((w) => w.type === r.type && w.name === r.name));
                 const resolved = resolveThrownHttpError(err, 500);
                 ctx.logger.error(
                     `[MarketplaceInstallLocal] the install of ${manifestId} failed: ${entry.type} '${entry.name}' `
                     + `(${entry.path}) was refused by the save door (${resolved.status} ${resolved.code}): ${err?.message ?? err}. `
                     + `The package is kept${created ? ' (created by this install; it is never uninstalled)' : ''}: `
                     + `${written.length} item(s) written before it stay published, ${notWritten.length} were not written. `
+                    + `${replacedSoFar.length > 0 ? `${replacedExtensionFieldsSentence(manifestId, replacedSoFar)} ` : ''}`
                     + 'Correct the item and install the package again.',
                 );
                 const reason = pairDoorRefusalText(err, resolved, 'the reason is in the server log');
@@ -7603,11 +7631,16 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                             failed: { type: entry.type, name: entry.name, path: entry.path },
                             written: [...written],
                             notWritten,
+                            ...replacedExtensionFieldsAnswer(manifestId, replacedSoFar),
                             ...(cause ? { cause } : {}),
                         },
                     },
                 }, resolved.status as any);
             }
+        }
+        if (replacedFields.length > 0) {
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
+                + replacedExtensionFieldsSentence(manifestId, replacedFields));
         }
 
         ctx.logger?.info?.(
@@ -7630,6 +7663,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 },
                 writtenCount: written.length,
                 written,
+                ...replacedExtensionFieldsAnswer(manifestId, replacedFields),
                 ...(withheldMaps.length > 0 ? { withheldMaps: [...withheldMaps] } : {}),
                 ...(protocolCheckSkipped !== undefined ? { protocolCheckSkipped } : {}),
                 ...(plan.carriesSeedData

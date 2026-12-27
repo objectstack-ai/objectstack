@@ -23,6 +23,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
 import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { FIELD_TYPES, isCredentialFieldType } from '@objectstack/spec/data';
 import {
   FilterBuilder,
   jsonColumnFilterOperators,
@@ -30,6 +31,7 @@ import {
   operatorsForFieldType,
   type FilterBuilderRowGroup,
 } from '../custom/filter-builder';
+import { isFilterCredentialType } from '../custom/filterCredentialTypes';
 
 afterEach(cleanup);
 
@@ -43,6 +45,8 @@ const FIELDS = [
   { value: 'stage', label: 'Stage', type: 'select', options: OPTIONS },
   { value: 'address', label: 'Address', type: 'address' },
   { value: 'name', label: 'Name', type: 'text' },
+  { value: 'pin', label: 'Pin', type: 'password' },
+  { value: 'token', label: 'Token', type: 'secret' },
 ];
 const MULTI_OFFER = ['contains', 'not_contains', 'is_empty', 'is_not_empty'];
 const MULTI_LABELS = ['Contains', 'Does not contain', 'Is empty', 'Is not empty'];
@@ -163,5 +167,33 @@ describe('FilterBuilder — a multi-value row offers only what the server accept
     fireEvent.click(screen.getByRole('button', { name: /add filter/i }));
     const group = onChange.mock.calls[onChange.mock.calls.length - 1][0] as FilterBuilderRowGroup;
     expect(group.conditions[0]).toMatchObject({ field: 'responsibilities', operator: 'contains' });
+  });
+});
+
+describe('a password or secret field: the server withholds the value, so only the empty pair filters (objectstack#45129)', () => {
+  it('the types are the ones the server\'s refusal reads, over every field type', () => {
+    const byTheSpec = FIELD_TYPES.filter((type) => isCredentialFieldType(type));
+    expect(byTheSpec.length).toBeGreaterThan(0);
+    expect(FIELD_TYPES.filter((type) => isFilterCredentialType(type))).toEqual(byTheSpec);
+  });
+
+  it.each(['pin', 'token'])('offers `%s` the empty pair only', async (field) => {
+    renderRow({ field, operator: 'is_empty' });
+    expect(await openOperatorList()).toEqual(['Is empty', 'Is not empty']);
+  });
+
+  it('a new row on such a field starts on the empty check', () => {
+    const { onChange } = renderRow({ field: 'token', operator: 'is_empty' }, FIELDS.filter((f) => f.value === 'token'));
+    fireEvent.click(screen.getByRole('button', { name: /add filter/i }));
+    expect(onChange.mock.calls.at(-1)?.[0].conditions[1]).toMatchObject({ field: 'token', operator: 'is_empty' });
+  });
+
+  it('a held `contains` still loads and shows beside the two, and can be removed', async () => {
+    const { onChange } = renderRow({ field: 'pin', operator: 'contains', value: 'x' });
+    expect(screen.getAllByRole('combobox')[1].textContent).toBe('Contains');
+    expect(await openOperatorList()).toEqual(['Contains', 'Is empty', 'Is not empty']);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: /remove/i, hidden: true }));
+    expect(onChange.mock.calls.at(-1)?.[0].conditions).toEqual([]);
   });
 });

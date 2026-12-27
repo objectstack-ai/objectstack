@@ -8,8 +8,10 @@ import { defineMetadataForm } from '../ui/view.zod';
  * A job saved through the metadata API runs a `pull` and nothing else: a job
  * that runs code (`body` / `handler`) is authored in a package, and the save
  * door refuses it here (`isPullOnlyJob`, ADR-0153 D11). So a job with code
- * shows it read-only and shows no pull, and a job without code is asked for its
- * pull and shows no code: a box there would take a value every save refuses.
+ * shows no pull, and a job without code is asked for its pull and shows no
+ * code: a box there would take a value every save refuses. A script is shown
+ * read-only. A handler's name can be cleared: a stored job from before that
+ * rule may hold one, and clearing it is how its author gives it a pull.
  *
  * `schedule` is a union on `type`. The form lists every member's key and shows
  * each one for its own `type`, so a stored value of another member stays
@@ -32,6 +34,7 @@ export const jobForm = defineMetadataForm({
         { field: 'name', type: 'text', required: true, immutable: true, colSpan: 1, helpText: 'Unique identifier in snake_case. It cannot be changed after the job is created.' },
         { field: 'description', type: 'textarea', colSpan: 2, helpText: 'What the job does and why, for the person who looks after it.' },
         { field: 'enabled', type: 'boolean', colSpan: 2, helpText: 'Turn off to keep the job without running it.' },
+        { field: 'organization', type: 'text', colSpan: 2, helpText: 'ID of the organization the job runs as. Required for an import when the deployment serves more than one organization; otherwise leave it blank.' },
       ],
     },
     {
@@ -74,7 +77,6 @@ export const jobForm = defineMetadataForm({
             { field: 'mapping', label: 'Mapping', type: 'text', required: true, helpText: 'Name of the mapping, in snake_case. It must read from a connector or a datasource; it sets which object the rows are written to and how.' },
           ],
         },
-        { field: 'organization', type: 'text', helpText: 'ID of the organization the job runs as. Required for an import when the deployment serves more than one organization; otherwise leave it blank.' },
       ],
     },
     {
@@ -123,7 +125,7 @@ export const jobForm = defineMetadataForm({
             { field: 'memoryMb', label: 'Memory limit (MB)', type: 'number', helpText: 'The most memory one run may use, in megabytes, up to 256.' },
           ],
         },
-        { field: 'handler', type: 'text', readonly: true, visibleWhen: 'data.handler != null', helpText: 'Name of the package function the job runs. An older way to give a job its code; a script is used instead when both are set.' },
+        { field: 'handler', type: 'text', visibleWhen: 'data.handler != null', helpText: 'Name of the package function the job runs. An older way to give a job its code; a script is used instead when both are set. Clear it to turn the job into an import; a job with code cannot be saved here.' },
       ],
     },
   ],

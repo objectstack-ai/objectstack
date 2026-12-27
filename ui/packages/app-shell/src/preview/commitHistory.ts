@@ -75,12 +75,7 @@
  * alone is sufficient to produce the retryable reading.
  */
 
-import { createAuthenticatedFetch } from '@object-ui/auth';
-
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
-function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
-}
+import { consoleApiFetch } from '../views/metadata-admin/metadataClientFactory.js';
 
 /**
  * A commit-store call that failed, carrying enough for a caller to tell the
@@ -203,11 +198,17 @@ function memberItemsOf(raw: unknown): CommitMemberItem[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
-export async function fetchCommits(packageId: string): Promise<CommitEntry[]> {
-  const res = await authFetch(`/api/v1/packages/${encodeURIComponent(packageId)}/commits`, {
+/** Read the commits, newest first; a starting system is waited for (objectstack#44574). */
+export async function fetchCommits(
+  packageId: string,
+  /** Aborted when the caller no longer wants the answer; that also ends the wait. */
+  signal?: AbortSignal,
+): Promise<CommitEntry[]> {
+  const res = await consoleApiFetch()(`/api/v1/packages/${encodeURIComponent(packageId)}/commits`, {
     credentials: 'include',
     headers: { Accept: 'application/json' },
     cache: 'no-store',
+    signal,
   });
   if (!res.ok) {
     // Read the body defensively: a 503 shed by a proxy is HTML, and the
@@ -320,7 +321,7 @@ export interface RevertOutcome {
 }
 
 export async function revertCommit(packageId: string, commitId: string, choice?: RevertChoice): Promise<RevertOutcome> {
-  const res = await authFetch(
+  const res = await consoleApiFetch()(
     `/api/v1/packages/${encodeURIComponent(packageId)}/commits/${encodeURIComponent(commitId)}/revert`,
     {
       method: 'POST',

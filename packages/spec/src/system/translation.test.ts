@@ -100,6 +100,47 @@ describe('LocaleSchema', () => {
     expect(config.error!.issues.map((i) => i.path.join('.'))).toEqual(['supportedLocales.1']);
   });
 
+  // The refusal names `os migrate meta` for the spellings the conversion edits,
+  // and leaves the rest to the author. Both halves are read from the conversion.
+  it.each([
+    ['zh_CN', 'zh-CN'],
+    [' zh_Hans_CN ', 'zh-Hans-CN'],
+    ['zh-CN ', 'zh-CN'],
+    ['Chinese', undefined],
+    ['Chinese (Simplified)', undefined],
+  ])('the refusal of %j names the upgrade command, whose edit writes %j', (locale, written) => {
+    const result = LocaleSchema.safeParse(locale);
+    expect(result.error!.issues.map((i) => i.code)).toEqual(['invalid_format']);
+    const text = result.error!.issues[0]!.message;
+    expect(text).toContain('Run `os migrate meta --from 18.1` to list the mechanical edits for the underscore and surrounding-space cases in translations and in ');
+    expect(text).toContain('you write the rest, such as the `locale` of a `defineSeed` dataset or a language name, by hand.');
+
+    const conversion = ALL_CONVERSIONS.find((c) => c.id === 'translation-locale-tag-canonicalized')!;
+    const edits: unknown[] = [];
+    const todos: string[] = [];
+    const out = conversion.apply(
+      { translations: [{ name: 'qa_locale', locale, messages: { x: 'y' } }] },
+      (n) => edits.push(n.to),
+      { reportTodo: (t) => todos.push(t.path) },
+    );
+    expect(edits).toEqual(written === undefined ? [] : [JSON.stringify(written)]);
+    expect(todos).toEqual(written === undefined ? ['translations[0].locale'] : []);
+    expect(out.translations).toEqual([{ name: 'qa_locale', locale: written ?? locale, messages: { x: 'y' } }]);
+  });
+
+  it('the refusal names the `i18n` keys the conversion edits, and no other', () => {
+    const text = LocaleSchema.safeParse('zh_CN').error!.issues[0]!.message;
+    const conversion = ALL_CONVERSIONS.find((c) => c.id === 'translation-locale-tag-canonicalized')!;
+    const paths: string[] = [];
+    conversion.apply(
+      { i18n: { defaultLocale: 'zh_CN', fallbackLocale: 'zh_CN', supportedLocales: ['zh_CN'], sourceLocale: 'zh_CN' } },
+      (n) => paths.push(n.path),
+    );
+    const edited = paths.map((p) => p.replace(/\[\d+\]$/, ''));
+    expect(edited).toEqual(['i18n.defaultLocale', 'i18n.fallbackLocale', 'i18n.supportedLocales']);
+    expect([...text.matchAll(/`(i18n\.\w+)`/g)].map((m) => m[1])).toEqual(edited);
+  });
+
   it('data at rest: the conversion reports what it cannot rewrite instead of guessing', () => {
     const conversion = ALL_CONVERSIONS.find((c) => c.id === 'translation-locale-tag-canonicalized')!;
     const todos: { path: string; from: string }[] = [];
@@ -1861,6 +1902,14 @@ describe('translation unknown-key strictness', () => {
       expect(message).toContain('PLATFORM group');
       expect(message).toContain('PlatformTranslationData');
       expect(message).not.toContain(`\`${key}\` \u2192`);
+    });
+
+    it('names every group a per-app bundle may carry', () => {
+      const result = TranslationDataSchema.safeParse({ settings });
+      const message = result.error?.issues.find((i) => i.code === 'unrecognized_keys')?.message ?? '';
+      const groups = Object.keys(TranslationDataSchema.shape);
+      expect(groups).toContain('packages');
+      expect(groups.filter((group) => !message.includes(`'${group}'`))).toEqual([]);
     });
 
     it('refuses it at the bundle door too, which is the one an app actually authors', () => {

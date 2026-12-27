@@ -26,9 +26,9 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, render, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { InlineEditProvider, RecordContextProvider } from '@object-ui/react';
+import { InlineEditProvider, RecordChangesProvider, RecordContextProvider, useReportRecordChanges } from '@object-ui/react';
 
 const { permsStub, perms } = vi.hoisted(() => {
   const perms: { isLoaded: boolean; writeDenied: string[] } = { isLoaded: true, writeDenied: [] };
@@ -112,6 +112,15 @@ interface MountOptions {
   schema?: typeof OPPORTUNITY;
 }
 
+/** Another part of the page, whose edit becomes unsaved when the test says so. */
+let setElsewhereUnsaved: (unsaved: boolean) => void = () => {};
+function Elsewhere() {
+  const [unsaved, setUnsaved] = React.useState(false);
+  React.useEffect(() => { setElsewhereUnsaved = setUnsaved; }, []);
+  useReportRecordChanges({ unsaved, saving: false });
+  return null;
+}
+
 function mount(opts: MountOptions = {}) {
   const dataSource = opts.dataSource ?? makeDataSource();
   const refresh = opts.refresh ?? vi.fn(async () => {});
@@ -128,7 +137,10 @@ function mount(opts: MountOptions = {}) {
       reread={refresh}
     >
       <InlineEditProvider canEdit={opts.canEdit ?? true}>
-        <RecordStageMenu field="stage" label={label} tag={tag} />
+        <RecordChangesProvider>
+          <Elsewhere />
+          <RecordStageMenu field="stage" label={label} tag={tag} />
+        </RecordChangesProvider>
       </InlineEditProvider>
     </RecordContextProvider>,
   );
@@ -225,6 +237,22 @@ describe('#35891 a stage that needs more fields asks for them', () => {
       'crm_opportunity', 'o1', { stage: 'closed_lost', loss_reason: 'Price' }, { ifMatch: VERSION },
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('unsaved changes that appear while the dialog is open: Move says so, keeps the typed value and writes nothing (objectstack#45197)', async () => {
+    const { dataSource } = mount();
+    fireEvent.click(item(openMenu(), 'Closed Lost'));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Price' } });
+    act(() => setElsewhereUnsaved(true));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Move' }));
+    await waitFor(() => expect(dialog.querySelector('[data-required-fields-refusal]')?.textContent).toContain('Unsaved changes'));
+    expect(within(dialog).getByRole('textbox')).toHaveValue('Price');
+    expect(dataSource.update).not.toHaveBeenCalled();
+    // Saved or cancelled there, the same press moves the record.
+    act(() => setElsewhereUnsaved(false));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Move' }));
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
   });
 
   it('left empty, Move says the field is required and writes nothing; a server refusal of the value reads under the field', async () => {

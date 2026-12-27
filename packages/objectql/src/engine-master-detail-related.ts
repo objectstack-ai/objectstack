@@ -515,6 +515,8 @@ export async function resolvePredicateRelated(
       object: String(cause.object),
       id: String(cause.id),
       referencingObject: String(cause.referencingObject),
+      // [#44987] The person's sentence names this object by its label.
+      ...(typeof schema?.label === 'string' ? { referencingObjectLabel: schema.label } : {}),
       field: String(cause.field),
     });
     return (row) => (row?.id != null && String(row.id) === String(cause.referencingId) ? binding : undefined);

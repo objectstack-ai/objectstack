@@ -270,7 +270,7 @@ describe('names who the pending step waits on (objectui#12482)', () => {
     const row = screen.getByTestId('approval-decision-pending-approvers');
     expect(row.textContent).toContain('Waiting on');
     expect(chips().map((chip) => chip.textContent)).toEqual(['Dev Admin· Finance', 'Dev Admin· Legal']);
-    expect(chips().map((chip) => chip.getAttribute('title'))).toEqual(['u_fin', 'u_leg']);
+    expect(chips().map((chip) => chip.getAttribute('title'))).toEqual([null, null]);
     expect(panelText()).not.toContain('u_fin');
     expect(panelText()).not.toContain('u_leg');
   });
@@ -288,7 +288,7 @@ describe('names who the pending step waits on (objectui#12482)', () => {
     expect(chips().map((chip) => chip.textContent)).toEqual([
       `Ada Lovelace· ${builtInLocales.en.approvalsInbox.approverSlots.replace('{{count}}', '3')}`,
     ]);
-    expect(chips()[0].getAttribute('title')).toBe(id);
+    expect(chips()[0].getAttribute('title')).toBeNull();
     expect(panelText()).not.toContain('qFpo');
   });
 
@@ -296,9 +296,8 @@ describe('names who the pending step waits on (objectui#12482)', () => {
     const { ensureType, adapter } = mountNamed({ ...REQUEST, pending_approvers: ['position:sales_manager'] });
     // Re-queried each time: the chip is keyed by its label, so it is a new
     // element once the label resolves.
-    await waitFor(() =>
-      expect(screen.getByTitle('position:sales_manager').textContent).toBe('Regional Sales Manager· Grace Hopper'),
-    );
+    await waitFor(() => expect(chips()[0].textContent).toBe('Regional Sales Manager· Grace Hopper'));
+    expect(chips()[0].getAttribute('title')).toBeNull();
     expect(ensureType).toHaveBeenCalledWith('position');
     // The request's own thread is the activity card's read (objectstack#34588), not the directory's.
     const directoryReads = adapter.find.mock.calls.map(([object]) => object).filter((object) => object !== 'sys_approval_action');
@@ -313,7 +312,8 @@ describe('names who the pending step waits on (objectui#12482)', () => {
       pending_approvers: ['position:sales_manager'],
       pending_approver_names: { 'position:sales_manager': 'Sales Manager (served)' },
     });
-    expect(screen.getByTitle('position:sales_manager').textContent).toBe('Sales Manager (served)');
+    expect(chips()[0].textContent).toBe('Sales Manager (served)');
+    expect(chips()[0].getAttribute('title')).toBeNull();
     expect(ensureType).not.toHaveBeenCalled();
     // Only the request's own thread is read (the activity card, objectstack#34588).
     expect(adapter.find.mock.calls.map(([object]) => object).filter((object) => object !== 'sys_approval_action')).toEqual([]);
@@ -322,8 +322,8 @@ describe('names who the pending step waits on (objectui#12482)', () => {
   it('CONTROL: a person id nothing can name is drawn as the user reference draws it, whole and marked unresolved, never shortened (objectstack#39559)', async () => {
     mountNamed({ ...REQUEST, pending_approvers: ['zzUnresolvedIdXyz123'] });
     const [chip] = chips();
-    // The raw slot still rides the chip's hover.
-    expect(chip.getAttribute('title')).toBe('zzUnresolvedIdXyz123');
+    // The mark inside says the id is unresolved; the chip adds no hover of its own.
+    expect(chip.getAttribute('title')).toBeNull();
     // The `sys_user` lookup renderer, as on the record's approvals panel and
     // the owner field: the whole id, inside its unresolved-reference mark.
     const mark = await waitFor(() => {

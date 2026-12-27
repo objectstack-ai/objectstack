@@ -15,14 +15,17 @@ import {
   formatScaledDecimal,
   homeAmountsTouched,
   memoizeHomeAmountServing,
+  namedAmountOf,
   planHomeAmounts,
   projectHomeAmounts,
+  readRateSources,
   settleBulkHomeAmounts,
   toScaledDecimal,
   ExchangeRateMissingError,
   HomeCurrencyUnsetError,
   type HomeAmountServing,
 } from './home-amount-projection.js';
+import { PARENT_CODE_UNREAD } from './validation/record-currency-code.js';
 import { ValidationError } from './validation/record-validator.js';
 
 const HOME_AMOUNT = { field: 'amount_home', rateDate: 'invoice_date', rateField: 'amount_rate' };
@@ -247,6 +250,47 @@ describe('one projection', () => {
       await projectHomeAmounts(datetimePlan, { amount: i + 1, currency_code: 'EUR', invoice_date: '2026-02-01T10:00:00Z' }, m, write);
     }
     expect(reads).toEqual({ home: 1, rate: 1, timezone: 1 });
+  });
+});
+
+describe('the records a batch takes its rates from', () => {
+  it('are read once each, in lists a driver binds, however many the batch names', async () => {
+    const amount = { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code', homeAmount: { ...HOME_AMOUNT, rateFrom: 'reverses.amount' } } };
+    const schema = { fields: { ...SCHEMA.fields, reverses: { type: 'lookup', reference: 'fx_invoice', deleteBehavior: 'restrict' }, amount } };
+    const lists: string[][] = [];
+    const s: HomeAmountServing = {
+      ...serving('USD').s,
+      amountOf: (_object, field) => namedAmountOf(schema, field),
+      async parentRows(_target, ids) {
+        lists.push([...ids]);
+        return new Map(ids.map((id) => [id, { id, amount: 1, currency_code: 'EUR', amount_home: 1, amount_rate: 1 }]));
+      },
+    };
+    const images = Array.from({ length: 2400 }, (_, i) => ({ reverses: `b${i % 1200}` }));
+    await readRateSources(planHomeAmounts(schema), images, s);
+    expect(lists.map((ids) => ids.length)).toEqual([500, 500, 200]);
+    expect(new Set(lists.flat()).size).toBe(1200);
+  });
+
+  it('refuse the write with the reason that applies when the currency they follow cannot be read', async () => {
+    const amount = (currencyField: string, rateFrom?: string) => ({
+      type: 'currency',
+      currencyConfig: { currencyMode: 'record', currencyField, homeAmount: { ...HOME_AMOUNT, ...(rateFrom ? { rateFrom } : {}) } },
+    });
+    const line = { fields: { ...SCHEMA.fields, order: { type: 'master_detail', reference: 'fx_order' }, amount: amount('order.currency_code') } };
+    const credit = { fields: { ...SCHEMA.fields, reverses: { type: 'lookup', reference: 'fx_line', deleteBehavior: 'restrict' }, amount: amount('currency_code', 'reverses.amount') } };
+    const s: HomeAmountServing = {
+      ...serving('USD').s,
+      amountOf: (_object, field) => namedAmountOf(line, field),
+      parentRows: async (target, ids) => new Map(ids.map((id) => [
+        id, target === 'fx_order' ? PARENT_CODE_UNREAD : { id, order: 'o1', amount: 1, amount_home: 1, amount_rate: 1 },
+      ] as const)),
+    };
+    const image = { reverses: 'l1', currency_code: 'EUR', invoice_date: '2026-03-15', amount: -1 };
+    const err = await projectHomeAmounts(planHomeAmounts(credit), image, s, write).then(() => undefined, (e) => e);
+    expect(err).toBeInstanceOf(ValidationError);
+    expect(err.fields).toEqual([expect.objectContaining({ field: 'reverses', code: 'invalid_value', message: expect.stringContaining('cannot be read') })]);
+    expect(err.message).not.toContain('another currency');
   });
 });
 

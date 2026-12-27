@@ -228,9 +228,12 @@ export const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanatio
   paragraphs: [
     'A script action body runs in the QuickJS sandbox with only the capabilities its `body.capabilities` ' +
       'lists (none by default). The sandbox installs the `ctx.api` write leaves (`insert`, `update`, ' +
-      '`updateById`, `delete`) behind `api.write`, and a call the ' +
+      '`updateById`, `updateEach`, `delete`) behind `api.write`, and a call the ' +
       'body was not granted throws at the call site: the action answers `403 INSUFFICIENT_PRIVILEGES` ' +
       'every time it reaches the call, and nothing is written.',
+    'A `find` or `findOne` with `lockRows: true` holds its records against other writers, so the sandbox asks for ' +
+      '`api.write` on it too. That finding is a warning and does not block a build: the rule reads ' +
+      '`lockRows: true` anywhere in the body\'s code and does not trace it to the call.',
     'The rule reads the body\'s source with comments, strings and template literals blanked, and finds ' +
       'a write leaf called through `ctx.api` (with `?.` allowed), through a local bound once to `ctx.api` ' +
       '(`const api = ctx.api`, or `api` destructured from `ctx`), or through a handle bound once to ' +
@@ -254,8 +257,10 @@ const BODY_GATES_PARAGRAPH =
   '`findOne`, `count`, `aggregate`) behind `api.read`, the write leaves behind `api.write`, ' +
   '`ctx.api.transaction(…)` behind `api.transaction`, `ctx.log.debug|info|warn|error(…)` behind `log`, ' +
   '`ctx.crypto.randomUUID()` behind `crypto.uuid`, `ctx.email.send(…)` behind `email.send` and ' +
-  '`ctx.activity.append(…)` behind `activity.append`. A call the body was not granted throws at the call site ' +
-  'with `403 INSUFFICIENT_PRIVILEGES`.';
+  '`ctx.activity.append(…)` behind `activity.append`. A `find` or `findOne` with `lockRows: true` holds its ' +
+  'records against other writers, so it needs `api.write` beside `api.read`; without it a hook body is warned about ' +
+  'under this id, and an action body under `action-body-write-capability-undeclared`. A ' +
+  'call the body was not granted throws at the call site with `403 INSUFFICIENT_PRIVILEGES`.';
 const BODY_GATES_READING =
   'The rule reads the body\'s source with comments, strings and template literals blanked, and finds a gated ' +
   'call on the `ctx` member itself (with `?.` allowed), on a local bound once to it (`const log = ctx.log`, or ' +
@@ -350,8 +355,8 @@ export const BODY_UNRUNNABLE_WRITE_EXPLANATION: RuleExplanation = {
   rule: 'body-unrunnable-write',
   covers: 'which write methods a script can run',
   paragraphs: [
-    'On `ctx.api.object(NAME)` a script writes with `insert`, `update`, `updateById` and `delete`. It cannot run ' +
-      '`upsert`, `updateMany`, `deleteMany` or `deleteById`: a call throws and does nothing, whatever it is ' +
+    'On `ctx.api.object(NAME)` a script writes with `insert`, `update`, `updateById`, `updateEach` and `delete`. It ' +
+      'cannot run `upsert`, `updateMany`, `deleteMany` or `deleteById`: a call throws and does nothing, whatever it is ' +
       'given. An action fails on every use, and a hook, under its default `onError: \'abort\'`, fails the write that ' +
       'ran it. Granting `api.write` changes nothing.',
     'The method alone decides it, which is why the finding is an error. A body is reported once for each of the four ' +
@@ -379,6 +384,22 @@ export const HOOK_ASYNC_RESULT_WRITE_EXPLANATION: RuleExplanation = {
       'when a run did change the result.',
     'To fix it, drop `async: true` when the hook is there to change the result. When it only does work beside the ' +
       'answer, drop the change, and keep a value you compute in a variable of your own.',
+  ],
+};
+
+export const HOOK_INSERT_RESULT_NOT_RECORD_EXPLANATION: RuleExplanation = {
+  rule: 'hook-insert-result-not-record',
+  covers: 'why an insert always answers a record',
+  paragraphs: [
+    'An insert answers the record it stored, as the hooks on `afterInsert` left it. When they leave a value on ' +
+      '`ctx.result` that is no record (`null`, `undefined`, a text, a number, a boolean, a list), the caller gets the ' +
+      'stored record all the same, and the server logs one warning. So `ctx.result = null` hides nothing.',
+    'The body is read, never run. Only a value written out in the assignment is judged, not a name or the answer of a ' +
+      'call. A hook that also runs on another event is not reported where that event can be answered with the value ' +
+      'and the body looks at `ctx.event`, at `ctx.previous` or at the shape of the result. A value that a later line of ' +
+      'the same block always replaces is not reported either.',
+    'To hide a field from the caller, remove it from the record: `delete ctx.result.field`. To answer other content, ' +
+      'assign a record: `ctx.result = { ...ctx.result, title }`. To refuse the insert, throw in a `beforeInsert` hook.',
   ],
 };
 

@@ -25,6 +25,7 @@ import {
   SysUserPreference,
   SysVerification,
 } from './identity/index.js';
+import { SysJobRun } from './audit/index.js';
 import * as identityObjects from './identity/index.js';
 // RBAC objects (SysRole/SysPermissionSet/… + defaultPermissionSets) moved to
 // @objectstack/plugin-security and the sharing objects to
@@ -664,6 +665,7 @@ describe('@objectstack/platform-objects', () => {
         sys_business_unit: SysBusinessUnit,
         sys_exchange_rate: SysExchangeRate,
         sys_invitation: SysInvitation,
+        sys_job_run: SysJobRun,
         sys_jwks: SysJwks,
         sys_oauth_application: SysOauthApplication,
         sys_organization: SysOrganization,

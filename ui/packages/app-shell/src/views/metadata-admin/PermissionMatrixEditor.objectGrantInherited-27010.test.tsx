@@ -7,9 +7,8 @@
  *
  * The drawing itself is `objectRuleCell` (`permission-slice.ts`), pinned case by
  * case against the runtime's table in `permission-slice.objectGrant-27010.test.ts`;
- * this file pins that both renderings of the editor (the routed page, which is
- * also the Setup catalog's editor, and the Studio Access pillar's Objects tab)
- * draw it, and that their writes start from it. Every write assertion reads the
+ * this file pins that the editor (the routed page, which is also the Setup
+ * catalog's editor) draws it, and that its writes start from it. Every write assertion reads the
  * SAVED payload, the only thing either save door persists.
  */
 
@@ -77,15 +76,18 @@ vi.mock('@object-ui/fields', async (importOriginal) => ({
 }));
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
 async function renderSet(
   objects: Record<string, Perm>,
   opts: {
-    studio?: boolean;
     packageId?: string;
-    tab?: 'objects' | 'admin';
     extra?: Record<string, unknown>;
     catalog?: FakeServer['catalog'];
   } = {},
@@ -102,7 +104,6 @@ async function renderSet(
         type="permission"
         name="project_editor"
         packageId={opts.packageId}
-        studio={opts.studio ? { tab: opts.tab ?? 'objects', onTabChange: () => {} } : undefined}
       />
     </MemoryRouter>,
   );
@@ -126,48 +127,44 @@ function rowOf(objectName: string): HTMLElement {
 }
 
 describe('an object row draws the entry the runtime applies (objectstack#27010)', () => {
-  for (const studio of [false, true]) {
-    const where = studio ? 'the Studio Objects tab' : 'the routed page';
+  it("a public object with no entry draws the set's '*' entry, marked inherited", async () => {
+    await renderSet({ '*': CRUD });
+    for (const tip of ['Create', 'Read', 'Edit', 'Delete']) {
+      expect(box('a_project', tip)).toBeChecked();
+      expect(box('a_project', tip)).toHaveAttribute('data-object-rule', 'wildcard');
+    }
+    expect(box('a_project', 'Transfer ownership')).not.toBeChecked();
+    expect(box('a_project', 'Edit')).toHaveAttribute(
+      'title',
+      expect.stringContaining('No explicit grant on this object'),
+    );
+    expect(screen.getByTestId('perm-object-inherited-legend')).toBeInTheDocument();
+  });
 
-    it(`${where}: a public object with no entry draws the set's '*' entry, marked inherited`, async () => {
-      await renderSet({ '*': CRUD }, { studio });
-      for (const tip of ['Create', 'Read', 'Edit', 'Delete']) {
-        expect(box('a_project', tip)).toBeChecked();
-        expect(box('a_project', tip)).toHaveAttribute('data-object-rule', 'wildcard');
-      }
-      expect(box('a_project', 'Transfer ownership')).not.toBeChecked();
-      expect(box('a_project', 'Edit')).toHaveAttribute(
-        'title',
-        expect.stringContaining('No explicit grant on this object'),
-      );
-      expect(screen.getByTestId('perm-object-inherited-legend')).toBeInTheDocument();
-    });
+  it("a private object is not covered by a plain '*' entry: drawn ungranted, not inherited", async () => {
+    await renderSet({ '*': CRUD });
+    for (const tip of ['Create', 'Read', 'Edit', 'Delete']) {
+      expect(box('a_secret', tip)).not.toBeChecked();
+      expect(box('a_secret', tip)).toHaveAttribute('data-object-rule', 'none');
+    }
+  });
 
-    it(`${where}: a private object is not covered by a plain '*' entry: drawn ungranted, not inherited`, async () => {
-      await renderSet({ '*': CRUD }, { studio });
-      for (const tip of ['Create', 'Read', 'Edit', 'Delete']) {
-        expect(box('a_secret', tip)).not.toBeChecked();
-        expect(box('a_secret', tip)).toHaveAttribute('data-object-rule', 'none');
-      }
-    });
+  it("a private object IS covered by a '*' entry carrying a super-user bit", async () => {
+    await renderSet({ '*': SUPER });
+    expect(box('a_secret', 'Edit')).toBeChecked();
+    expect(box('a_secret', 'Modify All Records (bypass sharing)')).toBeChecked();
+    expect(box('a_secret', 'Edit')).toHaveAttribute('data-object-rule', 'wildcard');
+  });
 
-    it(`${where}: a private object IS covered by a '*' entry carrying a super-user bit`, async () => {
-      await renderSet({ '*': SUPER }, { studio });
-      expect(box('a_secret', 'Edit')).toBeChecked();
-      expect(box('a_secret', 'Modify All Records (bypass sharing)')).toBeChecked();
-      expect(box('a_secret', 'Edit')).toHaveAttribute('data-object-rule', 'wildcard');
-    });
-
-    it(`${where}: an object's own entry is drawn as it is, and '*' does not add to it`, async () => {
-      await renderSet({ '*': CRUD, a_project: { allowRead: true }, a_task: {} }, { studio });
-      expect(box('a_project', 'Read')).toBeChecked();
-      expect(box('a_project', 'Edit')).not.toBeChecked();
-      expect(box('a_project', 'Edit')).toHaveAttribute('data-object-rule', 'entry');
-      // An empty entry of its own is still the object's entry: nothing granted.
-      expect(box('a_task', 'Read')).not.toBeChecked();
-      expect(box('a_task', 'Read')).toHaveAttribute('data-object-rule', 'entry');
-    });
-  }
+  it("an object's own entry is drawn as it is, and '*' does not add to it", async () => {
+    await renderSet({ '*': CRUD, a_project: { allowRead: true }, a_task: {} });
+    expect(box('a_project', 'Read')).toBeChecked();
+    expect(box('a_project', 'Edit')).not.toBeChecked();
+    expect(box('a_project', 'Edit')).toHaveAttribute('data-object-rule', 'entry');
+    // An empty entry of its own is still the object's entry: nothing granted.
+    expect(box('a_task', 'Read')).not.toBeChecked();
+    expect(box('a_task', 'Read')).toHaveAttribute('data-object-rule', 'entry');
+  });
 
   it('a set without a `*` entry draws no inherited row and no legend', async () => {
     await renderSet({ a_project: { allowRead: true } });
@@ -200,9 +197,9 @@ describe('an object row draws the entry the runtime applies (objectstack#27010)'
   });
 
   it('the granted-object count counts the objects the rows draw as granted, not the `*` key', async () => {
-    await renderSet({ '*': CRUD }, { studio: true });
+    await renderSet({ '*': CRUD });
     // a_project and a_task inherit; a_secret is private and not reached.
-    expect(screen.getByText(/2 objects granted/)).toBeInTheDocument();
+    expect(screen.getByText('Objects granted').parentElement).toHaveTextContent(/2$/);
   });
 });
 
@@ -211,8 +208,6 @@ describe('the delegated-admin companion grants read the catalog posture the rows
     await renderSet(
       { '*': { allowRead: true } },
       {
-        studio: true,
-        tab: 'admin',
         extra: { adminScope: { businessUnit: 'bu_ops', manageAssignments: true } },
         catalog: [
           { item: { name: 'sys_business_unit' } },
@@ -220,6 +215,8 @@ describe('the delegated-admin companion grants read the catalog posture the rows
         ],
       },
     );
+    // The scope section starts collapsed.
+    fireEvent.click(screen.getByRole('button', { name: /Delegated Admin Scope/ }));
     const companion = (id: string) => screen.getByTestId(`admin-companion-${id}`);
     expect(companion('sys_business_unit')).toHaveAttribute('data-granted', 'true');
     expect(companion('sys_user')).toHaveAttribute('data-granted', 'false');

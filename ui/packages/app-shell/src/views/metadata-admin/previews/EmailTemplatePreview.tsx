@@ -149,7 +149,7 @@ export function EmailTemplatePreview({ name, draft, locale }: MetadataPreviewPro
             <p className="text-[11px] text-muted-foreground">{tr('engine.emailTemplatePreview.savedNote', locale)}</p>
           </div>
 
-          <div className="border-l bg-muted/20 p-3 text-xs space-y-2">
+          <div className="border-s bg-muted/20 p-3 text-xs space-y-2">
             <div className="flex items-center gap-1.5 font-medium text-muted-foreground">
               <Mail className="h-3 w-3" /> {tr('engine.emailTemplatePreview.variables', locale)}
             </div>

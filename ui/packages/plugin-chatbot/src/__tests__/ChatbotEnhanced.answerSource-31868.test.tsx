@@ -274,7 +274,12 @@ describe('objectstack#39751 — a reference comparand reads as its record`s name
   const SCHEMAS: Record<string, unknown> = {
     crm_opportunity: {
       name: 'crm_opportunity',
-      fields: { account: { type: 'lookup', reference: 'crm_account' }, owner: { type: 'user' }, stage: { type: 'text' } },
+      fields: {
+        account: { type: 'lookup', reference: 'crm_account' },
+        partners: { type: 'lookup', reference: 'crm_account', multiple: true },
+        owner: { type: 'user' },
+        stage: { type: 'text' },
+      },
     },
     crm_account: {
       name: 'crm_account',
@@ -333,6 +338,13 @@ describe('objectstack#39751 — a reference comparand reads as its record`s name
     await waitFor(() => expect(dotted()).toEqual(['account.owner Equals Ada Lovelace']));
   });
 
+  it('objectstack#45369 — a contains on a lookup that stores several records names the record; on one that stores one it is text', async () => {
+    const rows = renderWithAdapter({ partners: { $contains: 'B2' }, account: { $contains: 'A8klYHlRkGZOrvGD' } });
+    await waitFor(() => expect(rows()).toEqual(['partners Contains Globex', 'AND account Contains A8klYHlRkGZOrvGD']));
+    expect(screen.getByTestId('answer-source-filter-record')).toHaveAttribute('title', 'B2');
+    expect(finds).toEqual([['crm_account', ['B2']]]);
+  });
+
   it('a record the viewer cannot read keeps its id', async () => {
     const rows = renderWithAdapter({ account: { $in: ['A8klYHlRkGZOrvGD', 'HIDDEN1'] } });
     await waitFor(() => expect(rows()).toEqual(['account In Acme Corp, HIDDEN1']));
@@ -365,6 +377,15 @@ describe('an object query`s fields and select values read by their labels', () =
             { value: 'closed_won', label: 'Closed Won' },
           ],
         },
+        channels: {
+          type: 'multiselect',
+          label: 'Channels',
+          options: [
+            { value: 'web', label: 'Website' },
+            { value: 'phone', label: 'Phone call' },
+          ],
+        },
+        notes: { type: 'text', label: 'Notes' },
         amount: { type: 'currency', label: 'Amount' },
         account: { type: 'lookup', label: 'Account', reference: 'crm_account' },
       },
@@ -425,6 +446,38 @@ describe('an object query`s fields and select values read by their labels', () =
     await waitFor(() => expect(rows()).toEqual(['Stage Contains proposal']));
   });
 
+  it('objectstack#45369 — a contains on a multi-select reads by the option`s label, on a text field as sent', async () => {
+    const filter = {
+      $and: [{ channels: { $contains: 'web' } }, { channels: { $notContains: 'phone' } }, { notes: { $contains: 'web' } }],
+    };
+    render(chat({ ...labelled, filter }));
+    openBlock();
+    await waitFor(() =>
+      expect(rows()).toEqual([
+        'Channels Contains Website',
+        'AND Channels Does not contain Phone call',
+        'AND Notes Contains web',
+      ]),
+    );
+    expect(screen.getAllByTestId('answer-source-filter-option').map((v) => v.title)).toEqual(['web', 'phone']);
+    cleanup();
+
+    const zh = {
+      crm: {
+        fields: { crm_opportunity: { channels: '渠道', notes: '备注' } },
+        fieldOptions: { crm_opportunity: { channels: { web: '官网', phone: '电话' } } },
+      },
+    };
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false, resources: { zh } }}>
+        {chat({ ...labelled, filter, groupBy: ['channels', 'notes'] })}
+      </I18nProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '计算方式' }));
+    await waitFor(() => expect(rows()).toEqual(['渠道 包含 官网', '且 渠道 不包含 电话', '且 备注 包含 web']));
+    expect(screen.getByTestId('answer-source-section')).toHaveTextContent('分组依据渠道、备注');
+  });
+
   it('a definition the viewer is refused leaves the machine names', async () => {
     const getObjectSchema = vi.fn(async () => Promise.reject(new Error('403')));
     render(chat(labelled, { getObjectSchema }));
@@ -446,7 +499,7 @@ describe('an object query`s fields and select values read by their labels', () =
       </I18nProvider>,
     );
     fireEvent.click(await screen.findByRole('button', { name: '计算方式' }));
-    await waitFor(() => expect(rows()).toEqual(['阶段 属于 提案, 成交']));
+    await waitFor(() => expect(rows()).toEqual(['阶段 属于 提案、成交']));
     const section = screen.getByTestId('answer-source-section');
     expect(section).toHaveTextContent('分组依据阶段');
     expect(section).toHaveTextContent('求和 金额');

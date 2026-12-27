@@ -244,7 +244,7 @@ export const SysOrganization = ObjectSchema.create({
         // what this caller may grant ([ADR-0105 D8] `INVITATION_ROLE_OPTIONS`).
         { field: 'email', objectOverride: 'sys_invitation', required: true },
         { field: 'role', objectOverride: 'sys_invitation', required: true, options: [...INVITATION_ROLE_OPTIONS], helpText: MEMBERSHIP_ROLE_PARAM_HELP },
-        // [ADR-0105 D8] Optional placement: unit + positions, both or neither,
+        // [ADR-0105 D8] Optional placement: a unit, with or without positions,
         // narrowed by the console to what this caller may delegate (#39629).
         ...INVITE_PLACEMENT_PARAMS,
       ],

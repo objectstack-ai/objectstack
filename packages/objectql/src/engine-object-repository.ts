@@ -30,9 +30,11 @@
  * this module.
  */
 
+import type { EngineUpdateEachEntry, EngineUpdateEachResult } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { appAuthoredSystemContext } from '@objectstack/core';
 import { ScopedContext } from './engine.js';
+import { asksToHold, heldReadArguments } from './held-read.js';
 import type { ObjectRepository } from './engine.js';
 
 /**
@@ -82,6 +84,7 @@ export interface ObjectRepositoryHost {
 export class ObjectRepositoryFacet {
   /** The body of `ObjectRepository#find`; the method's docblock there is its contract. */
   static async find(this: Pick<ObjectRepositoryHost, 'context' | 'engine' | 'objectName'>, query: any = {}): Promise<any[]> {
+    if (asksToHold(query)) return this.engine.find(this.objectName, ...heldReadArguments(query, this.context));
     return this.engine.find(this.objectName, {
       ...query,
       context: this.context,
@@ -90,6 +93,7 @@ export class ObjectRepositoryFacet {
 
   /** The body of `ObjectRepository#findOne`; the method's docblock there is its contract. */
   static async findOne(this: Pick<ObjectRepositoryHost, 'context' | 'engine' | 'objectName'>, query: any = {}): Promise<Record<string, any> | null> {
+    if (asksToHold(query)) return this.engine.findOne(this.objectName, ...heldReadArguments(query, this.context));
     return this.engine.findOne(this.objectName, {
       ...query,
       context: this.context,
@@ -114,6 +118,11 @@ export class ObjectRepositoryFacet {
       ...options,
       context: this.context,
     });
+  }
+
+  /** The body of `ObjectRepository#updateEach`; the method's docblock there is its contract. */
+  static async updateEach(this: Pick<ObjectRepositoryHost, 'context' | 'engine' | 'objectName'>, entries: readonly EngineUpdateEachEntry[]): Promise<EngineUpdateEachResult> {
+    return this.engine.updateEach!(this.objectName, entries, { context: this.context });
   }
 
   /** The body of `ObjectRepository#updateById`; the method's docblock there is its contract. */

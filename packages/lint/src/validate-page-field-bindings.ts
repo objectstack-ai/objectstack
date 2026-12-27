@@ -143,7 +143,8 @@ export interface PageFieldBindingsOptions {
 
 import type { UserTextParams } from './finding-user-text.js';
 import { walkPageComponents, type AnyRec } from './page-walk.js';
-import { filterGroupRules, walkFilterFieldKeys } from './filter-walk.js';
+import { FILTER_FIELD_COMPARISON_REFUSED, fieldComparisonRefusal } from './filter-field-comparison.js';
+import { filterGroupRules, ruleComparedWith, walkFilterFieldKeys } from './filter-walk.js';
 // Real pages DO reference registry-injected columns — e.g. `sys_user.page.ts`
 // lists `created_at` in a related-list's columns — so the shared set is load-
 // bearing here, not merely defensive.
@@ -184,6 +185,8 @@ export interface FieldRef {
   path: string;
   /** The property that names it (`columns`), when the message is to say so. */
   slot?: string;
+  /** [#45477] The field a filter rule compares this one with (`value: { $field }`), when that is what names it. */
+  comparedBy?: string;
 }
 
 /**
@@ -518,8 +521,9 @@ export function indexObjectFields(stack: AnyRec): Map<string, Set<string>> {
  *   apart because an UNPROVISIONED name passes the server and matches nothing.
  * - `unused` [#44030]: only the renderer looks the name up. The block draws, and
  *   that place stays empty, ungrouped or at its default. Advisory.
- * - `unsaved` [#44030]: the form reads fine; the server refuses the write that
- *   carries the name. Advisory, because no read breaks.
+ * - `unsaved` [#44030]: the form opens; the server refuses the write that carries
+ *   the name, so a save with lines in it fails. Advisory, with a sentence of its
+ *   own for the person ([#44219], `consequence` in `userTextParams`).
  * - `counted` [#23013]: the name is the field a section heading COUNTS
  *   (`sections[].count.field`). Nothing is skipped: the heading still renders,
  *   with a count of 0 on every record — a number indistinguishable from a
@@ -566,7 +570,7 @@ const FIELD_REF_MISS: Readonly<Record<FieldRefConsequence, { unknown: string; un
     unprovisioned: ' — the block reads it, and it is empty on every record.',
   },
   unsaved: {
-    unknown: 'the block still opens, but the server refuses to save a value under that name.',
+    unknown: 'the block still opens, but the server refuses to save a value under that name, so a save with lines in it fails.',
     unprovisioned: ' — a value saved under it is not kept.',
   },
 };
@@ -823,12 +827,16 @@ export function valuesAtSlot(root: AnyRec, slot: string, basePath: string): { va
   return at;
 }
 
-/** The names a stored page filter filters by. A rule needs no operator to name its field. */
+/** The names a stored page filter reads: each rule's field, and the field its value names. A rule needs no operator to name its field. */
 function pageFilterRefs(value: unknown, path: string): FieldRef[] {
   const refs: FieldRef[] = [];
   const read = (node: unknown, at: string): void => {
-    if (isRec(node) && strName(node.field)) refs.push({ name: node.field as string, path: `${at}.field` });
-    else walkFilterFieldKeys(node, at, (key) => refs.push({ name: key.field, path: key.path }));
+    if (isRec(node) && strName(node.field)) {
+      const field = node.field as string;
+      refs.push({ name: field, path: `${at}.field` });
+      const comparedWith = ruleComparedWith(node, at);
+      if (comparedWith) refs.push({ name: comparedWith.field, path: comparedWith.path, comparedBy: field });
+    } else walkFilterFieldKeys(node, at, (key) => refs.push({ name: key.field, path: key.path }));
   };
   if (Array.isArray(value) && value.every(isRec)) {
     value.forEach((rule, i) => {
@@ -878,13 +886,17 @@ export interface BlockObjectBinding {
  * `object-tree` is not behind that gate and never reads the node's binding, and
  * a `list-view`'s object prop IS `data.object`, which only fills an empty name.
  * `undefined` for rows written into the page or fetched from an API: their keys
- * are not an object's fields.
+ * are not an object's fields. `staticData` is such rows only where it is read: a
+ * block in {@link DATA_OBJECT_FIRST} reads an object under `data` before it, and
+ * an `object-timeline`, whose inline rows are `items`, never reads it.
  */
 export function blockObjectBinding(
   type: string, props: AnyRec, dataSource: AnyRec | undefined,
 ): BlockObjectBinding | undefined {
   const { data } = props;
-  if (Array.isArray(data) || Array.isArray(props.staticData)) return undefined;
+  const readsDataObject = DATA_OBJECT_FIRST.has(type) && isRec(data) && data.provider === 'object';
+  if (Array.isArray(data)) return undefined;
+  if (Array.isArray(props.staticData) && !readsDataObject && type !== 'object-timeline') return undefined;
   if (type === 'object-timeline' && Array.isArray(props.items)) return undefined;
   if (isRec(data) && data.provider !== undefined && data.provider !== 'object') return undefined;
   const objectProp = PAGE_BLOCK_SORT_OBJECT_PROP[type] ?? (type.startsWith('element:') ? 'object' : 'objectName');
@@ -932,7 +944,12 @@ export function validatePageFieldBindings(stack: AnyRec, options?: PageFieldBind
       for (const ref of refs) {
         for (const f of checkFieldRefs([ref], objectName, objectFields, where, consequence, unprovisionedAnchors)) {
           findings.push(f.severity === 'error' ? f : {
-            ...f, userTextParams: { page: pageShown, block, object: objectShown(objectName), field: ref.name },
+            ...f,
+            userTextParams: {
+              page: pageShown, block, object: objectShown(objectName), field: ref.name,
+              // [#44219] Selects the sentence; it is no name the reader sees.
+              ...(consequence === 'unsaved' && f.rule === PAGE_FIELD_UNKNOWN ? { consequence } : {}),
+            },
           });
         }
       }
@@ -946,6 +963,20 @@ export function validatePageFieldBindings(stack: AnyRec, options?: PageFieldBind
       const inline = inlineControlNames(props);
       for (const { ref, grade } of gradedSlotRefs(slots, props, path, blockProps)) {
         if (!inline.has(ref.name)) checkRefs([ref], objectName, where, block, grade);
+        // [#45477] Both names may exist and still not be comparable. One tier
+        // whatever the slot: a pair the engine refuses breaks the block's read,
+        // and one in two currencies shows the wrong records.
+        const refusal = ref.comparedBy ? fieldComparisonRefusal(objectGraph, objectName, ref.comparedBy, ref.name) : undefined;
+        if (refusal) {
+          findings.push({
+            severity: 'error',
+            rule: FILTER_FIELD_COMPARISON_REFUSED,
+            where,
+            path: ref.path,
+            message: (ref.slot ? `\`${ref.slot}\`: ` : '') + refusal.message,
+            hint: refusal.hint,
+          });
+        }
       }
     };
 

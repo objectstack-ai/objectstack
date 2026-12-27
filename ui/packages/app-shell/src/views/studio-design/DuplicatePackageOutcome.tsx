@@ -4,8 +4,8 @@
  * What a duplicate did, in the Duplicate dialog once the server has answered
  * (objectstack#43598): the copy exists, what it does not carry over, which of
  * its webhooks (objectstack#43631), its flows (objectstack#43947) and its jobs
- * (objectstack#44525) are switched off, what was not copied, and the way to the
- * copy.
+ * (objectstack#44525) are switched off, which of those jobs still write to the
+ * original's objects, what was not copied, and the way to the copy.
  *
  * Drawn for every answer, a partial one too: the server writes the copy's
  * package before its items, so whatever failed, there is a package to open.
@@ -26,6 +26,16 @@ function notedItems(answer: DuplicatePackageResponse, code: NoteCode, locale: st
   return (answer.notes ?? [])
     .filter((note) => note.code === code)
     .map((note) => pickLocalized(note.label, locale) || note.name)
+    .join(t('engine.studio.packageMenu.duplicateListSeparator', locale));
+}
+
+/** The copied jobs that would write the original's records once switched on, each with the object, as one list. */
+function sharingJobs(answer: DuplicatePackageResponse, locale: string): string {
+  return (answer.notes ?? [])
+    .flatMap(({ name, label, sharedObject }) => (sharedObject ? [tFormat('engine.studio.packageMenu.duplicateJobInto', locale, {
+      job: pickLocalized(label, locale) || name,
+      object: pickLocalized(sharedObject.label, locale) || sharedObject.name,
+    })] : []))
     .join(t('engine.studio.packageMenu.duplicateListSeparator', locale));
 }
 
@@ -62,6 +72,7 @@ export function DuplicatePackageOutcome({
   const webhooks = notedItems(answer, 'webhook_switched_off', locale);
   const flows = notedItems(answer, 'flow_switched_off', locale);
   const jobs = notedItems(answer, 'job_switched_off', locale);
+  const shared = sharingJobs(answer, locale);
   const headline =
     answer.failedCount > 0
       ? tFormat('engine.studio.packageMenu.duplicatePartial', locale, { name, count: answer.failedCount })
@@ -101,6 +112,11 @@ export function DuplicatePackageOutcome({
       {jobs && (
         <p className="text-muted-foreground" data-testid="studio-package-menu-duplicate-jobs">
           {tFormat('engine.studio.packageMenu.duplicateJobsOff', locale, { jobs, place: jobPlace(locale) })}
+        </p>
+      )}
+      {shared && (
+        <p className="text-muted-foreground" data-testid="studio-package-menu-duplicate-jobs-shared">
+          {tFormat('engine.studio.packageMenu.duplicateJobsShared', locale, { jobs: shared })}
         </p>
       )}
       <div className="flex items-center gap-1.5">

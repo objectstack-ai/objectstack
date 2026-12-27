@@ -491,8 +491,9 @@ function projectionNamingId(fields: string[] | undefined): string[] | undefined 
 }
 
 /**
- * [#21623] Refuse a node whose filter EVALUATES the stored-metadata family's
- * body or content hash, the way the generic data door refuses the same filter.
+ * [#21623] Refuse a node whose filter or sort EVALUATES the stored-metadata
+ * family's body or content hash, the way the generic data door refuses the
+ * same query.
  *
  * {@link serveFamilyRead} closes the node's serve and copy exits; this closes
  * its evaluate exit. A filter over the stored body column, or over a stored
@@ -500,7 +501,9 @@ function projectionNamingId(fields: string[] | undefined): string[] | undefined 
  * whether a row comes back answers the predicate even though the row itself
  * is served projected: a guessed prefix of withheld credential material, or a
  * guessed hash, returns the row exactly when it is right (the predicate oracle
- * the family's refusals name). Under `runAs: 'system'` the engine reads
+ * the family's refusals name). A sort over either column answers how the
+ * stored values compare, in the order of the projected rows, so it is refused
+ * the same way. Under `runAs: 'system'` the engine reads
  * elevated and cannot tell this read from the platform's own internal
  * readers, so the rule is applied here, before the engine is asked.
  *
@@ -509,6 +512,7 @@ function projectionNamingId(fields: string[] | undefined): string[] | undefined 
  *  - the columns the filter reads come from the family's ONE filter-field
  *    collector (`collectStoredMetadataFilterFields`): every key's head and
  *    every cross-field `{ $field }` comparand, at any depth;
+ *  - the columns the sort reads are its entries' `field`s;
  *  - the body refusal (`storedMetadataBodyPredicateRefusal`) is asked first,
  *    then the content-hash refusal (`storedMetadataHashEvaluateRefusal`).
  *
@@ -517,27 +521,28 @@ function projectionNamingId(fields: string[] | undefined): string[] | undefined 
  * envelope evaluates to a value only ({@link resolveNodeFilter} refuses
  * anything else, a `{ $field }` reference among them), so the resolved filter
  * names no column the authored one does not; reading it keeps the collector
- * on what the engine runs. The node configs declare no sort and no grouping,
- * so the refusals are fed filter fields only.
+ * on what the engine runs. A sort entry's `field` is a literal name, read as
+ * authored. The node configs declare no grouping, so none is fed.
  *
  * The answer is a guard refusal ({@link refuseNode}: the metadata is wrong,
  * and re-running it unchanged never succeeds) carrying the door's own error
  * code, read off the door's refusal rather than spelled again. `undefined`
- * outside the family ({@link isStoredMetadataBodyObject}) and for a filter that
+ * outside the family ({@link isStoredMetadataBodyObject}) and for a query that
  * reads neither column.
  */
-function storedMetadataFilterRefusal(
+function storedMetadataQueryRefusal(
     nodeType: string,
     objectName: string,
-    query: { where: Record<string, unknown> },
+    query: { where: Record<string, unknown>; orderBy?: ReadonlyArray<{ field: string }> },
 ): (ReturnType<typeof refuseNode> & { code: string }) | undefined {
     if (!isStoredMetadataBodyObject(objectName)) return undefined;
     const filterFields = collectStoredMetadataFilterFields(objectName, query);
+    const sortFields = query.orderBy?.map(({ field }) => field);
     const refuse = (refusal: Error) =>
         ({ ...refuseNode(`${nodeType}: ${refusal.message}`), code: (refusal as Error & { code: string }).code });
-    const bodyPredicateRefusal = storedMetadataBodyPredicateRefusal(objectName, { filterFields });
+    const bodyPredicateRefusal = storedMetadataBodyPredicateRefusal(objectName, { filterFields, sortFields });
     if (bodyPredicateRefusal) return refuse(bodyPredicateRefusal);
-    const hashEvaluateRefusal = storedMetadataHashEvaluateRefusal(objectName, { filterFields });
+    const hashEvaluateRefusal = storedMetadataHashEvaluateRefusal(objectName, { filterFields, sortFields });
     if (hashEvaluateRefusal) return refuse(hashEvaluateRefusal);
     return undefined;
 }
@@ -661,6 +666,22 @@ export function registerCrudNodes(engine: AutomationEngine, ctx: PluginContext):
                             type: 'array', items: { type: 'string' }, minItems: 1, title: 'Fields',
                             description: 'Field projection — only these fields are read; leave it out to read all. An empty list is refused.',
                         },
+                        // `GetRecordConfigSchema.sort`: the query's own sort
+                        // entries. No `default` on the direction: an entry
+                        // without one is saved so, and the contract reads it as
+                        // `asc`. `minItems: 1` mirrors the contract.
+                        sort: {
+                            type: 'array', minItems: 1, title: 'Sort',
+                            description: 'The order the records are read in, applied before the limit; each later row decides the ties before it. Leave it out for no particular order.',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    field: { type: 'string', title: 'Field', xRef: { kind: 'object-field', objectSource: 'objectName' } },
+                                    order: { type: 'string', enum: ['asc', 'desc'], title: 'Direction' },
+                                },
+                                required: ['field'],
+                            },
+                        },
                         // `minimum: 1` mirrors the contract: `GetRecordConfigSchema.limit`
                         // is a positive integer, refused below 1 at every flow save
                         // door, so the form never offers a value the save refuses.
@@ -694,12 +715,17 @@ export function registerCrudNodes(engine: AutomationEngine, ctx: PluginContext):
                 const limit = cfg.limit;
                 const outputVariable = cfg.outputVariable;
 
-                // [#21623] A filter that evaluates the stored-metadata family's
-                // body or content hash is refused before the engine is asked,
-                // with the data door's own code, under either run identity. It
-                // reads the resolved filter, in the `where` slot both
-                // engine reads below hand it in.
-                const familyRefusal = storedMetadataFilterRefusal('get_record', objectName, { where: filter });
+                // The order rides the query itself, so it is applied before
+                // `limit` cuts and before `findOne` takes its row. No sort, no
+                // key: the engine is handed the query it always was.
+                const order = cfg.sort ? { orderBy: cfg.sort } : {};
+
+                // [#21623] A filter or a sort that evaluates the
+                // stored-metadata family's body or content hash is refused
+                // before the engine is asked, with the data door's own code,
+                // under either run identity. It reads the resolved filter and
+                // the order, in the slots both engine reads below hand them in.
+                const familyRefusal = storedMetadataQueryRefusal('get_record', objectName, { where: filter, ...order });
                 if (familyRefusal) return familyRefusal;
 
                 const data = getData();
@@ -716,7 +742,7 @@ export function registerCrudNodes(engine: AutomationEngine, ctx: PluginContext):
                 try {
                     if (limit && limit > 1) {
                         const records = await serveFamilyRead(data, objectName, fields, (projection) =>
-                            data.find(objectName, { where: filter, fields: projection, limit, context: dataCtx }));
+                            data.find(objectName, { where: filter, fields: projection, ...order, limit, context: dataCtx }));
                         if (outputVariable) variables.set(outputVariable, records);
                         // #4354 — the `selected` half of the broken-sweep signal:
                         // this is the count that made #4347 diagnosable at all
@@ -730,7 +756,7 @@ export function registerCrudNodes(engine: AutomationEngine, ctx: PluginContext):
                     // [#22344] `output.id` is read off the row, so the
                     // projection the engine is handed names `id`.
                     const record = await serveFamilyRead(data, objectName, projectionNamingId(fields), (projection) =>
-                        data.findOne(objectName, { where: filter, fields: projection, context: dataCtx }));
+                        data.findOne(objectName, { where: filter, fields: projection, ...order, context: dataCtx }));
                     if (outputVariable) variables.set(outputVariable, record);
                     return {
                         success: true,

@@ -124,6 +124,19 @@ export class FlowEvaluation {
     }
 
     /**
+     * `AutomationEngine#setOpenTransactionProbe`. Wire the host's answer to
+     * "does the code that runs now stand in a transaction the data engine has
+     * open". Asked when a step fails in a flow that goes on after a failed step
+     * (`errorHandling.strategy: 'continue_on_error'`): there the run stops, for
+     * a database may accept nothing more in that transaction. The automation
+     * plugin bridges it to `openTransactionKind`. `null` detaches it: no
+     * transaction is then assumed.
+     */
+    setOpenTransactionProbe(probe: (() => boolean) | null): void {
+        this.collaborators.openTransactionProbe = probe;
+    }
+
+    /**
      * Set {@link AutomationContext.timezone} on `context`, the run's own
      * object, to the zone the wired resolver names. Written in place: a failed
      * currency read is noted against the context OBJECT

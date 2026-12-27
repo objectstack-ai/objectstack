@@ -30,7 +30,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { HooksAndFunctionsHost } from './engine-hooks-and-functions.js';
 import { baseQuantityOutputs, planBaseQuantities } from './base-quantity-projection.js';
 import { ConcurrentUpdateError } from './concurrent-update-error.js';
-import { planHomeAmounts } from './home-amount-projection.js';
+import { homeAmountOutputs, planHomeAmounts } from './home-amount-projection.js';
 import { IncrementOutOfBoundsError, IncrementUnsupportedError } from './increment-out-of-bounds-error.js';
 import { ReadonlyFieldRejectedError } from './readonly-strict-errors.js';
 import { ValidationError, buildFieldError, decimalPlacesOf, type ValidationMessageContext } from './validation/record-validator.js';
@@ -60,7 +60,7 @@ function fieldsOf(schema: unknown): FieldDefs | undefined {
  */
 function projectedFields(schema: unknown): ReadonlySet<string> {
   return new Set([
-    ...planHomeAmounts(schema).flatMap((entry) => [entry.homeField, entry.rateField]),
+    ...homeAmountOutputs(planHomeAmounts(schema)),
     ...baseQuantityOutputs(planBaseQuantities(schema)),
   ]);
 }

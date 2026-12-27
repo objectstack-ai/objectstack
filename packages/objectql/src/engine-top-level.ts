@@ -21,6 +21,7 @@ import type { ResolvedTokenJudge } from './temporal-comparand-door.js';
 import { assertTextOperatorTargetsAreStringCapable } from './text-operator-declared-type-door.js';
 import { mapRelationConditions, narrowNumberComparands } from './number-comparand-declared-type-door.js';
 import { lowerRelationSite, relationReadDriverRefusal } from './relation-filter-lowering.js';
+import { rejectUndeclaredFieldEvaluation } from './undeclared-field-evaluation-guard.js';
 import type { RelationFilterSite } from './relation-filter-lowering.js';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { judgeCollectionItemOwnerStamp, isCustomizationPackage } from '@objectstack/spec/kernel';
@@ -34,6 +35,7 @@ import { judgePermissionSetOwnerBinding } from '@objectstack/spec/security';
 import type { TenantLayer0Verdict } from '@objectstack/spec/security';
 import { applyProtection, pluralToSingular } from '@objectstack/spec/shared';
 import type { SchemaRegistry } from './registry.js';
+import type { RecordHold } from './held-read.js';
 import { SEARCHABLE_ENUM_TYPES, SEARCHABLE_TEXTUAL_TYPES } from './search-filter.js';
 import { ExpressionEngine, analyzeRelationshipTraversals, formulaReadOrder, isUnparseableDate } from '@objectstack/formula';
 import type { EvalError, EvalOptionLabels, EvalPermissions } from '@objectstack/formula';
@@ -49,6 +51,8 @@ import type { FieldValidationError } from './validation/record-validator.js';
 import { collectReferenceTraversals, readsPermissionPredicate, readsUserRoot, referenceTraversalConflicts, staticReadonlyInsertSubject, stripReadonlyFields } from './validation/rule-validator.js';
 import type { ReferentialClearExemption, RelatedFieldBinding, RelatedRecordBinding } from './validation/rule-validator.js';
 import { declaredColumnSet } from './declared-read-columns.js';
+import { materializeDeclaredFields } from './declared-fields.js';
+import { callerMayNameOwningCompany } from './owning-company-stamp.js';
 
 /**
  * One read of a `sys_migration` flag row: the verdict, plus whether the ledger
@@ -103,7 +107,7 @@ export interface AdmittedValueShapeViolationTally {
  * push a handler's own `ctx.api` writes outside the transaction the write ran
  * in, and an in-engine audit hook depends on landing inside it.
  *
- * Four ordinary paths open such a unit around the dispatch:
+ * Five ordinary paths open such a unit around the dispatch:
  *   - the write's own engine body, when the object has a metadata-bound
  *     `after*` hook that can abort — blocking with `onError` `abort`, or
  *     carrying a `condition` — so that abort rolls the row back as
@@ -111,6 +115,9 @@ export interface AdmittedValueShapeViolationTally {
  *     rule for `insert`, `update` and `delete`: the unit opens around the
  *     executor, inside the middleware chain, so a middleware's work before
  *     and after `next()` runs outside it (#35142, #35167);
+ *   - the same engine body, when a hook on the verb asks for it with
+ *     `requireTransaction` (#44854, `hook-write-unit.ts`). Each hook body then
+ *     runs in a savepoint of the unit;
  *   - a by-id {@link ObjectQL.delete} whose cascade is `'atomic'` — each
  *     dependent's own `afterDelete` fires inside the wrap the parent opened,
  *     and the parent's row removal can still refuse afterwards (#7413). The
@@ -138,6 +145,8 @@ const DISPATCHABLE_HOOK_EVENTS: ReadonlySet<string> = new Set([
   'beforeInsert', 'afterInsert',
   'beforeUpdate', 'afterUpdate',
   'beforeDelete', 'afterDelete',
+  // [#45882] Around a recycle-bin restore, once per row of the entry (`recycle-bin/restore-hooks.ts`).
+  'beforeRestore', 'afterRestore',
 ]);
 
 /**
@@ -170,16 +179,15 @@ const ENGINE_OPERATION_VERBS: Record<OperationContext['operation'], boolean> = {
   // narrowing of `registerHook` this verb does not make. The permanent delete
   // still fires `beforeDelete` / `afterDelete`.
   purge: false,
-  // [#30237] The recycle bin's restore names no hook pair either, for the same
-  // reason: inside the namespace `beforeRestore` / `afterRestore` would be
-  // refused at registration. A restore runs no insert hook (ADR-0148 D2).
-  restore: false,
+  // [#45882] The recycle bin's restore names a hook pair, and the engine
+  // dispatches it. A restore still runs no insert hook (ADR-0148 D2).
+  restore: true,
 };
 
 /**
  * [#17713] The engine's own lifecycle-event NAMESPACE — `before`/`after` × every
- * verb in {@link ENGINE_OPERATION_VERBS} that names a hook pair. Fourteen names,
- * of which {@link DISPATCHABLE_HOOK_EVENTS} is the eight the engine actually
+ * verb in {@link ENGINE_OPERATION_VERBS} that names a hook pair. Sixteen names,
+ * of which {@link DISPATCHABLE_HOOK_EVENTS} is the ten the engine actually
  * dispatches.
  */
 const ENGINE_LIFECYCLE_HOOK_EVENTS: ReadonlySet<string> = new Set(
@@ -561,6 +569,11 @@ export function writeFailureLogMeta(
  * The reason is the error's `message`, the same text the `error.message` of
  * the line before carried; the fields are their API names and constraint
  * codes, never the refused values.
+ *
+ * [#44987] A refusal with two texts prints both, as the delete door's line
+ * does: `message` is a sentence for the person, `developerMessage` the
+ * diagnosis. A hook an app writes as metadata hands on a rebuilt error without
+ * the second one, so this line may be the only place it is printed.
  */
 export function callerInputRefusalLogMeta(
   error: unknown,
@@ -571,6 +584,7 @@ export function callerInputRefusalLogMeta(
     ...meta,
     fields: error.fields.map((f) => ({ field: f.field, code: f.code })),
     reason: error.message,
+    ...(error.developerMessage ? { developerMessage: error.developerMessage } : {}),
   };
 }
 
@@ -1329,6 +1343,15 @@ function judgeWhereAdmission(
 ): EngineFilterJudgement {
   try {
     const admitted = lowerWhereFilterArray(object, operation, { where }, schema, schemaOf);
+    // [engine-undeclared-field-refusal] The judge runs the SAME refusal
+    // execution runs (one function, no copy), so `judgeFilter` and the read
+    // path agree on a `where` naming a field the object does not declare. Run on
+    // the lowered `where`, as execution does (after `lowerWhereFilterArray`), so
+    // a condition-array `where` is judged in the same shape execution judges it.
+    // A module that judges a condition at a merge boundary before running it
+    // (`assertReadScopeAdmittedByEngine` and its kin) therefore gets the engine's
+    // own verdict here.
+    rejectUndeclaredFieldEvaluation(object, operation, { where: admitted.where }, schema, operation === 'aggregate' ? 'aggregate' : 'find');
     const resolved = resolveWhereFilterTokens(
       admitted.where, context, whereResolvedTokenJudge(object, operation, schema),
     );
@@ -1894,8 +1917,11 @@ function withFileOwnerKey(
  * `dotted` SORT names are NOT judged here: the ingress gate's precedence is
  * `unknown` > `dotted` > unmaterializable (#4226 / #4256 / #6994), and widening
  * this door to those two is a separate posture change on two more axes, not a
- * free extension of this one — so a dotted SORT path keeps reaching the driver
- * exactly as before, including one whose head is a formula field. On the
+ * free extension of this one. An `unknown` sort name — one whose head segment
+ * names no declared field — is refused by the undeclared-field guard
+ * (`rejectUndeclaredFieldEvaluation`, `400 INVALID_SORT`) before this door is
+ * asked; a `dotted` SORT path whose head IS a declared field reaches the driver,
+ * including one whose head is a formula field. On the
  * PROJECTION axis the engine still tolerates an unknown PLAIN name by design
  * (the `SELECT *` tolerance a few lines below, kept by the #7589 ruling), but
  * a dotted PROJECTION entry is refused since #7589 —
@@ -2538,15 +2564,27 @@ function staticReadonlySparesOrganization(schema: unknown, wallJudgesOrganizatio
  * platform-internal `managedBy` bucket stay outside the subject. `isSystem`
  * (seed loads, package installs, historical imports, the recompute) runs none
  * of these passes and keeps the value it sends.
+ *
+ * [ADR-0117] ...and without the platform's owning company
+ * (`owning_company_id`, {@link callerMayNameOwningCompany}): whoever may
+ * create a record may choose its company, and the insert judges the choice
+ * (`owning-company-stamp.ts`). The guest does not choose one. The update's subject keeps the column: a caller
+ * does not change the company of an existing record this way.
  */
 export function insertStaticReadonlySubject(
   schema: unknown,
   wallJudgesOrganization: boolean,
+  context: ExecutionContext | undefined,
 ): ReturnType<typeof staticReadonlyInsertSubject> {
   const subject = staticReadonlyInsertSubject(withSummaryRollUpsReadonly(schema) as any);
-  if (!subject || !staticReadonlySparesOrganization(schema, wallJudgesOrganization)) return subject;
+  if (!subject) return subject;
+  const spared = [
+    ...(staticReadonlySparesOrganization(schema, wallJudgesOrganization) ? [SystemFieldName.ORGANIZATION_ID] : []),
+    ...(callerMayNameOwningCompany(schema, context) ? [SystemFieldName.OWNING_COMPANY_ID] : []),
+  ];
+  if (spared.length === 0) return subject;
   const fields = { ...subject.fields };
-  delete fields[SystemFieldName.ORGANIZATION_ID];
+  for (const name of spared) delete fields[name];
   return Object.keys(fields).length > 0 ? { name: subject.name, fields } : null;
 }
 
@@ -2712,8 +2750,9 @@ function withholdInsertReadonlyFromHooks(
   supplied: Readonly<Record<string, unknown>>,
   preserveAudit: boolean,
   wallJudgesOrganization: boolean,
+  context: ExecutionContext | undefined,
 ): { row: Record<string, unknown>; withheld: Record<string, unknown> | undefined } {
-  let subject = insertStaticReadonlySubject(schema, wallJudgesOrganization);
+  let subject = insertStaticReadonlySubject(schema, wallJudgesOrganization, context);
   if (subject && preserveAudit) {
     const fields = { ...subject.fields };
     for (const name of AUDIT_PROVENANCE_FIELDS) delete fields[name];
@@ -2932,11 +2971,12 @@ function roundFormulaValue(value: unknown, scale: number | undefined): unknown {
 
 /**
  * [#22019] Where {@link applyFormulaPlan} reports a formula it could not
- * evaluate: the field it was computing and the evaluator's own error. The
- * engine binds one per call to the object being read, so the report names the
- * (object, field) pair — see {@link ObjectQL.formulaFaultSink}.
+ * evaluate: the field it was computing, the evaluator's own error, and the
+ * record it was computed over. The engine binds one per call to the object
+ * being read, so the report names the (object, field) pair — see
+ * {@link ObjectQL.formulaFaultSink}.
  */
-type FormulaFaultSink = (field: string, error: EvalError) => void;
+type FormulaFaultSink = (field: string, error: EvalError, record: Readonly<Record<string, unknown>>) => void;
 
 /**
  * [#24197] What a formula read hands {@link applyFormulaPlan} for the hops its
@@ -3113,14 +3153,14 @@ function applyFormulaPlan(
       // it reads null and says why, in the lint's own words.
       if (fp.hopConflict) {
         rec[fp.name] = null;
-        onFault?.(fp.name, { kind: 'runtime', message: fp.hopConflict });
+        onFault?.(fp.name, { kind: 'runtime', message: fp.hopConflict }, rec);
         continue;
       }
       // [#33100] A formula on a cycle of formulas has no order to be computed
       // in: it reads null and names the cycle, and nothing is evaluated.
       if (fp.cycle) {
         rec[fp.name] = null;
-        onFault?.(fp.name, { kind: 'runtime', message: fp.cycle });
+        onFault?.(fp.name, { kind: 'runtime', message: fp.cycle }, rec);
         continue;
       }
       let scope: Record<string, unknown> = rec;
@@ -3129,7 +3169,7 @@ function applyFormulaPlan(
         const hop = formulaHopScope(rec, fp.hops, related);
         if (!hop.ok) {
           rec[fp.name] = null;
-          onFault?.(fp.name, { kind: 'runtime', message: hop.reason });
+          onFault?.(fp.name, { kind: 'runtime', message: hop.reason }, rec);
           continue;
         }
         scope = hop.record;
@@ -3161,7 +3201,7 @@ function applyFormulaPlan(
         message: `${empty.map((f) => `\`${f}\``).join(', ')} holds no single reference on this record (it is `
           + 'empty, or holds several), so the formula has no related record to read through it; to give the '
           + `formula a value while it is empty, write the optional read \`record.${empty[0]}.?<related field>.orValue('…')\`.\n${r.error.message}`,
-      });
+      }, rec);
     }
   }
 }
@@ -3449,6 +3489,13 @@ interface StoredExpressionServing {
    * itself goes through.
    */
   workCalendarsFor?: (plan: FormulaPlanEntry[], records: ReadonlyArray<Record<string, unknown>>) => Promise<FormulaWorkCalendars | undefined>;
+  /**
+   * [#46052] The columns read as `null` where an image lacks them. Which they
+   * are depends on where the image comes from, so every caller says: the row an
+   * insert stores (`insertRowBlanks`), a row as the driver returned it
+   * (`storedRowBlanks`) or one that came through a read (`readRowBlanks`).
+   */
+  blanks: Record<string, true> | undefined;
 }
 
 /**
@@ -3457,6 +3504,13 @@ interface StoredExpressionServing {
  * defaulted payload on an insert — and answer each image's computed values,
  * index-aligned. Evaluates against shallow COPIES, so an image is never
  * mutated; the caller writes the values onto the payload it hands the driver.
+ *
+ * [#46052] A column the image does not carry is read as `null` where that is
+ * what the row stores ({@link StoredExpressionServing.blanks}): a create that
+ * leaves a field out computes what a create sending `null` computes, and what
+ * the next update of the row computes. The `null` goes onto the copy alone,
+ * so the driver is handed the payload as it was.
+ *
  * An expression that does not evaluate computes `null`, the formula read
  * path's answer, with the fault reported once through `onFault`.
  */
@@ -3467,7 +3521,7 @@ async function computeStoredExpressions(
   serving: StoredExpressionServing,
 ): Promise<Array<Record<string, unknown>>> {
   if (plan.length === 0 || images.length === 0) return images.map(() => ({}));
-  const scratch = images.map((image) => ({ ...image }));
+  const scratch = images.map((image) => materializeDeclaredFields({ ...image }, serving.blanks));
   applyFormulaPlan(
     plan, scratch, execCtx, await serving.permissionsFor(plan, scratch), serving.onFault,
     await serving.relatedFor?.(plan, scratch), serving.optionLabelsFor?.(plan), await serving.workCalendarsFor?.(plan, scratch),
@@ -3781,6 +3835,12 @@ export interface HookEntry {
    */
   accessReads?: () => HookAccessReads | Promise<HookAccessReads>;
   /**
+   * [#44854] Run the write and this hook in one transaction; see
+   * `IObjectQLEngine.registerHook` and `hook-write-unit.ts`. Valid on the six
+   * write events only.
+   */
+  requireTransaction?: boolean;
+  /**
    * Original metadata-form `Hook` definition this entry was bound from
    * (when registered via `bindHooksToEngine`). Pure code-paths that call
    * `engine.registerHook` directly leave this undefined.
@@ -3789,6 +3849,9 @@ export interface HookEntry {
   /** Hook `name` from metadata; used for diagnostics & deduplication. */
   hookName?: string;
 }
+
+/** What `ObjectQL.registerHook` takes beside the handler: every {@link HookEntry} member, each optional. */
+export type HookRegistrationOptions = Partial<Omit<HookEntry, 'handler'>>;
 
 /** `object` / `excludeObjects` in either accepted spelling → a name list. */
 function hookTargetList(target: string | string[] | undefined): string[] {
@@ -4251,6 +4314,13 @@ export interface OperationContext {
    */
   driverTenantScopeCheck?: DriverTenantScopeCheck;
   /**
+   * The records a `find` / `findOne` is about to hold against other writers
+   * (`held-read.ts`): set by the engine, on that read only. An enforcement
+   * layer refuses the read, before it runs, for a caller who may read one of
+   * them and not edit it.
+   */
+  recordHold?: RecordHold;
+  /**
    * [commit a016f08b8] The INSERT post-image seam — where an enforcement layer gets to
    * judge the row that will actually be stored.
    *
@@ -4334,6 +4404,54 @@ export interface OperationContext {
    *  - `@objectstack/plugin-sharing`'s by-id gate does not ask record sharing.
    */
   referentialClear?: Readonly<{ kind: 'clear' | 'relink'; id: string; field: string; value: unknown }>;
+  /**
+   * [ADR-0148 D2] The security middleware admitted this by-id `delete` on the
+   * grant to delete one's OWN record (`allowDeleteOwn`), for the caller, for
+   * the person an agent acts for, or for both. Set on the operation it judges:
+   * no option bag, no execution context and no request carries it, and a delete
+   * made inside this one (a hook's, the cascade's) starts without it. The
+   * engine trusts the field: ⛔ no other middleware may write it.
+   *
+   * The engine reads it three ways (`own-delete-set-judge.ts`): the record's
+   * own lines go with it, judged whole before the first row is removed; and
+   * where the key is the delete's `onlyBasis`, the record is removed only while
+   * `ownerId` still owns it, and the delete is refused with `denied()` if the
+   * recycle bin does not keep the record or the driver cannot delete by a
+   * condition (`deleteMany`).
+   *
+   * A record given to somebody else DURING such a delete stays, and so do its
+   * lines wherever the delete is one unit of work. Where it is not (a store that
+   * neither holds the row nor rolls back; the record, or an object that refers
+   * to it, on another datasource than the default), the lines removed before
+   * the last statement are gone, as after any failure in the middle of a
+   * cascade.
+   */
+  ownDeleteAdmission?: OwnDeleteAdmission;
+  /**
+   * [ADR-0148 D2] Set on a `delete` the engine's own cascade issued, and on
+   * nothing else: `delete()` sets it after it has CLAIMED the token the walk
+   * opened for exactly this delete, so a hook's delete of the same row does not
+   * carry it. `line` is present when every row of this delete is a line of a
+   * record admitted by {@link ownDeleteAdmission}: it stands in for the object's
+   * delete grant, for the principal it names, and for no other check.
+   */
+  cascadeDelete?: Readonly<{ line?: OwnDeleteLine }>;
+}
+
+/** [ADR-0148 D2] The principals of a delete `allowDeleteOwn` admits: the caller, and the person an agent acts for. */
+export interface OwnDeleteLine {
+  readonly caller: boolean;
+  readonly delegator: boolean;
+}
+
+/** [ADR-0148 D2] What {@link OperationContext.ownDeleteAdmission} carries. */
+export interface OwnDeleteAdmission extends OwnDeleteLine {
+  /** The record's owner, as stored when the middleware judged it. */
+  readonly ownerId: string;
+  /** Without the key the delete is refused: `allowDelete` does not admit every principal. */
+  readonly onlyBasis: boolean;
+  /** The refusal the object gate gives a caller the key does not help. */
+  denied(): Error;
 }
 
 /**
@@ -4429,6 +4547,8 @@ export interface PostHookWriteImageCheck {
  */
 export interface EngineReadOptions {
   context?: ExecutionContext;
+  /** `find` / `findOne` only: hold the records answered until the transaction ends (`ReadLockOptions`, `held-read.ts`). */
+  lockRows?: boolean;
 }
 
 /**
@@ -4544,6 +4664,17 @@ export interface EngineMiddlewareOptions {
    * middleware stays the enforcement.
    */
   withholdSearchFields?: SearchFieldWithholder;
+  /**
+   * [ADR-0148 D2] The middleware is a gate of `delete`: it refuses a delete, or
+   * narrows its rows, before it calls `next()`, and until then it only reads.
+   * The engine may then run it on its own, with a `next()` that does nothing,
+   * to ask whether the rows of a cascade may go before the first of them does
+   * (`own-delete-set-judge.ts`). ⛔ Never on a middleware that writes, counts or
+   * publishes for a delete, before `next()` or after it: it would do so for a
+   * delete that never ran. One that refuses deletes and is registered without
+   * it still refuses the real delete, in the middle of the cascade.
+   */
+  judgesDelete?: true;
 }
 
 /** One registered middleware, as `ObjectQL#registerMiddleware` stores it. */
@@ -4599,12 +4730,14 @@ export type FieldOwnedFileReadAuthorizer = (
  * write), or refused with the write's own `code` and `message`. A refused
  * `field` is `organization_id` when the wall refused a value the row carries,
  * and `_record` when it refused the caller's state (no active organization).
+ * [#44848] It is a field the caller may not write when the field-write check
+ * refused the row.
  */
 export type WriteWallRowVerdict =
   | { readonly admitted: true; readonly judgesOrganization: boolean }
   | {
       readonly admitted: false;
-      readonly field: 'organization_id' | '_record';
+      readonly field: string;
       readonly code: string;
       readonly message: string;
     };
@@ -4620,12 +4753,18 @@ export type WriteWallRowVerdict =
  * step 3.7), and the verdict travels here as a value: a copy of the wall in
  * the engine would be the mirror the `judgesOrganization` member forbids. See
  * `ObjectQL.registerWriteWallVerdict`.
+ *
+ * [#44848] `submitted` is the same rows as the caller sent them, before the
+ * defaults. With it, a row that names a field its caller may not write is
+ * refused too, as the write's field check refuses it. Without it, only the
+ * wall is asked: the engine's second ask, on rows its strips changed.
  */
 export type WriteWallVerdict = (
   object: string,
   operation: 'insert' | 'update',
   context: unknown,
   rows: readonly Record<string, unknown>[],
+  submitted?: readonly Record<string, unknown>[],
 ) => Promise<readonly WriteWallRowVerdict[] | null>;
 
 /**
@@ -5061,6 +5200,14 @@ export interface CascadeDeleteSet {
    * empty.
    */
   clearedReferences?: RecycleBinClearedReference[];
+  /**
+   * [ADR-0148 D2] Present on the set of a delete that `allowDeleteOwn` admits:
+   * object name → the ids of the record's own lines (its `controlled_by_parent`
+   * details, theirs, and so on), and for whom the rule holds. Set by
+   * `own-delete-set-judge.ts` before the walk, which puts it on the delete it
+   * issues for each of them.
+   */
+  ownLines?: Readonly<{ rows: ReadonlyMap<string, ReadonlySet<string>>; for: OwnDeleteLine }>;
 }
 
 /** [#26718] One member of a {@link CascadeDeleteSet}, as a single key. */
@@ -5098,6 +5245,12 @@ interface CascadeIssuedDelete {
   readonly id?: string;
   /** The chunk's ids, as strings: a cascade batch, one predicate delete over `where.id.$in`. */
   readonly ids?: ReadonlySet<string>;
+  /**
+   * [ADR-0148 D2] Every row named here is a line of a record the caller deletes
+   * as its owner: the `delete()` that claims this token puts it on its
+   * operation (`OperationContext.cascadeDelete`).
+   */
+  readonly ownLine?: OwnDeleteLine;
   /**
    * Set by the `delete()` that recognised itself. One token, one dispatch: a
    * later delete of the same row inside that call (a hook's own) finds it

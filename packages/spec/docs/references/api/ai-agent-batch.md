@@ -48,9 +48,8 @@ RESOURCE_CONFLICT with no `details`, so the caller retries with `package`. A
 batch names its package in `packageId`.
 
 **One batch at a time.** A start is refused `batch_running` while a batch of
-the agent runs. A host may refuse it as well while a batch of another
-package's agent of the same name runs; that batch is not in this package's
-list.
+the same package's agent runs. A batch of another package's agent of the same
+name does not stop it.
 
 **A preview starts nothing.** It counts the picked records and estimates the
 time, for the administrator to confirm.

@@ -23,6 +23,8 @@ import React from 'react';
 
 import { ObjectForm } from './ObjectForm';
 import { ModalForm } from './ModalForm';
+import { MasterDetailForm } from './MasterDetailForm';
+import { MePermissionsProvider } from '@object-ui/permissions';
 import { registerAllFields } from '@object-ui/fields';
 import { SchemaRendererContext } from '@object-ui/react';
 import { createI18n, I18nProvider, LocalizationProvider } from '@object-ui/i18n';
@@ -836,5 +838,207 @@ describe('ObjectForm — a same-edit currency change keeps amounts and says so (
     await type(over, 'currency_code', 'EUR');
     expect(valueOf(over, 'unit_price')).toContain('55');
     expect(screen.queryByTestId('lookup-autofill-copied')).toBeNull();
+  });
+});
+
+describe('every record form — a pick fills no field the person may not write (objectstack#45325)', () => {
+  const PAIRS = [
+    { target: 'unit_price', source: 'list_price', overwrite: true },
+    { target: 'cost', source: 'cost' },
+    { target: 'terms', source: 'terms', overwrite: true },
+    { target: 'summary', source: 'summary', overwrite: true },
+  ];
+  const SCHEMAS_45325: Record<string, unknown> = {
+    sale: {
+      name: 'sale',
+      fields: {
+        product: { type: 'lookup', label: 'Product', reference: 'product', lookupAutofill: PAIRS },
+        unit_price: { type: 'number', label: 'Unit price' },
+        cost: { type: 'number', label: 'Cost' },
+        // Locked by the author alone: the form's layout, and a rule.
+        terms: { type: 'text', label: 'Terms' },
+        summary: { type: 'text', label: 'Summary', readonlyWhen: "record.stage == 'won'" },
+        stage: { type: 'text', label: 'Stage' },
+        // Drawn once the record holds a cost: the form does not draw `cost`.
+        cost_note: { type: 'text', label: 'Cost note', visibleWhen: 'has(record.cost) && record.cost != null' },
+      },
+    },
+    product: { name: 'product', fields: { name: { type: 'text', label: 'Name' } } },
+  };
+  const PRODUCTS = [
+    { id: 'p1', name: 'Widget', list_price: 100, cost: 60, terms: 'Net 30', summary: 'A widget' },
+    { id: 'p2', name: 'Sample', list_price: null, cost: null, terms: 'Free', summary: 'A sample' },
+  ];
+  const STORED = { id: 's1', product: null, unit_price: 80, terms: 'Old', summary: 'Old', stage: 'won' };
+
+  const GRANT = { allowCreate: true, allowRead: true, allowEdit: true, allowDelete: true };
+  const person = (fields: Record<string, unknown>): any => ({
+    authenticated: true,
+    userId: 'u-sales',
+    tenantId: null,
+    positions: [],
+    permissionSets: ['sales'],
+    objects: { sale: GRANT, product: GRANT },
+    fields,
+  });
+  const SELLER = person({
+    'sale.unit_price': { readable: true, editable: false },
+    'sale.cost': { readable: true, editable: false },
+  });
+  const ALL_RIGHTS = person({});
+
+  const FIELDS = ['product', 'unit_price', { field: 'terms', readonly: true }, 'summary', 'stage', 'cost_note'];
+  const sections = [{ name: 'main', label: 'Main', fields: FIELDS }];
+  const HOSTS: Array<{ host: string; schema: Record<string, unknown> }> = [
+    { host: 'ObjectForm', schema: { sections } },
+    { host: 'ModalForm', schema: { formType: 'modal', sections } },
+    { host: 'DrawerForm', schema: { formType: 'drawer', sections } },
+    { host: 'TabbedForm', schema: { formType: 'tabbed', sections } },
+    { host: 'WizardForm', schema: { formType: 'wizard', sections } },
+    { host: 'MasterDetailForm', schema: { type: 'object-master-detail-form', sections, details: [] } },
+  ];
+
+  function mount(host: string, schema: Record<string, unknown>, mode: 'create' | 'edit', perms: any) {
+    const ds: any = {
+      getObjectSchema: vi.fn(async (name: string) => SCHEMAS_45325[name]),
+      find: vi.fn(async (_name: string, params?: { $filter?: { id?: { $in?: unknown[] } } }) => {
+        const wanted = params?.$filter?.id?.$in;
+        const rows = PRODUCTS.filter((r) => !wanted || wanted.includes(r.id));
+        return { data: rows.map((r) => ({ ...r })), total: rows.length };
+      }),
+      findOne: vi.fn(async (name: string, id: string) =>
+        name === 'sale' ? { ...STORED } : { ...PRODUCTS.find((r) => r.id === id) }),
+      create: vi.fn(async (_o: string, d: Record<string, unknown>) => ({ id: 's1', ...d })),
+      update: vi.fn(async (_o: string, _id: string, d: Record<string, unknown>) => ({ ...STORED, ...d })),
+      batchTransaction: vi.fn(async (_ops: any[]) => ({ results: [{ id: 's1' }] })),
+      onMutation: () => () => {},
+    };
+    const props: any = {
+      dataSource: ds,
+      schema: { type: 'object-form', objectName: 'sale', mode, ...(mode === 'edit' ? { recordId: 's1' } : {}), ...schema },
+    };
+    const view = render(
+      <MePermissionsProvider initialPermissions={perms}>
+        <SchemaRendererContext.Provider value={{ dataSource: ds } as never}>
+          {host === 'MasterDetailForm' ? <MasterDetailForm {...props} /> : <ObjectForm {...props} />}
+        </SchemaRendererContext.Provider>
+      </MePermissionsProvider>,
+    );
+    /** The body of the one record write, whichever door the host saves through. */
+    const save = async (): Promise<Record<string, unknown>> => {
+      await act(async () => {
+        fireEvent.submit(document.body.querySelector('form') as HTMLFormElement);
+      });
+      return waitFor(() => {
+        const body = ds.batchTransaction.mock.calls[0]?.[0]?.[0]?.data
+          ?? ds.create.mock.calls[0]?.[1]
+          ?? ds.update.mock.calls[0]?.[2];
+        if (!body) throw new Error('nothing saved yet');
+        return body;
+      });
+    };
+    return { ...view, save };
+  }
+
+  const shown = (name: string) => (document.body.querySelector(`input[name="${name}"]`) as HTMLInputElement | null)?.value;
+
+  describe.each(HOSTS)('$host', ({ host, schema }) => {
+    it.each(['create', 'edit'] as const)('%s: the refused field stays as it was, the author-locked ones fill, the save says the same', async (mode) => {
+      const before = mode === 'edit' ? '80' : '';
+      const { save } = mount(host, schema, mode, SELLER);
+      await waitFor(() => expect(shown('unit_price')).toBe(before));
+
+      await pick('product', 'Widget');
+      await waitFor(() => expect(shown('terms')).toBe('Net 30'));
+      // Locked by its rule on the won record alone, where it is drawn as text.
+      if (mode === 'edit') expect(document.body.querySelector('[data-field="summary"]')?.textContent).toContain('A widget');
+      else expect(shown('summary')).toBe('A widget');
+      expect(shown('unit_price')).toBe(before);
+      // `cost` is refused and not drawn: the rule that reads it saw no value.
+      expect(shown('cost_note')).toBeUndefined();
+
+      // A record that says nothing about the price clears it for nobody who may not write it.
+      await pick('product', 'Sample');
+      await waitFor(() => expect(shown('terms')).toBe('Free'));
+      expect(shown('unit_price')).toBe(before);
+
+      const body = await save();
+      expect(body).toMatchObject({ product: 'p2', terms: 'Free' });
+      expect(body).not.toHaveProperty('unit_price');
+      expect(body).not.toHaveProperty('cost');
+    });
+
+    it.each(['create', 'edit'] as const)('%s, CONTROL: a person with all rights gets every target filled and saved', async (mode) => {
+      const { save } = mount(host, schema, mode, ALL_RIGHTS);
+      await waitFor(() => expect(shown('unit_price')).toBe(mode === 'edit' ? '80' : ''));
+
+      await pick('product', 'Widget');
+      await waitFor(() => expect(shown('unit_price')).toBe('100'));
+      expect(shown('terms')).toBe('Net 30');
+      expect(shown('cost_note')).toBe('');
+
+      expect(await save()).toMatchObject({ product: 'p1', unit_price: 100, cost: 60, terms: 'Net 30' });
+    });
+  });
+
+  it('the value a create form opens with fills no refused field either', async () => {
+    for (const [perms, price] of [[SELLER, ''], [ALL_RIGHTS, '100']] as const) {
+      const { unmount } = mount('ObjectForm', { sections, initialValues: { product: 'p1' } }, 'create', perms);
+      await waitFor(() => expect(shown('terms')).toBe('Net 30'));
+      expect(shown('unit_price')).toBe(price);
+      unmount();
+    }
+  });
+
+  it('an amount is judged in the currency the record keeps, not in the code the pick may not write', async () => {
+    const amount = { type: 'currency', label: 'Amount', currencyConfig: { currencyMode: 'record', currencyField: 'code' } };
+    const objects: Record<string, unknown> = {
+      sale: {
+        name: 'sale',
+        fields: {
+          code: { type: 'text', label: 'Currency' },
+          product: {
+            type: 'lookup',
+            label: 'Product',
+            reference: 'product',
+            lookupAutofill: [{ target: 'code', source: 'code', overwrite: true }, { target: 'amount', source: 'amount' }],
+          },
+          amount,
+        },
+      },
+      product: { name: 'product', fields: { name: { type: 'text' }, code: { type: 'text' }, amount } },
+    };
+    const row = { id: 'p1', name: 'Widget', code: 'EUR', amount: 100 };
+    const ds: any = {
+      getObjectSchema: vi.fn(async (name: string) => objects[name]),
+      find: vi.fn(async () => ({ data: [{ ...row }], total: 1 })),
+      findOne: vi.fn(async () => ({ ...row })),
+      create: vi.fn(),
+      update: vi.fn(),
+    };
+    for (const [perms, code, filled] of [
+      [person({ 'sale.code': { readable: true, editable: false } }), 'USD', false],
+      [ALL_RIGHTS, 'EUR', true],
+    ] as const) {
+      const { unmount } = render(
+        <MePermissionsProvider initialPermissions={perms}>
+          <LocalizationProvider value={{ currency: 'USD' }}>
+            <SchemaRendererContext.Provider value={{ dataSource: ds } as never}>
+              <ObjectForm
+                schema={{ type: 'object-form', objectName: 'sale', mode: 'create', initialValues: { code: 'USD' } } as any}
+                dataSource={ds}
+              />
+            </SchemaRendererContext.Provider>
+          </LocalizationProvider>
+        </MePermissionsProvider>,
+      );
+      await waitFor(() => expect(shown('code')).toBe('USD'));
+      await pick('product', 'Widget');
+      if (filled) await waitFor(() => expect(shown('amount')).toContain('100'));
+      else await waitFor(() => expect(screen.getByTestId('lookup-autofill-withheld').textContent).toContain('EUR'));
+      expect(shown('code')).toBe(code);
+      if (!filled) expect(shown('amount')).toBe('');
+      unmount();
+    }
   });
 });

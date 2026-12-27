@@ -29,14 +29,14 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@object-ui/components';
-import { useSafeTranslate } from '@object-ui/i18n';
+import { useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 import { Loader2 } from 'lucide-react';
 import type { ActionDef, ActionLocation } from '@object-ui/core';
 import { actionFoldedIntoMenu, resolveDeclaredActionIds } from '@object-ui/types';
 import type { DeclaredActionsRefusal } from '@object-ui/types';
 import { useRecordAriaProps, type AuthoredRecordAria } from './recordComponentAria';
 import { recordBindingBlock } from './recordBinding';
-import { recordActionDispatch } from './recordActionDispatch';
+import { runRecordAction } from './recordActionDispatch';
 
 const splitDesigner = (props: Record<string, any>) => {
   const { 'data-obj-id': id, 'data-obj-type': type, style, ...rest } = props || {};
@@ -140,6 +140,7 @@ const RecordQuickActionsBody: React.FC<RecordQuickActionsRendererProps> = ({
   className,
   ...props
 }) => {
+  const { t } = useObjectTranslation();
   const ctx = useRecordContext();
   const { designer } = splitDesigner(props);
   /**
@@ -326,7 +327,7 @@ const RecordQuickActionsBody: React.FC<RecordQuickActionsRendererProps> = ({
     return (
       <div className={className} {...designer} role="status" aria-live="polite">
         <p className="text-sm text-muted-foreground italic">
-          Insufficient permissions to view quick actions.
+          {t('detail.notPermitted.quickActions', { defaultValue: 'Insufficient permissions to view quick actions.' })}
         </p>
       </div>
     );
@@ -417,7 +418,7 @@ const RecordQuickActionsBody: React.FC<RecordQuickActionsRendererProps> = ({
           label={(action.label as string) || `Action ${idx + 1}`}
           onRun={async () => {
             if (typeof action.onClick === 'function') await action.onClick();
-            else if (action.name) await engine.getRunner().execute(recordActionDispatch(action, ctx?.data, objectName));
+            else if (action.name) await runRecordAction(engine.getRunner(), action, ctx?.data, objectName, ctx?.recordId);
           }}
         />
       ))}

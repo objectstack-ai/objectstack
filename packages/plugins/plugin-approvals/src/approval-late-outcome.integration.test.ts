@@ -76,6 +76,11 @@ const [CLOSES_ON_APPROVED, CLOSES_ON_REJECTED, CLOSES_ON_PAID, CLOSES_ON_ITS_OWN
 ].map(([name, closedStates]) => ({
   ...MEMO, name: name as string, label: name as string, fields: { ...MEMO.fields, approval_status: PAID, other_status: OTHER_STATUS }, closedStates,
 }));
+/** Closes on its outcome, and its amount is in the unit of another field. */
+const PARCEL = {
+  ...INVOICE, name: 'crm_parcel', label: 'Parcel',
+  fields: { ...INVOICE.fields, amount: { ...MEMO.fields.amount, unitConfig: { unitMode: 'record', unitField: 'unit' } }, tare: { ...MEMO.fields.amount, name: 'tare', unitConfig: { unitMode: 'record', unitField: 'unit' } }, unit: text('unit'), note: text('note') },
+};
 
 const edge = (source: string, target: string, label?: string, type?: string) =>
   ({ id: `${source}_${target}`, source, target, ...(label ? { label } : {}), ...(type ? { type } : {}) });
@@ -207,7 +212,7 @@ beforeAll(async () => {
   });
   await driver.connect();
   ql.registerDriver(driver, true);
-  for (const def of [MEMO, INVOICE, LINE, PLAIN_MEMO, PLAIN_INVOICE, CLOSES_ON_APPROVED, CLOSES_ON_REJECTED, CLOSES_ON_PAID, CLOSES_ON_ITS_OWN, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
+  for (const def of [MEMO, INVOICE, LINE, PLAIN_MEMO, PLAIN_INVOICE, CLOSES_ON_APPROVED, CLOSES_ON_REJECTED, CLOSES_ON_PAID, CLOSES_ON_ITS_OWN, PARCEL, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
     ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
   }
   for (const { def, owner } of DIRECTORY) ql.registry.registerObject(def as any, owner);
@@ -648,6 +653,118 @@ describe.each(['crm_invoice', 'crm_invoice_plain'])('a late outcome of an approv
 
       expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 900 });
     });
+  });
+});
+
+/** A parcel of 500 gram, and what the tests do with it. */
+const parcel = async () => {
+  const id = `crm_parcel_${++records}`;
+  await ql.insert('crm_parcel', { id, name: id, amount: 500, tare: 20, unit: 'GRM', note: 'before', organization_id: ORG }, { context: { ...SYS, tenantId: ORG } as any });
+  const write = (values: Record<string, unknown>) => ql.update('crm_parcel', { id, ...values }, { context: SYS });
+  const open = async (flowName: string, values: Record<string, unknown>, since: Record<string, unknown> = {}) => {
+    const previous = await recordOf('crm_parcel', id);
+    await write(values);
+    const saved = await recordOf('crm_parcel', id);
+    if (Object.keys(since).length > 0) await write(since);
+    await automation.execute(flowName, { object: 'crm_parcel', record: saved, previous, userId: 'owner', event: 'update' } as any);
+    await new Promise((r) => setTimeout(r, 3));
+    return requestOf(id, 'pending');
+  };
+  const decide = (request: any, decision: 'approve' | 'reject') => svc.decide(request.id, { decision, actorId: 'ann', comment: 'read' }, as('ann'));
+  const resubmit = async (request: any) => {
+    await svc.resubmit(request.id, { actorId: 'owner' } as any, as('owner'));
+    await new Promise((r) => setTimeout(r, 3));
+  };
+  return { id, write, open, decide, resubmit };
+};
+
+/**
+ * [#46056] A rejection waits for a newer approval, whose end puts back what
+ * both changed: the unit of the rejected number, and a field first changed in
+ * a revise window, go back to values the rejected request's set does not hold.
+ */
+it('a late rejection is written on the number, the unit and the note its restore put back', async () => {
+  const { id, write, open, decide, resubmit } = await parcel();
+  // 500 to 600 gram, and the flow writes it as 0.6 kilogram and a note before its request opens.
+  const older = await open('revisable', { amount: 600 }, { amount: 0.6, unit: 'KGM', note: 'by the flow' });
+  await sendBack(older);
+  const newer = await open('revisable', { name: 'renamed' });
+  await sendBack(newer);
+  await write({ note: 'revised' });
+  await resubmit(older);
+  await withoutDoor(async () => { await decide(await requestOf(id, 'pending'), 'reject'); });
+  await resubmit(newer);
+  expect(await recordOf('crm_parcel', id)).toMatchObject({ amount: 0.6, unit: 'KGM', note: 'revised' });
+
+  await recall(await requestOf(id, 'pending'));
+
+  expect(await recordOf('crm_parcel', id)).toMatchObject({ approval_status: 'rejected', amount: 500, unit: 'GRM', note: 'before', name: id });
+  expect(await marks(id)).not.toContain(true);
+});
+
+it('a late rejection is written on a number its restore put back to a value read in the old unit after the save', async () => {
+  const { id, write, open, decide, resubmit } = await parcel();
+  // Somebody sets the tare to 30 gram before the request opens; the flow converts the record once it was submitted again.
+  const older = await open('slow_on_resubmit', { amount: 600 }, { tare: 30 });
+  await sendBack(older);
+  const newer = await open('revisable', { name: 'renamed' });
+  await sendBack(newer);
+  meanwhile = async () => { await write({ amount: 0.6, tare: 0.03, unit: 'KGM' }); };
+  try { await resubmit(older); } finally { meanwhile = async () => undefined; }
+  await withoutDoor(async () => { await decide(await requestOf(id, 'pending'), 'reject'); });
+  await resubmit(newer);
+
+  await recall(await requestOf(id, 'pending'));
+
+  expect(await recordOf('crm_parcel', id)).toMatchObject({ approval_status: 'rejected', amount: 500, tare: 30, unit: 'GRM', name: id });
+  expect(await marks(id)).not.toContain(true);
+});
+
+it('a late rejection is written on a number put back to a value another approval read in the old unit', async () => {
+  const { id, write, open, decide, resubmit } = await parcel();
+  const older = await open('slow_between', { amount: 600 });
+  let newer: any;
+  // Between its steps somebody sets the tare, which an approval reads that is over by then, and the record is converted.
+  meanwhile = async () => {
+    await write({ tare: 30 });
+    await recall(await open('one_step_keep', { note: 'kept' }));
+    await write({ amount: 0.6, tare: 0.03, unit: 'KGM' });
+    newer = await open('revisable_keep', { name: 'renamed' });
+    await sendBack(newer);
+  };
+  try { await decide(older, 'approve'); } finally { meanwhile = async () => undefined; }
+  await withoutDoor(async () => { await decide(await requestOf(id, 'pending'), 'reject'); });
+  await resubmit(newer);
+
+  await recall(await requestOf(id, 'pending'));
+
+  expect(await recordOf('crm_parcel', id)).toMatchObject({ approval_status: 'rejected', amount: 500, tare: 30, unit: 'GRM', note: 'kept', name: 'renamed' });
+});
+
+describe('a late rejection is not written on half of one state beside half of another', () => {
+  it('a number in kilogram beside the unit gram', async () => {
+    const { id, write, open, decide, resubmit } = await parcel();
+    const older = await open('revisable', { amount: 600 }, { amount: 0.6, unit: 'KGM' });
+    await sendBack(older);
+    const newer = await open('revisable', { name: 'renamed' });
+    await sendBack(newer);
+    await resubmit(older);
+    await withoutDoor(async () => { await decide(await requestOf(id, 'pending'), 'reject'); });
+    await resubmit(newer);
+    // Somebody sets the unit alone.
+    await write({ unit: 'GRM' });
+    await recall(await requestOf(id, 'pending'));
+    expect(await recordOf('crm_parcel', id)).toMatchObject({ approval_status: 'recalled', amount: 0.6, unit: 'GRM' });
+  });
+
+  it('the number from before the save of a newer approval beside the unit its flow wrote', async () => {
+    const { id, write, open, decide } = await parcel();
+    const older = await open('one_step', { note: 'saved' });
+    await withoutDoor(async () => { await decide(older, 'reject'); });
+    const newer = await open('revisable', { amount: 700 }, { amount: 0.7, unit: 'KGM' });
+    await write({ amount: 500 });
+    await recall(newer);
+    expect(await recordOf('crm_parcel', id)).toMatchObject({ approval_status: 'recalled', amount: 500, unit: 'KGM' });
   });
 });
 

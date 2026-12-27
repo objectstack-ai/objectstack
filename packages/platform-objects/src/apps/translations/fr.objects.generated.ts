@@ -132,7 +132,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Source de l’identité",
-        help: "Comment cette identité a été créée — idp_provisioned (JIT par SSO fédéré) ou env_native (inscription locale / utilisateur final de l’application). Géré par le système ; ne pas modifier.",
+        help: "Comment cette identité a été créée : « Provisionné par l’IdP » (JIT par SSO fédéré ou annuaire SCIM), « Compte local » (inscription locale, mot de passe local ou utilisateur final de l’application) ou « En attente de la première connexion SSO » (ajoutée dans un environnement géré, en attente de la première connexion via le fournisseur d’identité de l’organisation hôte). Géré par le système ; ne pas modifier.",
         options: {
           idp_provisioned: "Provisionné par l’IdP",
           env_native: "Compte local",
@@ -191,11 +191,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unité commerciale",
-            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. Vous pouvez laisser les postes vides. Seules les unités où vous pouvez placer des personnes sont listées."
           },
           positions: {
             label: "Postes",
-            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. Les postes exigent aussi une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -830,11 +830,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unité commerciale",
-            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. Vous pouvez laisser les postes vides. Seules les unités où vous pouvez placer des personnes sont listées."
           },
           positions: {
             label: "Postes",
-            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. Les postes exigent aussi une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -950,11 +950,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unité commerciale",
-            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. Vous pouvez laisser les postes vides. Seules les unités où vous pouvez placer des personnes sont listées."
           },
           positions: {
             label: "Postes",
-            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. Les postes exigent aussi une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -1130,11 +1130,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unité commerciale",
-            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. Vous pouvez laisser les postes vides. Seules les unités où vous pouvez placer des personnes sont listées."
           },
           positions: {
             label: "Postes",
-            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. Les postes exigent aussi une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -1292,7 +1292,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Nature",
-        help: "Sert au regroupement et au reporting. Pour une unité de nature « Entreprise », le formulaire contient aussi le profil de l’entreprise : raison sociale, numéro fiscal, adresse, compte bancaire et logo. La nature ne modifie ni la place de l’unité dans l’organisation ni les personnes qu’elle couvre.",
+        help: "Un nouvel enregistrement appartient à une unité de nature « Entreprise », en général la plus proche au-dessus de son propriétaire ; une unité de premier niveau qui a des entreprises sous elle n’est jamais utilisée. Pour une unité de nature « Entreprise », le formulaire contient aussi le profil de l’entreprise : raison sociale, numéro fiscal, adresse, compte bancaire et logo. Les autres natures servent au regroupement et au reporting. La nature ne modifie ni la place de l’unité dans l’organisation ni les personnes qu’elle couvre.",
         options: {
           company: "Entreprise",
           division: "Division",
@@ -1422,7 +1422,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Affectation principale",
-        help: "L’unité commerciale principale de la personne ; chaque personne en a au plus une par organisation. La première unité commerciale rejointe dans l’organisation est la principale. L’activer ici la désactive dans ses autres unités commerciales de cette organisation."
+        help: "L’unité commerciale principale de la personne ; chaque personne en a au plus une par organisation. La première unité commerciale rejointe dans l’organisation est la principale. La suivante rejointe après la fin de la principale le devient aussi. L’activer ici la désactive dans ses autres unités commerciales de cette organisation."
       },
       effective_from: {
         label: "En vigueur depuis le",
@@ -3543,6 +3543,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "Taille (octets)"
       },
+      version_number: {
+        label: "Version",
+        help: "Numéro de version du fichier actuel. Vide tant qu’une deuxième version n’a pas été envoyée."
+      },
       uploaded_by: {
         label: "Téléversé par"
       },
@@ -3872,11 +3876,30 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Nombre d’échecs"
       },
+      failures_in_a_row: {
+        label: "Échecs consécutifs",
+        help: "Exécutions en échec depuis la dernière réussie. Une exécution avec nouvelles tentatives compte une seule fois."
+      },
+      failing_since: {
+        label: "En échec depuis",
+        help: "Début de la première exécution en échec après la dernière réussie. Vide tant que la tâche fonctionne."
+      },
+      failure_notice_at: {
+        label: "Dernier avis d’échec le",
+        help: "Date à laquelle les administrateurs ont été avertis pour la dernière fois que cette tâche continue d’échouer"
+      },
       created_at: {
         label: "Créé le"
       },
       updated_at: {
         label: "Mis à jour le"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Relancer",
+        confirmText: "Relancer {{ record.name }} maintenant ? Sa dernière exécution, du {{ record.last_run_at | datetime }}, n’a pas fait tout son travail. La tâche s’exécute à la date d’aujourd’hui, pas pour le jour de cette exécution. Un flux qui parcourt les enregistrements par date laisse de côté ceux qu’il a déjà traités. Toute autre tâche repart du début et peut donc répéter ce qu’elle avait fait avant l’échec.",
+        successMessage: "{{ result.job }} a démarré. Sa nouvelle exécution figure dans cette liste."
       }
     }
   },
@@ -3927,6 +3950,22 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Créé le"
+      }
+    },
+    _views: {
+      recent: {
+        label: "Récents",
+        emptyState: {
+          title: "Aucune exécution de tâche",
+          message: "Aucune tâche en arrière-plan n’a encore été exécutée."
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Relancer",
+        confirmText: "Relancer {{ record.job_name }} maintenant ? Son exécution du {{ record.started_at | datetime }} n’a pas fait tout son travail. La tâche s’exécute à la date d’aujourd’hui, pas pour le jour de cette exécution. Un flux qui parcourt les enregistrements par date laisse de côté ceux qu’il a déjà traités. Toute autre tâche repart du début et peut donc répéter ce qu’elle avait fait avant l’échec.",
+        successMessage: "{{ result.job }} a démarré. Sa nouvelle exécution figure dans cette liste."
       }
     }
   },
@@ -4053,6 +4092,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "Erreurs"
+      },
+      document_counts: {
+        label: "Documents et lignes",
+        help: "Renseigné quand une importation de documents avec leurs lignes est terminée : nombre de documents et nombre de lignes. Une importation interrompue peut le laisser vide. Les compteurs ci-dessus sont des lignes du fichier"
       },
       write_mode: {
         label: "Mode d’écriture",
@@ -5328,6 +5371,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Source",
         help: "La source telle que les appelants la nomment : NAMESPACE-NAME pour la source d'un paquet, le nom seul sinon."
+      },
+      source_label: {
+        label: "Nom de la source",
+        help: "Le libellé propre à la source, tel que son auteur l'a écrit. Réécrit chaque fois que la source est enregistrée avec un autre libellé."
       },
       package_id: {
         label: "Paquet",

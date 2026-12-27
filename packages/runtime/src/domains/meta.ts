@@ -653,6 +653,10 @@ export function metaItemReadGateSources(
             const t = i18n.t as (key: string, locale: string, params?: Record<string, unknown>) => string;
             return (key, locale, params) => t.call(i18n, key, locale, params);
         },
+        // [#45077] The language a refusal is worded in, an anonymous reader's
+        // included (the guest context carries no locale). A door that parses
+        // `?locale=` itself hands its own reading over this one.
+        requestLocale: (i18n) => metaRequestLocale({ headers: context.request?.headers, query: context.request?.query }, i18n),
     };
 }
 

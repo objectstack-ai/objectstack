@@ -50,6 +50,9 @@
 export { BULK_DATA_EVENT_TYPES, DATA_EVENT_TYPES } from '../api/data-event-types';
 export { isLooseMetadataItem, isPackageLessMetadataItem } from '../api/loose-metadata-item';
 export { DATASET_QUERY_BATCH_MAX_QUERIES } from '../api/dataset-query-batch-limit';
+
+// The most rows one exported file holds, as a value: a list says so when its file holds fewer rows than match (#45725).
+export { EXPORT_MAX_ROWS } from '../api/export-limit';
 export {
   PACKAGE_ADDRESSED_HISTORY_META_TYPES,
   PACKAGE_SLOTTED_METADATA_TYPES,
@@ -93,6 +96,14 @@ export {
   type ControlledByParentMaster,
 } from '../data/controlled-by-parent-master';
 export {
+  commentLine,
+  commentPlainText,
+  readCommentBlocks,
+  readCommentInline,
+  type CommentBlock,
+  type CommentInlineNode,
+} from '../data/comment-text';
+export {
   CONTEXT_TOKENS,
   CONTEXT_TOKEN_SUGGESTIONS,
   isContextToken,
@@ -105,6 +116,7 @@ export {
   type RowCrudPredicates,
 } from '../data/crud-affordances';
 export { CURRENCY_FRACTION_DIGITS } from '../data/currency-fraction-digits';
+export { bucketKeyToCalendarRange, type BucketGranularity } from '../data/date-bucket';
 export { DATE_MACRO_ALIAS_TOKENS, DATE_MACRO_WRAPPED_RE, isDateMacroToken } from '../data/date-macros';
 export {
   DATE_RANGE_PRESETS,
@@ -287,6 +299,7 @@ export { isPublicFormServedField } from '../security/public-form';
 
 // ── shared ──────────────────────────────────────────────────────────────────
 export { EXTERNAL_ERROR_CODES } from '../shared/external-errors';
+export { previousWindow, type PreviousWindow } from '../shared/previous-window';
 export { currencyForLocale } from '../shared/region-currency';
 export { isSnakeCaseIdentifier } from '../shared/snake-case-identifier';
 export { isValueDomainMember } from '../shared/value-domain-membership';
@@ -304,6 +317,7 @@ export {
   FLOW_SCREEN_FIELD_COPY_KEYS,
   TRANSLATABLE_METADATA_TYPES,
   resolveBundleLocale,
+  resolveFlowApprovalGroupLabel,
   resolveFlowApprovalStepLabel,
   resolveFlowScreenFieldOptions,
   resolveLocaleAmong,
@@ -315,6 +329,7 @@ export {
 
 // ── ui ──────────────────────────────────────────────────────────────────────
 export { ACTION_LOCATIONS, PAGE_COMPONENT_ACTION_LOCATIONS, RECORD_QUICK_ACTIONS_LOCATIONS } from '../ui/action-locations';
+export { isBrowserTimeZoneName } from '../ui/action-target-context';
 export { AI_CHAT_COMPONENT_REF } from '../ui/ai-chat-component-ref';
 export { anonymousFormIntakeSlug, formExplicitlyWithdraws, publicFormSlug } from '../ui/anonymous-form-intake';
 export { BULK_CONFIRM_COUNT_ROOT, bulkConfirmTemplateRoots } from '../ui/bulk-confirm-roots';
@@ -334,7 +349,9 @@ export {
   VIEW_FILTER_OPERATORS,
   VIEW_FILTER_LIST_VALUE_OPERATORS,
   VIEW_FILTER_PAIR_VALUE_OPERATORS,
+  VIEW_FILTER_FIELD_COMPARISON_OPERATORS,
   VIEW_FILTER_OPERATOR_ALIASES,
+  isViewFilterFieldReference,
   normalizeFilterOperator,
   type ViewFilterOperator,
 } from '../ui/view-filter-operators';

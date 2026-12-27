@@ -540,12 +540,15 @@ await client.automation.execute('order_approval', { params: { orderId } });
 // Screen flows pause for user input instead of completing. `execute()` returns
 // `{ status: 'paused', runId, screen }`; render the screen, then resume the run
 // with the collected values. A wizard pauses again for each further step.
+// `screenNodeId` names the screen you answer: an answer sent twice is then
+// refused (409 RESUME_IN_PROGRESS) instead of being taken by the next screen.
 const run = await client.automation.execute('convert_lead', { params: { recordId } });
 // `execute` returns `AutomationResult`, on which `runId` and `screen` are
 // OPTIONAL — a run that COMPLETED carries neither — so narrow before resuming.
 if (run.status === 'paused' && run.runId) {
   await client.automation.resume('convert_lead', run.runId, {
     inputs: { account_name: 'Radium Labs' },
+    screenNodeId: run.screen?.nodeId,
   });
 }
 // Re-fetch the pending screen when the client did not launch the run itself
@@ -564,6 +567,12 @@ const res = await client.actions.invoke('crm_lead', 'convert', {
   params: { create_opportunity: true },
 });
 if (!res.success) console.warn(res.error);
+// An action whose target reads `${ctx.browserTimeZone}` needs the person's time
+// zone, which the server cannot know; in a browser:
+await client.actions.invoke('crm_lead', 'plan_visit', {
+  recordId,
+  browserTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+});
 // Global (object-less) actions dispatch to the server's 'global' handler key:
 await client.actions.invokeGlobal('nightly_cleanup', { params: { dryRun: true } });
 
@@ -650,7 +659,11 @@ if (!res.success && res.candidates) {
 ```
 
 On `/automation`, `/actions` and `/meta` the `409` lists the holders in
-`details.candidates`, and the error message names them too.
+`details.candidates`, and the error message names them too. One exception on
+`/meta`: a rollback, a history or a diff that names no package lists only the
+holders it may name. The message counts a disabled package, but
+`details.candidates` leaves it out, so the list can be shorter than the count, or
+empty. `GET /packages` shows which packages are disabled.
 
 **Some addresses have no qualified path, and the SDK refuses them before
 sending.** The server reads the segment after the door in a fixed order (the
@@ -943,7 +956,7 @@ re-arm the run. The shape is `ResumeFailureDetailsSchema` from
 import { ResumeFailureDetailsSchema } from '@objectstack/spec/api';
 
 try {
-  await client.automation.resume('order_approval', runId, { inputs });
+  await client.automation.resume('order_approval', runId, { inputs, screenNodeId: screen.nodeId });
 } catch (err) {
   if (!isApiError(err) || err.code !== 'FLOW_FAILED') throw err;
   const verdict = ResumeFailureDetailsSchema.safeParse(err.details);

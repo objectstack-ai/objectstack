@@ -102,7 +102,7 @@ export const SysBusinessUnitMember = ObjectSchema.create({
     is_primary: Field.boolean({
       label: 'Primary Assignment',
       required: false,
-      description: 'The person\'s main business unit; a person has at most one in each organization. The first business unit a person joins there is the main one. Turning it on here turns it off on their other business units in that organization.',
+      description: 'The person\'s main business unit; a person has at most one in each organization. The first business unit a person joins there is the main one. So is the next one joined after the main one has ended. Turning it on here turns it off on their other business units in that organization.',
       group: 'Assignment',
     }),
 

@@ -18,8 +18,8 @@
  *   2. resolve `connectorSource.connector` to a DECLARED `rest` / `openapi`
  *      instance (`connectors[]`, materialized by this plugin), and its action;
  *   3. watermark: read the position the latest committed run of this mapping
- *      stored (ADR-0153 D2, `./sync-run-ledger.ts`), and send it as the
- *      action's `query[watermark.param]`;
+ *      stored (ADR-0153 D2, `./sync-run-ledger.ts`), and send it, less the
+ *      re-read stretch the mapping states, as the action's `query[watermark.param]`;
  *   4. read the source page by page as `connectorSource.paging` declares
  *      (`./connector-page-read.ts`): each call's input, the watermark and the
  *      paging parameter included, is judged against the action's declared
@@ -61,7 +61,11 @@
  * included, which states that one response is the whole set) and read to the
  * last page. With no `paging` it marks nothing by absence (`unjudged, no
  * paging declared`): a paged endpoint read as one response would mark every
- * row past its first page. An incremental source under `'mark'` with no
+ * row past its first page. Nor does it when the first answer holds nothing at
+ * all at `paging.nextPath` (`unjudged, next page marker not found`): a misspelt
+ * path reads the same. A read from the source's start that ends so is
+ * `degraded` and commits no position, so the next pull reads from the start
+ * again. An incremental source under `'mark'` with no
  * `deletedField` is refused before the call (`delete_policy_unhonourable`).
  *
  * ⛔ Nothing here schedules a pull. A `job` whose `pull` names the mapping
@@ -82,7 +86,7 @@
  * [ADR-0153 D7] Every pull, either source, leaves one `sys_sync_run` row
  * through the ledger the caller hands in (`deps.runs`, `./sync-run-ledger.ts`):
  * opened `running` before the mapping is read, closed `completed`, `degraded`
- * (rows the runner refused) or `failed` (the refusal's `reason` and sentence)
+ * (rows the runner refused, or a next-page marker that was not found) or `failed` (the refusal's `reason` and sentence)
  * when the pull ends, and one log line says how it ended, with its counts.
  * A ledger that cannot open the run refuses the pull before anything is read
  * (`run_record_unavailable`): a pull whose read position cannot be stored
@@ -120,7 +124,8 @@ import {
     UnseenFields,
     type SyncDriftNote,
 } from './source-drift.js';
-import { positionToCommit, startingPosition } from './connector-read-position.js';
+import { positionToCommit, startingPosition, type ConnectorReadStart } from './connector-read-position.js';
+import { stretchOf } from './datasource-window-read.js';
 import { ConnectorPullError, type ConnectorPullRefusalReason } from './pull-refusal.js';
 import { RefusedRows, leftRefusedSentence } from './refused-rows.js';
 import type { HeldLease } from '@objectstack/service-cluster';
@@ -129,11 +134,11 @@ import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { pullDatasourceSource, type DatasourcePullResult } from './datasource-pull.js';
 import { markSyncPullWrite } from '@objectstack/objectql';
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
-import { externalPullTargetRefusal, incrementalSourceDeleteRefusal } from '@objectstack/spec/data';
+import { externalPullTargetRefusal, incrementalSourceDeleteRefusal, rereadStretchRefusal } from '@objectstack/spec/data';
 import { syncSourceOf, syncSourceRowsOf, type OwnSyncRuns } from './sync-source-identity.js';
 import { writesInOrganization } from './sync-organization-wall.js';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
-import { addBatch, emptySummary, targetNotSynced, targetWithoutSyncColumns, type SyncPullDeletes } from './datasource-pull.js';
+import { addBatch, emptySummary, fieldOf, targetNotSynced, targetWithoutSyncColumns, type SyncPullDeletes } from './datasource-pull.js';
 import {
     SYNC_RUN_OBJECT,
     type SyncRunCounts,
@@ -184,7 +189,7 @@ export interface ConnectorPullRegistry extends ConnectorInputSchemaSource {
  * own); `undefined` names the one instance of the name, or none when several
  * packages declare it.
  */
-function declaredOutputSchema(registry: ConnectorPullRegistry, connector: string, action: string, packageId: string | null | undefined): unknown {
+export function declaredOutputSchema(registry: ConnectorPullRegistry, connector: string, action: string, packageId: string | null | undefined): unknown {
     const instances = registry.getConnectorDescriptors()
         .filter((d) => d.name === connector && (packageId === undefined || (d.packageId ?? null) === packageId));
     return instances.length === 1 ? instances[0].actions.find((a) => a.key === action)?.outputSchema : undefined;
@@ -290,6 +295,12 @@ export interface SyncRunHandle {
     mergeOpenRefused(): Promise<void>;
     /** Whether the run stored a position. */
     readonly committed: boolean;
+    /**
+     * [ADR-0153 D2, D3] The `paging.nextPath` a read from the source's start
+     * found nothing at, on a first page that carried records: the source may
+     * hold more, so the run ends `degraded`.
+     */
+    markerMissingAt?: string;
 }
 
 export interface ConnectorPullOptions {
@@ -341,7 +352,8 @@ export interface ConnectorSourcePullOutcome {
     /**
      * The incremental half, when `connectorSource.watermark` is declared:
      * `from` is the starting point sent as `query[param]`, the position the
-     * latest committed run of this mapping stored, or `undefined` when none is
+     * latest committed run of this mapping stored less the re-read stretch
+     * (`rereadSeconds` / `rereadAmount`), or `undefined` when none is
      * stored and the pull reads the full set; `committed` is the position this
      * run stored after its last page, absent when it stored none.
      */
@@ -557,7 +569,7 @@ async function pullHeld(
     // pull reads to its end without refusing it.
     const left = run.refused.left;
     if (left) result.openRefused = left;
-    const status = Number(result.summary?.errors ?? 0) > 0 || left ? 'degraded' : 'completed';
+    const status = Number(result.summary?.errors ?? 0) > 0 || left || run.markerMissingAt !== undefined ? 'degraded' : 'completed';
     const counts = countsOf(result);
     const deletes = result.deletes;
     if (deps.runs && run.id) {
@@ -593,6 +605,7 @@ async function pullHeld(
         + `; source columns ${result.drift}`
         + (committed !== undefined ? `; read position committed at ${String(committed)}` : '')
         + (run.id ? ` (${SYNC_RUN_OBJECT} ${run.id})` : '')
+        + (run.markerMissingAt !== undefined ? `. No next-page marker at paging.nextPath "${run.markerMissingAt}"` : '')
         + (left ? `. ${leftRefusedSentence(left)}` : ''),
         { mapping: opts.mapping, status, ...counts, ...(run.id ? { syncRunId: run.id } : {}) },
     );
@@ -1000,67 +1013,12 @@ async function pullOnce(
     const objectName = artifact.targetObject;
 
     // 2. The connector: a DECLARED rest/openapi instance, and its action.
-    //
-    // [ADR-0150 D9, #31699] `connectorSource.connector` is a bare name the
-    // mapping writes, so it resolves from the package that holds the mapping
-    // (a mapping no package holds: as a caller with no package), as a flow's
-    // `connector_action` resolves from the flow's package. Two packages may
-    // each declare an instance of one name: the pull reads exactly the
-    // instance the name resolves to, and a name that resolves to no single
-    // instance is refused naming every candidate, never pulled through one.
-    let instancePackage: string | null | undefined;
-    let noInstance = false;
-    if (typeof registry.resolveConnectorInstanceFor === 'function') {
-        const meant = registry.resolveConnectorInstanceFor(connector, holderPackage ?? null);
-        if (meant.status === 'refused') {
-            const refused = new PackageScopedNameRefusedError(meant.refusal);
-            return refuse(
-                refused.code, refused.status, 'connector_name_refused',
-                `Mapping "${mappingName}" pulls from connector "${connector}": ${refused.message}`,
-            );
-        }
-        // `none` reads as not registered below.
-        if (meant.status === 'instance') instancePackage = meant.packageId;
-        else noInstance = true;
-    }
-    const origin = noInstance ? undefined : registry.getConnectorOrigin(connector, instancePackage);
-    if (origin === undefined) {
-        return refuse(
-            'VALIDATION_ERROR', 400, 'connector_not_registered',
-            `Mapping "${mappingName}" pulls from connector "${connector}", which is not registered; `
-            + 'declare it as a `connectors[]` entry with provider `rest` or `openapi`',
-        );
-    }
-    if (origin !== 'declarative') {
-        return refuse(
-            'VALIDATION_ERROR', 400, 'connector_plugin_origin',
-            `Mapping "${mappingName}" pulls from connector "${connector}", which a plugin registered in code, `
-            + 'not a `connectors[]` entry; a pull reads only a declared rest or openapi instance',
-        );
-    }
-    const degraded = registry.getConnectorDegradedReason(connector, instancePackage);
-    if (degraded !== undefined) {
-        return refuse(
-            'SERVICE_UNAVAILABLE', 503, 'connector_degraded',
-            `Mapping "${mappingName}" pulls from connector "${connector}", which is degraded (${degraded}); `
-            + 'nothing was pulled',
-        );
-    }
-    const provider = deps.providerOf(connector, instancePackage);
-    if (provider === undefined || !CONNECTOR_PULL_PROVIDERS.includes(provider)) {
-        return refuse(
-            'VALIDATION_ERROR', 400, 'connector_provider_unsupported',
-            `Mapping "${mappingName}" pulls from connector "${connector}", whose provider is `
-            + `${provider === undefined ? 'unknown' : `"${provider}"`}; a pull reads only a rest or openapi connector`,
-        );
-    }
-    const handler = registry.resolveConnectorAction(connector, action, instancePackage);
-    if (!handler) {
-        return refuse(
-            'VALIDATION_ERROR', 400, 'connector_action_unknown',
-            `Mapping "${mappingName}" calls action "${action}", which connector "${connector}" does not declare`,
-        );
-    }
+    const { handler, provider, instancePackage } = readableConnectorAction(deps, { connector, action, callerPackageId: holderPackage ?? null }, {
+        reads: `Mapping "${mappingName}" pulls from`,
+        calls: `Mapping "${mappingName}" calls`,
+        act: 'a pull',
+        nothing: 'nothing was pulled',
+    }, refuse);
 
     // 3. The write semantics, checked as the import door checks them.
     const writeMode: 'insert' | 'update' | 'upsert' =
@@ -1203,20 +1161,26 @@ async function pullOnce(
     }
     const refusedTarget = refuseUnknownMappingTargets(artifact, objectName, schema);
     if (refusedTarget) return refuseWith(refusedTarget, 'mapping_target_refused');
+    // [ADR-0153 D2] The re-read stretch, judged again for a mapping no build saw.
+    const unmoved = rereadStretchRefusal('connectorSource', source, watermark
+        ? { field: `target field '${watermark.target}'`, type: String(fieldOf(schema, watermark.target)?.type) } : undefined);
+    if (unmoved) return refuse('VALIDATION_ERROR', 400, 'reread_unhonourable', `Mapping "${mappingName}": ${unmoved.message} Nothing was pulled.`);
 
     // 6. [ADR-0153 D2, D7] Where the pull starts: the position the latest
-    //    committed run stored, or the source's start.
+    //    committed run stored, less the re-read stretch, or the source's start.
     const previous = watermark || paging === undefined ? await run.lastCommitted() : undefined;
+    let start: ConnectorReadStart | undefined;
     if (watermark) {
-        watermark.from = startingPosition(previous, { connector, targetObject: objectName, target: watermark.target }, schema);
+        start = startingPosition(previous, { connector, targetObject: objectName, target: watermark.target }, schema, stretchOf(declaredWatermark));
+        watermark.from = start?.from;
         if (previous && watermark.from !== undefined) run.refused.resume(previous.runId, previous.openRefused);
     }
     // [ADR-0153 D2, D3] A full pull with no declared paging may have been
     // answered a first page only: the rows it was not sent stay on the list.
-    if (previous?.openRefused && paging === undefined && watermark?.from === undefined
-        && previous.source === connector && previous.targetObject === objectName) {
-        run.refused.merge(previous.openRefused);
-    }
+    const keepUnsent = (position: SyncRunPosition | undefined): void => {
+        if (position?.openRefused && position.source === connector && position.targetObject === objectName) run.refused.merge(position.openRefused);
+    };
+    if (paging === undefined && watermark?.from === undefined) keepUnsent(previous);
     const inputSchema = findConnectorActionInputSchema(registry, connector, action, instancePackage);
     // [#34151] A first pull holds no starting point, so the watermark parameter
     // is not sent and the judgment above cannot see whether the action
@@ -1241,7 +1205,8 @@ async function pullOnce(
     });
     logger.info(
         `[Automation] connector pull: mapping "${mappingName}" ← ${connector}.${action}`
-        + (watermark ? ` (watermark ${watermark.target} from ${watermark.from === undefined ? 'the start' : String(watermark.from)})` : ''),
+        + (watermark ? ` (watermark ${watermark.target} from ${watermark.from === undefined ? 'the start' : String(watermark.from)}`
+            + `${start && start.from !== start.resumed ? `, a re-read stretch below the committed position ${String(start.resumed)}` : ''})` : ''),
     );
 
     // [ADR-0153 D6] The mapped source fields. A shape the operation declares is
@@ -1392,6 +1357,14 @@ async function pullOnce(
         for await (const page of readPages()) {
             pages = page.number;
             run.progress.read += page.records.length;
+            // A read that starts from a stored position is left as it was: only a
+            // read whose marker was found stores one, and the changes since then
+            // are often one page, on which many sources leave the marker out.
+            if (page.markerMissing && watermark?.from === undefined && run.markerMissingAt === undefined && paging && paging.style !== 'none') {
+                run.markerMissingAt = paging.nextPath;
+                // As with no paging declared: the rows it was not sent stay on the list.
+                keepUnsent(previous ?? await run.lastCommitted());
+            }
             if (unseen.see(page.records)) {
                 if (!keepsPages) {
                     // Every field is there, and the pages before this one were let go: read them again.
@@ -1430,6 +1403,23 @@ async function pullOnce(
         : !judgesRecords ? 'unjudged, incremental pull' : pages === 0 ? 'unjudged, no rows read' : 'judged';
     const pulled = run.progress.read;
     if (pages > 1) logger.info(`[Automation] connector pull: mapping "${mappingName}" read ${pulled} record(s) in ${pages} pages`);
+    if (run.markerMissingAt !== undefined) {
+        logger.warn(
+            `[Automation] connector pull: mapping "${mappingName}" read ${pulled} record(s) from ${connector}.${action}, and the answer holds `
+            + `nothing at paging.nextPath "${run.markerMissingAt}", so the pull could not tell whether the source has more and read no further `
+            + `page. The records it read are written; no row was marked deleted for being absent${watermark ? ', and no read position was stored' : ''}. `
+            + 'Check the path against the source\'s answer: it starts at the action\'s result, so a key of the response body starts with "body.". '
+            + 'If the path is right and the source leaves the key out when everything fits on one page, this ends once an answer holds the key.',
+            { mapping: mappingName, nextPath: run.markerMissingAt, ...(run.id ? { syncRunId: run.id } : {}) },
+        );
+    } else if (paging === undefined && pulled > 0) {
+        logger.warn(
+            `[Automation] connector pull: mapping "${mappingName}" declares no connectorSource.paging, so the pull read one answer of `
+            + `${connector}.${action}, ${pulled} record(s), and cannot tell whether the source has more. Declare how the source pages, or `
+            + "paging: { style: 'none' } when one answer is the whole set.",
+            { mapping: mappingName, ...(run.id ? { syncRunId: run.id } : {}) },
+        );
+    }
 
     // 8. The read reached its end. [ADR-0153 D3] On a full pull of a source
     //    that says when it is complete, mark every row it did not read.
@@ -1439,6 +1429,7 @@ async function pullOnce(
         if (deletePolicy.policy === 'ignore') note = 'ignored';
         else if (declaredWatermark) note = 'by deletedField';
         else if (paging === undefined) note = 'unjudged, no paging declared';
+        else if (run.markerMissingAt !== undefined) note = 'unjudged, next page marker not found';
         else if (!marker.canMarkAbsent()) note = 'unjudged, rows refused';
         else {
             try {
@@ -1461,12 +1452,14 @@ async function pullOnce(
         );
     }
     // 9. [ADR-0153 D2] The one commit, never past the instant the read began on
-    //    a date target. A run that wrote no row, or none above where it started,
-    //    leaves the position where it was.
-    if (watermark && run.id && summary.created + summary.updated > 0) {
+    //    a date target. A run that wrote no row, or none above the position it
+    //    resumed from, leaves that position where it was. Nor does one that found
+    //    no next-page marker store one: a position past records on pages it never
+    //    read would lose them to every later pull, also once the path is corrected.
+    if (watermark && run.id && run.markerMissingAt === undefined && summary.created + summary.updated > 0) {
         const committed = await positionToCommit({
             protocol, context: readContext, environmentId, targetObject: objectName, targetSchema: schema, target: watermark.target,
-            from: watermark.from, writtenBy: stampsProvenance ? run.id : undefined, readBegan: runStartedAt,
+            resumed: start?.resumed, writtenBy: stampsProvenance ? run.id : undefined, readBegan: runStartedAt,
         });
         if (committed !== undefined) {
             await run.commit(committed);
@@ -1486,6 +1479,82 @@ async function pullOnce(
         ...(deletes ? { deletes } : {}),
         drift,
     };
+}
+
+/** What {@link readableConnectorAction} answers: the action of the one instance the name means, ready to be called. */
+export interface ReadableConnectorAction {
+    handler: ConnectorActionHandler;
+    provider: string;
+    /** The instance's package (`null`: of no package); `undefined` where the registry reads by bare name. */
+    instancePackage: string | null | undefined;
+}
+
+/**
+ * The one instance `connector` means for `callerPackageId`, and its `action`,
+ * when a pull can read through it: a DECLARED `rest` / `openapi` instance that
+ * is ready. Anything else is refused, in `words`.
+ *
+ * [ADR-0150 D9, #31699] `connectorSource.connector` is a bare name the mapping
+ * writes, so it resolves from the package that holds the mapping (a mapping no
+ * package holds: as a caller with no package), as a flow's `connector_action`
+ * resolves from the flow's package. Two packages may each declare an instance
+ * of one name: the pull reads exactly the instance the name resolves to, and a
+ * name that resolves to no single instance is refused naming every candidate,
+ * never pulled through one.
+ */
+export function readableConnectorAction(
+    deps: Pick<ConnectorPullDeps, 'registry' | 'providerOf'>,
+    read: { connector: string; action: string; callerPackageId: string | null },
+    words: { reads: string; calls: string; act: string; nothing: string },
+    refuse: (code: string, status: number, reason: ConnectorPullRefusalReason, message: string) => never,
+): ReadableConnectorAction {
+    const { registry } = deps;
+    const { connector, action, callerPackageId } = read;
+    const named = `${words.reads} connector "${connector}"`;
+    let instancePackage: string | null | undefined;
+    let noInstance = false;
+    if (typeof registry.resolveConnectorInstanceFor === 'function') {
+        const meant = registry.resolveConnectorInstanceFor(connector, callerPackageId);
+        if (meant.status === 'refused') {
+            const refused = new PackageScopedNameRefusedError(meant.refusal);
+            return refuse(refused.code, refused.status, 'connector_name_refused', `${named}: ${refused.message}`);
+        }
+        // `none` reads as not registered below.
+        if (meant.status === 'instance') instancePackage = meant.packageId;
+        else noInstance = true;
+    }
+    const origin = noInstance ? undefined : registry.getConnectorOrigin(connector, instancePackage);
+    if (origin === undefined) {
+        return refuse(
+            'VALIDATION_ERROR', 400, 'connector_not_registered',
+            `${named}, which is not registered; declare it as a \`connectors[]\` entry with provider \`rest\` or \`openapi\``,
+        );
+    }
+    if (origin !== 'declarative') {
+        return refuse(
+            'VALIDATION_ERROR', 400, 'connector_plugin_origin',
+            `${named}, which a plugin registered in code, not a \`connectors[]\` entry; ${words.act} reads only a declared rest or openapi instance`,
+        );
+    }
+    const degraded = registry.getConnectorDegradedReason(connector, instancePackage);
+    if (degraded !== undefined) {
+        return refuse('SERVICE_UNAVAILABLE', 503, 'connector_degraded', `${named}, which is degraded (${degraded}); ${words.nothing}`);
+    }
+    const provider = deps.providerOf(connector, instancePackage);
+    if (provider === undefined || !CONNECTOR_PULL_PROVIDERS.includes(provider)) {
+        return refuse(
+            'VALIDATION_ERROR', 400, 'connector_provider_unsupported',
+            `${named}, whose provider is ${provider === undefined ? 'unknown' : `"${provider}"`}; ${words.act} reads only a rest or openapi connector`,
+        );
+    }
+    const handler = registry.resolveConnectorAction(connector, action, instancePackage);
+    if (!handler) {
+        return refuse(
+            'VALIDATION_ERROR', 400, 'connector_action_unknown',
+            `${words.calls} action "${action}", which connector "${connector}" does not declare`,
+        );
+    }
+    return { handler, provider, instancePackage };
 }
 
 /**

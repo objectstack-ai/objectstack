@@ -133,6 +133,17 @@ delegate) and `ConsoleNotificationBanners` (the banners, guarded by
 banners instead of throwing). See the
 [notifications guide](https://objectstack.ai/docs/build-without-code).
 
+## Screen watermark
+
+`ConnectedShell` mounts `<ScreenWatermark />`, so every signed-in route carries
+it and the sign-in page, public forms and shared links do not. It draws what the
+server puts on the session (`session.screenWatermark`, `{ name?, account }`) with
+the browser's date and time, and nothing when the key is absent. Whether the key
+is there is the server's decision (`IScreenWatermarkService` in
+`@objectstack/spec/contracts`); the open edition registers no such service. The
+layer takes no clicks, stays off paper and lies over dialogs and fullscreen
+views. It helps trace a picture of the screen; it is no access control.
+
 ## Read-rate report (environment admin)
 
 `ConsoleShell` also mounts `<ReadRateBanner />`, beside the impersonation
@@ -510,14 +521,19 @@ param renders through the shared form field-widget renderer from
 field type — `select`, `lookup`, `date`, `file`, `image`, `richtext`, `color`,
 … — gets its real widget instead of a text-input fallback (ADR-0059). The pure
 `paramToField()` adapter owns the param → field translation, and a drift test
-pins param support ⊇ form support. `required` validation and `visible` CEL
+pins param support ⊇ form support. A param that borrows a field keeps the
+field's limits and formatting (`min`, `max`, `scale`, `currencyConfig`, …), and
+a value outside `min` / `max` / `minLength` / `maxLength` is marked on Confirm
+with the record form's message. `required` validation and `visible` CEL
 gating are applied by the dialog; file/image uploads use the ambient
 `UploadProvider`, lookup/user pickers the surrounding `SchemaRendererContext`.
 
 A param that declares the spec's `carryOver` (with the `defaultFromRow: true`
-the spec requires beside it) is **shown, never collected**: it renders as a
-collapsed read-only summary with no field widget at all, and its row value is
-submitted verbatim — `serializeParamValues` leaves it untouched even on an
+the spec requires beside it) is **shown, never collected**. It reads as a
+read-only field: the label, the value and a lock, with no control to edit it. A
+lookup shows the record's name; when the reader may not read the record, or its
+read fails, it says so without printing the id. JSON and text over 120
+characters are folded under the label. The row value is submitted verbatim — `serializeParamValues` leaves it untouched even on an
 upload field (objectui#6246). The permission-set Clone action declares it on
 its JSON permission facets, so a clone cannot be hand-edited into granting more
 than its base.
@@ -634,7 +650,7 @@ and value: its menu entry is drawn in the destructive colour and its
 asks. `danger` is the one value taken — every row action is a menu entry, so
 the button styles (`primary`, `secondary`, `ghost`, `link`) would draw nothing
 different. A key an action does not read, or a value it
-cannot use, draws the error panel naming it:
+cannot use, draws the error panel, its developer's line naming the key:
 
 ```json
 {
@@ -761,7 +777,11 @@ colour the letters by the name, on the launcher tiles' palette. Avatars are
 round; `"shape": "square"` on `hero`'s `avatar` draws a square with rounded
 corners instead, for a logo whose corners a circle would cut. A `tile-grid` or
 `avatar-stack` whose `items` hole resolves to anything but a list draws the
-binding's error panel, never the empty state:
+binding's error panel, never the empty state. That panel tells the person using
+the page only that the data could not be read, in the page's language; the line
+naming the key is a `console.warn`, and design and preview surfaces
+(`PreviewModeProvider`) also draw it. The same holds for every `row-table`
+refusal above:
 
 ```json
 {
@@ -908,6 +928,14 @@ behind a pencil, or "View in Studio" behind an eye for a read-only package.
 Beside it, "Design mode" turns on the shell's design mode, which edits the
 app's layout (its menu, header pins and page arrangement) in place; the mode's
 bar carries the same name.
+
+A list's shared view is changed under the mode too (`useSharedViewStaging`):
+"Update view" and the view settings stage it, and the bar's "Save" publishes it
+for everyone. A view of a read-only package is written into that package's
+customization, as a dashboard and a report are (`openItemInPlace`). What is
+stored is the view as its author wrote it with the parts the edit changed
+(`sharedViewBody`), never the translated view on screen: a view whose stored
+body cannot be read is not changed, and its settings say so.
 
 The way back is the 「‹ Back to app」 link at the left end of Studio's top bar
 (`StudioBackToApp`), followed by the app's name and the "Studio" mark. Entered

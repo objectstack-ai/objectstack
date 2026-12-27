@@ -24,6 +24,14 @@
  * A refused statement may have been the second of two. What is left of it is
  * undone by the next request, whose head is then `ROLLBACK TO os_unit`.
  *
+ * # The reads
+ *
+ * A read whose answer the unit has is not sent again (`remote-unit-reads.ts`).
+ * It still waits for its turn, and a unit that is over still refuses it.
+ * [#45880] The reads whose answers a write changes are asked again behind it, in
+ * its request. They are the unit's own: the database refusing one refuses
+ * nothing the caller asked for, so the request is then sent without them.
+ *
  * # Nested parts
  *
  * {@link ShortTransaction.transaction} is the form `runInSavepoint` looks for.
@@ -47,6 +55,7 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { asSingleStatementError, failedStatementIndex } from './remote-batch-error.js';
 import { isPlainRead, UnitPart } from './remote-unit-parts.js';
 import { MAX_WAITING_UNITS, type RemoteUnitPlace } from './remote-unit-places.js';
+import { SCHEMA_QUESTION, UnitReads, type ReadBehind } from './remote-unit-reads.js';
 import { rowsOf, SaveAlreadyStoredError, settle, SETTLE_MS, type ReceiptReading, type WriteReceipt } from './remote-unit-receipt.js';
 
 /** How long a unit may hold the write lock. `maxHoldMs` can only lower it. */
@@ -67,6 +76,30 @@ export interface ShortTransactionOptions {
   maxHoldMs?: number;
 }
 
+/** What one short transaction cost the database, for the host's log. No data of the save. */
+export interface ShortTransactionReading {
+  /** From its first request until the database's first answer, or until it gave up. */
+  waitedMs: number;
+  /**
+   * How long it held the write lock: from the database's first answer until the
+   * driver ended it. 0 when it had no answer. Without the ROLLBACK, and without
+   * the time a lost answer to COMMIT was looked for.
+   */
+  heldMs: number;
+  /**
+   * What was sent for its caller, COMMIT included, and no read that was answered
+   * without asking the database. One that ended while it waited for its turn
+   * counts 1, though nothing had reached the database.
+   */
+  requests: number;
+  /**
+   * `rolled-back`: its caller gave it up, or a statement or its COMMIT was
+   * refused or did not run. Any other word but `committed` is the
+   * {@link RemoteUnitReason} for which it ended before its caller was done.
+   */
+  outcome: 'committed' | 'rolled-back' | RemoteUnitReason;
+}
+
 /** The handle of a short transaction, or of a part of one. It travels in `options.transaction`. */
 export interface ShortTransaction {
   /** Run `body` in a part of its own: kept when `body` succeeds, undone when it throws. */
@@ -77,6 +110,11 @@ export interface ShortTransaction {
    * code made of the refused statement, this is the answer to the save.
    */
   readonly endedEarly?: Error;
+  /**
+   * [#46215] Can a write that was sent in the whole, by whatever path, have
+   * reached `table`? True as well where that cannot be told.
+   */
+  mayHaveWritten(table: string): boolean;
 }
 
 /**
@@ -141,6 +179,8 @@ export interface RemoteUnitHost {
   onHandle(handle: ShortTransaction, unit: RemoteUnit): void;
   /** Called once, when the unit has ended. */
   onEnd(): void;
+  /** Called once, when it is known how the unit ended. Not for one that sent nothing. */
+  onReading?(reading: ShortTransactionReading): void;
 }
 
 /** A caller whose request waits in the queue or at the database. */
@@ -160,7 +200,7 @@ type Release = 'rollback' | 'close' | 'rollback-when-answered' | 'close-when-ans
 type PartStep = readonly ['open' | 'keep' | 'undo', string];
 
 /** Whether a statement is one of the steps a unit puts in front of a caller's statement. */
-export const isUnitStep = (sql: string): boolean => /^(?:SAVEPOINT|RELEASE|ROLLBACK TO) os_(?:unit|part_\d+)$/.test(sql);
+export const isUnitStep = (sql: string): boolean => sql === SCHEMA_QUESTION || /^(?:SAVEPOINT|RELEASE|ROLLBACK TO) os_(?:unit|part_\d+)$/.test(sql);
 
 const NOTHING_STORED = 'Nothing of it was stored.';
 
@@ -174,6 +214,8 @@ export class RemoteUnit {
   /** A part was undone over a write of other code that it had let in. */
   private lost = false;
   private partCount = 0;
+  /** What it has read: only its own writes can change that while it holds the lock. */
+  private readonly reads = new UnitReads();
 
   private stream: RemoteUnitStream | undefined;
   private place: RemoteUnitPlace | undefined;
@@ -199,7 +241,9 @@ export class RemoteUnit {
   private readonly maxWaitMs: number | undefined;
   private readonly maxHoldMs: number;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private askedAt = 0;
   private heldSince = 0;
+  private endedAt = 0;
   private requests = 0;
 
   constructor(private readonly host: RemoteUnitHost, options: ShortTransactionOptions = {}, private readonly receipt?: WriteReceipt) {
@@ -249,6 +293,7 @@ export class RemoteUnit {
   private async request(handle: object, statements: InStatement[]): Promise<ResultSet[]> {
     const part = this.parts.get(handle)!;
     const inside = part.inside();
+    this.reads.writing(statements);
     for (;;) {
       const answer = await this.inTurn(false, async (waiting) => {
         if (!part.open) throw new RemoteUnitError('ended', `This part of the short transaction is over, so the statement was not sent.`);
@@ -266,9 +311,34 @@ export class RemoteUnit {
     if (!statements.every(isPlainRead)) for (const at of around) if (!inside.has(at)) at.tookIn = true;
     for (const at of around) at.began();
     try {
-      return await this.send(waiting, this.head(), statements);
+      const known = this.reads.recall(statements);
+      if (known) return known;
+      const wide = this.reads.wider(statements);
+      if (wide) {
+        const [answer] = await this.send(waiting, this.head(), [wide]);
+        this.reads.took([wide], [answer!]);
+        const own = this.reads.narrowed(statements[0]!, wide, answer!);
+        if (own) return [own];
+        // Not what its ids promised, so it is asked as it is.
+      }
+      const behind = this.reads.behind(statements);
+      const results = await this.sendWithReads(waiting, statements, behind);
+      this.reads.took(statements, results, behind.slice(0, results.length - statements.length));
+      return results.slice(0, statements.length);
     } finally {
       for (const at of around) at.answered();
+    }
+  }
+
+  private async sendWithReads(waiting: Waiting, statements: InStatement[], behind: ReadBehind[]): Promise<ResultSet[]> {
+    try {
+      return await this.send(waiting, this.head(), [...statements, ...behind.map(({ statement }) => statement)]);
+    } catch (error) {
+      const refused = (error as { statementIndex?: unknown } | null | undefined)?.statementIndex;
+      if (this.end || typeof refused !== 'number' || refused < statements.length) throw error;
+      // The next head undoes the statements that ran before the refused read, and they run once more.
+      this.waiting.add(waiting);
+      return this.send(waiting, this.head(), statements);
     }
   }
 
@@ -300,12 +370,14 @@ export class RemoteUnit {
       }, this.maxWaitMs)
       : undefined;
     waiting.sent = true;
+    if (this.requests === 0) this.askedAt = Date.now();
     this.requests += 1;
     try {
       if (!this.stream) await this.myTurn();
       const stream = (this.stream ??= await this.host.open());
       if (this.end) throw this.end;
       const results = await stream.batch([...head, ...statements]);
+      if (!this.started) this.reads.schemaAnswered(results[0]!);
       this.answered(false);
       return results.slice(head.length);
     } catch (error) {
@@ -315,6 +387,7 @@ export class RemoteUnit {
       const index = failedStatementIndex(error);
       if (index !== undefined && index >= head.length) {
         this.answered(true);
+        this.reads.forgetAll();
         throw withStatementIndex(error, index - head.length);
       }
       if (waiting.commit) throw error;
@@ -363,7 +436,8 @@ export class RemoteUnit {
   /** The steps before the statement of the next request, or before COMMIT. */
   private head(commit = false): string[] {
     if (this.started && this.refused && this.steps.length === 0 && !commit) return ['ROLLBACK TO os_unit'];
-    const head: string[] = [];
+    // [#32500] The first request also asks what a write can reach (`remote-unit-reads.ts`).
+    const head: string[] = this.started ? [] : [SCHEMA_QUESTION];
     if (this.started) {
       if (this.refused) head.push('ROLLBACK TO os_unit');
       head.push('RELEASE os_unit');
@@ -381,7 +455,7 @@ export class RemoteUnit {
 
   private handleOf(part: UnitPart): ShortTransaction {
     const early = (): Error | undefined => this.early;
-    const handle: ShortTransaction = { transaction: (body) => this.runPart(part, body), get endedEarly() { return early(); } };
+    const handle: ShortTransaction = { transaction: (body) => this.runPart(part, body), get endedEarly() { return early(); }, mayHaveWritten: (table) => this.reads.mayHaveWritten(table) };
     this.parts.set(handle, part);
     this.host.onHandle(handle, this);
     return handle;
@@ -427,7 +501,10 @@ export class RemoteUnit {
         inner.open = false;
         inner.over();
       }
-      if (step === 'undo' && part.tookIn) this.lost = true;
+      if (step === 'undo') {
+        this.reads.forgetAll();
+        if (part.tookIn) this.lost = true;
+      }
       const at = this.steps.findIndex(([kind, name]) => kind === 'open' && name === part.name);
       // Its opening has not been sent, so nothing was sent in it: the database never hears of it.
       if (at >= 0) this.steps.splice(at);
@@ -491,6 +568,7 @@ export class RemoteUnit {
     else if (reading) this.end = new RemoteUnitError('ended', `The answer to COMMIT was lost, and the database had not run it. ${NOTHING_STORED}`);
     this.settling = false;
     this.leaveLine();
+    this.tellReading();
     const outcome = this.committed ? 'was stored' : reading ? 'was not stored' : `is not known after ${SETTLE_MS} ms`;
     this.host.warn(`[TursoDriver] The answer to the COMMIT of a short transaction was lost. The receipt was asked: the save ${outcome}.`);
     if (this.committed) return;
@@ -570,14 +648,21 @@ export class RemoteUnit {
 
   /** {@link finish}, when neither the caller nor a refused statement ended it: see {@link ShortTransaction.endedEarly}. */
   private finishEarly(...how: Parameters<RemoteUnit['finish']>): RemoteUnitError {
-    if (!this.end) this.early = this.finish(...how);
+    if (!this.end) {
+      this.endsEarly = true;
+      this.finish(...how);
+    }
     return this.end!;
   }
 
-  private early: RemoteUnitError | undefined;
+  private endsEarly = false;
+  private get early(): RemoteUnitError | undefined {
+    return this.endsEarly ? this.end : undefined;
+  }
 
   private close(end: RemoteUnitError): void {
     this.end = end;
+    this.endedAt = Date.now();
     clearTimeout(this.timer);
     this.settling = end.reason === 'commit-unknown' && this.receipt !== undefined;
     this.endNow();
@@ -590,7 +675,7 @@ export class RemoteUnit {
       // [#44543] Whoever asked for this COMMIT is answered by the receipt.
       if (!(this.settling && waiting.commit && waiting.sent)) waiting.refuse(end);
     }
-    const held = this.started ? Date.now() - this.heldSince : 0;
+    const held = this.started ? this.endedAt - this.heldSince : 0;
     if (held > WARN_HOLD_MS) {
       this.host.warn(
         `[TursoDriver] A short transaction held the database's write lock for ${held} ms in ${this.requests} request(s) and ended as `
@@ -598,6 +683,17 @@ export class RemoteUnit {
       );
     }
     this.host.onEnd();
+    if (!this.settling) this.tellReading();
+  }
+
+  private tellReading(): void {
+    if (this.requests === 0) return;
+    this.host.onReading?.({
+      waitedMs: (this.started ? this.heldSince : this.endedAt) - this.askedAt,
+      heldMs: this.started ? this.endedAt - this.heldSince : 0,
+      requests: this.requests,
+      outcome: this.committed ? 'committed' : (this.end!.reason === 'commit-unknown' ? this.end : this.early)?.reason ?? 'rolled-back',
+    });
   }
 
   /** The next unit of this process may go to the database. */

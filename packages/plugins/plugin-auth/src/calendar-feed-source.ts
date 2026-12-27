@@ -34,12 +34,24 @@
  * the start field, and at most {@link CALENDAR_FEED_MAX_EVENTS} records are
  * served, earliest first. A record with no start is skipped.
  *
+ * A condition on a field of a related record (`account.industry`) is asked of
+ * the engine in the nested form the calendar on screen asks it in, so the
+ * related record is read as the owner too ({@link comparisonReader}).
+ *
  * The object's field types and name field shape every event, so a read of the
  * object's metadata that FAILED rejects, and the feed door answers its fault;
  * an object the metadata service does not hold is read without them.
  */
 
-import { parseFilterAST } from '@objectstack/spec/data';
+import {
+  canServeApiOperation,
+  isMultiValueField,
+  parseFilterAST,
+  referenceTargetOf,
+  type EnableLike,
+  type ValueShapeFieldDef,
+} from '@objectstack/spec/data';
+import { SystemObjectName } from '@objectstack/spec/system';
 import { resolveThrownHttpError } from '@objectstack/types';
 
 import type { CalendarFeedEvent, CalendarFeedTime } from './calendar-feed-ics.js';
@@ -58,6 +70,15 @@ export type CalendarFeedViewSource = 'package' | 'personal';
 export interface CalendarFeedEngine {
   find(object: string, query: Record<string, unknown>): Promise<unknown>;
   findOne(object: string, query: Record<string, unknown>): Promise<unknown>;
+  /**
+   * The objects as the engine serves them, which is what it reads a filter
+   * by. Optional, because an engine double may have none: every comparison is
+   * then asked as it is written.
+   */
+  readonly registry?: {
+    getObject?(name: string): unknown;
+    isObjectPackageDisabled?(name: string): boolean;
+  };
 }
 
 /** The slice of the metadata service the feed reads views and objects through. */
@@ -272,18 +293,100 @@ export async function resolveCalendarView(input: {
   }, ownerContext);
 }
 
+/** The reference types a condition may follow to a related record, as the list reads one. */
+const RELATED_HEAD_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail']);
+
+/** What the data door judges the related object of a condition as: the condition is read over all its records. */
+const RELATED_CONDITION_OPERATION = 'list';
+
+/** One comparison of a view's rule, as the filter AST holds it. */
+type Comparison = [field: string, operator: string, value: unknown];
+
+/** A comparison as the engine is asked it, or `undefined` when it cannot be served. */
+type ComparisonReader = (comparison: Comparison) => unknown[] | undefined;
+
+/** The object a reference field points at; `undefined` when it names none that can be read. */
+function targetOf(def: unknown): string | undefined {
+  try {
+    return referenceTargetOf(def);
+  } catch {
+    return undefined; // a `reference` that is not a name: no condition can follow the field
+  }
+}
+
+/**
+ * A comparison on the field `def` declares, each part of it put by `leaf`. "Is
+ * any of" on a field that holds several values is membership: the engine
+ * refuses `in` there, and the list asks one `contains` per value.
+ */
+function askOf(def: unknown, operator: string, value: unknown, leaf: (operator: string, value: unknown) => unknown[]): unknown[] {
+  if (operator === 'in' && Array.isArray(value) && value.length > 0 && holdsSeveral(def)) {
+    return ['or', ...value.map((member) => leaf('contains', member))];
+  }
+  return leaf(operator, value);
+}
+
+function holdsSeveral(def: unknown): boolean {
+  return typeof asRecord(def)?.type === 'string' && isMultiValueField(def as ValueShapeFieldDef);
+}
+
+/**
+ * How the feed asks the engine a comparison on `objectName`: in the form the
+ * calendar on screen sends it.
+ *
+ * A saved view names a field of a related record by its path,
+ * `account.industry`, and the engine reads no path. The list sends such a
+ * condition in the nested form, `{ account: { industry: ... } }`, and so does
+ * the feed: the engine then reads the related object as the link's owner, whose
+ * row and field rules hold there as on a direct read. The form is the list's:
+ * one single-valued `lookup` or `master_detail` that does not point at a user,
+ * then one field. The list's own reader (`lowerRelatedConditions`) is in
+ * `@object-ui/core`, which no server package imports.
+ *
+ * `undefined`, so that the whole view is unservable, for a related object the
+ * data door does not list: its package is disabled, or its `enable` block
+ * closes it. The data door refuses the condition then; the engine does not.
+ *
+ * Every other name is asked as written, a dotted one included: it is a key of
+ * the object's own JSON field, or the engine refuses it.
+ */
+function comparisonReader(registry: CalendarFeedEngine['registry'], objectName: string): ComparisonReader {
+  const objectOf = (name: string) => asRecord(registry?.getObject?.(name));
+  const fieldOf = (object: Record<string, any> | undefined, name: string) => {
+    const fields = asRecord(object?.fields);
+    return fields && Object.prototype.hasOwnProperty.call(fields, name) ? asRecord(fields[name]) : undefined;
+  };
+  const listed = objectOf(objectName);
+  return ([name, operator, value]) => {
+    const own = fieldOf(listed, name);
+    const asWritten = () => askOf(own, operator, value, (op, comparand) => [name, op, comparand]);
+    const [lookup, field, ...deeper] = name.split('.');
+    if (own || !lookup || !field || deeper.length > 0) return asWritten();
+    const head = fieldOf(listed, lookup);
+    if (!head || !RELATED_HEAD_TYPES.has(head.type) || holdsSeveral(head)) return asWritten();
+    const target = targetOf(head);
+    if (target === undefined || target === SystemObjectName.USER) return asWritten();
+
+    const related = objectOf(target);
+    if (registry?.isObjectPackageDisabled?.(target) === true) return undefined;
+    if (!canServeApiOperation(related?.enable as EnableLike | undefined, RELATED_CONDITION_OPERATION)) return undefined;
+    return askOf(fieldOf(related, field), operator, value, (op, comparand) => [lookup, '=', parseFilterAST([field, op, comparand])]);
+  };
+}
+
 /**
  * A view filter (the rule array a `ListView.filter` holds: rules ANDed, an
  * `{ or: [...] }` element matching when any of its rules does) as the AST the
- * data engine reads. `undefined` for an element the feed cannot read, which
- * makes the whole view unservable rather than wider than its author wrote.
+ * data engine reads, each rule's comparison as `ask` puts it. `undefined` for
+ * an element the feed cannot read, which makes the whole view unservable rather
+ * than wider than its author wrote.
  */
-export function viewFilterToAst(filter: unknown): unknown[] | undefined {
+export function viewFilterToAst(filter: unknown, ask: ComparisonReader): unknown[] | undefined {
   if (!Array.isArray(filter)) return undefined;
   const rule = (r: unknown): unknown[] | undefined => {
     const rec = asRecord(r);
     if (!rec || typeof rec.field !== 'string' || typeof rec.operator !== 'string') return undefined;
-    return [rec.field, rec.operator, rec.value ?? null];
+    return ask([rec.field, rec.operator, rec.value ?? null]);
   };
   const out: unknown[] = ['and'];
   for (const element of filter) {
@@ -388,7 +491,7 @@ export async function readCalendarFeedEvents(input: {
 
   let ast: unknown[] = windowAst;
   if (view.filter !== undefined) {
-    const filterAst = viewFilterToAst(view.filter);
+    const filterAst = viewFilterToAst(view.filter, comparisonReader(engine.registry, view.objectName));
     if (!filterAst) return undefined;
     ast = ['and', filterAst, windowAst];
   }

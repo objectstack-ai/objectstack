@@ -47,6 +47,7 @@ vi.mock('sonner', () => ({
 
 import { MetadataCtx } from '@object-ui/react';
 import { RelatedCountStore } from '@object-ui/components';
+import { announceActionWrite } from '@object-ui/core';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
@@ -91,6 +92,9 @@ const ATTACHMENT = { id: 'f1', parent_object: OBJECT, parent_id: 'c1', file_id: 
 
 interface Answers {
   activity?: unknown;
+  comments?: Array<typeof COMMENT>;
+  attachments?: Array<typeof ATTACHMENT>;
+  recordName?: string;
 }
 
 interface Held { method: string; path: string; body: any; released: boolean; release: () => void }
@@ -104,7 +108,7 @@ function pageAnswer(id: string, body: any, answers: Answers) {
     data: {
       object: OBJECT,
       id,
-      record: { id, name: `Contact ${id}`, account: 'a1' },
+      record: { id, name: answers.recordName ?? `Contact ${id}`, account: 'a1' },
       related: (body.related ?? []).map((r: any) => ({
         object: r.object,
         field: r.field,
@@ -119,9 +123,9 @@ function pageAnswer(id: string, body: any, answers: Answers) {
       ...(body.fieldAccess ? { fieldAccess: { object: OBJECT, recordId: id, readable: ['name', 'account'], editable: ['name'], writable: true } } : {}),
       ...(body.explain ? { explain: Object.fromEntries(body.explain.map((op: string) => [op, { allowed: true, record: { recordId: id, visible: true } }])) } : {}),
       ...(body.approvals ? { approvals: { requests: [], lock: { locked: false } } } : {}),
-      ...(body.discussion ? { discussion: { comments: [COMMENT], reactions: { records: [] } } } : {}),
+      ...(body.discussion ? { discussion: { comments: answers.comments ?? [COMMENT], reactions: { records: [] } } } : {}),
       ...(body.activity ? { activity: answers.activity ?? { total: 1, records: [ACTIVITY] } } : {}),
-      ...(body.attachments ? { attachments: { total: 3, records: [ATTACHMENT] } } : {}),
+      ...(body.attachments ? { attachments: answers.attachments ? { total: answers.attachments.length, records: answers.attachments } : { total: 3, records: [ATTACHMENT] } } : {}),
     },
   };
 }
@@ -134,6 +138,9 @@ function answerFor(h: Held, answers: Answers): unknown {
   const one = new RegExp(`/api/v1/data/${OBJECT}\\?.*\\["id","=","([^"]+)"\\]`).exec(h.path);
   if (one) return { success: true, data: { records: [{ id: one[1], name: `Contact ${one[1]}`, account: 'a1' }], total: 1 } };
   if (h.path.startsWith('/api/v1/data/sys_user?')) return { success: true, data: { records: [{ id: 'u9', name: 'Una Owner' }], total: 1 } };
+  if (h.path.startsWith('/api/v1/data/sys_attachment?') && answers.attachments) {
+    return { success: true, data: { records: answers.attachments, total: answers.attachments.length } };
+  }
   return { success: true, data: { records: [], total: 0 } };
 }
 
@@ -307,4 +314,114 @@ describe('objectstack#28470 — one record open is one request', () => {
   // objectstack#35596 retired the bare-id ablation, and objectstack#35890 the
   // rail itself: no surface on the page's open resolves a related row's owner
   // to probe for.
+});
+
+/**
+ * objectstack#45464 — the assistant's turn wrote a comment, an activity entry or
+ * an attachment, and left the record itself as it was. They come with the one
+ * request the page sends after a turn, and only what differs is drawn again.
+ */
+describe("objectstack#45464 — the record's streams after the assistant's turn", () => {
+  const REPLY = { ...COMMENT, id: 'cm2', author_name: 'Assistant', body: 'the price is agreed', created_at: '2026-10-03T10:00:00.000Z' };
+  const CALL = { ...ACTIVITY, id: 'ac2', summary: 'logged a call', timestamp: '2026-10-03T10:00:00.000Z' };
+  const QUOTE = { ...ATTACHMENT, id: 'f2', file_id: 'file-2', file_name: 'quote.pdf', created_at: '2026-10-03T10:00:00.000Z' };
+
+  /** The turn is over; the data requests it caused. */
+  async function turnOver(held: Held[]) {
+    const before = held.length;
+    await act(async () => announceActionWrite({ reread: true }));
+    await settle(held);
+    return held.slice(before).filter((h) => !isMeta(h));
+  }
+  const attachmentCount = () => RelatedCountStore.get('sys_attachment', recordAttachmentsCountField(OBJECT), 'c1');
+  async function openTab(container: HTMLElement, held: Held[], id: string) {
+    const tab = container.querySelector(`[role="tab"][data-record-tab="${id}"]`) as HTMLElement;
+    await act(async () => { fireEvent.click(tab); });
+    await settle(held);
+    return container.querySelector(`[data-related-enlarged="${id}"]`) as HTMLElement;
+  }
+
+  it('the comment panel shows the added, the changed and the removed comment, from the one request', async () => {
+    const answers: Answers = { comments: [COMMENT, { ...COMMENT, id: 'cm0', body: 'to be removed' }] };
+    const { held, open } = await boot(answers);
+    const view = open();
+    await settle(held);
+    const panel = await openComments(view.container, held);
+    expect(panel.textContent).toContain('to be removed');
+    answers.comments = [{ ...COMMENT, body: 'hello, edited' }, REPLY];
+    const asked = await turnOver(held);
+    expect(panel.textContent).toContain('the price is agreed');
+    expect(panel.textContent).toContain('hello, edited');
+    expect(panel.textContent).not.toContain('to be removed');
+    expect(asked.map((h) => h.path)).toEqual([`/api/v1/data/${OBJECT}/c1/page`]);
+    // The turn that removes the last one.
+    answers.comments = [];
+    await turnOver(held);
+    expect(panel.textContent).not.toContain('the price is agreed');
+  });
+
+  it('the activity shows the added entry, from the one request', async () => {
+    const answers: Answers = {};
+    const { held, open } = await boot(answers);
+    const view = open();
+    await settle(held);
+    const stream = await openTab(view.container, held, 'timeline');
+    expect(stream.textContent).toContain('created the contact');
+    answers.activity = { total: 2, records: [CALL, ACTIVITY] };
+    const asked = await turnOver(held);
+    expect(stream.textContent).toContain('logged a call');
+    expect(asked.map((h) => h.path)).toEqual([`/api/v1/data/${OBJECT}/c1/page`]);
+  });
+
+  it('the attachments show the added file, and their number with the tab closed', async () => {
+    const answers: Answers = { attachments: [ATTACHMENT] };
+    const { held, open } = await boot(answers);
+    const view = open();
+    await settle(held);
+    expect(attachmentCount()).toBe(1);
+    answers.attachments = [QUOTE, ATTACHMENT];
+    const [closed] = await turnOver(held);
+    expect(attachmentCount()).toBe(2);
+    expect(closed.body.attachments).toEqual({ top: 1 });
+
+    const panel = await openTab(view.container, held, 'attachments');
+    expect(panel.textContent).toContain('quote.pdf');
+    answers.attachments = [QUOTE];
+    const asked = await turnOver(held);
+    expect(panel.textContent).not.toContain('contract.pdf');
+    expect(attachmentCount()).toBe(1);
+    expect(asked.map((h) => h.path)).toEqual([`/api/v1/data/${OBJECT}/c1/page`]);
+  });
+
+  it('a turn that changed nothing moves nothing, for the one request', async () => {
+    const { held, open } = await boot({ attachments: [ATTACHMENT] });
+    const view = open();
+    await settle(held);
+    await openTab(view.container, held, 'attachments');
+    await openComments(view.container, held);
+    const moves: MutationRecord[] = [];
+    const watch = new MutationObserver((seen) => moves.push(...seen));
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    const asked = await turnOver(held);
+    watch.disconnect();
+    expect(moves).toEqual([]);
+    expect(asked.map((h) => h.path)).toEqual([`/api/v1/data/${OBJECT}/c1/page`]);
+  });
+
+  it('a turn that changed the record as well shows both, and asks the streams once', async () => {
+    const answers: Answers = { attachments: [ATTACHMENT] };
+    const { held, open } = await boot(answers);
+    const view = open();
+    await settle(held);
+    const panel = await openTab(view.container, held, 'attachments');
+    const comments = await openComments(view.container, held);
+    answers.recordName = 'Contact renamed';
+    answers.comments = [COMMENT, REPLY];
+    answers.attachments = [QUOTE, ATTACHMENT];
+    const asked = await turnOver(held);
+    expect(view.container.textContent).toContain('Contact renamed');
+    expect(comments.textContent).toContain('the price is agreed');
+    expect(panel.textContent).toContain('quote.pdf');
+    expect(asked.filter((h) => h.body?.discussion || h.body?.attachments)).toHaveLength(1);
+  });
 });

@@ -154,7 +154,7 @@ export type { PageHeaderPhoneFace } from './renderers/layout/page-header-phone-c
 // The record's one-row header (objectstack#35593): the host bar's two slots the
 // record header draws into, and the record state's tags and button group.
 export { RecordHeaderBarContext, RecordHeaderStateContext } from './renderers/layout/record-header-bar-context';
-export type { RecordHeaderBar, RecordHeaderGroupParts, RecordHeaderStageParts, RecordHeaderState, RecordHeaderTitle } from './renderers/layout/record-header-bar-context';
+export type { RecordHeaderBar, RecordHeaderGroupParts, RecordHeaderMoreMenu, RecordHeaderStageParts, RecordHeaderState, RecordHeaderTitle } from './renderers/layout/record-header-bar-context';
 // The entries that header draws, reported to the host (objectstack#43809): the
 // console's command palette lists a record page's own actions from it.
 export { useReportDrawnHeaderActions } from './renderers/layout/record-header-drawn-actions';
@@ -172,6 +172,10 @@ export { SuggestedFieldsContext, SuggestedFieldChangesContext } from './renderer
 // the section navigation from them (`@object-ui/plugin-form`).
 export { FormSectionNavContext } from './renderers/form/section-nav-context';
 export type { FormSectionNavItem, FormSectionNavSink } from './renderers/form/section-nav-context';
+// The form's live values slot (objectstack#45389): the master-detail form reads
+// its header as the user has it, for the line grids below it.
+export { FormKeepsInputContext, FormLiveValuesContext } from './renderers/form/live-values-context';
+export type { FormLiveValuesSink } from './renderers/form/live-values-context';
 
 // The form's computed-default slot (objectstack#44589): a create form's host
 // answers what the server would store for the fields left out, and the form
@@ -226,6 +230,9 @@ export {
   type GridCellSelection,
   type GridCellFacts,
   type GridReferenceCells,
+  type GridRangeRefusal,
+  type GridRangeRow,
+  type GridRangeWrite,
 } from './context/gridCellSelection';
 
 // The header that opens the column menu instead of sorting (objectstack#35876):
@@ -233,6 +240,7 @@ export {
 export {
   GridHeaderMenuProvider,
   useGridHeaderMenu,
+  useGridColumnDescription,
 } from './context/gridHeaderMenu';
 
 // Export raw Shadcn UI components

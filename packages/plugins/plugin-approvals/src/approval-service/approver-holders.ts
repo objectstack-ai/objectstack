@@ -14,7 +14,7 @@
 // service's declaration stays the only one.
 
 import {
-  hasPlatformAdminStanding, isUnitMembershipActive, resolveUserAuthzGrants, UNIT_MEMBERSHIP_DATE_COLUMNS,
+  hasPlatformAdminStanding, isUnitMembershipActive, readPrincipalRowsTogether, resolveUserAuthzGrants, UNIT_MEMBERSHIP_DATE_COLUMNS,
 } from '@objectstack/core';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -576,6 +576,9 @@ export class ApproverHolders {
       }
       const members = [...new Set(list.map((r) => String(r?.user_id ?? r?.userId ?? '')).filter(Boolean))];
       const administrators: string[] = [];
+      // Their rows first, one read per object however many members: each
+      // resolution below runs on them inside one inbound request.
+      await readPrincipalRowsTogether(this.engine, members);
       // A few resolutions at a time: each is the full grant resolution an
       // acting request pays, and an organization may have many members.
       for (let at = 0; at < members.length; at += 8) {

@@ -455,6 +455,12 @@ export default defineConfig({
               find: /^@objectstack\/service-datasource$/,
               replacement: path.resolve(__dirname, '../../services/service-datasource/src/index.ts'),
             },
+            // [#45484] `platform-app-object-entry-views.test.ts` reads the Setup
+            // entry and the objects this plugin registers.
+            {
+              find: /^@objectstack\/service-job$/,
+              replacement: path.resolve(__dirname, '../../services/service-job/src/index.ts'),
+            },
             // [#31696] `flow-credential-channel.dogfood.test.ts` builds its channel from this export.
             {
               find: /^@objectstack\/service-automation$/,

@@ -77,7 +77,9 @@
  */
 
 import { collectFromPackageBodies, resolveStackCollection, stackPackageBodies } from '@objectstack/core';
-import { AssembledPackageBodySchema, ObjectStackDefinitionSchema } from '@objectstack/spec';
+import {
+  AssembledPackageBodySchema, ObjectStackDefinitionSchema, deriveViewContainerObject, isAggregatedViewContainer,
+} from '@objectstack/spec';
 
 type Bag = Record<string, unknown>;
 
@@ -144,16 +146,48 @@ export function hasMetadataPlugin(plugins: readonly unknown[]): boolean {
   });
 }
 
+/** What every `createODataDriverPlugin` instance is named, before its datasource's name. */
+const ODATA_DRIVER_PLUGIN_NAME = 'com.objectstack.driver-odata.';
+
+function isODataDriverPlugin(plugin: unknown): boolean {
+  const name = asBag(plugin)?.name;
+  return typeof name === 'string' && name.startsWith(ODATA_DRIVER_PLUGIN_NAME);
+}
+
 /**
- * Does `plugins[]` already provide a storage driver? (`serve.ts` step 2.)
+ * The names of the drivers `createODataDriverPlugin` mounts (the `<name>` of
+ * each `driver.<name>` service). An OData service takes no DDL, so none of them
+ * can hold the platform's own tables: `serve.ts`'s no-storage guard does not
+ * take them for storage.
+ */
+export function odataDriverNames(plugins: readonly unknown[]): ReadonlySet<string> {
+  return new Set(plugins.filter(isODataDriverPlugin)
+    .map((plugin) => (asBag(plugin)?.name as string).slice(ODATA_DRIVER_PLUGIN_NAME.length)));
+}
+
+/**
+ * Does `plugins[]` already provide the DEFAULT store? (`serve.ts` step 2.)
  *
  * A `DefaultDatasourcePlugin` counts (#3826): the standalone stack DECLARES its
  * `default` datasource and connects it at boot through the datasource
  * connection service, so building a storage driver beside it would construct a
  * duplicate pool the engine then discards as already-registered.
+ *
+ * So does every plugin named like a driver, except the OData plugin: beside no
+ * other store it used to count, so the boot built no database, the engine made
+ * the service its default driver, and the platform's own tables were looked up
+ * in it.
+ *
+ * ⛔ A datasource declared `schemaMode: 'external'` on a plugin's driver is not a
+ * reason to leave that plugin out. A stack may keep the platform's tables in
+ * its one custom driver and also read existing tables through it: such a stack
+ * boots, and a second database beside that driver would become the default and
+ * leave its users and records behind. Nothing a driver states about itself
+ * tells the two apart.
  */
-function hasStorageDriverPlugin(plugins: readonly unknown[]): boolean {
+function hasDefaultStorePlugin(plugins: readonly unknown[]): boolean {
   return plugins.some((p) => {
+    if (isODataDriverPlugin(p)) return false;
     const plugin = asBag(p);
     const name = plugin?.name;
     const ctor = (plugin?.constructor as { name?: string } | undefined)?.name;
@@ -191,7 +225,7 @@ export function shouldAutoRegisterObjectQL(stack: unknown, plugins: readonly unk
 
 /** `os serve` step 2 — should this boot auto-register a storage driver? */
 export function shouldAutoRegisterStorageDriver(stack: unknown, plugins: readonly unknown[]): boolean {
-  return declaresObjects(stack) && !hasStorageDriverPlugin(plugins);
+  return declaresObjects(stack) && !hasDefaultStorePlugin(plugins);
 }
 
 /**
@@ -351,11 +385,12 @@ function shapeKeys(schema: unknown, name: string): string[] {
  *
  * A stack whose top level still carries its collections — every stack the
  * platform emits today — is returned UNCHANGED, by identity: the fold only ever
- * fills keys that are absent.
+ * fills keys that are absent. A container then states the binding it left to its
+ * `listViews` ({@link stateViewContainerObjects}).
  */
 export function authoringRuleUnionStack<T extends Bag>(stack: T): T {
   const bodies = stackPackageBodies(stack);
-  if (bodies.length === 0) return stack;
+  if (bodies.length === 0) return stateViewContainerObjects(stack);
 
   let folded: Bag | undefined;
   for (const key of packageOwnedCollectionKeys()) {
@@ -377,9 +412,76 @@ export function authoringRuleUnionStack<T extends Bag>(stack: T): T {
       folded[key] = Object.assign({}, ...records) as Bag;
     }
   }
-  const out = (folded ?? stack) as Bag;
+  const out = stateViewContainerObjects((folded ?? stack) as Bag);
   notePackageLoadOrder(out, bodies);
   return out as T;
+}
+
+/**
+ * The stack with each view container that binds ONLY through its `listViews`
+ * carrying the object they read as its own `object`
+ * (`deriveViewContainerObject`, the boot's own derivation): in the stack's own
+ * `views`, and in the `views` of every entry of `packages[]`.
+ *
+ * The rules read a container's object from the keys an author may write it in,
+ * and `listViews` is not one of them. With it stated, the rules judge the
+ * container as they judge one that writes `object`: `view-ref-nav-view-missing`
+ * knows the object's list views and refuses a menu entry's `viewName` that
+ * names none of them, and `object-reference-unknown` refuses a name no object
+ * carries. ⛔ So it is stated whether or not `objects` declares it: a container
+ * bound to a misspelt name registers without a word at boot and serves its
+ * views to no object. That rule's own ladder admits a platform object.
+ *
+ * `packages[]` is what a rule resolves a name against and never judges, so
+ * there a stated container only makes its lists known: to a package that opens a
+ * list a sibling, or the top level, gives the object, and to the run over the
+ * whole stack where a `views` of the top level's own keeps the bodies' out.
+ *
+ * ONE object stays one object: whatever `stack` holds in two places is stated
+ * once and put back in both. The run over one package hands its body twice, as
+ * `manifest` and as an entry of `packages[]` (`packageBodyAsStack`), and rules
+ * know that run by the two being the same object. The statement carries that
+ * itself, so no caller has to state its parts in one order or another.
+ *
+ * Every other container is passed as written, and a stack with none of these is
+ * returned by identity.
+ *
+ * Exported for the per-package run (`runPerPackageAuthoringRules`), which hands
+ * the rules one package body at a time and never passes through the fold.
+ */
+export function stateViewContainerObjects<T extends Bag>(stack: T): T {
+  // The stated form of each object met, by the object as it was handed in.
+  const forms = new Map<unknown, unknown>();
+  const once = (value: unknown, state: (value: unknown) => unknown): unknown => {
+    if (!forms.has(value)) forms.set(value, state(value));
+    return forms.get(value);
+  };
+  const views = (list: unknown) => mapKeeping(list, (entry) => once(entry, statedContainer));
+  const body = (holder: unknown) => withKey(holder, 'views', once(asBag(holder)?.views, views));
+  const manifest = (holder: unknown) => withKey(holder, 'manifest', once(asBag(holder)?.manifest, body));
+  // The stack's own `views` is read by name, where `normalized-call-sites.test.ts` can see and classify it.
+  const own = withKey(stack, 'views', once(stack.views, views));
+  return withKey(manifest(own), 'packages', mapKeeping(stack.packages, manifest)) as T;
+}
+
+/** `list` with `each` applied to its items: the list itself when it is no array, or when no item changed. */
+function mapKeeping(list: unknown, each: (item: unknown) => unknown): unknown {
+  if (!Array.isArray(list)) return list;
+  const next = list.map((item: unknown) => each(item));
+  return next.some((item, i) => item !== list[i]) ? next : list;
+}
+
+/** `holder` with `key` holding `value`: the holder itself when it holds that value already. */
+function withKey(holder: unknown, key: string, value: unknown): unknown {
+  return asBag(holder)?.[key] === value ? holder : { ...(holder as Bag), [key]: value };
+}
+
+/** One entry of a `views` collection, stating the object it reads only in its `listViews`; any other as written. */
+function statedContainer(entry: unknown): unknown {
+  if (!isAggregatedViewContainer(entry)) return entry;
+  if (deriveViewContainerObject({ ...(entry as Bag), listViews: undefined }) !== undefined) return entry;
+  const object = deriveViewContainerObject(entry);
+  return object ? { ...(entry as Bag), object } : entry;
 }
 
 /**

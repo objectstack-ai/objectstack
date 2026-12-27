@@ -378,6 +378,16 @@ describe('TriggerFlowResponseSchema', () => {
     expect(branched.success && branched.data.data.screen?.progress).toEqual({ nextScreen: 'possible' });
   });
 
+  // #44540 — the zone the console and the submit check read `visibleWhen` in.
+  it('should preserve the time zone a screen is served with', () => {
+    const paused = (screen: Record<string, unknown>) => TriggerFlowResponseSchema.parse({
+      success: true,
+      data: { success: true, status: 'paused', runId: 'run_zone', screen: { nodeId: 's1', fields: [], ...screen } },
+    }).data.screen;
+    expect(paused({ timezone: 'Asia/Shanghai' })?.timezone).toBe('Asia/Shanghai');
+    expect(paused({})).not.toHaveProperty('timezone');
+  });
+
   it('should reject a progress answer outside its closed vocabulary or a step below 1', () => {
     const paused = (progress: unknown) => TriggerFlowResponseSchema.safeParse({
       success: true,
@@ -941,7 +951,9 @@ describe('AutomationApiContracts', () => {
     // purge of one mapping's synced rows (ADR-0153 D4).
     // 10 -> 11: `runPullJob` (`POST /api/v1/automation/_sync-run`), one pull
     // job started outside its schedule (ADR-0153 D7).
-    expect(Object.keys(AutomationApiContracts)).toHaveLength(11);
+    // 11 -> 12: `trialConnectorSource` (`POST /api/v1/automation/_source-trial`),
+    // one test read of a connector source before a mapping is saved (ADR-0153).
+    expect(Object.keys(AutomationApiContracts)).toHaveLength(12);
     expect(AutomationApiContracts).toHaveProperty('cloneFlow');
     expect(AutomationApiContracts).toHaveProperty('listRecordUpdateStarts');
   });
@@ -1069,5 +1081,30 @@ describe('RecordUpdateStarts schemas (#35928)', () => {
       data: { flows: [{ name: 'f', label: 'F', startsApproval: false, condition: 'status == "x"', nodes: [] }] },
     });
     expect(Object.keys(leaked.data.flows[0]).sort()).toEqual(['label', 'name', 'startsApproval']);
+  });
+});
+
+describe('ConnectorSourceTrialRequest — a read, and nothing the caller could make of it otherwise', () => {
+  const read = { package: '_env', connector: 'erp_api', action: 'request' };
+  const refused = (more: object) =>
+    AutomationApiModule.ConnectorSourceTrialRequestSchema.safeParse({ ...read, ...more }).error?.issues.map((issue) => issue.code);
+
+  it('takes the members of a connectorSource the read needs', () => {
+    const whole = {
+      ...read, path: '/orders', query: { status: ['open', 'held'], limit: 50, archived: false }, recordsPath: 'body.results',
+      paging: { style: 'cursor', param: 'after', nextPath: 'body.next' },
+      watermark: { field: 'updated_at', param: 'since', from: '2026-01-02T00:00:00.000Z' },
+    };
+    expect(AutomationApiModule.ConnectorSourceTrialRequestSchema.parse(whole)).toEqual(whole);
+    // On an `openapi` action, the values of its path parameters.
+    expect(refused({ path: { company: 7 } })).toBeUndefined();
+  });
+
+  it.each(['method', 'headers', 'body', 'input', 'organization'])('refuses `%s` as an unknown key', (key) => {
+    expect(refused({ [key]: 'x' })).toEqual(['unrecognized_keys']);
+  });
+
+  it('refuses a time to ask from that is no time', () => {
+    expect(refused({ watermark: { field: 'updated_at', param: 'since', from: 'yesterday' } })).toEqual(['invalid_format']);
   });
 });

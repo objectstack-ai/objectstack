@@ -34,7 +34,7 @@
 
 import * as React from 'react';
 import { cn } from '@object-ui/components';
-import { getRecordDisplayName, isEmptyValue, columnIdentity, isDeadlineSettled, declaresQuantityUnit, withObjectUnitCode } from '@object-ui/core';
+import { getRecordDisplayName, isEmptyValue, nullLabelOf, columnIdentity, isDeadlineSettled, declaresQuantityUnit, withObjectUnitCode } from '@object-ui/core';
 import { usePredicateScope } from '@object-ui/react';
 import { getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
 import { RelatedColumnCell, relatedCellValue, relatedRecordRefused, type RelatedColumnResolver } from '@object-ui/plugin-grid';
@@ -86,7 +86,7 @@ export function ListViewCompactFooter({ destination, count }: { destination: Com
         }}
       >
         {count != null ? t('list.viewAllCount', { count }) : t('list.viewAll')}
-        <span aria-hidden="true">→</span>
+        <span aria-hidden="true" className="rtl:-scale-x-100">→</span>
       </a>
     </div>
   );
@@ -173,7 +173,7 @@ function useListCells({ objectName, objectDef, relatedColumn }: Pick<ListViewCom
     return field;
   };
 
-  const labelFor = (name: string): string => relatedColumn?.(name)?.label ?? String(fieldFor(name).label ?? name);
+  const labelFor = (name: string, own?: string): string => relatedColumn?.(name)?.header(own) ?? (own || String(fieldFor(name).label ?? name));
 
   const cell = (record: Record<string, unknown>, name: string): React.ReactNode => {
     const related = relatedColumn?.(name);
@@ -184,7 +184,8 @@ function useListCells({ objectName, objectDef, relatedColumn }: Pick<ListViewCom
         : <RelatedColumnCell face={related} row={record} />;
     }
     const value = record[name];
-    if (isEmptyValue(value)) return null;
+    // A `null` whose field has a word for it reads the word, through its cell.
+    if (isEmptyValue(value) && nullLabelOf(value, objectDef?.fields?.[name]) === undefined) return null;
     // A unit reads by its name, also where a quantity of this object points at
     // the field (ADR-0158); the row says whose unit it is and holds the code of
     // a quantity beside it.
@@ -225,7 +226,7 @@ export function ListViewCompactRows({ rows, fields, objectName, objectDef, relat
               <button
                 type="button"
                 className={cn(
-                  'flex w-full min-w-0 flex-col items-start gap-0.5 px-3 py-2 text-left',
+                  'flex w-full min-w-0 flex-col items-start gap-0.5 px-3 py-2 text-start',
                   'hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none',
                 )}
                 onClick={(e) => {
@@ -303,7 +304,7 @@ export function ListViewCappedRows({ rows, fields, objectName, objectDef, relate
   const headerFor = ({ name, entry }: { name: string; entry: unknown }): string => {
     const own = entry && typeof entry === 'object' ? (entry as { label?: unknown }).label : undefined;
     const resolved = own != null ? resolveInlineI18nLabel(own as never, displayLocale) : undefined;
-    return typeof resolved === 'string' && resolved.length > 0 ? resolved : labelFor(name);
+    return labelFor(name, typeof resolved === 'string' ? resolved : undefined);
   };
 
   const open = (record: Record<string, unknown>, target: EventTarget) => {
@@ -351,7 +352,7 @@ export function ListViewCappedRows({ rows, fields, objectName, objectDef, relate
                     {c === 0 ? (
                       <button
                         type="button"
-                        className="w-full min-w-0 truncate text-left text-foreground focus-visible:underline focus-visible:outline-none"
+                        className="w-full min-w-0 truncate text-start text-foreground focus-visible:underline focus-visible:outline-none"
                         onClick={(e) => {
                           // The row's own click opens it; this one only stops a second open.
                           e.stopPropagation();

@@ -34,6 +34,8 @@ import { redactPropagatedDriverFault } from '@objectstack/types';
 import { isForOneSave, receiptOfSave, type EngineTransactionInfo, type EngineTransactionOptions, type IDataDriver } from '@objectstack/core';
 import { rollbackFailedRefusal, rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
+import { beginUnit } from './begin-unit.js';
+import { warmContextTimezone } from './context-timezone.js';
 import { beginShortUnit, endedEarly, opensShortUnit } from './short-unit.js';
 import { drainAwaitedRuns, drainBeforeCommit, isDetachedUnitHandle, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
 import { isClosedTrioHandle } from './engine-execute-transactions.js';
@@ -51,6 +53,8 @@ export interface TransactionsSectionHost {
   datasourceNameOf: ObjectQL['datasourceNameOf'];
   readonly defaultDriver: ObjectQL['defaultDriver'];
   readonly drivers: ObjectQL['drivers'];
+  /** The engine itself: a moved body reads `this.facade` where the method read a bare `this` (#30020). */
+  readonly facade: ObjectQL;
   newTransactionScope: ObjectQL['newTransactionScope'];
   readonly openedUnits: ObjectQL['openedUnits'];
   runOpenedUnit: ObjectQL['runOpenedUnit'];
@@ -65,7 +69,7 @@ export class TransactionsSectionFacet {
    * [#44542] Called for one save (`saveUnitOf`, `@objectstack/core`), a driver that has
    * only short transactions opens one.
    */
-  static async transaction<T>(this: Pick<TransactionsSectionHost, 'defaultDriver' | 'drivers' | 'runOpenedUnit' | 'txStore' | 'warnTransactionUnsupported'>, callback: (trxCtx: any, info: EngineTransactionInfo) => Promise<T>, baseContext?: any, opts?: EngineTransactionOptions): Promise<T> {
+  static async transaction<T>(this: Pick<TransactionsSectionHost, 'defaultDriver' | 'drivers' | 'facade' | 'runOpenedUnit' | 'txStore' | 'warnTransactionUnsupported'>, callback: (trxCtx: any, info: EngineTransactionInfo) => Promise<T>, baseContext?: any, opts?: EngineTransactionOptions): Promise<T> {
     // ADR-0067 D2 — JOIN an already-open ambient transaction instead of
     // opening a nested driver transaction. A nested begin would acquire a
     // second connection (a deadlock on single-connection pools like the
@@ -108,7 +112,9 @@ export class TransactionsSectionFacet {
       // rollback the callback may promise on the strength of it.
       return callback(baseContext, { owned: false });
     }
-    const trx = shortUnit ? await beginShortUnit(drv, receiptOfSave(opts)) : await drv.beginTransaction();
+    // [#46215] Read before the lock is held, not under it.
+    if (shortUnit) await warmContextTimezone(this.facade, baseContext);
+    const trx = shortUnit ? await beginShortUnit(drv, receiptOfSave(opts)) : await beginUnit(drv);
     const trxCtx = { ...(baseContext ?? {}), transaction: trx };
     // [#33760] The `async` after-hooks dispatched in this unit wait here for its outcome.
     const commitQueue = newUnitCommitQueue();
@@ -143,7 +149,7 @@ export class TransactionsSectionFacet {
       throw redactPropagatedDriverFault(rollbackFailed ? rollbackFailedRefusal(cause) : rolledBackRefusal(cause));
     }
     // Outside the `try`: the unit has committed, and nothing a waiting run
-    // does may reach the rollback path. Each run is started, never awaited,
+    // does may reach the rollback path. Each run is released, never awaited,
     // but for the ones the unit's owner owes a wait (#42804): those run now,
     // one by one, with the unit's connection released.
     settleUnitCommitQueue(commitQueue, true);

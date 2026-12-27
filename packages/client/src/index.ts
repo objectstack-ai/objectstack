@@ -166,6 +166,8 @@ import type {
   // [#35928] The record-update preview's request and its payload.
   RecordUpdateStartsRequest,
   RecordUpdateStartsResponse,
+  ConnectorSourceTrialRequest,
+  ConnectorSourceTrialResponse,
   PurgeSyncedRowsRequest,
   PurgeSyncedRowsResponse,
   RunPullJobRequest,
@@ -388,6 +390,82 @@ export interface ChangeOwnerReport {
   notified: boolean;
   /** One outcome per relationship the request named in `cascade`; absent when it named none. */
   cascade?: ChangeOwnerCascadeOutcome[];
+}
+
+/** [#44086] One company a record can be put in. */
+export interface CompanyOption {
+  id: string;
+  name: string;
+}
+
+/** [#44086] Where `data.moveToCompany` moves the records, and what goes along. */
+export interface MoveToCompanyRequest {
+  companyId: string;
+  /** The detail objects, of those the preview lists, whose records of the same company go along. */
+  details?: string[];
+  /** To go on with details an earlier call left behind: the company they are still in, or `null` for none. */
+  from?: string | null;
+}
+
+/** [#44086] What happened to the records of one detail object. */
+export interface MoveToCompanyDetailOutcome {
+  object: string;
+  /** The detail's reference field to its master. */
+  field: string;
+  updated: number;
+  failed: number;
+  failures: Array<{ id: string; code: string; message: string }>;
+  /** Records of the former company this call did not start. */
+  remaining: number;
+  readFailure?: { code: string; message: string };
+}
+
+/** [#44086] `data.moveToCompany`'s answer, with every record that did not move listed by id. */
+export interface MoveToCompanyReport {
+  object: string;
+  field: string;
+  companyId: string;
+  updated: number;
+  /** Records that were in the company already. */
+  unchanged: number;
+  failed: number;
+  failures: Array<{ id: string; code: string; message: string }>;
+  /** Every record that moved, and the company it was in (`null` for none). */
+  moved: Array<{ id: string; from: string | null }>;
+  /** Absent when the request named no `details`. */
+  details?: MoveToCompanyDetailOutcome[];
+}
+
+/** [#44086] What one detail object of the previewed records holds. */
+export interface MoveToCompanyDetailPreview {
+  object: string;
+  label: string;
+  field: string;
+  /** Records in the same company as their master, per company the previewed records are in: these can go along. */
+  byCompany: Array<{ companyId: string | null; count: number }>;
+  /** Records without a company under a master that has one; they stay as they are. */
+  none: number;
+  /** Records of another company than their master's; they stay as they are. */
+  other: number;
+  /** The objects under this one, whose records go along by the same rule. */
+  below: Array<{ object: string; label: string }>;
+}
+
+/** [#44086] `data.previewMoveToCompany`'s answer. */
+export interface MoveToCompanyPreview {
+  object: string;
+  companies: CompanyOption[];
+  /** The records by the company they are in now. */
+  records: Array<{ companyId: string | null; count: number }>;
+  /** Ids the caller's read did not answer. */
+  unavailable: number;
+  details: MoveToCompanyDetailPreview[];
+}
+
+/** [#44086] `data.defaultCompany`'s answer. */
+export interface DefaultCompany {
+  companyId: string | null;
+  companies: CompanyOption[];
 }
 
 /**
@@ -6852,6 +6930,23 @@ export class ObjectStackClient {
       },
 
       /**
+       * Test one read of a connector source before a mapping is saved, in your
+       * current organization — `POST /automation/_source-trial`. Needs
+       * `manage_metadata` and `setup.write`. The source is sent reads only, at
+       * most three, and nothing is written. Resolves whenever the source was
+       * asked: `outcome` says how it answered, and `paging.state` whether a
+       * sync could read every page. Throws only when it was not asked.
+       */
+      trialConnectorSource: async (request: ConnectorSourceTrialRequest): Promise<ConnectorSourceTrialResponse['data']> => {
+          const route = this.getRoute('automation');
+          const res = await this.fetch(`${this.baseUrl}${route}/_source-trial`, {
+              method: 'POST',
+              body: JSON.stringify(request),
+          });
+          return this.unwrapResponse(res);
+      },
+
+      /**
        * [ADR-0153 D4] Remove the rows one mapping wrote into a `synced`
        * object, in your current organization — `POST /automation/_sync-purge`.
        * Needs `setup.write`. The rows are removed for good: nothing undoes a
@@ -7074,6 +7169,14 @@ export class ObjectStackClient {
        * terminal `AutomationResult`. Without this method a paused run can only
        * be finished by hand-rolling the HTTP call (#3528).
        *
+       * **Name the screen you answer:** `{ inputs, screenNodeId: screen.nodeId }`.
+       * An answer sent twice (a repeated click, a retry after a lost response)
+       * is then refused **409** `RESUME_IN_PROGRESS` once the run has moved on.
+       * Without it the second one is taken as the answer to the next screen.
+       * This client keeps no screen between calls, so it cannot add the id
+       * itself. A server older than this member refuses it as an unknown key
+       * (**400** `VALIDATION_FAILED`) and leaves the run paused.
+       *
        * **Not the door for an approval (#3801).** A run parked on an
        * `approval` node — directly, or as the child of a `subflow` pause — is
        * resumable only through the approvals API
@@ -7090,7 +7193,7 @@ export class ObjectStackClient {
        * layer before any unwrapping — so this promise now **rejects**:
        *
        * ```ts
-       * try { await client.automation.resume(flow, runId, { inputs }); }
+       * try { await client.automation.resume(flow, runId, { inputs, screenNodeId: screen.nodeId }); }
        * catch (err: any) {
        *   err.code;                    // 'FLOW_FAILED'
        *   err.httpStatus;              // 400
@@ -7102,6 +7205,9 @@ export class ObjectStackClient {
        *   err.details?.repairable;     // true exactly when `status` is 'stranded'
        * }
        * ```
+       *
+       * A resume that succeeds without using what was sent (a restored run goes
+       * on with the answers it already had) names it in `unusedAnswer`.
        *
        * **Since #15221 the 400 tells a stranded run from a plain failure.**
        * A resume that consumed the pause and then failed downstream leaves
@@ -7122,7 +7228,8 @@ export class ObjectStackClient {
        * under a live pause) rejects with **404** rather than 400: nothing ran,
        * and the pause is gone for good. The refusals that leave the suspension
        * intact keep their own codes and stay retryable — `INVALID_SIGNAL` /
-       * `INVALID_SCREEN_INPUT` (400), `RESUME_IN_PROGRESS` (409),
+       * `INVALID_SCREEN_INPUT` (400), `RESUME_IN_PROGRESS` (409: another
+       * resume has the run, or it shows another screen than `screenNodeId`),
        * `RESUME_CHILD_PENDING` (409: the run waits on a `map` item run that is
        * still suspended; the message names that run, resume it instead — or
        * whose suspension is gone without a `cancelled` history entry; the
@@ -7139,6 +7246,8 @@ export class ObjectStackClient {
               output?: Record<string, unknown>;
               /** Out-edge to follow, where no out-edge of the step carries a condition. */
               branchLabel?: string;
+              /** The screen `inputs` answer (`screen.nodeId`): refused, changing nothing, when the run shows another. */
+              screenNodeId?: string;
           },
           address?: QualifiedAddressOptions,
       ): Promise<T> => {
@@ -7154,6 +7263,9 @@ export class ObjectStackClient {
        * Fetch the screen a paused run is waiting on — lets a client that did
        * not launch the run (a reload, a different tab, an inbox) render the
        * pending step before calling {@link resume}.
+       *
+       * Rejects with **404** when the run shows no screen. `err.details.readyToContinue`
+       * is `true` when it has every answer it needs: call {@link resume} with no signal.
        */
       getScreen: async <T extends { runId: string; screen: ScreenSpec } = { runId: string; screen: ScreenSpec }>(flowName: string, runId: string, address?: QualifiedAddressOptions): Promise<T> => {
           const route = this.getRoute('automation');
@@ -7180,7 +7292,7 @@ export class ObjectStackClient {
    *
    * The dispatcher accepts the record id either in the URL or in the body;
    * this client always sends it in the body (`{ recordId, params }`), which
-   * both server shapes honor.
+   * both server shapes honor. `opts.browserTimeZone` joins it when given.
    *
    * Result shape is `{ success, data | error }` and this surface does NOT
    * throw — a failed business action is a toast, not a crash.
@@ -7213,11 +7325,18 @@ export class ObjectStackClient {
        * with `409 RESOURCE_CONFLICT` names its holders in `candidates`. A
        * namespace the router would not read as one (malformed, or `global`)
        * is refused before any request, as `success: false`.
+       *
+       * [#41475] `opts.browserTimeZone` is the IANA time zone of the person the
+       * call is made for (`Asia/Singapore`). An action whose target reads
+       * `${ctx.browserTimeZone}` needs it, and the server has no other source
+       * for it. In a browser it is
+       * `Intl.DateTimeFormat().resolvedOptions().timeZone`. A value not shaped
+       * like an IANA name fails the call; omitted, none is sent.
        */
       invoke: async <T = any>(
           objectName: string,
           actionName: string,
-          opts?: { recordId?: string; params?: Record<string, unknown> } & QualifiedAddressOptions,
+          opts?: { recordId?: string; params?: Record<string, unknown>; browserTimeZone?: string } & QualifiedAddressOptions,
       ): Promise<ActionInvokeResult<T>> => {
           try {
               const qualifier = actionsQualifier(opts);
@@ -7225,7 +7344,11 @@ export class ObjectStackClient {
                   `${this.baseUrl}/api/v1/actions${qualifier}/${encodeURIComponent(objectName)}/${encodeURIComponent(actionName)}`,
                   {
                       method: 'POST',
-                      body: JSON.stringify({ recordId: opts?.recordId, params: opts?.params ?? {} }),
+                      body: JSON.stringify({
+                          recordId: opts?.recordId,
+                          params: opts?.params ?? {},
+                          ...(opts?.browserTimeZone ? { browserTimeZone: opts.browserTimeZone } : {}),
+                      }),
                   },
               );
               return normalizeActionResult<T>(await this.unwrapResponse<any>(res));
@@ -7255,7 +7378,7 @@ export class ObjectStackClient {
        */
       invokeGlobal: async <T = any>(
           actionName: string,
-          opts?: { recordId?: string; params?: Record<string, unknown> } & QualifiedAddressOptions,
+          opts?: { recordId?: string; params?: Record<string, unknown>; browserTimeZone?: string } & QualifiedAddressOptions,
       ): Promise<ActionInvokeResult<T>> => {
           return this.actions.invoke<T>('global', actionName, opts);
       },
@@ -7395,8 +7518,9 @@ export class ObjectStackClient {
       /**
        * ADR-0090 D12 / ADR-0105 D8 — what the CALLER may delegate: the
        * business units they may place people into (`placeableBusinessUnitIds`)
-       * and the positions they may assign (`assignablePositions`), plus the
-       * `adminScope`s those derive from.
+       * and the positions they may assign (`assignablePositions`), which
+       * assignments they may take away (`removableAssignments`, absent from a
+       * server that does not serve it), plus the `adminScope`s those derive from.
        *
        * Shaped for a picker: a scoped-invitation form narrows its options with
        * this rather than offering the whole tree and letting the user find the
@@ -8889,6 +9013,10 @@ export class ObjectStackClient {
      * restore the fields it updated to their pre-import values. Only jobs that
      * captured an undo log (small, non-dry-run, not yet reverted) are undoable —
      * others return 422. See {@link ImportJobProgress.undoable}.
+     *
+     * An undo that takes longer than about three seconds answers
+     * `success: false, running: true` and goes on in the background: poll
+     * `getImportJobProgress` until `undo.state` is not `running`.
      */
     undoImportJob: async (jobId: string): Promise<UndoImportJobResponse> => {
         const route = this.getRoute('data');
@@ -9115,6 +9243,55 @@ export class ObjectStackClient {
     },
 
     /**
+     * [#44086] Move up to 500 records to another company of the organization:
+     * `POST /data/:object/move-company`. Each moves by its own update as the
+     * caller, which needs the transfer grant on it, and the answer lists every
+     * record that did not move with its code and sentence. `details` names the
+     * detail objects whose records of the same company go along; the others keep
+     * their company. Where `details[].remaining` is not zero, ask again for the
+     * moved records of one former company with `from` set to it. A move changes
+     * nobody's access.
+     */
+    moveToCompany: async (object: string, ids: string[], request: MoveToCompanyRequest): Promise<MoveToCompanyReport> => {
+        const route = this.getRoute('data');
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/${encodeURIComponent(object)}/move-company`,
+            { method: 'POST', body: JSON.stringify({ ...request, ids }) },
+        );
+        return this.unwrapResponse<MoveToCompanyReport>(res);
+    },
+
+    /**
+     * [#44086] What moving these records would change, and the companies on
+     * offer: `POST /data/:object/move-company/preview`. Writes nothing. Every
+     * count is of what the caller can read.
+     */
+    previewMoveToCompany: async (object: string, ids: string[]): Promise<MoveToCompanyPreview> => {
+        const route = this.getRoute('data');
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/${encodeURIComponent(object)}/move-company/preview`,
+            { method: 'POST', body: JSON.stringify({ ids }) },
+        );
+        return this.unwrapResponse<MoveToCompanyPreview>(res);
+    },
+
+    /**
+     * [#44086] The company a new record would be given if the create named none
+     * (`null` for none), and the companies to choose from:
+     * `POST /data/:object/move-company/default`. `record` holds the values the
+     * form has so far. Writes nothing; the create takes the choice as
+     * `owning_company_id`.
+     */
+    defaultCompany: async (object: string, record: Record<string, unknown>): Promise<DefaultCompany> => {
+        const route = this.getRoute('data');
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/${encodeURIComponent(object)}/move-company/default`,
+            { method: 'POST', body: JSON.stringify({ record }) },
+        );
+        return this.unwrapResponse<DefaultCompany>(res);
+    },
+
+    /**
      * [#26594] The field projection of ONE record —
      * `GET /data/:object/:id/field-access`, declared by
      * `GetRecordFieldAccessResponseSchema` (`@objectstack/spec/api`): the
@@ -9195,6 +9372,9 @@ export class ObjectStackClient {
      * `filter` is JSON-encoded into the query; `orderby` accepts the
      * `field:dir,field2:dir` shorthand or an object. (#3587 gap closure)
      *
+     * `fileNamePrefix` is the first part of the file's name, in the place of
+     * the object's label; the time stamp and the ending stay. (#46199)
+     *
      * A query longer than {@link MAX_EXPORT_QUERY_LENGTH} characters goes to
      * `POST /data/:object/export` instead, the same parameters in its body: a
      * server or a proxy refuses an address that long. (#44103)
@@ -9207,6 +9387,7 @@ export class ObjectStackClient {
             filter?: any;
             orderby?: string | Record<string, 'asc' | 'desc'>;
             header?: boolean;
+            fileNamePrefix?: string;
         },
     ): Promise<Response> => {
         const route = this.getRoute('data');
@@ -9220,6 +9401,7 @@ export class ObjectStackClient {
             params.set('orderby', typeof opts.orderby === 'string' ? opts.orderby : JSON.stringify(opts.orderby));
         }
         if (opts?.header !== undefined) params.set('header', String(opts.header));
+        if (opts?.fileNamePrefix !== undefined) params.set('fileNamePrefix', opts.fileNamePrefix);
         const qs = params.toString();
         if (qs.length > MAX_EXPORT_QUERY_LENGTH) {
             return this.fetch(`${this.baseUrl}${route}/${encodeURIComponent(object)}/export`, {
@@ -10124,6 +10306,8 @@ export class ScopedEnvironmentClient {
         inputs?: Record<string, unknown>;
         output?: Record<string, unknown>;
         branchLabel?: string;
+        /** The screen `inputs` answer (`screen.nodeId`), as on the unscoped method. */
+        screenNodeId?: string;
       },
       address?: QualifiedAddressOptions,
     ): Promise<T> => {

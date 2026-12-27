@@ -280,7 +280,7 @@ export function WorkbenchPersonCard({
           'flex flex-col gap-0 overflow-hidden p-0 focus:outline-none [&>button:last-of-type]:hidden',
           phone
             ? 'w-screen max-w-none border-0 sm:max-w-none'
-            : 'inset-y-2 right-2 h-auto w-[400px] max-w-[400px] rounded-xl border shadow-2xl sm:max-w-[400px]',
+            : 'inset-y-2 end-2 h-auto w-[400px] max-w-[400px] rounded-xl border shadow-2xl sm:max-w-[400px]',
         )}
       >
         <SheetTitle className="sr-only">{person?.name ?? title}</SheetTitle>

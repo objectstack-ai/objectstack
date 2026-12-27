@@ -145,7 +145,7 @@ const PACK_COUNTED_KINDS = Object.freeze([
  * @type {ReadonlyArray<readonly [RegExp, string]>}
  */
 export const LOCATIVE_LI = Object.freeze([
-  [/(指令碼|腳本|架構|系統|週報|檔案|定義|函數|函式|組織)里(?!程)/g, '$1裡'],
+  [/(版本|指令碼|腳本|架構|系統|週報|檔案|定義|函數|函式|組織)里(?!程)/g, '$1裡'],
   [/(知道|報道|頻道|通道)里(?!程)/g, '$1裡'],
 ].map((pair) => Object.freeze(pair)));
 
@@ -248,6 +248,8 @@ export const CONVERSION_CASES = Object.freeze([
   ['数据 程序 对象 接口 服务器', '資料 程式 物件 介面 伺服器'],
   ['软件 信息 缓存 用户 默认 缺省', '軟體 資訊 快取 使用者 預設 預設'],
   ['流程隐藏在脚本里', '流程隱藏在腳本裡'],
+  ['在新版本里不再生效', '在新版本裡不再生效'],
+  ['版本里程碑', '版本里程碑'],
   ['五公里', '五公里'],
   ['系统里程碑', '系統里程碑'],
   // The Console's own words, as its packs write them.
@@ -456,6 +458,16 @@ export const ZH_HANT_TARGETS = Object.freeze([
     generate: generateZhHantNamespaceCatalogue,
   }),
   Object.freeze({
+    source: 'src/namespaces/grid-range/zh-Hans.ts',
+    target: 'src/namespaces/grid-range/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/list-fields/zh-Hans.ts',
+    target: 'src/namespaces/list-fields/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
     source: 'src/namespaces/settings-pages/zh-Hans.ts',
     target: 'src/namespaces/settings-pages/zh-Hant.ts',
     generate: generateZhHantNamespaceCatalogue,
@@ -463,6 +475,21 @@ export const ZH_HANT_TARGETS = Object.freeze([
   Object.freeze({
     source: 'src/namespaces/setup-access/zh-Hans.ts',
     target: 'src/namespaces/setup-access/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/chart-notes/zh-Hans.ts',
+    target: 'src/namespaces/chart-notes/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/block-words/zh-Hans.ts',
+    target: 'src/namespaces/block-words/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/capability-words/zh-Hans.ts',
+    target: 'src/namespaces/capability-words/zh-Hant.ts',
     generate: generateZhHantNamespaceCatalogue,
   }),
 ]);

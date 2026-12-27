@@ -12,13 +12,16 @@
 //     records `{today}` finds;
 //   - a start condition on the day, fired by a member's write and by a system
 //     write that names no user, and the preview of that member's write;
-//   - a run parked at a screen while the setting changes.
+//   - a run parked at a screen while the setting changes;
+//   - a screen whose fields are shown by the day: the fields the console draws
+//     over the served screen are the ones the submit asks for.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { defineStack } from '@objectstack/spec';
 import type { Flow } from '@objectstack/spec/automation';
-import type { IAutomationService } from '@objectstack/spec/contracts';
+import { evalFieldPredicate } from '@objectstack/formula';
+import type { IAutomationService, ScreenSpec } from '@objectstack/spec/contracts';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 const EVENT = 'fod_event';
@@ -77,6 +80,19 @@ const screenFlow: Flow = {
   edges: [['start', 'one'], ['one', 'ask'], ['ask', 'two'], ['two', 'end']].map(([source, target]) => ({ id: `${source}_${target}`, source, target })),
 } as unknown as Flow;
 
+/** One required field per day, each shown on that day only. */
+const askFlow: Flow = {
+  name: 'fod_ask', label: 'Ask', type: 'screen', runAs: 'user',
+  nodes: [
+    { id: 'start', type: 'start', label: 'Start' },
+    { id: 'ask', type: 'screen', label: 'Ask', config: { fields: [['local', LOCAL_DAY], ['utc', UTC_DAY]].map(([name, day]) => ({
+      name, label: name, type: 'text', required: true, visibleWhen: `today() == date("${day}")`,
+    })) } },
+    { id: 'end', type: 'end', label: 'End' },
+  ],
+  edges: [['start', 'ask'], ['ask', 'end']].map(([source, target]) => ({ id: `${source}_${target}`, source, target })),
+} as unknown as Flow;
+
 const fixture = defineStack({
   manifest: {
     id: 'com.dogfood.flow-day', namespace: 'fod', version: '0.0.0', type: 'app',
@@ -91,7 +107,7 @@ const fixture = defineStack({
   flows: [
     readFlow('fod_as_user', 'user'), readFlow('fod_as_system', 'system'),
     conditionFlow('fod_on_local_day', LOCAL_DAY), conditionFlow('fod_on_utc_day', UTC_DAY),
-    screenFlow,
+    screenFlow, askFlow,
   ],
 } as never);
 
@@ -182,5 +198,27 @@ describe('today() in a flow is the organization\'s day', () => {
     await setZone(ZONE);
     const done = (await must('POST', `/automation/fod_screen/runs/${paused.runId}/resume`, { inputs: { note: 'x' } })).data;
     expect(done.output).toMatchObject({ before: UTC_DAY, after: LOCAL_DAY });
+  }, 60_000);
+
+  it.each([[ZONE, 'local'], ['UTC', 'utc']])('%s: the screen shows the field "%s", and the submit asks for that one', async (zone, shown) => {
+    await setZone(zone);
+    const { runId } = (await must('POST', '/automation/fod_ask/trigger', {})).data;
+    const { screen } = (await must('GET', `/automation/fod_ask/runs/${runId}/screen`)).data as { screen: ScreenSpec };
+    // The console's own evaluator, over the screen as served (`visibleScreenFields`).
+    const scope = Object.fromEntries(screen.fields.map((f) => [f.name, null]));
+    const drawn = screen.fields
+      .filter((f) => evalFieldPredicate(f.visibleWhen, scope, true, undefined, scope, undefined, screen.timezone))
+      .map((f) => f.name);
+    expect(drawn).toEqual([shown]);
+
+    const resume = (inputs: Record<string, unknown>) =>
+      stack.apiAs(admin, 'POST', `/automation/fod_ask/runs/${runId}/resume`, { inputs });
+    const refused = await resume({});
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as any).error).toMatchObject({
+      code: 'INVALID_SCREEN_INPUT', details: { fields: [{ field: shown, code: 'required' }] },
+    });
+    const done = await resume({ [shown]: 'x' });
+    expect(done.status, await done.clone().text()).toBe(200);
   }, 60_000);
 });

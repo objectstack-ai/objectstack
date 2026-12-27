@@ -29,7 +29,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Registro",
-        help: "Chave primária do registro compartilhado em object_name"
+        help: "ID do registro compartilhado. O objeto dele é o indicado em “Objeto”."
       },
       recipient_type: {
         label: "Tipo de destinatário",
@@ -38,12 +38,13 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           user: "Usuário",
           group: "Grupo",
           position: "Cargo",
-          unit_and_subordinates: "Unidade de negócios e subordinadas"
+          unit_and_subordinates: "Unidade de negócios e subordinadas",
+          business_unit: "Unidade de negócios"
         }
       },
       recipient_id: {
         label: "Destinatário",
-        help: "ID do usuário, grupo ou cargo que recebe o acesso"
+        help: "ID do usuário, grupo, cargo ou unidade de negócios que recebe o acesso"
       },
       access_level: {
         label: "Nível de acesso",
@@ -223,7 +224,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Registro",
-        help: "Chave primária do registro compartilhado em object_name"
+        help: "ID do registro compartilhado. O objeto dele é o indicado em “Objeto”."
       },
       permission: {
         label: "Permissão",

@@ -303,7 +303,7 @@ export default function SharedRecordPage() {
               {conv.title ?? t('sharedRecord.sharedConversation', { defaultValue: 'Shared conversation' })}
             </h1>
             <p className="truncate text-xs text-muted-foreground">
-              Read-only · Shared via ObjectStack
+              {t('sharedRecord.readOnlyShared', { defaultValue: 'Read-only · Shared via ObjectStack' })}
             </p>
           </div>
           <Badge variant="outline" className="text-xs capitalize">
@@ -332,7 +332,7 @@ export default function SharedRecordPage() {
           )}
         </main>
         <footer className="border-t bg-muted/30 px-4 py-2 text-center text-xs text-muted-foreground">
-          Powered by ObjectStack
+          {t('publicForm.poweredBy', { defaultValue: 'Powered by ObjectStack' })}
         </footer>
       </div>
     );

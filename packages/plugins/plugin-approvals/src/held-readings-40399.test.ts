@@ -91,7 +91,7 @@ describe('#40399 the stored column', () => {
 
 describe('#40399 the served row — three readings of the prior values', () => {
   it('an update-started request serves the set, the opening reading and the send-back reading; the snapshot is unchanged', () => {
-    const row = rowFromRequest(stored({ prior_values: PRIOR, opening_reading: OPENING, send_back_reading: SEND_BACK }));
+    const row = rowFromRequest(stored({ prior_values: PRIOR, prior_values_from_send_back: ['credit_limit'], opening_reading: OPENING, send_back_reading: SEND_BACK }));
     expect(row.prior_values).toEqual(PRIOR);
     expect(row.opening_reading).toEqual(OPENING);
     expect(row.send_back_reading).toEqual(SEND_BACK);
@@ -127,12 +127,12 @@ describe('#40399 the served row — three readings of the prior values', () => {
 });
 
 describe('#40399 served as the snapshot is — redactHeldReadings', () => {
-  const held = { prior_values: PRIOR, opening_reading: OPENING, send_back_reading: SEND_BACK };
+  const held = { prior_values: PRIOR, prior_values_from_send_back: ['credit_limit'], opening_reading: OPENING, send_back_reading: SEND_BACK };
 
   it('drops the withheld fields from every member BY NAME and keeps the served ones', () => {
     const { value, redactedKeys } = redactHeldReadings(held, READABLE);
     for (const key of HELD_READING_KEYS) {
-      for (const name of WITHHELD) expect(value[key]).not.toHaveProperty(name);
+      for (const name of WITHHELD) expect(JSON.stringify(value[key])).not.toContain(name);
     }
     expect(value.prior_values).toEqual({ discount: 20 });
     expect(value.opening_reading).toEqual({ id: 'co_1', name: 'Acme', discount: 25 });
@@ -175,14 +175,44 @@ describe('#40399 served as the snapshot is — redactHeldReadings', () => {
   });
 });
 
+describe('#45266 the names of the prior values read at a send-back', () => {
+  const held = { prior_values: PRIOR, prior_values_from_send_back: ['credit_limit', 'discount'], opening_reading: OPENING };
+
+  it('are served beside the set, and only as a list of names beside a set', () => {
+    expect(rowFromRequest(stored(held)).prior_values_from_send_back).toEqual(['credit_limit', 'discount']);
+    expect(rowFromRequest(stored({ ...held, prior_values_from_send_back: [] })).prior_values_from_send_back).toEqual([]);
+    for (const bad of [
+      { ...held, prior_values_from_send_back: undefined },
+      { ...held, prior_values_from_send_back: { discount: 20 } },
+      { ...held, prior_values_from_send_back: ['discount', 7] },
+      { ...held, prior_values: null },
+      { prior_values_from_send_back: ['discount'], opening_reading: OPENING },
+    ]) expect(rowFromRequest(stored(bad))).not.toHaveProperty('prior_values_from_send_back');
+  });
+
+  it('name no field withheld from the reader, on a served row and in the raw column', async () => {
+    const { value, redactedKeys } = redactHeldReadings(rowFromRequest(stored(held)) as ApprovalRequestRow, READABLE);
+    expect(value.prior_values_from_send_back).toEqual(['discount']);
+    expect(redactedKeys).toEqual(WITHHELD);
+    const row: any = stored(held);
+    await redactRowsInPlace([row], visibility(READABLE), asUser('u1'));
+    expect(row.prior_values_json).not.toContain('credit_limit');
+    expect(JSON.parse(row.prior_values_json).prior_values_from_send_back).toEqual(['discount']);
+  });
+
+  it('are left as they are where the reader may read every field named', () => {
+    expect(redactHeldReadings(held, Object.keys(OPENING)).value).toBe(held);
+  });
+});
+
 describe('#40399 served as the snapshot is — the generic data door', () => {
-  const column = () => ({ prior_values: PRIOR, opening_reading: OPENING, send_back_reading: SEND_BACK });
+  const column = () => ({ prior_values: PRIOR, prior_values_from_send_back: ['credit_limit'], opening_reading: OPENING, send_back_reading: SEND_BACK });
 
   it('a restricted reader\'s generic read narrows the RAW column; the stored row is not the served row', async () => {
     const rows = [stored(column())];
     await redactRowsInPlace(rows, visibility(READABLE), asUser('approver'));
     const served = JSON.parse(String(rows[0].prior_values_json));
-    for (const key of HELD_READING_KEYS) for (const name of WITHHELD) expect(served[key]).not.toHaveProperty(name);
+    for (const key of HELD_READING_KEYS) for (const name of WITHHELD) expect(JSON.stringify(served[key])).not.toContain(name);
     expect(served.prior_values).toEqual({ discount: 20 });
     expect(JSON.parse(rows[0].payload_json)).toEqual({ id: 'co_1', name: 'Acme', discount: 25 });
   });
@@ -243,7 +273,7 @@ describe('#40399 served as the snapshot is — the generic data door', () => {
  * before `next()`, and the stand-in driver answers only the projected columns.
  */
 describe('#40399 the prior values column is redacted whatever columns the read projects', () => {
-  const column = () => ({ prior_values: PRIOR, opening_reading: OPENING, send_back_reading: SEND_BACK });
+  const column = () => ({ prior_values: PRIOR, prior_values_from_send_back: ['credit_limit'], opening_reading: OPENING, send_back_reading: SEND_BACK });
 
   function mount(getSecurity: () => any) {
     const registered: any[] = [];
@@ -270,7 +300,7 @@ describe('#40399 the prior values column is redacted whatever columns the read p
       const row = many ? read.result[0] : read.result;
       expect(Object.keys(row).sort()).toEqual(['id', HELD_READINGS_COLUMN].sort());
       const served = JSON.parse(String(row[HELD_READINGS_COLUMN]));
-      for (const key of HELD_READING_KEYS) for (const name of WITHHELD) expect(served[key]).not.toHaveProperty(name);
+      for (const key of HELD_READING_KEYS) for (const name of WITHHELD) expect(JSON.stringify(served[key])).not.toContain(name);
       expect(served.prior_values).toEqual({ discount: 20 });
     });
   }

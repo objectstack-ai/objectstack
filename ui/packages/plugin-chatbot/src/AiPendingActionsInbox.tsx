@@ -214,7 +214,7 @@ function JsonBlock({ value, max = 320 }: { value: unknown; max?: number }) {
   const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
   if (text == null || text === '') return <EmptyValue className="text-xs" />;
   return (
-    <pre
+    <pre dir="ltr"
       className="bg-muted/40 rounded text-xs p-2 overflow-auto whitespace-pre-wrap break-all"
       style={{ maxHeight: max }}
     >{text}</pre>
@@ -500,7 +500,7 @@ export function AiPendingActionsInbox({
                 <TableHead className="w-[120px]">{t('aiApprovals.colObject')}</TableHead>
                 <TableHead className="w-[110px]">{t('aiApprovals.colStatus')}</TableHead>
                 <TableHead className="w-[110px]">{t('aiApprovals.colProposed')}</TableHead>
-                <TableHead className="w-[260px] text-right">{t('aiApprovals.colDecision')}</TableHead>
+                <TableHead className="w-[260px] text-end">{t('aiApprovals.colDecision')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -518,7 +518,7 @@ export function AiPendingActionsInbox({
                         <Clock className="h-3 w-3" /> {formatRelative(row.proposed_at, t, displayLocale)}
                       </span>
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-end">
                       <div className="inline-flex gap-1.5">
                         <Button
                           size="sm"

@@ -293,10 +293,16 @@ export const ENRICHED_FIELD_METADATA_KEYS = [
   // A percent field's read-only face (`bar` or `plain`), which the percent
   // cell reads to drop its progress bar (objectstack#28255).
   'percentDisplay',
+  // The word a `null` value reads ("Unlimited"), in place of the empty
+  // placeholder (objectstack#45528).
+  'nullLabel',
   // Numeric range/step constraints (objectui#2572 item 3).
   'min',
   'max',
   'step',
+  // The parts an address must have: the editor marks each one, and names the
+  // missing ones when the server refuses the save.
+  'requiredParts',
   'format',
   // Per-field widget override (ADR-0056 P2) — a structured editor replaces the
   // raw type in inline edit too, matching the form path.

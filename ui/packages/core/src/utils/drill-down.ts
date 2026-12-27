@@ -22,7 +22,7 @@
  * synthesize an `event` object and rely on the same defaults / templating.
  */
 
-import { parseFilterAST } from '@objectstack/spec/browser-safe';
+import { isPlainRecord, parseFilterAST } from '@objectstack/spec/browser-safe';
 import type { DrillDownConfig } from '@object-ui/types';
 
 import { FilterOperatorError, mergeFilterNodes } from './filter-converter.js';
@@ -65,9 +65,60 @@ export interface DrillDefaults {
   columnField?: string;
   /** Chart group-by field (xAxisKey / aggregate.groupBy). */
   groupByField?: string;
+  /**
+   * The list condition the clicked `category` stands for, when its value alone
+   * is none: a month bucket's key (`2026-11`) equals no stored date, so the
+   * chart hands the bucket's span here, and it says the empty text a record
+   * stores (`{ $eq: '' }`), which would read as "no value" here. It takes the category's place wherever
+   * the filter compares a field with it for equality. The event keeps the key,
+   * which is what a title reads.
+   */
+  categoryCondition?: Record<string, unknown>;
 }
 
 const TEMPLATE = /\$\{event\.([a-zA-Z0-9_]+)\}/g;
+const WHOLE_TEMPLATE = /^\$\{event\.([a-zA-Z0-9_]+)\}$/;
+
+/**
+ * "The field has no value". A bare `null` under a field is a cleared filter to
+ * the converter every list request goes through (`convertFiltersToAST`), which
+ * drops it, and the list would show every record.
+ */
+const NO_VALUE = { $null: true } as const;
+
+/**
+ * A filter with each bare `null` under a field said as {@link NO_VALUE}.
+ *
+ * `null` compared for equality is the spec's "has no value", and the server
+ * counts the clicked number by it. The converter every list request goes
+ * through reads it as a cleared filter instead: alone it drops the condition,
+ * and as one branch of an `$or` it drops the whole `$or`. So a drill never
+ * hands a bare `null` on. An `undefined` states nothing and stays that.
+ *
+ * Read where that converter reads a field: this level and the members of
+ * `$and` / `$or`. A related record's condition is handed on as written, `null`
+ * included. A filter that says no such `null` comes back as it was.
+ */
+function withNoValueStated(filter: unknown): unknown {
+  if (!isPlainRecord(filter)) return filter;
+  let changed = false;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(filter)) {
+    let stated: unknown = value;
+    if ((key === '$and' || key === '$or') && Array.isArray(value)) {
+      const members = value.map(withNoValueStated);
+      if (members.some((member, i) => member !== value[i])) stated = members;
+    } else if (value === null && !key.startsWith('$')) {
+      stated = { ...NO_VALUE };
+    }
+    if (stated !== value) changed = true;
+    out[key] = stated;
+  }
+  return changed ? out : filter;
+}
+
+/** Whether an event value is the empty group's. A pivot spells it `''`. */
+const isEmptyGroup = (raw: unknown): boolean => raw === null || raw === '';
 
 /**
  * Substitute `${event.x}` placeholders in a string with values from the
@@ -88,15 +139,49 @@ export function interpolate(template: string, event: DrillEvent): string {
 }
 
 /**
+ * What a whole-string template (`"${event.rowKey}"`) means where a field is
+ * compared with it for equality, when its bare value is no such condition: a
+ * category with a `categoryCondition` is that condition, and the empty group is
+ * "has no value". `undefined` for anything else. A key the event does not name
+ * states no group, so it is not the empty one.
+ */
+function equalityCondition(
+  value: unknown,
+  event: DrillEvent,
+  categoryCondition: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  const key = typeof value === 'string' ? WHOLE_TEMPLATE.exec(value)?.[1] : undefined;
+  if (key === undefined) return undefined;
+  if (key === 'category' && categoryCondition) return categoryCondition;
+  return isEmptyGroup(event[key]) ? { ...NO_VALUE } : undefined;
+}
+
+/** Whether a comparand is a whole-string template naming a key the event does not have. */
+function namesNoEventKey(value: unknown, event: DrillEvent): boolean {
+  const key = typeof value === 'string' ? WHOLE_TEMPLATE.exec(value)?.[1] : undefined;
+  return key !== undefined && event[key] === undefined;
+}
+
+/**
  * Recursively walk a filter object/value and replace `${event.*}` strings
  * with the event values. Whole-string templates that resolve to a single
  * event field preserve the original (typed) value — e.g. `"${event.value}"`
  * stays a number — so backend filters can compare against the right type.
+ *
+ * A field compared with a key the event does not name states nothing, so it is
+ * `undefined`, never the `null` that says "has no value". Not under a
+ * relationship (`related`): a related condition with no comparand is one the
+ * server refuses.
  */
-function interpolateValue(value: unknown, event: DrillEvent): unknown {
+function interpolateValue(
+  value: unknown,
+  event: DrillEvent,
+  categoryCondition: Record<string, unknown> | undefined,
+  related = false,
+): unknown {
   if (typeof value === 'string') {
     // Whole-string template (e.g. "${event.rowKey}") → keep typed value
-    const m = value.match(/^\$\{event\.([a-zA-Z0-9_]+)\}$/);
+    const m = WHOLE_TEMPLATE.exec(value);
     if (m) {
       const raw = event[m[1]];
       // Convert empty string sentinel back to null for SQL filter friendliness
@@ -106,12 +191,20 @@ function interpolateValue(value: unknown, event: DrillEvent): unknown {
     return interpolate(value, event);
   }
   if (Array.isArray(value)) {
-    return value.map(v => interpolateValue(v, event));
+    return value.map(v => interpolateValue(v, event, categoryCondition, related));
   }
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = interpolateValue(v, event);
+      // A field is compared for equality by the bare value, or by `$eq` alone.
+      const comparand = v && typeof v === 'object' && Object.keys(v).join() === '$eq'
+        ? (v as { $eq: unknown }).$eq
+        : v;
+      const isField = !k.startsWith('$');
+      const condition = isField ? equalityCondition(comparand, event, categoryCondition) : undefined;
+      out[k] = !condition && isField && !related && namesNoEventKey(comparand, event)
+        ? undefined
+        : condition ?? interpolateValue(v, event, categoryCondition, related || isField);
     }
     return out;
   }
@@ -128,6 +221,9 @@ function interpolateValue(value: unknown, event: DrillEvent): unknown {
  *    - `columnField` + event.colKey  (pivot)
  *    - `groupByField` + event.category  (chart)
  *
+ * A category that `defaults.categoryCondition` spells out is that condition in
+ * both, and the group without a value is `{ $null: true }`.
+ *
  * Pivot scope shortcuts:
  *   - scope === 'row'    → only rowField filter
  *   - scope === 'column' → only columnField filter
@@ -139,23 +235,25 @@ export function computeDrillFilter(
   defaults: DrillDefaults = {},
 ): Record<string, unknown> {
   if (config?.filter) {
-    return interpolateValue(config.filter, event) as Record<string, unknown>;
+    return interpolateValue(config.filter, event, defaults.categoryCondition) as Record<string, unknown>;
   }
 
   const out: Record<string, unknown> = {};
-  const { rowField, columnField, groupByField } = defaults;
+  const { rowField, columnField, groupByField, categoryCondition } = defaults;
   const scope = event.scope ?? 'cell';
 
   if (scope === 'total') return out;
 
+  const matching = (raw: unknown): unknown => (raw === undefined || isEmptyGroup(raw) ? { ...NO_VALUE } : raw);
+
   if ((scope === 'cell' || scope === 'row') && rowField && 'rowKey' in event) {
-    out[rowField] = event.rowKey === '' ? null : event.rowKey;
+    out[rowField] = matching(event.rowKey);
   }
   if ((scope === 'cell' || scope === 'column') && columnField && 'colKey' in event) {
-    out[columnField] = event.colKey === '' ? null : event.colKey;
+    out[columnField] = matching(event.colKey);
   }
   if (groupByField && 'category' in event) {
-    out[groupByField] = event.category === '' ? null : event.category;
+    out[groupByField] = categoryCondition ?? matching(event.category);
   }
   return out;
 }
@@ -242,6 +340,11 @@ export function isDrillEnabled(config: DrillDownConfig | undefined): boolean {
  * Returns `undefined` when neither source carries anything, so callers can omit
  * the key rather than send an empty filter.
  *
+ * ## No condition is lost to a bare `null` (objectstack-ai/objectstack#45832)
+ *
+ * Both filters and the result say "has no value" as `{ $null: true }`, never as
+ * a bare `null` the list's own converter would drop ({@link withNoValueStated}).
+ *
  * ⚠️ Refusals are the sink's, not this seam's: `mergeFilterNodes` rejects a
  * comparand the wire would also reject (a bare array on `=`, a `RegExp`) with
  * the `INVALID_FILTER` / 400 envelope. Such a filter already fails the widget's
@@ -272,12 +375,13 @@ export function composeDrillFilter(
   widgetFilter: unknown,
   drillFilter: Record<string, unknown> | undefined,
 ): Record<string, unknown> | undefined {
-  const merged = mergeFilterNodes(widgetFilter, drillFilter);
+  const merged = mergeFilterNodes(withNoValueStated(widgetFilter), withNoValueStated(drillFilter));
   try {
     // `FilterCondition` is the spec's object-dialect filter; the drill sinks
     // type the same value as `Record<string, unknown>`, and this is the one
     // seam where the two names meet.
-    return parseFilterAST(merged) as Record<string, unknown> | undefined;
+    // The rule-array form and `{ $eq: null }` come out of it as a bare `null`.
+    return withNoValueStated(parseFilterAST(merged)) as Record<string, unknown> | undefined;
   } catch (error) {
     if ((error as { code?: unknown } | null)?.code !== 'INVALID_FILTER') throw error;
     throw new FilterOperatorError((error as Error).message);

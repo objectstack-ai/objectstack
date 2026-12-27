@@ -360,6 +360,8 @@ export interface ItemToolTabPanelProps {
   references?: { state: ReferencesState; load: () => Promise<void> };
   /** Rollback is offered (Save's gate); called once a rollback landed, so the host re-reads. */
   onRolledBack?: () => void;
+  /** The question a rollback asks, where the host's says more than the general one. */
+  rollbackConfirm?: (version: number) => string;
   locale?: string;
   /** The panel's padding; a host whose body is padded already passes `''`. */
   className?: string;
@@ -386,6 +388,7 @@ function ItemToolTabPanelFor({
   layered,
   references,
   onRolledBack,
+  rollbackConfirm,
   locale,
   className = 'p-6',
 }: ItemToolTabPanelProps): React.ReactElement {
@@ -455,7 +458,7 @@ function ItemToolTabPanelFor({
                   : undefined
               }
               rollbackLabel={t('engine.edit.rollback', locale)}
-              rollbackConfirm={(version) => t('engine.edit.rollbackConfirm', locale).replace('{version}', String(version))}
+              rollbackConfirm={rollbackConfirm ?? ((version) => t('engine.edit.rollbackConfirm', locale).replace('{version}', String(version)))}
             />
           </div>
         )}

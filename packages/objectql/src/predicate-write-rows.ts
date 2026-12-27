@@ -64,6 +64,12 @@ export interface PredicateWrite {
   settled?: Row[];
   /** The most ids one statement binds. */
   idLimit: number;
+  /**
+   * Past `idLimit`, write the locked rows in slices of that many ids instead of
+   * by the condition alone. For a delete: on MySQL a delete by a condition may
+   * read, and wait for, rows another transaction holds (#44872).
+   */
+  inSlices?: boolean;
   /** The driver's `updateMany` / `deleteMany`, bound to the payload. */
   write: (ast: QueryAST, driverOptions: DriverOptions | undefined) => Promise<unknown>;
 }
@@ -104,6 +110,13 @@ export async function writeMatchedRows(w: PredicateWrite): Promise<PredicateWrit
   // The driver's own transaction, not `engine.transaction()`: only the two
   // statements below run in it, so there is no engine work to enrol, and the
   // object may live on another datasource than the default one.
+  //
+  // It asks for no isolation level, the one unit here that does not (`begin-unit.ts`).
+  // Its first statement is the locked read, so it reads current rows at MySQL's
+  // default too, and there two such writes over the same rows queue. At read
+  // committed a server that does not take the driver's primary key hint (MariaDB,
+  // MySQL before 8.0.20) can answer one of them with a deadlock, when it deletes
+  // by reading the whole table.
   const transaction = await w.driver.beginTransaction();
   let outcome: PredicateWriteOutcome;
   try {
@@ -127,6 +140,16 @@ async function writeLocked(w: PredicateWrite, matched: Row[], driverOptions: Dri
   const heldIds = new Set(held.map((row) => String(row.id)));
   const written = matched.filter((row) => heldIds.has(String(row.id)));
   if (written.length === 0) return { result: 0, written };
+  if (w.inSlices && written.length > w.idLimit) {
+    let count = 0;
+    for (let i = 0; i < written.length; i += w.idLimit) {
+      const answer = await w.write(withinIds(w.ast, written.slice(i, i + w.idLimit).map((row) => row.id)), driverOptions);
+      // An answer that is no count is left for the caller's shape check.
+      if (typeof answer !== 'number') return { result: answer, written };
+      count += answer;
+    }
+    return { result: count, written };
+  }
   // Past the limit the condition runs alone. The rows it reaches are the locked
   // ones; a row that came to match since the read is written without hooks, as
   // every predicate write did before.

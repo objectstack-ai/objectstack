@@ -540,3 +540,34 @@ describe('sys_file organization backfill: idempotent', () => {
     expect(engine._updates.map((u) => u.data.id)).toEqual(['f1']);
   });
 });
+
+describe('[#46141] sys_file organization backfill: a file only an attachment version names', () => {
+  const versionSchemas = { ...baseSchemas, sys_attachment_version: orgScoped({ attachment_id: {}, file_id: {} }) };
+  const versionRows = (versions: Array<Record<string, unknown>>) => ({
+    sys_file: [file('f-old')],
+    sys_attachment: [
+      { id: 'a1', file_id: 'f-now', parent_object: 'crm_deal', parent_id: 'd1' },
+      { id: 'a2', file_id: 'f-now2', parent_object: 'crm_case', parent_id: 'c1' },
+    ],
+    sys_attachment_version: versions,
+    crm_deal: [{ id: 'd1', organization_id: 'org_A' }],
+    crm_case: [{ id: 'c1', organization_id: 'org_B' }],
+  });
+
+  it('is stamped from the record its attachment is on', async () => {
+    const engine = createFakeEngine({ schemas: versionSchemas, rows: versionRows([{ id: 'v1', attachment_id: 'a1', file_id: 'f-old' }]) });
+    const applied = await runSysFileOrganizationBackfill(engine, { dryRun: false });
+    expect(applied.written).toBe(1);
+    expect(engine._rows('sys_file')[0]!.organization_id).toBe('org_A');
+  });
+
+  it('stays NULL when the attachments of two versions are in two organizations', async () => {
+    const engine = createFakeEngine({
+      schemas: versionSchemas,
+      rows: versionRows([{ id: 'v1', attachment_id: 'a1', file_id: 'f-old' }, { id: 'v2', attachment_id: 'a2', file_id: 'f-old' }]),
+    });
+    const applied = await runSysFileOrganizationBackfill(engine, { dryRun: false });
+    expect(applied.written).toBe(0);
+    expect(engine._rows('sys_file')[0]!.organization_id).toBeNull();
+  });
+});

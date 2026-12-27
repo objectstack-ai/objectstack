@@ -375,8 +375,8 @@ describe('AnalyticsResultResponseSchema', () => {
     expect(bad.success ? [] : bad.error.issues.map((i) => i.path.join('.'))).toContain('data.object');
   });
 
-  // The four drill-through sidecars (ADR-0021 D2), on the answer that carries all
-  // four at once: a dataset grouped by a lookup (equality drill) and by a
+  // The bucket's drill-through sidecars (ADR-0021 D2), on the answer that carries all
+  // of them at once: a dataset grouped by a lookup (equality drill) and by a
   // quarter-bucketed date (range drill), with a grand total and a per-account
   // subtotal. Preservation, not just acceptance: this schema strips an undeclared
   // key, so an undeclared sidecar would parse green and vanish.
@@ -402,18 +402,20 @@ describe('AnalyticsResultResponseSchema', () => {
       { close_date: { field: 'close_date', gte: '2026-04-01', lt: '2026-07-01' } },
       { close_date: { field: 'close_date', gte: '2026-07-01', lt: '2026-10-01' } },
     ],
+    compareDrillRanges: [{ close_date: { field: 'close_date', gte: '2025-04-01', lt: '2025-07-01' } }, {}],
   };
 
-  it('should preserve all four drill-through sidecars on a drillable dataset answer', () => {
+  it('should preserve all of the bucket\'s drill-through sidecars on a drillable dataset answer', () => {
     const resp = AnalyticsResultResponseSchema.parse({ success: true, data: drillable });
     expect(resp.data.dimensionFields).toEqual({ account: 'account' });
     expect(resp.data.drillRawRows).toEqual([{ account: 'acc_1' }, { account: 'acc_2' }]);
     expect(resp.data.drillRawTotals).toEqual([[{}], [{ account: 'acc_1' }, { account: 'acc_2' }]]);
     expect(resp.data.drillRanges).toEqual(drillable.drillRanges);
+    expect(resp.data.compareDrillRanges).toEqual(drillable.compareDrillRanges);
 
     // Optional: a cube query answer, and a non-drillable dataset answer, carry none.
     const bare = AnalyticsResultResponseSchema.parse({ success: true, data: { rows: [], fields: [] } });
-    for (const key of ['dimensionFields', 'drillRawRows', 'drillRawTotals', 'drillRanges', 'drillScopes']) {
+    for (const key of ['dimensionFields', 'drillRawRows', 'drillRawTotals', 'drillRanges', 'compareDrillRanges', 'drillScopes']) {
       expect(key in bare.data).toBe(false);
     }
   });
@@ -451,6 +453,7 @@ describe('AnalyticsResultResponseSchema', () => {
     ['drillRawRows', { account: 'acc_1' }, 'data.drillRawRows'],
     ['drillRawTotals', [{ account: 'acc_1' }], 'data.drillRawTotals.0'],
     ['drillRanges', [{ close_date: { field: 'close_date', gte: '2026-04-01' } }], 'data.drillRanges.0.close_date.lt'],
+    ['compareDrillRanges', { close_date: { field: 'close_date', gte: '2025-04-01', lt: '2025-07-01' } }, 'data.compareDrillRanges'],
   ])('should refuse a malformed %s at its own path', (key, value, path) => {
     const bad = AnalyticsResultResponseSchema.safeParse({
       success: true,

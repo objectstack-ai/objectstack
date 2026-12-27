@@ -151,6 +151,37 @@ describe('roll-up summary fields', () => {
     expect(parent(p.id).line_count).toBe(2);
   });
 
+  it('a child write still succeeds when a roll-up names a field the child does not declare — the roll-up is left out before any read, so the field-existence refusal never sees the name', async () => {
+    // A roll-up whose source names a column the child does not declare is left
+    // out of the recompute index before any aggregate is built (summary-read
+    // -guard). The engine's own read-path refusal would throw INVALID_FIELD on
+    // an aggregate that named an undeclared field, so it must never be built:
+    // a child write must not start to fail over such a roll-up.
+    engine.registry.registerObject({
+      name: 'ord',
+      fields: {
+        name: { type: 'text' },
+        line_total: { type: 'summary', summaryOperations: { object: 'ord_line', field: 'amount', function: 'sum' } },
+        stale_rollup: { type: 'summary', summaryOperations: { object: 'ord_line', field: 'gone', function: 'sum' } },
+      },
+    } as any);
+    engine.registry.registerObject({
+      name: 'ord_line',
+      fields: {
+        amount: { type: 'number' },
+        ord: { type: 'master_detail', reference: 'ord' },
+      },
+    } as any);
+
+    const p = await engine.insert('ord', { name: 'ORD-1' });
+    // The read the undeclared roll-up would have made is never built, so this
+    // resolves rather than throwing INVALID_FIELD over `gone`.
+    await expect(engine.insert('ord_line', { ord: p.id, amount: 10 })).resolves.toBeTruthy();
+    // The declared roll-up still computes; the undeclared one stays unwritten.
+    expect(storeFor('ord').get(p.id).line_total).toBe(10);
+    expect(storeFor('ord').get(p.id).stale_rollup).toBeUndefined();
+  });
+
   it('recomputes when a child amount is updated', async () => {
     const p = await engine.insert('inv', { name: 'INV-2' });
     const l1 = await engine.insert('inv_line', { inv: p.id, amount: 10 });
@@ -752,8 +783,8 @@ describe('[#33795] grouped roll-up recompute', () => {
     expect(parentWrites).toHaveLength(3);
     for (const write of parentWrites) expect(Object.keys(write).sort()).toEqual(['id', 'line_count', 'line_total']);
     // One aggregate per summary field over all three parents (it was one per
-    // parent per field: six).
-    expect(aggregateReads('inv_line', before)).toBe(2);
+    // parent per field: six), and one more after the writes (#46117).
+    expect(aggregateReads('inv_line', before)).toBe(2 * 2);
     expect(storeFor('inv').get(a.id)).toMatchObject({ line_total: 5, line_count: 2 });
     expect(storeFor('inv').get(b.id)).toMatchObject({ line_total: 7, line_count: 2 });
     expect(storeFor('inv').get(c.id)).toMatchObject({ line_total: 9, line_count: 2 });
@@ -767,6 +798,7 @@ describe('[#33795] grouped roll-up recompute', () => {
     await engine.insert('inv_line', { inv: a.id, amount: 10 });
     expect(hookRuns).toBe(1);
     const reads = log.slice(before).filter((e) => e.op === 'find' && e.object === 'inv_line');
+    // One question for both fields (#46215), and once more after the write (#46117).
     expect(reads).toHaveLength(2);
     // The one-parent aggregate's equality on the id, not a grouped `$in`.
     for (const read of reads) expect(JSON.stringify(read.ast?.where)).toContain(`"inv":"${a.id}"`);
@@ -792,8 +824,9 @@ describe('[#33795] grouped roll-up recompute', () => {
     ]);
     expect(storeFor('task').get(mid.id).subtask_count).toBe(2);
     expect(storeFor('task').get(root.id).subtask_count).toBe(2);
-    // Per parent, never grouped: no aggregate in this batch read a `$in`.
-    const grouped = log.slice(before).filter((e) => e.op === 'find' && e.object === 'task' && JSON.stringify(e.ast?.where).includes('$in'));
+    // Per parent, never grouped: no aggregate in this batch read a `$in` of
+    // parents. (The reference check reads the two parents by `id`, #45182.)
+    const grouped = log.slice(before).filter((e) => e.op === 'find' && e.object === 'task' && JSON.stringify(e.ast?.where).includes('"parent_task":{"$in"'));
     expect(grouped).toHaveLength(0);
   });
 
@@ -881,9 +914,10 @@ describe('[#33795] deferSummaryRecompute: one roll-up batch', () => {
     });
     expect(answer).toBe('done');
     // One write per parent for the whole batch (outside a scope: one per row),
-    // and one grouped aggregate per summary field (outside: one per row per field).
+    // and one grouped aggregate per summary field (outside: one per row per
+    // field), and one more after the writes (#46117).
     expect(parentWrites).toHaveLength(3);
-    expect(aggregateReads(before)).toBe(2);
+    expect(aggregateReads(before)).toBe(2 * 2);
     expect(storeFor('inv').get(a.id)).toMatchObject({ line_total: 50, line_count: 2 });
     expect(storeFor('inv').get(b.id)).toMatchObject({ line_total: 70, line_count: 2 });
     expect(storeFor('inv').get(c.id)).toMatchObject({ line_total: 90, line_count: 2 });
@@ -1033,7 +1067,8 @@ describe('[#33795] deferSummaryRecompute: one roll-up batch', () => {
     // One recompute per child object for the batch, each one write per parent:
     // 3 parents x 2 child objects, where a per-row loop pays 6 rows x 2.
     expect(parentWrites).toHaveLength(6);
-    expect(log.slice(before).filter((e) => e.op === 'find' && e.object === 'inv_note').length).toBe(1);
+    // One aggregate over the notes, and one more after the writes (#46117).
+    expect(log.slice(before).filter((e) => e.op === 'find' && e.object === 'inv_note').length).toBe(2);
     for (const p of [a, b, c]) expect(storeFor('inv').get(p.id)).toMatchObject({ line_count: 2, note_count: 2 });
     expect(storeFor('inv').get(a.id)).toMatchObject({ line_total: 50 });
   });

@@ -23,6 +23,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 // Module scope as well as in the `vi.mock` factory below: the cold transform is paid
 // during collection, which no test or hook timeout clocks (AGENTS.md, flaky-test discipline).
 import '@object-ui/i18n/locales';
+// Paid during collection, not inside a clocked case (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { render, screen, fireEvent, waitFor, renderHook, act } from '@testing-library/react';
 import React from 'react';
 
@@ -170,7 +172,7 @@ describe('a toolbar flow launch through the console runtime (objectui#13397)', (
   ])('%s: refused before the param dialog, with a zh-CN toast and no request', async (_label, rows, zh) => {
     mount(rows);
 
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith(zh));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(zh, { duration: Infinity }));
     expect(screen.queryByTestId('param-dialog')).toBeNull();
     expect(authFetchSpy).not.toHaveBeenCalled();
   });

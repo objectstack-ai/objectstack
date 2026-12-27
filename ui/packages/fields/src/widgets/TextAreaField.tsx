@@ -139,8 +139,9 @@ export function TextAreaField({ value, onChange, field, readonly, error, ...prop
         aria-invalid={!!error}
         // After the spread so the composed value wins over the raw host one.
         aria-describedby={describedBy}
-        // A full line stops before the full-screen button and the counter.
-        className={cn(showFullscreenButton && longTextEndRoom(maxLength), domProps.className)}
+        // A full line stops before the full-screen button and the counter,
+        // whichever of the two this box draws.
+        className={cn((showFullscreenButton || maxLength) && longTextEndRoom(maxLength), domProps.className)}
       />
       {maxLength && (
         /*

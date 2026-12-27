@@ -91,6 +91,7 @@
     "data/HookEvent",
     "data/HookRefusal",
     "data/HookText",
+    "data/ImportChildMapping",
     "data/ImportFieldMapping",
     "data/Index",
     "data/InlineGridColumn",

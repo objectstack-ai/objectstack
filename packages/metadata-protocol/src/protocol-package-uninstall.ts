@@ -39,6 +39,7 @@ import { asObjectDefaultVisibilityWrite } from './protocol-object-default-visibi
 import { asPermissionSetAdjustmentWrite } from './protocol-permission-set-adjustment-judge.js';
 import { asPositionAdjustmentWrite } from './protocol-position-adjustment-judge.js';
 import { asOwnRowRemoval } from './protocol-environment-row-removal.js';
+import { captureSharedSyncs } from './protocol-shared-sync-notice.js';
 import { overlayMemberValue } from './migrations/overlay-index.js';
 import type { DeletePackageRequest, DeletePackageResponse, ObjectStackProtocolImplementation, PackageUninstallRecord } from './protocol.js';
 import { canonicalMetaType, captureUninstallDeclared, metadataReadFailureError, packagePersistFailureError, remainingRowsPhrase } from './protocol.js';
@@ -286,6 +287,9 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
     }
 
     const dropStorage = request.keepData !== true;
+    // [ADR-0153 D3] Which pull jobs write the same records, as served before
+    // the package's items go.
+    const sharedSyncs = captureSharedSyncs(this.engine, 'package');
     // Delete drafts before active so an object's table is dropped once (on
     // the active delete), not pre-empted by a draft delete.
     const ordered = [...rows].sort((a, b) => (a.state === 'draft' ? 0 : 1) - (b.state === 'draft' ? 0 : 1));
@@ -423,6 +427,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
         });
     }
 
+    const advisories = sharedSyncs.notices(request.userTextLocales ?? []).map(({ issue }) => issue);
     return {
         success: failed.length === 0 && deleted.length > 0,
         deletedCount: deleted.length,
@@ -430,6 +435,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
         deleted,
         failed,
         cleanups,
+        ...(advisories.length > 0 ? { advisories } : {}),
     };
 }
 

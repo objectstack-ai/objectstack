@@ -264,4 +264,34 @@ test.describe('the Gantt chart in a right-to-left page (objectstack#44633)', () 
     // What is written on the chart still reads the way the page does.
     expect(direction).toBe('rtl');
   });
+
+  for (const { language, outward } of [
+    { language: 'en', outward: 1 },
+    { language: 'zh', outward: 1 },
+    { language: 'ar', outward: -1 },
+  ] as const) {
+    test(`the strip that resizes the task list lies on the list's edge and moves it, ${language} (objectstack#45362)`, async ({ browser }) => {
+      test.setTimeout(120_000);
+      const page = await open(browser, language);
+      /** The strip's middle, and the list's edge that meets the timeline. */
+      const read = () =>
+        page.evaluate((side) => {
+          const strip = document.querySelector('[data-testid="gantt-list-resize"]')!.getBoundingClientRect();
+          const timeline = document.querySelector('[data-testid="gantt-timeline"]')!.getBoundingClientRect();
+          return { strip: strip.left + strip.width / 2, edge: side === 1 ? timeline.left : timeline.right, timeline: timeline.width };
+        }, outward);
+      const before = await read();
+      expect(Math.abs(before.strip - before.edge)).toBeLessThanOrEqual(2);
+      await page.mouse.move(before.strip, 300);
+      await page.mouse.down();
+      await page.mouse.move(before.strip + outward * 80, 300, { steps: 4 });
+      await page.mouse.up();
+      const after = await read();
+      // Dragged into the timeline, the strip stays under the pointer: the list is 80 px wider.
+      expect(after.strip - before.strip).toBeCloseTo(outward * 80, 0);
+      expect(before.timeline - after.timeline).toBeCloseTo(80, 0);
+      expect(Math.abs(after.strip - after.edge)).toBeLessThanOrEqual(2);
+      await page.context().close();
+    });
+  }
 });

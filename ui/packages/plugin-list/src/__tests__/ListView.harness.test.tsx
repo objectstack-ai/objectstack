@@ -113,9 +113,10 @@ function restoreAfterBlock() {
 // ── ListView.cardReadExpand-41073 ──────────────────────────────────────────────
 
 /**
- * objectstack#41073 — the list's fetch EXPANDS the reference fields a phone
- * card draws whether or not a column shows them: the object's
- * `highlightFields` (the card body, objectstack#37891) and its declared name
+ * objectstack#41073 — the list's fetch EXPANDS the reference fields a card
+ * may draw beyond the shown columns: the object's `highlightFields` (a board
+ * with no card field of its own, the phone card of a list that declares no
+ * columns, objectstack#45792) and its declared name
  * field (the title, objectstack#40742). `$select` already asked for both, so a
  * `Field.user` assignee that a view leaves out of its columns (`sys_task`'s
  * "Assigned to Me") arrived as its bare id and the card drew the id with the
@@ -3143,8 +3144,8 @@ describe('ListView.exportDefaultOn-39475', () => {
  * objectstack#36113 — `toolbarTrailing` is handed the list's export door with
  * its tools, so a host draws 「Import / Export」 at the view bar's end. The door
  * is the export verdict the 视图设置 footer reads: absent where that footer
- * offers no export, and its `run` is the footer's export. The footer keeps its
- * entries.
+ * would offer no export, and its `run` is the footer's export. The footer then
+ * draws no entry of its own (objectstack#46212).
  */
 describe('ListView.toolbarTrailingExportDoor-36113', () => {
   restoreAfterBlock();
@@ -3191,12 +3192,13 @@ describe('ListView.toolbarTrailingExportDoor-36113', () => {
     return { ds, seen };
   }
 
-  it('the host is handed the formats the footer offers, and the footer keeps them', async () => {
+  it('the host is handed the formats, and the footer beside it repeats none', async () => {
     await renderList();
     expect(await screen.findByTestId('host-export')).toHaveTextContent('csv,json');
     fireEvent.click(screen.getByTestId('toolbar-display-trigger'));
     const panel = screen.getByTestId('view-settings-content');
-    expect(within(panel).queryAllByTestId(/^display-export-(csv|json)$/)).toHaveLength(2);
+    expect(within(panel).getByTestId('display-reset-button')).toBeInTheDocument();
+    expect(within(panel).queryAllByTestId(/^display-export-/)).toHaveLength(0);
   });
 
   it('the door runs the list\'s export', async () => {
@@ -3630,11 +3632,10 @@ describe('ListView.nameFieldSelect-13116', () => {
 
 /**
  * objectstack#37891 — an ungrouped list asks for the object's
- * `highlightFields` (ADR-0085). On a phone the grid draws each row this fetch
- * hands it as a card whose amount and subtitle are those fields, in that
- * order, whether or not a column shows them; without this arm a list showing
- * `unit_price` but not `total_price` handed the grid rows with no total to
- * put in the amount slot. Fetched, never drawn as columns. A grouped grid
+ * `highlightFields` (ADR-0085). A board whose view leaves it no card field
+ * draws them, and so does the phone card of a list that declares no columns
+ * (objectstack#45792); without this arm those rows arrived without the values.
+ * Fetched, never drawn as columns. A grouped grid
  * that owns its fetch projects through `ObjectGrid`'s `getSelectFields`,
  * pinned in plugin-grid's `phoneCardAmount-34615.test.tsx`.
  *

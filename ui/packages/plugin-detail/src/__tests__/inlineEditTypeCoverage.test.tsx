@@ -50,8 +50,9 @@ import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { FieldType } from '@objectstack/spec/data';
 import { enumOptions } from '@object-ui/test-support';
-import { InlineEditProvider, useInlineEdit } from '@object-ui/react';
+import { InlineEditProvider, RecordContextProvider, useInlineEdit } from '@object-ui/react';
 import type { DetailViewSection } from '@object-ui/types';
+import { DefaultRecordPageContext, DetailsColumnCapContext } from '../defaultRecordPage';
 import { DetailSection } from '../DetailSection';
 import { HeaderHighlight } from '../HeaderHighlight';
 import {
@@ -441,8 +442,9 @@ describe('every inline editor takes its accessible name from the label beside it
   const BUTTONS = new Set(['lookup', 'master_detail', 'tree', 'user', 'image', 'avatar', 'file', 'video', 'audio']);
 
   /** The one surface the label names: a control that takes the focus, or a group of them. */
-  async function namedSurface(container: HTMLElement, type: string): Promise<HTMLElement> {
-    const label = screen.getByText(LABEL);
+  async function namedSurface(container: HTMLElement, type: string, buttons = BUTTONS): Promise<HTMLElement> {
+    // The row's label comes first; a long text's panel shows it once more in its header.
+    const label = screen.getAllByText(LABEL)[0];
     const found = await waitFor(() => {
       expect(label.id).not.toBe('');
       const el = container.querySelector<HTMLElement>(`[aria-labelledby~="${CSS.escape(label.id)}"]`);
@@ -452,7 +454,7 @@ describe('every inline editor takes its accessible name from the label beside it
     const focusable = found.matches('input, textarea, button, [tabindex], [contenteditable="true"]');
     expect(focusable || found.getAttribute('role') === 'group' || found.getAttribute('role') === 'radiogroup',
       `a name on a <${found.tagName.toLowerCase()} role="${found.getAttribute('role')}"> names nothing`).toBe(true);
-    expect(found).toHaveAccessibleName(BUTTONS.has(type) ? expect.stringMatching(new RegExp(`^${LABEL} \\S`)) : LABEL);
+    expect(found).toHaveAccessibleName(buttons.has(type) ? expect.stringMatching(new RegExp(`^${LABEL} \\S`)) : LABEL);
     return found;
   }
 
@@ -548,5 +550,78 @@ describe('every inline editor takes its accessible name from the label beside it
     const ids = screen.getAllByText(LABEL).map((label) => label.id);
     expect(new Set(ids).size).toBe(2);
     expect(screen.getAllByRole('textbox', { name: LABEL })).toHaveLength(2);
+  });
+
+  // objectstack#44886 — the editor a click on one value opens over it.
+  describe('edited in place', () => {
+    const TOGGLES = new Set(['boolean', 'toggle']);
+    /** In place a picker is its open list, so only an upload is still a button. */
+    const UPLOADS = new Set(['image', 'avatar', 'file', 'video', 'audio']);
+
+    /** Clicks the value and returns the layer its editor is drawn on. */
+    async function openInPlace(type: string, required = false): Promise<HTMLElement> {
+      const refusing = {
+        ...dataSource,
+        update: vi.fn(async () => {
+          throw Object.assign(new Error('Validation failed'), {
+            code: 'VALIDATION_FAILED',
+            fields: [{ field: 'my field', message: REFUSAL }],
+          });
+        }),
+      };
+      const data = { id: 'r1', 'my field': valueFor(type) };
+      render(
+        <RecordContextProvider objectName="thing" recordId="r1" data={data} objectSchema={schemaOf(type, required) as any} dataSource={refusing as any}>
+          <DefaultRecordPageContext.Provider value>
+            <DetailsColumnCapContext.Provider value={1}>
+              <DetailSection
+                section={{ fields: [entry(type)] } as unknown as DetailViewSection}
+                data={data}
+                objectSchema={schemaOf(type, required)}
+                objectName="thing"
+                dataSource={refusing}
+                onEnterInlineEdit={vi.fn()}
+              />
+            </DetailsColumnCapContext.Provider>
+          </DefaultRecordPageContext.Provider>
+        </RecordContextProvider>,
+      );
+      // An empty value is folded away until the section shows its empty fields.
+      const reveal = screen.queryByRole('button', { name: /empty field/i });
+      if (reveal) fireEvent.click(reveal);
+      fireEvent.click(screen.getByTitle('Click to edit'));
+      return screen.findByRole('dialog');
+    }
+
+    it.each(DRAWN)('`%s`', async (type) => {
+      const layer = await openInPlace(type);
+      expect(layer).toHaveAttribute('data-field-in-place-editor', 'my field');
+      expect(layer).toHaveAccessibleName(LABEL);
+      await namedSurface(layer, type, UPLOADS);
+    });
+
+    it.each<[string, (layer: HTMLElement) => void]>([
+      ['text', (layer) => fireEvent.change(within(layer).getByRole('textbox'), { target: { value: 'new' } })],
+      ['number', (layer) => fireEvent.change(within(layer).getByRole('spinbutton'), { target: { value: '7' } })],
+      ['textarea', (layer) => fireEvent.change(within(layer).getByRole('textbox'), { target: { value: 'new' } })],
+      ['html', (layer) => fireEvent.change(within(layer).getByRole('textbox'), { target: { value: 'new' } })],
+      ['tags', (layer) => fireEvent.click(within(layer).getByRole('option', { name: 'a' }))],
+      ['boolean', () => {}],
+    ])('`%s`: a required field and a refused value say so', async (type, change) => {
+      const layer = await openInPlace(type, true);
+      if (!TOGGLES.has(type)) {
+        const surface = await namedSurface(layer, type, UPLOADS);
+        expect(surface).toHaveAttribute('aria-invalid', 'false');
+        expect(surface).not.toHaveAttribute('aria-describedby', expect.stringContaining('refusal'));
+        change(layer);
+        // A click elsewhere saves.
+        for (const press of [fireEvent.pointerDown, fireEvent.mouseDown, fireEvent.click]) press(document.body);
+      }
+      await within(layer).findByText(REFUSAL);
+      const refused = await namedSurface(layer, type, UPLOADS);
+      expect(refused).toHaveAttribute('aria-required', 'true');
+      expect(refused).toHaveAttribute('aria-invalid', 'true');
+      expect(refused).toHaveAccessibleDescription(expect.stringContaining(REFUSAL));
+    });
   });
 });

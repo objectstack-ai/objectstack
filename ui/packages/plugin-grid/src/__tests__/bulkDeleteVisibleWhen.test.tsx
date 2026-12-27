@@ -40,7 +40,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
-import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, within, waitFor, fireEvent, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
 
@@ -285,7 +285,7 @@ describe('selection-bar Delete vs `userActions.delete.visibleWhen` (objectui#442
     expect(screen.getByText('• INV-1010')).toBeInTheDocument();
     expect(screen.queryByText('• INV-1011')).not.toBeInTheDocument();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Run' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
 
     // Half two — the allowed subset was deleted, and ONLY it. `INV-1011` is
     // the row the predicate excludes; before this fix it was deleted too.
@@ -315,7 +315,7 @@ describe('selection-bar Delete vs `userActions.delete.visibleWhen` (objectui#442
     // …and the refusal is legible: the dialog opens, says what it skipped, and
     // declines to run over zero records.
     expect(await screen.findByTestId('bulk-skipped-notice')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' })).toBeDisabled();
     expect(dataSource.delete).not.toHaveBeenCalled();
     expect(onBulkDelete).not.toHaveBeenCalled();
   });
@@ -369,7 +369,7 @@ describe('selection-bar Delete vs a blank `visibleWhen` (objectui#11322)', () =>
       fireEvent.click(await screen.findByTestId('bulk-action-delete'));
 
       expect(await screen.findByTestId('bulk-skipped-notice')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
+      expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' })).toBeDisabled();
       expect(dataSource.delete).not.toHaveBeenCalled();
       expect(onBulkDelete).not.toHaveBeenCalled();
     } finally {

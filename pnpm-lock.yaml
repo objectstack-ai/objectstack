@@ -12,7 +12,7 @@ overrides:
   uuid@<11.1.1: ^11.1.1
   body-parser@<1.20.9: ~1.20.9
   markdown-it@>=14.0.0 <14.3.3: ^14.3.3
-  postcss-selector-parser@6.0.10: 7.1.6
+  postcss-selector-parser@6.0.10: 7.1.8
   react: 19.3.0
   react-dom: 19.3.0
   '@types/react': 19.3.0
@@ -49,7 +49,7 @@ overrides:
   '@sveltejs/kit@<2.69.1': ^2.69.1
   '@hono/node-server@<3.0.0': ^2.1.6
   fast-uri@<4.0.0: ^3.1.9
-  hono@<5.0.0: ^4.13.16
+  hono@<5.0.0: ^4.13.26
   dompurify@<4.0.0: ^3.5.0
   nanoid@<4.0.0: ^3.3.17
   '@xmldom/xmldom@>=0.8.0 <0.9.0': ^0.8.15
@@ -70,6 +70,7 @@ overrides:
   parse5@>=8.0.0 <9.0.0: ^8.1.1
   semver@>=6.0.0 <7.0.0: ^6.3.2
   semver@>=7.0.0 <8.0.0: ^7.8.6
+  pdfjs-dist>@napi-rs/canvas: '-'
 
 packageExtensionsChecksum: sha256-TylZCxIFIjBWkxvqZtA8J9KPRkbLMcmcjmntl2qf4PA=
 
@@ -77,6 +78,9 @@ patchedDependencies:
   '@better-auth/scim@1.7.29':
     hash: 5ea058478500018a9800ea72010147eef408bb2c63db9590e27ca553ee8b1248
     path: patches/@better-auth__scim@1.7.29.patch
+  '@changesets/git@4.0.1':
+    hash: fd206ea6e72424fa4a7dfc4304e64a997005c054433144062372aefd117f6000
+    path: patches/@changesets__git@4.0.1.patch
   '@radix-ui/react-focus-scope@1.1.16':
     hash: 6512888b2c7cb4b20942ed027faf189e038db25e70452175d36020f0dd09fe7d
     path: patches/@radix-ui__react-focus-scope.patch
@@ -460,8 +464,8 @@ importers:
         version: link:../../types
     devDependencies:
       hono:
-        specifier: ^4.13.16
-        version: 4.13.18
+        specifier: ^4.13.26
+        version: 4.13.26
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -845,6 +849,9 @@ importers:
       '@objectstack/connector-rest':
         specifier: workspace:*
         version: link:../connectors/connector-rest
+      '@objectstack/driver-odata':
+        specifier: workspace:*
+        version: link:../drivers/driver-odata
       '@objectstack/driver-turso':
         specifier: workspace:*
         version: link:../drivers/driver-turso
@@ -879,7 +886,7 @@ importers:
     devDependencies:
       '@hono/node-server':
         specifier: ^2.1.6
-        version: 2.1.8(hono@4.13.18)
+        version: 2.1.8(hono@4.13.26)
       '@objectstack/driver-sqlite-wasm':
         specifier: workspace:*
         version: link:../drivers/driver-sqlite-wasm
@@ -2048,8 +2055,8 @@ importers:
         specifier: ^26.6.5
         version: 26.6.5
       hono:
-        specifier: ^4.13.16
-        version: 4.13.18
+        specifier: ^4.13.26
+        version: 4.13.26
       tsx:
         specifier: ^4.23.15
         version: 4.23.15(patch_hash=4d1d35da1809be2a945519cb26890e48107810b9b66c6913a6a89abb5ad6a1e6)
@@ -2151,8 +2158,8 @@ importers:
         specifier: 5.12.1
         version: 5.12.1
       hono:
-        specifier: ^4.13.16
-        version: 4.13.18
+        specifier: ^4.13.26
+        version: 4.13.26
       jose:
         specifier: ^6.2.12
         version: 6.2.12
@@ -2317,7 +2324,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ^2.1.6
-        version: 2.1.8(hono@4.13.18)
+        version: 2.1.8(hono@4.13.26)
       '@objectstack/core':
         specifier: workspace:*
         version: link:../../core
@@ -2331,8 +2338,8 @@ importers:
         specifier: workspace:*
         version: link:../../types
       hono:
-        specifier: ^4.13.16
-        version: 4.13.18
+        specifier: ^4.13.26
+        version: 4.13.26
     devDependencies:
       '@types/node':
         specifier: ^26.6.5
@@ -2522,8 +2529,8 @@ importers:
         specifier: ^26.6.5
         version: 26.6.5
       hono:
-        specifier: ^4.13.16
-        version: 4.13.18
+        specifier: ^4.13.26
+        version: 4.13.26
       tsx:
         specifier: ^4.23.15
         version: 4.23.15(patch_hash=4d1d35da1809be2a945519cb26890e48107810b9b66c6913a6a89abb5ad6a1e6)
@@ -2608,6 +2615,9 @@ importers:
       '@objectstack/service-datasource':
         specifier: workspace:*
         version: link:../../services/service-datasource
+      '@objectstack/service-job':
+        specifier: workspace:*
+        version: link:../../services/service-job
       '@objectstack/service-messaging':
         specifier: workspace:*
         version: link:../../services/service-messaging
@@ -3293,6 +3303,9 @@ importers:
       pg-connection-string:
         specifier: ^2.14.0
         version: 2.14.1
+      pinyin-pro:
+        specifier: 3.29.4
+        version: 3.29.4
     devDependencies:
       '@objectstack/driver-mongodb':
         specifier: workspace:*
@@ -3864,8 +3877,8 @@ importers:
         specifier: ^26.6.5
         version: 26.6.5
       hono:
-        specifier: ^4.13.16
-        version: 4.13.18
+        specifier: ^4.13.26
+        version: 4.13.26
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -4548,6 +4561,9 @@ importers:
       '@objectstack/spec':
         specifier: workspace:^
         version: link:../../../packages/spec
+      '@objectstack/types':
+        specifier: workspace:^
+        version: link:../../../packages/types
       '@sentry/react':
         specifier: ^10.70.0
         version: 10.70.0(@types/react@19.3.0)(react@19.3.0)
@@ -5102,6 +5118,9 @@ importers:
       markdown-it:
         specifier: ^14.3.3
         version: 14.3.3
+      pdfjs-dist:
+        specifier: ^6.5.438
+        version: 6.5.438
       prosemirror-markdown:
         specifier: ^1.14.1
         version: 1.14.1
@@ -5384,6 +5403,9 @@ importers:
       '@object-ui/types':
         specifier: workspace:*
         version: link:../types
+      '@objectstack/spec':
+        specifier: workspace:^
+        version: link:../../../packages/spec
       lucide-react:
         specifier: ^1.43.0
         version: 1.43.0(@types/react@19.3.0)(react@19.3.0)
@@ -5400,9 +5422,6 @@ importers:
       '@object-ui/test-support':
         specifier: workspace:*
         version: link:../test-support
-      '@objectstack/spec':
-        specifier: workspace:^
-        version: link:../../../packages/spec
       '@types/react':
         specifier: 19.3.0
         version: 19.3.0
@@ -6623,6 +6642,9 @@ importers:
       '@objectstack/spec':
         specifier: workspace:^
         version: link:../../../packages/spec
+      '@objectstack/types':
+        specifier: workspace:^
+        version: link:../../../packages/types
       pinyin-pro:
         specifier: ^3.29.4
         version: 3.29.4
@@ -7587,7 +7609,7 @@ packages:
     resolution: {integrity: sha512-jdf7FHh6A1lzjpHHQUgxsg2GeER2vMetnAOfeActzcoli6jamlK+NAwL6Dsr5Fl3BS3tYUQzCdtZjU8Qxv7bEA==}
     engines: {node: '>=20'}
     peerDependencies:
-      hono: ^4.13.16
+      hono: ^4.13.26
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -10390,8 +10412,8 @@ packages:
     resolution: {integrity: sha512-9WTZxEjsZ7b13TH8JPmbV2z8CHbl80/2hm3XPEG4JgNdQLK81IBRXmSxHfMAOkSqQeRxT/0dwNDz2GOm3zzpcQ==}
     engines: {node: '>=4'}
 
-  axios@1.20.0:
-    resolution: {integrity: sha512-r8aOh8j9cGKpgQAqpzrUHnSIc6a59Y3Xf/cv8sy1DrHCkZHzQGEuoq1tARk6qSyDdtQGSDgpb9kFlruzPvrgwg==}
+  axios@1.22.0:
+    resolution: {integrity: sha512-lVasoE0YvI6ep7jo1dAsukB7lV6VO7uqQZv03ylIc4g7Y2Vamnl0Fim+EBPgp24gUPgqbDXRAMvynAW4KK119g==}
 
   axobject-query@4.1.0:
     resolution: {integrity: sha512-qIj0G9wZbMGNLjLmg1PT6v2mE9AH2zlnADJD/2tC6E00hgmhUOfEB6greHPAfLRSufHqROIUTkw6E+M3lH0PTQ==}
@@ -10861,11 +10883,6 @@ packages:
   css.escape@1.5.1:
     resolution: {integrity: sha512-YUifsXXuknHlUsmlgyY0PKzgPOr7/FjCePfHNt0jxm83wHZi44VDMQ7/fGNkjY3/jV1MC+1CmZbaHzugyeRtpg==}
 
-  cssesc@3.0.0:
-    resolution: {integrity: sha512-/Tb/JcjK111nNScGob5MNtsntNM1aCNUDipB/TkwZFhyDrrE47SOx/18wF2bbjgc3ZzCSKW1T5nt5EbFoAz/Vg==}
-    engines: {node: '>=4'}
-    hasBin: true
-
   csstype@3.2.3:
     resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
 
@@ -11241,8 +11258,8 @@ packages:
     resolution: {integrity: sha512-j6vWzfrGVfyXxge+O0x5sh6cvxAog0a/4Rdd2K36zCMV5eJ+/+tOAngRO8cODMNWbVRdVlmGZQL2YS3yR8bIUA==}
     engines: {node: '>= 0.4'}
 
-  es-toolkit@1.52.0:
-    resolution: {integrity: sha512-XTNEJQh1tY1ZJVcf6ayP/2n4ZPyaHlW2FWs7xvw5ddPuhUVjLD3olQVQS7kf58JbAB48iL0uL/jerTrjtV3lDA==}
+  es-toolkit@1.53.1:
+    resolution: {integrity: sha512-VhMc6IXmexu8iYFfL2aaAww6IvJTdHlqBLruLoEUs33YD4IcP5DdZcLOybMsMmmLsiy1c8PsiLsrM0DdIuuRUA==}
 
   esast-util-from-estree@2.0.0:
     resolution: {integrity: sha512-4CyanoAudUSBAn5K13H4JhsMH6L9ZP7XbLVe/dKybkxMO7eDyLsT8UHl9TRNrU2Gr9nz+FovfSIjuXWJ81uVwQ==}
@@ -11527,15 +11544,6 @@ packages:
 
   flatted@3.4.4:
     resolution: {integrity: sha512-5+ybhBZANEJxaH3X5evAFatUxLfEHSr7n6kYJ+1Qd0mUqr4eu9gIf6GDbWHf8RJijHrjjO8G+la14SlL2SeS1Q==}
-
-  follow-redirects@1.16.2:
-    resolution: {integrity: sha512-/kVP2U8z596Ia0gwFrwyIeo74ta5aVmSeU1FfAUMAmcEP5EP7zydmag3SLiN64NaRKef3lxsq7i/g7ltJQDGow==}
-    engines: {node: '>=4.0'}
-    peerDependencies:
-      debug: '*'
-    peerDependenciesMeta:
-      debug:
-        optional: true
 
   follow-redirects@1.16.3:
     resolution: {integrity: sha512-toOSoqN6d51Wjf1aOFJYcoVv1aND9rj/CwjLU0Vz40oDuSpWDayCeKe4JpL5NL0WdFvoOOCI3BRo69HahjbR1A==}
@@ -11868,8 +11876,8 @@ packages:
     resolution: {integrity: sha512-Xwwo44whKBVCYoliBQwaPvtd/2tYFkRQtXDWj1nackaV2JPXx3L0+Jvd8/qCJ2p+ML0/XVkJ2q+Mr+UVdpJK5w==}
     engines: {node: '>=12.0.0'}
 
-  hono@4.13.18:
-    resolution: {integrity: sha512-H9q/E1XizaWstJxUW881dmLxEj+t/TrGGnyxINkm4+sK0qUwsMtFdo2BWI9Vs3cIS19MU6b6iCijoUoEf4f3DA==}
+  hono@4.13.26:
+    resolution: {integrity: sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==}
     engines: {node: '>=16.9.0'}
 
   hookified@1.15.1:
@@ -13210,6 +13218,10 @@ packages:
     resolution: {integrity: sha512-mnvGdvOrIvJOBGUEdGkrVXjN8E/VkIJCkf2eS1DH2yv82ORUlLttmDt0rWY38yYZmVwciZwBUvHM20qxBZf40w==}
     hasBin: true
 
+  pdfjs-dist@6.5.438:
+    resolution: {integrity: sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==}
+    engines: {node: '>=22.13.0 || >=24'}
+
   pend@1.2.0:
     resolution: {integrity: sha512-F3asv42UuXchdzt+xXqfW1OGlVBe+mxa2mqI0pg5yAHZPvFmY3Y6drSf/GQ1A86WgWEN9Kzh/WrgKa6iGcHXLg==}
 
@@ -13320,8 +13332,8 @@ packages:
       yaml:
         optional: true
 
-  postcss-selector-parser@7.1.6:
-    resolution: {integrity: sha512-7qASPzhKF2l2KLboRZux8CCTRMdGiV08vWmyKzPz22qZ7ZjQBOeY7rNzNoCLSUiftJ7HUq0GERHmxw/t0dCdMw==}
+  postcss-selector-parser@7.1.8:
+    resolution: {integrity: sha512-4CrD1SdKVx3bWOXG6Mh5YI9s/NTEgMq4T+O0T4wj2JqGhxbi8BAPc8BJYDVrVOqXBbWGX7YMO3f3ldOSscdCew==}
     engines: {node: '>=4'}
 
   postcss-value-parser@4.2.0:
@@ -13434,10 +13446,6 @@ packages:
   proxy-addr@2.0.8:
     resolution: {integrity: sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==}
     engines: {node: '>= 0.10'}
-
-  proxy-from-env@2.1.0:
-    resolution: {integrity: sha512-cJ+oHTW1VAEa8cJslgmUZrc+sjRKgAKl3Zyse6+PV38hZe/V6Z14TbCuXcan9F9ghlz4QrFr2c92TNF82UkYHA==}
-    engines: {node: '>=10'}
 
   punycode.js@2.3.1:
     resolution: {integrity: sha512-uxFIHU0YlHYhDQtV4R9J6a52SLx28BCjT+4ieh7IGbgwVJWO+km431c4yRlREUAsAmt/uMjQUyQHNEPf0M39CA==}
@@ -15565,7 +15573,7 @@ snapshots:
     dependencies:
       '@changesets/config': 4.0.1
       '@changesets/format': 0.1.2
-      '@changesets/git': 4.0.1
+      '@changesets/git': 4.0.1(patch_hash=fd206ea6e72424fa4a7dfc4304e64a997005c054433144062372aefd117f6000)
       '@changesets/should-skip-package': 1.0.0
       '@changesets/types': 7.0.0
       import-meta-resolve: 4.2.0
@@ -15592,7 +15600,7 @@ snapshots:
       '@changesets/config': 4.0.1
       '@changesets/errors': 1.0.0
       '@changesets/get-dependents-graph': 3.0.0
-      '@changesets/git': 4.0.1
+      '@changesets/git': 4.0.1(patch_hash=fd206ea6e72424fa4a7dfc4304e64a997005c054433144062372aefd117f6000)
       '@changesets/pre': 3.0.0
       '@changesets/read': 1.0.1
       '@changesets/should-skip-package': 1.0.0
@@ -15628,7 +15636,7 @@ snapshots:
       '@changesets/types': 7.0.0
       semver: 7.8.6
 
-  '@changesets/git@4.0.1':
+  '@changesets/git@4.0.1(patch_hash=fd206ea6e72424fa4a7dfc4304e64a997005c054433144062372aefd117f6000)':
     dependencies:
       '@changesets/errors': 1.0.0
       '@changesets/types': 7.0.0
@@ -15649,7 +15657,7 @@ snapshots:
 
   '@changesets/read@1.0.1':
     dependencies:
-      '@changesets/git': 4.0.1
+      '@changesets/git': 4.0.1(patch_hash=fd206ea6e72424fa4a7dfc4304e64a997005c054433144062372aefd117f6000)
       '@changesets/parse': 1.0.0
       '@changesets/types': 7.0.0
 
@@ -15920,9 +15928,9 @@ snapshots:
     dependencies:
       '@hapi/hoek': 11.0.7
 
-  '@hono/node-server@2.1.8(hono@4.13.18)':
+  '@hono/node-server@2.1.8(hono@4.13.26)':
     dependencies:
-      hono: 4.13.18
+      hono: 4.13.26
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -16342,7 +16350,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 2.1.8(hono@4.13.18)
+      '@hono/node-server': 2.1.8(hono@4.13.26)
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
@@ -16352,7 +16360,7 @@ snapshots:
       eventsource-parser: 3.1.1
       express: 5.2.1
       express-rate-limit: 8.6.2(express@5.2.1)
-      hono: 4.13.18
+      hono: 4.13.26
       jose: 6.2.12
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
@@ -17643,7 +17651,7 @@ snapshots:
 
   '@tailwindcss/typography@0.5.20(tailwindcss@4.3.3)':
     dependencies:
-      postcss-selector-parser: 7.1.6
+      postcss-selector-parser: 7.1.8
       tailwindcss: 4.3.3
 
   '@tanstack/history@1.162.0':
@@ -18694,12 +18702,11 @@ snapshots:
 
   axe-core@4.14.0: {}
 
-  axios@1.20.0:
+  axios@1.22.0:
     dependencies:
-      follow-redirects: 1.16.2
+      follow-redirects: 1.16.3(debug@4.4.3)
       form-data: 4.0.6
       https-proxy-agent: 5.0.1
-      proxy-from-env: 2.1.0
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -19118,8 +19125,6 @@ snapshots:
 
   css.escape@1.5.1: {}
 
-  cssesc@3.0.0: {}
-
   csstype@3.2.3: {}
 
   cytoscape-cose-bilkent@4.1.0(cytoscape@3.34.2):
@@ -19471,7 +19476,7 @@ snapshots:
       has-tostringtag: 1.0.2
       hasown: 2.0.4
 
-  es-toolkit@1.52.0: {}
+  es-toolkit@1.53.1: {}
 
   esast-util-from-estree@2.0.0:
     dependencies:
@@ -19910,8 +19915,6 @@ snapshots:
 
   flatted@3.4.4: {}
 
-  follow-redirects@1.16.2: {}
-
   follow-redirects@1.16.3(debug@4.4.3):
     optionalDependencies:
       debug: 4.4.3(supports-color@8.1.1)
@@ -20311,7 +20314,7 @@ snapshots:
 
   highlight.js@11.11.1: {}
 
-  hono@4.13.18: {}
+  hono@4.13.26: {}
 
   hookified@1.15.1: {}
 
@@ -21224,7 +21227,7 @@ snapshots:
       dagre-d3-es: 7.0.14
       dayjs: 1.11.23
       dompurify: 3.5.1
-      es-toolkit: 1.52.0
+      es-toolkit: 1.53.1
       fastdom: 1.0.12
       katex: 0.18.10
       khroma: 2.1.0
@@ -21883,6 +21886,8 @@ snapshots:
     dependencies:
       resolve-protobuf-schema: 2.1.0
 
+  pdfjs-dist@6.5.438: {}
+
   pend@1.2.0: {}
 
   pg-cloudflare@1.4.1:
@@ -21974,9 +21979,8 @@ snapshots:
       tsx: 4.23.15(patch_hash=4d1d35da1809be2a945519cb26890e48107810b9b66c6913a6a89abb5ad6a1e6)
       yaml: 2.9.1
 
-  postcss-selector-parser@7.1.6:
+  postcss-selector-parser@7.1.8:
     dependencies:
-      cssesc: 3.0.0
       util-deprecate: 1.0.2
 
   postcss-value-parser@4.2.0: {}
@@ -22115,8 +22119,6 @@ snapshots:
     dependencies:
       forwarded: 0.2.0
       ipaddr.js: 1.9.1
-
-  proxy-from-env@2.1.0: {}
 
   punycode.js@2.3.1: {}
 
@@ -22369,7 +22371,7 @@ snapshots:
       '@types/react': 19.3.0
       clsx: 2.1.1
       decimal.js-light: 2.5.1
-      es-toolkit: 1.52.0
+      es-toolkit: 1.53.1
       eventemitter3: 5.0.4
       immer: 11.1.15
       react: 19.3.0
@@ -23654,7 +23656,7 @@ snapshots:
 
   wait-on@9.5.1:
     dependencies:
-      axios: 1.20.0
+      axios: 1.22.0
       joi: 18.3.1
       lodash: 4.18.1
       rxjs: 7.8.2

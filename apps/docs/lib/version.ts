@@ -8,8 +8,10 @@
  *
  * - `OS_DOCS_CHANNEL`: `next` (the text describes `main`, which nobody can
  *   install yet) or `released` (it describes the version npm serves as
- *   `latest`). Whoever starts the build says it. `vercel.json` says it for the
- *   deployment and for CI's Build Docs, the `dev` script for a local preview.
+ *   `latest`). Whoever starts the build says it: the deploy workflow, which
+ *   publishes only `released`, and CI for Build Docs. Only the `dev` script fills
+ *   it in, with `next`: a preview is of the working tree. A `next` build is never
+ *   published.
  * - `OS_DOCS_RELEASE`: the latest release. Nobody types it:
  *   `docs-version-inputs.mjs` reads it from the tree being built.
  *
@@ -20,6 +22,8 @@
  * bundle. A page rendered after the build (an unknown address) therefore reads
  * the build's values, not the environment of the server that answers.
  */
+
+import { sourceRef } from '../source-ref.mjs';
 
 export type DocsChannel = 'next' | 'released';
 
@@ -60,7 +64,7 @@ export function docsVersionParts({ channel, release }: DocsVersion): {
 } {
   return channel === 'next'
     ? {
-        before: 'This is the development version. The latest release is ',
+        before: 'These docs describe the development version. The latest release is ',
         release,
         after: '; some of this may not be in your install.',
       }
@@ -77,3 +81,6 @@ export const DOCS_VERSION = parseDocsVersion(
   process.env.OS_DOCS_CHANNEL,
   process.env.OS_DOCS_RELEASE,
 );
+
+/** What this build's text comes from: `main`, or the tag of the release. */
+export const SOURCE_REF = sourceRef(DOCS_VERSION.channel, DOCS_VERSION.release);

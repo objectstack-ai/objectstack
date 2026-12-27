@@ -21,7 +21,7 @@
 
 import * as React from 'react';
 import { Button } from '@object-ui/components';
-import { t, tFormat, type SupportedLocale } from '../i18n.js';
+import { useSetupAccessWords } from '../../setup/positions/setupAccessWords.js';
 
 /** A create refused for want of a package: the packages the server named. */
 export interface DatasourceLanding {
@@ -40,18 +40,17 @@ export function datasourceLandingRefusal(err: unknown): DatasourceLanding | unde
 /** The ask, with one button per package the server named. */
 export function DatasourceLandingPick({
   landing,
-  locale,
   busy,
   onPick,
 }: {
   landing: DatasourceLanding;
-  locale: SupportedLocale;
   busy: boolean;
   onPick: (packageId: string) => void;
 }) {
+  const { say } = useSetupAccessWords('datasources');
   return (
     <div role="group" data-testid="datasource-landing-pick" className="space-y-2 rounded-md border p-3 text-sm">
-      <p role="alert">{t(landing.packages.length > 0 ? 'engine.datasource.packagePick' : 'engine.datasource.packageRefused', locale)}</p>
+      <p role="alert">{say(landing.packages.length > 0 ? 'packagePick' : 'packageRefused')}</p>
       {landing.packages.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {landing.packages.map((id) => (
@@ -64,7 +63,7 @@ export function DatasourceLandingPick({
               onClick={() => onPick(id)}
               data-testid={`datasource-landing-${id}`}
             >
-              {tFormat('perm.holder.pick.package', locale, { package: id })}
+              {say('packageNamed', { package: id })}
             </Button>
           ))}
         </div>

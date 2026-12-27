@@ -7,9 +7,9 @@
  */
 
 /**
- * The drawer a dataset chart opens itself (objectstack#45186): its heading never
- * says a measure's machine name, and it lists the dataset's own object when the
- * chart names none.
+ * The drawer a chart opens itself (objectstack#45186, objectstack#45270): its
+ * heading never says a measure's machine name, and it lists the dataset's own
+ * object when a dataset chart names none.
  *
  * The chart is drawn by the real renderer and the marks are really clicked.
  */
@@ -156,10 +156,46 @@ describe('the heading of a dataset chart\'s own drawer (objectstack#45186)', () 
     expect(await heading(titled('${event.category} by ${event.series}'))).toBe('won by deal_count');
     expect(await heading(titled('${event.rowLabel}'))).toBe('won');
   });
+});
 
-  it('a chart over an object is headed as before', async () => {
-    const schema = { dataset: undefined, objectName: 'deal', aggregate: { function: 'count', field: 'deal_count', groupBy: 'stage' }, series: [{ dataKey: 'deal_count' }] };
-    expect(await heading({ schema, rows: [{ stage: 'won', deal_count: 3 }] })).toBe('Won × deal_count');
+describe('the heading of the drawer of a chart over an object (objectstack#45270)', () => {
+  const over = (series: Row[], rows: Row[], schema: Row = {}): Drawing => ({
+    rows,
+    schema: { dataset: undefined, objectName: 'deal', aggregate: { function: 'count', field: 'deal_count', groupBy: 'stage' }, series, ...schema },
+  });
+  const ONE: Row[] = [{ stage: 'won', deal_count: 3 }, { stage: null, deal_count: 1 }];
+
+  it('with one measure it says the clicked group only, whether or not the measure has a label', async () => {
+    expect(await heading(over([{ dataKey: 'deal_count' }], ONE))).toBe('Won');
+    expect(await heading(over([{ dataKey: 'deal_count', label: 'Deals' }], ONE))).toBe('Won');
+    expect(await heading({ ...over([{ dataKey: 'deal_count' }], ONE), chartType: 'pie', mark: '.recharts-sector' })).toBe('Won');
+  });
+
+  it('names the group without a value', async () => {
+    expect(await heading(over([{ dataKey: 'deal_count' }], ONE), 1)).toBe('(None)');
+  });
+
+  it('with several measures it says the clicked one by its label, and leaves out one that has none', async () => {
+    const series = [{ dataKey: 'deal_count', label: 'Deals' }, { dataKey: 'hot_count' }];
+    expect(await heading(over(series, TWO_MEASURES))).toBe('Won × Deals');
+    expect(await heading(over(series, TWO_MEASURES), 1)).toBe('Won');
+  });
+
+  it('an authored title reads the same values as before', async () => {
+    expect(await heading(over([{ dataKey: 'deal_count' }], ONE, { drillDown: { title: 'At ${event.category}${event.categoryLabel}.' } }), 1)).toBe('At .');
+    const titled = (title: string) => over([{ dataKey: 'deal_count', label: 'Deals' }], ONE, { drillDown: { title } });
+    expect(await heading(titled('${event.category} by ${event.series}'))).toBe('won by deal_count');
+    expect(await heading(titled('${event.categoryLabel}: ${event.value}'))).toBe('Won: 3');
+  });
+
+  it('a click beside every bar names no group and opens nothing', async () => {
+    const { container } = await draw(over([{ dataKey: 'deal_count' }], ONE));
+    const surface = container.querySelector('.recharts-wrapper')!;
+    fireEvent.mouseMove(surface, { clientX: 1, clientY: 1 });
+    await flushFrame();
+    fireEvent.click(surface, { clientX: 1, clientY: 1 });
+    await flushFrame();
+    expect(dialog()).toBeNull();
   });
 });
 

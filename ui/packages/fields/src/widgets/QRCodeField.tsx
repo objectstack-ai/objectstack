@@ -70,6 +70,9 @@ export function QRCodeField({ value, onChange, field, readonly, error, ...props 
   const { t } = useObjectTranslation();
   const [showQR, setShowQR] = React.useState(false);
   const config = field;
+  const toggleLabel = showQR
+    ? t('fields.qrCode.hide', { defaultValue: 'Hide QR code' })
+    : t('fields.qrCode.show', { defaultValue: 'Show QR code' });
 
   const copyToClipboard = () => {
     if (value) {
@@ -90,7 +93,7 @@ export function QRCodeField({ value, onChange, field, readonly, error, ...props 
               onClick={() => setShowQR(!showQR)}
             >
               <QrCode className="w-4 h-4 me-2" />
-              {showQR ? 'Hide' : 'Show'} QR
+              {toggleLabel}
             </Button>
           )}
         </div>
@@ -108,7 +111,9 @@ export function QRCodeField({ value, onChange, field, readonly, error, ...props 
           type="text"
           value={value || ''}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={config?.placeholder || 'Enter text for QR code'}
+          placeholder={
+            config?.placeholder || t('fields.qrCode.placeholder', { defaultValue: 'Enter text for QR code' })
+          }
           disabled={readonly || props.disabled}
           className={props.className}
           // AFTER the spread so this widget's own computation wins: `error`
@@ -132,7 +137,7 @@ export function QRCodeField({ value, onChange, field, readonly, error, ...props 
               variant="outline"
               size="sm"
               onClick={() => setShowQR(!showQR)}
-              aria-label={showQR ? t('fields.qrCode.hide') : t('fields.qrCode.show')}
+              aria-label={toggleLabel}
             >
               <QrCode className="w-4 h-4" />
             </Button>
@@ -144,7 +149,10 @@ export function QRCodeField({ value, onChange, field, readonly, error, ...props 
 
       {value && (
         <p className="text-xs text-muted-foreground">
-          QR code contains: {value.length} characters
+          {t('fields.qrCode.length', {
+            count: value.length,
+            defaultValue: 'QR code contains: {{count}} characters',
+          })}
         </p>
       )}
     </div>

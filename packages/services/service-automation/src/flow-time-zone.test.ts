@@ -11,7 +11,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AutomationContext } from '@objectstack/spec/contracts';
+import { evalFieldPredicate } from '@objectstack/formula';
+import type { AutomationContext, ScreenSpec } from '@objectstack/spec/contracts';
 import { AutomationEngine, type FlowTrigger } from './engine.js';
 import { installBuiltinNodes } from './builtin/index.js';
 import { InMemorySuspendedRunStore } from './suspended-run-store.js';
@@ -155,17 +156,64 @@ describe('a run\'s CEL names days in the zone the engine seeds', () => {
         });
     });
 
-    it.each([
-        ['2026-10-02', 'hidden in the browser, whose day is UTC\'s', true],
-        ['2026-10-01', 'shown in the browser', false],
-    ])('a required screen field shown from %s, %s: the submit without it succeeds: %s', async (day, _case, accepted) => {
-        const engine = engineOver(dayFlow({ screen: true, reasonWhen: `today() >= date("${day}")` }));
-        engine.setTimezoneResolver(() => SHANGHAI);
-        const paused = await engine.execute('day_flow', { userId: 'u1' });
-        const done = await engine.resume(paused.runId!, { variables: { note: 'x' } });
-        expect(done.success, JSON.stringify(done)).toBe(accepted);
-        if (accepted) expect(outputOf(done)).toMatchObject({ after: '2026-10-02' });
-        else expect(JSON.stringify(done)).toContain('INVALID_SCREEN_INPUT');
+    // [#44540] The required field `reason`: what the console draws (its own
+    // evaluator, over the served screen) and what the submit asks for.
+    describe('a screen field\'s visibleWhen: the console and the submit read one day', () => {
+        const ON_LOCAL_DAY = 'today() == date("2026-10-02")';
+        const ON_UTC_DAY = 'today() == date("2026-10-01")';
+        const drawn = (screen: ScreenSpec | undefined) => {
+            const scope = { note: 'x', reason: null };
+            const field = screen!.fields.find((f) => f.name === 'reason')!;
+            return evalFieldPredicate(field.visibleWhen, scope, true, undefined, scope, undefined, screen!.timezone);
+        };
+        /** `true` when the submit that leaves the field out is refused for it. */
+        const asked = async (engine: AutomationEngine, runId: string) => {
+            const done = await engine.resume(runId, { variables: { note: 'x' } });
+            if (done.success) return false;
+            expect(done).toMatchObject({ code: 'INVALID_SCREEN_INPUT', fields: [{ field: 'reason', code: 'required' }] });
+            // Still parked: the same run takes the answer that carries it.
+            outputOf(await engine.resume(runId, { variables: { note: 'x', reason: 'y' } }));
+            return true;
+        };
+
+        it.each([
+            [SHANGHAI, ON_LOCAL_DAY, true],
+            [SHANGHAI, ON_UTC_DAY, false],
+            [SHANGHAI, 'daysFromNow(1) == date("2026-10-03") && daysAgo(1) == date("2026-10-01")', true],
+            [undefined, ON_LOCAL_DAY, false],
+            [undefined, ON_UTC_DAY, true],
+        ])('zone %s, shown when %s: %s', async (timezone, reasonWhen, shown) => {
+            const engine = engineOver(dayFlow({ screen: true, reasonWhen }));
+            engine.setTimezoneResolver(() => timezone);
+            const { runId, screen } = await engine.execute('day_flow', { userId: 'u1' });
+            expect(screen?.timezone).toBe(timezone);
+            expect({ drawn: drawn(screen), asked: await asked(engine, runId!) }).toEqual({ drawn: shown, asked: shown });
+        });
+
+        it('the submit keeps the zone the screen was served with when the setting changes under it', async () => {
+            const engine = engineOver(dayFlow({ screen: true, reasonWhen: ON_LOCAL_DAY }));
+            let timezone: string | undefined = SHANGHAI;
+            engine.setTimezoneResolver(() => timezone);
+            const { runId, screen } = await engine.execute('day_flow', { userId: 'u1' });
+            timezone = undefined;
+            expect({ drawn: drawn(screen), asked: await asked(engine, runId!) }).toEqual({ drawn: true, asked: true });
+        });
+
+        it('a run parked before the screen carried a zone stays on the UTC day on both sides', async () => {
+            const store = new InMemorySuspendedRunStore();
+            const engine = engineOver(dayFlow({ screen: true, reasonWhen: ON_LOCAL_DAY }), store);
+            engine.setTimezoneResolver(() => SHANGHAI);
+            const { runId } = await engine.execute('day_flow', { userId: 'u1' });
+            const { screen, ...parked } = (await store.load(runId!))!;
+            const { timezone: _dropped, ...before } = screen!;
+            await store.save({ ...parked, screen: before });
+
+            // Another process: it holds no copy of the pause, only the row.
+            const upgraded = engineOver(dayFlow({ screen: true, reasonWhen: ON_LOCAL_DAY }), store);
+            upgraded.setTimezoneResolver(() => SHANGHAI);
+            const served = (await upgraded.getSuspendedScreen(runId!))!;
+            expect({ drawn: drawn(served), asked: await asked(upgraded, runId!) }).toEqual({ drawn: false, asked: false });
+        });
     });
 
     it('the record-update preview judges a start condition in the zone it is handed', () => {

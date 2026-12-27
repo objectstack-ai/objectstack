@@ -125,10 +125,12 @@ export function resolveMultiOrgEnabled(): boolean {
 
 /**
  * The postures a deployment may request: every one of `TENANCY_POSTURES` except
- * `group`, which {@link resolveTenancyPosture} refuses.
+ * `group`, which {@link resolveTenancyPosture} refuses. Marked pure so that a
+ * bundle taking another name of this file does not load `@objectstack/spec` for
+ * it (`packages/runtime/tsup.config.ts`, the job worker).
  */
 export const REQUESTABLE_TENANCY_POSTURES: readonly TenancyPosture[] =
-  TENANCY_POSTURES.filter((posture) => posture !== 'group');
+  /* @__PURE__ */ TENANCY_POSTURES.filter((posture) => posture !== 'group');
 
 /**
  * What an operator who asked for the `group` posture is told, by every surface

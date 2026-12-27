@@ -198,6 +198,20 @@ export type {
     ConnectorConnectionGuardPassOutcome,
 } from './migrations/connector-connection-packageless-index.js';
 
+// [#44073] `sys_user_position`'s one assignment per (user_id, position,
+// organization_id) among the assignments without a business unit: the grant
+// guard's case on the assignment table, whose key gained the NULL-distinct
+// `business_unit_id`. Built by `createRuntimeIndexesAtSchemaSync`.
+export {
+    ensureUserPositionUnitlessIndex,
+    buildUserPositionUnitlessIndexSql,
+    buildUserPositionUnitlessDuplicateProbeSql,
+    USER_POSITION_UNITLESS_INDEX_NAME,
+    USER_POSITION_UNITLESS_INDEX_COLUMNS,
+    USER_POSITION_OLD_KEY_INDEX_NAME,
+} from './migrations/user-position-unitless-index.js';
+export type { EnsureUserPositionUnitlessIndexResult } from './migrations/user-position-unitless-index.js';
+
 // [#8629] `sys_setting`'s declared ROW IDENTITY, delivered as a runtime
 // NULL-safe UNIQUE migration — the `ensureOverlayIndex` paradigm again, for the
 // object whose `user_id` key part is NULL on every tenant- and global-scope row
@@ -462,6 +476,13 @@ export { stripDerivedProvenance } from './protocol-package-bindings.js';
 // code, status and sentence before it judges anything else about a package,
 // instead of keeping a second copy of the requested-posture rule.
 export { unmanagedInstallPostureRefusal } from './package-unmanaged-install.js';
+
+// [#43949] A package body's `translations` bundles as the `translation` items a
+// package holds, named by language — the conversion the unmanaged install
+// runs, exported so the install of a paired customization package
+// (`@objectstack/cloud-connection` install-local) names them alike instead of
+// keeping a second copy of the rule.
+export { packageTranslationItems } from './package-unmanaged-install.js';
 
 // [#40601] The refusal of a package that declares a platform-reserved marker
 // (namespace "base"/"system"/"sys", `scope: 'system'`, an id under

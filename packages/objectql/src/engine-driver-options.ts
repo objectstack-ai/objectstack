@@ -574,6 +574,15 @@ export function buildDriverOptions(
     if (judged.tenantId !== undefined) declared.tenantId = judged.tenantId;
     if (judged.tenantIds !== undefined) declared.tenantIds = judged.tenantIds;
   }
+  // `skipLockedRows` never passes this hop. The engine's own locked reads are
+  // built on these options (the matched rows of a predicate write, the read
+  // under an `increment`), and a held row left out of one would read as a row
+  // that is gone. Only a caller of the driver's own `find()` can compare what
+  // came back with what it asked for.
+  if (declared?.skipLockedRows === true) {
+    const driver = this.getDriver(object);
+    throw new LockRowsRefusedError(object, driver?.supports?.skipLockedRows === true ? 'engine-does-not-skip' : 'driver-cannot-skip', driver?.name);
+  }
   // [#34373] A caller's `lockRows` is a promise it will act on, so it reaches a
   // driver only where it holds: the object's driver declares
   // `supports.lockRows`, and a transaction reaches that driver for the call

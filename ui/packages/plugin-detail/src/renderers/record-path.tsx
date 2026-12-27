@@ -68,7 +68,7 @@ import { useDetailTranslation } from '../useDetailTranslation';
 import { declaredStageKinds, deriveStages, stageTerminalOfKind } from '../synth/buildDefaultPageSchema';
 import { useRecordAriaProps } from './recordComponentAria';
 import { RecordFieldAccessForRecord } from '../recordFieldAccess';
-import { useStageChange } from './recordPathStageChange';
+import { StagePressButton, useStageChange } from './recordPathStageChange';
 
 const splitDesigner = (props: Record<string, any>) => {
   const { 'data-obj-id': id, 'data-obj-type': type, style, ...rest } = props || {};
@@ -141,9 +141,9 @@ const shareOf = (stageCount: number): React.CSSProperties => ({ flexGrow: stageC
 const PHONE_RAIL_ROW_CLASS = 'flex w-full items-start gap-1';
 const PHONE_RAIL_SEGMENT_CLASS = 'flex-1 min-w-0';
 const PHONE_SUMMARY_CLASS =
-  'mt-1.5 flex min-h-11 w-full min-w-0 items-center gap-1.5 rounded-sm text-left text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'mt-1.5 flex min-h-11 w-full min-w-0 items-center gap-1.5 rounded-sm text-start text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 const PHONE_SUMMARY_STAGE_CLASS = 'min-w-0 font-semibold [overflow-wrap:anywhere]';
-const PHONE_LIST_LABEL_CLASS = 'text-left [overflow-wrap:anywhere]';
+const PHONE_LIST_LABEL_CLASS = 'text-start [overflow-wrap:anywhere]';
 
 type StageState = 'completed' | 'current' | 'upcoming';
 
@@ -328,6 +328,7 @@ const RecordPathBody: React.FC<RecordPathRendererProps> = ({
   // button directly, `aria-expanded` says it is open, and a render must stay
   // byte-identical for the same record (`record-block-record-reach.test.tsx`).
   const [phoneListOpen, setPhoneListOpen] = React.useState(false);
+  const phoneHeldId = `${React.useId()}-held`;
   /**
    * WHERE the stages come from: the author, else the status field's picklist
    * (objectui#11106).
@@ -642,7 +643,7 @@ const RecordPathBody: React.FC<RecordPathRendererProps> = ({
           className={cn(
             labelClass(o.state, o.terminal),
             o.labelClassName,
-            press && 'group-hover:text-foreground group-hover:underline',
+            press && !stageChange.held && 'group-hover:text-foreground group-hover:underline',
           )}
           title={o.labelTitle}
         >
@@ -665,18 +666,19 @@ const RecordPathBody: React.FC<RecordPathRendererProps> = ({
         className={cn('flex flex-col gap-1.5', listLine && 'flex-row items-center gap-2', o.className)}
       >
         {press ? (
-          <button
-            type="button"
+          <StagePressButton
+            change={stageChange}
+            heldReasonId={listLine ? phoneHeldId : undefined}
             aria-label={t('detail.pathStageChangeAction', { stage: o.stage.label })}
-            disabled={stageChange.busy}
             onClick={() => stageChange.request(o.stage)}
             className={cn(
-              'group flex min-w-0 w-full flex-col gap-1.5 rounded-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait disabled:opacity-70',
-              listLine && 'min-h-11 flex-row items-center gap-2 text-left',
+              'group flex min-w-0 w-full flex-col gap-1.5 rounded-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-70',
+              stageChange.busy && 'disabled:cursor-wait',
+              listLine && 'min-h-11 flex-row items-center gap-2 text-start',
             )}
           >
             {face}
-          </button>
+          </StagePressButton>
         ) : (
           face
         )}
@@ -758,7 +760,7 @@ const RecordPathBody: React.FC<RecordPathRendererProps> = ({
           //
           // So the wrapper stays a presentational box.
           <div
-            className="flex min-w-0 items-start gap-1.5 pl-2 border-l border-border/40"
+            className="flex min-w-0 items-start gap-1.5 ps-2 border-s border-border/40"
             style={shareOf(lostStages.length)}
           >
             {lostStages.map((stage, lIdx) => {
@@ -824,6 +826,11 @@ const RecordPathBody: React.FC<RecordPathRendererProps> = ({
             className={cn('ms-auto h-4 w-4 shrink-0 transition-transform', phoneListOpen && 'rotate-180')}
           />
         </button>
+        {phoneListOpen && stageChange.pressable && stageChange.held && (
+          <p id={phoneHeldId} data-stage-held-reason="" className="mb-2 mt-1 text-xs text-muted-foreground">
+            {stageChange.held}
+          </p>
+        )}
         {/* Collapsed by CSS, not unmounted: closed, the list is out of the
             layout and the accessibility tree alike. */}
         <div

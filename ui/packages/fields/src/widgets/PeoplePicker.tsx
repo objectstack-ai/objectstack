@@ -128,6 +128,8 @@ export interface PeoplePickerProps {
    * `inline` does, and an Enter that picks a row stops there.
    */
   embedded?: boolean;
+  /** The host's `id`, `aria-*` and validation state, onto the search box. */
+  searchInputProps?: React.InputHTMLAttributes<HTMLInputElement>;
   /**
    * A search term the picker opens with (e.g. a code scanned into a lookup).
    * Applied each time `open` turns true while it is set; the user can edit it
@@ -160,6 +162,7 @@ export function PeoplePicker({
   onSelectRecords,
   inline = false,
   embedded = false,
+  searchInputProps,
   trigger,
   initialSearch,
 }: PeoplePickerProps) {
@@ -584,6 +587,7 @@ export function PeoplePicker({
           aria-hidden
         />
         <Input
+          {...searchInputProps}
           autoFocus={!isMobile}
           value={query.search}
           onChange={e => query.setSearch(e.target.value)}

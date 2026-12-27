@@ -29,7 +29,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Запись",
-        help: "Первичный ключ общей записи в object_name"
+        help: "ID общей записи. Её объект указан в поле «Объект»."
       },
       recipient_type: {
         label: "Тип получателя",
@@ -38,12 +38,13 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           user: "Пользователь",
           group: "Группа",
           position: "Должность",
-          unit_and_subordinates: "Подразделение и подчинённые"
+          unit_and_subordinates: "Подразделение и подчинённые",
+          business_unit: "Бизнес-подразделение"
         }
       },
       recipient_id: {
         label: "Получатель",
-        help: "ID пользователя, группы или должности, получающих доступ"
+        help: "ID пользователя, группы, должности или бизнес-подразделения, получающих доступ"
       },
       access_level: {
         label: "Уровень доступа",
@@ -223,7 +224,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Запись",
-        help: "Первичный ключ общей записи в object_name"
+        help: "ID общей записи. Её объект указан в поле «Объект»."
       },
       permission: {
         label: "Разрешение",

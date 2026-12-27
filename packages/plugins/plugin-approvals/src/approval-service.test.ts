@@ -7995,9 +7995,9 @@ describe('ApproverHolders — the service\'s one holders module', () => {
     expect(holderReads.map((f) => f.object)).toEqual(
       expect.arrayContaining(['sys_team', 'sys_team_member', 'sys_member', 'sys_business_unit', 'sys_business_unit_member']),
     );
-    // A read the service still makes itself with its system context: the caller's account email.
+    // A read the service still makes itself with its system context: a record as it stands.
     const before = engine._finds.length;
-    await (svc as any).callerAccountEmail('alice');
+    await (svc as any).readLiveRecord('sys_user', 'alice');
     const own = engine._finds.slice(before).find((f) => f.object === 'sys_user')!.options.context;
     expect(own).toBeDefined();
     for (const read of holderReads) expect(read.options.context).toBe(own);
@@ -8033,7 +8033,7 @@ describe('ApproverHolders — the service\'s one holders module', () => {
       'sys_member',
     ]);
     const before = engine._finds.length;
-    await (svc as any).callerAccountEmail('alice');
+    await (svc as any).readLiveRecord('sys_user', 'alice');
     const own = engine._finds.slice(before).find((f) => f.object === 'sys_user')!.options.context;
     expect(own).toBeDefined();
     for (const read of moved) expect(read.options.context).toBe(own);
@@ -8229,7 +8229,7 @@ describe('ApproverResolver — the service\'s one resolver module', () => {
   it('the delegation read carries the service\'s own system context, the object its own reads and the holders\' reads pass', async () => {
     const { engine, svc, resolver, holders } = build();
     const at = engine._finds.length;
-    await (svc as any).callerAccountEmail('alice');
+    await (svc as any).readLiveRecord('sys_user', 'alice');
     const own = engine._finds.slice(at).find((f) => f.object === 'sys_user')!.options.context;
     expect(own).toBeDefined();
     const before = engine._finds.length;

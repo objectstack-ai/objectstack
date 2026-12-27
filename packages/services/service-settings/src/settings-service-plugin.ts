@@ -30,12 +30,13 @@ import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/secu
 import type { IHttpServer, IDataEngine, IHttpRequest, IAuthService } from '@objectstack/spec/contracts';
 import type { SettingsContext } from './settings-service.types.js';
 import type { SettingsManifest } from '@objectstack/spec/system';
-import { SettingsService } from './settings-service.js';
+import { SettingsService, bindSettingsReads } from './settings-service.js';
 import type { ICryptoProvider } from '@objectstack/spec/contracts';
 import type { SettingsAuditWriter, SettingsEngine, SettingsSecretStore } from './settings-service.types.js';
 import type { CryptoAdapter } from './crypto-adapter.js';
 import {
-  LocalCryptoProvider,
+  deferredLocalCryptoProvider,
+  type DeferredLocalCryptoProvider,
   settleKeyFileChannel,
   storedSecretReaderOverEngine,
 } from './local-crypto-provider.js';
@@ -188,11 +189,12 @@ export interface SettingsServicePluginOptions {
  *  1. `init`: instantiate the service, register it under `'settings'`,
  *     and ship `sys_setting` to the manifest service so the engine
  *     auto-provisions the table.
- *  2. `start` → `kernel:ready`: bind the data engine (when present),
- *     wire BOTH audit ledgers — `sys_audit_log` `config_change` rows
+ *  2. `start`: let reads through to the data engine (when present) and wire
+ *     BOTH audit ledgers — `sys_audit_log` `config_change` rows
  *     ({@link buildConfigChangeAuditSink}) and the settings-specific
- *     `sys_setting_audit` trail ({@link SettingsServicePlugin.buildAuditWriter})
- *     — and mount REST routes.
+ *     `sys_setting_audit` trail ({@link SettingsServicePlugin.buildAuditWriter}).
+ *  3. `kernel:ready`: open writes, or settle a kernel without an engine, and
+ *     mount REST routes.
  */
 export class SettingsServicePlugin implements Plugin {
   name = SETTINGS_PLUGIN_ID;
@@ -224,6 +226,8 @@ export class SettingsServicePlugin implements Plugin {
    * judged at `kernel:bootstrapped` (`localization-currency-record.ts`).
    */
   private homeCurrency: HomeCurrencyRecord | null = null;
+  /** The local data key, where the host handed no provider of its own. */
+  private localKey: DeferredLocalCryptoProvider | undefined;
 
   constructor(opts: SettingsServicePluginOptions = {}) {
     this.opts = {
@@ -250,11 +254,10 @@ export class SettingsServicePlugin implements Plugin {
     this.service = new SettingsService({
       crypto: this.opts.crypto,
       env: this.opts.env,
-      // The engine arrives later, from this plugin's own `kernel:ready` hook
-      // below. Declaring the pending bind here is what lets the service REFUSE
-      // a write in that window instead of resolving it into the in-memory
-      // fallback while nothing reaches `sys_setting` — see
-      // `SettingsEngineNotBoundError`. Both branches of that hook clear it.
+      // The engine arrives later: reads go through to it from this plugin's own
+      // `start()` below, writes from its `kernel:ready` hook. Declaring the
+      // pending bind here is what lets the service REFUSE a write until then —
+      // see `SettingsEngineNotBoundError`. Both branches of that hook clear it.
       engineBindPending: true,
       // #5204 — the service reports a rejected `OS_*` override at `error`, and
       // it must land in the deployment's real log pipeline rather than raw
@@ -339,18 +342,26 @@ export class SettingsServicePlugin implements Plugin {
     // boot where neither key opens any of the newest stored secrets throws
     // here, which stops the boot: the provider's fail-loud contract, at the one
     // place that can judge it.
-    let settleEngine: IDataEngine | null = null;
+    let startEngine: IDataEngine | null = null;
     try {
-      settleEngine = ctx.getService<IDataEngine>('objectql');
+      startEngine = ctx.getService<IDataEngine>('objectql');
     } catch {
       // No engine: no stored secret can be read, so the canonical file stands.
     }
-    armDefaultOrganizationBootMemo(ctx, settleEngine);
+    armDefaultOrganizationBootMemo(ctx, startEngine);
     await settleKeyFileChannel({
-      readStoredSecret: settleEngine
-        ? storedSecretReaderOverEngine(settleEngine as unknown as Parameters<typeof storedSecretReaderOverEngine>[0])
+      readStoredSecret: startEngine
+        ? storedSecretReaderOverEngine(startEngine as unknown as Parameters<typeof storedSecretReaderOverEngine>[0])
         : async () => [],
     });
+
+    // Reads open here, in Phase 2, and not at `kernel:ready`: a plugin that starts
+    // after this one may write rows in its own `start()` (`AppPlugin` loads its
+    // seed there), and a hook on such a write reads the organization's time zone
+    // and language. After the key file is ruled, so the bound crypto provider
+    // reads the chosen one. Settings WRITES are still refused until the
+    // `kernel:ready` hook below calls `bindEngine`.
+    const boundAtStart = startEngine ? this.bindDataEngine(ctx, startEngine) : undefined;
 
     // Every `kernel:ready` handler has run: the lists the option sources read
     // are whole, so an `OS_*` override they still do not admit is reported now
@@ -369,7 +380,7 @@ export class SettingsServicePlugin implements Plugin {
     });
 
     ctx.hook('kernel:ready', async () => {
-      // First, before the engine binds (its change event names every
+      // First, before writes open (that change event names every
       // registered namespace) and before any later `kernel:ready` reader runs.
       await this.offerUnwalledOnlyNamespaces(ctx);
       // The branding logo door's write predicate and address service.
@@ -404,86 +415,25 @@ export class SettingsServicePlugin implements Plugin {
         // i18n service not registered — manifest literals remain authoritative.
       }
 
-      // Late-bind the data engine.
-      let engine: IDataEngine | null = null;
-      try {
-        engine = ctx.getService<IDataEngine>('objectql');
-      } catch {
-        // ok — fall back to in-memory.
+      // Bound for reads in `start()` where the engine was registered by then; a
+      // host that registers it later is bound here.
+      let engine: IDataEngine | null = startEngine;
+      if (!engine) {
+        try {
+          engine = ctx.getService<IDataEngine>('objectql');
+        } catch {
+          // ok — fall back to in-memory.
+        }
       }
       if (engine) {
-        // Late-bind the engine + audit sink on the existing service
-        // instance. We avoid re-registering the service because the
-        // kernel disallows `registerService` for an already-registered
-        // name.
-        //
-        // SettingsEngine and IDataEngine have *different* update
-        // signatures — SettingsEngine bundles `{ where, data }` into a
-        // single opts object, while IDataEngine takes
-        // `(object, data, options?)` and extracts the row id from
-        // `data.id` or `options.where.id`. A force-cast leaves runtime
-        // calls to `update(object, { where, data })` reaching the real
-        // engine as a malformed payload with no id, which then throws
-        // "Update requires an ID or options.multi=true". The adapter
-        // below performs the translation so SettingsService can keep
-        // its narrow, bundled signature.
-        this.service!.bindEngine(
-          wrapEngineAsSettingsEngine(engine),
-          // [#8145] The generic-ledger sink — `sys_audit_log` rows with
-          // `action: 'config_change'`. This argument was `undefined` from the
-          // day the slot was declared, which is the whole of #7675's
-          // `config_change` half: the settings service audited into
-          // `sys_setting_audit` and nothing else, so the shipped
-          // `config_changes` list view and every `action: 'config_change'`
-          // filter were permanently empty. Both ledgers are written now — see
-          // `config-change-audit.ts` for why the settings-specific one keeps
-          // its rows rather than being rerouted.
-          buildConfigChangeAuditSink(engine, ctx.logger),
-          {
-            secretStore: this.buildSecretStore(engine),
-            auditWriter: this.buildAuditWriter(ctx, engine),
-            cryptoProvider: this.opts.cryptoProvider ?? new LocalCryptoProvider(),
-            // The posture IN FORCE, read the way this plugin's HTTP door reads
-            // it — so the service and the door it sits behind agree on whether
-            // organizations are walled off. Read live at each use.
-            tenancyPosture: () => this.resolveAdmissionTenancyPosture(ctx),
-            // [ADR-0131 D8/D9] The one organization a caller that names none
-            // reads and writes as where no wall stands — the process-wide
-            // readers (the email brand name, the boot-time locale) included —
-            // asked the way the engine asks it for a system write: derived at
-            // exactly one organization under `single`, none at zero or several,
-            // and no organization object in a lean composition.
-            // Every namespace read of a boot asks this, so one boot reads it once.
-            organization: async () => {
-              const posture = await this.resolveAdmissionTenancyPosture(ctx);
-              return readDefaultOrganizationOncePerBoot(engine, `settings.organization:${posture ?? ''}`,
-                () => resolveGuestOrganization(engine, posture), (decision) => decision.kind === 'derived');
-            },
-          },
-        );
-        // [ADR-0144 D4] `localization.currency` is the home currency, locked
-        // once an exchange rate or a `homeAmount` declaration uses it: the
-        // key's write predicate and the page's statement both read this
-        // engine (see `localization-currency-lock.ts`). The objects it lists
-        // are named in the caller's language, read off the i18n service at
-        // each ask (`currency-lock-object-labels.ts`, objectstack#39710).
-        registerLocalizationCurrencyLock(
-          this.service!,
-          engine as unknown as CurrencyUsageEngine,
-          currencyLockObjectLabels(
-            () => {
-              try {
-                return ctx.getService('i18n');
-              } catch {
-                return undefined;
-              }
-            },
-            () => (engine as { registry?: unknown }).registry,
-          ),
-          // [ADR-0144 D4, ruling record 7957706910] A recorded currency is
-          // locked while its record stands, used or not.
-          { recorded: async (organizationId) => this.homeCurrency?.recorded(organizationId) },
-        );
+        // Writes open here. It also announces every namespace: a reader that
+        // subscribed while plugins were starting is told, now that all of them
+        // are registered, to read again.
+        this.service!.bindEngine(boundAtStart ?? this.bindDataEngine(ctx, engine));
+        // Built here on a serving boot, so a production boot without a stable
+        // key still stops at this point. A kernel that withholds the boot hooks
+        // reads no key until a secret is opened or sealed.
+        this.localKey?.resolve();
         // Each namespace's `readPermission`, applied at the generic data
         // API's read of the settings stores too (see `settings-read-door.ts`).
         if (!registerSettingsReadDoor(engine, this.service!)) {
@@ -749,6 +699,90 @@ export class SettingsServicePlugin implements Plugin {
     for (const [id, fn] of Object.entries(this.opts.actionHandlers?.[namespace] ?? {})) {
       this.service!.registerAction(namespace, id, fn);
     }
+  }
+
+  /**
+   * Give the service the data engine, its audit sinks and its stores, and lock
+   * `localization.currency` with them. Opens reads only: the caller opens writes
+   * with `bindEngine`. No I/O: a table that is missing is met by the first read.
+   * Returns the engine as the service holds it.
+   */
+  private bindDataEngine(ctx: PluginContext, engine: IDataEngine): SettingsEngine {
+    const settingsEngine = wrapEngineAsSettingsEngine(engine);
+    // Late-bind the engine + audit sink on the existing service
+    // instance. We avoid re-registering the service because the
+    // kernel disallows `registerService` for an already-registered
+    // name.
+    //
+    // SettingsEngine and IDataEngine have *different* update
+    // signatures — SettingsEngine bundles `{ where, data }` into a
+    // single opts object, while IDataEngine takes
+    // `(object, data, options?)` and extracts the row id from
+    // `data.id` or `options.where.id`. A force-cast leaves runtime
+    // calls to `update(object, { where, data })` reaching the real
+    // engine as a malformed payload with no id, which then throws
+    // "Update requires an ID or options.multi=true". The adapter
+    // below performs the translation so SettingsService can keep
+    // its narrow, bundled signature.
+    bindSettingsReads(
+      this.service!,
+      settingsEngine,
+      // [#8145] The generic-ledger sink — `sys_audit_log` rows with
+      // `action: 'config_change'`. This argument was `undefined` from the
+      // day the slot was declared, which is the whole of #7675's
+      // `config_change` half: the settings service audited into
+      // `sys_setting_audit` and nothing else, so the shipped
+      // `config_changes` list view and every `action: 'config_change'`
+      // filter were permanently empty. Both ledgers are written now — see
+      // `config-change-audit.ts` for why the settings-specific one keeps
+      // its rows rather than being rerouted.
+      buildConfigChangeAuditSink(engine, ctx.logger),
+      {
+        secretStore: this.buildSecretStore(engine),
+        auditWriter: this.buildAuditWriter(ctx, engine),
+        cryptoProvider: this.opts.cryptoProvider ?? (this.localKey = deferredLocalCryptoProvider()),
+        // The posture IN FORCE, read the way this plugin's HTTP door reads
+        // it — so the service and the door it sits behind agree on whether
+        // organizations are walled off. Read live at each use.
+        tenancyPosture: () => this.resolveAdmissionTenancyPosture(ctx),
+        // [ADR-0131 D8/D9] The one organization a caller that names none
+        // reads and writes as where no wall stands — the process-wide
+        // readers (the email brand name, the boot-time locale) included —
+        // asked the way the engine asks it for a system write: derived at
+        // exactly one organization under `single`, none at zero or several,
+        // and no organization object in a lean composition.
+        // Every namespace read of a boot asks this, so one boot reads it once.
+        organization: async () => {
+          const posture = await this.resolveAdmissionTenancyPosture(ctx);
+          return readDefaultOrganizationOncePerBoot(engine, `settings.organization:${posture ?? ''}`,
+            () => resolveGuestOrganization(engine, posture), (decision) => decision.kind === 'derived');
+        },
+      },
+    );
+    // [ADR-0144 D4] `localization.currency` is the home currency, locked
+    // once an exchange rate or a `homeAmount` declaration uses it: the
+    // key's write predicate and the page's statement both read this
+    // engine (see `localization-currency-lock.ts`). The objects it lists
+    // are named in the caller's language, read off the i18n service at
+    // each ask (`currency-lock-object-labels.ts`, objectstack#39710).
+    registerLocalizationCurrencyLock(
+      this.service!,
+      engine as unknown as CurrencyUsageEngine,
+      currencyLockObjectLabels(
+        () => {
+          try {
+            return ctx.getService('i18n');
+          } catch {
+            return undefined;
+          }
+        },
+        () => (engine as { registry?: unknown }).registry,
+      ),
+      // [ADR-0144 D4, ruling record 7957706910] A recorded currency is
+      // locked while its record stands, used or not.
+      { recorded: async (organizationId) => this.homeCurrency?.recorded(organizationId) },
+    );
+    return settingsEngine;
   }
 
   /**

@@ -45,6 +45,7 @@ import {
   computeLayoutWithGeometry,
   NODE_W,
   NODE_H,
+  PADDING,
   bottomAnchor,
   topAnchor,
   rightAnchor,
@@ -287,7 +288,7 @@ export function FlowCanvas({
     return map;
   }, [nodes, regionsByNode, expandedIds]);
 
-  const { positions: layout, heights, size } = React.useMemo(
+  const { positions: layout, heights, size: cardsSize } = React.useMemo(
     () => computeLayoutWithGeometry(nodes, edges, (n) => nodeHeights.get(n.id) ?? NODE_H),
     [nodes, edges, nodeHeights],
   );
@@ -352,6 +353,21 @@ export function FlowCanvas({
     }),
     [nodes, locale],
   );
+
+  // objectstack#45340 — the diagram's own size: the cards, and the label of each
+  // branch that leads back, which stands right of them. The canvas opens, fits
+  // and centres by this size, so it cuts neither.
+  const size = React.useMemo(() => {
+    let width = cardsSize.width;
+    for (const edge of edges) {
+      const from = layout.get(edge.source);
+      const to = layout.get(edge.target);
+      const pill = branchPillSize(edge, approvalWords);
+      if (!isBackEdge(edge) || !from || !to || !pill) continue;
+      width = Math.max(width, backEdgeLabelAnchor(rightAnchor(from), rightAnchor(to)).x + pill.width / 2 + PADDING);
+    }
+    return { width, height: cardsSize.height };
+  }, [cardsSize, edges, layout, approvalWords]);
 
   const positionOf = React.useCallback(
     (id: string): Point => {
@@ -950,7 +966,7 @@ export function FlowCanvas({
               <p
                 key={i}
                 role="alert"
-                className="flex w-full items-start gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-left text-[11px] leading-snug text-destructive shadow-sm backdrop-blur-sm"
+                className="flex w-full items-start gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-start text-[11px] leading-snug text-destructive shadow-sm backdrop-blur-sm"
               >
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>{refusal}</span>
@@ -969,7 +985,7 @@ export function FlowCanvas({
                 onClick={clickable ? (e) => { e.stopPropagation(); onRevealProblem!(p); } : undefined}
                 title={clickable ? tr('engine.flowCanvas.reveal', locale) : undefined}
                 className={cn(
-                  'flex w-full items-start gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-left text-[11px] leading-snug text-destructive shadow-sm backdrop-blur-sm transition-colors',
+                  'flex w-full items-start gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-start text-[11px] leading-snug text-destructive shadow-sm backdrop-blur-sm transition-colors',
                   clickable && 'cursor-pointer hover:border-destructive/60 hover:bg-destructive/20',
                 )}
               >
@@ -1543,12 +1559,12 @@ const APPROVAL_OUTCOME_KEYS: Readonly<Record<keyof typeof APPROVAL_BRANCH_LABELS
  * The words for an edge the engine routes by an approval keyword, or `undefined`
  * for any other edge. `resubmit` is the keyword out of a revise window; the
  * others are the keywords out of an approval. Anywhere else the same text is
- * the author's own label.
+ * the author's own label. The label is matched exactly, as the engine matches
+ * it: `Resubmit` is no branch, so it is drawn as it was typed (objectstack#45339).
  */
 function approvalOutcomeWord(edge: FlowDesignerEdge, { sources, windows, locale }: ApprovalWords): string | undefined {
-  const label = typeof edge.label === 'string' ? edge.label.trim().toLowerCase() : '';
   const keywords = Object.keys(APPROVAL_OUTCOME_KEYS) as Array<keyof typeof APPROVAL_OUTCOME_KEYS>;
-  const keyword = keywords.find((k) => k === label);
+  const keyword = keywords.find((k) => APPROVAL_BRANCH_LABELS[k] === edge.label);
   if (!keyword) return undefined;
   const from = keyword === APPROVAL_BRANCH_LABELS.resubmit ? windows : sources;
   return from.has(edge.source) ? tr(APPROVAL_OUTCOME_KEYS[keyword], locale) : undefined;

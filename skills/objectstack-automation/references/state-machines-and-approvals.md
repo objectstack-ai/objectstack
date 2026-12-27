@@ -1,9 +1,5 @@
 ## State Machines & Approvals
 
-A record's **state machine** locks its status field's legal transitions so
-automation cannot drive it into an illegal state. Unmarked blocks are
-fragments.
-
 ### State Machine — a `state_machine` validation rule (ADR-0020)
 
 There is **no `workflow` metadata type** and no
@@ -133,14 +129,12 @@ window*) where the record unlocks and the submitter reworks it, and an explicit
 *resubmit* re-enters the approval node over a **declared back-edge**, opening
 round N+1 with a fresh approver slate.
 
-1. **`revise` out-edge** — targets an **`approval_revise`** node. It must be
-   that node type: the window
+1. **`revise` out-edge** — targets an **`approval_revise`** node: the window
    is a *service-owned* pause (`resumeAuthority: 'service'`), ended only by
    `POST /api/v1/approvals/requests/:id/resubmit`; a `wait` is
    `resumeAuthority: 'any'`, so a raw run-resume would walk the back-edge
    unchecked. The node takes **no config**.
-2. **`type: 'back'` resubmit edge** — the edge from the revise window back into
-   the approval node MUST be typed `'back'`. This
+2. **`type: 'back'` resubmit edge** — the type
    legalizes the cycle: `registerFlow` validates the graph **minus `back` edges**
    as a DAG, so an **unmarked** cycle is rejected. At
    run time a back-edge traverses normally.
@@ -149,30 +143,36 @@ round N+1 with a fresh approver slate.
    edge). `maxRevisions: 0` disables send-back, so never pair `0` with a `revise`
    edge.
 
+<!-- os:check -->
 ```typescript
-{
-  id: 'manager_review', type: 'approval', label: 'Manager Review',
-  config: { approvers: [{ type: 'position', value: 'crm_manager' }], lockRecord: true, maxRevisions: 2 },
-},
-{ id: 'wait_revision', type: 'approval_revise', label: 'Awaiting Revision' },
+import type { FlowEdge, FlowNode } from '@objectstack/spec/automation';
+const nodes: FlowNode[] = [
+  { id: 'manager_review', type: 'approval', label: 'Manager Review',
+    config: { approvers: [{ type: 'position', value: 'crm_manager' }], lockRecord: true, maxRevisions: 2 } },
+  { id: 'wait_revision', type: 'approval_revise', label: 'Awaiting Revision' },
+];
 // …among the approval's edges…
-{ id: 'rev',  source: 'manager_review', target: 'wait_revision',  label: 'revise' },
-{ id: 'back', source: 'wait_revision',  target: 'manager_review', label: 'resubmit', type: 'back' },
+const edges: FlowEdge[] = [
+  { id: 'rev', source: 'manager_review', target: 'wait_revision', label: 'revise' },
+  { id: 'back', source: 'wait_revision', target: 'manager_review', label: 'resubmit', type: 'back' },
+];
 ```
 
-> The flow lint flags a `revise` edge into anything but `approval_revise`
+> Lint flags a `revise` edge into anything but `approval_revise`
 > (error `flow-approval-revise-target-not-service-owned`), a window that never
 > loops back (a dead end `registerFlow` accepts), and a resubmit edge without
 > `type: 'back'`. Resubmit is never a record-save.
+> A window's out-edge is labelled exactly `resubmit`, never translated:
+> publish refuses (`flow-approval-decision-unrouted`) one whose out-edges
+> carry labels and not that one.
 
 ### Recording a decision
 
 A decision is recorded through `ApprovalService.decide()` (or the REST routes
 `POST /api/v1/approvals/requests/:id/approve` | `/reject`), a reject always
 with a non-blank `comment`, its reason (else `400 VALIDATION_ERROR`). That
-finalizes the `sys_approval_request` and **resumes** the suspended run down the
-matching branch — you *cannot* resume the flow by hand: the
-`approval` node declares `resumeAuthority: 'service'`, so
+finalizes the `sys_approval_request` and resumes the run — you *cannot* resume
+the flow by hand: the `approval` node declares `resumeAuthority: 'service'`, so
 `POST /api/v1/automation/:name/runs/:runId/resume` answers **403** for a run
 parked on one (including via a `subflow` pause) and changes nothing.
 
@@ -220,15 +220,15 @@ pending request only and calls a closed record unlocked.
 ### Approver Types
 
 | `type` | Resolves to |
-|:-------|:------------|
-| `user`       | A specific user id (`value` = user id) |
-| `position`   | Holders of a position — `value` = the position machine name, resolved via `sys_user_position` (ADR-0090 D3) |
+|:-|:-|
+| `user` | A specific user id (`value` = user id) |
+| `position` | Holders of a position — `value` = the position machine name, resolved via `sys_user_position` (ADR-0090 D3) |
 | `org_membership_level` | The **org-membership tier** — `value` is one of `owner`/`admin`/`delegated_admin`/`member`. **NOT** a position: `{ type: 'org_membership_level', value: 'crm_sales_manager' }` matches nobody; use `position`. Spelled `role` before ADR-0090 D3 — that spelling is deprecated, still resolves, and is removed in the next major |
-| `team`       | Members of a flat `sys_team` |
+| `team` | Members of a flat `sys_team` |
 | `department` | A department + all descendant departments |
-| `manager`    | The submitter's manager (`sys_user.manager_id`) |
-| `field`      | User id read from a record field (`value` = field name). Resolved against the record's **live** state at node entry, so a field written mid-flow routes correctly; a multi-select user field fans out into one approver per user |
-| `queue`      | Members of ownership queue `value` at node entry; an empty queue adds nobody. A packaged flow: below |
+| `manager` | The submitter's manager (`sys_user.manager_id`) |
+| `field` | User id read from a record field (`value` = field name). Resolved against the record's **live** state at node entry, so a field written mid-flow routes correctly; a multi-select user field fans out into one approver per user |
+| `queue` | Members of ownership queue `value` at node entry; an empty queue adds nobody. A packaged flow: below |
 | `expression` | A **CEL expression** resolved at node entry (`value` = the expression string) — see **Dynamic approvers** below. The optional `resolveAs: 'user'(default) \| 'department' \| 'position' \| 'team'` re-expands each resolved id through the graph |
 
 **A packaged flow's `queue` approver** (ADR-0150 D3) resolves `value` as a
@@ -243,11 +243,10 @@ environment-wide (`ambiguous-in-environment`).
 
 ### Dynamic approvers (`type: 'expression'`)
 
-An `expression` approver computes WHO approves at the moment the node is
-entered. Its CEL source sees exactly **three roots**:
+An `expression` approver's CEL source sees exactly **three roots**:
 
 | Root | Meaning |
-|:-----|:--------|
+|:-|:-|
 | `current.*` | The record's **live** state at node entry — fields written by earlier steps/approvers are visible |
 | `trigger.*` | The **submit-time snapshot** (what flow conditions call `record`) |
 | `vars.*` | Flow variables — node outputs (`vars.<nodeId>.<key>`), `get_record` results, `vars.previous` (the pre-update row) |
@@ -261,24 +260,26 @@ result (present-but-empty field/variable) triggers `onEmptyApprovers`. A
 slate — guard optional inputs, e.g.
 `has(vars.picked) ? vars.picked : []`.
 
+<!-- os:check -->
 ```typescript
+import type { ApprovalNodeApprover, ApprovalNodeConfig } from '@objectstack/spec/automation';
 // ① Route on a field an EARLIER approver filled in mid-flow (live value):
-{ type: 'expression', value: 'current.co_review_departments', resolveAs: 'department' }
+const live: ApprovalNodeApprover = { type: 'expression', value: 'current.co_review_departments', resolveAs: 'department' };
 
 // ② The previous approval node's decision outputs pick this node's approvers:
-{ type: 'expression', value: 'vars.lead_review.next_reviewers' }
+const picked: ApprovalNodeApprover = { type: 'expression', value: 'vars.lead_review.next_reviewers' };
 
 // ③ Dynamic co-sign: expression yields department ids; resolveAs expands
 //    each into its members, and with behavior: 'per_group' EACH department is
 //    its own sign-off group:
-{
+const coSign: ApprovalNodeConfig = {
   approvers: [{ type: 'expression', value: 'current.picked_departments', resolveAs: 'department' }],
   behavior: 'per_group',
   onEmptyApprovers: 'fail',
-}
+};
 ```
 
-The full "previous approver picks the next step's approvers" loop, end to end:
+② in one flow:
 
 <!-- os:check -->
 ```typescript
@@ -328,7 +329,7 @@ export const DynamicApprovalFlow = defineFlow({
 Time-word cheat sheet across surfaces:
 
 | Surface | Event-time record | Pre-event record | Live record |
-|:--------|:------------------|:-----------------|:------------|
+|:-|:-|:-|:-|
 | Flow condition / CEL envelope / `{{ }}` hole | `record` (trigger snapshot) | `previous` | — (use a `get_record` node) |
 | Approval `expression` approver | `trigger.*` | `vars.previous` | `current.*` |
 
@@ -338,7 +339,7 @@ Object-hook `ctx` is a different vocabulary — see **objectstack-data**
 ### Node Config (`ApprovalNodeConfigSchema`)
 
 | Field | Purpose |
-|:------|:--------|
+|:-|:-|
 | `approvers` | Who may act (≥ 1 — see Approver Types above). Each approver may carry an optional **`group`** label (e.g. `{ type: 'position', value: 'crm_auditor', group: 'finance' }`) — with `behavior: 'per_group'`, approvers sharing a label form one group; unlabelled approvers each form their own |
 | `behavior` | `first_response` (first approver decides), `unanimous` (all must approve), `quorum` (`minApprovals` of N), or `per_group` (EACH approver `group` must reach `minApprovals`). In every mode a single rejection finalizes the node as `rejected`. Default `first_response` |
 | `minApprovals` | Approvals required — total for `quorum`, per group for `per_group`. Omitted ⇒ ALL resolvable approvers under `quorum`, `1` per group; clamped at runtime so a misconfiguration can never deadlock |

@@ -254,6 +254,8 @@ const MODULES = {
   // #35402: the Change Owner doors answer only through the shared writers (and
   // `handleRouteError`, the `/data` write door's own classification of a throw).
   'packages/rest/src/change-owner-routes.ts': { responses: 0, ok: 0, err: 0 },
+  // #44086: the company doors, through the same writers.
+  'packages/rest/src/move-company-routes.ts': { responses: 0, ok: 0, err: 0 },
   // #37770 (ADR-0162 D9): the record lock read's two doors answer only through
   // the shared writers and `handleRouteError`.
   'packages/rest/src/record-lock-routes.ts': { responses: 0, ok: 0, err: 0 },
@@ -1137,13 +1139,15 @@ const DISPATCHER_DOMAINS = {
   // makes itself goes through `deps.error`: the sanitised 500s directly, the
   // two 501s through `own-door-bridge.ts`'s `catalogNotImplemented` (#37737).
   'automation-hooks.ts': { handBuilt: 0 },
-  // [ADR-0153 D4, D7] Who may use the two synced-data doors below; every refusal is a `deps.*` answer.
+  // [ADR-0153 D4, D7] Who may use the synced-data doors below; every refusal is a `deps.*` answer.
   'automation-sync-gate.ts': { handBuilt: 0 },
   // [ADR-0153 D7] The door that starts one pull job (`POST /automation/_sync-run`).
   'automation-sync-run.ts': {
     handBuilt: 1,
     note: 'a status the helper cannot express: the `deps.success` answer, its envelope untouched, sent as 202 because the pull goes on in the background',
   },
+  // [ADR-0153] The test read of a connector source (`POST /automation/_source-trial`); every answer is a `deps.*` answer.
+  'automation-source-trial.ts': { handBuilt: 0 },
   // [ADR-0153 D4] The synced-row purge door (`POST /automation/_sync-purge`).
   'automation-sync-purge.ts': {
     handBuilt: 1,
@@ -1157,6 +1161,11 @@ const DISPATCHER_DOMAINS = {
   // through `deps.error`; the declaration lookup builds no answer.
   'catalog-activation-agent.ts': { handBuilt: 0 },
   'catalog-activation-webhook.ts': { handBuilt: 0 },
+  // [#45722] The door that runs a failed background job once more (`POST /jobs/run-again`).
+  'jobs.ts': {
+    handBuilt: 1,
+    note: 'a status the helper cannot express: the `deps.success` answer, its envelope untouched, sent as 202 because the job goes on in the background',
+  },
   // [#36469] The `/comments` bridge: the comments member's own JSON `Response`
   // is handed back as `result` (the `/webhooks/redeliver` shape), and every
   // answer the domain makes itself — the ordinary miss for a shape it does not
@@ -1836,11 +1845,12 @@ const EXPRESS_RESPONSE_MODULES = {
   // entry), and its revalidation exit is a bodiless `304` (`status(304).send()`).
   'packages/rest/src/meta-representation-validator.ts': {},
 
-  // [#44544] FIRST AUDIT, verdict conformant. Not a route module: the key of a
-  // save that may be sent twice, for the two batch doors in `batch-routes.ts`.
-  // Its own refusals go through `sendError`. Its two `res.json(…)` relay the
-  // error body `handleRouteError` built, the second with the retry fields or
-  // `failedOperation` added beside `error` and `code`.
+  // [#44544] FIRST AUDIT. Not a route module: the key of a save that may be sent
+  // twice, for the two batch doors in `batch-routes.ts`. Its own refusals go
+  // through `sendError`. Its two `res.json(…)` relay the error body that
+  // `handleRouteError` built (invisible here), the second with the retry fields
+  // or `failedOperation` added beside `error` and `code`. That body is the flat
+  // dialect tracked under #9559: converting it must take this file along.
   'packages/rest/src/save-once.ts': {},
 
   // ── Ratchet: real, tracked, NOT blessed ─────────────────────────────────

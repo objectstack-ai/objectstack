@@ -44,6 +44,7 @@ import { sourcedMappingFindings } from '@objectstack/spec/data';
 
 import { collectionEntries } from './collection-entries.js';
 import { closureDependencyRemedy, objectsAsServed, packagesOf, recordsOf } from './object-graph.js';
+import { topLevelObjectsAsServed, withFieldsExtensionsAdd } from './top-level-context.js';
 import { validateMappingTargetFields } from './validate-mapping-target-fields.js';
 
 /** A mapping with a source that no pull could honour. */
@@ -78,9 +79,9 @@ const spell = (path: readonly string[]): string => path.map((p) => (/^\d+$/.test
 
 /**
  * Report what is wrong with every mapping of `stack` that names a source.
- * Reads `stack.mappings`, `stack.objects` (with the stack's own
- * `objectExtensions` folded in) and the objects of `stack.packages[]`; safe on
- * any shape.
+ * Reads `stack.mappings`, `stack.objects` and the objects of
+ * `stack.packages[]`, with the fields every `objectExtensions` entry adds; safe
+ * on any shape.
  *
  * @param options.atDoor `true` at the runtime gate, where `stack.objects` is
  *   what the host serves and the written mapping is the only one.
@@ -104,10 +105,14 @@ export function validateSourcedMapping(
 
   const objects = new Map<string, AnyRec>();
   for (const o of objectsAsServed(stack).objects) if (str(o.name)) objects.set(str(o.name), o);
+  // An object only the top level declares, as served; then what a package ships.
+  for (const o of topLevelObjectsAsServed(stack)) if (str(o.name) && !objects.has(str(o.name))) objects.set(str(o.name), o);
   for (const { manifest } of packagesOf(stack)) {
     if (!isRec(manifest)) continue;
     for (const o of recordsOf(manifest.objects)) if (str(o.name) && !objects.has(str(o.name))) objects.set(str(o.name), o);
   }
+  // [#45531] And the fields an extension adds to it, from any package or the top level.
+  for (const o of withFieldsExtensionsAdd(stack, [...objects.values()])) objects.set(str(o.name), o);
 
   for (const { rec, path } of mappings) {
     const where = `mapping "${str(rec.name) || path}"`;

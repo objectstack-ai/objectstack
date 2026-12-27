@@ -7,8 +7,8 @@
  */
 
 import * as React from 'react';
-import { cn, Button, Progress } from '@object-ui/components';
-import { AlertCircle, CheckCircle2, Loader2, RefreshCw, UploadCloud, X } from 'lucide-react';
+import { cn, Button, FileTypeIcon, Progress } from '@object-ui/components';
+import { AlertCircle, CheckCircle2, RefreshCw, UploadCloud, X } from 'lucide-react';
 import type { UploadAdapter } from '@object-ui/types';
 import type { useObjectTranslation } from '@object-ui/react';
 
@@ -18,8 +18,8 @@ import type { useObjectTranslation } from '@object-ui/react';
  *
  *   - while dragging files over the panel, a dashed outline and a centred
  *     「Drop to upload」 hint (`AttachmentDropHint`);
- *   - while a file uploads, its own row at the top of the list: name,
- *     uploaded / total size, a progress bar, the percentage and a cancel;
+ *   - while a file uploads, its own row at the top of the list: type icon,
+ *     name, uploaded / total size, a progress bar, the percentage and a cancel;
  *   - when it is attached, the list's row for it is marked 「Uploaded」 for a
  *     moment, and a toast counts the files the batch uploaded;
  *   - when it fails, its row turns red and says why, with Retry and Remove on
@@ -305,7 +305,7 @@ export function AttachmentUploadRow({
     >
       <div className="flex min-h-7 items-center gap-2">
         {state === 'uploading' ? (
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-hidden />
+          <FileTypeIcon mimeType={file.type} name={name} />
         ) : state === 'failed' ? (
           <AlertCircle className="h-4 w-4 shrink-0" aria-hidden />
         ) : (

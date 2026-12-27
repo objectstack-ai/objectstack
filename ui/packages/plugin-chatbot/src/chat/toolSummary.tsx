@@ -557,15 +557,23 @@ export function SmartToolOutput({
   output: unknown;
   errorText?: string;
 }) {
+  const { t } = useObjectTranslation();
   if (errorText) {
-    return <ToolOutput output={undefined} errorText={errorText} />;
+    return (
+      <ToolOutput
+        output={undefined}
+        errorText={errorText}
+        heading={t('chatbot.toolState.error', { defaultValue: 'Error' })}
+      />
+    );
   }
   if (output == null || output === '') return null;
+  const resultTitle = t('aiApprovals.fieldResult', { defaultValue: 'Result' });
   if (typeof output === 'string' && !looksLikeJson(output)) {
     return (
       <div className="space-y-2 p-4">
         <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
-          Result
+          {resultTitle}
         </h4>
         <div className="overflow-x-auto rounded-md bg-muted/40 px-3 py-2 text-sm text-foreground">
           <MessageResponse>{output}</MessageResponse>
@@ -573,5 +581,5 @@ export function SmartToolOutput({
       </div>
     );
   }
-  return <ToolOutput output={output as never} errorText={undefined} />;
+  return <ToolOutput output={output as never} errorText={undefined} heading={resultTitle} />;
 }

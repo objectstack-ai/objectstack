@@ -42,6 +42,7 @@ import {
 } from '@object-ui/components';
 import { AlertTriangle } from 'lucide-react';
 import { sentenceGap, usePositionsCopy } from './positionsCopy.js';
+import { joinNames } from './setupAccessWords.js';
 import { AccessImpactPanel, type AccessImpactChange, type AccessImpactNoticeCode, type ImpactLabels } from '../accessOverview/AccessImpactPanel.js';
 import type { SetupPositionsData } from './useSetupPositions.js';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
@@ -136,7 +137,7 @@ export function DelegateReachWarning({ losses }: { losses: readonly DelegateReac
               delegate: loss.delegate,
               sets: loss.offList.map((set) => c('adjust.quoted', { set })).join(c('ops.sep')),
             })}
-            {loss.holders && loss.holders.length > 0 ? `${sentenceGap(locale)}${c('delegate.holders', { people: loss.holders.join(c('ops.sep')) })}` : null}
+            {loss.holders && loss.holders.length > 0 ? `${sentenceGap(locale)}${c('delegate.holders', { people: joinNames(loss.holders, c('ops.sep')) })}` : null}
           </p>
         ))}
         <p className="text-xs">{c('delegate.waysBack')}</p>

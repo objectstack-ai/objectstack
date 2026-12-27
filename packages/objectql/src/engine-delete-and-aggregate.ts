@@ -42,7 +42,7 @@ import type { DeletePreconditionOptions, InternalFieldEvaluationOptions, Interna
 import { assertFilterIsMaterializable, assertListComparandShapes, collectComposableReadableIds, invalidFilterError } from './filter-comparand-shape.js';
 // [ADR-0155 D4] The fixed-read leaf seam reads the engine through the security
 // resolvers' host, built once per engine, which carries every member it reads.
-import { middlewareAndContextHost, securityResolversHost } from './engine-facet-hosts.js';
+import { cascadePlanningHost, middlewareAndContextHost, securityResolversHost } from './engine-facet-hosts.js';
 import { completeFilterContext, MiddlewareAndContextFacet } from './engine-middleware-and-context.js';
 import { atFixedReadLeafDoor, passFixedReadLeaves } from './fixed-read-leaf-seam.js';
 import { assertHavingTemporalComparandsInterpretable, assertTemporalComparandsInterpretable } from './temporal-comparand-door.js';
@@ -61,10 +61,12 @@ import { SummaryRecomputeError, cascadeStoppedRefusal } from './summary-errors.j
 import { withoutDeletedSelfParents } from './summary-aggregate.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { DeleteHookResultNotWriteShapeError, isDeleteResultShape } from './verb-hook-result-shape.js';
+import { refuseUnanswerableWrite } from './stored-write-refusal.js';
 import { redactBoundStatement } from '@objectstack/types';
 import { ORGANIZATION_OBJECT } from './tenancy/system-write-organization.js';
 import { rejectCredentialEvaluation } from './credential-evaluation-guard.js';
 import { assertNoInternalFieldEvaluated, rejectInternalFieldEvaluation } from './internal-field-evaluation-guard.js';
+import { rejectUndeclaredFieldEvaluation } from './undeclared-field-evaluation-guard.js';
 import { assertGroupByNamesNoJsonStoredField } from './group-by-structured-json-door.js';
 import { assertAggregationFieldTypesAccepted } from './aggregate-field-type-door.js';
 import { ROLLUP_AGGREGATE_OPTION, assertRecordCurrencyAggregatesGrouped } from './record-currency-aggregate-door.js';
@@ -75,12 +77,14 @@ import {
     assertGroupByTargetsAreStored,
 } from './aggregate-query-shape-door.js';
 import { applyInMemoryAggregation } from './in-memory-aggregation.js';
+import { readRowsToGroup } from './in-memory-aggregate-budget.js';
 import { aggregatedRowColumnClasses, aggregatedRowColumnTypes, aggregatedRowColumns, applyHaving, assertAggregationFilterIsEvaluable, assertFilterNodeShapes, assertHavingIsEvaluable, assertHavingIsFilterCondition } from './having-filter.js';
 import { coerceBooleanFields } from './validation/record-validator.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, withDeclaredColumnsOnly } from './declared-read-columns.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
 import { writeMatchedRows } from './predicate-write-rows.js';
+import { readBeforeDelete } from './reference-row-lock.js';
 import { storedMatchedRow, storedPreImage } from './hook-stored-row.js';
 import { summaryKeyRows } from './summary-batch-accumulation.js';
 import { ENGINE_DELETE_REJECT_MESSAGE, resolveEngineDeleteDispatch } from './engine-delete-dispatch.js';
@@ -91,7 +95,7 @@ import {
   CascadeBatchNarrowed, cascadeBatchIdsOf, organizationPredicateDeleteRefusal, inZoneDay, rejectUnknownEngineOptions, resolveThenLowerWhere, whereResolvedTokenJudge,
   writeFailureLogMeta,
 } from './engine-top-level.js';
-import type { EngineReadOptions, OperationContext } from './engine-top-level.js';
+import type { CascadeDeleteSet, EngineReadOptions, OperationContext } from './engine-top-level.js';
 import { RELATION_SCOPE_PLAN, type RelationScopePlan } from './relation-semi-join.js';
 import {
     aggregateOrderCutDirective, aggregateOrderCutRefusal, aggregateOrderCutRequestOf, assertAggregateOrderCutShape,
@@ -107,6 +111,7 @@ import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
 import { refuseOrganizationUnitDelete } from './validation/unit-code-membership.js';
 import { isOrganizationUnitRemoval } from './engine-cascade-planning.js';
+import { judgeOwnDeleteSet } from './own-delete-set-judge.js';
 
 /**
  * The `ObjectQL` members the bodies of {@link DeleteAndAggregateFacet} read — every one of
@@ -213,7 +218,7 @@ export class DeleteAndAggregateFacet {
     // writes; the cascade claim below is an in-memory marker.
     const ownUnit = this.opensAfterAbortUnit('afterDelete', object, options?.context);
     const inOwnUnit = <T>(body: () => Promise<T>): (() => Promise<T>) =>
-      ownUnit ? () => this.inAfterAbortUnit(body) : body;
+      ownUnit ? () => this.inAfterAbortUnit(body, ownUnit) : body;
     this.logger.debug('Delete operation starting', { object });
     this.assertWriteAllowed(object, 'delete');
     // [#8844] See the insert face — deleting the install's only organization
@@ -235,6 +240,13 @@ export class DeleteAndAggregateFacet {
     // [#5158] Same ordering reason as update(): the dispatch decision below
     // reads `where.id`, which an unlowered array never carries.
     options = atFixedReadLeafDoor(this, () => lowerWhereFilterArray(object, 'delete', options, this._registry.getObject(object), this.relatedSchemaOf));
+    // [engine-undeclared-field-refusal] A delete BY CONDITION is judged like a
+    // read: a `where` name the object does not declare is refused through the
+    // same shared field-set resolver the read path uses. Run before the
+    // field-level guards, as on the read path, and binding every caller the
+    // read guard binds. A by-id delete carries `where: { id }`, which `id`
+    // (resolvable without declaration) passes unchanged.
+    rejectUndeclaredFieldEvaluation(object, 'delete', { where: options?.where }, this._registry.getObject(object), 'find');
     // [ADR-0100] Same credential-column refusal as update().
     rejectCredentialEvaluation(object, 'delete', options, options?.context, this.relatedSchemaOf);
 
@@ -279,16 +291,17 @@ export class DeleteAndAggregateFacet {
     // [ruling 7035627429, option B] The one exemption is the organization
     // delete's own removal of its units, recognised by the cascade token THIS
     // call just claimed, never by anything the caller hands in.
-    refuseOrganizationUnitDelete(
-      object,
-      referentialCascadeDelete === true && isOrganizationUnitRemoval(this.cascadeIssuedDeletes.getStore()),
-    );
+    const cascadeToken = referentialCascadeDelete === true ? this.cascadeIssuedDeletes.getStore() : undefined;
+    refuseOrganizationUnitDelete(object, isOrganizationUnitRemoval(cascadeToken));
 
     const opCtx: OperationContext = {
       object,
       operation: permanent ? 'purge' : 'delete',
       options,
       context: options?.context,
+      // [ADR-0148 D2] Off the token this call claimed, never off the caller's
+      // context: a hook's delete inside this one does not carry it.
+      ...(cascadeToken ? { cascadeDelete: cascadeToken.ownLine ? { line: cascadeToken.ownLine } : {} } : {}),
     };
 
     // [#2982] Same seam as update: a no-single-id delete routes to
@@ -764,8 +777,10 @@ export class DeleteAndAggregateFacet {
               // cross-datasource cascade and would refuse it outright.
               const plan = this.planCascadeAtomicity(object);
               const runByIdDelete = async (writeContext?: ExecutionContext) => {
-                // [#42745] With a cascade to walk, the precondition is settled
-                // HERE and not on the final statement: the walk's own writes can
+                // [#44795] With a cascade to walk, the row is held before the
+                // walk looks for what refers to it, where the driver can.
+                // [#42745] The precondition is settled by the same read, and not
+                // on the final statement: the walk's own writes can
                 // move the row (deleting a child recomputes this row's roll-up,
                 // and with it `updated_at`), which would lose the compare to
                 // this very delete. The read locks the row for the unit where
@@ -773,17 +788,33 @@ export class DeleteAndAggregateFacet {
                 // below), so no other writer changes it before it is removed.
                 // With no transaction or no such driver, a write landing during
                 // the walk is not seen.
-                if (callerPrecondition && plan !== 'none') {
-                  const readOptions = this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck });
-                  const held = await driver.find(
-                    object,
+                if (plan !== 'none') {
+                  const held = await readBeforeDelete(
+                    driver, deleteSchema,
                     { object, where: { ...callerPrecondition, id: hookContext.input.id }, fields: ['id'], limit: 1 } as QueryAST,
-                    readOptions?.transaction != null && driver.supports?.lockRows === true ? { ...readOptions, lockRows: true } : readOptions,
+                    this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck }),
+                    Boolean(callerPrecondition),
                   );
-                  if (!held?.length) throw new ConcurrentUpdateError(object, String(hookContext.input.id), 'changed');
+                  if (callerPrecondition && !held?.length) throw new ConcurrentUpdateError(object, String(hookContext.input.id), 'changed');
                 }
                 const bin = this.openRecycleBinCapture(object, hookContext.input.id as string | number, writeContext, options?.multi === true || permanent);
-                await this.cascadeDeleteRelations(object, [hookContext.input.id as string | number], writeContext, 0, bin?.onCollected, [hookContext.input.id as string | number])
+                // [ADR-0148 D2] A delete that stands on the grant to delete
+                // one's own record alone keeps the record restorable and
+                // names its owner in the statement that removes it, or does
+                // not happen; and everything it takes is judged once the bin
+                // has read it and before the walk removes the first row.
+                const ownDelete = opCtx.ownDeleteAdmission;
+                if (ownDelete?.onlyBasis && (!bin || typeof driver.deleteMany !== 'function')) throw ownDelete.denied();
+                const onCollected = ownDelete && bin
+                  ? async (set: CascadeDeleteSet): Promise<void> => {
+                    await bin.onCollected(set);
+                    await judgeOwnDeleteSet(
+                      { planning: cascadePlanningHost.of(this.facade), chain: middlewareAndContextHost.of(this.facade), door: this },
+                      { object, id: hookContext.input.id as string | number }, set, bin, ownDelete, writeContext,
+                    );
+                  }
+                  : bin?.onCollected;
+                await this.cascadeDeleteRelations(object, [hookContext.input.id as string | number], writeContext, 0, onCollected, [hookContext.input.id as string | number])
                   .catch((e: unknown) => { throw cascadeStoppedRefusal(e, object); });
                 // [ADR-0131 D9] The entry's organization, when neither the record
                 // nor the context names one, is the engine's own system-insert
@@ -796,8 +827,17 @@ export class DeleteAndAggregateFacet {
                 try {
                   const deleteOptions = this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck });
                   // [#42745] With no cascade the compare is in the DELETE's own WHERE.
-                  removed = callerPrecondition && plan === 'none'
-                    ? await deleteByIdExpecting(this.logger, driver, object, hookContext.input.id, callerPrecondition, deleteOptions)
+                  // [ADR-0148 D2] So is the owner, whatever the cascade: the row
+                  // goes only while it is still the person's own. Where the row
+                  // is held for the unit it cannot have moved. Where it is not,
+                  // a refusal here comes after the walk: the unit takes the
+                  // lines back, and a store that cannot roll back has lost them.
+                  const expect = {
+                    ...(plan === 'none' ? callerPrecondition : undefined),
+                    ...(ownDelete?.onlyBasis ? { owner_id: ownDelete.ownerId } : undefined),
+                  };
+                  removed = Object.keys(expect).length > 0
+                    ? await deleteByIdExpecting(this.logger, driver, object, hookContext.input.id, expect, deleteOptions)
                     : await driver.delete(object, hookContext.input.id as string, deleteOptions);
                   // Told only for a row the driver says it removed: `false`
                   // (not found) and an off-contract count of 0 (kept) name no
@@ -839,6 +879,11 @@ export class DeleteAndAggregateFacet {
                     cascadeChildVanished = true;
                     return removed;
                   }
+                  // [ADR-0148 D2] Still there: somebody else's by now.
+                  if (ownDelete?.onlyBasis && await driver.findOne(
+                    object, { object, where: { id: hookContext.input.id }, limit: 1 } as QueryAST,
+                    this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck }),
+                  )) throw ownDelete.denied();
                   throw recordNotFoundError(object, id, opCtx.context);
                 }
                 return removed;
@@ -911,7 +956,7 @@ export class DeleteAndAggregateFacet {
                  // [#44389] Hooks run for the rows deleted, not for every row read.
                  const outcome = await writeMatchedRows({
                    driver, object, schema: deleteSchema, ast: opCtx.ast!, driverOptions,
-                   matched: bulkPerRowRows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,
+                   matched: bulkPerRowRows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, inSlices: true,
                    write: (reach, reachOptions) => driver.deleteMany!(object, reach, reachOptions),
                  });
                  result = outcome.result;
@@ -942,12 +987,10 @@ export class DeleteAndAggregateFacet {
                  // unlocked and keeps that window (`DriverCapabilities.lockRows`).
                  const runPredicateDelete = async (writeContext?: ExecutionContext): Promise<unknown> => {
                    const writeOptions = this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck });
-                   const readOptions = writeOptions?.transaction != null && driver.supports?.lockRows === true
-                     ? { ...writeOptions, lockRows: true }
-                     : writeOptions;
                    // [#27581] The same read carries the secret columns, so the
                    // handles released are those of the rows deleted.
-                   const matched = ((await driver.find(object, { ...opCtx.ast!, fields: ['id', ...summaryKeyColumns, ...secretColumns] }, readOptions)) ?? []) as Array<Record<string, unknown>>;
+                   // [#44795] It holds the rows before the walk looks for what refers to them.
+                   const matched = (await readBeforeDelete(driver, deleteSchema, { ...opCtx.ast!, object, fields: ['id', ...summaryKeyColumns, ...secretColumns] }, writeOptions, true))!;
                    const matchedIds = matched.map((row) => row?.id).filter((v): v is string | number => v != null);
                    if (summaryKeyColumns.length > 0) summaryPriorRows = withoutDeletedSelfParents(object, matched, matchedIds, this.getSummaryDescriptors(object));
                    deletedSecrets = deletedSecretSlots(deleteSchema, matched);
@@ -1018,12 +1061,13 @@ export class DeleteAndAggregateFacet {
           // `typeof` tests and never a truthiness check — a lenient guard here
           // would refuse exactly the answers `metadata-protocol`'s
           // `deleteData` turns into its 404.
+          // A delete that is done is told so and finished first.
           if (!isDeleteResultShape(hookContext.result)) {
-            throw new DeleteHookResultNotWriteShapeError({
+            refuseUnanswerableWrite(this, new DeleteHookResultNotWriteShapeError({
               object,
               event: 'afterDelete',
               result: hookContext.result,
-            });
+            }), hookContext, { engine: result, stored: isDeleteResultShape(result) && Boolean(result) }, opCtx.context);
           }
 
           // [#27581] The delete is complete: release the handles the removed
@@ -1171,6 +1215,12 @@ export class DeleteAndAggregateFacet {
       query = foldEngineOptionAliases(object, 'aggregate', query, ENGINE_WHERE_SLOTS);
       rejectUnknownEngineOptions(object, 'aggregate', query, ENGINE_AGGREGATE_OPTION_KEYS);
       query = atFixedReadLeafDoor(this, () => lowerWhereFilterArray(object, 'aggregate', query, this._registry.getObject(object), this.relatedSchemaOf));
+      // [engine-undeclared-field-refusal] A name the object does not declare —
+      // in `where`, `groupBy`, an `aggregations[i].field`, an aggregation's own
+      // `filter`, or `orderBy` — is refused BEFORE the field-level guards below,
+      // through the same shared field-set resolver the REST data door uses, so
+      // the engine and the data door decide a name the one way.
+      rejectUndeclaredFieldEvaluation(object, 'aggregate', query, this._registry.getObject(object), 'aggregate');
       // [ADR-0100] The filter half of the credential-column guard — `where`
       // and every `aggregations[i].filter` — before the search term joins
       // `where`; the aggregate half (`rejectCredentialAggregation`) follows.
@@ -1786,7 +1836,9 @@ export class DeleteAndAggregateFacet {
         delete rowsAst.groupBy;
         delete rowsAst.aggregations;
         delete rowsAst.having;
-        const raw = await driver.find(object, rowsAst, aggregateOptions);
+        // [#45810] …and held to the operator's row budget, which the door
+        // judges on the groups and cannot judge on these rows.
+        const raw = await readRowsToGroup(object, rowsAst, opCtx.context, (budgeted) => driver.find(object, budgeted, aggregateOptions), this.logger);
         return applyHaving(applyInMemoryAggregation(raw, ast, tz, declaredFields), ast.having, havingColumnClasses);
       });
 

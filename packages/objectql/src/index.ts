@@ -214,6 +214,10 @@ export type {
 // words. A consumer calls this; it does not re-derive the check.
 export { viewContainerNameRefusal } from './view-container-name-refusal.js';
 export type { ViewContainerNameRefusal } from './view-container-name-refusal.js';
+// What the boot loop logs for a `views:` container that binds to no object, in
+// the words `os validate`, `os build` and `os lint` say it to the author.
+export { unboundViewContainer } from './view-container-unbound.js';
+export type { UnboundViewContainer } from './view-container-unbound.js';
 // [ADR-0150 D2, child N] Inside one namespace, a `(type, name)` of the twelve
 // uncovered bucket 2/3 types has one package holder. Exported because
 // `os validate` is the second door that asks it — of an artifact's packages, in
@@ -445,6 +449,9 @@ export type { StoredHookRow } from './hook-stored-row.js';
 // Whether a write runs inside a transaction a write beside it joins, or one it
 // cannot reach: read by the runtime's script-body doors.
 export { openTransactionKind } from './open-transaction.js';
+// An error about a stored write says that it is stored. Called by the runtime's body runner.
+export { sayStoredWrite } from './stored-write-said.js';
+export type { StoredWriteWords } from './stored-write-said.js';
 // The unit of work a write rides, for rows that must commit with it and may be
 // written together just before the commit: read by plugin-audit's writer.
 export { openUnitOfWrite } from './unit-detach.js';
@@ -628,6 +635,10 @@ export { wrapDeclarativeHook, HookConditionError } from './hook-wrappers.js';
 // described a batch-scoped `before*` dispatch that no longer exists.
 export type { WrapDeclarativeOptions } from './hook-wrappers.js';
 export { hookRecordState } from './hook-wrappers.js';
+// [#46004] Hooks with `batch: true`: what the body runner reads of their context.
+export { batchHookRows, bindBatchRecordTitles } from './batch-hooks.js';
+export { markHookTimeLimit } from './hook-time-limit.js';
+export type { BatchRecordTitleReader } from './batch-hooks.js';
 
 // Export record-title resolution (#11293) — "what is this record called?",
 // answered from the object's own `nameField` declaration with a formula title
@@ -747,6 +758,25 @@ export type {
     RecordCurrencyBackfillOrganization,
     RecordCurrencyBackfillOrganizationsRefusal,
 } from './record-currency-backfill.js';
+// [ADR-0117] The company of the records made before the platform wrote one,
+// behind `os migrate owning-companies`. Same split as the roll-up backfill above.
+export {
+    backfillOwningCompanies,
+    formatOwningCompanyBackfillReport,
+    owningCompanyFillOrder,
+    OWNING_COMPANY_BACKFILL_NOTE,
+    OWNING_COMPANY_BACKFILL_DRY_RUN_NOTE,
+} from './owning-company-backfill.js';
+export type {
+    OwningCompanyBackfillEngine,
+    OwningCompanyBackfillFailure,
+    OwningCompanyBackfillLogger,
+    OwningCompanyBackfillObject,
+    OwningCompanyBackfillOptions,
+    OwningCompanyBackfillOrganization,
+    OwningCompanyBackfillReport,
+    OwningCompanyBackfillShare,
+} from './owning-company-backfill.js';
 // [ADR-0158 U7 R1, Open item 12] The unit code backfill behind `os migrate
 // unit-codes`: stored free text rewritten into unit codes from the operator's mapping.
 export {
@@ -777,6 +807,7 @@ export type {
     HomeAmountRecomputeReport,
     HomeAmountRecomputeChange,
     HomeAmountRecomputeSkip,
+    HomeAmountRecomputeFollower,
     HomeAmountSkipReason,
     HomeAmountRecomputeOrganization,
     HomeAmountRecomputeFailure,

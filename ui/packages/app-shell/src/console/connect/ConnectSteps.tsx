@@ -304,7 +304,7 @@ function TryIt({ t }: { t: Translate }) {
             key={key}
             variant="outline"
             size="sm"
-            className="h-auto whitespace-normal rounded-full px-3 py-1 text-left text-xs font-normal"
+            className="h-auto whitespace-normal rounded-full px-3 py-1 text-start text-xs font-normal"
             onClick={() => setShown(index)}
           >
             {t(key)}
@@ -332,7 +332,7 @@ export function ConnectSteps({
     <ol className="space-y-5">
       <Step n={1} title={t('connectAgent.steps.copyTitle')}>
         <div className="flex items-start gap-2">
-          <pre className="min-w-0 flex-1 whitespace-pre-wrap break-all rounded-md bg-muted px-3 py-2 text-xs leading-relaxed">
+          <pre dir="ltr" className="min-w-0 flex-1 whitespace-pre-wrap break-all rounded-md bg-muted px-3 py-2 text-xs leading-relaxed">
             <code>{mcpUrl}</code>
           </pre>
           <CopyButton
