@@ -831,6 +831,11 @@ export {
   type AppAutomationOwner,
 } from './app-automation-owner.js';
 
+// #44082 — the record a flow run or an app's hook runs for, on its system
+// context. Set by service-automation and objectql, read by objectql's
+// owning-company stamp (ADR-0117).
+export { TRIGGERING_RECORD, triggeringRecordOf, withTriggeringRecord, type TriggeringRecord } from './triggering-record.js';
+
 // The mark a decided flow segment's data context carries naming the user the
 // run began for (or none). Set by service-automation, read by plugin-security's
 // organization wall.
@@ -909,6 +914,27 @@ export {
   type ChangeOwnerResult,
   type ChangeOwnerTarget,
 } from './change-record-owner.js';
+
+// #44086 — moving records to another company (ADR-0117), as the caller: the
+// write option that asks for it, the move, its preview and its report.
+export {
+  MOVE_OWNING_COMPANY,
+  asksToMoveOwningCompany,
+  carriesCompanyColumn,
+  companyDetailsOf,
+  companyObjectDefinition,
+  moveRecordsToCompany,
+  previewMoveToCompany,
+  type CompanyCount,
+  type CompanyDetail,
+  type MoveCompanyDetailOutcome,
+  type MoveCompanyDetailPreview,
+  type MoveCompanyEngine,
+  type MoveCompanyPreview,
+  type MoveCompanyReport,
+  type OwningCompanyTarget,
+  type RecordCompany,
+} from './move-record-company.js';
 
 // Ruling of record 6355206139 — the EXTERNAL rung's OWD seam: plugin-security
 // stamps whether a held grant's RLS speaks, plugin-sharing floors the OWD.

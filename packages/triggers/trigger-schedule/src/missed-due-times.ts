@@ -73,7 +73,7 @@ export function dueTimesInSilence(
             return none; // unparseable — the job could not have been armed with it
         }
         try {
-            const inside = pattern.previousRuns(limit + 1, reference).filter((d) => d.getTime() > afterMs);
+            const inside = latestRunsInside(pattern, afterMs, reference, limit + 1);
             if (inside.length <= limit) return { dueTimes: inside.reverse(), dropped: null };
             const dueTimes = inside.slice(0, limit).reverse();
             return { dueTimes, dropped: countCronDropped(pattern, after, dueTimes[0].getTime()) };
@@ -105,6 +105,23 @@ export function dueTimesInSilence(
     }
 
     return none;
+}
+
+/**
+ * The occurrences after `afterMs` and before `reference`, newest first, at most `max`.
+ *
+ * [#46223] Asked for a few first, and for more only while every one of them falls inside
+ * the silence. A start asks this of every scheduled flow, and after an ordinary silence
+ * the answer is none or a few: stepping `max` occurrences back each time held the event
+ * loop for tens of milliseconds a flow. Each ask starts at `reference` again, never at
+ * the last occurrence found: at a daylight-saving change the library can answer
+ * one occurrence twice when a walk is resumed there.
+ */
+function latestRunsInside(pattern: Cron, afterMs: number, reference: Date, max: number): Date[] {
+    for (let ask = Math.min(2, max); ; ask = Math.min(ask * 8, max)) {
+        const inside = pattern.previousRuns(ask, reference).filter((d) => d.getTime() > afterMs);
+        if (inside.length < ask || ask === max) return inside;
+    }
 }
 
 /**

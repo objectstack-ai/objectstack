@@ -208,6 +208,34 @@ export const SysWebhook = ObjectSchema.create({
       group: 'Definition',
     }),
 
+    /**
+     * [#44090] The one company whose records this webhook sends, compared with
+     * the record's own `owning_company_id`. Empty: the records of every company
+     * and of none, as before the field existed. A unit no record can belong to
+     * is refused at save (`bindWebhookCompanyGate`). `restrict`: clearing it when
+     * the company is deleted would make this webhook send every other company's
+     * records to an address meant for one.
+     *
+     * Served `hidden`, as `owning_company_id` is: an organization with one
+     * company or none has nothing to choose. The Console shows it from the
+     * second company on (`applyOwningCompanyOffer`, `@object-ui/core`), and the
+     * data API accepts it either way.
+     *
+     * ⛔ Not named `company_id`: the Console reserves that name for a tenant
+     * column, and its forms neither show nor send one.
+     */
+    record_company_id: Field.lookup('sys_business_unit', {
+      label: 'Company',
+      required: false,
+      hidden: true,
+      deleteBehavior: 'restrict',
+      lookupFilters: [{ field: 'kind', operator: 'eq', value: 'company' }],
+      description:
+        'Send only the changes of records that belong to this company, not to the companies below it. Leave it '
+        + 'empty to send the changes of every record. The top unit of a group cannot be chosen.',
+      group: 'Definition',
+    }),
+
     triggers: Field.select(
       ['create', 'update', 'delete', 'bulk_update', 'bulk_delete'],
       {
@@ -470,6 +498,22 @@ export const SysWebhook = ObjectSchema.create({
       message:
         'Choose at least one trigger. An active webhook with no trigger never sends anything. '
         + 'To keep it without triggers, switch Active off.',
+    },
+    // [#44090] A bulk event says how many records changed and names no company,
+    // so a webhook limited to one never receives it. Refused here rather than
+    // left as a trigger that looks armed. Both stored forms of `triggers`: a
+    // list, and the older text.
+    {
+      type: 'cross_field',
+      name: 'company_webhook_has_no_bulk_trigger',
+      label: 'A webhook limited to a company has no bulk trigger',
+      description: 'A bulk event names no company, so a webhook limited to one company would never send it.',
+      fields: ['triggers', 'record_company_id'],
+      condition: P`!isBlank(record.record_company_id) && !isBlank(record.triggers) && (type(record.triggers) == string ? matches(record.triggers, 'bulk_') : record.triggers.exists(t, t in ['bulk_update', 'bulk_delete']))`,
+      severity: 'error',
+      message:
+        'A webhook limited to a company cannot use the bulk triggers: a bulk change says how many records changed, '
+        + 'not whose they are. Remove the bulk triggers, or leave Company empty.',
     },
   ],
 

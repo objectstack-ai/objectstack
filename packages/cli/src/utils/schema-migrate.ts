@@ -68,6 +68,7 @@ import { describeDriverConnection, describeDriverSqliteFile } from './connection
 import { reserveStdoutForJson } from './json-stdout.js';
 import { acquireSchemaMigrationLock } from './schema-migration-lock.js';
 import { composeOwnershipQueueProvider } from './migrate-ownership-queue.js';
+import { measureInstalledAppsAlone } from './installed-packages-reading.js';
 import {
   buildSchemaMigrationPlugins,
   leaveOutUnorderable,
@@ -1186,8 +1187,14 @@ export async function bootSchemaStack(
      * that moves, and fails by file name on a caller it has not been told
      * about.
      *
-     * A WRITE mode that needs the tables to exist before it writes (`--apply`
-     * of the data commands) leaves this off.
+     * A WRITE mode that needs the tables to exist before it writes either
+     * leaves this off (a plain boot, whose sync creates them) or sets it with
+     * {@link deferredDdlUnsupported} `'skip-schema-sync'` and runs
+     * `flushSchemaDdl` before its first write: the `--apply` run of the data
+     * commands that compose the installed apps (`rewritingBoot`,
+     * `./installed-packages-reading.ts`), whose boot binds those apps' objects
+     * to their driver only so. On a transport that cannot hold DDL back that
+     * boot skips the sync and creates nothing.
      */
     deferSchemaDdl?: boolean;
     /**
@@ -1215,9 +1222,14 @@ export async function bootSchemaStack(
      *    only and print {@link SKIPPED_SCHEMA_SYNC_NOTE} (`--json`:
      *    `schemaSync: 'skipped'`). On this transport the serving boot creates
      *    what they do not, and their drift half is the only remedy a
-     *    destructive entry has there; and the `--apply` run of a command that
+     *    destructive entry has there; the `--apply` run of a command that
      *    rewrites sealed rows, which syncs the tables it writes itself
-     *    (`redaction-seal-boot.ts`).
+     *    (`redaction-seal-boot.ts`); and the `--apply` run of the data commands
+     *    booted by `rewritingBoot` (`./installed-packages-reading.ts`), of which
+     *    `record-currency-codes`, `unit-codes`, `recompute-base-quantities` and
+     *    `recompute-home-amounts` print `REWRITE_SKIPPED_SCHEMA_SYNC_NOTE`
+     *    (`--json`: `schemaSync: 'skipped'`); the other commands booted so do
+     *    not say it yet.
      *
      * Decided from the resolved URL before anything connects, never by catching
      * the driver's refusal, and only for the primary: any other datasource the
@@ -1330,8 +1342,11 @@ export async function bootSchemaStack(
      * permission sets) and, since #44990, by `plan`, `apply`,
      * `unmapped-columns`, `security-catalog-overlays`, `packageless-overlays`,
      * `stored-forms`, `protocol`, `stored-references` (and `bind`) and
-     * `organization-ownership --apply`. The other `os migrate` commands do not
-     * read these packages. With {@link composeDeclaredDatasources}, and not
+     * `organization-ownership --apply`, and by the data commands that take an
+     * installed app's object or rewrite its rows (`record-currency-codes`,
+     * `unit-codes`, `recompute-base-quantities`, `recompute-home-amounts` and
+     * the others whose call site sets it; `./installed-packages-reading.ts`).
+     * With {@link composeDeclaredDatasources}, and not
      * with {@link composeInstalledPlugins}, the datasources these packages
      * declare are connected as the compiled ones are.
      */
@@ -1355,8 +1370,12 @@ export async function bootSchemaStack(
      * cover the same datasources, by `os migrate unmapped-columns`, a
      * filter over that plan's own findings, by `os migrate
      * audit-mail-bodies`, which masks the archive datasource a declaration
-     * names (#24899), and by its twin `os migrate audit-key-material`, which
-     * rewrites the same archive; by nothing else.
+     * names (#24899), by its twin `os migrate audit-key-material`, which
+     * rewrites the same archive, and by the data commands that compose the
+     * installed apps (`record-currency-codes`, `unit-codes`,
+     * `recompute-base-quantities`, `recompute-home-amounts` and the others
+     * whose call site sets it), so an installed app's object kept in a declared
+     * datasource is read where `os serve` keeps it.
      *
      * Without it a `datasourceMapping` rule routing objects to a declared
      * datasource left them bound to no driver here, the declared DEFAULT's
@@ -1527,10 +1546,14 @@ export async function bootSchemaStack(
         ...(opts.composeInstalledPackages === true
           ? {
               installedPackages: true,
-              // ⛔ Not for the caller that composes the installed plugins too (`os audit verify`): it covers a
-              // deployment of installs alone, which a boot that plans tables does not.
-              // So `os audit verify` does not connect a datasource that only an installed app declares.
+              // ⛔ Not for the caller that composes the installed plugins too (`os audit verify`), so
+              // it does not connect a datasource that only an installed app declares.
               connectInstalledDatasources: opts.composeDeclaredDatasources === true && opts.composeInstalledPlugins !== true,
+              // [#46124] The boot that plans tables (`plan`, `apply`, `unmapped-columns`) asks for the
+              // declared datasources AND what `os serve` mounts around the stack. It does not cover a
+              // deployment of installs alone; `os audit verify` and the data commands do.
+              plansTables: opts.composeDeclaredDatasources === true && opts.composeServedPlatform === true
+                && opts.composeInstalledPlugins !== true,
             }
           : {}),
         ...(opts.composeInstalledPlugins === true ? { installedPlugins: true } : {}),
@@ -1654,6 +1677,13 @@ export async function bootSchemaStack(
     const measured = await underLock(measureComposedCoverage(kernel, plannedDrivers, defer, { ddlFree: !defer }));
     composition.coverage = measured.coverage;
     composition.notes.push(...measured.notes);
+  }
+
+  // [#46124] A data command over installed apps with no project beside them: is
+  // this the whole deployment, or a run from a wrong directory? Read-only.
+  if (opts.composeDeclaredDatasources === true && opts.composeServedPlatform !== true) {
+    const alone = await underLock(measureInstalledAppsAlone({ composition, driver, kernel }));
+    if (alone !== null) composition.installedAppsAlone = alone;
   }
 
   // Read AFTER the pass above — that is the step which fills both of them.

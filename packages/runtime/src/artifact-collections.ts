@@ -473,6 +473,20 @@ function mergeCollection(key: string, top: unknown, fromBodies: readonly Contrib
  *   source and in the record form by another.
  */
 export function resolveArtifactCollections<T>(artifact: T): T {
+    return resolveNamedArtifactCollections(artifact, packageOwnedCollectionKeys);
+}
+
+/**
+ * [#46223] {@link resolveArtifactCollections} for a reader of `keys` alone: every other
+ * collection is left as the artifact carries it, so it must not be read off the answer.
+ *
+ * The whole read recognizes an item with no `name` by its serialization, which on an app
+ * of some size is mostly its translations. A reader of the jobs or the hooks paid that
+ * on each of its reads, several at every start.
+ *
+ * ⚠️ MODULE scope, like {@link packageOwnedCollectionKeys}: not package surface.
+ */
+export function resolveNamedArtifactCollections<T>(artifact: T, keys: readonly string[] | (() => readonly string[])): T {
     if (artifact === null || typeof artifact !== 'object') return artifact;
     // ABSENT only, and absent is `undefined` only. A present non-array
     // `packages` — `null` included — falls to the refusal in
@@ -490,7 +504,7 @@ export function resolveArtifactCollections<T>(artifact: T): T {
     const source = artifact as unknown as Record<string, unknown>;
     let resolved: Record<string, unknown> | undefined;
 
-    for (const key of packageOwnedCollectionKeys()) {
+    for (const key of typeof keys === 'function' ? keys() : keys) {
         const merged = mergeCollection(
             key,
             source[key],

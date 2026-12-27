@@ -45,6 +45,8 @@ import { assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objec
 import { AuthManager } from './auth-manager';
 import { AuthPlugin } from './auth-plugin';
 import type { PluginContext } from '@objectstack/core';
+// Paid at collection, not inside a clocked case: the source reaches it through a dynamic import.
+import '@objectstack/core/egress';
 // [commit f1e91595f] The two admin endpoint module graphs are loaded HERE, at module top,
 // and NOT with an `await import(...)` inside each case — which is how batch 6's
 // seven cases used to reach them.
@@ -117,7 +119,7 @@ const createEngine = (opts: {
   refuseInsertOn?: string[];
   findOne?: (object: string) => unknown;
   find?: (object: string) => unknown[];
-  count?: number;
+  count?: number | ((query: any) => number);
   throwOnFindOne?: boolean;
   throwOnFind?: boolean;
 }) => ({
@@ -130,7 +132,7 @@ const createEngine = (opts: {
     if (opts.throwOnFind) throw REFUSAL;
     return opts.find?.(object) ?? [];
   }),
-  count: vi.fn(async () => opts.count ?? 0),
+  count: vi.fn(async (_object: string, query?: unknown) => (typeof opts.count === 'function' ? opts.count(query) : opts.count ?? 0)),
   insert: vi.fn(async (object: string) => {
     if (opts.refuseInsertOn?.includes(object)) throw REFUSAL;
     return { id: 'inserted' };
@@ -159,7 +161,8 @@ describe('#12981 batch 5 — plugin-auth durability swallows report instead of v
   describe('AuthManager (8 seams, `warn` — level deferred to #13398)', () => {
     it('stampIdentitySource: a lost provenance stamp names the gate it leaves open', async () => {
       const logger = createLogger();
-      const engine = createEngine({ refuseUpdateOn: ['sys_user'], count: 0 });
+      // The store holds the federated account only.
+      const engine = createEngine({ refuseUpdateOn: ['sys_user'], count: (query) => (query?.where?.provider_id === 'oidc' ? 1 : 0) });
       const manager = createManager(engine, logger);
 
       await expect(

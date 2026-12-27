@@ -23,11 +23,12 @@
  *
  * The title is the invoking action's own label: the thing the user clicked is
  * the thing that was refused. With an empty sentence the notice keeps that
- * title and its Close, with no invented copy — the objectui#9971 precedent. An
- * empty `refusalMessage` is refused at the authoring door by the spec's `end`
- * config, so it is an engine defect and not an authorable shape, and the
- * disposition is a fact about the STATUS rather than about whether the
- * sentence arrived.
+ * title and its Close, with no invented copy — the objectui#9971 precedent. The
+ * spec's `end` config refuses a refusal without a `message`, but the engine
+ * leaves the sentence off when it names a value a failed step owed
+ * (`strategy: 'continue_on_error'`, #45767): the run is still refused. So the
+ * disposition is a fact about the STATUS rather than about whether the sentence
+ * arrived.
  *
  * Internal to `@object-ui/app-shell`: mounted by the two console launch hosts
  * (`useConsoleActionRuntime` and `RecordDetailView`), deliberately not exported

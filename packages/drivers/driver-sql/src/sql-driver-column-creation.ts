@@ -42,7 +42,7 @@
  */
 
 import { FILE_REFERENCE_TYPES, numericColumnFor } from '@objectstack/spec/data';
-import { GLOBAL_TENANT, canonicalIndexKey, hashShadowColumnFor, hashShadowDigestSql, parseHashShadowKeyParts } from './schema-drift.js';
+import { COMPANY_KEY_COLUMN, canonicalIndexKey, hashShadowColumnFor, hashShadowDigestSql, nullSafeKeyPartSql, parseHashShadowKeyParts } from './schema-drift.js';
 import type { HashShadowKeyPart } from './schema-drift.js';
 import { keyTooLongMessage, mysqlKeyByteLimit, type KeyColumnWidth } from './mysql-key-length.js';
 import type { Knex } from 'knex';
@@ -338,12 +338,16 @@ export class ColumnCreationFacet {
     // NULL-safe parts in their COALESCE spelling — so "carried" can be read
     // literally (commit df1c75c4b).
     const described = columns
-      .map((c) => (nullSafeColumns?.has(c) ? `COALESCE(${c}, '${GLOBAL_TENANT}')` : c))
+      .map((c) => (nullSafeColumns?.has(c) ? nullSafeKeyPartSql(c) : c))
       .join(', ');
     this.logger.warn(
       `[sql-driver] UNIQUE index '${indexName}' on "${tableName}" is carried by the hash-shadow column ` +
-        `"${shadow}" (SHA-256 of ${described}), because MySQL cannot key ${columns.length > 1 ? 'this column set' : 'a column'} ` +
-        `longer than ${SqlDriver.MAX_KEYABLE_VARCHAR_CHARS} characters directly. The declared ` +
+        `"${shadow}" (SHA-256 of ${described}), because ` +
+        (nullSafeColumns?.has(COMPANY_KEY_COLUMN)
+          ? 'this server cannot key that directly'
+          : `MySQL cannot key ${columns.length > 1 ? 'this column set' : 'a column'} ` +
+            `longer than ${SqlDriver.MAX_KEYABLE_VARCHAR_CHARS} characters directly`) +
+        `. The declared ` +
         `constraint is enforced over the full value; only the physical key differs.` +
         (state === 'reusable'
           ? ` The shadow column already existed and hashes this exact key — re-keyed in place.`
@@ -478,7 +482,7 @@ export class ColumnCreationFacet {
     // Only the source columns the failing write actually supplied; a partial
     // update cannot be re-selected on columns it never mentioned. A NULL-safe
     // key part (commit df1c75c4b) is exempt: the enforced key COALESCEs an absent or
-    // NULL value into the '__global__' bucket, so its key part is knowable
+    // NULL value into the column's one bucket, so its key part is knowable
     // without the write mentioning the column.
     if (
       !sources.every(
@@ -491,7 +495,7 @@ export class ColumnCreationFacet {
     try {
       // Re-select by the key the index ENFORCES, not by raw equality (commit df1c75c4b):
       // a NULL-safe part compares through the same COALESCE the generation
-      // expression carries (NULL and absent both land in the global bucket),
+      // expression carries (NULL and absent both land in one bucket),
       // and plain parts use `<=>` — MySQL's NULL-safe equality; this whole
       // route is inside `isMysql`. A bare `.where({col: null})` would compare
       // `= NULL`, match nothing, and misreport a genuine NULL-organization
@@ -499,7 +503,7 @@ export class ColumnCreationFacet {
       let q = this.knex(tableName);
       for (const s of sources) {
         q = s.nullSafe
-          ? q.whereRaw(`COALESCE(??, '${GLOBAL_TENANT}') = COALESCE(?, '${GLOBAL_TENANT}')`, [
+          ? q.whereRaw(`${nullSafeKeyPartSql(s.column, '??')} = ${nullSafeKeyPartSql(s.column, '?')}`, [
               s.column,
               (values[s.column] ?? null) as any,
             ])
@@ -513,7 +517,7 @@ export class ColumnCreationFacet {
     // Describe the key parts as enforced — NULL-safe parts in their COALESCE
     // spelling — so the message names the actual constraint (commit df1c75c4b).
     const described = sources
-      .map((s) => (s.nullSafe ? `COALESCE(${s.column}, '${GLOBAL_TENANT}')` : s.column))
+      .map((s) => (s.nullSafe ? nullSafeKeyPartSql(s.column) : s.column))
       .join(', ');
     if (existing > 0) {
       // The ordinary case: a real duplicate. Say so in the declared terms

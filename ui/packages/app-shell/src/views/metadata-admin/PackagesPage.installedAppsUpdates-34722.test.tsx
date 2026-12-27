@@ -205,7 +205,7 @@ async function serve({
       const path = url.pathname;
       const method = (init?.method ?? 'GET').toUpperCase();
       if (method !== 'GET') writes.push(`${method} ${path}${url.search}`);
-      if (path === '/api/v1/packages') {
+      if (path === '/api/v1/packages/summary') {
         packagesReads += 1;
         return reply(200, { success: true, data: { packages } });
       }

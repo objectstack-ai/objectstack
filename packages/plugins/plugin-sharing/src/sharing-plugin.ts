@@ -27,6 +27,7 @@ import {
   rlsOperationForVerb,
   credentialUseClientFor,
   runAfterBoot,
+  storedHookRow,
 } from '@objectstack/core';
 import type { EngineMiddleware, OperationContext } from '@objectstack/objectql';
 import { resolveEngineDeleteDispatch, resolveEngineUpdateDispatch } from '@objectstack/objectql';
@@ -318,7 +319,7 @@ export async function backfillRuleGrants(
   const keyOf = (rule: { id?: string; name?: string }): string => (rule.id ?? rule.name) as string;
   let rows: ReadonlyMap<string, RulePassRow> = new Map();
   try {
-    if (passes) rows = await passes.rows();
+    if (passes && rules.length > 0) rows = await passes.rows();
   } catch (err: any) {
     logger?.warn?.('SharingServicePlugin: could not read where the last boot\'s rule backfill stood — every rule starts again', {
       error: err?.message,
@@ -441,7 +442,7 @@ export async function backfillRetiredAccessLevels(
     return migrated;
   };
 
-  for (const object of ['sys_sharing_rule', 'sys_record_share'] as const) {
+  await Promise.all((['sys_sharing_rule', 'sys_record_share'] as const).map(async (object) => {
     try {
       const migrated = await normalizeObject(object);
       if (object === 'sys_sharing_rule') counts.rules = migrated;
@@ -454,7 +455,7 @@ export async function backfillRetiredAccessLevels(
         error: err?.message,
       });
     }
-  }
+  }));
 
   if (counts.rules > 0 || counts.shares > 0) {
     logger?.info?.("SharingServicePlugin: normalised retired access_level 'full' → 'edit'", counts);
@@ -698,11 +699,13 @@ export class SharingServicePlugin implements Plugin {
       // seeding from an admin's `POST /sharing/rules` (both arrive as
       // SYSTEM_CTX from `defineRule`).
       if (!this.ruleGrantsBootReconciled) return;
-      const data = hookCtx?.result ?? hookCtx?.input?.data ?? {};
-      const ruleId = String(data?.id ?? hookCtx?.input?.id ?? '');
+      // The rule as stored, before and after, whatever an app's hook answered.
+      const stored = storedHookRow(hookCtx) as { previous: any; result: any };
+      const data = stored.result ?? hookCtx?.input?.data ?? {};
+      const ruleId = String(stored.previous?.id ?? data?.id ?? hookCtx?.input?.id ?? '');
       if (!ruleId) return;
-      const previous = hookCtx?.previous && typeof hookCtx.previous === 'object'
-        ? hookCtx.previous as Record<string, unknown>
+      const previous = stored.previous && typeof stored.previous === 'object'
+        ? stored.previous as Record<string, unknown>
         : null;
       const current = deleted ? null : { ...(previous ?? {}), ...(data && typeof data === 'object' ? data : {}) };
       if (event !== 'afterInsert' || afterCommitAlone) {
@@ -1757,20 +1760,22 @@ export class SharingServicePlugin implements Plugin {
       //
       // Bounded per boot (keyset pages + a scan cap that reports itself) so a
       // table that only grows cannot make startup cost grow with it.
-      try {
-        if (this.service) {
-          const swept = await this.service.sweepOrphanedRecordShares();
-          if (swept.truncated) {
-            ctx.logger.info(
-              'SharingServicePlugin: orphaned share sweep hit its per-boot scan cap — the remaining ' +
-                'rows are examined on the next boot',
-              { scanned: swept.scanned, revoked: swept.revoked },
-            );
+      const sweepShares = async (): Promise<void> => {
+        try {
+          if (this.service) {
+            const swept = await this.service.sweepOrphanedRecordShares();
+            if (swept.truncated) {
+              ctx.logger.info(
+                'SharingServicePlugin: orphaned share sweep hit its per-boot scan cap — the remaining ' +
+                  'rows are examined on the next boot',
+                { scanned: swept.scanned, revoked: swept.revoked },
+              );
+            }
           }
+        } catch (err: any) {
+          ctx.logger.warn('SharingServicePlugin: orphaned record-share sweep (kernel:bootstrapped) failed', { error: err?.message });
         }
-      } catch (err: any) {
-        ctx.logger.warn('SharingServicePlugin: orphaned record-share sweep (kernel:bootstrapped) failed', { error: err?.message });
-      }
+      };
 
       // [#5190] The same pass for `sys_share_link`. Separate try/catch, not a
       // second statement inside the one above: a driver error reclaiming grants
@@ -1778,21 +1783,26 @@ export class SharingServicePlugin implements Plugin {
       // do not need a named recipient to be exercised. Same bounded shape
       // (keyset pages, a self-reporting scan cap), and — like the share sweep —
       // it runs whether or not the rule service started.
-      try {
-        if (this.linkService) {
-          const swept = await this.linkService.sweepOrphanedShareLinks();
-          if (swept.truncated) {
-            ctx.logger.info(
-              'SharingServicePlugin: orphaned share-link sweep hit its per-boot scan cap — the ' +
-                'remaining rows are examined on the next boot (they cannot be resolved meanwhile: ' +
-                'the token check re-asks whether the record exists)',
-              { scanned: swept.scanned, revoked: swept.revoked },
-            );
+      const sweepLinks = async (): Promise<void> => {
+        try {
+          if (this.linkService) {
+            const swept = await this.linkService.sweepOrphanedShareLinks();
+            if (swept.truncated) {
+              ctx.logger.info(
+                'SharingServicePlugin: orphaned share-link sweep hit its per-boot scan cap — the ' +
+                  'remaining rows are examined on the next boot (they cannot be resolved meanwhile: ' +
+                  'the token check re-asks whether the record exists)',
+                { scanned: swept.scanned, revoked: swept.revoked },
+              );
+            }
           }
+        } catch (err: any) {
+          ctx.logger.warn('SharingServicePlugin: orphaned share-link sweep (kernel:bootstrapped) failed', { error: err?.message });
         }
-      } catch (err: any) {
-        ctx.logger.warn('SharingServicePlugin: orphaned share-link sweep (kernel:bootstrapped) failed', { error: err?.message });
-      }
+      };
+
+      // Side by side: two tables, and neither sweep reads what the other removes.
+      await Promise.all([sweepShares(), sweepLinks()]);
 
       const ruleService = this.ruleService;
       if (!ruleService) return;

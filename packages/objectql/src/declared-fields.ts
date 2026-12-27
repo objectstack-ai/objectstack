@@ -1,5 +1,10 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { resolveTenantFieldName } from '@objectstack/core';
+import { isMultiValueField, isNowDefaultToken, isRuntimeDefaultToken } from '@objectstack/spec/data';
+import { PLATFORM_PROVISIONED_COLUMNS, selectedStoredColumns } from './declared-read-columns.js';
+import { isFederatedObject } from './federated-object.js';
+
 /**
  * Make a record TOTAL over an object's DECLARED fields.
  *
@@ -200,4 +205,101 @@ export function materializeDeclaredFields<T extends Record<string, unknown>>(
     if (target[name] === undefined) target[name] = null;
   }
   return record;
+}
+
+type FieldDef = {
+  type?: unknown; multiple?: unknown; expression?: unknown; internal?: unknown; defaultValue?: unknown;
+} | null | undefined;
+
+/**
+ * [#46052] The columns a stored `expression` reads as `null` when the STORED
+ * row it is computed over does not carry them: the field map
+ * {@link materializeDeclaredFields} is handed for that row. A driver that
+ * keeps only written keys (memory, mongodb) returns such a row; a SQL one
+ * carries every column, so there it adds nothing.
+ *
+ * For a row as the driver returned it, which is what every update computes
+ * over: it holds an `internal` field, so that field's absence is a blank too.
+ * A row that came through a read is {@link readRowBlanks}'.
+ *
+ * The columns with storage ({@link selectedStoredColumns}, so no `formula`),
+ * less the stored computed fields themselves: absent, such a field is not
+ * computed yet, and a `null` in its place would feed another expression a
+ * value nobody stored.
+ *
+ * `undefined` when the object has no field map to answer from.
+ */
+export function storedRowBlanks(schema: { fields?: unknown } | null | undefined): Record<string, true> | undefined {
+  return blanksOf(schema, () => false);
+}
+
+/**
+ * [#46052] {@link storedRowBlanks} for a stored row that came through the
+ * engine's read (`os migrate stored-expressions`). The read takes an
+ * `internal` field out of the row whatever is stored, so its absence says
+ * nothing and it stays absent.
+ */
+export function readRowBlanks(schema: { fields?: unknown } | null | undefined): Record<string, true> | undefined {
+  return blanksOf(schema, (def) => def?.internal === true);
+}
+
+/**
+ * [#46052] {@link storedRowBlanks} for the row an INSERT stores. A column the
+ * payload leaves out is stored empty, so the expression reads `null` there,
+ * which is what a create that sends `null` and the next update both read.
+ *
+ * Not blank, because its value is written after the expression is computed.
+ * Such a column stays absent, and an expression that needs it computes `null`
+ * and is reported, as before:
+ *  - an `autonumber`: it is waited for, and its readers are computed again once
+ *    it is issued (`recomputeAutonumberReaders`, #25073);
+ *  - `id`, `created_at`, `updated_at` and the tenant column, which the driver fills;
+ *  - `writtenLater`: the home amounts and base quantities, projected onto the
+ *    row further down the insert;
+ *  - a field whose declared default is also its column's DEFAULT. The engine
+ *    filled it already, so it is absent only where a hook deleted it, and the
+ *    database then stores the default.
+ *
+ * A federated object (ADR-0015) names none: its table is the remote's, and so
+ * are its column defaults, which nothing here can read.
+ *
+ * An `internal` field counts here, as on a stored row: the row is the write's own.
+ */
+export function insertRowBlanks(
+  schema: { fields?: unknown } | null | undefined,
+  writtenLater: Iterable<string>,
+): Record<string, true> | undefined {
+  if (isFederatedObject(schema)) return {};
+  const later = new Set<string | null>([...PLATFORM_PROVISIONED_COLUMNS, resolveTenantFieldName(schema), ...writtenLater]);
+  return blanksOf(schema, (def, name) => later.has(name) || def?.type === 'autonumber' || hasColumnDefault(def));
+}
+
+/** The stored columns of `schema` less its stored computed fields and those `notBlank` names, as a field map. */
+function blanksOf(
+  schema: { fields?: unknown } | null | undefined,
+  notBlank: (def: FieldDef, name: string) => boolean,
+): Record<string, true> | undefined {
+  const columns = selectedStoredColumns(schema, undefined);
+  if (!columns) return undefined;
+  const fields = schema!.fields as Record<string, FieldDef>;
+  const blanks: Record<string, true> = {};
+  for (const name of columns) {
+    const def = fields[name];
+    if (!def?.expression && !notBlank(def, name)) blanks[name] = true;
+  }
+  return blanks;
+}
+
+/**
+ * Does the SQL driver give this field's column a DEFAULT? Its
+ * `emitsDeclaredColumnDefault`, after the multi-value column that never gets
+ * one; spelled here because the engine imports no driver. Held to what a SQLite
+ * column stores by `stored-expression-blank-field-46052.integration.test.ts` in
+ * `packages/runtime`.
+ */
+function hasColumnDefault(def: FieldDef): boolean {
+  const value = def?.defaultValue;
+  if (value === undefined || value === null || typeof def?.type !== 'string') return false;
+  if (isMultiValueField({ type: def.type, multiple: def.multiple === true })) return false;
+  return isNowDefaultToken(value) || (!isRuntimeDefaultToken(value) && typeof value !== 'object');
 }

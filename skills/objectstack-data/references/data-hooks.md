@@ -15,15 +15,17 @@
 | Event | When It Fires | Use Cases |
 |:-|:-|:-|
 | `beforeFind` | Before any read — `find` **and** `findOne` | Filter queries by user context, log access |
-| `afterFind` | After any read — `find` **and** `findOne` | Transform results, enrich data |
+| `afterFind` | After any read | Transform results, enrich data |
 | `beforeInsert` | Before creating a record | Set defaults, validate, normalize |
 | `afterInsert` | After creating a record | Send notifications, create related records |
 | `beforeUpdate` | Before updating a record (single **or** bulk `multi:true`) | Validate changes, check permissions |
-| `afterUpdate` | After updating a record (single **or** bulk) | Trigger workflows, sync external systems |
+| `afterUpdate` | After updating a record | Trigger workflows, sync external systems |
 | `beforeDelete` | Before deleting a record (single **or** bulk `multi:true`) | Check dependencies, prevent deletion |
-| `afterDelete` | After deleting a record (single **or** bulk) | Clean up related data, notify users |
+| `afterDelete` | After deleting a record | Clean up related data, notify users |
+| `beforeRestore` | Before a recycle-bin restore writes a record (no insert hook runs), once per record. `ctx.input` is the whole record; no `previous`, as on insert | Refuse a restore that breaks a rule. It cannot change the record: a changed `ctx.input` refuses the restore |
+| `afterRestore` | After a restore wrote its records, once per record | Put back what `afterDelete` removed |
 
-> **Why so few?** As the table says, there is no `beforeFindOne`/`afterFindOne` and no
+> **Why so few?** There is no `beforeFindOne`/`afterFindOne` and no
 > `*Many` event. A
 > bulk write hands hooks **no** row-scoping predicate: it lives on the engine-internal
 > `OperationContext.ast`, so the RLS / sharing filters composed onto it bind
@@ -40,8 +42,8 @@
 | Aspect | `before*` Hooks | `after*` Hooks |
 |:-|:-|:-|
 | **Can modify** | `ctx.input` | `ctx.result` |
-| **Can abort** | Yes (throw error → rollback) | A sync after-hook's throw still rolls back the transaction (see error handling) |
-| **Transaction** | One transaction with the outer write: a refusal anywhere in it (a validation, a later hook, a driver constraint) rolls back the hook's `ctx.api` writes; no per-hook opt-out. Exits: a caller's open transaction decides; a hooked object off the default datasource, or a default driver with no transactions (Turso's remote transport), opens none, so those writes stay stored after a refusal; a hook registered in code (`registerHook`) opens none. A standalone MongoDB refuses every write of such a transaction (501 `NOT_IMPLEMENTED`); a single-node replica set is enough. On PostgreSQL and a MongoDB replica set a failed `ctx.api` statement refuses the outer write even when caught, logged (`onError: 'log'`) or retried (`25P02` / `251`); SQLite lets it through | **Within the transaction**. `async: true` on `afterInsert` / `afterUpdate` / `afterDelete`: starts once the outermost transaction commits, never if it rolls back (a failed commit included); on `afterFind`: starts as the read is dispatched; outside a transaction: starts at once |
+| **Can abort** | Yes (throw error → rollback) | A sync after-hook's throw still rolls back the transaction |
+| **Transaction** | One transaction with the outer write: a refusal anywhere in it (a validation, a later hook, a driver constraint) rolls back the hook's `ctx.api` writes; no per-hook opt-out. Exits: a caller's open transaction decides; a hooked object off the default datasource, or a default driver with no transactions (Turso's remote transport), opens none, so those writes stay stored after a refusal; a hook registered in code (`registerHook`) opens none. A standalone MongoDB refuses every write of such a transaction (501 `NOT_IMPLEMENTED`); a single-node replica set is enough. On PostgreSQL and a MongoDB replica set a failed `ctx.api` statement refuses the outer write even when caught, logged (`onError: 'log'`) or retried (`25P02` / `251`); SQLite lets it through | **Within the transaction**. `async: true` on `afterInsert` / `afterUpdate` / `afterDelete` / `afterRestore`: starts once the outermost transaction commits, never if it rolls back (a failed commit included); on `afterFind`: starts as the read is dispatched; outside a transaction: starts at once |
 | **Error handling** | Aborts by default (`onError: 'abort'`) | **Also aborts by default**; set `onError: 'log'` on side-effect hooks |
 
 ---
@@ -73,7 +75,7 @@ const myHook = defineHook({
   body: {
     language: 'js',
     source: `/* statements against ctx */`,
-    capabilities: [],  // the ctx APIs it may call — see Capabilities
+    capabilities: [],
   },
 
   // Optional: Execution priority (lower runs first)
@@ -324,7 +326,7 @@ to `.object(…)`; one spelled another way **throws inside the VM** —
 | Token | Unlocks |
 |:-|:-|
 | `api.read` | `ctx.api.object(n).find` / `findOne` / `count` / `aggregate`; also `ctx.title('<lookup field>')`. |
-| `api.write` | `ctx.api.object(n).insert` / `update` / `updateById(id, patch)` / `updateEach` / `delete`; bulk via `multi: true`, above |
+| `api.write` | `ctx.api.object(n).insert` / `update` / `updateById(id, patch)` / `updateEach` / `delete` |
 | `api.transaction` | `ctx.api.transaction(async () => { … })` — runs the callback's `ctx.api` ops in **one transaction on the default datasource**: commit on return, rollback on throw. A write in it to an object on another datasource is refused before it runs (`400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE`), except an append-only ledger (`lifecycle.class` `audit` / `telemetry` / `event`), written outside the unit and surviving its rollback. Inside a unit already open (the hook's write's, a caller's, or one an action body opened with `ctx.api.transaction`) it **joins** that unit: its return is no commit and its throw no rollback; the outer unit commits or rolls back all of it, so a throw the body catches keeps the callback's writes. Hooks of a write made inside a body's transaction run in that unit, and their `ctx.api` writes and own `ctx.api.transaction` join it. One level per body: a nested call is refused ("nested ctx.api.transaction is not supported"). On PostgreSQL and a MongoDB replica set a failed statement aborts the whole unit, even when caught. A driver with no transactions (remote Turso) runs the callback with none, and the body is not told: each write is stored as made, and a throw undoes none. Pair it with `api.write`. |
 | `crypto.uuid` | `ctx.crypto.randomUUID()` |
 | `log` | `ctx.log.debug` / `info` / `warn` / `error(msg, data?)` |
@@ -478,8 +480,7 @@ export default defineHook({
 
 That `HookContext` is another shape: it has members a body lacks (`ql`, the engine;
 `transaction`; `id`, the execution id; `submitted`; `dispatch.scope`) and declares none of
-the body-only `log`, `crypto`, `email`, `activity`, `timezone`, `currency`, `title`. Its
-type is in `hook.zod.ts` (References).
+the body-only `log`, `crypto`, `email`, `activity`, `timezone`, `currency`, `title`.
 
 ### Typed code — `os generate types`
 
@@ -516,8 +517,6 @@ const orgOf = (ctx: HookContext) => ctx.user?.organizationId ?? ctx.session?.org
 > `rules/security.md` § Multi-tenancy.
 
 ### `input` — Operation Parameters
-
-`ctx.input` varies by event:
 
 ```ts
 // beforeInsert, afterInsert
@@ -667,7 +666,7 @@ export default defineHook({
 ```
 
 Known limits: it is a read-then-write check, so two concurrent saves can both
-pass; a recycle-bin restore runs no insert hook; an import with automations off
+pass; a recycle-bin restore runs no insert hook (list `beforeRestore` too); an import with automations off
 skips hooks; rows of one bulk insert or update do not see each other; and a row
 with no start or end is neither checked nor counted.
 
@@ -685,7 +684,7 @@ these at startup: no `register*Hook` boilerplate. A string-named `handler` (depr
 import { defineStack } from '@objectstack/spec';
 
 export default defineStack({
-  hooks: [{ name: 'crm_h', object: 'account', events: ['beforeInsert'], handler: 'normalize' }],  // plus each hook's default export
+  hooks: [{ name: 'crm_h', object: 'account', events: ['beforeInsert'], handler: 'normalize' }],
   functions: { normalize: async (ctx) => { /* ... */ } },
 });
 ```
@@ -724,9 +723,6 @@ where the write is made.
 ---
 
 ## Error Handling
-
-A throw aborts and rolls back, or is logged under `onError: 'log'` (Before vs After,
-above); neither gives the hook's own code.
 
 ### Declared refusals (`refusals`)
 

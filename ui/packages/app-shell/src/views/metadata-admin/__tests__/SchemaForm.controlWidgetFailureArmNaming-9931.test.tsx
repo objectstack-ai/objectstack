@@ -58,6 +58,8 @@ import '@testing-library/jest-dom/vitest';
 // The source under test reaches these through dynamic imports: their first load is paid at collection.
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { SchemaForm, type FormFieldSpec } from '../SchemaForm';
@@ -172,6 +174,7 @@ const CASES: ControlCase[] = [
   { key: 'secret', schema: { type: 'string' }, value: 's3cr3t', banner: null },
   // No catalog: the one face is the trigger, on every arm.
   { key: 'field-history', schema: { type: 'boolean' }, value: false, banner: null },
+  { key: 'caller-check', schema: { type: 'boolean' }, value: false, banner: null },
   // A refused store read offers the three modes and lets the save judge: no block.
   { key: 'knowledge-retrieval-mode', schema: { type: 'string' }, value: 'keyword', banner: null },
 ];

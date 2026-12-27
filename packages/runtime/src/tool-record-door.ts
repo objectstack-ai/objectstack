@@ -96,6 +96,7 @@ import { isCustomizationPackage, type ExecutionContext } from '@objectstack/spec
 import { installedManifestsOf, isPairOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
 import { READ_ONLY_PACKAGE_SCOPES } from '@objectstack/metadata-protocol';
 import { flowStartRefusal, membershipStartRefusal } from './flow-start-admission.js';
+import { withShippedFlowStarters } from './shipped-action-declarations.js';
 import * as actionExec from './action-execution.js';
 import {
     hostDispatcherFor,
@@ -529,14 +530,15 @@ async function forwardFlow(
     const ec: any = context.executionContext;
     // [G-d] The flow-start check, asked first with the declarations the door
     // read, the base app's included, so a vendor action's confirmation
-    // travels to its flow, and nobody confirms a start the server refuses.
+    // travels to its flow, under a customization of that action too, and nobody
+    // confirms a start the server refuses.
     // A definition the bare read cannot serve (a name two namespaces hold) is
     // judged by the trigger door below, which asks the same check again.
     const automation = await actionExec.resolveAutomationService(deps, context, context.environmentId);
     if (!automation) return refusal(deps, `Tool record '${toolName}' starts a flow, and this deployment runs no automation service. Nothing was run.`, 503);
     let started: Awaited<ReturnType<typeof flowStartRefusal>> | undefined;
     try {
-        started = await flowStartRefusal(automation, binding.name, ec, { aiExposed: false, actionDeclarations: async () => declarations });
+        started = await flowStartRefusal(automation, binding.name, ec, { aiExposed: false, actionDeclarations: async () => withShippedFlowStarters(declarations, ql?.registry) });
     } catch {
         started = undefined;
     }

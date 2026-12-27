@@ -335,10 +335,12 @@ An axis naming a measure the dataset declares but this chart does not *select*
 (not in `values`) is a **warning**: the query never returns it, so it plots
 nothing.
 
-The react `<ObjectChart>` block is **object-bound** (`objectName` + an inline
-`aggregate`) rather than dataset-bound, so it is checked by the react-page prop
-gate below against a different rule — its result rows are keyed by the raw field
-names, exactly the opposite of the dataset case.
+The react `<ObjectChart>` block binds either way. Given a `dataset` with
+`dimensions` and `values`, it is the dataset case, but the react-page gate does
+not read that selection: a name the dataset does not declare is not reported
+there. Given `objectName` + an inline `aggregate`, it is **object-bound** and is
+checked by the react-page prop gate below against a different rule — its result
+rows are keyed by the raw field names, exactly the opposite of the dataset case.
 
 One level down from the axis, the measure itself is checked against the field it
 aggregates. A measure pairs an `aggregate` with a `field`, and
@@ -471,8 +473,8 @@ wildcard (`objects: { '*': … }`) grant.
 
 ### 8. `<ObjectChart>` axes bound to the wrong result column
 
-A `kind:'react'` page's `<ObjectChart>` is **object-bound**: `objectName` plus an
-inline `aggregate`, run as one ad-hoc query. Its rows come back keyed by the
+A `kind:'react'` page's `<ObjectChart>` given `objectName` plus an inline
+`aggregate` is **object-bound**: one ad-hoc query. Its rows come back keyed by the
 **raw field names** the aggregate was given — `groupBy` names the category
 column, `field` names the value column (the literal `count` for a fieldless
 `count`). That is the exact opposite of the dataset case in §6, and mixing the
@@ -493,8 +495,9 @@ the object declares, and the axes — `xAxis.field`, `yAxis[].field`,
 
 Skipped, to keep false positives at zero: any prop whose value is not a static
 literal (it comes from React state or a variable), a usage carrying a `{...spread}`,
-a chart given static `data` (its columns are the author's own), and objects
-another package defines.
+a chart given static `data` (its columns are the author's own), a chart given a
+`dataset` and no `aggregate` (its columns are the dataset's), and objects another
+package defines.
 
 ### 9. Authoring keys the schema never declared
 
@@ -707,6 +710,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Membership key declarations — `userField` / `valueField` columns, one key on one object, a key the registered resolver also owns (save door only) | ✓ | ✓ | ✓ | ✓ᵒ |
 | Advisory: retired permission residue — the `allowRestore` / `allowPurge` default the parse strips in silence (`permission-retired-lifecycle-residue`) | ✓ | ✓ | ✓ | ✓ᵖᵉ |
 | Advisory: a roll-up a permission set reads over child data it cannot read — the child object, the aggregated child field or a field the roll-up's `filter` tests unreadable to the set, through its grants, its field entries or a `requiredPermissions` capability it lacks (`security-rollup-source-unreadable`, a warning), or child rows a row-level policy narrows (`security-rollup-source-row-scoped`, a note); a roll-up aggregates the whole child collection and follows only the parent field's own permissions. A set whose entry for the summary column carries `rollupSourceUnreadableReason` gets that warning as a note quoting the reason. At the publish door it runs on `permission` writes only, so a set's save and its draft verdict carry it; an `object` save does not | ✓ | ✓ | ✓ | ✓ᵖᵉ |
+| Advisory: a line table that saves its own total over an amount some line editors cannot read — `totalField` with an `amountField` on a page's `record:line_items`, on an `object-master-detail-form` detail, or on an `<ObjectForm subforms>` entry in a page source, where a permission set may change the child lines but reads neither the amount nor every field it is computed from (`form-total-amount-unreadable`, a warning). The browser writes that total, and writes none it cannot work out, so the parent keeps its old one when such a person saves. Make the parent field a roll-up `summary` over the child amount, which the server computes the same for everyone when the amount reads only the line's own fields, and drop `totalField`. The publish door judges the two page blocks, not a page source | ✓ | ✓ | ✓ | ✓ᵖ |
 | Platform-schedule `create_record` organization | — | — | — | ✓ᶠ |
 | Public-form anonymous intake on this deployment's tenancy posture — advisory only | — | — | — | ✓ᵛ |
 | Public-form file fields — a form open to anonymous intake whose sections declare a `file`, `image`, `avatar`, `video` or `audio` field | ✓ | ✓ | ✓ | ✓ᵛ |

@@ -20,7 +20,7 @@ A widget's `type` is its **chart type** (`ChartTypeSchema`; defaults to
 
 | Family | `type` values |
 |:--|:--|
-| Single value | `metric`, `kpi`, `gauge`, `solid-gauge`, `bullet` (all render the number today; gauge variants gain a dial when a gauge renderer lands) |
+| Single value | `metric` or `kpi`. Not `gauge`, `solid-gauge`, `bullet`: accepted for stored dashboards, but each draws the same plain number, no dial |
 | Comparison | `bar`, `horizontal-bar`, `column` |
 | Trend | `line`, `area` |
 | Mixed | `combo` (bar/line/area on shared dual axes) |
@@ -128,7 +128,7 @@ Standardized answers to the recurring ambiguous cases:
 naming one is a reuse/governance call (canonical/shared metric, RLS, shared
 labels/formats → `defineDataset`). Level B only surfaces in Studio previews
 and hand-coded react-page `<ObjectChart>` blocks (a single-object inline
-`aggregate`, no dataset binding).
+`aggregate`, or a named `dataset`).
 
 - **The two paths key their result rows differently — this is the #1 way a
   chart renders blank.** A DATASET returns rows keyed by the declared measure

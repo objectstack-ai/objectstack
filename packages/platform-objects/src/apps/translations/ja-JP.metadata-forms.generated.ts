@@ -556,7 +556,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       owningCompany: {
         label: "所属会社の取得元",
-        helpText: "新しいレコードの会社をどの関連レコードから取るか。例: { \"inheritFrom\": [\"sales_order\", \"contract\"] }。このオブジェクトのこれらの参照フィールドを順に確認し、入力済みでレコードに会社がある最初のものを採用します。なければ所有者の会社になります。未設定の場合、明細は主レコードの会社、その他のレコードは所有者の会社になります。レコードの作成時に一度だけ読み取られます。"
+        helpText: "新しいレコードの会社をどの関連レコードから取るか。例: { \"inheritFrom\": [\"sales_order\", \"contract\"] }。このオブジェクトのこれらの参照フィールドを順に確認し、入力済みでレコードに会社がある最初のものを採用します。なければ所有者の会社になります。未設定の場合、明細は主レコードの会社、その他のレコードは所有者の会社になります。フローまたはフックがシステムとして作成するレコードは、所有者の会社より先に、起点となったレコードの会社を採用します。レコードの作成時に一度だけ読み取られます。"
       },
       "owningCompany.inheritFrom": {
         label: "参照フィールド",
@@ -3268,6 +3268,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "params.reference": {
         label: "参照オブジェクト",
         helpText: "参照のパラメーターがレコードを選ぶオブジェクト。"
+      },
+      "params.checkAsCaller": {
+        label: "実行者がレコードを閲覧できること",
+        helpText: "オン：実行者がここで選んだレコードを閲覧できない場合、アクションは拒否されます。オフ：どのレコードも受け付け、アクション自身のコードが確認する必要があります。"
       },
       "params.defaultFromRow": {
         label: "行から既定値を取得",

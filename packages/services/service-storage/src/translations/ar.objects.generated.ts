@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const arObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "إصدار المرفق",
+    pluralLabel: "إصدارات المرفقات",
+    description: "الملفات التي احتواها المرفق، صف واحد لكل إصدار",
+    fields: {
+      id: {
+        label: "معرّف إصدار المرفق"
+      },
+      attachment_id: {
+        label: "المرفق",
+        help: "صف sys_attachment الذي ينتمي إليه هذا الإصدار"
+      },
+      version_number: {
+        label: "الإصدار",
+        help: "يزداد بدءًا من 1 داخل المرفق الواحد"
+      },
+      file_id: {
+        label: "الملف",
+        help: "صف sys_file الذي يحفظ محتوى هذا الإصدار"
+      },
+      file_name: {
+        label: "اسم الملف"
+      },
+      mime_type: {
+        label: "نوع MIME"
+      },
+      size: {
+        label: "الحجم (بايت)"
+      },
+      uploaded_by: {
+        label: "رفعه"
+      },
+      note: {
+        label: "ملاحظة",
+        help: "ما الذي تغيّر في هذا الإصدار، بكلمات من رفعه"
+      },
+      created_at: {
+        label: "تاريخ الإنشاء"
+      }
+    }
+  },
   sys_file: {
     label: "ملف النظام",
     pluralLabel: "ملفات النظام",

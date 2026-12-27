@@ -82,7 +82,7 @@ function ledgerEngine(rows: Array<Record<string, unknown>>) {
 
 /** The file half of the sweep — enough for the reap guard's re-verification. */
 function reapEngine() {
-  const tables: Record<string, Array<Record<string, unknown>>> = { sys_attachment: [], sys_file: [] };
+  const tables: Record<string, Array<Record<string, unknown>>> = { sys_attachment: [], sys_attachment_version: [], sys_file: [] };
   const updates: Array<{ object: string; data: any }> = [];
   const engine: AttachmentLifecycleEngine & { updates: typeof updates } = {
     registerHook() {},

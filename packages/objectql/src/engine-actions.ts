@@ -172,7 +172,7 @@ function withoutHandlers(entry: ActionHandlerEntry | undefined, drop: (entry: Ac
 }
 
 /** Is `manifest` a kernel package's — scope `system` or `cloud`? */
-function isKernelPackageScope(manifest: unknown): boolean {
+export function isKernelPackageScope(manifest: unknown): boolean {
   const scope = (manifest as { scope?: unknown } | null | undefined)?.scope;
   return typeof scope === 'string' && ACTION_KERNEL_PACKAGE_SCOPES.includes(scope);
 }
@@ -589,35 +589,6 @@ export class ActionsFacet {
       for (const slot of this.packageActions.values()) remaining = slot.get(key) ?? remaining;
       if (remaining !== undefined) this.actions.set(key, remaining);
     }
-  }
-
-  /**
-   * [ADR-0150 D4] Unbind the environment's own handlers whose key `heldByPackage`
-   * says a package ships, and nothing else there: the package's handler and a
-   * customization of it stay as they are. For the engine plugin, which knows
-   * every package of the boot at `kernel:bootstrapped`. A key emptied in the
-   * unqualified slot takes back the handler of host code, a plugin or a package
-   * that holds it in its own coordinate's slot, as {@link removeActionsByPackage}
-   * restores one, and never one the authored-action resync bound: a stored row
-   * does not run in the place of a package's action that has no handler.
-   */
-  static removeEnvironmentActions(this: Pick<ActionsHost, 'actions' | 'packageActions'>, heldByPackage: (objectName: string, actionName: string) => boolean): void {
-    const slot = this.packageActions.get(ENVIRONMENT_ACTION_COORDINATE);
-    for (const [key, own] of Array.from(slot ?? [])) {
-      const at = key.indexOf(':');
-      if (own.override === true || !heldByPackage(key.slice(0, at), key.slice(at + 1))) continue;
-      slot!.delete(key);
-      let left = withoutHandlers(this.actions.get(key), (each) => each.handler === own.handler);
-      if (left === undefined) {
-        for (const each of this.packageActions.values()) {
-          const held = each.get(key);
-          if (held !== undefined && held.package !== ENVIRONMENT_ACTION_OWNER) left = held;
-        }
-      }
-      if (left === undefined) this.actions.delete(key);
-      else this.actions.set(key, left);
-    }
-    if (slot?.size === 0) this.packageActions.delete(ENVIRONMENT_ACTION_COORDINATE);
   }
 
   /** The body of `ObjectQL#setActionActivationStore`; the method's docblock there is its contract. */

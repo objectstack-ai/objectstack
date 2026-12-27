@@ -132,7 +132,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Source de l’identité",
-        help: "Comment cette identité a été créée — idp_provisioned (JIT par SSO fédéré) ou env_native (inscription locale / utilisateur final de l’application). Géré par le système ; ne pas modifier.",
+        help: "Comment cette identité a été créée : « Provisionné par l’IdP » (JIT par SSO fédéré ou annuaire SCIM), « Compte local » (inscription locale, mot de passe local ou utilisateur final de l’application) ou « En attente de la première connexion SSO » (ajoutée dans un environnement géré, en attente de la première connexion via le fournisseur d’identité de l’organisation hôte). Géré par le système ; ne pas modifier.",
         options: {
           idp_provisioned: "Provisionné par l’IdP",
           env_native: "Compte local",
@@ -3542,6 +3542,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       size: {
         label: "Taille (octets)"
+      },
+      version_number: {
+        label: "Version",
+        help: "Numéro de version du fichier actuel. Vide tant qu’une deuxième version n’a pas été envoyée."
       },
       uploaded_by: {
         label: "Téléversé par"

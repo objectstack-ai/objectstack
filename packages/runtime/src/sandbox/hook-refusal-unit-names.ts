@@ -25,7 +25,9 @@
  * That includes a slow one. The refusal waits for it at most
  * {@link UNIT_LABEL_READ_LIMIT_MS}, and never past the `timeoutMs` of its hook:
  * the engine would answer the time-out instead of the refusal. Then it leaves
- * with the codes, and the read ends by itself. A statement under way on the
+ * with the codes, and the read ends by itself. When the process stands still,
+ * the engine's time-out can still come first: it is handed the refusal as the
+ * read starts, and leaves with the codes itself. A statement under way on the
  * write's transaction ends before the rollback, which its connection runs after
  * it. A statement that starts later runs outside the closed transaction, as the
  * engine runs all work that a unit started and did not wait for.
@@ -165,12 +167,16 @@ async function readUnitLabels(
   return labels;
 }
 
-/** {@link readUnitLabels}, given up after `limitMs`: no labels then, and the read ends unheard. */
+/**
+ * {@link readUnitLabels}, given up after `limitMs`, or before by the function
+ * handed to `onWait`: no labels then, and the read ends unheard.
+ */
 async function readUnitLabelsWithin(
   limitMs: number,
   door: UnitLabelDoor,
   codes: readonly string[],
   logger: Logger | undefined,
+  onWait: (giveUp: () => void) => void,
 ): Promise<ReadonlyMap<string, string>> {
   const wait = { over: false };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -178,13 +184,16 @@ async function readUnitLabelsWithin(
     return await Promise.race([
       readUnitLabels(door, codes, wait, logger),
       new Promise<ReadonlyMap<string, string>>((resolve) => {
-        timer = setTimeout(() => {
+        const giveUp = () => {
+          if (wait.over) return;
           wait.over = true;
           logger?.warn?.(
             `[BodyRunner] the organization's units of measure were not read within ${Math.round(limitMs)}ms, so the refusal names them by code.`,
           );
           resolve(new Map());
-        }, limitMs);
+        };
+        timer = setTimeout(giveUp, limitMs);
+        onWait(giveUp);
       }),
     ]);
   } finally {
@@ -205,6 +214,8 @@ export function withUnitNames<T>(
     door: () => UnitLabelDoor | undefined;
     /** When the answer must be out, on the clock of `performance.now()`; see {@link hookAnswerBy}. */
     answerBy?: number;
+    /** Handed, as the read starts, what a time-out that comes before the labels answers with: it ends the read, and names the units by code. */
+    whileReading?: (answerNow: () => T) => void;
     logger?: Logger;
   },
 ): T | Promise<T> {
@@ -224,6 +235,7 @@ export function withUnitNames<T>(
   if (limitMs <= 0) return first;
   const door = opts.door();
   if (!door) return first;
-  return readUnitLabelsWithin(limitMs, door, [...own], opts.logger).then((labels) =>
+  const onWait = (giveUp: () => void) => opts.whileReading?.(() => { giveUp(); return first; });
+  return readUnitLabelsWithin(limitMs, door, [...own], opts.logger, onWait).then((labels) =>
     labels.size === 0 ? first : render((code) => (standardUnitOf(code) ? standardName(code) : labels.get(code)), undefined));
 }

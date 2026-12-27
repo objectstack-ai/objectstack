@@ -556,7 +556,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       owningCompany: {
         label: "Herkunft des Unternehmens",
-        helpText: "Welche verknüpften Datensätze einem neuen Datensatz sein Unternehmen geben, z. B. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: Diese Lookup-Felder des Objekts werden der Reihe nach geprüft, und das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gilt; sonst das Unternehmen des Eigentümers. Ohne Angabe übernimmt ein Detaildatensatz das Unternehmen seines Master-Datensatzes, jeder andere das seines Eigentümers. Wird einmal gelesen, beim Anlegen des Datensatzes."
+        helpText: "Welche verknüpften Datensätze einem neuen Datensatz sein Unternehmen geben, z. B. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: Diese Lookup-Felder des Objekts werden der Reihe nach geprüft, und das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gilt; sonst das Unternehmen des Eigentümers. Ohne Angabe übernimmt ein Detaildatensatz das Unternehmen seines Master-Datensatzes, jeder andere das seines Eigentümers. Ein Datensatz, den ein Flow oder Hook als System anlegt, übernimmt das Unternehmen des auslösenden Datensatzes vor dem seines Eigentümers. Wird einmal gelesen, beim Anlegen des Datensatzes."
       },
       "owningCompany.inheritFrom": {
         label: "Lookup-Felder",
@@ -3268,6 +3268,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "params.reference": {
         label: "Referenzobjekt",
         helpText: "Das Objekt, aus dem ein Nachschlage-Parameter seinen Datensatz wählt."
+      },
+      "params.checkAsCaller": {
+        label: "Datensatz muss für die ausführende Person sichtbar sein",
+        helpText: "An: Die Aktion wird abgelehnt, wenn die ausführende Person den hier gewählten Datensatz nicht sehen kann. Aus: Jeder Datensatz wird akzeptiert, und der eigene Code der Aktion muss ihn prüfen."
       },
       "params.defaultFromRow": {
         label: "Standard aus Zeile",

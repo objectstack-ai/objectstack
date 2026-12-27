@@ -556,7 +556,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       owningCompany: {
         label: "归属公司来源",
-        helpText: "新记录的公司取自哪些相关记录，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：按顺序查看本对象的这些查找字段，取第一个已填写且其记录有公司的；都没有时取负责人的公司。不设置时，明细取主记录的公司，其他记录取负责人的公司。只在创建记录时读取一次。"
+        helpText: "新记录的公司取自哪些相关记录，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：按顺序查看本对象的这些查找字段，取第一个已填写且其记录有公司的；都没有时取负责人的公司。不设置时，明细取主记录的公司，其他记录取负责人的公司。由流程或钩子以系统身份创建的记录，先取触发它的那条记录的公司，再取负责人的公司。只在创建记录时读取一次。"
       },
       "owningCompany.inheritFrom": {
         label: "查找字段",
@@ -3268,6 +3268,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "params.reference": {
         label: "引用对象",
         helpText: "查找类参数从哪个对象中选取记录。"
+      },
+      "params.checkAsCaller": {
+        label: "执行人须能看到所选记录",
+        helpText: "开：执行人看不到此处所选的记录时，拒绝运行动作。关：接受任何记录，由动作自己的代码负责检查。"
       },
       "params.defaultFromRow": {
         label: "默认取自当前行",

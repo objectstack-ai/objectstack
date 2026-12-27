@@ -556,7 +556,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       owningCompany: {
         label: "Origine de l’entreprise",
-        helpText: "Quels enregistrements liés donnent son entreprise à un nouvel enregistrement, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] } : ces champs de recherche de l’objet sont consultés dans l’ordre, et le premier qui est rempli et dont l’enregistrement a une entreprise répond ; sinon, l’entreprise du propriétaire est retenue. Sans valeur, un détail prend l’entreprise de son enregistrement principal, tout autre enregistrement celle de son propriétaire. Lu une seule fois, à la création de l’enregistrement."
+        helpText: "Quels enregistrements liés donnent son entreprise à un nouvel enregistrement, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] } : ces champs de recherche de l’objet sont consultés dans l’ordre, et le premier qui est rempli et dont l’enregistrement a une entreprise répond ; sinon, l’entreprise du propriétaire est retenue. Sans valeur, un détail prend l’entreprise de son enregistrement principal, tout autre enregistrement celle de son propriétaire. Un enregistrement qu’un flux ou un hook crée en tant que système prend l’entreprise de l’enregistrement déclencheur avant celle de son propriétaire. Lu une seule fois, à la création de l’enregistrement."
       },
       "owningCompany.inheritFrom": {
         label: "Champs de recherche",
@@ -3268,6 +3268,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "params.reference": {
         label: "Objet de référence",
         helpText: "L'objet dans lequel un paramètre de recherche choisit son enregistrement."
+      },
+      "params.checkAsCaller": {
+        label: "L'enregistrement doit être visible par la personne",
+        helpText: "Activé : l'action est refusée quand la personne qui l'exécute ne peut pas voir l'enregistrement choisi ici. Désactivé : tout enregistrement est accepté, et le code de l'action doit le vérifier lui-même."
       },
       "params.defaultFromRow": {
         label: "Valeur par défaut issue de la ligne",

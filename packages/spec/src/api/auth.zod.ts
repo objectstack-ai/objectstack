@@ -88,6 +88,16 @@ export const SessionSchema = lazySchema(() => z.object({
   ipAddress: z.string().optional(),
   userAgent: z.string().optional(),
   userId: z.string(),
+  screenWatermark: z.object({
+    name: z.string().optional().describe('The name of the person at the keyboard; absent when they have none beside the account.'),
+    account: z.string().describe(
+      'Their email; else their phone number, its middle digits starred; else the last characters of their user id.',
+    ),
+  }).optional().describe(
+    'What the console draws over every signed-in page. Present on `GET /auth/get-session` only while the '
+    + 'organization has the screen watermark on, on an edition that offers it. In an impersonation session it names '
+    + 'the administrator who started it.',
+  ),
 }));
 
 // ==========================================
@@ -217,6 +227,16 @@ export const MePermissionsAuthenticatedResponseSchema = lazySchema(() => z.objec
     + 'ownership-queue service is not registered '
     + 'or cannot answer, and on the closed body. Read once per session, so a rule that starts routing into a queue '
     + 'later shows here from the next read on.',
+  ),
+  hasSeveralCompanies: z.boolean().optional().describe(
+    'Whether the caller\'s organization has two or more business units of kind company, a unit that was switched off '
+    + 'included. The console shows the company a record belongs to (`owning_company_id`) only when this is true. '
+    + 'Resolved server-side; it says two or more and names none, and no access is allowed or refused by it. False '
+    + 'for a caller who may not read `sys_business_unit` (not asked on the degraded body, where no object permissions '
+    + 'resolved), for a person outside every organization, for a caller with no active organization on a deployment '
+    + 'that walls organizations apart, when the units cannot be read, and on the closed body. Absent from a server '
+    + 'older than the key: read absent as false. Read once per session, so a company added later shows from the next '
+    + 'read on.',
   ),
 }).strict());
 

@@ -157,6 +157,7 @@ import { validateSharingRuleEnforceability } from './validate-sharing-rule-enfor
 import { validateExternalOwnerSharing } from './validate-external-owner-sharing.js';
 import { validateSyncedPrivateReadability } from './validate-synced-private-readability.js';
 import { validateRollupSourceVisibility } from './validate-rollup-source-visibility.js';
+import { validateFormTotalVisibility } from './validate-form-total-visibility.js';
 import { validateRlsPredicateEnforceability } from './validate-rls-predicate-enforceability.js';
 import {
   validateMembershipKeyDeclarations,
@@ -454,7 +455,8 @@ export interface AuthoringRuleContext {
   /**
    * [#32666] Set by the runtime gate on its SUBJECT pass only, which judges
    * the subject collections it withholds from every other pass
-   * (`RuntimeStackContext.flows` on an object or a permission-set write). Read by the
+   * (`RuntimeStackContext.flows` on an object or a permission-set write,
+   * `RuntimeStackContext.hooks` on an object write). Read by the
    * reference-integrity suite, the one entry whose members declare a subject;
    * the gate runs no other entry on that pass.
    */
@@ -3671,6 +3673,28 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['permission'],
     run: (stack) => validateRollupSourceVisibility(stack),
+  },
+  // The counterpart on the form: a parent total a page block adds up in the
+  // browser (`totalField` over `amountField`), where a permission set lets its
+  // holder change the lines but not read the amount. The form leaves the total
+  // out of that person's save, so the stored one goes stale; the author is told
+  // to use a roll-up, which the server computes. Advisory by the maintainer's
+  // ruling. `<ObjectForm subforms>` in a react page's source reports the same
+  // id from `validateReactPageProps`, which already parses that source.
+  //
+  // At the publish door on `page` writes: the snapshot carries the `objects`
+  // and `permissions` the rule judges the written page against, and an object
+  // it does not carry is not judged, so a narrowed snapshot can only make the
+  // rule quieter. A `permission` or `object` write carries no pages.
+  {
+    name: 'validateFormTotalVisibility',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-form-total-visibility.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['page'],
+    run: (stack) => validateFormTotalVisibility(stack),
   },
   // #4983 — the sibling surface of the rule above, and ADR-0056 D4's gate,
   // which had never been wired to anything: `isSupportedRlsExpression` existed

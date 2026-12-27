@@ -33,7 +33,7 @@ import {
 } from '@objectstack/spec/browser-safe';
 import type { RecordPageBuiltinTab, SelectOptionKind, ServiceObject } from '@objectstack/spec/data';
 import { detectStatusField } from '@object-ui/types';
-import { resolveNameField } from '@object-ui/core';
+import { resolveNameField, withoutOfferedCompany } from '@object-ui/core';
 import { inferDetailColumns } from '../autoLayout';
 import { relatedListEntryNames } from './relatedListEntry';
 
@@ -687,7 +687,8 @@ export function deriveFieldGroupDetailEntries(
   def: ObjectDefLike | undefined,
 ): FieldGroupDetailEntry[] | null {
   if (!def) return null;
-  const derived = deriveFieldGroupLayout(def);
+  // objectstack#44083 — the bucket of ungrouped fields does not gain the company column.
+  const derived = deriveFieldGroupLayout(withoutOfferedCompany(def));
   if (!derived) return null;
 
   const fields = def.fields || {};

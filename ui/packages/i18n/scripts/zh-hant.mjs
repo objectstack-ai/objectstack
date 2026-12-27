@@ -487,4 +487,9 @@ export const ZH_HANT_TARGETS = Object.freeze([
     target: 'src/namespaces/block-words/zh-Hant.ts',
     generate: generateZhHantNamespaceCatalogue,
   }),
+  Object.freeze({
+    source: 'src/namespaces/capability-words/zh-Hans.ts',
+    target: 'src/namespaces/capability-words/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
 ]);

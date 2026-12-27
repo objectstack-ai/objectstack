@@ -78,6 +78,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:action-target-browser-time-zone-misspelling-refused': ['actions', 'objects', 'pages'],
   '19:agent-access-permissions-retired': ['agents'],
   '19:agent-model-provider-retired': ['agents'],
+  '19:app-context-selector-id-data-reserved': ['apps'],
   '19:app-skill-text-over-cap-refused': ['skills'],
   '19:approval-restore-prior-values-default-on': ['flows'],
   '19:before-insert-hook-stamped-column-ordering-by-priority': ['hooks'],
@@ -160,6 +161,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:master-detail-related-list-tab-by-default': ['objects', 'objectExtensions'],
   '19:menu-entry-view-on-another-packages-object-judged': ['apps'],
   '19:navigation-mode-record-open-deprecated': ['views', 'viewItems', 'objects'],
+  '19:null-test-on-an-optional-read-no-guard-refused': ['objects', 'objectExtensions', 'hooks', 'flows'],
   '19:object-display-positions-option-label-refused': ['objects', 'objectExtensions'],
   '19:object-extension-place-and-cross-package-lists': ['objects', 'objectExtensions'],
   '19:object-grid-single-click-edit-retired': ['pages'],
@@ -196,6 +198,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:seed-summary-value-not-stored': ['data'],
   '19:sourced-mapping-judged-at-the-door': ['mappings'],
   '19:stack-residual-extension-registered-and-jobs-judged': ['jobs', 'objectExtensions'],
+  '19:stored-expression-reads-a-left-out-field-as-null': ['objects', 'objectExtensions'],
   '19:system-work-names-the-organization-day':
     ['objects', 'objectExtensions', 'picklists', 'picklistExtensions', 'hooks', 'assignmentRules', 'jobs', 'flows', 'actions', 'data'],
   '19:time-relative-window-counts-from-the-organization-day': ['flows'],

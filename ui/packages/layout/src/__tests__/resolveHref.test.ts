@@ -217,6 +217,51 @@ describe('resolveActiveNavItem — single winner across the tree', () => {
 // objectstack#41604 — a record whose id the entry's own `dataSource` selects.
 // ============================================================================
 
+describe('resolveActiveNavItem — `url` entries', () => {
+  const settings: NavigationItem = { id: 'nav_auth', type: 'url', label: 'Sign-in', url: `${BASE}/system/settings/auth` };
+  const root: NavigationItem = { id: 'nav_root', type: 'url', label: 'Start', url: BASE };
+  const elsewhere: NavigationItem = { id: 'nav_else', type: 'url', label: 'Else', url: '/apps/other/system/settings/auth' };
+
+  it('round-trips resolveHref, and claims the pages below its own', () => {
+    const { href } = resolveHref(settings, BASE);
+    expect(resolveActiveNavItem([elsewhere, settings], href, '', BASE)?.id).toBe('nav_auth');
+    expect(resolveActiveNavItem([elsewhere, settings], `${href}/mfa`, '', BASE)?.id).toBe('nav_auth');
+  });
+
+  it('an entry into another app is never the active one', () => {
+    expect(resolveActiveNavItem([elsewhere], `${BASE}/system/settings/auth`, '', BASE)).toBeNull();
+  });
+
+  it("an entry that opens the app's root is marked there alone (objectstack#46233)", () => {
+    expect(resolveActiveNavItem([root], BASE, '', BASE)?.id).toBe('nav_root');
+    expect(resolveActiveNavItem([root], `${BASE}/page/unlisted`, '', BASE)).toBeNull();
+  });
+
+  it('of two entries that differ in their query, the one whose query the page carries is active', () => {
+    const tab = (id: string): NavigationItem => ({ id, type: 'url', label: id, url: `${BASE}/page/board?tab=${id}` });
+    const nav = [tab('a'), tab('b')];
+    expect(resolveActiveNavItem(nav, `${BASE}/page/board`, '?tab=a', BASE)?.id).toBe('a');
+    expect(resolveActiveNavItem(nav, `${BASE}/page/board`, '?tab=b', BASE)?.id).toBe('b');
+    expect(resolveActiveNavItem(nav, `${BASE}/page/board`, '?sort=name&tab=b', BASE)?.id).toBe('b');
+    // An entry without a query is the page itself, whatever the page adds.
+    const plain: NavigationItem = { id: 'plain', type: 'url', label: 'Board', url: `${BASE}/page/board` };
+    expect(resolveActiveNavItem([...nav, plain], `${BASE}/page/board`, '?tab=c', BASE)?.id).toBe('plain');
+    expect(resolveActiveNavItem([plain, ...nav], `${BASE}/page/board`, '?tab=b', BASE)?.id).toBe('b');
+  });
+
+  it("an entry whose query the page lacks leaves the mark to the object's own entry, and takes it when nothing else does", () => {
+    const lead: NavigationItem = { id: 'lead', type: 'object', label: 'Leads', objectName: 'lead' };
+    const hot: NavigationItem = { id: 'hot', type: 'url', label: 'Hot', url: `${BASE}/lead/data?filter[hot]=true` };
+    expect(resolveActiveNavItem([hot, lead], `${BASE}/lead/data`, '?filter[status]=open', BASE)?.id).toBe('lead');
+    expect(resolveActiveNavItem([lead, hot], `${BASE}/lead/data`, '?filter[hot]=true', BASE)?.id).toBe('hot');
+    const positions: NavigationItem = {
+      id: 'positions', type: 'url', label: 'Positions', url: `${BASE}/metadata/position?scope=environment`,
+    };
+    expect(resolveActiveNavItem([positions], `${BASE}/metadata/position`, '', BASE)?.id).toBe('positions');
+    expect(resolveActiveNavItem([positions], `${BASE}/metadata/position/clerk`, '', BASE)?.id).toBe('positions');
+  });
+});
+
 describe('`recordId: \'{data}\'` — the entry\'s own bound value (objectstack#41604)', () => {
   const dataSource = { provider: 'api', read: { url: '/api/v1/env/production' }, path: 'data.id' } as const;
   const SYSTEM: NavigationItem = {

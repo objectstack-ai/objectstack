@@ -457,9 +457,8 @@ export {
     projectStorableViewBody,
     withDeclaredPageTypeDefault,
 } from './protocol-view-normalization.js';
-import {
-    stateTenantAuthorship,
-} from './protocol-package-bindings.js';
+import type { HiddenHolderOf } from './protocol-hidden-rows.js';
+import { stateTenantAuthorship } from './protocol-package-bindings.js';
 import type {
     HydrationOptions,
     ShippingPackages,
@@ -1638,10 +1637,10 @@ export class ObjectStackProtocolImplementation implements
         name: string,
         binding: string | null,
         artifactBacked: boolean,
-        source: string, actor?: string,
+        source: string, actor?: string, hidden?: HiddenHolderOf,
     ): { intent: 'override-artifact' | 'runtime-only'; deriveRestoredBody: (historyBody: unknown) => Promise<unknown> } {
         // [#29985 codemod] The body moved to `protocol-class-head.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolClassHeadFacet.restoreWriteFor(protocolHost(this), singularType, name, binding, artifactBacked, source, actor);
+        return ProtocolClassHeadFacet.restoreWriteFor(protocolHost(this), singularType, name, binding, artifactBacked, source, actor, hidden);
     }
 
     /**
@@ -8023,7 +8022,7 @@ export class ObjectStackProtocolImplementation implements
      * naming no package serves ([#23715] {@link strictDraftReadAddress}).
      *
      * The address is the draft save's, read from the item's ACTIVE rows
-     * ({@link packagelessAddress}):
+     * ({@link packagelessAddress}; none but a disabled package's: {@link shipperBesideHiddenRowsOf}):
      *
      *  - [ADR-0150 D4] an `action` whose body (the saved body, else the
      *    stored package-unbound draft's) binds an object none of those rows
@@ -8655,10 +8654,10 @@ export class ObjectStackProtocolImplementation implements
         name: string,
         deletedPackage: string | null,
         remainingPackages: readonly string[],
-        unboundRemains: boolean,
+        unboundRemains: boolean, hidden?: HiddenHolderOf,
     ): Error & { code: 'RESOURCE_CONFLICT'; status: 409 } {
         // [#29985 codemod] The body moved to `protocol-registry-hydration.ts`; it reads nothing of this class.
-        return ProtocolRegistryHydrationFacet.dropStorageRemainingRowsRefusal(type, name, deletedPackage, remainingPackages, unboundRemains);
+        return ProtocolRegistryHydrationFacet.dropStorageRemainingRowsRefusal(type, name, deletedPackage, remainingPackages, unboundRemains, hidden);
     }
 
     /**
@@ -9270,10 +9269,10 @@ export class ObjectStackProtocolImplementation implements
         type: string,
         item: unknown,
         saveName: string,
-        packageId: string | null | undefined,
+        packageId: string | null | undefined, namedNoPackage?: boolean,
     ): Promise<(Error & { code: 'VALIDATION_ERROR'; status: 400 }) | undefined> {
         // [#29985 codemod] The body moved to `protocol-save.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolSaveFacet.viewContainerNameCollisionRefusal(protocolHost(this), type, item, saveName, packageId);
+        return ProtocolSaveFacet.viewContainerNameCollisionRefusal(protocolHost(this), type, item, saveName, packageId, namedNoPackage);
     }
 
     /**
