@@ -3753,7 +3753,7 @@ const en = {
     },
     moveCompany: {
       title: 'Move to Another Company',
-      access: 'This changes which company the records belong to. Whoever has the record scope “Own company” then sees them by the new company. For everybody else nothing changes.',
+      access: 'This changes which company the records belong to. Whoever has the record scope “Own company” then reaches them by the new company. For everybody else nothing changes.',
       selected: '{{count}} records selected.',
       selected_one: '{{count}} record selected.',
       selected_other: '{{count}} records selected.',

@@ -3193,7 +3193,7 @@ const zhHant = {
     },
     moveCompany: {
       title: '轉到其他公司',
-      access: '改的是記錄歸哪家公司。記錄範圍是「本公司」的人，之後按新的公司來看；其他人能看到的不變。',
+      access: '改的是記錄歸哪家公司。記錄範圍是「本公司」的人，之後按新的公司算；其他人不受影響。',
       selected: '已選 {{count}} 條記錄。',
       selected_one: '已選 {{count}} 條記錄。',
       selected_other: '已選 {{count}} 條記錄。',
