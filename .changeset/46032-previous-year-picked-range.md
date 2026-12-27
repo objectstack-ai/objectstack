@@ -5,11 +5,11 @@
 '@object-ui/plugin-dashboard': minor
 ---
 
-fix(ui,service-analytics): a comparison with the previous year works on a hand-picked range, and 1 March is compared with 1 March after a leap year
+fix(ui,service-analytics): a comparison with the previous year works on a hand-picked range, and 29 February stays in February
 
 Clause-②: no
 Metadata-protocol: semantic
-Skills-docs: updated here — ui/packages/plugin-dashboard/SKILL.md and the generated component.mdx
+Skills-docs: updated here — content/docs/references/ui/component.mdx (generated)
 
 <!-- adr-0087: not-required (no-migration-prescription) no spec key, stored value or metadata shape changes; two description texts are corrected and a wrong comparison figure is -->
 
