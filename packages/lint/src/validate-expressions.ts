@@ -180,7 +180,7 @@ import {
 import type { FlowCelEntrance } from './flow-cel-root-scope.js';
 import { injectedColumnDefsFor, injectedColumnsFor, unprovisionedInjectedColumnsFor } from './system-fields.js';
 import { findUnguardedNullableOperands, nullGuardMessage, provenNonNullKeys } from './validate-null-guards.js';
-import { enclosingGuardKeys, findUnguardedNullableHops, nullableHopMessage, nullableReferenceReader } from './validate-null-guards.js';
+import { enclosingGuardKeys, enclosingOptionalTests, findUnguardedNullableHops, nullableHopMessage, nullableReferenceReader } from './validate-null-guards.js';
 import type { EnclosingWhen } from './validate-null-guards.js';
 import type { NullGuardFinding, NullGuardOptions, NullGuardOutcome } from './validate-null-guards.js';
 import { stripInjectedSystemColumns } from '@objectstack/metadata-core';
@@ -3121,8 +3121,11 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       // insert that faults on `previous.<f>` faults there, and that read is
       // the one finding.
       enclosingProofs,
+      // [#44585] The operands an enclosing `when` tests on the optional read: no proof, and the message says so.
+      optionalTests,
     }: {
       stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; stampedColumns?: boolean; enclosingProofs?: ReadonlySet<string>;
+      optionalTests?: ReadonlySet<string>;
     } = {},
     // [#41996] The operands it judged unguarded in this predicate, for the
     // insert-time `previous` passes, which judge an ordering operand of
@@ -3149,7 +3152,12 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       if (enclosingProofs?.has(finding.operand)) continue;
       issues.push({
         where,
-        message: nullGuardMessage(subject, objectName, finding, outcome),
+        message: nullGuardMessage(
+          subject,
+          objectName,
+          optionalTests?.has(finding.operand) ? { ...finding, optionalTest: true } : finding,
+          outcome,
+        ),
         source,
         severity: 'error',
       });
@@ -4362,7 +4370,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       first = issues.length;
       const nullGuarded = checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, {
         nullable: ruleSiteNullableIndex,
-        enclosingProofs: enclosingGuardKeys(p.enclosing, { plainReads: true }),
+        enclosingProofs: enclosingGuardKeys(p.enclosing),
+        optionalTests: enclosingOptionalTests(p.enclosing),
       });
       // [#42000] An unguarded `previous` read on a rule that runs on insert,
       // where `previous` is null; an ordering operand the null guard just
@@ -4384,7 +4393,11 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       if (!source) continue;
       const at = p.depth > 0 ? `${locus} · ${p.label}` : p.slot === 'when' ? `${where} when` : where;
       first = issues.length;
-      for (const hop of findUnguardedNullableHops(source, { nullableReferences: hopRefs!, presumed: enclosingGuardKeys(p.enclosing) })) {
+      for (const hop of findUnguardedNullableHops(source, {
+        nullableReferences: hopRefs!,
+        presumed: enclosingGuardKeys(p.enclosing),
+        optionalTests: enclosingOptionalTests(p.enclosing),
+      })) {
         const message = nullableHopMessage(p.label, objectName, hop, ruleOutcome === 'fail-open' ? 'fail-open' : 'fail-closed');
         issues.push({ where: at, message, source, severity: 'error' });
       }

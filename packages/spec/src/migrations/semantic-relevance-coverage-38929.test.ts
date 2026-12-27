@@ -411,6 +411,7 @@ const FORM_VIEW = [
 ];
 const FIELD = [
   'system-work-names-the-organization-day',
+  'null-test-on-an-optional-read-no-guard-refused',
   'field-inline-edit-boolean-retired',
   'field-inline-grid-keys-to-placing-group-retired',
   'field-title-keys-to-parent-retired',
@@ -449,6 +450,7 @@ const VALIDATION = [
   'validation-rule-nullable-related-field-operand-refused',
   'validation-rule-required-when-injected-column-null-guard',
   'insert-previous-read-the-null-guard-leaves-refused',
+  'null-test-on-an-optional-read-no-guard-refused',
   'injected-lookup-hop-judged',
   'injected-column-field-type-judged',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
@@ -546,6 +548,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'hook-condition-unbound-root-and-insert-previous-refused',
       'injected-column-field-type-judged',
       'insert-previous-read-the-null-guard-leaves-refused',
+      'null-test-on-an-optional-read-no-guard-refused',
       'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
     ],
   },
@@ -574,6 +577,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-condition-bare-ordering-before-record-date-arithmetic-refused',
       'flow-condition-date-number-ordering-refused',
       'flow-condition-mixed-or-index-spelling-date-text-refused',
+      'null-test-on-an-optional-read-no-guard-refused',
       'flow-condition-record-date-arithmetic-refused',
       'flow-dotted-write-read-by-run-expressions-only',
       'flow-error-strategy-continue-retired',

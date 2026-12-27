@@ -329,6 +329,53 @@ describe('nullGuardMessage', () => {
 });
 
 /**
+ * [#44585] A null test spelled on the optional read `record.?a`. Each refused
+ * predicate below is run on the engine too: with `a` holding null it faults,
+ * and the plain spelling beside it answers `false`.
+ */
+describe('a null test on the optional read guards nothing (#44585)', () => {
+  const nullableFields = new Set(['a']);
+  const find = (source: string) => findUnguardedNullableOperands(source, { nullableFields });
+  const onEmpty = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { record: { a: null } });
+
+  it.each([
+    ['!isBlank(record.?a) && record.a > 1', '!isBlank(record.a) && record.a > 1'],
+    ['isBlank(record.?a) ? false : record.a > 1', 'isBlank(record.a) ? false : record.a > 1'],
+    ['record.?a != null && record.a > 1', 'record.a != null && record.a > 1'],
+    ['null != record.?a && record.a > 1', 'null != record.a && record.a > 1'],
+    ['!(record.?a == null || record.a <= 1)', '!(record.a == null || record.a <= 1)'],
+  ])('refuses `%s`; `%s` passes', (optional, plain) => {
+    expect(onEmpty(optional).ok).toBe(false);
+    expect(find(optional)).toEqual([expect.objectContaining({ operand: 'record.a', field: 'a', optionalTest: true })]);
+    expect(onEmpty(plain)).toMatchObject({ ok: true, value: false });
+    expect(find(plain)).toEqual([]);
+  });
+
+  it('CONTROL: a plain test beside the optional one guards, and `orValue` makes no claim', () => {
+    expect(find('!isBlank(record.?a) && record.a != null && record.a > 1')).toEqual([]);
+    expect(find('record.?a.orValue(0) > 1')).toEqual([]);
+  });
+
+  it('an operator on the optional read itself is still found: it faults on every record', () => {
+    expect(onEmpty('record.?a > 1').ok).toBe(false);
+    expect(find('record.?a > 1')).toEqual([{ operand: 'record.a', field: 'a', operator: '>', hasOnlyGuard: false }]);
+  });
+
+  it('names the plain spelling, and only where the optional one was written', () => {
+    const message = (source: string) => nullGuardMessage("validation rule 'r'", 'qa_order', find(source)[0]!);
+    expect(message('!isBlank(record.?a) && record.a > 1')).toContain(
+      'A null test spelled `record.?a` does not guard it: the optional read is not null or blank when the field is empty. Test `record.a`.',
+    );
+    expect(message('record.a > 1')).not.toContain('.?');
+  });
+
+  it('proves nothing in a flow start condition either', () => {
+    expect([...provenNonNullKeys('!isBlank(record.?a)', {})]).toEqual([]);
+    expect([...provenNonNullKeys('!isBlank(record.a)', {})]).toEqual(['record.a']);
+  });
+});
+
+/**
  * [#41833] The decision procedure for a hop through a nullable reference: the
  * engine resolves every one-hop read before it evaluates the predicate, and
  * refuses the write with the reference empty ("no single related record")
@@ -461,9 +508,11 @@ describe('enclosingGuardKeys — what an enclosing `conditional` proves on each 
     expect([...keys].sort()).toEqual(['record.owner_id', 'record.parent']);
   });
 
-  it('[#44269] `plainReads`: a test of the optional read `record.?a` proves nothing, a plain one still does', () => {
-    const keys = (whenSource: string) => [...enclosingGuardKeys([{ whenSource, branch: 'then' }], { plainReads: true })];
+  it('[#44269] a test of the optional read `record.?a` proves nothing, a plain one still does', () => {
+    const keys = (whenSource: string) => [...enclosingGuardKeys([{ whenSource, branch: 'then' }])];
     expect(keys('!isBlank(record.?a)')).toEqual([]);
+    expect(keys('record.?a != null')).toEqual([]);
+    expect([...enclosingGuardKeys([{ whenSource: 'isBlank(record.?a)', branch: 'otherwise' }])]).toEqual([]);
     expect(keys('!isBlank(record.a)')).toEqual(['record.a']);
     // Each root is its own key.
     expect(keys('previous.a != null')).toEqual(['previous.a']);

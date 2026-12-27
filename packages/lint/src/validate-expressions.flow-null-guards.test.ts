@@ -80,6 +80,21 @@ describe('flow conditions under the null-guard gate (#29026)', () => {
     expect(hasOnly[0]!.message).toContain('`has(record.budget)` does not guard it');
   });
 
+  it('takes no proof from a test on the optional read, on the edge or in the start condition (#44585)', () => {
+    const edges = (condition: string) => [
+      { id: 'e1', source: 'start', target: 'triage' },
+      { id: 'e2', source: 'triage', target: 'alert', condition },
+    ];
+    const count = (startCondition: string | undefined, edge: string) => nullGuardIssues([flow({
+      nodes: [start(startCondition ? { condition: startCondition } : {}), { id: 'triage', type: 'decision' }, { id: 'alert', type: 'end' }],
+      edges: edges(edge),
+    })]).length;
+    expect(count(undefined, '!isBlank(record.?budget) && record.budget > 200000')).toBe(1);
+    expect(count(undefined, '!isBlank(record.budget) && record.budget > 200000')).toBe(0);
+    expect(count('!isBlank(record.?budget)', 'record.budget > 200000')).toBe(1);
+    expect(count('!isBlank(record.budget)', 'record.budget > 200000')).toBe(0);
+  });
+
   it('judges the start condition, and presumes what it proves at every edge downstream', () => {
     const unguardedStart = nullGuardIssues([flow({
       nodes: [start({ condition: 'health == "red" && budget > 100000' }), { id: 'triage', type: 'decision' }, { id: 'alert', type: 'end' }, { id: 'calm', type: 'end' }],

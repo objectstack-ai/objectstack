@@ -160,6 +160,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:master-detail-related-list-tab-by-default': ['objects', 'objectExtensions'],
   '19:menu-entry-view-on-another-packages-object-judged': ['apps'],
   '19:navigation-mode-record-open-deprecated': ['views', 'viewItems', 'objects'],
+  '19:null-test-on-an-optional-read-no-guard-refused': ['objects', 'objectExtensions', 'hooks', 'flows'],
   '19:object-display-positions-option-label-refused': ['objects', 'objectExtensions'],
   '19:object-extension-place-and-cross-package-lists': ['objects', 'objectExtensions'],
   '19:object-grid-single-click-edit-retired': ['pages'],
