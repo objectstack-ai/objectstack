@@ -60,6 +60,7 @@ import { RemediationOverlay } from './RemediationOverlay.js';
 import { HostNavigationBridge } from './HostNavigationBridge.js';
 import { ConsoleElementApiOpen } from './ConsoleElementApiOpen.js';
 import { ImpersonationBanner } from '../layout/ImpersonationBanner.js';
+import { ScreenWatermark } from '../layout/ScreenWatermark.js';
 import { ReadRateBanner } from '../layout/ReadRateBanner.js';
 import { AiStoppedBanner } from '../layout/AiStoppedBanner.js';
 import { StorageUsageBanner } from '../layout/StorageUsageBanner.js';
@@ -289,6 +290,10 @@ export function ConnectedShell({ children }: { children: ReactNode }) {
           the provider itself reads through the right source. */}
       <PreviewModeProvider>
         <ConnectedShellInner>{children}</ConnectedShellInner>
+        {/* Here and not in `ConsoleShell`, which also holds the sign-in page
+            and the public forms. Beside the inner shell, so the mark is up
+            while the page under it still loads. */}
+        <ScreenWatermark />
       </PreviewModeProvider>
     </AdapterProvider>
   );
