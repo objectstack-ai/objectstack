@@ -75,8 +75,10 @@ import {
 } from '@object-ui/components';
 import { getLazyFieldWidget } from '@object-ui/fields';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
 import { usePermissions } from '@object-ui/permissions';
 import { SchemaRendererContext, useAdapter } from '@object-ui/react';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import {
   cellWrite,
@@ -138,7 +140,20 @@ function errorText(err: unknown): string {
   return err instanceof Error && err.message ? err.message : String(err);
 }
 
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
 export function NotificationSettingsPage() {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className="mx-auto max-w-5xl">
+      <NotificationSettingsPageBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function NotificationSettingsPageBody() {
   const { t } = useObjectTranslation();
   const { user } = useAuth();
   const adapter = useAdapter();

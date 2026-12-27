@@ -26,9 +26,9 @@
  * (`../namespaces/timesheet/`), and the organization management pages' part of
  * `organization.*` a fourth (`../namespaces/organization/`), and
  * `calendarSubscription.*` a fifth (`../namespaces/calendar-subscription/`), and
- * `grid.import.*` a sixth (`../namespaces/grid-import/`), and the groups of three
- * single pages (`linkedAccounts.*`, `connectorConnections.*`,
- * `publicFormsSetup.*`) a seventh (`../namespaces/settings-pages/`), and
+ * `grid.import.*` a sixth (`../namespaces/grid-import/`), and the groups that
+ * single settings pages read (`linkedAccounts.*`, `slackSetup.*` and others) a
+ * seventh (`../namespaces/settings-pages/`), and
  * `setupAccess.*` (Setup's access pages) an eighth
  * (`../namespaces/setup-access/`), `chartNotes.*` (what a chart says when it
  * cannot draw all it was given) a ninth (`../namespaces/chart-notes/`),
