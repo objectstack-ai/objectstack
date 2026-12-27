@@ -1,5 +1,6 @@
 ---
 '@objectstack/metadata-protocol': patch
+'@objectstack/objectql': patch
 ---
 
 Clause-②: no
