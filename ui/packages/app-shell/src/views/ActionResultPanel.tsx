@@ -4,9 +4,9 @@
  *
  * The dialog is modal, so it cannot stand beside the page it leads to. It
  * shrinks to this panel instead: the links again, for the next record, and the
- * way back to the whole answer. Only the reader's close button takes it away.
- * On a phone, which has no room beside the record, it is a bar with its title
- * and those two buttons.
+ * way back to the whole answer. It stays until the reader closes it, or the
+ * person or the organization changes. On a phone, which has no room beside the
+ * record, it is a bar with its title and those two buttons.
  *
  * It stands where `UnheldPositionsNotice` does: above what a page keeps at its
  * bottom edge and under every dialog.
@@ -22,14 +22,14 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import type { ResultDialogFieldSpec } from '@object-ui/core';
 import { AnswerRecordLinks } from './AnswerRecordLinks.js';
 import { ResultField, useResultDialogTitle, type ResultDialogState } from './ActionResultDialog.js';
-import { answeredFields } from './actionResultValues.js';
+import { answeredFields, readableRows } from './actionResultValues.js';
 
 /** The fields that open records, a table with only the columns that do. */
 function linkingFields(fields: readonly ResultDialogFieldSpec[] | undefined): ResultDialogFieldSpec[] {
-  return (fields ?? []).flatMap((field) => {
+  return readableRows(fields).flatMap((field) => {
     if (field.recordLink) return [field];
-    const columns = field.columns?.filter((column) => column.recordLink);
-    return columns?.length ? [{ ...field, columns }] : [];
+    const columns = readableRows(field.columns).filter((column) => column.recordLink);
+    return columns.length > 0 ? [{ ...field, columns }] : [];
   });
 }
 

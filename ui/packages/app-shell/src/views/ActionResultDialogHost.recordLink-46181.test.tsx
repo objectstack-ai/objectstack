@@ -9,9 +9,10 @@
  */
 import '@testing-library/jest-dom/vitest';
 import type { ReactElement } from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import { I18nProvider } from '@object-ui/i18n';
 import { MetadataCtx, useAction } from '@object-ui/react';
 import { useAuth } from '@object-ui/auth';
@@ -35,6 +36,15 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
   return { ...actual, usePermissions: vi.fn(actual.usePermissions) };
 });
 vi.mock('../console/RemediationOverlay', () => ({ RemediationOverlay: () => null }));
+const { panelFault } = vi.hoisted(() => ({ panelFault: { on: false } }));
+vi.mock('./ActionResultPanel.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./ActionResultPanel.js')>();
+  const ActionResultPanel: typeof actual.ActionResultPanel = (props) => {
+    if (panelFault.on) throw new Error('no panel');
+    return <actual.ActionResultPanel {...props} />;
+  };
+  return { ...actual, ActionResultPanel };
+});
 
 import { ConsoleShell } from '../console/ConsoleShell';
 import { ConsoleActionRuntimeProvider } from '../hooks/useConsoleActionRuntime';
@@ -92,17 +102,23 @@ function BillPage() {
     <ConsoleActionRuntimeProvider dataSource={{}} objects={[]}>
       <h1>{`Bill ${id}`}</h1>
       <button onClick={() => void navigate(-1)}>Back</button>
+      <Run
+        name="Split"
+        resultDialog={{ title: 'Bills made', acknowledge: 'Done', fields: [TABLE] }}
+        onSuccess={{ navigate: '/apps/buying/receipt' }}
+      />
       <Run name="Approve" resultDialog={{ title: 'Approved', acknowledge: 'Done', fields: [{ path: 'note', format: 'text' }] }} />
     </ConsoleActionRuntimeProvider>
   );
 }
 
-function console_(fields: unknown[]): ReactElement {
+/** As in the console, the metadata and what reads it stand inside the shell, under the dialog's host. */
+function console_(fields: unknown, from = '/apps/buying/receipt'): ReactElement {
   return (
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
-      <MetadataCtx.Provider value={METADATA}>
-        <MemoryRouter initialEntries={['/apps/buying/receipt']}>
-          <ConsoleShell>
+      <MemoryRouter initialEntries={[from]}>
+        <ConsoleShell>
+          <MetadataCtx.Provider value={METADATA}>
             <Routes>
               <Route
                 path="/apps/buying/receipt"
@@ -119,9 +135,9 @@ function console_(fields: unknown[]): ReactElement {
               />
               <Route path="/apps/buying/bill/record/:id" element={<BillPage />} />
             </Routes>
-          </ConsoleShell>
-        </MemoryRouter>
-      </MetadataCtx.Provider>
+          </MetadataCtx.Provider>
+        </ConsoleShell>
+      </MemoryRouter>
     </I18nProvider>
   );
 }
@@ -130,7 +146,7 @@ const heading = (name: string) => screen.findByRole('heading', { name, hidden: t
 const panel = () => screen.findByRole('region', { name: 'Bills made' });
 
 /** Runs the action and answers its open dialog. */
-async function run(fields: unknown[]) {
+async function run(fields: unknown) {
   const view = render(console_(fields));
   fireEvent.click(await screen.findByRole('button', { name: 'Make bills' }));
   return { ...view, dialog: await screen.findByRole('dialog', { name: 'Bills made' }) };
@@ -138,7 +154,11 @@ async function run(fields: unknown[]) {
 
 beforeEach(() => {
   settled.mockReset();
+  panelFault.on = false;
   signIn('u1');
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('a linked value of a result opens its record (objectstack#46181)', () => {
@@ -183,6 +203,73 @@ describe('a linked value of a result opens its record (objectstack#46181)', () =
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(settled).not.toHaveBeenCalled();
     expect(screen.getByRole('heading', { name: 'Bill b2' })).toBeInTheDocument();
+  });
+
+  it('finishes the action of a page that still stands, but does not take the reader off the record', async () => {
+    answers({ bills: FIVE });
+    render(console_([TABLE], '/apps/buying/bill/record/b9'));
+    const ran = await screen.findByRole('button', { name: 'Split' });
+    ran.focus();
+    fireEvent.click(ran);
+    const dialog = await screen.findByRole('dialog', { name: 'Bills made' });
+    fireEvent.click(await within(dialog).findByRole('link', { name: 'BILL-1' }));
+    await heading('Bill b1');
+    // The button that ran the action still stands, and focus does not go back to it.
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing takes the focus after the dialog has gone
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ran).toBeInTheDocument();
+    expect(await panel()).toHaveFocus();
+
+    fireEvent.click(within(await panel()).getByRole('button', { name: 'Dismiss Bills made' }));
+    await waitFor(() => expect(settled).toHaveBeenCalledWith(expect.objectContaining({ success: true })));
+    expect(screen.getByRole('heading', { name: 'Bill b1' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['fields that are no list', { path: 'note' }, /All good/],
+    ['columns that are no list, beside a line of text', [{ path: 'note', format: 'text', columns: 'number' }], 'All good'],
+    ['a link with no path to the id', [{ path: 'note', format: 'text', recordLink: { object: 'bill' } }], 'All good'],
+  ])('still draws a stored result with %s', async (_what, fields, text) => {
+    answers({ note: 'All good' });
+    const { dialog } = await run(fields);
+    expect(within(dialog).getByText(text)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    ['fields that are a text', 'n'],
+    ['an empty field', [null]],
+    ['an empty column', [{ path: 'bills', format: 'table', columns: [null] }]],
+  ])('closes a stored result with %s, and says so', async (_what, fields) => {
+    const error = vi.spyOn(toast, 'error').mockReturnValue(1);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    answers({ bills: FIVE });
+    render(console_(fields));
+    fireEvent.click(await screen.findByRole('button', { name: 'Make bills' }));
+    await waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+    expect(error).toHaveBeenCalledWith('Something went wrong', { description: expect.any(String) });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps the links of a stored result in the panel when another field is malformed', async () => {
+    answers({ bills: FIVE, note: 'All good' });
+    const { dialog } = await run([TABLE, { path: 'note', format: 'text', columns: 'number' }]);
+    fireEvent.click(await within(dialog).findByRole('link', { name: 'BILL-1' }));
+    expect(within(await panel()).getAllByRole('link')).toHaveLength(5);
+  });
+
+  it('closes a result whose panel cannot be drawn, and leaves the record standing', async () => {
+    const error = vi.spyOn(toast, 'error').mockReturnValue(1);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    answers({ bills: FIVE });
+    const { dialog } = await run([TABLE]);
+    panelFault.on = true;
+    fireEvent.click(await within(dialog).findByRole('link', { name: 'BILL-1' }));
+    await heading('Bill b1');
+    await waitFor(() => expect(error).toHaveBeenCalledWith('Something went wrong', { description: 'no panel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Bill b1' })).toBeInTheDocument();
   });
 
   it('links a field outside a table by an id in the answer', async () => {

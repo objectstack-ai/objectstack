@@ -13,7 +13,7 @@ import { usePermissions } from '@object-ui/permissions';
 import type { ResultDialogFieldSpec } from '@object-ui/core';
 import { objectHostAppSegment } from '../utils/objectHostApp.js';
 import { appRecordPath, routableObjectNames } from './RelatedRecordActionsBridge.js';
-import { readPath } from './actionResultValues.js';
+import { readableRows, readPath } from './actionResultValues.js';
 
 /** The record a value stands for, as the contract's answer row declares it. */
 export type AnswerRecordLinkSpec = NonNullable<ResultDialogFieldSpec['recordLink']>;
@@ -21,25 +21,22 @@ export type AnswerRecordLinkSpec = NonNullable<ResultDialogFieldSpec['recordLink
 /** The app each linked object's records open in. An object that is not here opens nothing. */
 export type AnswerRecordRoutes = ReadonlyMap<string, string>;
 
-/**
- * The objects the fields of an answer link to, each once. A stored row is not
- * parsed again, so `columns` may be no array; the dialog is what refuses it.
- */
+/** The objects the fields of an answer link to, each once. Never throws, whatever is stored. */
 export function linkedObjectNames(fields: readonly ResultDialogFieldSpec[] | undefined): string[] {
-  const names = (fields ?? []).flatMap((field) => [
-    field.recordLink,
-    ...(Array.isArray(field.columns) ? field.columns : []).map((column) => column.recordLink),
-  ]);
-  return [...new Set(names.flatMap((link) => (link ? [link.object] : [])))];
+  const names = readableRows(fields)
+    .flatMap((field) => [field, ...readableRows(field.columns)])
+    .map((row): unknown => row.recordLink?.object);
+  return [...new Set(names.filter((name) => typeof name === 'string'))];
 }
 
 /**
  * The router path of the record `link` names in `source`: one element of the
  * array for a table column, the whole answer for a field. `null`, so the value
- * stays plain text, when the object opens nothing or `source` holds no id.
+ * stays plain text, when the object opens nothing, `source` holds no id, or a
+ * stored link names no path to it.
  */
 export function answerRecordPath(routes: AnswerRecordRoutes, link: AnswerRecordLinkSpec, source: unknown): string | null {
-  const id = readPath(source, link.recordId);
+  const id = typeof link.recordId === 'string' ? readPath(source, link.recordId) : undefined;
   if (typeof id !== 'number' && (typeof id !== 'string' || id.trim() === '')) return null;
   return appRecordPath(routes.get(link.object), new Set(routes.keys()), link.object, id);
 }

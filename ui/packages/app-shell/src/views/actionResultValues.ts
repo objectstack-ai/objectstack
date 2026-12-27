@@ -15,6 +15,16 @@ export type FieldFormat = NonNullable<ResultDialogFieldSpec['format']>;
  */
 export type AnswerTableColumn = NonNullable<ResultDialogFieldSpec['columns']>[number];
 
+/**
+ * The rows of a stored `fields` or `columns` that can be read. A stored action
+ * is not parsed again, so either may be anything. What is not a row is passed
+ * over here, for a reader that only asks about the answer; the dialog that
+ * draws it is what refuses it.
+ */
+export function readableRows<Row extends object>(rows: readonly Row[] | undefined): Row[] {
+  return Array.isArray(rows) ? rows.filter(isPlainObject) as Row[] : [];
+}
+
 export function readPath(root: unknown, path: string): unknown {
   if (root == null) return undefined;
   return path.split('.').reduce<unknown>((acc, key) => {
@@ -97,7 +107,7 @@ export function holdsOneTimeValue(
   defaultFormat: FieldFormat | undefined,
 ): boolean {
   return fields.some(({ field }) =>
-    [field.format ?? defaultFormat, ...(field.columns ?? []).map((column) => column.format)]
+    [field.format ?? defaultFormat, ...readableRows(field.columns).map((column) => column.format)]
       .some((format) => format !== undefined && ONE_TIME_FORMATS.has(format)));
 }
 

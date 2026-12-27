@@ -33,7 +33,9 @@
  * may be shown only once. When the reader leaves while the result is held, by a
  * Back or by a record link, though, an action whose page that takes away goes
  * no further once the result closes: its next step, such as
- * `onSuccess.navigate`, would take them away from where they went.
+ * `onSuccess.navigate`, would take them away from where they went. A page that
+ * still stands, as from one record to the next, finishes its action; after a
+ * record link that is all but `onSuccess.navigate` (`openedRecord`).
  *
  * The page is where the reader's display locale is known, and where the linked
  * records open, so it hands both over with the result. A result that cannot be
@@ -46,7 +48,7 @@ import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRe
 import { useInRouterContext, useLocation, useNavigationType } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '@object-ui/auth';
-import type { ResultDialogSpec } from '@object-ui/core';
+import type { ResultDialogOutcome, ResultDialogSpec } from '@object-ui/core';
 import { useLocalization, useObjectTranslation } from '@object-ui/i18n';
 import { ErrorBoundary } from '../chrome/ErrorBoundary.js';
 import { ActionResultDialog, type ResultDialogState } from './ActionResultDialog.js';
@@ -54,8 +56,8 @@ import { ActionResultPanel } from './ActionResultPanel.js';
 import { AnswerLocale } from './answerLocale.js';
 import { linkedObjectNames, useAnswerRecordRoutes, type AskAnswerRecordRoutes } from './answerRecordRoutes.js';
 
-/** Shows an action's result; settles once the user has closed the dialog. */
-export type ShowActionResult = (spec: ResultDialogSpec, data: unknown) => Promise<void>;
+/** Shows an action's result; settles, with what the reader did, once they have closed it. */
+export type ShowActionResult = (spec: ResultDialogSpec, data: unknown) => Promise<ResultDialogOutcome>;
 
 /** What the page that ran the action knows and the host does not. */
 interface AnswerPage {
@@ -65,8 +67,14 @@ interface AnswerPage {
   askRoutes: AskAnswerRecordRoutes;
 }
 
-/** Settles with whether the reader left meanwhile, by a Back or by a record link. */
-type HoldActionResult = (spec: ResultDialogSpec, data: unknown, page: AnswerPage) => Promise<boolean>;
+/**
+ * How the reader left the page while its result was held: the browser went
+ * Back or Forward, or a link of the result opened a record.
+ */
+type LeftBy = 'history' | 'recordLink';
+
+/** Settles with how the reader left meanwhile, if they did. */
+type HoldActionResult = (spec: ResultDialogSpec, data: unknown, page: AnswerPage) => Promise<LeftBy | undefined>;
 
 const ActionResultDialogHostContext = createContext<HoldActionResult | null>(null);
 
@@ -92,9 +100,9 @@ export function useActionResultDialogHost(): ShowActionResult | null {
     };
   }, []);
   return useMemo<ShowActionResult | null>(
-    () => hold && ((spec, data) => new Promise<void>((resolve) => {
-      void hold(spec, data, { locale: latestLocale.current, askRoutes }).then((readerLeft) => {
-        if (mounted.current || !readerLeft) resolve();
+    () => hold && ((spec, data) => new Promise<ResultDialogOutcome>((resolve) => {
+      void hold(spec, data, { locale: latestLocale.current, askRoutes }).then((leftBy) => {
+        if (mounted.current || !leftBy) resolve({ openedRecord: leftBy === 'recordLink' });
       });
     })),
     [hold, askRoutes],
@@ -106,11 +114,11 @@ interface HeldResult {
   key: number;
   state: ResultDialogState;
   locale: string | undefined;
-  /** The browser went Back or Forward, or a link opened a record, while the result was held. */
-  readerLeft: boolean;
+  /** A record link outweighs the browser's moves before or after it. */
+  leftBy: LeftBy | undefined;
   /** Shrunk to the panel, its reader at a record it opened. */
   panel: boolean;
-  settle: (readerLeft: boolean) => void;
+  settle: (leftBy: LeftBy | undefined) => void;
 }
 
 const CLOSED: ResultDialogState = { open: false };
@@ -144,15 +152,15 @@ export function ActionResultDialogHost({ children }: { children: ReactNode }) {
     if (!wentBack) return;
     setHeld((held) => (held.results.length === 0
       ? held
-      : { ...held, results: held.results.map((result) => ({ ...result, readerLeft: true })) }));
+      : { ...held, results: held.results.map((result) => ({ ...result, leftBy: result.leftBy ?? 'history' })) }));
   }, []);
   const hold = useCallback<HoldActionResult>(
-    (spec, data, { locale, askRoutes }) => new Promise<boolean>((settle) => {
+    (spec, data, { locale, askRoutes }) => new Promise<LeftBy | undefined>((settle) => {
       const routes = askRoutes(linkedObjectNames(spec.fields), latestPathname.current);
       setHeld((held) => {
         const key = held.latest + 1;
         const state: ResultDialogState = { open: true, spec, data, routes };
-        return { latest: key, results: [...held.results, { key, state, locale, readerLeft: false, panel: false, settle }] };
+        return { latest: key, results: [...held.results, { key, state, locale, leftBy: undefined, panel: false, settle }] };
       });
     }),
     [],
@@ -172,14 +180,14 @@ export function ActionResultDialogHost({ children }: { children: ReactNode }) {
   const panels = results.filter((result) => result.panel);
   const panel = panels[panels.length - 1];
   const close = (closed: HeldResult | undefined) => {
-    closed?.settle(closed.readerLeft);
+    closed?.settle(closed.leftBy);
     setHeld((held) => ({ ...held, results: held.results.filter((result) => result.key !== closed?.key) }));
   };
   const follow = () => setHeld((held) => {
     const followed = held.results.find((result) => result.key === shown?.key);
     if (!followed) return held;
     const rest = held.results.filter((result) => result !== followed);
-    return { ...held, results: [...rest, { ...followed, panel: true, readerLeft: true }] };
+    return { ...held, results: [...rest, { ...followed, panel: true, leftBy: 'recordLink' }] };
   });
   const expand = () => setHeld((held) => ({
     ...held,

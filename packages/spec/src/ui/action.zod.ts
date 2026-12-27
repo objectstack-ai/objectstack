@@ -1324,7 +1324,7 @@ function actionAnswerFieldRow(surface: string, pathDescription: string, defaultF
     path: z.string().describe(pathDescription),
     label: I18nLabelSchema.optional(),
     format: ActionAnswerFieldFormatSchema.optional().describe('Per-field format override. `table` draws an array as rows and requires `columns`. `datetime` asks the renderer to draw an ISO 8601 instant (a date and time with `Z` or a `±hh:mm` offset) in the workspace time zone and the display language; any other value draws as `json`.'),
-    columns: z.array(ActionAnswerTableColumnSchema).optional().describe("The cells of a `format: 'table'` field, in order: `[{ path, label?, format? }]`, `path` read in ONE element of the array. Required by `table` (never guessed from the element's keys) and refused beside any other format."),
+    columns: z.array(ActionAnswerTableColumnSchema).optional().describe("The cells of a `format: 'table'` field, in order: `[{ path, label?, format?, recordLink? }]`, `path` read in ONE element of the array. Required by `table` (never guessed from the element's keys) and refused beside any other format."),
     recordLink: ActionAnswerRecordLinkSchema.optional().describe("The record this value opens: `{ object, recordId }`, `recordId` a dotted path read in the same answer as `path`. The field keeps the text at `path` and draws it as a link to the record's page; with no id, or an object the reader cannot open, it draws the plain text. Only on a field that draws as `text` or `datetime`, the container's default format counted; on a `table` field it goes on a column."),
   }).superRefine((row, ctx) => {
     refuseTableColumnContradictions(row, ctx);
