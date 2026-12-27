@@ -69,7 +69,7 @@ import {
     type Logger,
 } from '@objectstack/spec/contracts';
 import { allowPerfDisclosure, isPerfDisclosurePrincipal } from '@objectstack/observability';
-import { ifNoneMatchHits, representationEtag, REVALIDATE_PRIVATE_CACHE_CONTROL } from '@objectstack/types';
+import { ifNoneMatchHits, isMissingTableError, representationEtag, REVALIDATE_PRIVATE_CACHE_CONTROL } from '@objectstack/types';
 import { withIdentityRoundLocale, type HeldUserLocale } from './identity-round-locale';
 import { appsWithoutProtocol, namedApps } from './me-apps-fallback';
 
@@ -294,7 +294,7 @@ type MePermissionsTabVisibility = 'visible' | 'hidden' | 'default_on' | 'default
 
 /**
  * The grant half of the `/auth/me/permissions` body on a security-wired stack —
- * every key besides the caller's identity. All seven are REQUIRED, so a caller of
+ * every key besides the caller's identity. Every one is REQUIRED, so a caller of
  * {@link mePermissionsBody} cannot drop one without tsc refusing it.
  */
 interface MePermissionsGrants {
@@ -308,6 +308,8 @@ interface MePermissionsGrants {
     hasAnyQueue: boolean;
     /** [#34602] See {@link organizationObjectsUsingQueues}; narrowed to readable objects on this body. */
     objectsUsingQueues: string[];
+    /** [#44083] See {@link organizationHasSeveralCompanies}. */
+    hasSeveralCompanies: boolean;
 }
 
 /**
@@ -323,7 +325,7 @@ interface MePermissionsGrants {
 function closedMePermissionsGrants(): MePermissionsGrants {
     return {
         positions: [], permissionSets: [], objects: {}, fields: {}, systemPermissions: [], tabPermissions: {},
-        hasAnyQueue: false, objectsUsingQueues: [],
+        hasAnyQueue: false, objectsUsingQueues: [], hasSeveralCompanies: false,
     };
 }
 
@@ -447,7 +449,7 @@ async function organizationObjectsUsingQueues(
 ): Promise<string[]> {
     if (!hasAnyQueue) return [];
     if (isOutsideEveryOrganization(execCtx)) return [];
-    if (organizationId === null && tenancyWallStands(ctx)) return [];
+    if (organizationId === null && tenancyWallStands(ctx, 'objectsUsingQueues answers []')) return [];
     try {
         const service = (() => {
             try { return ctx.getService<Partial<AnyQueueReader>>(OWNERSHIP_QUEUE_SERVICE) ?? null; }
@@ -471,19 +473,75 @@ async function organizationObjectsUsingQueues(
  * apart (`isolated` or `group`)? Read from the kernel's `tenancy` service the
  * way every walled door reads it (`effectiveTenancyPosture`). No service is the
  * `single` shape: `false`. A service that cannot answer is no posture decided,
- * and for a disclosure that is the walled answer: `true`, logged.
+ * and for a disclosure that is the walled answer: `true`, logged with the
+ * `answer` the caller then gives.
  */
-function tenancyWallStands(ctx: CurrentUserEndpointsContext): boolean {
+function tenancyWallStands(ctx: CurrentUserEndpointsContext, answer: string): boolean {
     let tenancy: TenancyPostureSource | undefined;
     try { tenancy = ctx.getService<TenancyPostureSource>('tenancy') ?? undefined; } catch { return false; }
     try {
         const posture = effectiveTenancyPosture(tenancy);
         return posture !== undefined && postureEnforcesWall(posture);
     } catch (err: any) {
-        ctx.logger?.warn?.('[hono] /auth/me/permissions: the tenancy posture could not be read — objectsUsingQueues answers [] with no active organization', {
+        ctx.logger?.warn?.(`[hono] /auth/me/permissions: the tenancy posture could not be read — ${answer} with no active organization`, {
             err: err?.message,
         });
         return true;
+    }
+}
+
+/** [#44083] The unit object, and how many units of kind company it takes to show a record's company. */
+const BUSINESS_UNIT_OBJECT = 'sys_business_unit';
+const SEVERAL_COMPANIES = 2;
+
+/**
+ * [#44083, ADR-0117] Does the caller's organization have a second company? The
+ * console reads this once per session to decide whether to show the company a
+ * record belongs to (`owning_company_id`): with one company the column would
+ * name the same company on every record.
+ *
+ * Every unit of kind `company` counts, the top one and a switched-off one
+ * included, because records can carry each of them: a record made while the top
+ * unit was the only company keeps it after a second company is added.
+ *
+ * Read as the system, because a member's own read of units is an
+ * administrator's choice, and pinned to the organization in the filter itself,
+ * as the insert's own reads are (`owning-company-stamp.ts`): the driver's scope
+ * stands down on a deployment without a wall. A unit with no organization is
+ * asked about only by a caller with none. The boolean is all it discloses. ⛔ It
+ * is never a permission: nothing is allowed or refused by a company. A
+ * security-wired body tells it only to a caller who may read units
+ * ({@link severalCompaniesForReader}).
+ *
+ * `false` for a person outside every organization, for a caller with no active
+ * organization behind a tenancy wall, with no unit object or table, and,
+ * logged, when the read fails: a fault hides a column and must not cost the
+ * caller the permissions body. It never throws.
+ */
+async function organizationHasSeveralCompanies(
+    ctx: CurrentUserEndpointsContext,
+    ql: IObjectQLEngine | null,
+    execCtx: unknown,
+    organizationId: string | null,
+): Promise<boolean> {
+    if (isOutsideEveryOrganization(execCtx)) return false;
+    if (organizationId === null && tenancyWallStands(ctx, 'hasSeveralCompanies answers false')) return false;
+    try {
+        if (!ql?.getSchema?.(BUSINESS_UNIT_OBJECT)) return false;
+        const rows = await ql.find(BUSINESS_UNIT_OBJECT, {
+            where: { kind: 'company', organization_id: organizationId },
+            fields: ['id'],
+            limit: SEVERAL_COMPANIES,
+            context: { isSystem: true },
+        });
+        return Array.isArray(rows) && rows.length >= SEVERAL_COMPANIES;
+    } catch (err: any) {
+        // Registered and never created: it holds no unit, on every request.
+        if (isMissingTableError(err, BUSINESS_UNIT_OBJECT)) return false;
+        ctx.logger?.warn?.('[hono] /auth/me/permissions: hasSeveralCompanies could not be resolved — answering false', {
+            err: err?.message,
+        });
+        return false;
     }
 }
 
@@ -497,6 +555,19 @@ function readableObjectsUsingQueues(
     objects: Record<string, { allowRead?: unknown } | undefined>,
 ): string[] {
     return names.filter((name) => objects[name]?.allowRead === true);
+}
+
+/**
+ * [#44083] The disclosure bound of `hasSeveralCompanies` on a security-wired
+ * body: a caller who may not read units, as an external member may not, is not
+ * told that a second company exists. Showing them the column would name no
+ * company anyway.
+ */
+function severalCompaniesForReader(
+    several: boolean,
+    objects: Record<string, { allowRead?: unknown } | undefined>,
+): boolean {
+    return several && objects[BUSINESS_UNIT_OBJECT]?.allowRead === true;
 }
 
 /**
@@ -527,6 +598,7 @@ function mePermissionsBody(
         tabPermissions: grants.tabPermissions,
         hasAnyQueue: grants.hasAnyQueue,
         objectsUsingQueues: grants.objectsUsingQueues,
+        hasSeveralCompanies: grants.hasSeveralCompanies,
     };
 }
 
@@ -1197,6 +1269,8 @@ export function registerCurrentUserEndpoints(
             // [#34602] Same posture: asked on every authenticated branch, only
             // when there is a queue at all, and never throws.
             const objectsUsingQueues = await organizationObjectsUsingQueues(ctx, execCtx, identity.tenantId, hasAnyQueue);
+            // [#44083] Same posture. One small read, on a request made once per session.
+            const hasSeveralCompanies = await organizationHasSeveralCompanies(ctx, ql, execCtx, identity.tenantId);
             if (!resolvePermissionSets || !metadata) {
                 // Auth resolved but security plugin isn't wired — emit
                 // an empty-but-authenticated body so the frontend can
@@ -1213,7 +1287,9 @@ export function registerCurrentUserEndpoints(
                     hasAnyQueue,
                     // Not narrowed: this body serves no `objects` map to narrow
                     // by, and the server enforces no object grant here either.
+                    // `hasSeveralCompanies` likewise.
                     objectsUsingQueues,
+                    hasSeveralCompanies,
                 });
             }
             // [#7616] The caller's sets, resolved ONCE by the owner of the
@@ -1300,6 +1376,7 @@ export function registerCurrentUserEndpoints(
                 tabPermissions,
                 hasAnyQueue,
                 objectsUsingQueues: readableObjectsUsingQueues(objectsUsingQueues, objects as Record<string, { allowRead?: unknown } | undefined>),
+                hasSeveralCompanies: severalCompaniesForReader(hasSeveralCompanies, objects as Record<string, { allowRead?: unknown } | undefined>),
             }) });
         } catch (err: any) {
             ctx.logger?.warn?.('[hono] /auth/me/permissions failed', { err: err?.message });

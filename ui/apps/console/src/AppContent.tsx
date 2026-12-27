@@ -9,10 +9,11 @@
  * don't need those use DefaultAppContent directly.
  */
 
-import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import { Route, useParams, useLocation, Navigate } from 'react-router-dom';
 import { AccountMenuSlotProvider, DefaultAppContent, ENVIRONMENT_SCOPE_QUERY, EvalPermissionsAdapterGate, LauncherAppsProvider, LoadingFallback, LoadingScreen, SidebarFooterSlotProvider, holdsSetupAccess, setupMetadataStudioPath, useAdapter, type AppRouteHandle, type SidebarFooterSlotPlace } from '@object-ui/app-shell';
 import { AdapterCtx } from '@object-ui/react';
+import { setSeveralCompanies } from '@object-ui/core';
 import { MePermissionsProvider, ServerReadScope, releaseMePermissionsRequest, startMePermissionsRequest, usePermissions } from '@object-ui/permissions';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import type { DataSource } from '@object-ui/types';
@@ -472,6 +473,22 @@ function accountMenuEntries() {
 }
 
 /**
+ * objectstack#44083 — hands the server's answer, whether the organization has a
+ * second company, to the one rule that shows or hides the company of a record
+ * (`owning-company-offer` in `@object-ui/core`). A layout effect, so it runs
+ * before any screen's own effect asks for an object definition.
+ */
+function SeveralCompaniesAnswer(): null {
+  const { hasSeveralCompanies } = usePermissions();
+  useLayoutEffect(() => {
+    setSeveralCompanies(hasSeveralCompanies);
+    // Signed out, or another account: the answer is not theirs.
+    return () => setSeveralCompanies(undefined);
+  }, [hasSeveralCompanies]);
+  return null;
+}
+
+/**
  * The console's ONE `/auth/me/permissions` source, shared by Home and every app
  * (objectui#12700).
  *
@@ -524,6 +541,7 @@ export function ConsolePermissionsScope({ children }: { children: ReactNode }) {
       // error + retry affordance all along.
       errorFallback={(err, retry) => <LoadingScreen error={err.message} onRetry={retry} />}
     >
+      <SeveralCompaniesAnswer />
       {/* objectstack#26838 — the apps a launcher offers (Home's tiles, the app
           switcher, the `app:launcher` block) are the `/me/apps` answer, which
           drops an app the user's permission sets hide. One read for Home and
