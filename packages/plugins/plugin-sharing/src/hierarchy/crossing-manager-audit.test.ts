@@ -2,7 +2,7 @@
 //
 // The read-only audit. Crossing `sys_user.manager_id`
 // rows that predate the write gate are not retracted by it, and the
-// read screen that neutralizes them in ONE consumer says nothing about them.
+// read screens that neutralize them say nothing about them.
 //
 // POSITIVE CONTROL DISCIPLINE. Every "the audit reports nothing" assertion here
 // runs on `bench()` — the SAME fixture that, with `crossing: true`, produces a
@@ -96,32 +96,11 @@ describe('crossing-manager audit — the positive control', () => {
 });
 
 describe('crossing-manager audit — per-row consumer attribution, not a count', () => {
-  it('names BOTH consumers and the OPPOSITE directions they move on one row', async () => {
+  it('names BOTH consumers, and the person each consequence lands on', async () => {
     const r = await auditCrossingManagerLinks(bench({ crossing: true }));
     const f = findingFor(r, 'brep')!;
-    const byName = Object.fromEntries(f.consumers.map((c) => [c.consumer, c]));
-
-    // `own_and_reports` — covered by the read screen; narrows; the
-    // consequence lands on the MANAGER (their owner set shrinks).
-    expect(byName.own_and_reports).toMatchObject({
-      screened: true,
-      direction: 'narrows',
-      affectedUserId: 'amgr',
-    });
-
-    // Approval `manager` routing — NOT covered by that screen; widens; the
-    // consequence lands on the REPORT (their submission leaves the tenant).
-    expect(byName.approval_manager).toMatchObject({
-      screened: false,
-      direction: 'widens',
-      affectedUserId: 'brep',
-    });
-
-    // The distinction is the deliverable: two consumers of one column that do
-    // not agree. A finding that collapsed them would be the count this card
-    // exists to refuse.
-    expect(byName.own_and_reports!.screened).not.toBe(byName.approval_manager!.screened);
-    expect(byName.own_and_reports!.direction).not.toBe(byName.approval_manager!.direction);
+    // The hierarchy depth shrinks what the MANAGER sees; the approval step is short of an approver for the REPORT.
+    expect(f.consumers.map((c) => [c.consumer, c.affectedUserId])).toEqual([['own_and_reports', 'amgr'], ['approval_manager', 'brep']]);
   });
 
   it('spells both effects out with the real ids, so one log line is actionable alone', async () => {
@@ -131,8 +110,8 @@ describe('crossing-manager audit — per-row consumer attribution, not a count',
     expect(hierarchy!.effect).toContain('org chart');
     expect(hierarchy!.effect).toContain('brep');
     expect(hierarchy!.effect).toContain('amgr');
-    expect(approvals!.effect).toContain('manager');
-    expect(approvals!.effect).toContain('lookupManager');
+    expect(approvals!.effect).toContain('opens no slot for amgr on a request of brep');
+    expect(approvals!.effect).toContain('onEmptyApprovers');
   });
 });
 
@@ -226,9 +205,9 @@ describe('crossing-manager audit — the operator message', () => {
     expect(msg).toContain(ORG_A);
     expect(msg).toContain(ORG_B);
 
-    // What the platform is quietly doing — both halves, named as differing.
-    expect(msg).toContain('own_and_reports (screened, narrows)');
-    expect(msg).toContain('approval_manager (NOT screened, widens)');
+    // What the platform is quietly doing — both halves.
+    expect(msg).toContain("own_and_reports: hierarchy scope 'own_and_reports' is SCREENED");
+    expect(msg).toContain("approval_manager: an approval step with approverType 'manager' opens no slot");
 
     // Why no repair, and what the operator can do instead.
     expect(msg).toContain('NOT repaired');

@@ -12,8 +12,8 @@
  * (`resolver.ts`'s `screenToTenant`) that stops such a row from widening an
  * `own_and_reports` owner set. A write-side constraint structurally cannot
  * retract data that already exists, so a deployment that held a crossing row
- * before the gate landed still holds it. The read screen keeps that row from
- * doing harm in ONE consumer; nothing tells an operator the row is there.
+ * before the gate landed still holds it. Each reader of the column screens such a
+ * row out in silence; nothing tells an operator the row is there.
  *
  * This module makes the residual VISIBLE and does nothing else. Clearing a
  * `manager_id` deletes a real reporting line — destructive to org-chart
@@ -22,25 +22,19 @@
  *
  * ## Why a count would not have been the deliverable
  *
- * The two consumers of `sys_user.manager_id` behave DIFFERENTLY on the very same
- * crossing row, in opposite directions:
+ * Two consumers of `sys_user.manager_id` leave the crossing manager out, and
+ * neither says so to the person who misses something:
  *
- *  - **`own_and_reports` (hierarchy scope) — SCREENED.** The resolver drops the
- *    report from the manager's owner set. The reporting line still renders in
- *    the org chart, so from the admin's chair the platform looks broken rather
- *    than protective: a silent narrowing.
- *  - **Approval `manager` routing — NOT SCREENED.** `plugin-approvals` resolves
- *    the `manager` approver type straight off `sys_user.manager_id`
- *    (`approval-service.ts`'s `lookupManager`), under a system context and with
- *    no organization argument at all — while every sibling approver expansion
- *    (`team` / `department` / `position` / `org_membership_level`) is handed the
- *    directory org. So the same row that NARROWS a hierarchy scope WIDENS
- *    approval authority: a submission routes to an approver in another
- *    organization.
+ *  - **`own_and_reports` (hierarchy scope).** The resolver drops the report from
+ *    the manager's owner set. The reporting line still renders in the org chart,
+ *    so from the admin's chair the platform looks broken rather than protective.
+ *  - **Approval `manager` routing.** `plugin-approvals` screens the manager to
+ *    the request's organization (`ApproverHolders.lookupManager`), so the step
+ *    opens no slot for them; a step with nobody else follows its
+ *    `onEmptyApprovers`.
  *
  * An audit that could only say "3 rows" would reproduce the illegibility it
- * exists to end, so every finding names both consumers and the direction each
- * one moves.
+ * exists to end, so every finding names both consumers and what each one does.
  *
  * ## What it can and cannot prove — the boundary is the predicate's, not ours
  *
@@ -92,19 +86,11 @@ export type CrossingManagerConsumer = 'own_and_reports' | 'approval_manager';
 
 /**
  * What one crossing link does to one consumer.
- *
- * `screened` is the load-bearing field: it says whether the resolver's read-side
- * screen covers this consumer, which is what makes two consumers of the same
- * column behave differently on the same row.
  */
 export interface CrossingManagerConsumerImpact {
   consumer: CrossingManagerConsumer;
-  /** Is this consumer covered by the resolver's read-side screen? */
-  screened: boolean;
   /** Which user bears the consequence — the report or the manager. */
   affectedUserId: string;
-  /** Which way the crossing row moves this consumer's behaviour. */
-  direction: 'narrows' | 'widens';
   /** One operator-legible sentence: what the platform quietly does here. */
   effect: string;
 }
@@ -219,17 +205,15 @@ export async function auditCrossingManagerLinks(
  * The per-row consumer attribution.
  *
  * Both consumers read the same column, so both are affected by every crossing
- * row — but they are affected in opposite directions and land on DIFFERENT
- * people, which is the fact a row count destroys. The ids are woven in per
- * finding so an operator can act on one line without re-deriving who is who.
+ * row — but the consequence lands on DIFFERENT people, which is the fact a row
+ * count destroys. The ids are woven in per finding so an operator can act on one
+ * line without re-deriving who is who.
  */
 function consumerImpacts(userId: string, managerId: string): CrossingManagerConsumerImpact[] {
   return [
     {
       consumer: 'own_and_reports',
-      screened: true,
       affectedUserId: managerId,
-      direction: 'narrows',
       effect:
         `hierarchy scope 'own_and_reports' is SCREENED for this link: the reporting line ` +
         `still renders in the org chart, but ${userId} is dropped from ${managerId}'s owner set, so ` +
@@ -238,14 +222,11 @@ function consumerImpacts(userId: string, managerId: string): CrossingManagerCons
     },
     {
       consumer: 'approval_manager',
-      screened: false,
       affectedUserId: userId,
-      direction: 'widens',
       effect:
-        `approval routing is NOT screened: an approval step with approverType 'manager' resolves ` +
-        `${managerId} straight from sys_user.${MANAGER_CHAIN_FIELD} (plugin-approvals lookupManager), ` +
-        `with no organization predicate, so a submission by ${userId} is routed for approval to ` +
-        `${managerId} — an approver outside ${userId}'s organization(s).`,
+        `an approval step with approverType 'manager' opens no slot for ${managerId} on a request of ` +
+        `${userId}, because ${managerId} is not in the request's organization. With no other approver the ` +
+        `step follows its onEmptyApprovers.`,
     },
   ];
 }
@@ -288,7 +269,7 @@ export function formatCrossingManagerAuditReport(result: CrossingManagerAuditRes
         `-> manager ${f.managerId} [orgs: ${orgList(f.managerOrganizationIds)}]`,
     );
     for (const c of f.consumers) {
-      lines.push(`      ${c.consumer} (${c.screened ? 'screened' : 'NOT screened'}, ${c.direction}): ${c.effect}`);
+      lines.push(`      ${c.consumer}: ${c.effect}`);
     }
   }
   lines.push(
