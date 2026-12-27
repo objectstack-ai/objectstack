@@ -74,7 +74,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       highlightFields: {
         label: "重點欄位",
-        helpText: "本物件的欄位名，依重要性從高到低排列——只能放下一個時取第一項（ADR-0085）。決定預設清單欄和相關清單欄、卡片、子記錄預覽、記錄懸停卡片和記錄選擇器。不是本物件欄位的名稱會在發布時被拒絕。"
+        helpText: "本物件的欄位名，依重要性從高到低排列——只能放下一個時取第一項（ADR-0085）。決定預設清單欄和相關清單欄、未宣告欄的清單和未指定欄的相關清單在手機上的卡片、既未指定卡片欄位也未指定欄的看板的卡片、子記錄預覽、記錄懸停卡片和記錄選擇器。不是本物件欄位的名稱會在發布時被拒絕。"
       },
       relatedLists: {
         label: "記錄頁頁籤",
@@ -82,7 +82,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       pinOverview: {
         label: "固定概覽",
-        helpText: "桌面寬螢幕的記錄頁是否把概覽（記錄自己的欄位）固定在左欄、其他頁籤排在旁邊。未設定：只要頁面夠寬且有其他頁籤，就照舊固定；沒動過的開關不寫入任何值，所以它顯示為關閉，頁面卻仍然固定。設定為關閉後：桌面整頁在任何寬度下都不再固定，概覽是第一個頁籤並預設開啟，欄位依頁面寬度最多排三欄，概覽裡有子表時也一樣。側邊預覽和手機無論設不設都一樣。"
+        helpText: "桌面寬螢幕的記錄頁是否把概覽（記錄自己的欄位）固定在左欄、其他頁籤排在旁邊。開啟時（未設定時也是開啟）：只要頁面夠寬且有其他頁籤，就固定。關閉時：桌面整頁在任何寬度下都不再固定，概覽是第一個頁籤並預設開啟，欄位依頁面寬度最多排三欄，概覽裡有子表時也一樣。側邊預覽和手機無論設不設都一樣。"
       },
       fieldTabs: {
         label: "欄位頁籤",
@@ -649,7 +649,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       userActions: {
         label: "使用者操作",
-        helpText: "UI 用戶端在本物件的記錄上提供哪些通用入口（新增、匯入、編輯、刪除、匯出），逐項覆寫 managedBy 的預設值。未設定的入口保持該預設值：platform 提供全部五項；config 和 system-data 提供除匯入外的全部；engine-owned、append-only 和 better-auth 只提供匯出。未改動過的開關不寫入任何值，所以即使預設提供該入口，它也顯示為關閉。在 engine-owned 或 append-only 物件上，開啟某個入口還會允許使用者透過資料 API 執行該寫入。使用者仍需要相應的權限。變更負責人不屬於該矩陣：其預設值取決於共用模型（見其條目）。"
+        helpText: "UI 用戶端在本物件的記錄上提供哪些通用入口（新增、匯入、編輯、刪除、匯出），逐項覆寫 managedBy 的預設值。未設定的入口保持該預設值：platform 提供全部五項；config 和 system-data 提供除匯入外的全部；engine-owned、append-only、synced 和 better-auth 只提供匯出。未改動過的開關不寫入任何值：每種預設值都提供匯出，所以「匯出」顯示為開啟；其他開關即使預設提供該入口，也顯示為關閉。在 engine-owned 或 append-only 物件上，開啟某個入口還會允許使用者透過資料 API 執行該寫入。使用者仍需要相應的權限。變更負責人不屬於該矩陣：其預設值取決於共用模型（見其條目）。"
       },
       "userActions.create": {
         label: "新增",

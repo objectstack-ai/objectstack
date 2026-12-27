@@ -58,7 +58,7 @@
 
 import type { DeclaredDefaultChange } from './authorable-defaults.js';
 
-/** Shared by the twelve switches of #45858: declared as on while unset, in the published schema alone. */
+/** Shared by the switches of #45858 and #46035: declared as on while unset, in the published schema alone. */
 const SWITCH_ON_WHILE_UNSET_REASON =
   'No behaviour and no parsed value changes. The renderers have always read this switch as on when it '
   + 'is not set, and the key\'s description said so; now the published schema says it too '
@@ -875,6 +875,7 @@ export const DEFAULT_CHANGES_BY_MAJOR: Readonly<Record<number, readonly Declared
         + 'limit writes `batch: { maxBatchSize: 200 }`.',
     },
     { key: 'data/Field:showOnCreate', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'data/Object:pinOverview', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
     { key: 'ui/GanttConfig:autoZoomToFilter', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
     { key: 'ui/GanttConfig:dependencyTypes', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
     { key: 'ui/InterfacePageConfig:showRecordCount', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },

@@ -74,7 +74,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       highlightFields: {
         label: "Hervorgehobene Felder",
-        helpText: "Feldnamen dieses Objekts, das wichtigste zuerst – der erste Eintrag gewinnt, wo nur einer Platz hat (ADR-0085). Steuert die Standardspalten von Listen und Bezugslisten, Karten, Vorschauen untergeordneter Datensätze, die Hover-Karte des Datensatzes und die Datensatzauswahl. Ein Name, der kein Feld dieses Objekts ist, wird bei der Veröffentlichung abgelehnt."
+        helpText: "Feldnamen dieses Objekts, das wichtigste zuerst – der erste Eintrag gewinnt, wo nur einer Platz hat (ADR-0085). Steuert die Standardspalten von Listen und Bezugslisten, die Karten auf dem Telefon für eine Liste ohne deklarierte Spalten und für eine Bezugsliste, die keine nennt, die Karten eines Boards, das weder Kartenfelder noch Spalten nennt, Vorschauen untergeordneter Datensätze, die Hover-Karte des Datensatzes und die Datensatzauswahl. Ein Name, der kein Feld dieses Objekts ist, wird bei der Veröffentlichung abgelehnt."
       },
       relatedLists: {
         label: "Tabs der Datensatzseite",
@@ -82,7 +82,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       pinOverview: {
         label: "Übersicht anheften",
-        helpText: "Legt fest, ob die breite Datensatzseite am Desktop die Übersicht (die eigenen Felder des Datensatzes) in einer linken Spalte neben den anderen Registerkarten anheftet. Nicht gesetzt: Sie wird wie bisher angeheftet, wo die Seite breit genug ist und weitere Registerkarten hat; ein unberührter Schalter schreibt nichts, er steht also auf Aus, während die Seite trotzdem anheftet. Einmal auf Aus gesetzt: Die ganze Seite am Desktop heftet bei keiner Breite an, und die Übersicht ist ihre erste, standardmäßig geöffnete Registerkarte, deren Felder je nach Breite in bis zu drei Spalten stehen, auch wenn die Übersicht eine verknüpfte Tabelle enthält. Seitenvorschau und Smartphone sehen in beiden Fällen gleich aus."
+        helpText: "Legt fest, ob die breite Datensatzseite am Desktop die Übersicht (die eigenen Felder des Datensatzes) in einer linken Spalte neben den anderen Registerkarten anheftet. Ein, auch wenn nichts gesetzt ist: Sie wird angeheftet, wo die Seite breit genug ist und weitere Registerkarten hat. Aus: Die ganze Seite am Desktop heftet bei keiner Breite an, und die Übersicht ist ihre erste, standardmäßig geöffnete Registerkarte, deren Felder je nach Breite in bis zu drei Spalten stehen, auch wenn die Übersicht eine verknüpfte Tabelle enthält. Seitenvorschau und Smartphone sehen in beiden Fällen gleich aus."
       },
       fieldTabs: {
         label: "Feld-Registerkarten",
@@ -649,7 +649,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       userActions: {
         label: "Benutzeraktionen",
-        helpText: "Welche allgemeinen Einträge (Neu, Importieren, Bearbeiten, Löschen, Exportieren) Oberflächen-Clients für die Datensätze dieses Objekts anbieten; überschreibt den Standard von managedBy Eintrag für Eintrag. Ein nicht gesetzter Eintrag behält diesen Standard: platform bietet alle fünf an; config und system-data alle außer Importieren; engine-owned, append-only und better-auth nur Exportieren. Ein unberührter Schalter schreibt nichts und wird daher als aus angezeigt, auch wo der Standard den Eintrag anbietet. Bei einem Objekt vom Typ engine-owned oder append-only erlaubt das Einschalten eines Eintrags Benutzern auch diesen Schreibvorgang über die Daten-API. Benutzer benötigen weiterhin die passende Berechtigung. „Inhaber ändern“ gehört nicht zu dieser Matrix: sein Standard folgt dem Freigabemodell (siehe seinen Eintrag)."
+        helpText: "Welche allgemeinen Einträge (Neu, Importieren, Bearbeiten, Löschen, Exportieren) Oberflächen-Clients für die Datensätze dieses Objekts anbieten; überschreibt den Standard von managedBy Eintrag für Eintrag. Ein nicht gesetzter Eintrag behält diesen Standard: platform bietet alle fünf an; config und system-data alle außer Importieren; engine-owned, append-only, synced und better-auth nur Exportieren. Ein unberührter Schalter schreibt nichts: Exportieren wird als ein angezeigt, weil jeder Standard es anbietet; die anderen werden als aus angezeigt, auch wo der Standard den Eintrag anbietet. Bei einem Objekt vom Typ engine-owned oder append-only erlaubt das Einschalten eines Eintrags Benutzern auch diesen Schreibvorgang über die Daten-API. Benutzer benötigen weiterhin die passende Berechtigung. „Inhaber ändern“ gehört nicht zu dieser Matrix: sein Standard folgt dem Freigabemodell (siehe seinen Eintrag)."
       },
       "userActions.create": {
         label: "Anlegen",

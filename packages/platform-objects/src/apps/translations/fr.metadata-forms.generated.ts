@@ -74,7 +74,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       highlightFields: {
         label: "Champs mis en avant",
-        helpText: "Noms des champs de cet objet, du plus important au moins important — la première entrée l’emporte là où une seule peut figurer (ADR-0085). Détermine les colonnes par défaut des listes et des listes associées, les cartes, les aperçus d’enregistrements enfants, la carte de survol de l’enregistrement et le sélecteur d’enregistrements. Un nom qui n’est pas un champ de cet objet est refusé à la publication."
+        helpText: "Noms des champs de cet objet, du plus important au moins important — la première entrée l’emporte là où une seule peut figurer (ADR-0085). Détermine les colonnes par défaut des listes et des listes associées, les cartes sur téléphone d’une liste qui ne déclare aucune colonne et d’une liste associée qui n’en nomme aucune, les cartes d’un tableau kanban qui ne nomme ni champs de carte ni colonnes, les aperçus d’enregistrements enfants, la carte de survol de l’enregistrement et le sélecteur d’enregistrements. Un nom qui n’est pas un champ de cet objet est refusé à la publication."
       },
       relatedLists: {
         label: "Onglets de la page d’enregistrement",
@@ -82,7 +82,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       pinOverview: {
         label: "Épingler la vue d’ensemble",
-        helpText: "Indique si la page d’enregistrement large, sur ordinateur, épingle la vue d’ensemble (les champs propres à l’enregistrement) dans une colonne de gauche à côté des autres onglets. Non défini : elle est épinglée comme avant dès que la page est assez large et a d’autres onglets ; un interrupteur jamais touché n’enregistre rien, il paraît donc désactivé alors que la page épingle toujours. Une fois désactivé : la pleine page sur ordinateur n’épingle à aucune largeur, et la vue d’ensemble est son premier onglet, ouvert par défaut, ses champs disposés selon la largeur sur trois colonnes au plus, même si elle contient une table associée. L’aperçu latéral et le téléphone s’affichent de la même façon dans les deux cas."
+        helpText: "Indique si la page d’enregistrement large, sur ordinateur, épingle la vue d’ensemble (les champs propres à l’enregistrement) dans une colonne de gauche à côté des autres onglets. Activé, y compris quand rien n’est défini : elle est épinglée dès que la page est assez large et a d’autres onglets. Désactivé : la pleine page sur ordinateur n’épingle à aucune largeur, et la vue d’ensemble est son premier onglet, ouvert par défaut, ses champs disposés selon la largeur sur trois colonnes au plus, même si elle contient une table associée. L’aperçu latéral et le téléphone s’affichent de la même façon dans les deux cas."
       },
       fieldTabs: {
         label: "Onglets de champs",
@@ -649,7 +649,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       userActions: {
         label: "Actions utilisateur",
-        helpText: "Les entrées génériques (Nouveau, Importer, Modifier, Supprimer, Exporter) que les clients d’interface proposent sur les enregistrements de cet objet, en remplaçant la valeur par défaut de managedBy entrée par entrée. Une entrée non définie conserve cette valeur par défaut : platform propose les cinq ; config et system-data toutes sauf Importer ; engine-owned, append-only et better-auth uniquement Exporter. Un interrupteur non modifié n’écrit rien : il apparaît donc désactivé même là où la valeur par défaut propose l’entrée. Sur un objet engine-owned ou append-only, activer une entrée permet aussi aux utilisateurs d’effectuer cette écriture via l’API de données. Les utilisateurs ont toujours besoin de l’autorisation correspondante. Changer de propriétaire ne fait pas partie de cette matrice : sa valeur par défaut suit le modèle de partage (voir son entrée)."
+        helpText: "Les entrées génériques (Nouveau, Importer, Modifier, Supprimer, Exporter) que les clients d’interface proposent sur les enregistrements de cet objet, en remplaçant la valeur par défaut de managedBy entrée par entrée. Une entrée non définie conserve cette valeur par défaut : platform propose les cinq ; config et system-data toutes sauf Importer ; engine-owned, append-only, synced et better-auth uniquement Exporter. Un interrupteur non modifié n’écrit rien : Exporter apparaît activé, car toutes les valeurs par défaut le proposent ; les autres apparaissent désactivés même là où la valeur par défaut propose l’entrée. Sur un objet engine-owned ou append-only, activer une entrée permet aussi aux utilisateurs d’effectuer cette écriture via l’API de données. Les utilisateurs ont toujours besoin de l’autorisation correspondante. Changer de propriétaire ne fait pas partie de cette matrice : sa valeur par défaut suit le modèle de partage (voir son entrée)."
       },
       "userActions.create": {
         label: "Créer",
