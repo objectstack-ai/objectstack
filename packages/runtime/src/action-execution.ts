@@ -128,6 +128,7 @@ import {
 import { earnedAnswerOf, staleSummaryRefusalOrThrow, withEarnedAnswer, type SummaryRecomputeRefusal } from '@objectstack/types';
 // [#28861] A landed write answers its success to the action handler's code.
 import { answerLandedWritesDespiteStaleSummary, landedWriteAnswer } from './landed-write-answer.js';
+import { handlerOwnerNames, routedObjectNames } from './action-door-listings.js';
 
 // [ADR-0110] The addressing vocabulary and the D5 reconciliation moved to
 // @objectstack/objectql (the engine owns the map they describe, and its
@@ -6767,8 +6768,14 @@ function readHandlerListing(ql: any, options?: { packageId: string }): HandlerLi
 
 /** The one protocol verb {@link readMergedItems} reads: the merged listing `GET /api/v1/meta/TYPE` serves. */
 type MergedListRead = {
-    getMetaItems?(request: { type: string }, options?: { diagnostics?: boolean }): ReturnType<MetadataProtocol['getMetaItems']>;
+    getMetaItems?(request: { type: string; names?: string[] }, options?: DeclarationListingOptions): ReturnType<MetadataProtocol['getMetaItems']>;
 };
+
+/** How an in-process gate reads a listing: {@link DECLARATIONS_ONLY}, and [#46003] the names it picks from the merged items. */
+interface DeclarationListingOptions {
+    readonly diagnostics: false;
+    readonly namesOf?: (merged: readonly unknown[]) => ReadonlySet<string>;
+}
 
 /**
  * [#45509] A merged listing read only for what its items declare: their names,
@@ -6784,7 +6791,9 @@ const DECLARATIONS_ONLY = { diagnostics: false } as const;
  * Every declaration that could own an entry under `entryObjectKey`, as
  * `{ action, objectName }` rows: each source a declaration is resolved from
  * on either door, read in full, so a declaration missing from one of them is
- * still found in another. More rows can only add gates.
+ * still found in another. More rows can only add gates. [#46003] Of the plane's
+ * listings, only the items of the names an owner of `entry` can have
+ * ({@link handlerOwnerNames}); the judge reads no other row of them.
  *
  *  - object-embedded `actions[]` — of the routed object alone when the entry
  *    lives under a real object key (only that object's declarations rotate
@@ -6804,9 +6813,9 @@ const DECLARATIONS_ONLY = { diagnostics: false } as const;
 async function collectHandlerOwnerCandidates(
     deps: ActionExecutionDeps,
     requestContext: HttpProtocolContext,
-    args: { ql: any; entryObjectKey: string; routedObjectName: string; routedObject?: any; envId?: string },
+    args: { ql: any; entry: string; entryObjectKey: string; routedObjectName: string; routedObject?: any; envId?: string },
 ): Promise<{ rows: HandlerOwnerCandidate[]; planeError?: unknown }> {
-    const { ql, entryObjectKey, routedObjectName, routedObject, envId } = args;
+    const { ql, entry, entryObjectKey, routedObjectName, routedObject, envId } = args;
     const protocol = await deps.resolveService(requestContext, 'protocol', envId) as MergedListRead | undefined;
     const meta = await deps.resolveService(requestContext, 'metadata', envId);
     let planeError: unknown;
@@ -6818,7 +6827,6 @@ async function collectHandlerOwnerCandidates(
             return [];
         }
     };
-    const mergedListing = (type: 'object' | 'action') => readMergedItems(protocol, type, DECLARATIONS_ONLY) as Promise<any[] | undefined>;
     const registryListing = (type: 'object' | 'action'): any[] => {
         const registry: any = ql?.registry;
         if (type === 'object') return typeof registry?.getAllObjects === 'function' ? (registry.getAllObjects() ?? []) : [];
@@ -6833,15 +6841,22 @@ async function collectHandlerOwnerCandidates(
         const schema = ql.getSchema(routedObjectName);
         if (schema) objects.push(schema);
     }
-    if (isObjectLessActionKey(entryObjectKey)) {
-        objects.push(...registryListing('object'));
-        objects.push(...await fromPlane(async () => (await mergedListing('object')) ?? (await meta?.listObjects?.())));
-    }
-
+    const objectLess = isObjectLessActionKey(entryObjectKey);
+    if (objectLess) objects.push(...registryListing('object'));
+    const registryActions = registryListing('action');
+    const owners = handlerOwnerNames(entry, { objects, actions: registryActions });
+    const planeListing = (type: 'object' | 'action', namesOf: DeclarationListingOptions['namesOf']) =>
+        readMergedItems(protocol, type, { ...DECLARATIONS_ONLY, namesOf }) as Promise<any[] | undefined>;
+    const planeObjects = () => fromPlane(async () => (await planeListing('object', owners.objects)) ?? (await meta?.listObjects?.()));
+    let listedObjects = objectLess ? await planeObjects() : [];
     const standalone: any[] = [
-        ...registryListing('action'),
-        ...await fromPlane(async () => (await mergedListing('action')) ?? (await meta?.loadMany?.('action'))),
+        ...registryActions,
+        ...await fromPlane(async () => (await planeListing('action', owners.actions)) ?? (await meta?.loadMany?.('action'))),
     ];
+    // An owner only the plane's `action` listing named: the objects that embed
+    // an action of its name are read with it.
+    if (owners.objectsMissedAName()) listedObjects = await planeObjects();
+    objects.push(...listedObjects);
 
     const rows: HandlerOwnerCandidate[] = [];
     for (const obj of objects) {
@@ -7024,7 +7039,7 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
     };
 
     const { rows: population, planeError } = await collectHandlerOwnerCandidates(deps, requestContext, {
-        ql, entryObjectKey: entry.slice(0, entry.indexOf(':')), routedObjectName: objectName, routedObject: obj, envId,
+        ql, entry, entryObjectKey: entry.slice(0, entry.indexOf(':')), routedObjectName: objectName, routedObject: obj, envId,
     });
     // A plane listing that could not be read leaves the engine's own copies,
     // which hold every declaration a package or code registered a handler for.
@@ -7573,8 +7588,8 @@ async function bareRouteHolderRefusal(deps: ActionExecutionDeps,
     }
     let decls: ActionDeclarationRow[];
     try {
-        const objects = merged ? await readMergedItems(protocol, 'object', DECLARATIONS_ONLY) : undefined;
-        const actions = merged ? await readMergedItems(protocol, 'action', DECLARATIONS_ONLY) : undefined;
+        const objects = merged ? await readMergedItems(protocol, 'object', DECLARATIONS_ONLY, routedObjectNames(objectName)) : undefined;
+        const actions = merged ? await readMergedItems(protocol, 'action', DECLARATIONS_ONLY, [actionName]) : undefined;
         decls = await collectActionDeclarations(deps, meta, objects, actions);
     } catch (err: any) {
         // [contract review G3] A merged listing whose engine registers no
@@ -8285,15 +8300,18 @@ async function environmentItemAtOwnAddress(
  * ⛔ never a fallback to the un-merged read.
  *
  * [#45509] `options`: {@link DECLARATIONS_ONLY}, for a reader that judges the
- * listed declarations and serves none of the listing.
+ * listed declarations and serves none of the listing. [#46003] `names`: the
+ * items of those names alone, as the listing's own `names` filter keeps them.
  */
 export async function readMergedItems(
     protocol: MergedListRead | undefined | null,
     type: 'skill' | 'object' | 'action' | 'dataset' | 'ai_context',
-    options?: { diagnostics: false },
+    options?: DeclarationListingOptions,
+    names?: readonly string[],
 ): Promise<unknown[] | undefined> {
     if (!protocol || typeof protocol.getMetaItems !== 'function') return undefined;
-    const answer = await (options === undefined ? protocol.getMetaItems({ type }) : protocol.getMetaItems({ type }, options));
+    const request = names === undefined ? { type } : { type, names: [...names] };
+    const answer = await (options === undefined ? protocol.getMetaItems(request) : protocol.getMetaItems(request, options));
     // The declared `GetMetaItemsResponse` is `{ type, items }`, and the two
     // other `getMetaItems` consumers in this package read `res.items` the same
     // way. The bare-array arm matches what `packages/mcp` accepts for the stdio
@@ -8337,8 +8355,8 @@ export async function resolveAddressedRouteActionDeclaration(deps: ActionExecuti
     }
     try {
         const protocol = await deps.resolveService(requestContext, 'protocol', envId);
-        const objects = await readMergedItems(protocol, 'object', DECLARATIONS_ONLY);
-        const actions = await readMergedItems(protocol, 'action', DECLARATIONS_ONLY);
+        const objects = await readMergedItems(protocol, 'object', DECLARATIONS_ONLY, routedObjectNames(objectName));
+        const actions = await readMergedItems(protocol, 'action', DECLARATIONS_ONLY, [actionName]);
         const meta = objects !== undefined && actions !== undefined
             ? undefined
             : await deps.resolveService(requestContext, 'metadata', envId);
