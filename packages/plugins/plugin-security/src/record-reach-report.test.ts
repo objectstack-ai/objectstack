@@ -306,6 +306,30 @@ describe('a default set the deployment accepted', () => {
   });
 });
 
+describe('rows that name no organization', () => {
+  /** The engine with one more row under `table`, as a database from before the columns were filled holds it. */
+  const withRow = (table: string, row: Record<string, unknown>) => Object.create(engine, {
+    find: { value: async (name: string, query: never) => {
+      const rows = await (engine as never as { find(o: string, q: never): Promise<unknown[]> }).find(name, query);
+      return name === table ? [...rows, { id: 'zz_unplaced', user_id: 'sam', organization_id: null, ...row }] : rows;
+    } },
+  });
+
+  it.each([
+    ['sys_user_position', { position: 'rr_lead', business_unit_id: 'bu_east' }],
+    ['sys_member', { role: 'member' }],
+    ['sys_user_permission_set', { permission_set: 'rr_lead' }],
+  ])('%s: the list refuses and says what to run, rather than leaving the person out', async (table, row) => {
+    await expect(buildRecordReachReport({ ql: withRow(table, row), nowMs: NOW })).rejects
+      .toThrow(new RegExp(`cannot be made: 1 row\\(s\\) of ${table} name no organization.*os migrate organization-ownership`));
+  });
+
+  it('one that is outside its dates holds nothing and stops nothing', async () => {
+    const ql = withRow('sys_user_position', { position: 'rr_lead', valid_until: '2026-01-01T00:00:00.000Z' });
+    expect(await buildRecordReachReport({ ql, nowMs: NOW })).toEqual(await run());
+  });
+});
+
 describe('it is read-only', () => {
   it('calls no write verb of the engine', async () => {
     const verbs = ['insert', 'update', 'delete', 'upsert', 'transaction', 'execute'].filter((verb) => typeof (engine as any)[verb] === 'function');

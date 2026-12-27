@@ -712,11 +712,24 @@ function mixedDepthsOf(evaluator: PermissionEvaluator, units: Units, pairs: read
   return [...grouped.values()].map((mixed) => ({ ...mixed, objects: mixed.objects.sort() }));
 }
 
-/** Everyone who holds something in an organization, with the combination of rows they hold. */
+/**
+ * Everyone who holds something in an organization, with the combination of rows they hold.
+ *
+ * An assignment, a grant and a membership apply in their own organization, so a
+ * row that names none belongs to nobody the list can name. A database from
+ * before the organization columns were filled has such rows, and they begin to
+ * apply once it is upgraded: the list refuses there rather than leaving those
+ * people out.
+ */
 async function readPeople(ql: any, nowMs: number): Promise<Person[]> {
   const window = ['user_id', 'organization_id', 'valid_from', 'valid_until'];
-  const valid = async (object: string, fields: string[]): Promise<Row[]> =>
-    (await readAll(ql, object, [...window, ...fields])).filter((row) => isGrantActive(row as never, nowMs) && text(row.user_id));
+  const unplaced = new Map<string, number>(); // object → its rows without an organization
+  const valid = async (object: string, fields: string[]): Promise<Row[]> => {
+    const rows = (await readAll(ql, object, [...window, ...fields])).filter((row) => isGrantActive(row as never, nowMs) && text(row.user_id));
+    const placed = rows.filter((row) => text(row.organization_id));
+    if (placed.length < rows.length) unplaced.set(object, rows.length - placed.length);
+    return placed;
+  };
   const people = new Map<string, Person & { rows: string[] }>();
   const personOf = (row: Row): Person & { rows: string[] } => {
     const [organizationId, userId] = [String(row.organization_id), String(row.user_id)];
@@ -726,20 +739,24 @@ async function readPeople(ql: any, nowMs: number): Promise<Person[]> {
     return person;
   };
   for (const row of await valid('sys_user_position', ['position', 'business_unit_id'])) {
-    if (!text(row.organization_id) || !text(row.position)) continue;
+    if (!text(row.position)) continue;
     const assignment = { position: String(row.position), unit: text(row.business_unit_id) ?? null };
     const person = personOf(row);
     person.assignments.push(assignment);
     person.rows.push(JSON.stringify(['assignment', assignment.position, assignment.unit]));
   }
   for (const row of await valid('sys_member', ['role'])) {
-    if (text(row.organization_id)) personOf(row).rows.push(JSON.stringify(['member', row.role ?? null]));
+    personOf(row).rows.push(JSON.stringify(['member', row.role ?? null]));
   }
-  const everywhere = new Map<string, string[]>();
   for (const row of await valid('sys_user_permission_set', ['permission_set', 'permission_set_package'])) {
-    const grant = JSON.stringify(['grant', row.permission_set ?? null, row.permission_set_package ?? null]);
-    if (text(row.organization_id)) personOf(row).rows.push(grant);
-    else everywhere.set(String(row.user_id), [...(everywhere.get(String(row.user_id)) ?? []), grant]);
+    personOf(row).rows.push(JSON.stringify(['grant', row.permission_set ?? null, row.permission_set_package ?? null]));
+  }
+  if (unplaced.size > 0) {
+    throw new Error(
+      `The list cannot be made: ${[...unplaced].map(([object, rows]) => `${rows} row(s) of ${object}`).join(', ')} name no organization, `
+        + 'so the people who hold them would be missing from it. Run `os migrate organization-ownership` first, correct or remove '
+        + 'the rows it cannot place, and make the list again.',
+    );
   }
   // An agent account holds less than a person with the same rows. A database
   // from before the column cannot be asked: each person is then their own combination.
@@ -748,7 +765,7 @@ async function readPeople(ql: any, nowMs: number): Promise<Person[]> {
   return [...people.values()].map(({ rows, ...person }) => ({
     ...person,
     signature: JSON.stringify([
-      person.organizationId, agents ? agents.has(person.userId) : person.userId, [...rows, ...(everywhere.get(person.userId) ?? [])].sort(),
+      person.organizationId, agents ? agents.has(person.userId) : person.userId, [...rows].sort(),
     ]),
   }));
 }

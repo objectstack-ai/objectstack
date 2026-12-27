@@ -4,6 +4,7 @@
 // answers, what a write to the hierarchy drops, and that each guard is wired and
 // not only written. The guards themselves are tested next to their files.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { bindSecurityCatalogReader } from '@objectstack/core';
 import type { HierarchyScopeContext, IHierarchyScopeResolver } from '@objectstack/spec/contracts';
 import { HIERARCHY_SCOPE_RESOLVER_SERVICE, installHierarchy } from './hierarchy-wiring.js';
 import type { GuardableEngine } from './manager-chain-org-gate.js';
@@ -31,17 +32,22 @@ function fakeEngine(rows: Record<string, unknown[]> = {}) {
   return { engine, reads, write };
 }
 
-/** A plugin context whose boot phases are fired by hand, in the kernel's order. */
-function fakeContext(services: Record<string, unknown> = {}) {
+/**
+ * A plugin context whose boot phases are fired by hand, in the kernel's order. A
+ * service in `factories` is registered and not built, as the kernel answers it.
+ */
+function fakeContext(services: Record<string, unknown> = {}, factories: Record<string, () => Promise<unknown>> = {}) {
   const registry = new Map<string, unknown>(Object.entries(services));
   const hooks = new Map<string, Array<() => unknown>>();
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   const ctx: any = {
     logger,
     getService: (name: string) => {
-      if (!registry.has(name)) throw new Error(`no service ${name}`);
+      if (!registry.has(name)) throw new Error(name in factories ? `Service '${name}' is async - use await` : `no service ${name}`);
       return registry.get(name);
     },
+    getKernel: () => ({ getServiceAsync: async (name: string) => { registry.set(name, await factories[name]!()); } }),
+    replaceService: (name: string, service: unknown) => { registry.set(name, service); },
     registerService: (name: string, service: unknown) => {
       if (registry.has(name)) throw new Error(`Service '${name}' already registered`);
       registry.set(name, service);
@@ -65,7 +71,7 @@ describe('whose resolver answers', () => {
     const { ctx, registry, boot } = fakeContext();
     const hierarchy = installHierarchy(ctx, engine);
     const own = hierarchy.resolverInUse();
-    expect(own.appliesDepthLegs).toBe(true);
+    expect(own?.appliesDepthLegs).toBe(true);
     expect(registry.has(HIERARCHY_SCOPE_RESOLVER_SERVICE)).toBe(false);
     await boot();
     expect(registry.get(HIERARCHY_SCOPE_RESOLVER_SERVICE)).toBe(own);
@@ -90,6 +96,38 @@ describe('whose resolver answers', () => {
     else register();
     await expect(boot()).resolves.toBeUndefined();
     expect(registry.get(HIERARCHY_SCOPE_RESOLVER_SERVICE)).toBe(theirs);
+    expect(hierarchy.resolverInUse()).toBe(theirs);
+  });
+
+  it('a distribution’s own, registered as a factory: nobody answers for it before it is built, then it does', async () => {
+    const theirs = distribution();
+    const { ctx, registry, logger, boot } = fakeContext({}, { [HIERARCHY_SCOPE_RESOLVER_SERVICE]: async () => theirs });
+    const hierarchy = installHierarchy(ctx, fakeEngine().engine);
+    expect(hierarchy.resolverInUse()).toBeNull();
+    await boot();
+    expect(registry.get(HIERARCHY_SCOPE_RESOLVER_SERVICE)).toBe(theirs);
+    expect(hierarchy.resolverInUse()).toBe(theirs);
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it('a factory that cannot be built is said, and the platform’s own does not take its place', async () => {
+    const { ctx, registry, logger, boot } = fakeContext({}, {
+      [HIERARCHY_SCOPE_RESOLVER_SERVICE]: async () => { throw new Error('no directory'); },
+    });
+    const hierarchy = installHierarchy(ctx, fakeEngine().engine);
+    await expect(boot()).resolves.toBeUndefined();
+    expect(registry.has(HIERARCHY_SCOPE_RESOLVER_SERVICE)).toBe(false);
+    expect(hierarchy.resolverInUse()).toBeNull();
+    expect(said(logger.error)).toContain('could not be built (no directory)');
+  });
+
+  it('after the boot the name is taken: a second registration is refused out loud, and replaceService puts another in its place', async () => {
+    const theirs = distribution();
+    const { ctx, boot } = fakeContext();
+    const hierarchy = installHierarchy(ctx, fakeEngine().engine);
+    await boot();
+    expect(() => ctx.registerService(HIERARCHY_SCOPE_RESOLVER_SERVICE, theirs)).toThrow('already registered');
+    ctx.replaceService(HIERARCHY_SCOPE_RESOLVER_SERVICE, theirs);
     expect(hierarchy.resolverInUse()).toBe(theirs);
   });
 });
@@ -135,7 +173,7 @@ describe('a write to an object that shapes the hierarchy drops the cached owner 
 describe('the resolver’s own notices reach the kernel logger', () => {
   it('a wall without an organization: the caller alone, and one line that says why', async () => {
     const { ctx, logger } = fakeContext();
-    const resolver = installHierarchy(ctx, fakeEngine().engine).resolverInUse();
+    const resolver = installHierarchy(ctx, fakeEngine().engine).resolverInUse()!;
     expect(await resolver.resolveOwnerIds(walledMissingOrgContext('alice', 'org_main'), 'unit')).toEqual(['alice']);
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(said(logger.warn)).toContain("hierarchy scope 'unit' FAILED CLOSED for user alice");
@@ -143,12 +181,20 @@ describe('the resolver’s own notices reach the kernel logger', () => {
 
   it('a leg that cannot be read: one line per boot', async () => {
     const { ctx, logger } = fakeContext();
-    const resolver = installHierarchy(ctx, fakeEngine().engine).resolverInUse();
+    const resolver = installHierarchy(ctx, fakeEngine().engine).resolverInUse()!;
     for (const user of ['alice', 'bob']) {
       const context = { ...walledProducerContext(user, 'org_main'), depthLegs: [{ scope: 'galaxy' }] } as unknown as HierarchyScopeContext;
       expect(await resolver.resolveOwnerIds(context, 'unit')).toEqual([user]);
     }
     expect(logger.warn.mock.calls).toEqual([[unreadDepthLegNotice({ what: 'the scope "galaxy"' })]]);
+  });
+
+  it('a read that fails: one line per boot', async () => {
+    const { ctx, logger } = fakeContext();
+    const resolver = installHierarchy(ctx, { find: async () => { throw new Error('store down'); }, registerMiddleware() {} }).resolverInUse()!;
+    for (const user of ['alice', 'bob']) expect(await resolver.resolveOwnerIds(walledProducerContext(user, 'org_main'), 'unit')).toEqual([user]);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(said(logger.warn)).toContain('could not be read (store down)');
   });
 });
 
@@ -164,9 +210,11 @@ describe('guard: a manager link may not cross an organization', () => {
   it.each([['the platform’s resolver', {}], ['a distribution’s', { [HIERARCHY_SCOPE_RESOLVER_SERVICE]: distribution() }]])(
     'refused at the engine seam, whoever’s resolver answers: %s', async (_whose, services) => {
       const { engine, write } = fakeEngine(rows);
-      installHierarchy(fakeContext(services).ctx, engine);
+      const { ctx, logger } = fakeContext(services);
+      installHierarchy(ctx, engine);
       await expect(write('sys_user', 'update', { data: { id: 'brep', manager_id: 'amgr' } }))
         .rejects.toMatchObject({ code: 'INVALID_REFERENCE', status: 400, reason: 'cross-organization-manager' });
+      expect(said(logger.warn)).toContain('user brep [orgs: org_rival] -> manager amgr [orgs: org_main]');
     });
 
   it('CONTROL: the same write inside one organization goes through', async () => {
@@ -192,9 +240,36 @@ describe('guard: a private object with a depth carries organization_id', () => {
 
   it('strict: a finding refuses the boot', async () => {
     vi.stubEnv('OS_SECURITY_STRICT_TENANT_GATE', '1');
-    const { ctx, fire } = fakeContext({ metadata: metadata({ external: true }) });
+    const { ctx, boot } = fakeContext({ metadata: metadata({ external: true }) });
     installHierarchy(ctx, fakeEngine().engine);
-    await expect(fire('kernel:ready')).rejects.toThrow('NOT tenant-scoped');
+    await expect(boot()).rejects.toThrow('NOT tenant-scoped');
+  });
+
+  it('strict: a permission set only the security catalog holds is judged, on an object only the engine holds', async () => {
+    vi.stubEnv('OS_SECURITY_STRICT_TENANT_GATE', '1');
+    const deal = { name: 'deal', sharingModel: 'private', external: { remoteName: 'deals' }, fields: { name: {} } };
+    const { ctx, boot } = fakeContext({ metadata: { list: async () => [] } });
+    const engine = { ...fakeEngine().engine, registry: { getAllObjects: () => [deal] } };
+    bindSecurityCatalogReader(engine, {
+      list: async () => [{ name: 'sales', definition: { objects: { deal: { readScope: 'unit' } } } }],
+    } as never);
+    installHierarchy(ctx, engine);
+    await expect(boot()).rejects.toThrow('permission set "sales" grants readScope \'unit\' on private object "deal"');
+  });
+
+  it('strict: what another plugin registers at kernel:ready is judged', async () => {
+    vi.stubEnv('OS_SECURITY_STRICT_TENANT_GATE', '1');
+    const { ctx, registry, boot } = fakeContext();
+    installHierarchy(ctx, fakeEngine().engine);
+    ctx.hook('kernel:ready', () => { registry.set('metadata', metadata({ external: true })); });
+    await expect(boot()).rejects.toThrow('NOT tenant-scoped');
+  });
+
+  it('strict: a deployment whose permission sets cannot be read does not start', async () => {
+    vi.stubEnv('OS_SECURITY_STRICT_TENANT_GATE', '1');
+    const { ctx, boot } = fakeContext({ metadata: { listObjects: async () => [], list: async () => { throw new Error('store down'); } } });
+    installHierarchy(ctx, fakeEngine().engine);
+    await expect(boot()).rejects.toThrow('could not be read');
   });
 
   it('CONTROL: an object the engine manages has the column, and nothing is said', async () => {

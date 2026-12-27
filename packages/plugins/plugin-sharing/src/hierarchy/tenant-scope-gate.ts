@@ -23,6 +23,7 @@
  * a belt-and-braces assertion and is exported for CI/lint use.
  */
 
+import { platformProvisionsStorage, unprovisionedInjectedColumns } from '@objectstack/metadata-core';
 import { isPlatformObjectSchema } from '../sharing-service.js';
 
 export const SECURITY_PRIVATE_HIERARCHY_NOT_TENANT_SCOPED =
@@ -90,7 +91,7 @@ function declaresOrgColumn(obj: AnyRec): boolean {
  * stays silent about it.
  */
 function isEngineUnmanaged(obj: AnyRec): boolean {
-  if (obj.external === true) return true;
+  if (!platformProvisionsStorage(obj)) return true;
   const ds = obj.datasource;
   return typeof ds === 'string' && ds !== '' && ds !== 'default';
 }
@@ -107,10 +108,22 @@ function isEngineUnmanaged(obj: AnyRec): boolean {
  * So the predicate is: an ENGINE-MANAGED object has the column by construction
  * (injection); only an external/datasource-mapped table — whose schema the
  * engine does not control — must DECLARE it to count as scoped.
+ *
+ * The registry adds its definition to an external object too, where no column
+ * stands behind it: that one is not the author's declaration.
  */
 function hasOrgColumn(obj: AnyRec): boolean {
-  if (declaresOrgColumn(obj)) return true;
+  if (declaresOrgColumn(obj)) return !unprovisionedInjectedColumns(obj).includes(ORG_FIELD);
   return !isEngineUnmanaged(obj);
+}
+
+/**
+ * Does a set's `'*'` entry reach the object? Mirrors the permission evaluator
+ * (ADR-0066 D2): an object with `access.default: 'private'` takes a set's own
+ * entry for it and no plain wildcard.
+ */
+function takesWildcard(obj: AnyRec): boolean {
+  return (obj.access as AnyRec | undefined)?.default !== 'private';
 }
 
 /** The hierarchy scope (read or write) a permission entry grants for an object, if any. */
@@ -155,15 +168,17 @@ export function validatePrivateHierarchyTenantScoping(stack: AnyRec): TenantScop
     if (!ps || typeof ps !== 'object') continue;
     const psName = typeof ps.name === 'string' ? ps.name : `(permission set ${i})`;
     const objectsMap = (ps.objects && typeof ps.objects === 'object' ? ps.objects : {}) as AnyRec;
-    for (const [objName, rawPerm] of Object.entries(objectsMap)) {
-      if (objName === '*' || !atRisk.has(objName)) continue;
-      const hit = hierarchyScopeOf((rawPerm ?? {}) as AnyRec);
+    for (const [objName, obj] of atRisk) {
+      // A set's own entry for the object decides, else its wildcard.
+      const key = objectsMap[objName] ? objName : '*';
+      if (key === '*' && !takesWildcard(obj)) continue;
+      const hit = hierarchyScopeOf((objectsMap[key] ?? {}) as AnyRec);
       if (!hit) continue;
       findings.push({
         severity: 'error',
         rule: SECURITY_PRIVATE_HIERARCHY_NOT_TENANT_SCOPED,
         where: `object "${objName}"`,
-        path: `permissions[${i}].objects.${objName}.${hit.kind}`,
+        path: `permissions[${i}].objects.${key}.${hit.kind}`,
         message:
           `permission set "${psName}" grants ${hit.kind} '${hit.scope}' on private object "${objName}", ` +
           `but "${objName}" has no '${ORG_FIELD}' column. A hierarchy scope widens the owner-match to ` +

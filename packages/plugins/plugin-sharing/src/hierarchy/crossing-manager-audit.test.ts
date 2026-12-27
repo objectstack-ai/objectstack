@@ -26,7 +26,7 @@ interface BenchOptions {
   /** Point orgB's user at orgA's manager — the row the audit MUST report. */
   crossing?: boolean;
   users?: Array<{ id: string; manager_id: string | null }>;
-  members?: Array<{ user_id: string; organization_id: string | null }>;
+  members?: Array<{ id?: string; user_id: string; organization_id: string | null }>;
   /** Make the identity read throw — a deployment with no reachable sys_user. */
   breakUsers?: boolean;
 }
@@ -181,6 +181,26 @@ describe('crossing-manager audit — a partial or failed scan is never an all-cl
     const r = await auditCrossingManagerLinks(bench({ breakUsers: true }));
     expect(r).toMatchObject({ available: false, findings: [], scanned: 0 });
     expect(formatCrossingManagerAuditReport(r)).toContain('NOT an all-clear');
+  });
+
+  it('memberships that cannot be read are an error, never a clean result', async () => {
+    const e = bench({ crossing: true });
+    const failing: ResolverEngine = {
+      find: async (object, query) => { if (object === 'sys_member') throw new Error('store down'); return e.find(object, query); },
+    };
+    await expect(auditCrossingManagerLinks(failing)).rejects.toThrow('store down');
+  });
+
+  it('the memberships are read over more than one page', async () => {
+    const r = await auditCrossingManagerLinks(bench({
+      users: [{ id: 'amgr', manager_id: null }, { id: 'aaa', manager_id: 'amgr' }, { id: 'brep', manager_id: 'amgr' }],
+      members: [
+        ...[...Array(1_500).keys()].map((n) => ({ id: `a${String(n).padStart(5, '0')}`, user_id: 'aaa', organization_id: n === 0 ? ORG_A : `org_${n}` })),
+        { id: 'b1', user_id: 'amgr', organization_id: ORG_A },
+        { id: 'b2', user_id: 'brep', organization_id: ORG_B },
+      ],
+    }));
+    expect(r.findings.map((f) => f.userId)).toEqual(['brep']);
   });
 
   it('is READ-ONLY: it touches sys_user and sys_member and calls no write seam', async () => {

@@ -5,8 +5,8 @@
  * of equalities, `$in` lists, `$lte` / `$gt` / `$lt` on a datetime (compared as
  * SQLite does, a number before every text), `$or` and `$and` answered as written
  * (a predicate it is not given is one it does not apply, so a missing
- * organization predicate shows; one it does not know throws), the `limit` of the
- * read, and a count of the reads made per object.
+ * organization predicate shows; one it does not know throws), the first `orderBy`
+ * ascending, the `limit` of the read, and a count of the reads made per object.
  */
 
 import type { ResolverEngine } from './resolver.js';
@@ -53,9 +53,11 @@ export function hierarchyWorld(tables: HierarchyTables): HierarchyWorld {
     engine: {
       async find(object, query) {
         reads.push(object);
-        const { where = {}, fields, limit } = (query ?? {}) as { where?: Row; fields?: string[]; limit?: number };
-        return (tables[object] ?? [])
-          .filter((row) => matches(row, where))
+        const { where = {}, fields, orderBy, limit } =
+          (query ?? {}) as { where?: Row; fields?: string[]; orderBy?: Array<{ field: string }>; limit?: number };
+        const by = orderBy?.[0]?.field;
+        const found = (tables[object] ?? []).filter((row) => matches(row, where));
+        return (by ? found.sort((a, b) => (held(a[by] ?? '') < held(b[by] ?? '') ? -1 : 1)) : found)
           .slice(0, limit)
           .map((row) => (fields ? Object.fromEntries(fields.map((f) => [f, row[f] ?? null])) : row));
       },

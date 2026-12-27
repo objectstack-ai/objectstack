@@ -17,6 +17,7 @@ import {
   CROSS_ORG_MANAGER_REASON,
   type GuardableEngine,
 } from './manager-chain-org-gate.js';
+import { hierarchyWorld } from './hierarchy-world.fixture.js';
 
 const ORG_A = 'org_acme';
 const ORG_B = 'org_rival';
@@ -94,12 +95,23 @@ describe('manager-chain org gate — refuses a crossing link, admits an in-org o
     expect((err as { status?: unknown }).status).toBe(CROSS_ORG_MANAGER_ERROR_STATUS);
     expect((err as { reason?: unknown }).reason).toBe(CROSS_ORG_MANAGER_REASON);
     expect(isCrossOrganizationManagerError(err)).toBe(true);
-    // The message names both sides and both organization sets — a refusal an
-    // admin cannot act on is a support ticket.
+    // The message names both people and says what to do: a refusal an admin
+    // cannot act on is a support ticket.
     expect((err as Error).message).toContain('brep');
     expect((err as Error).message).toContain('amgr');
-    expect((err as Error).message).toContain(ORG_A);
-    expect((err as Error).message).toContain(ORG_B);
+    expect((err as Error).message).toContain('Give the two users a shared organization');
+  });
+
+  it('the answer counts the organizations; which ones they are goes to the log only', async () => {
+    const refused: unknown[] = [];
+    const err = await assertManagerChainWithinOrganization(
+      bench(), updateCtx({ id: 'brep', manager_id: 'gcfo' }), (link) => refused.push(link),
+    ).then(() => null, (x: unknown) => x as Error);
+    expect(err).toMatchObject({ details: { userId: 'brep', managerId: 'gcfo', userOrganizations: 1, managerOrganizations: 2 } });
+    for (const org of [ORG_A, ORG_B, ORG_GROUP]) expect(JSON.stringify([err, err!.message])).not.toContain(org);
+    expect(refused).toEqual([
+      { userId: 'brep', managerId: 'gcfo', userOrganizationIds: [ORG_B], managerOrganizationIds: [ORG_A, ORG_GROUP] },
+    ]);
   });
 
   it('NEGATIVE CONTROL: a same-organization manager_id still succeeds on the same bench', async () => {
@@ -223,6 +235,42 @@ describe('manager-chain org gate — refuses a crossing link, admits an in-org o
     await expect(
       assertManagerChainWithinOrganization(e, { object: 'sys_member', operation: 'update', data: { id: 'brep', manager_id: 'amgr' } }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('manager-chain org gate — a lookup that does not finish', () => {
+  const failing = (object: string, error: Error): GuardableEngine => {
+    const base = bench();
+    return { find: async (name, query) => { if (name === object) throw error; return base.find(name, query); } };
+  };
+
+  it('the memberships cannot be read: the write stops with that error', async () => {
+    const e = failing('sys_member', new Error('store down'));
+    await expect(assertManagerChainWithinOrganization(e, updateCtx({ id: 'arep', manager_id: 'amgr' }))).rejects.toThrow('store down');
+  });
+
+  it('the rows a predicate names cannot be read: the write stops with that error', async () => {
+    const e = failing('sys_user', new Error('store down'));
+    await expect(assertManagerChainWithinOrganization(e, updateCtx({ manager_id: 'amgr' }, { manager_id: null }))).rejects.toThrow('store down');
+  });
+
+  it('CONTROL: a deployment that has no membership object at all refuses nothing', async () => {
+    const e = failing('sys_member', Object.assign(new Error("Object 'sys_member' not found"), { code: 'OBJECT_NOT_FOUND' }));
+    await expect(assertManagerChainWithinOrganization(e, updateCtx({ id: 'brep', manager_id: 'amgr' }))).resolves.toBeUndefined();
+  });
+
+  it('the users a predicate names, and their memberships, are read over more than one page', async () => {
+    const pad = (n: number) => String(n).padStart(5, '0');
+    const { engine } = hierarchyWorld({
+      sys_user: [...Array(2500).keys()].map((n) => ({ id: `u${pad(n)}`, manager_id: null })),
+      sys_member: [
+        ...[...Array(1_500).keys()].map((n) => ({ id: `a${pad(n)}`, user_id: 'u00000', organization_id: n === 0 ? ORG_A : `org_${n}` })),
+        { id: 'b1', user_id: 'mgr', organization_id: ORG_A },
+        { id: 'b2', user_id: 'u02499', organization_id: ORG_B },
+      ],
+    });
+    await expect(assertManagerChainWithinOrganization(engine, updateCtx({ manager_id: 'mgr' }, { manager_id: null })))
+      .rejects.toMatchObject({ details: { userId: 'u02499' } });
   });
 });
 

@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -267,6 +267,27 @@ describe('os migrate record-depth', () => {
     expect(printed).toContain("Reach before: the person's own records for every unit or manager-chain depth");
     expect(printed).toContain('run this again with --resolver-before');
     expect(printed).toContain("set that depth to 'own' before the upgrade");
+  }, CASE_TIMEOUT_MS);
+
+  it('refuses, rather than leaving people out, while a row names no organization', async () => {
+    // A database from before 18.0, whose organization columns still take no value.
+    const earlier = join(dir, 'earlier.db');
+    copyFileSync(db, earlier);
+    const driver = open(earlier);
+    try {
+      const k = (driver as any).knex;
+      await k.schema.alterTable('sys_user_position', (t: any) => { t.setNullable('organization_id'); });
+      await k('sys_user_position').where({ id: 'u_pat_rdc_lead' }).update({ organization_id: null });
+    } finally {
+      await driver.disconnect();
+    }
+    const before = await digest(earlier);
+    const { payload, exitCode } = await run(['--database-url', `file:${earlier}`, '--json']);
+    expect(payload.error, JSON.stringify(payload).slice(0, 600)).toContain('1 row(s) of sys_user_position name no organization');
+    expect(payload.error).toContain('os migrate organization-ownership');
+    expect(payload.people).toBeUndefined();
+    expect(exitCode).toBe(1);
+    expect(await digest(earlier)).toBe(before);
   }, CASE_TIMEOUT_MS);
 
   it('refuses, rather than naming nobody, when the composition carries no security plugin', async () => {

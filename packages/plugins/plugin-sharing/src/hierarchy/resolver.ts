@@ -44,7 +44,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import { OwnerScopeCache, type OwnerScopeCacheOptions } from './cache.js';
 import { depthPlanKey, planDepthLegs, type DepthPlan } from './depth-legs.js';
-import { orgMembershipsOf, provablyOutsideOrg } from './org-membership.js';
+import { isObjectAbsent, MEMBERSHIP_OBJECT, orgMembershipsOf, provablyOutsideOrg } from './org-membership.js';
 import {
   MEMBERSHIP_WITHIN_DATES,
   OWNER_MEMBERSHIP,
@@ -80,6 +80,15 @@ export interface HierarchyFailClosedEvent {
 export interface UnreadDepthLegEvent {
   /** The unknown scope, or the part that could not be read. Names no person and no unit. */
   what: string;
+}
+
+/** Emitted when the rows of a hierarchy object could not all be read, so an answer holds fewer people. */
+export interface IncompleteReadEvent {
+  object: string;
+  /** `failed`: the read threw. `cut`: it reached {@link READ_LIMIT}, and rows beyond it were not read. */
+  why: 'failed' | 'cut';
+  /** The message of the error, for a read that failed. */
+  error?: string;
 }
 
 /**
@@ -127,9 +136,17 @@ export interface HierarchyScopeResolverOptions {
    * `console.warn`. The plugin wires this to the kernel logger (`hierarchy-wiring.ts`).
    */
   onUnreadDepthLeg?: (event: UnreadDepthLegEvent) => void;
+  /**
+   * Sink for a hierarchy read that failed or was cut. Called at most once per
+   * resolver for each of the two. Default: one `console.warn`. The plugin wires
+   * this to the kernel logger (`hierarchy-wiring.ts`).
+   */
+  onIncompleteRead?: (event: IncompleteReadEvent) => void;
 }
 
 const SYSTEM_CTX = { isSystem: true } as const;
+/** Rows one hierarchy read takes. */
+const READ_LIMIT = 10_000;
 const MAX_DEPTH = 20; // org-tree depth bound (cycle-safe)
 /** Bound on the fail-closed dedupe set, so a hostile caller cannot grow it without limit. */
 const MAX_WARNED_KEYS = 1000;
@@ -141,7 +158,10 @@ export class HierarchyScopeResolver implements IHierarchyScopeResolver {
   private readonly now: () => number;
   private readonly onFailClosed: (event: HierarchyFailClosedEvent) => void;
   private readonly onUnreadDepthLeg: (event: UnreadDepthLegEvent) => void;
-  /** The sinks {@link sayOnce} has called, by name. */
+  private readonly onIncompleteRead: (event: IncompleteReadEvent) => void;
+  /** How many hierarchy reads have failed. An answer during which it moved is not cached. */
+  private failedReads = 0;
+  /** What {@link sayOnce} has said. */
   private readonly said = new Set<string>();
   /** (user, scope) pairs already reported as fail-closed — keeps the diagnostic to one line per caller. */
   private readonly warned = new Set<string>();
@@ -153,6 +173,7 @@ export class HierarchyScopeResolver implements IHierarchyScopeResolver {
     this.now = options.now ?? Date.now;
     this.onFailClosed = options.onFailClosed ?? defaultFailClosedSink;
     this.onUnreadDepthLeg = options.onUnreadDepthLeg ?? ((event) => console.warn(unreadDepthLegNotice(event)));
+    this.onIncompleteRead = options.onIncompleteRead ?? ((event) => console.warn(incompleteReadNotice(event)));
   }
 
   /**
@@ -237,6 +258,7 @@ export class HierarchyScopeResolver implements IHierarchyScopeResolver {
     const cached = this.cache?.get(key);
     if (cached) return cached;
     const drops = this.cache?.drops; // before the first read: see OwnerScopeCache#set
+    const failedBefore = this.failedReads;
 
     // The tenant constraint woven into every BU/position lookup below — a real
     // org id under every walled posture, so the owner set is built ONLY from
@@ -245,14 +267,16 @@ export class HierarchyScopeResolver implements IHierarchyScopeResolver {
     const ids = plan
       ? await this.computePlanOwnerIds(me, plan, tenant)
       : await this.computeOwnerIds(me, scope, tenant);
-    this.cache?.set(key, ids, drops);
+    // An answer without the rows of a failed read is given once, not for the
+    // lifetime of an entry.
+    if (this.failedReads === failedBefore) this.cache?.set(key, ids, drops);
     return ids;
   }
 
-  /** Call the sink of that name the first time only. Never changes the answer. */
-  private sayOnce(name: 'onUnreadDepthLeg', call: () => void): void {
-    if (this.said.has(name)) return;
-    this.said.add(name); // before the call: a sink that throws is not asked again
+  /** Call the sink the first time `what` is to be said. Never changes the answer. */
+  private sayOnce(what: 'onUnreadDepthLeg' | 'failed' | 'cut', call: () => void): void {
+    if (this.said.has(what)) return;
+    this.said.add(what); // before the call: a sink that throws is not asked again
     try {
       call();
     } catch {
@@ -548,10 +572,18 @@ export class HierarchyScopeResolver implements IHierarchyScopeResolver {
    * retire `own_and_reports` on deployments it works on today instead of
    * constraining it — an outage, not a constraint. The primary wall stays
    * Layer-0.
+   *
+   * A membership read that fails keeps nobody, like every other read here.
    */
   private async screenToTenant(userIds: string[], tenant: TenantScope): Promise<string[]> {
     if (tenant.kind === 'single' || userIds.length === 0) return userIds;
-    const memberships = await orgMembershipsOf(this.engine, userIds);
+    let memberships: Map<string, Set<string>>;
+    try {
+      memberships = await orgMembershipsOf(this.engine, userIds);
+    } catch (error) {
+      this.noteFailedRead(MEMBERSHIP_OBJECT, error);
+      return [];
+    }
     const none: ReadonlySet<string> = new Set<string>();
     return userIds.filter((id) => !provablyOutsideOrg(memberships.get(id) ?? none, tenant.org));
   }
@@ -571,11 +603,21 @@ export class HierarchyScopeResolver implements IHierarchyScopeResolver {
 
   private async safeFind(object: string, where: Record<string, unknown>, fields: string[]): Promise<unknown[]> {
     try {
-      const rows = await this.engine.find(object, { where, fields, limit: 10000, context: SYSTEM_CTX });
-      return Array.isArray(rows) ? rows : [];
-    } catch {
+      const found = await this.engine.find(object, { where, fields, limit: READ_LIMIT, context: SYSTEM_CTX });
+      const rows = Array.isArray(found) ? found : [];
+      if (rows.length >= READ_LIMIT) this.sayOnce('cut', () => this.onIncompleteRead({ object, why: 'cut' }));
+      return rows;
+    } catch (error) {
+      this.noteFailedRead(object, error);
       return [];
     }
+  }
+
+  /** Count and say a read that failed. An object this deployment does not have has no rows: that is an answer. */
+  private noteFailedRead(object: string, error: unknown): void {
+    if (isObjectAbsent(error, object)) return;
+    this.failedReads++;
+    this.sayOnce('failed', () => this.onIncompleteRead({ object, why: 'failed', error: (error as Error)?.message ?? String(error) }));
   }
 }
 
@@ -662,6 +704,16 @@ export function unreadDepthLegNotice({ what }: UnreadDepthLegEvent): string {
   return `[sharing] a part of a record depth was not applied: ${what} could not be read, so it ` +
     'adds nobody and people may see fewer records than their permission sets say. The other parts of the depth are ' +
     'applied. Logged once per boot.';
+}
+
+/** The line {@link HierarchyScopeResolverOptions.onIncompleteRead} is for, shared with the plugin's sink. */
+export function incompleteReadNotice({ object, why, error }: IncompleteReadEvent): string {
+  return why === 'cut'
+    ? `[sharing] a record depth covers more than ${READ_LIMIT} rows of ${object}: the rows beyond them are not read, so ` +
+      'a person may see fewer records than their permission sets say. Logged once per boot.'
+    : `[sharing] a record depth was answered without the rows of ${object}, which could not be read (${error}): the ` +
+      'person may see fewer records than their permission sets say. The answer is not kept, the next request reads ' +
+      'again. Logged once per boot.';
 }
 
 /**

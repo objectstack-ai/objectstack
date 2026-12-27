@@ -18,7 +18,7 @@
 // resolved set evidence rather than an empty fixture: revert `screenToTenant`
 // and this file goes red, which was measured.
 import { describe, it, expect } from 'vitest';
-import { HierarchyScopeResolver, type ResolverEngine } from './resolver.js';
+import { HierarchyScopeResolver, type IncompleteReadEvent, type ResolverEngine } from './resolver.js';
 import { hierarchyWorld } from './hierarchy-world.fixture.js';
 import { singlePostureContext, walledProducerContext } from './producer-context.fixture.js';
 
@@ -125,12 +125,11 @@ describe('own_and_reports — the manager chain is screened to the caller’s te
   });
 
   it('a deployment with no sys_member surface at all is unaffected', async () => {
-    // `orgMembershipsOf` treats an unreadable/absent membership table as absence
-    // of evidence — the same shape `safeFind` gives the resolver's other lookups.
+    // No membership object: nobody holds a membership, which is no evidence.
     const base = engine();
     const noMembership: ResolverEngine = {
       async find(object, query) {
-        if (object === 'sys_member') throw new Error('no such object: sys_member');
+        if (object === 'sys_member') throw Object.assign(new Error("Object 'sys_member' not found"), { code: 'OBJECT_NOT_FOUND' });
         return base.find(object, query);
       },
     };
@@ -138,6 +137,32 @@ describe('own_and_reports — the manager chain is screened to the caller’s te
     expect((await r.resolveOwnerIds(walledProducerContext('amgr', ORG_A), 'own_and_reports')).sort()).toEqual([
       'amgr', 'arep', 'brep', 'bsub', 'ghost',
     ]);
+  });
+
+  it('a membership read that fails keeps nobody below, and the next request asks again', async () => {
+    const base = engine();
+    let down = true;
+    const said: IncompleteReadEvent[] = [];
+    const r = new HierarchyScopeResolver({
+      find: async (object, query) => { if (down && object === 'sys_member') throw new Error('store down'); return base.find(object, query); },
+    }, { onIncompleteRead: (event) => said.push(event) });
+    expect(await r.resolveOwnerIds(walledProducerContext('amgr', ORG_A), 'own_and_reports')).toEqual(['amgr']);
+    expect(said).toEqual([{ object: 'sys_member', why: 'failed', error: 'store down' }]);
+    down = false;
+    const healthy = await new HierarchyScopeResolver(base).resolveOwnerIds(walledProducerContext('amgr', ORG_A), 'own_and_reports');
+    expect(healthy.length).toBeGreaterThan(1);
+    expect(await r.resolveOwnerIds(walledProducerContext('amgr', ORG_A), 'own_and_reports')).toEqual(healthy);
+  });
+
+  it('the memberships are read over more than one page', async () => {
+    const { engine: many } = hierarchyWorld({
+      sys_user: [{ id: 'wide', manager_id: 'amgr' }, { id: 'zoe', manager_id: 'amgr' }],
+      sys_member: [
+        ...[...Array(1_500).keys()].map((n) => ({ id: `a${String(n).padStart(5, '0')}`, user_id: 'wide', organization_id: n === 0 ? ORG_A : `org_${n}` })),
+        { id: 'z', user_id: 'zoe', organization_id: ORG_B },
+      ],
+    });
+    expect(await new HierarchyScopeResolver(many).resolveOwnerIds(walledProducerContext('amgr', ORG_A), 'own_and_reports')).toEqual(['amgr', 'wide']);
   });
 
   it('cached and uncached resolves agree, per tenant (the screen did not break cache determinism)', async () => {

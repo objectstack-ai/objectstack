@@ -69,7 +69,8 @@
  * "your deployment is clean" — a false all-clear is the worst failure available
  * to an audit. So the scan filters in memory, where the semantics are ours, and
  * reports {@link CrossingManagerAuditResult.truncated} whenever the read cap was
- * reached so a partial scan can never be mistaken for a clean one.
+ * reached so a partial scan can never be mistaken for a clean one. The
+ * memberships are read to the end, and a read of them that fails throws.
  */
 
 import type { ResolverEngine } from './resolver.js';

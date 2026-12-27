@@ -57,7 +57,7 @@
  */
 
 import type { ResolverEngine } from './resolver.js';
-import { orgMembershipsOf, provablyDisjointOrgs } from './org-membership.js';
+import { orgMembershipsOf, provablyDisjointOrgs, readToEnd } from './org-membership.js';
 
 /** The identity table whose `manager_id` column this gate adjudicates. */
 export const MANAGER_CHAIN_OBJECT = 'sys_user';
@@ -92,9 +92,17 @@ export interface CrossOrgManagerDetails {
   userId: string;
   /** The proposed manager. */
   managerId: string;
-  /** Organizations the report belongs to (`sys_member`). */
+  /** How many organizations the report belongs to (`sys_member`). */
+  userOrganizations: number;
+  /** How many the proposed manager belongs to. */
+  managerOrganizations: number;
+}
+
+/** A refused link with the organizations of both people: for the log, never for the answer to the caller. */
+export interface RefusedManagerLink {
+  userId: string;
+  managerId: string;
   userOrganizationIds: string[];
-  /** Organizations the proposed manager belongs to (`sys_member`). */
   managerOrganizationIds: string[];
 }
 
@@ -102,6 +110,11 @@ export interface CrossOrgManagerDetails {
  * The refusal. `code` and `status` together are the ADR-0112 envelope — both are
  * asserted by the tests, because a bare `Error` would keep a rejection test green
  * on a driver that throws for an unrelated reason.
+ *
+ * It names the two people and counts their organizations, as the administrator's
+ * endpoint does for the same rule (`admin-set-user-manager.ts`): whoever writes
+ * the link may be a member of neither, so which organizations they are goes to
+ * the log only ({@link RefusedManagerLink}).
  */
 export class CrossOrganizationManagerError extends Error {
   /** Structural tag — survives duplicate module instances, unlike `instanceof`. */
@@ -113,8 +126,8 @@ export class CrossOrganizationManagerError extends Error {
   constructor(details: CrossOrgManagerDetails) {
     super(
       `sys_user.manager_id may not cross an organization boundary: user ${details.userId} ` +
-        `(organizations: ${fmtOrgs(details.userOrganizationIds)}) cannot report to manager ` +
-        `${details.managerId} (organizations: ${fmtOrgs(details.managerOrganizationIds)}) — ` +
+        `(member of ${details.userOrganizations} organization(s)) cannot report to manager ` +
+        `${details.managerId} (member of ${details.managerOrganizations} organization(s)) — ` +
         `they share none. The 'own_and_reports' hierarchy scope widens along this chain, so a ` +
         `crossing link would put another tenant's users into the owner set. Give the two users a ` +
         `shared organization (sys_member), or set a manager inside the report's own organization.`,
@@ -156,7 +169,6 @@ export interface GuardableEngine extends ResolverEngine {
 }
 
 const WRITE_OPS = new Set(['insert', 'create', 'update', 'upsert']);
-const TARGET_LOOKUP_LIMIT = 10000;
 
 /**
  * Install the gate on an ObjectQL engine. Returns `true` when it was installed,
@@ -165,13 +177,16 @@ const TARGET_LOOKUP_LIMIT = 10000;
  *
  * The check runs BEFORE `next()`: a refused write must never reach the driver.
  */
-export function installManagerChainOrgGuard(engine: GuardableEngine): boolean {
+export function installManagerChainOrgGuard(
+  engine: GuardableEngine,
+  onRefused?: (link: RefusedManagerLink) => void,
+): boolean {
   const reg = engine.registerMiddleware;
   if (typeof reg !== 'function') return false;
   reg.call(
     engine,
     async (ctx: unknown, next: () => Promise<void>) => {
-      await assertManagerChainWithinOrganization(engine, ctx as WriteOpContext);
+      await assertManagerChainWithinOrganization(engine, ctx as WriteOpContext, onRefused);
       await next();
     },
     { object: MANAGER_CHAIN_OBJECT },
@@ -182,7 +197,10 @@ export function installManagerChainOrgGuard(engine: GuardableEngine): boolean {
 /**
  * Throw {@link CrossOrganizationManagerError} when this write would create a
  * cross-organization reporting link. Exported so the rule can be exercised
- * directly, without standing up an engine middleware chain.
+ * directly, without standing up an engine middleware chain. `onRefused` is told
+ * of the refused link first.
+ *
+ * A lookup that fails throws its own error.
  *
  * Reads nothing and returns immediately when the write does not touch
  * `manager_id` — the hot path (every other `sys_user` write) costs one property
@@ -191,6 +209,7 @@ export function installManagerChainOrgGuard(engine: GuardableEngine): boolean {
 export async function assertManagerChainWithinOrganization(
   engine: ResolverEngine,
   opCtx: WriteOpContext,
+  onRefused?: (link: RefusedManagerLink) => void,
 ): Promise<void> {
   if (opCtx?.object !== MANAGER_CHAIN_OBJECT) return;
   const op = String(opCtx?.operation ?? '').toLowerCase();
@@ -221,11 +240,17 @@ export async function assertManagerChainWithinOrganization(
     const userOrgs = memberships.get(userId) ?? empty;
     const managerOrgs = memberships.get(managerId) ?? empty;
     if (!provablyDisjointOrgs(userOrgs, managerOrgs)) continue;
-    throw new CrossOrganizationManagerError({
+    onRefused?.({
       userId,
       managerId,
       userOrganizationIds: [...userOrgs].sort(),
       managerOrganizationIds: [...managerOrgs].sort(),
+    });
+    throw new CrossOrganizationManagerError({
+      userId,
+      managerId,
+      userOrganizations: userOrgs.size,
+      managerOrganizations: managerOrgs.size,
     });
   }
 }
@@ -242,11 +267,9 @@ function readManagerId(row: unknown): string {
  * The `sys_user` ids one row of this write lands on.
  *
  * Ids stated on the row or in a by-id `where` are taken directly; a
- * predicate-shaped update (`multi: true` over a filter) is resolved with one
- * system read, so a bulk re-parent is judged row by row rather than waved
- * through. A `where` the engine cannot answer degenerates to "no targets",
- * which is the permissive direction — consistent with the rest of the rule,
- * where the refusal always requires positive evidence.
+ * predicate-shaped update (`multi: true` over a filter) is resolved with a
+ * system read of every row it names, so a bulk re-parent is judged row by row
+ * rather than waved through.
  */
 async function resolveTargetUserIds(
   engine: ResolverEngine,
@@ -260,18 +283,8 @@ async function resolveTargetUserIds(
   for (const id of idsFromWhere(where)) direct.add(id);
   if (direct.size > 0) return [...direct];
   if (where == null) return [];
-  try {
-    const found = await engine.find(MANAGER_CHAIN_OBJECT, {
-      where,
-      fields: ['id'],
-      limit: TARGET_LOOKUP_LIMIT,
-      context: { isSystem: true },
-    });
-    if (!Array.isArray(found)) return [];
-    return found.map((r) => idOf(r)).filter((id): id is string => !!id);
-  } catch {
-    return [];
-  }
+  const targets = await readToEnd(engine, MANAGER_CHAIN_OBJECT, where, []);
+  return targets.map((target) => idOf(target)).filter((id) => id !== '');
 }
 
 function idOf(row: unknown): string {
@@ -292,8 +305,4 @@ function idsFromWhere(where: unknown): string[] {
   }
   const s = String(id).trim();
   return s ? [s] : [];
-}
-
-function fmtOrgs(orgs: readonly string[]): string {
-  return orgs.length === 0 ? 'none' : orgs.join(', ');
 }

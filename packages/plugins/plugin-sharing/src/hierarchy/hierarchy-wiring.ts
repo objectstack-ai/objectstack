@@ -6,15 +6,24 @@
  *
  * ## Whose resolver answers
  *
- * A distribution may register its own `hierarchy-scope-resolver`. It wins,
- * whenever it is registered and whatever the order of the plugins:
+ * A distribution may register its own `hierarchy-scope-resolver`, as a service or
+ * as a factory. It wins, whatever the order of the plugins:
  * {@link InstalledHierarchy.resolverInUse} asks the registry at each question
- * and falls back to the platform's own resolver only while the registry has
- * none. The platform's own is entered in the registry at `kernel:bootstrapped`,
- * after every plugin's `start()` and `kernel:ready`, and only when the name is
- * free, so whoever reads the registry (discovery, the access explanation, the
- * authoring gates) sees a resolver on every deployment and no registration is
- * ever refused as a duplicate.
+ * and falls back to the platform's own resolver only while nothing is registered
+ * under the name. The platform's own is entered in the registry at
+ * `kernel:bootstrapped`, after every plugin's `start()` and `kernel:ready`, and
+ * only when the name is free, so whoever reads the registry (discovery, the
+ * access explanation, the authoring gates) sees a resolver on every deployment.
+ *
+ * So a distribution registers its own in `init()`, in `start()` or at
+ * `kernel:ready`. From `kernel:bootstrapped` on the name is taken, and the kernel
+ * refuses a second `registerService` out loud; `replaceService` is the call that
+ * puts another resolver in its place, and the next question asks that one.
+ *
+ * A factory is built at `kernel:bootstrapped`. Until then, and when it cannot be
+ * built, there is no resolver to ask and a depth leaves a person at their own
+ * records: the platform's own does not answer in the place of one that was
+ * registered.
  *
  * ## The guards
  *
@@ -23,8 +32,10 @@
  *  - a `sys_user.manager_id` may not cross an organization boundary
  *    (`manager-chain-org-gate.ts`), judged on the write;
  *  - a private object given a hierarchy depth must carry `organization_id`
- *    (`tenant-scope-gate.ts`), judged at `kernel:ready`; with
- *    `OS_SECURITY_STRICT_TENANT_GATE=1` a finding refuses the boot;
+ *    (`tenant-scope-gate.ts`), judged at `kernel:bootstrapped`, when every
+ *    plugin has registered its objects and permission sets and no request is
+ *    served yet; with `OS_SECURITY_STRICT_TENANT_GATE=1` a finding refuses the
+ *    boot;
  *  - the manager links that cross an organization already are named once per
  *    boot (`crossing-manager-audit.ts`). It reads, and repairs nothing.
  *
@@ -38,9 +49,9 @@
 import { runAfterBoot, type PluginContext } from '@objectstack/core';
 import type { IHierarchyScopeResolver } from '@objectstack/spec/contracts';
 import { auditCrossingManagerLinks, formatCrossingManagerAuditReport } from './crossing-manager-audit.js';
-import { noticeRecordDepthsApply, type NoticeEngine } from './first-boot-notice.js';
+import { noticeRecordDepthsApply, readPermissionSets, type NoticeEngine } from './first-boot-notice.js';
 import { installManagerChainOrgGuard, type GuardableEngine } from './manager-chain-org-gate.js';
-import { HierarchyScopeResolver, unreadDepthLegNotice } from './resolver.js';
+import { HierarchyScopeResolver, incompleteReadNotice, unreadDepthLegNotice } from './resolver.js';
 import { validatePrivateHierarchyTenantScoping } from './tenant-scope-gate.js';
 
 /** The kernel service a hierarchy resolver is registered under. */
@@ -54,8 +65,11 @@ const STRUCTURAL = new Set(['sys_business_unit', 'sys_business_unit_member', 'sy
 const MUTATIONS = new Set(['insert', 'create', 'update', 'delete', 'remove', 'upsert']);
 
 export interface InstalledHierarchy {
-  /** The resolver that answers now: the registered one, else the platform's own. */
-  resolverInUse(): IHierarchyScopeResolver;
+  /**
+   * The resolver that answers now: the registered one, the platform's own while
+   * nothing is registered, or `null` while a registered factory is not built.
+   */
+  resolverInUse(): IHierarchyScopeResolver | null;
 }
 
 /** The service registered under `name`, or `null` while there is none. */
@@ -67,8 +81,34 @@ function serviceOrNull<T>(ctx: PluginContext, name: string): T | null {
   }
 }
 
-const registeredResolver = (ctx: PluginContext): IHierarchyScopeResolver | null =>
-  serviceOrNull<IHierarchyScopeResolver>(ctx, HIERARCHY_SCOPE_RESOLVER_SERVICE);
+/** What the registry holds under the resolver's name; `unbuilt` is a factory nothing has built yet. */
+function registeredResolver(ctx: PluginContext): IHierarchyScopeResolver | 'none' | 'unbuilt' {
+  try {
+    return ctx.getService<IHierarchyScopeResolver>(HIERARCHY_SCOPE_RESOLVER_SERVICE) ?? 'none';
+  } catch (err) {
+    // The kernel keeps this wording for the callers that tell the two apart.
+    return err instanceof Error && err.message.includes('is async') ? 'unbuilt' : 'none';
+  }
+}
+
+/** Enter the platform's own resolver where the name is free, and build a distribution's factory where one holds it. */
+async function settleResolver(ctx: PluginContext, own: IHierarchyScopeResolver): Promise<void> {
+  const registered = registeredResolver(ctx);
+  if (registered === 'none') ctx.registerService(HIERARCHY_SCOPE_RESOLVER_SERVICE, own);
+  if (registered !== 'unbuilt') return;
+  let reason = 'its factory does not give one shared instance';
+  try {
+    const kernel = ctx.getKernel() as { getServiceAsync?(name: string): Promise<unknown> };
+    await kernel.getServiceAsync?.(HIERARCHY_SCOPE_RESOLVER_SERVICE);
+  } catch (err) {
+    reason = (err as Error)?.message ?? String(err);
+  }
+  if (registeredResolver(ctx) !== 'unbuilt') return;
+  ctx.logger.error(
+    `[sharing] the registered '${HIERARCHY_SCOPE_RESOLVER_SERVICE}' could not be built (${reason}): the record depths ` +
+      'unit, unit_and_below and own_and_reports leave each person at their own records until it can.',
+  );
+}
 
 /**
  * Install the resolver and its guards on `engine`. Called from the sharing
@@ -85,29 +125,39 @@ export function installHierarchy(ctx: PluginContext, engine: GuardableEngine): I
         `tenantId=${JSON.stringify(event.supplied.tenantId)} (deprecated alias, NOT consulted).`,
     ),
     onUnreadDepthLeg: (event) => ctx.logger.warn(unreadDepthLegNotice(event)),
+    onIncompleteRead: (event) => ctx.logger.warn(incompleteReadNotice(event)),
   });
+  const resolverInUse = (): IHierarchyScopeResolver | null => {
+    const registered = registeredResolver(ctx);
+    return registered === 'none' ? own : registered === 'unbuilt' ? null : registered;
+  };
   installCacheInvalidation(ctx, engine, own);
-  if (!installManagerChainOrgGuard(engine)) {
+  const guarded = installManagerChainOrgGuard(engine, ({ userId, managerId, userOrganizationIds, managerOrganizationIds }) =>
+    ctx.logger.warn(
+      `[sharing] refused sys_user.manager_id: user ${userId} [orgs: ${userOrganizationIds.join(', ')}] ` +
+        `-> manager ${managerId} [orgs: ${managerOrganizationIds.join(', ')}] share no organization`,
+    ));
+  if (!guarded) {
     ctx.logger.warn(
       '[sharing] engine has no registerMiddleware — cross-organization sys_user.manager_id is NOT refused at write ' +
         'time; the resolver still screens the chain at read time',
     );
   }
 
-  ctx.hook('kernel:ready', () => runTenantScopeGate(ctx));
-  ctx.hook('kernel:bootstrapped', () => {
-    if (registeredResolver(ctx) === null) ctx.registerService(HIERARCHY_SCOPE_RESOLVER_SERVICE, own);
+  ctx.hook('kernel:bootstrapped', async () => {
+    await settleResolver(ctx, own);
+    await runTenantScopeGate(ctx, engine);
   });
   // Reads a whole table, so it does not hold the boot.
   runAfterBoot(ctx, 'sharing: manager links across organizations', () => runCrossingManagerAudit(ctx, engine));
   runAfterBoot(ctx, 'sharing: the record depths that begin to apply', () => noticeRecordDepthsApply({
     engine: engine as unknown as NoticeEngine,
     metadata: serviceOrNull(ctx, 'metadata'),
-    distributionResolver: (registeredResolver(ctx) ?? own) !== own,
+    distributionResolver: resolverInUse() !== own,
     logger: ctx.logger,
   }));
 
-  return { resolverInUse: () => registeredResolver(ctx) ?? own };
+  return { resolverInUse };
 }
 
 /**
@@ -130,20 +180,33 @@ function installCacheInvalidation(ctx: PluginContext, engine: GuardableEngine, r
   });
 }
 
+/** Every object of the deployment: the engine's registry, and what the metadata service holds beside it. */
+async function readObjects(engine: GuardableEngine, metadata: any): Promise<unknown[] | null> {
+  const registry = (engine as { registry?: { getAllObjects?(): readonly unknown[] } }).registry;
+  const registered = registry?.getAllObjects?.();
+  const held = typeof metadata?.listObjects === 'function' ? await metadata.listObjects() : await metadata?.list?.('object');
+  if (!Array.isArray(registered) && !Array.isArray(held)) return null;
+  const byName = new Map<unknown, unknown>();
+  // The registry last: what it holds is what the engine runs on.
+  for (const object of [...(held ?? []), ...(registered ?? [])]) byName.set((object as { name?: unknown } | null)?.name, object);
+  return [...byName.values()];
+}
+
 /**
- * Judge every registered object and permission set by the tenant-scope gate.
- * Loud on a finding, a refusal of the boot in strict mode. A kernel with no
- * readable metadata registry is not judged here: the validator is the same one a
- * build runs.
+ * Judge every object and permission set of the deployment by the tenant-scope
+ * gate, the sets read where every other reader of them reads them
+ * ({@link readPermissionSets}). Loud on a finding, a refusal of the boot in
+ * strict mode, and there also when either cannot be read.
  */
-async function runTenantScopeGate(ctx: PluginContext): Promise<void> {
+async function runTenantScopeGate(ctx: PluginContext, engine: GuardableEngine): Promise<void> {
   const strict = String(process.env[STRICT_TENANT_GATE_ENV] ?? '') === '1';
   try {
-    const meta = serviceOrNull<any>(ctx, 'metadata');
-    if (typeof meta?.list !== 'function') return;
-    const objects = typeof meta.listObjects === 'function' ? await meta.listObjects() : await meta.list('object');
-    const permissions = await meta.list('permission');
-    if (!Array.isArray(objects) || !Array.isArray(permissions)) return;
+    const metadata = serviceOrNull<any>(ctx, 'metadata');
+    const objects = await readObjects(engine, metadata);
+    const permissions = await readPermissionSets({ engine: engine as unknown as NoticeEngine, metadata });
+    if (objects === null || permissions === null) {
+      throw new Error('[sharing] tenant-scope gate: the objects or the permission sets of the deployment could not be read');
+    }
     const findings = validatePrivateHierarchyTenantScoping({ objects, permissions });
     if (findings.length === 0) return;
     const summary =

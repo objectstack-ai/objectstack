@@ -25,13 +25,12 @@
  * least-recently-used ones are walked again, which costs reads and never changes
  * an answer.
  *
- * Correctness is paramount (this gates record visibility): the cache NEVER makes
- * a read more permissive than the uncached path. Structural writes invalidate it
- * (wired by `hierarchy-wiring.ts`), and an answer whose reads began before an
- * invalidation is not stored after it ({@link OwnerScopeCache#set}); the TTL is a
- * secondary safety bound for anything not caught by an explicit invalidation
- * (e.g. out-of-band DB edits, or a future multi-node deployment where another
- * node mutated the tree).
+ * This gates record visibility, so how long an entry can be out of date is
+ * bounded. Structural writes invalidate it (wired by `hierarchy-wiring.ts`), and
+ * an answer whose reads began before an invalidation is not stored after it
+ * ({@link OwnerScopeCache#set}). The TTL is the bound for what no invalidation
+ * catches: a change made by another server or directly in the database, and a
+ * read that falls between a write and its commit.
  */
 
 /** A resolved owner-id set plus its expiry (epoch ms). */

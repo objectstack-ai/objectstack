@@ -12,7 +12,7 @@
 // where it needs them.
 import { describe, it, expect } from 'vitest';
 import type { HierarchyDepthLeg, HierarchyScopeContext } from '@objectstack/spec/contracts';
-import { HierarchyScopeResolver, type ResolverEngine } from './resolver.js';
+import { HierarchyScopeResolver, type IncompleteReadEvent, type ResolverEngine } from './resolver.js';
 import { hierarchyWorld, type HierarchyWorld } from './hierarchy-world.fixture.js';
 import { singlePostureContext, walledProducerContext } from './producer-context.fixture.js';
 import { OWNER_MEMBERSHIP, POST_WITHIN_DATES } from './row-rules.js';
@@ -229,6 +229,43 @@ describe('a read that fails narrows', () => {
     const w = world([['now']]);
     expect(await own({ ...w, engine: failing(w, 'sys_business_unit_member') }, 'unit_and_below')).toEqual(['lee']);
   });
+
+  it('it is said once per boot, and the answer is not kept: the next request reads again', async () => {
+    const w = world([['now']]);
+    let engine = failing(w, 'sys_business_unit_member');
+    const said: IncompleteReadEvent[] = [];
+    const r = new HierarchyScopeResolver({ find: (object, query) => engine.find(object, query) }, { now: () => NOW, onIncompleteRead: (event) => said.push(event) });
+    const ask = () => r.resolveOwnerIds(walledProducerContext('lee', ORG), 'unit');
+    expect([await ask(), await ask()]).toEqual([['lee'], ['lee']]);
+    expect(said).toEqual([{ object: 'sys_business_unit_member', why: 'failed', error: 'store down' }]);
+    engine = w.engine;
+    const whole = await ask();
+    expect(whole.length).toBeGreaterThan(1);
+    // Read whole, it is kept.
+    engine = failing(w, 'sys_business_unit_member');
+    expect(await ask()).toEqual(whole);
+  });
+
+  it('CONTROL: an object the deployment does not have has no rows, and nothing is said', async () => {
+    const said: IncompleteReadEvent[] = [];
+    const none: ResolverEngine = { find: async (object) => { throw Object.assign(new Error(`Object '${object}' not found`), { code: 'OBJECT_NOT_FOUND' }); } };
+    const r = new HierarchyScopeResolver(none, { onIncompleteRead: (event) => said.push(event) });
+    expect(await r.resolveOwnerIds(walledProducerContext('lee', ORG), 'unit')).toEqual(['lee']);
+    expect(said).toEqual([]);
+    expect(r.cacheStats()!.size).toBe(1);
+  });
+});
+
+it('a read that reaches its limit is said, once per boot', async () => {
+  const w = world([['now']]);
+  const crowd = [...Array(10_000).keys()].map((n) => ({ user_id: `p${n}` }));
+  const said: IncompleteReadEvent[] = [];
+  const r = new HierarchyScopeResolver({
+    find: async (object, query) => (object === 'sys_business_unit_member' && (query as { where: Record<string, unknown> }).where.business_unit_id
+      ? crowd : w.engine.find(object, query)),
+  }, { now: () => NOW, cache: false, onIncompleteRead: (event) => said.push(event) });
+  for (let i = 0; i < 2; i++) await r.resolveOwnerIds(walledProducerContext('lee', ORG), 'unit');
+  expect(said).toEqual([{ object: 'sys_business_unit_member', why: 'cut' }]);
 });
 
 it('the rules take no read of their own: the fields come with the rows', async () => {

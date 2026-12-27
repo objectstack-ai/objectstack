@@ -42,17 +42,60 @@
  *    chains working exactly as before;
  *  - a refusal that fires on absent evidence would fire on every one of those,
  *    which retires `own_and_reports` rather than constraining it.
+ *
+ * ## How the rows are read
+ *
+ * To the end, a page at a time; a read that fails throws
+ * ({@link orgMembershipsOf}), and each caller handles that error. A deployment
+ * that has no membership table at all has no rows ({@link isObjectAbsent}).
  */
 
+import { isMissingTableError } from '@objectstack/types';
 import type { ResolverEngine } from './resolver.js';
 
 /** The better-auth-managed organization-membership table (ADR-0093). */
 export const MEMBERSHIP_OBJECT = 'sys_member';
 
-/** Read cap for a membership lookup — same order as the resolver's own walks. */
-const MEMBERSHIP_LOOKUP_LIMIT = 10000;
+/** People asked for in one membership read, and rows taken in one page of any read here. */
+const USERS_PER_READ = 500;
+const ROWS_PER_PAGE = 1000;
 
 const SYSTEM_CTX = { isSystem: true } as const;
+
+/** Does `error` say that this deployment has no `object` at all: not registered, or no table for it? */
+export function isObjectAbsent(error: unknown, object: string): boolean {
+  return (error as { code?: unknown } | null)?.code === 'OBJECT_NOT_FOUND' || isMissingTableError(error, object);
+}
+
+/**
+ * Every row of `object` that `where` names, in id order, a page at a time. A read
+ * that fails, or that cannot be continued, throws: what came back so far is never
+ * handed out as the whole.
+ */
+export async function readToEnd(
+  engine: ResolverEngine,
+  object: string,
+  where: unknown,
+  fields: readonly string[],
+): Promise<Record<string, unknown>[]> {
+  const out: Record<string, unknown>[] = [];
+  let after = '';
+  for (;;) {
+    const page = await engine.find(object, {
+      where: after === '' ? where : { $and: [where, { id: { $gt: after } }] },
+      fields: ['id', ...fields],
+      orderBy: [{ field: 'id', order: 'asc' }],
+      limit: ROWS_PER_PAGE,
+      context: SYSTEM_CTX,
+    });
+    const rows = (Array.isArray(page) ? page : []) as Record<string, unknown>[];
+    out.push(...rows);
+    if (rows.length < ROWS_PER_PAGE) return out;
+    const last = strOrEmpty(rows[rows.length - 1]!.id);
+    if (last === '' || last === after) throw new Error(`${object} could not be read to the end`);
+    after = last;
+  }
+}
 
 /**
  * Organization ids each of `userIds` belongs to, as `userId -> Set(orgId)`.
@@ -67,6 +110,9 @@ const SYSTEM_CTX = { isSystem: true } as const;
  * makes: this is an integrity check ABOUT the caller, not a read performed AS
  * the caller, and running it through row-level security would make the verdict
  * depend on who happened to trigger the write.
+ *
+ * Throws when the rows cannot be read: an empty set always means that there is
+ * no row.
  */
 export async function orgMembershipsOf(
   engine: ResolverEngine,
@@ -74,26 +120,21 @@ export async function orgMembershipsOf(
 ): Promise<Map<string, Set<string>>> {
   const wanted = Array.from(new Set(userIds.filter((u) => !!u)));
   const out = new Map<string, Set<string>>(wanted.map((u) => [u, new Set<string>()]));
-  if (wanted.length === 0) return out;
-  let rows: unknown[] = [];
+  const rows: Record<string, unknown>[] = [];
   try {
-    const found = await engine.find(MEMBERSHIP_OBJECT, {
-      where: { user_id: { $in: wanted } },
-      fields: ['user_id', 'organization_id'],
-      limit: MEMBERSHIP_LOOKUP_LIMIT,
-      context: SYSTEM_CTX,
-    });
-    rows = Array.isArray(found) ? found : [];
-  } catch {
-    // A deployment without the organizations runtime has no `sys_member` object
-    // at all. "The table is not there" is absence of evidence, which this rule
-    // treats as permissive by construction (see the file header) — the same
-    // shape `safeFind` gives the resolver's other lookups.
-    return out;
+    for (let i = 0; i < wanted.length; i += USERS_PER_READ) {
+      const users = wanted.slice(i, i + USERS_PER_READ);
+      rows.push(...(await readToEnd(engine, MEMBERSHIP_OBJECT, { user_id: { $in: users } }, ['user_id', 'organization_id'])));
+    }
+  } catch (error) {
+    // A deployment without the organizations runtime has no `sys_member` at all:
+    // nobody holds a membership there, which this rule reads as no evidence.
+    if (isObjectAbsent(error, MEMBERSHIP_OBJECT)) return out;
+    throw error;
   }
   for (const r of rows) {
-    const user = strOrEmpty((r as { user_id?: unknown }).user_id);
-    const org = strOrEmpty((r as { organization_id?: unknown }).organization_id);
+    const user = strOrEmpty(r.user_id);
+    const org = strOrEmpty(r.organization_id);
     if (!user || !org) continue;
     const set = out.get(user);
     if (set) set.add(org);

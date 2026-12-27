@@ -6,9 +6,12 @@
 //    once the kernel is up, and a `unit` depth reads a co-member's record;
 //  - a distribution that registers its own in a plugin's `start()` keeps it: the
 //    boot does not fail on a second registration, the registry holds the
-//    distribution's, and it is the one a read asks.
+//    distribution's, and it is the one a read asks;
+//  - the same for one that registers a factory;
+//  - with `OS_SECURITY_STRICT_TENANT_GATE=1`, a unit depth on a private object
+//    of an outside database without `organization_id` refuses the boot.
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import showcaseStack from '@objectstack/example-showcase';
 import type { HierarchyScopeContext, IHierarchyScopeResolver } from '@objectstack/spec/contracts';
 import { PermissionSetSchema } from '@objectstack/spec/security';
@@ -26,7 +29,7 @@ const UNIT_READER = PermissionSetSchema.parse({
 });
 
 let stack: VerifyStack | undefined;
-afterEach(async () => { await stack?.stop?.(); stack = undefined; });
+afterEach(async () => { vi.unstubAllEnvs(); await stack?.stop?.(); stack = undefined; });
 
 /** Ann and Ben in one unit, Cy in another; each owns one note. Answers what Ann reads. */
 async function whatAnnReads(config: unknown = showcaseStack): Promise<{ titles: string[]; ids: Record<string, string> }> {
@@ -59,6 +62,11 @@ async function whatAnnReads(config: unknown = showcaseStack): Promise<{ titles: 
 
 const known: { cy?: string } = {};
 
+interface Registrar {
+  registerService(name: string, service: unknown): void;
+  registerServiceFactory(name: string, factory: () => Promise<unknown>): void;
+}
+
 describe('whose hierarchy resolver answers (ADR-0057)', () => {
   it('the platform\'s own, on a deployment that adds none', async () => {
     const { titles } = await whatAnnReads();
@@ -66,7 +74,10 @@ describe('whose hierarchy resolver answers (ADR-0057)', () => {
     expect(typeof stack!.kernel.getService<IHierarchyScopeResolver>(SERVICE)?.resolveOwnerIds).toBe('function');
   }, 300_000);
 
-  it('a distribution\'s, registered in its plugin\'s start(): the boot passes, and it alone answers', async () => {
+  it.each([
+    ['registered in its plugin\'s start()', (ctx: Registrar, theirs: IHierarchyScopeResolver) => ctx.registerService(SERVICE, theirs)],
+    ['registered as a factory', (ctx: Registrar, theirs: IHierarchyScopeResolver) => ctx.registerServiceFactory(SERVICE, async () => theirs)],
+  ])('a distribution\'s, %s: the boot passes, and it alone answers', async (_how, register) => {
     const asked: string[] = [];
     const theirs: IHierarchyScopeResolver = {
       // Not what the platform's own answers: the person in the OTHER unit.
@@ -78,11 +89,47 @@ describe('whose hierarchy resolver answers (ADR-0057)', () => {
     const distribution = {
       name: 'com.example.distribution-resolver', version: '1.0.0', type: 'standard' as const,
       async init() {},
-      async start(ctx: { registerService(name: string, service: unknown): void }) { ctx.registerService(SERVICE, theirs); },
+      async start(ctx: Registrar) { register(ctx, theirs); },
     };
     const { titles } = await whatAnnReads({ ...(showcaseStack as object), plugins: [...((showcaseStack as any).plugins ?? []), distribution] });
     expect(stack!.kernel.getService(SERVICE)).toBe(theirs);
     expect(asked).toContain('unit');
     expect(titles).toEqual(['ann note', 'cy note']);
+  }, 300_000);
+});
+
+describe('a unit depth on a private object without organization_id (OS_SECURITY_STRICT_TENANT_GATE=1)', () => {
+  const OUTSIDE = 'gate_outside_customer';
+  /** The showcase, with a plugin that registers one more object of its outside database. */
+  const withObject = (sharingModel: string) => {
+    const plugin = {
+      name: 'com.example.outside-object', version: '1.0.0', type: 'standard' as const,
+      async init() {},
+      async start(ctx: { getService(name: string): any }) {
+        ctx.getService('objectql').registry.registerObject({
+          name: OUTSIDE, label: 'Outside customer', sharingModel, datasource: 'showcase_external',
+          external: { remoteName: 'customers' }, tenancy: { enabled: false }, fields: { name: { type: 'text', label: 'Name' } },
+        });
+      },
+    };
+    return { ...(showcaseStack as object), plugins: [...((showcaseStack as any).plugins ?? []), plugin] };
+  };
+  const reader = PermissionSetSchema.parse({
+    name: 'gate_outside_reader', label: 'Outside reader', isDefault: true, objects: { [OUTSIDE]: { allowRead: true, readScope: 'unit' } },
+  });
+  const boot = (sharingModel: string) => bootShowcase(
+    { security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, reader] }) }, withObject(sharingModel),
+  );
+
+  it('the server does not start, and the error names the set and the object', async () => {
+    vi.stubEnv('OS_SECURITY_STRICT_TENANT_GATE', '1');
+    await expect((async () => { stack = await boot('private'); })()).rejects
+      .toThrow(`permission set "gate_outside_reader" grants readScope 'unit' on private object "${OUTSIDE}"`);
+  }, 300_000);
+
+  it('CONTROL: the same boot with the object open to everyone starts', async () => {
+    vi.stubEnv('OS_SECURITY_STRICT_TENANT_GATE', '1');
+    stack = await boot('public_read');
+    expect(typeof stack.kernel.getService<IHierarchyScopeResolver>(SERVICE)?.resolveOwnerIds).toBe('function');
   }, 300_000);
 });

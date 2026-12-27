@@ -109,7 +109,7 @@ export function recordDepthsApplyNotice(declared: readonly DeclaredDepths[]): st
 }
 
 /** Every permission set of the deployment, or `null` when they cannot be read. */
-async function readPermissionSets({ engine, metadata }: FirstBootNoticeInput): Promise<unknown[] | null> {
+export async function readPermissionSets({ engine, metadata }: Pick<FirstBootNoticeInput, 'engine' | 'metadata'>): Promise<unknown[] | null> {
   try {
     const catalog = securityCatalogReaderOf(engine);
     if (catalog) return (await catalog.list('permission')).map((entry) => ({ ...entry.definition, name: entry.name }));

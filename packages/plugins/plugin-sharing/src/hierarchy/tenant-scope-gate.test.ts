@@ -5,6 +5,7 @@
 // else the platform's Layer-0 tenant filter is inert and the widened owner set
 // is the only isolation. Fail-closed at author/boot time.
 import { describe, it, expect } from 'vitest';
+import { applySystemFields } from '@objectstack/objectql';
 import {
   validatePrivateHierarchyTenantScoping,
   SECURITY_PRIVATE_HIERARCHY_NOT_TENANT_SCOPED,
@@ -90,12 +91,21 @@ describe('validatePrivateHierarchyTenantScoping', () => {
     expect(validatePrivateHierarchyTenantScoping(stack)).toHaveLength(0);
   });
 
-  it('ignores the "*" wildcard object entry', () => {
-    const stack = {
-      objects: [{ name: 'deal', sharingModel: 'private', fields: [ownerField] }],
-      permissions: [{ name: 'x', objects: { '*': { readScope: 'unit' } } }],
-    };
-    expect(validatePrivateHierarchyTenantScoping(stack)).toHaveLength(0);
+  describe('the "*" entry of a permission set', () => {
+    const outside = { name: 'deal', sharingModel: 'private', external: { remoteName: 'deals' }, fields: [ownerField] };
+    const judge = (object: Record<string, unknown>, objects: Record<string, unknown>) =>
+      validatePrivateHierarchyTenantScoping({ objects: [object], permissions: [{ name: 'x', objects }] });
+
+    it('gives its depth on an object the set does not name', () => {
+      expect(judge(outside, { '*': { readScope: 'unit' } }).map((f) => [f.where, f.path]))
+        .toEqual([['object "deal"', 'permissions[0].objects.*.readScope']]);
+    });
+
+    it('CLEAN where the set names the object, where the object takes no wildcard, and where it has the column', () => {
+      expect(judge(outside, { '*': { readScope: 'unit' }, deal: { allowRead: true } })).toEqual([]);
+      expect(judge({ ...outside, access: { default: 'private' } }, { '*': { readScope: 'unit' } })).toEqual([]);
+      expect(judge({ name: 'deal', sharingModel: 'private', fields: [ownerField] }, { '*': { readScope: 'unit' } })).toEqual([]);
+    });
   });
 
   it('flags once per offending (object, permission-set) pairing', () => {
@@ -145,6 +155,15 @@ describe('engine-injected organization_id', () => {
       permissions: [{ name: 'sales', objects: { deal: { readScope: 'unit' } } }],
     };
     expect(validatePrivateHierarchyTenantScoping(stack)).toHaveLength(0);
+  });
+
+  it('the definition the registry adds to an external object is not a column of it', () => {
+    const object = { name: 'legacy_orders', sharingModel: 'private', external: { remoteName: 'orders' }, fields: { owner_id: { type: 'lookup' } } };
+    const registered = applySystemFields(object as never, { multiTenant: true });
+    expect(Object.keys(registered.fields)).toContain('organization_id');
+    expect(validatePrivateHierarchyTenantScoping({
+      objects: [registered], permissions: [{ name: 'ops', objects: { legacy_orders: { readScope: 'unit' } } }],
+    } as never)).toHaveLength(1);
   });
 
   it('an external object that DECLARES the column is clean (declaration still counts)', () => {
