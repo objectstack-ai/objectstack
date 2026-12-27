@@ -346,6 +346,22 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
             expect(served.actions.map((a: any) => a.name)).toEqual(['control']);
         });
 
+        it('…and for any other key that names the field, labels and messages apart: the general rule stands', () => {
+            const source = 'return { ok: ctx.record.secret_score > 0 };';
+            const served = mask({
+                name: 'thing',
+                fields: fieldsWith(),
+                actions: [
+                    script('target_names', source, { target: 'secret_score' }),
+                    script('record_id_field', source, { recordIdField: 'secret_score' }),
+                    script('pressed_reads', source, { pressed: 'record.secret_score > 0' }),
+                    script('body_extra', source, { bodyExtra: { score: '{{ record.secret_score }}' } }),
+                    script('label_says', source, { label: 'secret_score', confirmText: 'Reset secret_score?', successMessage: 'secret_score reset' }),
+                ],
+            });
+            expect(served.actions.map((a: any) => a.name)).toEqual(['label_says']);
+        });
+
         it('serves a caller denied nothing the document it was handed', () => {
             const document = {
                 name: 'thing',
