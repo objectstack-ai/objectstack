@@ -30,11 +30,11 @@ One-line fix: declare the field where your app writes values into it, and delete
 
 `ownership: 'business_unit'` still parses and keeps its meaning (no `owner_id`), and adds no column. No permission of the platform read the column, so it opens and closes nothing on its own.
 
-**A row rule of yours that names the column stops granting.** A permission set's row-level rule that reads `owning_business_unit_id` on an object that does not declare it is dropped as a rule on an unknown field, with a warning in the log. It fails closed: where it was the only rule that applied, those people read no records there. Nobody gains any. The fix is the same: declare the field on the object.
+**A row rule of yours that names the column stops granting.** A permission set's row-level rule that reads `owning_business_unit_id` on an object that does not declare it is dropped as a rule on an unknown field. It fails closed: where it was the only rule that applied, those people read and write no records there. Nobody gains any. `os validate` and `os build` report the rule as an error, `rls-predicate-unknown-field`; a running server may say nothing in its log. The fix is the same: declare the field on the object.
 
 **For plugin code.**
 
-- Removed: `OWNING_BUSINESS_UNIT_FIELD_DEF` (`@objectstack/spec/data`, `@objectstack/metadata-core`, `@objectstack/objectql`) the `owningBusinessUnit` flag of `resolveInjectedSystemColumns`, and the member `'owning_business_unit_id'` of the type `InjectedSystemColumnName`. Fix: delete the use; there is no column to describe.
+- Removed: `OWNING_BUSINESS_UNIT_FIELD_DEF` (`@objectstack/spec/data`, `@objectstack/metadata-core`, `@objectstack/objectql`), the `owningBusinessUnit` flag of `resolveInjectedSystemColumns`, and the member `'owning_business_unit_id'` of the type `InjectedSystemColumnName`. Fix: delete the use; there is no column to describe.
 - Added: `PLATFORM_SYSTEM_FIELD_NAMES` (`@objectstack/spec/system`), the names of the columns the platform manages: `SystemFieldName` without `OWNING_BUSINESS_UNIT_ID`. Use it where code asks whether a field is the platform's. `SystemFieldName` keeps the name.
 - Added: `isWithdrawnOwningBusinessUnitColumn` (`@objectstack/spec/data`), which recognises the old definition on a document an earlier version served.
 
