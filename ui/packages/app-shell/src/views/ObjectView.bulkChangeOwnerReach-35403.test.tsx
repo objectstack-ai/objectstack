@@ -12,9 +12,14 @@ import { render, cleanup, screen, fireEvent, waitFor, act, within } from '@testi
 // `ObjectView` reaches a dynamic `import('@objectstack/lint')`: pay its load at
 // collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+// Loaded here, not inside a clocked case: the source reaches each through a dynamic import.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { toast } from 'sonner';
 import { __clearObjectTransferVerdicts } from './changeOwner';
+import { setSeveralCompanies } from '@object-ui/core';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
 // Module scope, per AGENTS.md's test-discipline rule: the param dialog reaches
 // its widgets through `React.lazy` factories inside `@object-ui/fields`.
@@ -256,6 +261,54 @@ describe('objectstack#36395 — a kanban says plainly that bulk Change Owner is 
     await screen.findAllByText('Board', undefined, { timeout: 5000 });
     await act(async () => {});
     expect(note()).toBeNull();
+    expect(transferAsks).toEqual([]);
+  });
+});
+
+/**
+ * objectstack#44086 — the list's Move to Another Company is reached as Change
+ * Owner is, by the same one question, and only where the records' company is
+ * shown: an organization with two companies or more.
+ */
+describe('objectstack#44086 — bulk Move to Another Company on the list', () => {
+  const WITH_COMPANY = [{
+    ...OBJECTS[0],
+    // Change Owner is off here, so the move alone gives the rows a selection.
+    userActions: { transfer: false },
+    fields: {
+      ...OBJECTS[0].fields,
+      owning_company_id: { type: 'lookup', label: 'Owning Company', reference: 'sys_business_unit', system: true, readonly: true, hidden: true },
+    },
+  }];
+  afterEach(() => setSeveralCompanies(false));
+
+  it('with two companies: the first tick asks the transfer verdict once, and the entry opens the dialog', async () => {
+    setSeveralCompanies(true);
+    mountDeals(true, WITH_COMPANY);
+    const boxes = await rowBoxes();
+    expect(transferAsks, 'opening the list asks nothing').toEqual([]);
+    await tickBoth(boxes);
+    await waitFor(() => expect(transferAsks).toEqual([{ object: 'crm_deal', operation: 'transfer' }]), { timeout: 5000 });
+    await act(async () => {});
+    const names = await barNames();
+    expect(names).toContain('sys_move_company');
+    expect(names).not.toContain('sys_change_owner');
+  });
+
+  it('a refused transfer verdict, or fewer than two companies: no entry', async () => {
+    setSeveralCompanies(true);
+    mountDeals(false, WITH_COMPANY);
+    await tickBoth(await rowBoxes());
+    await waitFor(() => expect(transferAsks).toHaveLength(1), { timeout: 5000 });
+    await act(async () => {});
+    expect(await barNames()).not.toContain('sys_move_company');
+    cleanup();
+    __clearObjectTransferVerdicts();
+    setSeveralCompanies(false);
+    mountDeals(true, WITH_COMPANY);
+    await screen.findByText('Alpha', undefined, { timeout: 5000 });
+    await act(async () => {});
+    expect(document.querySelectorAll('tbody [role="checkbox"]')).toHaveLength(0);
     expect(transferAsks).toEqual([]);
   });
 });
