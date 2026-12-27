@@ -186,7 +186,10 @@ interface SlotList {
  *
  * The registry leaves an entry out of `items` where it is stamped with a
  * disabled package, or in a list scoped to a package with another one. The row
- * that counts was left out with it, so those entries are judged too.
+ * that counts was left out with it, so those entries are judged too. ⛔ Not for
+ * a `doc` two or more enabled packages ship: the list asks the bare read about
+ * such a row, and that read still sees the entry left out and refuses, so the
+ * whole list would.
  *
  * `readTypeRows` answers the type's stored active rows, which the list reads
  * anyway: one read for all the names together, and none where no item is such
@@ -218,13 +221,14 @@ export async function withoutDisabledRowsInSlots(
     // a list scoped to a package never takes another package's row.
     const isListed = (row: unknown): boolean => (packageId === undefined || isStampedWith(row, packageId))
         && registry.isPackageDisabled((row as { _packageId?: string })._packageId) !== true;
+    const isRefused = (entry: unknown, { shippers }: InPlaceOf): boolean => pluralToSingular(type) === 'doc' && !listed.has(entry) && shippers.length > 1;
     const kept: unknown[] = [];
     for (const entry of entries) {
         const slot = slots.get(entry);
         const instead = slot === undefined ? undefined : inPlaceOf(host, type, slot, rows);
         if (instead === undefined) {
             if (listed.has(entry)) kept.push(entry);
-        } else if (instead.row !== undefined && isListed(instead.row)) {
+        } else if (instead.row !== undefined && isListed(instead.row) && !isRefused(entry, instead)) {
             kept.push(instead.row);
         }
     }

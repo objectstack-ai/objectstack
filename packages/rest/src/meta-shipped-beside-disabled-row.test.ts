@@ -258,6 +258,11 @@ describe('arrangements where the disabled package has more to do with the item t
         }
     });
 
+    it('doc: beside a row of no package, the list is answered, as with nothing disabled', async () => {
+        const d = await boot('doc', [ENV_ROW, OFF_ROW], { shippers: [ON, THIRD, OFF] });
+        expect((await d.get('/:type', { type: 'doc' })).status).toBe(200);
+    });
+
     it.each(['position', 'view', 'dashboard', 'doc'])('%s: no package ships the item: the list shows the enabled package\'s row, and no row of the disabled package\'s customization package', async (type) => {
         for (const order of withOff([ON_ROW, PAIR_ROW])) {
             const d = await boot(type, order, { shippers: [] });
