@@ -4717,6 +4717,8 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       // [#44269] The operands an enclosing `conditional` proves set; its key is
       // a Set method (`has`), never a metadata key.
       'enclosingProofs',
+      // [#44585] The same keys, tested on the optional read: message wording only.
+      'optionalTests',
     ]);
     expect(receivers.filter((r) => !tabled.has(r) && !PLUMBING.has(r))).toEqual([]);
   });
