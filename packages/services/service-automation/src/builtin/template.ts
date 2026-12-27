@@ -173,6 +173,13 @@ export function noteTenantCurrencyReadFault(context: object, err: unknown): void
     tenantCurrencyReadFaults.set(context, err instanceof Error ? err.message : String(err));
 }
 
+/** `context` with the note of `from`, whose copy it is: a copy is another object, and holds none of its own. */
+export function carryTenantCurrencyReadFault<C extends object>(from: object, context: C): C {
+    const fault = tenantCurrencyReadFaults.get(from);
+    if (fault !== undefined) tenantCurrencyReadFaults.set(context, fault);
+    return context;
+}
+
 /**
  * [#28056] Grade a node's thrown failure against a failed tenant-currency read.
  *

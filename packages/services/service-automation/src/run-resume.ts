@@ -48,7 +48,7 @@ import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
 import { dropEventsOf, foldDropEvents } from './run-dropped-fields.js';
-import { noteTenantCurrencyReadFault } from './builtin/template.js';
+import { carryTenantCurrencyReadFault, noteTenantCurrencyReadFault } from './builtin/template.js';
 import { HeldValueCycleError, RESERVED_VARIABLE_KEY_REFUSAL, copyHeldValue, scopeContainer } from './scope-key-segments.js';
 import { mapItemCancelledVariable, type MapItemCancelledMarker } from './builtin/map-node.js';
 import { failedAtOrAfter, takesConsumedSuspension } from './suspension-park-if-absent.js';
@@ -2347,7 +2347,7 @@ export async function resumeInternal(
                     if (waiting) return { ...waiting, durationMs: Date.now() - run.startTime };
                     // The run still shows the screen the call first paused at.
                     const other = refuseOtherScreen(runId, run, signal);
-                    if (other) return { ...other, durationMs: Date.now() - run.startTime };
+                    if (other) return Object.assign(other, { durationMs: Date.now() - run.startTime });
                     // The genuinely degraded case, and the only one the
                     // sentence below was ever true of: the child has ended and
                     // left no output to carry, so this run really does continue
@@ -2534,9 +2534,8 @@ export async function resumeInternal(
         // suspension is consumed and leave it consumed with no continuation;
         // the persisted `run.context` is left as it was, and the repair
         // journal therefore still snapshots the pause exactly as it parked.
-        // Marked as resumed ahead of it: what it notes about the context, it
-        // notes against the object it answers, and a later copy loses that.
-        let segmentContext = await this.resolveDecisionSegmentContext({ ...run, context: markResumed(run.context) }, signal);
+        const resolvedContext = await this.resolveDecisionSegmentContext({ ...run, context: markResumed(run.context) }, signal);
+        let segmentContext = resolvedContext;
 
         // [ADR-0162 Execution item 7] A run parked before the engine stamped
         // root runs carries no stamp: it gets its root run and its record run
@@ -2703,14 +2702,14 @@ export async function resumeInternal(
         // The body this segment runs, by content (`./run-flow-checksum.ts`):
         // the run's own stamp, the pin of a run parked before the stamp, or
         // none once the pinned body was lost and the run moved bodies.
-        const context = resumeRunFlowChecksum(
+        const context = carryTenantCurrencyReadFault(resolvedContext, resumeRunFlowChecksum(
             // A persisted context keeps no owner stamp either: the body this
             // segment runs is asked again whose it is.
             withFlowRunSlot(stampFlowBodyOwner(segmentContext, target.flow), run.flowName),
             runId,
             run.flowChecksum,
             target.unrecovered !== undefined,
-        );
+        ));
 
         try {
             // [#18714] The child this run is parked on REFUSED — on either
