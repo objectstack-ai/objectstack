@@ -957,3 +957,8 @@ overrides:
   # these floors bind this workspace's resolution only.
   'semver@>=6.0.0 <7.0.0': '^6.3.2'
   'semver@>=7.0.0 <8.0.0': '^7.8.6'
+  # Not a security pin: a removal. pdf.js names `@napi-rs/canvas` as an
+  # optional dependency for drawing in Node, and only the browser draws here
+  # (`@object-ui/fields`' PdfView). Left in, every install downloads a native
+  # canvas binary, and `unpdf` on the server picks it up as an optional peer.
+  'pdfjs-dist>@napi-rs/canvas': '-'
