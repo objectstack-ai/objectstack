@@ -40,6 +40,7 @@ import { localizeDialogNotices } from './ActionDialogNotices.js';
 import { ActionParamDialog, type ParamDialogState } from './ActionParamDialog.js';
 import { resolveParamDialogCompanion } from './actionDialogCompanion.js';
 import { ActionResultDialog, type ResultDialogState } from './ActionResultDialog.js';
+import { useActionResultDialogHost } from './ActionResultDialogHost.js';
 import { ChangeOwnerDialog } from './ChangeOwnerDialog.js';
 import { MoveCompanyDialog } from './MoveCompanyDialog.js';
 import { useRecordChangeOwnerOffer } from './changeOwner.js';
@@ -1708,6 +1709,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // Result-dialog state — one-shot reveal of action response data
   // (2FA secrets, OAuth client_secret, recovery codes).
   const [resultDialogState, setResultDialogState] = useState<ResultDialogState>({ open: false });
+  // The console shell's holder outlives this page (objectstack#46181).
+  const showHostedResult = useActionResultDialogHost();
   const resultDialogHandler = useCallback(
     (spec: any, data: unknown, action?: any) => new Promise<void>((resolve) => {
       // Localize title/description/acknowledge + field labels via the
@@ -1717,9 +1720,13 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         ? action.objectName
         : objectName || objectDef?.name;
       const localized = actionResultDialog(objForI18n, action?.name, spec) ?? spec;
+      if (showHostedResult) {
+        void showHostedResult(localized, data).then(resolve);
+        return;
+      }
       setResultDialogState({ open: true, spec: localized, data, resolve });
     }),
-    [objectName, objectDef, actionResultDialog],
+    [objectName, objectDef, actionResultDialog, showHostedResult],
   );
 
   // Typed as the PUBLISHED `ConfirmationHandler`, not a re-spelled copy of its

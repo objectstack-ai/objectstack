@@ -29,6 +29,8 @@ export * from './high-privilege';
 export * from './system-grant';
 export * from './public-form';
 export * from './explain.zod';
+// [ADR-0117 D6] The company-coverage door's request: units and people in, the companies their posts cover out.
+export * from './company-coverage.zod';
 export * from './sharing.zod';
 // [ADR-0142 D1/D2] The ownership queue: a named set of people records sit in.
 export * from './queue.zod';
