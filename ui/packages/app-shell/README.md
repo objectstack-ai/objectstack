@@ -133,6 +133,17 @@ delegate) and `ConsoleNotificationBanners` (the banners, guarded by
 banners instead of throwing). See the
 [notifications guide](https://objectstack.ai/docs/build-without-code).
 
+## Screen watermark
+
+`ConnectedShell` mounts `<ScreenWatermark />`, so every signed-in route carries
+it and the sign-in page, public forms and shared links do not. It draws what the
+server puts on the session (`session.screenWatermark`, `{ name?, account }`) with
+the browser's date and time, and nothing when the key is absent. Whether the key
+is there is the server's decision (`IScreenWatermarkService` in
+`@objectstack/spec/contracts`); the open edition registers no such service. The
+layer takes no clicks, stays off paper and lies over dialogs and fullscreen
+views. It helps trace a picture of the screen; it is no access control.
+
 ## Read-rate report (environment admin)
 
 `ConsoleShell` also mounts `<ReadRateBanner />`, beside the impersonation

@@ -98,6 +98,7 @@ import type {
   ISmsService,
   PrincipalSession,
   PrincipalSessionMintOptions,
+  ScreenWatermarkIdentity,
 } from '@objectstack/spec/contracts';
 import {
   resolveTenancyPosture,
@@ -135,6 +136,7 @@ import {
   type PrincipalSessionAuthContext,
 } from './principal-session-mint.js';
 import { isPlaceholderEmail } from './placeholder-email.js';
+import { resolveScreenWatermark, type ScreenWatermarkSource } from './screen-watermark.js';
 import { readTrustProxy, resolveClientAddress, type ClientAddressTrust } from './client-address.js';
 import {
   type MembershipPolicy,
@@ -1993,6 +1995,8 @@ export class AuthManager {
   // settings service is bound; unset, every organization reads as setting
   // nothing and the deployment's values alone hold.
   private orgAccessPolicySource: OrganizationAccessPolicySource | undefined;
+  /** The screen watermark's switch, when the composition offers one ({@link setScreenWatermarkSource}). */
+  private screenWatermarkSource: ScreenWatermarkSource | undefined;
   // Per-organization policy, read through `orgAccessPolicySource`, kept for
   // ORG_ACCESS_POLICY_TTL_MS and dropped whenever the namespace changes.
   private readonly _orgAccessPolicyCache = new Map<string, { policy: OrganizationAccessPolicy; at: number }>();
@@ -2460,6 +2464,7 @@ export class AuthManager {
       resolveAuthSecret: (...a) => this.resolveAuthSecret(...a),
       resolveMembershipRole: (...a) => this.resolveMembershipRole(...a),
       resolveTwoFactorAccountLockout: (...a) => this.resolveTwoFactorAccountLockout(...a),
+      screenWatermarkFor: (...a) => this.screenWatermarkFor(...a),
       assertPasswordNotReused: (...a) => this.assertPasswordNotReused(...a),
       recordPasswordHistory: (...a) => this.recordPasswordHistory(...a),
       stampPasswordChangedAt: (...a) => this.stampPasswordChangedAt(...a),
@@ -8134,6 +8139,30 @@ export class AuthManager {
   public setOrganizationAccessPolicySource(source: OrganizationAccessPolicySource | undefined): void {
     this.orgAccessPolicySource = source;
     this.clearOrganizationAccessPolicyCache();
+  }
+
+  /**
+   * @internal Package-internal: set by `AuthPlugin`; not a supported entry point.
+   *
+   * Where the screen watermark's switch is asked. The source is read per
+   * question, so a service registered later in the boot is found.
+   */
+  public setScreenWatermarkSource(source: ScreenWatermarkSource | undefined): void {
+    this.screenWatermarkSource = source;
+  }
+
+  /**
+   * @internal Package-internal: read by the session payload; not a supported
+   * entry point.
+   *
+   * What the console draws over this session's pages, or `undefined` for no
+   * mark (`screen-watermark.ts`).
+   */
+  public async screenWatermarkFor(
+    user: { id: string; name?: unknown; email?: unknown },
+    session: { activeOrganizationId?: unknown; impersonatedBy?: unknown } | undefined,
+  ): Promise<ScreenWatermarkIdentity | undefined> {
+    return resolveScreenWatermark({ source: this.screenWatermarkSource, engine: this.config.dataEngine, user, session });
   }
 
   /**

@@ -53,7 +53,8 @@ import { inProcessSessionReadInput, resolveThrownHttpError, INTERNAL_ERROR_MESSA
 // [#32637] The private per-kernel route table `auth.handleRequest` answers through.
 import { Hono } from 'hono';
 import { postureEnforcesWall, type OrgScopingEntitlement } from '@objectstack/spec/security';
-import type { AuthSessionApi, IDataEngine, IEmailService, II18nService, IObjectQLEngine, ISmsService } from '@objectstack/spec/contracts';
+import type { AuthSessionApi, IDataEngine, IEmailService, II18nService, IObjectQLEngine, IScreenWatermarkService, ISmsService } from '@objectstack/spec/contracts';
+import { SCREEN_WATERMARK_SERVICE } from '@objectstack/spec/contracts';
 import {
   AuthManager,
   resolveOidcProviderEnabled,
@@ -1093,6 +1094,16 @@ export class AuthPlugin implements Plugin {
     this.declaredAuthOptions = captureDeclaredAuthOptions(authConfig);
     // Initialize auth manager with data engine
     this.authManager = new AuthManager(authConfig);
+    // The screen watermark's switch, on an edition that offers one. Looked up
+    // per session answer: the service may register after this plugin.
+    this.authManager.setScreenWatermarkSource(() => {
+      try {
+        return ctx.getService<IScreenWatermarkService>(SCREEN_WATERMARK_SERVICE);
+      } catch {
+        // Not registered: this edition has no screen watermark.
+        return undefined;
+      }
+    });
     // [#30300] Deleting the last identity provider is judged by the same
     // sign-in method floor as the auth settings save (`sign-in-method-floor.ts`).
     const floorDeps = this.signInMethodFloorDeps(ctx, this.authManager);
