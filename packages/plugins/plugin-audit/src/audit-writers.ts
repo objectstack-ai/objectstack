@@ -3251,10 +3251,6 @@ export function installAuditWriters(
    * an existing row working after its object's `enable.feeds` is flipped off:
    * the narrowing reaches re-points, not every later write to a grandfathered
    * row.
-   *
-   * [#46129] A thread on an attachment asks the object of the record the file
-   * is on: a record that takes no comments takes none on its files. An
-   * attachment that names no record has no object to gate on.
    */
   const enforceFeedsCapability = async (ctx: HookContext) => {
     const data: any = (ctx.input as any)?.data;
@@ -3262,11 +3258,7 @@ export function installAuditWriters(
     if (typeof threadId !== 'string') return;
     const sep = threadId.indexOf(':');
     if (sep <= 0) return;
-    let targetObject = threadId.slice(0, sep);
-    if (targetObject === ATTACHMENT_OBJECT) {
-      const parent = await attachmentParentOf(engine, threadId.slice(sep + 1));
-      if (parent) targetObject = parent.object;
-    }
+    const targetObject = threadId.slice(0, sep);
     const def = getObjectDef(targetObject);
     if (def?.enable?.feeds === false) {
       const err: any = new Error(`Comments are disabled for object '${targetObject}' (enable.feeds: false)`);
