@@ -128,6 +128,8 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.view.sections.kanban.label": "dd95c452aa71459e",
   "metadataForms.view.sections.pagination.label": "309131fbaca258df",
   "objects.sys_attachment.fields.description.label": "779a4342c8eb6707",
+  "objects.sys_attachment.fields.version_number.help": "eb3043092cc0f067",
+  "objects.sys_attachment.fields.version_number.label": "b74a37c0879ec50e",
   "objects.sys_business_unit.fields.active.label": "eee107cf4e466779",
   "objects.sys_business_unit.fields.code.label": "083180bdf83435b3",
   "objects.sys_business_unit.fields.kind.options.division": "fc8aef76b6a50eec",

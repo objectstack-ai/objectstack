@@ -50,12 +50,12 @@ function matches(row: Record<string, unknown>, where: unknown): boolean {
 }
 
 /** Engine members the inventory is allowed to touch. Everything else is a write. */
-const READ_ONLY_SURFACE = new Set(['find', 'tables', 'finds', 'then']);
+const READ_ONLY_SURFACE = new Set(['find', 'getObject', 'tables', 'finds', 'then']);
 
 /**
  * Read-only engine double.
  *
- * The double declares `find` and NOTHING else, and a Proxy throws on any other
+ * The double declares `find` and `getObject`, two reads, and NOTHING else, and a Proxy throws on any other
  * member access. That is deliberately stronger than stubbing the write verbs I
  * happened to think of: `update`, `insert`, `delete`, `updateMany`,
  * `deleteMany`, `execute` and anything added later all fail the same way, so
@@ -68,15 +68,18 @@ const READ_ONLY_SURFACE = new Set(['find', 'tables', 'finds', 'then']);
 function inventoryEngine(seed: {
   files?: Array<Record<string, unknown>>;
   attachments?: Array<Record<string, unknown>>;
+  versions?: Array<Record<string, unknown>>;
 }) {
   const tables: Record<string, Array<Record<string, unknown>>> = {
     sys_file: [...(seed.files ?? [])],
     sys_attachment: [...(seed.attachments ?? [])],
+    sys_attachment_version: [...(seed.versions ?? [])],
   };
   const finds: Array<{ object: string; where: unknown }> = [];
   const engine = {
     tables,
     finds,
+    getObject: (name: string) => (tables[name] ? { name } : undefined),
     async find(object: string, options: any) {
       finds.push({ object, where: options?.where });
       const table = tables[object];

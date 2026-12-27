@@ -295,22 +295,11 @@ export function createWallOrganizationResolver(engine: SysFileBackfillEngine): {
   const fieldSetCache = new Map<string, Set<string> | null>();
   const columnCache = new Map<string, string | null>();
 
-  const schemaOf = (objectName: string): unknown => {
-    try {
-      return typeof engine.getSchema === 'function' ? engine.getSchema(objectName) : null;
-    } catch {
-      // Best-effort in both directions: an object this install does not mount
-      // resolves to "no organization column", which the caller reports rather
-      // than treating as an error.
-      return null;
-    }
-  };
-
   const hasField = (objectName: string, field: string): boolean => {
     let set = fieldSetCache.get(objectName);
     if (set === undefined) {
       set = null;
-      const fields = (schemaOf(objectName) as { fields?: unknown } | null)?.fields;
+      const fields = (schemaOf(engine, objectName) as { fields?: unknown } | null)?.fields;
       if (Array.isArray(fields)) {
         set = new Set<string>(
           fields.map((f) => (f as { name?: unknown })?.name).filter((n): n is string => typeof n === 'string'),
@@ -326,7 +315,7 @@ export function createWallOrganizationResolver(engine: SysFileBackfillEngine): {
   const organizationFieldFor = (objectName: string): string | null => {
     const hit = columnCache.get(objectName);
     if (hit !== undefined) return hit;
-    const schema = schemaOf(objectName);
+    const schema = schemaOf(engine, objectName);
     let resolved: string | null = null;
     if (schema && typeof schema === 'object' && !isTenancyDisabled(schema)) {
       const declared = (schema as { tenancy?: { tenantField?: unknown } }).tenancy?.tenantField;
@@ -352,6 +341,18 @@ export function createWallOrganizationResolver(engine: SysFileBackfillEngine): {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** The registered schema of an object, or `null`. */
+function schemaOf(engine: SysFileBackfillEngine, objectName: string): unknown {
+  try {
+    return typeof engine.getSchema === 'function' ? engine.getSchema(objectName) : null;
+  } catch {
+    // Best-effort in both directions: an object this install does not mount
+    // resolves to "no organization column", which the caller reports rather
+    // than treating as an error.
+    return null;
+  }
+}
 
 /** `''`, `null` and a non-string all mean "no value here". */
 function nonEmpty(value: unknown): string | null {
@@ -481,7 +482,7 @@ async function readAttachmentHolders(
   const byFile = new Map<string, AttachmentParent[]>();
   const holdersEngine: AttachmentHoldersEngine = {
     find: (object, options) => engine.find(object, options) as Promise<Array<Record<string, unknown>>>,
-    ...(typeof engine.getSchema === 'function' ? { getObject: (name: string) => engine.getSchema!(name) } : {}),
+    ...(typeof engine.getSchema === 'function' ? { getObject: (name: string) => schemaOf(engine, name) } : {}),
   };
   for (const batch of chunk(fileIds, LOOKUP_CHUNK)) {
     try {

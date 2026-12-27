@@ -39,6 +39,8 @@ export const ptBRGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.view.fields.kanban.label": "dd95c452aa71459e",
   "metadataForms.view.sections.gantt.label": "57ffc6ef520edfc5",
   "metadataForms.view.sections.kanban.label": "dd95c452aa71459e",
+  "objects.sys_attachment.fields.version_number.help": "eb3043092cc0f067",
+  "objects.sys_attachment.fields.version_number.label": "b74a37c0879ec50e",
   "objects.sys_device_code.fields.status.label": "64a420165247654b",
   "objects.sys_email.fields.cc_addresses.label": "02946d952cf15623",
   "objects.sys_email.fields.message_id.label": "14cd089a4062f4b1",

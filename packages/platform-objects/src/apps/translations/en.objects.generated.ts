@@ -3543,6 +3543,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       size: {
         label: "Size (bytes)"
       },
+      version_number: {
+        label: "Version",
+        help: "Which version the current file is. Empty until a second version is uploaded."
+      },
       uploaded_by: {
         label: "Uploaded By"
       },

@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const jaJPObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "添付ファイルのバージョン",
+    pluralLabel: "添付ファイルのバージョン",
+    description: "添付ファイルがこれまでに持ったファイル。バージョンごとに 1 行",
+    fields: {
+      id: {
+        label: "添付ファイルバージョン ID"
+      },
+      attachment_id: {
+        label: "添付ファイル",
+        help: "このバージョンが属する sys_attachment の行"
+      },
+      version_number: {
+        label: "バージョン",
+        help: "1 つの添付ファイルの中で 1 から順に増えます"
+      },
+      file_id: {
+        label: "ファイル",
+        help: "このバージョンの内容を持つ sys_file の行"
+      },
+      file_name: {
+        label: "ファイル名"
+      },
+      mime_type: {
+        label: "MIME タイプ"
+      },
+      size: {
+        label: "サイズ（バイト）"
+      },
+      uploaded_by: {
+        label: "アップロード者"
+      },
+      note: {
+        label: "メモ",
+        help: "このバージョンで変わった点。アップロードした人が書きます"
+      },
+      created_at: {
+        label: "作成日時"
+      }
+    }
+  },
   sys_file: {
     label: "システムファイル",
     pluralLabel: "システムファイル",
