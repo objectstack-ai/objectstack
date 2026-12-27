@@ -8,8 +8,8 @@
  * An insert computed the expression over the payload alone, so a declared
  * field the caller left out was an absent key: the evaluator answered `No such
  * key`, and the row was stored with no value until somebody edited it. The
- * field now reads `null` there (`insertRowBlanks`), and so does a stored row
- * whose driver keeps written keys only (`storedRowBlanks`). What has no value
+ * field now reads `null` there (`insertRowBlanks`), and so does one that a stored
+ * row lacks because its driver keeps written keys only (`storedRowBlanks`). What has no value
  * YET stays absent: a record number, a column the driver fills, a home amount.
  *
  * Real engine, over a driver in the two shapes drivers have: `full` answers
@@ -20,7 +20,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { ObjectQL } from './engine.js';
-import { insertRowBlanks, storedRowBlanks } from './declared-fields.js';
+import { insertRowBlanks, readRowBlanks, storedRowBlanks } from './declared-fields.js';
 import { backfillStoredExpressions } from './stored-expression-backfill.js';
 
 type Row = Record<string, any>;
@@ -81,18 +81,27 @@ const MIXED = {
     computed_later: { type: 'number', expression: 'coalesce(record.size, 0) + 10' },
   },
 };
-/** Two required stored fields: one handles the blank, one guards with `has()`, which is no guard for it. */
-const STRICT = (guard: string) => ({
-  name: guard === 'has' ? 'nstricthas' : 'nstrict',
+/** A stored `net` in the two spellings: one handles the blank, one guards with `has()`, which is no guard for it. */
+const NET = (name: string, guard: 'has' | 'coalesce', required = true) => ({
+  name,
   fields: {
+    note: { type: 'text' },
     price: { type: 'number' },
     discount: { type: 'number' },
-    net: { type: 'number', required: true, expression: guard === 'has' ? 'has(record.discount) ? record.price - record.discount : record.price' : 'record.price - coalesce(record.discount, 0)' },
+    net: { type: 'number', required, expression: guard === 'has' ? 'has(record.discount) ? record.price - record.discount : record.price' : 'record.price - coalesce(record.discount, 0)' },
   },
 });
+const SECRETIVE = {
+  name: 'nsecretive',
+  fields: {
+    note: { type: 'text' },
+    pin: { type: 'text', internal: true },
+    pin_note: { type: 'text', expression: 'record.pin == null ? "no pin" : "pin"' },
+  },
+};
 const PARENT = { name: 'nparent', fields: { name: { type: 'text' } } };
 
-const ALL = [LINE, TYPO, NUMBERED, MIXED, PARENT, STRICT('coalesce'), STRICT('has')];
+const ALL = [LINE, TYPO, NUMBERED, MIXED, SECRETIVE, PARENT, NET('nstrict', 'coalesce'), NET('nstricthas', 'has'), NET('nloosehas', 'has', false)];
 
 /** What `driver.create` / `bulkCreate` was handed, and a store in one of the two row shapes. */
 function makeDriver(shape: 'full' | 'sparse') {
@@ -199,6 +208,30 @@ describe.each(['full', 'sparse'] as const)('a create leaves a field out, over a 
     expect(stored('nline', a.id)).toMatchObject({ name: 'y', amount: 76.5, state: 'open' });
     await engine.update('nline', { id: a.id, quantity: 4 });
     expect(stored('nline', a.id).amount).toBe(102);
+  });
+
+  it('an internal field left out: the create, a by-id edit and a predicate edit of another field agree', async () => {
+    const { engine, stored, faults } = await boot(shape);
+    const a: any = await engine.insert('nsecretive', { note: 'a' });
+    expect(stored('nsecretive', a.id).pin_note).toBe('no pin');
+    await engine.update('nsecretive', { id: a.id, note: 'b' });
+    expect(stored('nsecretive', a.id)).toMatchObject({ note: 'b', pin_note: 'no pin' });
+    await engine.update('nsecretive', { note: 'c' }, { where: { note: 'b' }, multi: true });
+    expect(stored('nsecretive', a.id)).toMatchObject({ note: 'c', pin_note: 'no pin' });
+    expect(faults()).toEqual([]);
+  });
+
+  // Over `sparse` rows an edit answered `has()` false before, and computed the value.
+  it('an edit of a stored row whose expression guards with `has()` alone: no value, as on a create', async () => {
+    const { engine, storeFor, stored } = await boot(shape);
+    storeFor('nstricthas').set('old', { id: 'old', price: 5, net: 5 });
+    await expect(engine.update('nstricthas', { id: 'old', note: 'x' }))
+      .rejects.toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'net', code: 'required' }] });
+    expect(stored('nstricthas', 'old')).toEqual({ id: 'old', price: 5, net: 5 });
+
+    storeFor('nloosehas').set('old', { id: 'old', price: 5, net: 5 });
+    await engine.update('nloosehas', { id: 'old', note: 'x' });
+    expect(stored('nloosehas', 'old')).toMatchObject({ note: 'x', net: null });
   });
 });
 
@@ -325,17 +358,18 @@ describe('which columns read as null', () => {
       home: { type: 'currency' }, literal: { type: 'number', defaultValue: 1 }, now: { type: 'datetime', defaultValue: 'NOW()' },
       actor: { type: 'text', defaultValue: 'current_user' }, cel: { type: 'number', defaultValue: { dialect: 'cel', source: '1' } },
       stored: { type: 'number', expression: '1' }, pin: { type: 'text', internal: true },
+      tags: { type: 'multiselect', defaultValue: 'a' },
     },
   };
 
   it('on the row an insert stores', () => {
-    expect(Object.keys(insertRowBlanks(schema, ['home'])!)).toEqual(['note', 'actor', 'cel', 'pin']);
+    expect(Object.keys(insertRowBlanks(schema, ['home'])!)).toEqual(['note', 'actor', 'cel', 'pin', 'tags']);
   });
 
-  it('on a stored row', () => {
-    expect(Object.keys(storedRowBlanks(schema)!).sort()).toEqual([
-      'actor', 'cel', 'code', 'created_at', 'home', 'id', 'literal', 'note', 'now', 'organization_id', 'updated_at',
-    ]);
+  it('on a stored row, and on one that came through a read, which has taken an internal field out', () => {
+    const read = ['actor', 'cel', 'code', 'created_at', 'home', 'id', 'literal', 'note', 'now', 'organization_id', 'tags', 'updated_at'];
+    expect(Object.keys(readRowBlanks(schema)!).sort()).toEqual(read);
+    expect(Object.keys(storedRowBlanks(schema)!).sort()).toEqual([...read, 'pin'].sort());
   });
 
   it('none on a create into an external object, whose column defaults are the remote\'s', () => {
@@ -345,5 +379,6 @@ describe('which columns read as null', () => {
   it('no answer without a field map', () => {
     expect(insertRowBlanks({}, [])).toBeUndefined();
     expect(storedRowBlanks(undefined)).toBeUndefined();
+    expect(readRowBlanks(undefined)).toBeUndefined();
   });
 });

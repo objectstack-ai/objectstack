@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { resolveTenantFieldName } from '@objectstack/core';
-import { isNowDefaultToken, isRuntimeDefaultToken } from '@objectstack/spec/data';
+import { isMultiValueField, isNowDefaultToken, isRuntimeDefaultToken } from '@objectstack/spec/data';
 import { PLATFORM_PROVISIONED_COLUMNS, selectedStoredColumns } from './declared-read-columns.js';
 import { isFederatedObject } from './federated-object.js';
 
@@ -207,7 +207,9 @@ export function materializeDeclaredFields<T extends Record<string, unknown>>(
   return record;
 }
 
-type FieldDef = { type?: unknown; expression?: unknown; internal?: unknown; defaultValue?: unknown } | null | undefined;
+type FieldDef = {
+  type?: unknown; multiple?: unknown; expression?: unknown; internal?: unknown; defaultValue?: unknown;
+} | null | undefined;
 
 /**
  * [#46052] The columns a stored `expression` reads as `null` when the STORED
@@ -216,17 +218,28 @@ type FieldDef = { type?: unknown; expression?: unknown; internal?: unknown; defa
  * keeps only written keys (memory, mongodb) returns such a row; a SQL one
  * carries every column, so there it adds nothing.
  *
+ * For a row as the driver returned it, which is what every update computes
+ * over: it holds an `internal` field, so that field's absence is a blank too.
+ * A row that came through a read is {@link readRowBlanks}'.
+ *
  * The columns with storage ({@link selectedStoredColumns}, so no `formula`),
- * less two kinds whose absence is not a blank:
- *  - a stored computed field itself: absent, it is not computed yet, and a
- *    `null` in its place would feed another expression a value nobody stored;
- *  - an `internal` field: the engine's reads take it out of the row, so a row
- *    that came through one (`os migrate stored-expressions`) lacks it whatever
- *    is stored.
+ * less the stored computed fields themselves: absent, such a field is not
+ * computed yet, and a `null` in its place would feed another expression a
+ * value nobody stored.
  *
  * `undefined` when the object has no field map to answer from.
  */
 export function storedRowBlanks(schema: { fields?: unknown } | null | undefined): Record<string, true> | undefined {
+  return blanksOf(schema, () => false);
+}
+
+/**
+ * [#46052] {@link storedRowBlanks} for a stored row that came through the
+ * engine's read (`os migrate stored-expressions`). The read takes an
+ * `internal` field out of the row whatever is stored, so its absence says
+ * nothing and it stays absent.
+ */
+export function readRowBlanks(schema: { fields?: unknown } | null | undefined): Record<string, true> | undefined {
   return blanksOf(schema, (def) => def?.internal === true);
 }
 
@@ -250,7 +263,7 @@ export function storedRowBlanks(schema: { fields?: unknown } | null | undefined)
  * A federated object (ADR-0015) names none: its table is the remote's, and so
  * are its column defaults, which nothing here can read.
  *
- * An `internal` field counts here: this row is the write's own, never a read's.
+ * An `internal` field counts here, as on a stored row: the row is the write's own.
  */
 export function insertRowBlanks(
   schema: { fields?: unknown } | null | undefined,
@@ -277,9 +290,16 @@ function blanksOf(
   return blanks;
 }
 
-/** Does the SQL driver give this field's column a DEFAULT? Its `emitsDeclaredColumnDefault`, spelled here because the engine imports no driver. */
+/**
+ * Does the SQL driver give this field's column a DEFAULT? Its
+ * `emitsDeclaredColumnDefault`, after the multi-value column that never gets
+ * one; spelled here because the engine imports no driver. Held to what a SQLite
+ * column stores by `stored-expression-blank-field-46052.integration.test.ts` in
+ * `packages/runtime`.
+ */
 function hasColumnDefault(def: FieldDef): boolean {
   const value = def?.defaultValue;
-  if (value === undefined || value === null) return false;
+  if (value === undefined || value === null || typeof def?.type !== 'string') return false;
+  if (isMultiValueField({ type: def.type, multiple: def.multiple === true })) return false;
   return isNowDefaultToken(value) || (!isRuntimeDefaultToken(value) && typeof value !== 'object');
 }

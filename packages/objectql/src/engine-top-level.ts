@@ -51,7 +51,7 @@ import type { FieldValidationError } from './validation/record-validator.js';
 import { collectReferenceTraversals, readsPermissionPredicate, readsUserRoot, referenceTraversalConflicts, staticReadonlyInsertSubject, stripReadonlyFields } from './validation/rule-validator.js';
 import type { ReferentialClearExemption, RelatedFieldBinding, RelatedRecordBinding } from './validation/rule-validator.js';
 import { declaredColumnSet } from './declared-read-columns.js';
-import { materializeDeclaredFields, storedRowBlanks } from './declared-fields.js';
+import { materializeDeclaredFields } from './declared-fields.js';
 import { callerMayNameOwningCompany } from './owning-company-stamp.js';
 
 /**
@@ -1468,12 +1468,6 @@ export interface FormulaPlanEntry {
    * the fault sink carries this sentence, naming the cycle.
    */
   cycle?: string;
-  /**
-   * [#46052] On a stored-expression plan ({@link planStoredExpressions}): the
-   * columns a stored row may lack and the expression then reads as `null`
-   * ({@link storedRowBlanks}). One map, shared by every entry of the plan.
-   */
-  blanks?: Record<string, true>;
 }
 
 /**
@@ -3414,10 +3408,6 @@ function planStoredExpressions(schema: any): FormulaPlanEntry[] {
       plan.push(formulaPlanEntry(name, def, fields));
     }
   }
-  if (plan.length > 0) {
-    const blanks = storedRowBlanks(schema);
-    for (const entry of plan) entry.blanks = blanks;
-  }
   return plan;
 }
 
@@ -3499,11 +3489,12 @@ interface StoredExpressionServing {
    */
   workCalendarsFor?: (plan: FormulaPlanEntry[], records: ReadonlyArray<Record<string, unknown>>) => Promise<FormulaWorkCalendars | undefined>;
   /**
-   * [#46052] The columns read as `null` where an image lacks them, when they
-   * are not the plan's own ({@link FormulaPlanEntry.blanks}): an insert's
-   * ({@link insertRowBlanks}), whose row waits for values still to be written.
+   * [#46052] The columns read as `null` where an image lacks them. Which they
+   * are depends on where the image comes from, so every caller says: the row an
+   * insert stores (`insertRowBlanks`), a row as the driver returned it
+   * (`storedRowBlanks`) or one that came through a read (`readRowBlanks`).
    */
-  blanks?: Record<string, true>;
+  blanks: Record<string, true> | undefined;
 }
 
 /**
@@ -3529,8 +3520,7 @@ async function computeStoredExpressions(
   serving: StoredExpressionServing,
 ): Promise<Array<Record<string, unknown>>> {
   if (plan.length === 0 || images.length === 0) return images.map(() => ({}));
-  const blanks = serving.blanks ?? plan[0]!.blanks;
-  const scratch = images.map((image) => materializeDeclaredFields({ ...image }, blanks));
+  const scratch = images.map((image) => materializeDeclaredFields({ ...image }, serving.blanks));
   applyFormulaPlan(
     plan, scratch, execCtx, await serving.permissionsFor(plan, scratch), serving.onFault,
     await serving.relatedFor?.(plan, scratch), serving.optionLabelsFor?.(plan), await serving.workCalendarsFor?.(plan, scratch),
