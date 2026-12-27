@@ -263,7 +263,7 @@ describe("an object that declares unique: 'company' is not served on MongoDB unt
     const errors = () => said.flatMap((spy) => spy.mock.calls.map(([message, error]: any[]) => `${message} ${error?.message ?? ''}`));
     return { kernel, mongo, asked, errors, engine: kernel.getService<ObjectQL>('objectql') };
   };
-  const system = { context: { isSystem: true } } as any;
+  const system = { context: { isSystem: true, positions: [], permissions: [] } };
   const refusal = { code: 'VALIDATION_ERROR', status: 400, message: expect.stringContaining('invoice (code)') };
   const plain = (unique: unknown) => ({ ...invoice(unique, undefined, false), label: 'Invoice' });
   const receipt = { name: 'receipt', label: 'Receipt', fields: { code: { type: 'text', unique: 'organization' } } };
@@ -318,7 +318,7 @@ describe("an object that declares unique: 'company' is not served on MongoDB unt
   it('is kept when another refusal of the same sync comes first', async () => {
     const mongo = driver();
     await expect(mongo.syncSchema('invoice', { ...plain('company'), tenancy: { enabled: true } })).rejects.toThrow();
-    await expect(mongo.find('invoice', {} as any)).rejects.toMatchObject(refusal);
+    await expect(mongo.find('invoice', {})).rejects.toMatchObject(refusal);
   });
 });
 
