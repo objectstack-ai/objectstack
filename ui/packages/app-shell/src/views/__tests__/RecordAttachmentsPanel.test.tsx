@@ -1428,6 +1428,10 @@ describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () 
     fireEvent.drop(panel, { dataTransfer: { types: ['Files'], files: [fileOf('quote.pdf')] } });
 
     const row = await waitFor(() => uploadRow('quote.pdf'));
+    // The row already says what kind of file it is; the bar, not a spinner,
+    // says that it is moving (objectstack#46000).
+    expect(row.querySelector('svg')).toHaveAttribute('data-file-kind', 'pdf');
+    expect(row.querySelector('.animate-spin')).toBeNull();
     // Before the adapter reports anything the bar is indeterminate: no made-up percentage.
     expect(row.querySelector('[data-upload-percent]')).toBeNull();
     const button = screen.getByRole('button', { name: 'Uploading 1 file' });
@@ -1498,6 +1502,8 @@ describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () 
       return row;
     });
     expect(within(failed).getByRole('alert')).toHaveTextContent('This file is over the size limit.');
+    // A failed row keeps its alert mark, not the file's type (objectstack#46000).
+    expect(failed.querySelector('svg')).toHaveClass('lucide-circle-alert');
     expect(within(failed).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(within(failed).getByRole('button', { name: 'Remove' })).toBeInTheDocument();
     // The failed file does not count as uploading; the other one carries on.
@@ -1642,5 +1648,29 @@ describe('RecordAttachmentsPanel — the upload day in the workspace zone (objec
     view.rerender(panel('Asia/Shanghai'));
     expect(await row('report.pdf')).toHaveTextContent('Jan 1, 2021');
     expect(await row('notes.pdf')).not.toHaveTextContent(/some day|Invalid|—/);
+  });
+});
+
+/** objectstack#46000: a row's icon says what kind of file it is. */
+describe('RecordAttachmentsPanel: file type icons (objectstack#46000)', () => {
+  it('a row draws the icon of its type, and the name decides when the type says nothing', async () => {
+    const OOXML = 'application/vnd.openxmlformats-officedocument';
+    const FILES: Array<[name: string, type: string | null, kind: string]> = [
+      ['contract.docx', `${OOXML}.wordprocessingml.document`, 'word'],
+      ['budget.xlsx', `${OOXML}.spreadsheetml.sheet`, 'spreadsheet'],
+      ['pitch.pptx', `${OOXML}.presentationml.presentation`, 'presentation'],
+      ['invoice.pdf', 'application/pdf', 'pdf'],
+      ['letter.docx', 'application/octet-stream', 'word'],
+      ['deck.pptx', null, 'presentation'],
+      ['model.step', 'model/step', 'other'],
+    ];
+    const rows = FILES.map(([file_name, mime_type], i) => ({ ...ROW, id: `a${i}`, file_id: `f${i}`, file_name, mime_type }));
+    setup(makeDataSource({ find: vi.fn(async () => rows) }));
+    for (const [name, , kind] of FILES) {
+      const row = (await screen.findByRole('button', { name })).closest('[data-attachment-row]')!;
+      const icon = row.querySelector('svg')!;
+      expect(icon).toHaveAttribute('data-file-kind', kind);
+      expect(icon).toHaveAttribute('aria-hidden', 'true');
+    }
   });
 });
