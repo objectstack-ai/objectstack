@@ -138,7 +138,7 @@ describe('SqlDriver managed-schema drift (#2186)', () => {
         const driver = await upgrade();
         await driver.initObjects([{ name: 'biz_unit', fields: { name: { type: 'string' }, owning_business_unit_id: lookup } }]);
         expect((await driver.detectManagedDrift()).filter((d) => d.column === 'owning_business_unit_id')).toEqual([]);
-        expect(await driver.find('biz_unit', { where: { owning_business_unit_id: 'bu_1' } } as any)).toMatchObject([
+        expect(await driver.find('biz_unit', { where: { owning_business_unit_id: 'bu_1' } })).toMatchObject([
           { id: '1', owning_business_unit_id: 'bu_1' },
         ]);
       });
