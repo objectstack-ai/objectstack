@@ -77,6 +77,7 @@ const RUN_TIMEOUT = 60_000;
  *  verb, and at least one loaded app object (a `sys_`-only stack is refused). */
 const engine = {
   getOwnedSummaryDescriptors: () => [],
+  getObject: () => undefined,
   getConfigs: () => ({ customer: {}, sys_user: {} }),
 };
 
