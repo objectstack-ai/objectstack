@@ -15,6 +15,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { AutomationEngine } from './engine.js';
+import { registerScreenNodes } from './builtin/screen-nodes.js';
 
 function collectingLogger(warns: string[]): any {
   const l: any = { info() {}, warn(m: string) { warns.push(m); }, error() {}, debug() {} };
@@ -79,6 +80,43 @@ describe('registerFlow canonicalizes stored flows (ADR-0087 D2 runtime seam)', (
     const stored = await engine.getFlow('f');
     expect(stored?.nodes.filter((n) => n.id === 'n' || n.id === 'm').map((n) => n.type)).toEqual(['http', 'http']);
     expect(warns.filter((w) => w.includes('OS_METADATA_CONVERTED'))).toHaveLength(2);
+  });
+
+  it('keeps a stored screen flow whose field `type` no screen draws, as the plain input it drew', () => {
+    // The set closed after such a flow was saved. Refusing it here would stop a
+    // running app's flow on upgrade.
+    const warns: string[] = [];
+    const engine = new AutomationEngine(collectingLogger(warns));
+    const registered = engine.registerFlow('f', flowWith({
+      id: 'n', type: 'screen',
+      config: { fields: [{ name: 'purpose', type: '文本' }, { name: 'amount', type: 'Number' }] },
+    }));
+
+    expect(registered.nodes[1]!.config).toMatchObject({ fields: [{ name: 'purpose' }, { name: 'amount', type: 'number' }] });
+    expect((registered.nodes[1]!.config as { fields: object[] }).fields[0]).not.toHaveProperty('type');
+    expect(warns.filter((w) => w.includes('screen-field-type-outside-set-removed'))).toHaveLength(2);
+  });
+
+  it.each([
+    ['Number', [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }], 'high'],
+    ['Text', [{ value: 1, label: 'One' }, { value: 2, label: 'Two' }], 2],
+    ['Email', [{ value: true, label: 'Yes' }, { value: false, label: 'No' }], true],
+    ['Select', [{ value: 'a', label: 'A' }], 'a'],
+  ])('a stored `%s` field over `options` resumes with the option its picker submits', async (type, options, answer) => {
+    const engine = new AutomationEngine(collectingLogger([]));
+    registerScreenNodes(engine, { logger: collectingLogger([]) } as never);
+    engine.registerFlow('f', {
+      ...flowWith({ id: 'n', type: 'screen', config: { fields: [{ name: 'risk', type, options, required: true }] } }),
+      type: 'screen',
+    });
+
+    const paused = await engine.execute('f');
+    expect(paused.status).toBe('paused');
+    const done = await engine.resume(paused.runId!, { variables: { risk: answer } });
+    expect(done).toMatchObject({ success: true });
+    // CONTROL — the door still judges the field: an empty answer is refused.
+    const again = await engine.execute('f');
+    expect(await engine.resume(again.runId!, { variables: {} })).toMatchObject({ success: false });
   });
 });
 

@@ -48,8 +48,17 @@
 
 // ── api ─────────────────────────────────────────────────────────────────────
 export { BULK_DATA_EVENT_TYPES, DATA_EVENT_TYPES } from '../api/data-event-types';
+export { isLooseMetadataItem, isPackageLessMetadataItem } from '../api/loose-metadata-item';
 export { DATASET_QUERY_BATCH_MAX_QUERIES } from '../api/dataset-query-batch-limit';
-export { PACKAGE_SLOTTED_METADATA_TYPES, isPackageSlottedMetaType } from '../api/package-slotted-meta-types';
+
+// The most rows one exported file holds, as a value: a list says so when its file holds fewer rows than match (#45725).
+export { EXPORT_MAX_ROWS } from '../api/export-limit';
+export {
+  PACKAGE_ADDRESSED_HISTORY_META_TYPES,
+  PACKAGE_SLOTTED_METADATA_TYPES,
+  isPackageAddressedHistoryMetaType,
+  isPackageSlottedMetaType,
+} from '../api/package-slotted-meta-types';
 export { RECORD_LOCKS_MAX_RECORD_IDS } from '../api/record-lock-limit';
 export { RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES, RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE } from '../api/record-timeline-folded-activity-types';
 export { RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES } from '../api/record-timeline-undrawn-activity-types';
@@ -64,15 +73,21 @@ export { WELL_KNOWN_CAPABILITY_KEYS } from '../api/well-known-capability-keys';
 // (`check:entry-nameability`).
 export type { WellKnownCapabilities } from '../api/discovery.zod';
 
+// ── ai ──────────────────────────────────────────────────────────────────────
+export { headingsOf, stripBodyTags, type BodyHeading } from '../ai/record-body-anchor';
+
 // ── automation ──────────────────────────────────────────────────────────────
 export { APPROVER_VALUE_SOURCES } from '../automation/approver-value-sources';
 export { flowDecisionEdgeBranch, isFlowTechnicalNodeType, type FlowDecisionEdgeBranch } from '../automation/flow-altitude';
 export { flowScreenFieldOptionKey } from '../automation/flow-screen-option-key';
 export { recordChangeTriggerHookEvents } from '../automation/record-change-trigger-events';
+export { SCREEN_FIELD_TYPES, SCREEN_FIELD_TYPE_SYNONYMS } from '../automation/screen-field-types';
 export { SCREEN_FIELD_RECORD_LINK_TYPE } from '../automation/screen-field-record-link-type';
 
 // ── data ────────────────────────────────────────────────────────────────────
+export { isAggregateCompatibleWithFieldType } from '../data/aggregate-field-type-compatibility';
 export { emptyGroupValueFor } from '../data/aggregation-policy';
+export { canServeApiOperation } from '../data/api-derivation';
 export { FIELD_KEY_GUIDANCE, isPlainRecord } from '../data/authoring-key-lint';
 export { nextUtcCalendarDay, utcInstantMs, type UnboundedAbove } from '../data/calendar-day';
 export {
@@ -80,6 +95,14 @@ export {
   controlledByParentMasterOf,
   type ControlledByParentMaster,
 } from '../data/controlled-by-parent-master';
+export {
+  commentLine,
+  commentPlainText,
+  readCommentBlocks,
+  readCommentInline,
+  type CommentBlock,
+  type CommentInlineNode,
+} from '../data/comment-text';
 export {
   CONTEXT_TOKENS,
   CONTEXT_TOKEN_SUGGESTIONS,
@@ -93,6 +116,7 @@ export {
   type RowCrudPredicates,
 } from '../data/crud-affordances';
 export { CURRENCY_FRACTION_DIGITS } from '../data/currency-fraction-digits';
+export { bucketKeyToCalendarRange, type BucketGranularity } from '../data/date-bucket';
 export { DATE_MACRO_ALIAS_TOKENS, DATE_MACRO_WRAPPED_RE, isDateMacroToken } from '../data/date-macros';
 export {
   DATE_RANGE_PRESETS,
@@ -121,7 +145,7 @@ export {
 } from '../data/field-plain-text';
 export { resolveFieldScale } from '../data/field-scale';
 export { FIELD_TYPES } from '../data/field-types';
-export { FILE_REFERENCE_ID_PATTERN, isFileRefusedValueShape } from '../data/field-value-shapes';
+export { CLOCK_TIME_VALUE_PATTERN, FILE_REFERENCE_ID_PATTERN, isFileRefusedValueShape } from '../data/field-value-shapes';
 export {
   BOOLEAN_VALUE_TYPES,
   CALENDAR_DATE_TYPES,
@@ -156,13 +180,21 @@ export {
 } from '../data/filter-operator-vocabulary';
 export { isRefusedTextComparand, textComparandRefusalReason } from '../data/filter-text-comparand';
 export { asciiCaseInsensitiveContains, matchesLikePattern } from '../data/filter-text-match';
+export { IMPORT_REQUIRED_HEADER_MARK } from '../data/import-coercion';
 export {
   DEFAULT_MAX_INLINE_GRID_COLUMNS,
   deriveInlineGridColumns,
   deriveInlineGridSortField,
   deriveInlineRowFormFields,
+  isInlineRowFormOffered,
   type DerivedInlineGridColumn,
 } from '../data/inline-grid-columns';
+export { platformProvisionsStorage } from '../data/injected-system-column-provenance';
+export {
+  resolveInjectedSystemColumns,
+  type InjectedSystemColumnName,
+  type InjectedSystemColumnPlan,
+} from '../data/injected-system-columns';
 export { OBJECT_ACTION_LAYOUT_BUILTINS, OBJECT_ACTION_LAYOUT_PINNED_LIMIT } from '../data/object-action-layout-vocabulary';
 export { OBJECT_COLORS } from '../data/object-colors';
 export { percentScaleOf, type PercentScale } from '../data/percent-scale';
@@ -189,6 +221,7 @@ export {
 } from '../data/related-list-entry';
 export { SEARCH_VIRTUAL_TYPES, isVirtualSearchField, resolveSearchFieldResolution, type SearchFieldMeta } from '../data/search-fields';
 export { STANDARD_UNITS, standardUnitName, standardUnitOf, type StandardUnit } from '../data/standard-units';
+export { resolveUserActionTransfer, type UserActionTransferResolution } from '../data/user-action-transfer';
 export { URL_FIELD_ACCEPTED_VALUE_RE, normalizeUrlFieldValue } from '../data/url-value';
 export { wallClockToUtcMs, zonedWallClockToUtcMs } from '../data/wall-clock';
 export {
@@ -235,7 +268,9 @@ export {
   ORGANIZATION_CUSTOMIZATION_NAMESPACE,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME,
+  isCustomerLayerPackage,
   isOrganizationCustomizationMetadataType,
+  isOrganizationCustomizationNamedFirst,
   isOrganizationCustomizationPackage,
 } from '../kernel/organization-customization-package';
 export {
@@ -253,6 +288,7 @@ export { METADATA_PROTECTION_FIELD_KEYS, OVERRIDE_DECLARATION_FIELD_KEYS } from 
 export { canonicalMetaUrlType } from '../meta-spelling/metadata-url-spelling';
 
 // ── security ────────────────────────────────────────────────────────────────
+export { EXPLAIN_BATCH_MAX_RECORD_IDS } from '../security/explain-batch-limit';
 export { objectPermissionGrants } from '../security/object-permission-grants';
 export {
   OBJECT_PERMISSION_VERB_NAMES,
@@ -263,12 +299,14 @@ export { isPublicFormServedField } from '../security/public-form';
 
 // ── shared ──────────────────────────────────────────────────────────────────
 export { EXTERNAL_ERROR_CODES } from '../shared/external-errors';
+export { previousWindow, type PreviousWindow } from '../shared/previous-window';
 export { currencyForLocale } from '../shared/region-currency';
+export { isSnakeCaseIdentifier } from '../shared/snake-case-identifier';
 export { isValueDomainMember } from '../shared/value-domain-membership';
 
 // ── system ──────────────────────────────────────────────────────────────────
 export { hasPlatformObjectPrefix, isPlatformProvidedObjectName } from '../system/constants/platform-object-names';
-export { SystemFieldName } from '../system/constants/system-names';
+export { EXTENSIBLE_IDENTITY_OBJECTS, SystemFieldName, isExtensibleIdentityObject } from '../system/constants/system-names';
 export {
   PLATFORM_LOCALES,
   PLATFORM_LOCALE_READ_ALIASES,
@@ -279,6 +317,7 @@ export {
   FLOW_SCREEN_FIELD_COPY_KEYS,
   TRANSLATABLE_METADATA_TYPES,
   resolveBundleLocale,
+  resolveFlowApprovalGroupLabel,
   resolveFlowApprovalStepLabel,
   resolveFlowScreenFieldOptions,
   resolveLocaleAmong,
@@ -289,15 +328,18 @@ export {
 } from '../system/i18n-resolver';
 
 // ── ui ──────────────────────────────────────────────────────────────────────
-export { ACTION_LOCATIONS, PAGE_COMPONENT_ACTION_LOCATIONS } from '../ui/action-locations';
+export { ACTION_LOCATIONS, PAGE_COMPONENT_ACTION_LOCATIONS, RECORD_QUICK_ACTIONS_LOCATIONS } from '../ui/action-locations';
 export { AI_CHAT_COMPONENT_REF } from '../ui/ai-chat-component-ref';
 export { anonymousFormIntakeSlug, formExplicitlyWithdraws, publicFormSlug } from '../ui/anonymous-form-intake';
+export { BULK_CONFIRM_COUNT_ROOT, bulkConfirmTemplateRoots } from '../ui/bulk-confirm-roots';
 export { chartAggregateCategoryKey, chartAggregateValueKey } from '../ui/chart-aggregate';
 export { DASHBOARD_DATE_RANGE_DEFAULT_RANGE } from '../ui/dashboard-date-range-default';
 export { defaultRecordPageObject } from '../ui/default-record-page';
 export { EXPRESSION_BINDABLE_TEXT_KEYS, expressionBindableTextKeysFor } from '../ui/expression-bindable-text-key-vocabulary';
 export { resolveI18nLabel } from '../ui/i18n-label-resolver';
 export { matchesInlineLocaleMap } from '../ui/inline-locale-map';
+export { LIST_VIEW_DECLARED_KEYS } from '../ui/list-view-declared-keys';
+export { LIST_VIEW_DEFAULT_PAGE_SIZE } from '../ui/list-view-default-page-size';
 export { navigationTargetRefusal } from '../ui/navigation-target';
 export { checkPageRecordPlacesComponent } from '../ui/page-record-places-component';
 export { PAGE_TEMPLATE_OPEN_GRID, PAGE_TEMPLATE_SLOTS } from '../ui/page-template-slots';
@@ -306,15 +348,20 @@ export {
   VIEW_FILTER_OPERATORS,
   VIEW_FILTER_LIST_VALUE_OPERATORS,
   VIEW_FILTER_PAIR_VALUE_OPERATORS,
+  VIEW_FILTER_FIELD_COMPARISON_OPERATORS,
   VIEW_FILTER_OPERATOR_ALIASES,
+  isViewFilterFieldReference,
   normalizeFilterOperator,
   type ViewFilterOperator,
 } from '../ui/view-filter-operators';
 export { isViewFilterOrGroup } from '../ui/view-filter-or-group';
+export { SECTION_GROUPS_REMAINDER, isSectionGroupsRemainder } from '../ui/section-groups-remainder';
+export { SECTION_HEADING_COUNT_HOLE } from '../ui/section-heading-count-hole';
 export { thankYouRecordFieldNames } from '../ui/view-submit-record-tokens';
 export { VIEW_CONSOLE_ROUND_TRIP_KEYS } from '../ui/view-console-round-trip-keys';
 export {
   expandServedViewContainer,
+  expandViewContainer,
   isAggregatedViewContainer,
   type ExpandedViewItem,
   type ServedViewItem,
@@ -326,4 +373,7 @@ export {
   columnSummaryNodeFunctions,
   compileListViewGroupQuery,
   compileListViewGroupRowsQuery,
+  deriveColumnSummary,
+  isColumnSummaryCompatibleWithFieldType,
+  listViewGroupOrderColumn,
 } from '../ui/view-grouping-query';

@@ -43,9 +43,9 @@
  * Each local period becomes two instants through `zonedWallClockToUtcMs` and
  * counts its REAL duration, so on a transition day a period can be an hour
  * shorter or longer than its clock face. A skipped or repeated reading
- * resolves the way that primitive resolves it (the earlier candidate); a
- * period whose end the primitive resolves at or before its start counts no
- * time.
+ * resolves the way that primitive resolves it (the earlier candidate), except
+ * that a midnight the clock skips is the day's first instant; a period whose
+ * end resolves at or before its start counts no time.
  *
  * ## The four counts, and their ends
  *
@@ -345,9 +345,30 @@ function requireMaintained(cal: WorkCalendar, day: string): void {
   if (day < cal.maintainedFrom || day > cal.maintainedThrough) throw new WorkCalendarNotMaintainedError(cal, day);
 }
 
-/** The instant a local minute-of-day of `day` happens at, through the one DST rule (D11). */
+const MINUTES_PER_DAY = 24 * 60;
+
+/**
+ * The instant a local minute-of-day of `day` happens at, through the one DST
+ * rule (D11). A midnight (`00:00`, or `24:00` as the next day's) is where a day
+ * begins, so it is answered by {@link dayStartOf}.
+ */
 function instantOf(cal: WorkCalendar, day: string, minute: number): number {
+  if (minute % MINUTES_PER_DAY === 0) return dayStartOf(cal, addDays(day, minute / MINUTES_PER_DAY));
   return zonedWallClockToUtcMs({ ...partsOf(day), hour: Math.floor(minute / 60), minute: minute % 60 }, cal.timezone);
+}
+
+/**
+ * The instant `day` begins at. Where the zone's clock skips midnight
+ * (Africa/Cairo, America/Santiago) the primitive answers an instant of the day
+ * BEFORE, and the day begins where 23:59 ends. The later of the two is the
+ * start in every case: where 23:59 repeats, its first reading ends too early
+ * and midnight itself is the later one.
+ */
+function dayStartOf(cal: WorkCalendar, day: string): number {
+  const p = partsOf(day);
+  const midnight = zonedWallClockToUtcMs(p, cal.timezone);
+  const lastMinute = zonedWallClockToUtcMs({ ...p, day: p.day - 1, hour: 23, minute: 59 }, cal.timezone);
+  return Math.max(midnight, lastMinute + 60_000);
 }
 
 /** The local calendar day an instant falls on, found with the same primitive. */

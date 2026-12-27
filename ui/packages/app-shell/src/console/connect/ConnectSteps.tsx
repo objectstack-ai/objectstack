@@ -48,15 +48,17 @@ export function AssistantPicker({
 }) {
   const { t } = useObjectTranslation();
   // objectstack#42693 — the columns follow the card's own width (container
-  // queries), not the window's. A tile needs ~84px to hold its longest
-  // unbreakable name (WorkBuddy, 66px at text-xs) plus padding: six fit from
-  // 34rem, three from 18rem, two below — never a name split into letters.
+  // queries), not the window's. A tile holds its longest name on ONE line —
+  // Doubao Work, 76px at text-xs in every non-Chinese locale — plus 18px of
+  // padding and border, so ~95px: six fit from 38rem, three from 19rem, two
+  // below. A smaller step lets "Doubao Work" break onto two lines while the
+  // other five names sit on one (objectstack#42601).
   return (
     <div className="@container" data-testid="assistant-picker">
       <div
         role="radiogroup"
         aria-label={t('connectAgent.client.title')}
-        className="grid grid-cols-2 gap-2 @2xs:grid-cols-3 @min-[34rem]:grid-cols-6"
+        className="grid grid-cols-2 gap-2 @min-[19rem]:grid-cols-3 @min-[38rem]:grid-cols-6"
       >
         {CONNECT_CLIENT_IDS.map((id) => {
           const selected = id === value;
@@ -224,7 +226,7 @@ function AddInClient({
         <div className="space-y-2 text-sm">
           <Button variant="outline" size="sm" asChild>
             <a href={deeplink}>
-              <ExternalLink className="mr-1 h-3.5 w-3.5" />
+              <ExternalLink className="me-1 h-3.5 w-3.5" />
               {t('connectAgent.cursor.addButton')}
             </a>
           </Button>
@@ -302,7 +304,7 @@ function TryIt({ t }: { t: Translate }) {
             key={key}
             variant="outline"
             size="sm"
-            className="h-auto whitespace-normal rounded-full px-3 py-1 text-left text-xs font-normal"
+            className="h-auto whitespace-normal rounded-full px-3 py-1 text-start text-xs font-normal"
             onClick={() => setShown(index)}
           >
             {t(key)}
@@ -330,7 +332,7 @@ export function ConnectSteps({
     <ol className="space-y-5">
       <Step n={1} title={t('connectAgent.steps.copyTitle')}>
         <div className="flex items-start gap-2">
-          <pre className="min-w-0 flex-1 whitespace-pre-wrap break-all rounded-md bg-muted px-3 py-2 text-xs leading-relaxed">
+          <pre dir="ltr" className="min-w-0 flex-1 whitespace-pre-wrap break-all rounded-md bg-muted px-3 py-2 text-xs leading-relaxed">
             <code>{mcpUrl}</code>
           </pre>
           <CopyButton

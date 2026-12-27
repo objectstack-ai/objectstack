@@ -33,6 +33,10 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import * as React from 'react';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 /**
  * The area's create, reduced to its Save: it publishes (the server's half is
@@ -69,9 +73,8 @@ vi.mock('../metadata-admin/index.js', () => ({
 }));
 
 const listed = vi.hoisted(() => ({ value: new Map<string, unknown>() }));
-vi.mock('./packages-io.js', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: vi.fn(async () => listed.value),
+vi.mock('./packageSummaryRead.js', () => ({
+  fetchListedPackageSummaries: vi.fn(async () => listed.value),
 }));
 
 /** The package's published apps, and the apps the client reads by name. */

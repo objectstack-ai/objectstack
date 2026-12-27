@@ -21,7 +21,7 @@ import type { ConversionNotice, ConversionTodoNotice } from '../conversions/type
 import type { ExecutionContext } from '../kernel/execution-context.zod';
 import type { JobRunTrigger } from './job-service';
 import type { FlowRegistration } from '../api/protocol.zod';
-import type { FlowInnerRefusal, RecordUpdateStart } from '../api/automation-api.zod';
+import type { ConnectorSourceTrialReport, ConnectorSourceTrialRequestParsed, FlowInnerRefusal, RecordUpdateStart } from '../api/automation-api.zod';
 import type { DroppedFieldsEvent } from '../data/data-engine.zod';
 import type { FieldError } from '../api/errors.zod';
 
@@ -262,6 +262,22 @@ export interface AutomationContext {
      */
     currency?: string;
     /**
+     * The IANA time zone whose calendar the run's CEL names days on: `today()`,
+     * `daysFromNow()` and `daysAgo()` in a start condition, an edge or decision
+     * condition and a value envelope. It is the zone the data engine reads the
+     * run's filters in: the setting of the run's organization, else the
+     * deployment's default. Absent is UTC.
+     *
+     * Set by the engine alone, at run setup and again on each resumed segment,
+     * so a run parked across a change of the setting reads the new one. The
+     * automation plugin bridges the read, and whatever a caller put here is
+     * replaced. Only an engine with no bridge keeps the caller's (ADR-0053 D-D1
+     * item 16).
+     *
+     * Presentation, not authorization: no security middleware keys on it.
+     */
+    timezone?: string;
+    /**
      * Effective execution identity for the run's DATA operations, established by
      * the engine from {@link FlowParsed.runAs} at run setup (ADR-0049 / #1888):
      *  - `'system'` runs elevated — a full-access, RLS-bypassing system principal;
@@ -413,8 +429,11 @@ export interface ScreenFieldSpec {
     name: string;
     label?: string;
     /**
-     * Widget hint (text/select/boolean/number/date/file/…); the client maps it
-     * to a field widget.
+     * The field's type; the client maps it to a field widget. The authored
+     * config closes it to `SCREEN_FIELD_TYPES` (`ScreenFieldConfigSchema`). It
+     * stays a string here because a run paused before that set was closed
+     * serves the screen it paused with; a client draws a type it does not know
+     * as a text input.
      *
      * Nine members are value domains the server re-checks on resume
      * (`validateScreenInputs`): the three numeric kinds `'number'`,
@@ -496,6 +515,9 @@ export interface ScreenFieldSpec {
      * either — a client that renders this predicate but validates over the full
      * field list dead-ends the run: Submit blocks on a field the user was never
      * shown, and no resume is ever issued (#3528).
+     *
+     * `today()`, `daysFromNow()` and `daysAgo()` in it name the day in
+     * {@link ScreenSpec.timezone}, for the client and for the submit check.
      */
     visibleWhen?: string;
 }
@@ -564,6 +586,19 @@ export interface ScreenSpec {
      * it drew before this member existed.
      */
     progress?: ScreenProgressSpec;
+    /**
+     * The IANA time zone whose calendar day `today()`, `daysFromNow()` and
+     * `daysAgo()` name in this screen's {@link ScreenFieldSpec.visibleWhen}
+     * predicates: the run's {@link AutomationContext.timezone} at the pause
+     * (ADR-0053 D-D1 item 16). Absent is UTC.
+     *
+     * The submit is judged in the zone served here, not in the setting as it
+     * stands by then, so a client that evaluates the predicates in it and the
+     * server read one calendar. A client that ignores it shows the fields of
+     * the UTC day, and in the hours where the two days differ its submit can be
+     * refused for a field it did not show.
+     */
+    timezone?: string;
 }
 
 /**
@@ -572,8 +607,10 @@ export interface ScreenSpec {
  * party that holds the graph — so a client ⛔ never walks the flow itself.
  *
  * "Another screen" means another `screen` node this run can still pause on
- * and serve before it ends. A screen that never pauses (no fields and no
- * `waitForInput`) does not count. A pause that serves no screen (an approval,
+ * and serve before it ends. A screen that does not pause on this run does
+ * not count: a flat screen with `waitForInput: false`, or one with no fields,
+ * `waitForInput` unset and either no title or text or no person behind the run
+ * (an object form always counts). A pause that serves no screen (an approval,
  * a wait) may end the stretch of screens a runner draws, so a screen that can
  * only be reached past one counts as possible, never as certain.
  */
@@ -636,15 +673,19 @@ export interface AutomationResult {
      *  - `'PERMISSION_DENIED'` — {@link IAutomationService.resume} refused
      *    because the run is parked on a node whose descriptor declares
      *    `resumeAuthority: 'service'` — or declares no `resumeAuthority` at all,
-     *    which resolves the same way (#3801, #5561). A transport maps it to
-     *    **403**.
+     *    which resolves the same way (#3801, #5561) — or because it is parked
+     *    on a `wait` node of the timer kind whose time has not come, and the
+     *    caller is no operator ({@link RESUME_OPERATOR_ADMISSION}). A transport
+     *    maps it to **403**.
      *  - `'INVALID_SIGNAL'` — the resume signal tried to write variables the
      *    flow engine reserves for itself (a `$…` name, or one carrying a `.$`
      *    segment: `$runId`, `<nodeId>.$mapItemDone`, …), or named a key in
      *    `output` or `variables` whose name, or any dot-separated part of it,
-     *    is `__proto__`, `constructor` or `prototype`; or it names a
-     *    {@link ResumeSignal.branchLabel} the suspended node does not have.
-     *    Nothing is applied and the run stays suspended. A transport maps it
+     *    is `__proto__`, `constructor` or `prototype`; or it sets a variable at
+     *    a step that asks for none and shows no screen; or it names a
+     *    {@link ResumeSignal.branchLabel} the suspended node does not have, or
+     *    one at a node whose out-edges carry conditions, which decide the
+     *    branch. Nothing is applied and the run stays suspended. A transport maps it
      *    to **400**.
      *  - `'RUN_NOT_FOUND'` — no suspension exists for the run id, in the hot
      *    cache or the durable store. The run is unresumable *for good*: it
@@ -656,20 +697,39 @@ export interface AutomationResult {
      *    whether a suspension exists is UNKNOWN. Distinct from
      *    `'RUN_NOT_FOUND'` on purpose: a transient store outage must not be
      *    mistaken for a dead run. A transport maps it to **503**; the same
-     *    resume is expected to succeed once the store recovers.
-     *  - `'RESUME_IN_PROGRESS'` — a concurrent resume of this run is already
-     *    running; this duplicate was refused so side effects cannot run twice.
-     *    A transport maps it to **409**. The other resume is doing the work,
-     *    so callers should treat it as benign.
+     *    resume is expected to succeed once the store recovers. One case
+     *    differs: where the result of a run it called was not taken, a run can
+     *    answer `'RESUME_IN_PROGRESS'` instead (the second case below).
+     *  - `'RESUME_IN_PROGRESS'` — another resume stands before this one, which
+     *    did not continue the run. A transport maps it to **409**. `error`
+     *    tells the three cases apart:
+     *    1. A concurrent resume of this run, or of the called run its signal
+     *       was handed down to, is already running; this duplicate was refused
+     *       so side effects cannot run twice. The other resume is doing the
+     *       work, so callers should treat it as benign, and read the run again
+     *       before resuming it.
+     *    2. The run waits at a `subflow` node for a run it called, which has no
+     *       pause to read and is not known to have ended: it is being resumed,
+     *       or its history has no end for it. The caller reads the run again
+     *       before resuming it, once the called run has paused again or ended:
+     *       it can be at another step by then. When the answer
+     *       stays (the process resuming the called run stopped, its result
+     *       could not be handed over, or the store keeps no history), retrying
+     *       does not help and an operator cancels this run.
+     *    3. The run is at another pause than the one this resume answers: the
+     *       one its signal names (`ResumeSignal.correlation`), the one that
+     *       shows the screen it names (`ResumeSignal.screenNodeId`), or the one
+     *       it was at when the resume was asked for. The caller reads the run
+     *       again before resuming it.
      *  - `'RESUME_CHILD_PENDING'` — the run is parked on a `map` node (directly,
      *    or through the run a `subflow` node waits on) whose in-flight item's
      *    child run is still suspended, and the resume addressed the PARENT.
      *    Continuing it would advance the map past an item that never ran, so
      *    nothing moves and `error` names the child run id to resume instead; the
      *    map continues when that child completes (#27877). A transport maps it
-     *    to **409**. Distinct from `'RESUME_IN_PROGRESS'` on purpose: that one is
-     *    benign and needs nothing from the caller, this one is answered only by
-     *    resuming a different run id.
+     *    to **409**. Distinct from `'RESUME_IN_PROGRESS'` on purpose: that one
+     *    never asks for a different run id, this one is answered only by
+     *    resuming one.
      *    The same code answers the map's second refusal (#27971): the item's
      *    suspension is gone and its run history does not record it as
      *    `cancelled` (no entry, an unreadable store, or another status), so the
@@ -677,13 +737,17 @@ export interface AutomationResult {
      *    names the item run and the remedy, which is cancelling the parent run
      *    to end the batch, or retrying once the store is readable. A cancelled
      *    item is not refused: the map records it and goes on.
+     *    And it answers a run parked on a `subflow` node whose called run
+     *    completed with a result that is not kept for it. Nothing moves; the
+     *    remedy is cancelling the parked run.
      *  - `'INVALID_SCREEN_INPUT'` — the run is parked on a `screen` node and
      *    the submitted bag violates that screen's declared field contract: a
      *    `required` field the caller WAS asked for is missing, or a key the
-     *    screen never declared was sent (#4477). A transport maps it to
-     *    **400**. Distinct from `'INVALID_SIGNAL'`, which is about the names
-     *    the signal uses (a variable key, a branch) rather than the author's
-     *    field declarations. `visibleWhen` is evaluated against the submitted values
+     *    screen never declared was sent (#4477) — at an object-form screen any
+     *    key but its `idVariable`, at a message-only screen any key. A
+     *    transport maps it to **400**. Distinct from `'INVALID_SIGNAL'`, which
+     *    is about the names the signal uses (a variable key, a branch) rather
+     *    than what the screen declares. `visibleWhen` is evaluated against the submitted values
      *    first, so a HIDDEN field's `required` never fires — enforcing it would
      *    dead-end the run at a field the user was never shown (#3528).
      *
@@ -924,6 +988,22 @@ export interface AutomationResult {
      * run's drops, like its totals, reach the parent nowhere.
      */
     droppedFields?: DroppedFieldsEvent[];
+    /**
+     * What a {@link IAutomationService.resume} sent and the run did not take,
+     * by name and never by value: the keys of {@link ResumeSignal.variables}
+     * and {@link ResumeSignal.output}, and {@link ResumeSignal.branchLabel}.
+     *
+     * A run that waits for a called run or a `map` item that has ended takes
+     * nothing from the signal: a restored pause goes on with the result that
+     * was handed over, and one whose called run or item left none (it was
+     * cancelled, say) goes on without. The resume succeeds, so without this
+     * member the caller would read that a changed answer was stored.
+     *
+     * Set on a successful answer only, and only when the signal carried
+     * something: a member with nothing to name is absent. A caller that shows
+     * the answer to a person says that what they entered was not used.
+     */
+    unusedAnswer?: { variables?: string[]; output?: string[]; branchLabel?: string };
 }
 
 /**
@@ -962,12 +1042,81 @@ export const RESUME_AUTHORITY_SERVICE: unique symbol = Symbol.for(
  */
 export type DeciderCredential = 'session' | 'action_link' | 'api_key';
 
-/** Signal payload used to resume a paused run (ADR-0019). */
+/**
+ * Marks the check a door that serves a caller hands along with the resume
+ * signal: may this caller supply these values to the step the
+ * resume takes? The {@link ResumeSignal} member of this name says when it is
+ * asked.
+ *
+ * Symbol-keyed for the reason {@link RESUME_AUTHORITY_SERVICE} is: no JSON
+ * body produces one. Registered via `Symbol.for`, so duplicate copies of this
+ * package in one process agree on it.
+ */
+export const RESUME_SUPPLIED_ADMISSION: unique symbol = Symbol.for(
+    'objectstack.automation.resume.suppliedAdmission',
+);
+
+/**
+ * Marks the question a door that serves a caller hands along with the resume
+ * signal: is this caller an operator of runs, who may continue one that waits
+ * for its time? The {@link ResumeSignal} member of this name says when it is
+ * asked. Symbol-keyed, as {@link RESUME_SUPPLIED_ADMISSION} is.
+ */
+export const RESUME_OPERATOR_ADMISSION: unique symbol = Symbol.for(
+    'objectstack.automation.resume.operatorAdmission',
+);
+
+/**
+ * The paused step a resume takes and the values it supplies there: what
+ * {@link RESUME_SUPPLIED_ADMISSION} judges. For a run that waits for a run it
+ * called, both are the called run's own.
+ */
+export interface ResumeSuppliedStep {
+    /** The run that is parked at the step. */
+    runId: string;
+    /** The name that run's flow is held under (`PACKAGE/NAME` for a name two packages hold). */
+    flowName: string;
+    /** The definition the run executes. */
+    flow: FlowParsed;
+    /** The node the run is parked at. */
+    nodeId: string;
+    /** The screen the step shows, when it is one. */
+    screen?: ScreenSpec;
+    /** The flow variables the resume sets, by name ({@link ResumeSignal.variables}). */
+    variables: Readonly<Record<string, unknown>>;
+    /** The data the resume sends for the step, held under `<nodeId>.` ({@link ResumeSignal.output}). */
+    output: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Signal payload used to resume a paused run (ADR-0019).
+ *
+ * A caller supplies what the waiting step asks for, in data and in route:
+ * {@link variables} are the inputs the step declares, {@link branchLabel}
+ * chooses only where no condition decides, and data for the step itself goes in
+ * {@link output}. A signal the engine builds for its own continuations, and
+ * the owning service's ({@link RESUME_AUTHORITY_SERVICE}), are not judged by
+ * those two rules.
+ */
 export interface ResumeSignal {
     /**
      * Output to merge into flow variables under the suspended node's id
      * (e.g. `{ decision: 'approved' }` → `<nodeId>.decision`). Downstream
      * edges branch on it exactly as for a normally-executed node.
+     *
+     * Taken at every step: it lands under the step's own id and nowhere else,
+     * so it is where the producer of a `wait` step's event puts its data.
+     *
+     * A value in it that the flow's definition reads as a record id
+     * (`filter.id` as `<nodeId>.docId`, also where it is handed on to a called
+     * flow) names a record the caller itself can read, as such an id in
+     * {@link variables} does: the check {@link RESUME_SUPPLIED_ADMISSION}
+     * marks is asked of both.
+     *
+     * Not taken where the run waits for a called run or a `map` item that
+     * ended without a result: the run goes on with its own values.
+     * Not taken either where a restored pause holds the result which that run
+     * or item handed over: the run goes on with that result.
      */
     output?: Record<string, unknown>;
     /**
@@ -980,6 +1129,16 @@ export interface ResumeSignal {
      * nothing is applied and the run stays suspended. `'default'` also names
      * the edge marked `isDefault`. A node whose out-edges carry no label, or
      * that has none, declares no branches, and the resume goes on.
+     *
+     * Where any out-edge of the node (a `fault` edge aside) carries a
+     * condition, the conditions decide the branch: a signal that names one is
+     * refused `'INVALID_SIGNAL'`, nothing is applied and the run stays
+     * suspended.
+     *
+     * Not taken where the run waits for a called run or a `map` item that
+     * ended without a result: the run follows the way its own values lead.
+     * Not taken either where a restored pause holds the result which that run
+     * or item handed over: the run follows the way that result leads.
      */
     branchLabel?: string;
     /**
@@ -987,8 +1146,64 @@ export interface ResumeSignal {
      * inputs: `{ new_assignee: 'ada@x' }` → variable `new_assignee`). Unlike
      * {@link output} these are set under their plain names, so downstream
      * `{var}` interpolation and conditions read them directly.
+     *
+     * Only what the step asks for:
+     *  - a `screen` that declares `fields` takes those names, validated;
+     *  - an object-form `screen` takes its `idVariable`;
+     *  - every other step asks for none (a `wait`, a message-only `screen`, an
+     *    `approval`, a pausing node of your own that serves no screen).
+     *
+     * Any other name is refused before the pause is consumed, naming it:
+     * `'INVALID_SCREEN_INPUT'` at a screen, `'INVALID_SIGNAL'` elsewhere. An
+     * empty object or an absent member is fine everywhere.
+     *
+     * Not taken where the run waits for a called run or a `map` item that
+     * ended without a result: the run goes on with its own values.
+     * Not taken either where a restored pause holds the result which that run
+     * or item handed over: the run goes on with that result.
      */
     variables?: Record<string, unknown>;
+    /**
+     * The pause this signal answers, by the `correlation` the paused node gave
+     * it: an approval step's is its request's id, a `map` step's is
+     * `map:<itemRunId>`. A signal that names a pause takes only that one: when
+     * the run is paused at another, or at one with no `correlation`, the
+     * resume is refused `'RESUME_IN_PROGRESS'`, nothing is applied and the run
+     * stays suspended. The empty string names a pause that has no
+     * `correlation`. A signal without this member is judged as every other
+     * member says. A `screen` step's pause has none: an answer to a screen
+     * names it by {@link screenNodeId}.
+     */
+    correlation?: string;
+    /**
+     * The screen this signal answers, by the `ScreenSpec.nodeId` the run showed
+     * it with. The resume is taken only while the run shows that screen, as
+     * `getSuspendedScreen` answers it: for a run that waits for a run it called,
+     * the called run's. Otherwise, a step that shows no screen included, it is
+     * refused `'RESUME_IN_PROGRESS'`, nothing is applied and the run stays
+     * suspended. At a `map` step whose item is still paused the refusal is
+     * `'RESUME_CHILD_PENDING'`, as without this member, and names the item run
+     * to resume. A signal without this member is taken by whichever screen the
+     * run shows.
+     *
+     * Send it with every answer to a screen. An answer that arrives twice (a
+     * repeated click, a retry after a lost response, a second tab) is otherwise
+     * taken by the next screen: a field of the same name is filled, and a screen
+     * with no fields is confirmed by an answer that carries no values.
+     *
+     * It names a screen by its node id alone, not one showing of it. A flow that
+     * comes back to the same screen, or whose next screen has the same node id,
+     * takes the late answer there: a second call of one flow, two called flows,
+     * or a flow and the flow it calls. The screens of a flow and of the flows it
+     * calls therefore need node ids that differ. Studio names the nodes of every
+     * flow `node_1`, `node_2` and so on, so flows drawn there share ids until
+     * the author changes one.
+     *
+     * Not judged where a restored pause holds the result which the called run
+     * handed over: the run goes on with that result and takes nothing from the
+     * signal.
+     */
+    screenNodeId?: string;
     /**
      * The user whose decision this resume is the tail of — the decider of an
      * approval (approve or reject). On a `runAs: 'user'` run the nodes after
@@ -1110,9 +1325,33 @@ export interface ResumeSignal {
      * a `resumeAuthority: 'service'` node — or on one that declares no
      * authority, which is gated the same way since #5561 (#3801). See
      * {@link RESUME_AUTHORITY_SERVICE} — unforgeable from an HTTP body, and
-     * ignored entirely on nodes that declare `'any'`.
+     * ignored by that gate on nodes that declare `'any'`.
      */
     [RESUME_AUTHORITY_SERVICE]?: true;
+    /**
+     * Set by a door that serves a caller: may this caller answer the step with
+     * these values? The engine asks it of the step the resume takes, once the
+     * step itself takes the {@link variables} and before the pause is consumed,
+     * also when the signal carries no value. It refuses by throwing: the error reaches the door
+     * as thrown, nothing is applied and the run stays suspended. A run that
+     * waits for a run it called is asked nothing; the called run is, at its
+     * own step. Nor is a run that only needs to be continued
+     * ({@link IAutomationService.isSuspendedRunReadyToContinue}): no step of it
+     * takes the signal.
+     */
+    [RESUME_SUPPLIED_ADMISSION]?: (step: ResumeSuppliedStep) => Promise<void>;
+    /**
+     * Set by a door that serves a caller: is this caller an operator of runs?
+     * The engine asks it only at a step that nobody else may continue yet: a
+     * `wait` step of the timer kind before its time. Without it, or when it
+     * answers `false`, that resume is refused `'PERMISSION_DENIED'`, nothing is
+     * applied and the run stays suspended until the timer wakes it.
+     *
+     * The door's own operator override answers it (at the resume route, read
+     * access to `sys_automation_run`). Code in the host that is itself the
+     * operator answers `async () => true`.
+     */
+    [RESUME_OPERATOR_ADMISSION]?: () => Promise<boolean>;
 }
 
 /**
@@ -1121,7 +1360,7 @@ export interface ResumeSignal {
  * would leave it (`record`, the stored fields with the update's fields
  * applied). The caller reads the record; the engine reads nothing.
  *
- * Of the writer it carries the user id and tenant only. A live save also
+ * Of the writer it carries the user id, tenant and time zone only. A live save also
  * binds the writer's positions, request params and expand into the run, so a
  * start condition reading those is judged here without them, and the preview
  * can differ from the save in either direction.
@@ -1141,6 +1380,12 @@ export interface RecordUpdateStartsInput {
     userId?: string;
     /** The writer's active organization, as the trigger forwards it (`current_user.organizationId`). */
     tenantId?: string;
+    /**
+     * The writer's time zone, whose calendar `today()` in a start condition
+     * reads: the request's resolved zone, which is the one a live save's run
+     * gets (see {@link AutomationContext.timezone}). Absent is UTC.
+     */
+    timezone?: string;
 }
 
 /**
@@ -1326,6 +1571,117 @@ export interface RunListResult {
     hasMore: boolean;
 }
 
+/** A pull that started: every check ahead of the first read passed, and it now runs in the background. */
+export interface SyncRunStarted {
+    /** The pull's `sys_sync_run` row: its status, its counts and, when it failed, why. */
+    runId: string;
+}
+
+/** What {@link IAutomationService.trialConnectorSource} is asked: the door's request, and for whom. */
+export interface ConnectorSourceTrialInput extends Omit<ConnectorSourceTrialRequestParsed, 'package'> {
+    /** The package the mapping would belong to; `null` for the environment. */
+    callerPackageId: string | null;
+    /** The organization whose connection the connector uses. */
+    organizationId: string;
+    /** Who asked: named in the log line, and holds at most one waiting test per connector. */
+    requestedBy: string;
+}
+
+/** Whether this deployment runs package-authored work on a schedule. */
+export interface ScheduledWorkState {
+    enabled: boolean;
+    /** Why not, in one sentence for the operator; absent when it does. Consumers render it and never parse it. */
+    reason?: string;
+    /**
+     * `true` when the HOST turned scheduled work off for this kernel, for a
+     * reason of its own (a plan, say), and not the deployment's own switch.
+     * Then nobody starts a pull job by hand either; `reason` is the host's.
+     */
+    hostDisabled?: true;
+}
+
+/**
+ * [ADR-0153 D4] What {@link IAutomationService.purgeSyncedRows} is asked to
+ * remove: the rows one mapping wrote into one `synced` object, in one
+ * organization. `mapping` with exactly one of `package` and `withoutPackage`, or
+ * `withoutSource` alone.
+ *
+ * The rows are addressed by the `_sync_source` and `_sync_source_package`
+ * values they carry, not by the mapping's definition, so the rows of an uninstalled package's mapping can be
+ * removed too.
+ *
+ * The caller judges the grant (`setup.write`); the service removes as the
+ * system. `organizationId` is the requester's current organization, never a
+ * value the request's body carried.
+ */
+export interface SyncPurgeRequest {
+    /** The `synced` object. */
+    object: string;
+    /** The mapping's name (`_sync_source`); absent beside `withoutSource`. */
+    mapping?: string;
+    /** The package that holds the mapping, or `_env` for one the environment holds (`_sync_source_package`). */
+    package?: string;
+    /**
+     * Every row of the name with no package, whichever package's mapping wrote
+     * it. Only rows last written before `_sync_source_package` existed have none.
+     */
+    withoutPackage?: true;
+    /**
+     * Every row that names no mapping (`_sync_source` empty), so belongs to
+     * none: pulled before rows were stamped, or created by a system-context
+     * write that is no pull. The second kind does not come back with a pull.
+     */
+    withoutSource?: true;
+    /** The organization whose rows are removed; absent is refused. */
+    organizationId?: string;
+    /** Who asked, for the record. It grants nothing. */
+    userId?: string;
+}
+
+/** A job that pulls the purged mapping, and so fills the object again at its next run. */
+export interface SyncPurgeJob {
+    name: string;
+    /** The package that declares the job; absent for one no package declares. */
+    packageId?: string;
+}
+
+/** A job that writes the same records as the purged mapping, through another one. */
+export interface SyncPurgeSharingJob extends SyncPurgeJob {
+    /** The mapping it pulls. */
+    mapping: string;
+    /** The package that holds that mapping; absent for one the environment holds. */
+    mappingPackage?: string;
+}
+
+/** A purge that started: nothing refused it, and it now removes the rows in the background. */
+export interface SyncPurgeStarted {
+    /** The purge's `sys_sync_run` row: its status, `purged_count` and, when it stopped, why. */
+    runId: string;
+    object: string;
+    /** The mapping purged; `null` for the rows with no source. */
+    mapping: string | null;
+    /** Its holder as asked for: a package id, or `_env`; `null` for the rows with no package or no source. */
+    package: string | null;
+    /** Rows found to remove. */
+    rows: number;
+    /**
+     * Rows that stay: they name the mapping but no package, and no run record
+     * says which one wrote them. `withoutPackage` removes them.
+     */
+    left: number;
+    /** Rows of the object that stay because they name no mapping. `withoutSource` removes them; 0 when it was asked for. */
+    withoutSource: number;
+    jobs: SyncPurgeJob[];
+    /**
+     * [ADR-0153 D3] The enabled jobs that write the same records through
+     * another mapping. Records of theirs can be among the removed rows, and
+     * their next pull, which reads from the start, brings back those its
+     * source still sends.
+     * Absent when there is none, and when no row is removed.
+     */
+    sharedWith?: SyncPurgeSharingJob[];
+}
+
 /**
  * What {@link IAutomationService.pullConnectorSource} is asked to pull: one
  * `mapping` by name, under the caller's execution context.
@@ -1428,6 +1784,14 @@ export interface ConnectorSourcePullResultBase {
     /** Records the source answered: every page's, or every window's. */
     pulled: number;
     summary: ConnectorSourcePullSummary;
+    /**
+     * [ADR-0153 D2] Rows an EARLIER pull of the mapping refused that no pull
+     * has written since: the source is not asked for them again until they
+     * change or a full pull runs, so the run is `degraded` whatever `summary`
+     * says. `atLeast` when `rows` is a floor. Absent when none are left, and
+     * from an implementation that does not keep them.
+     */
+    openRefused?: { rows: number; atLeast: boolean };
 }
 
 /** A pull of a `connectorSource`: one declared `rest` / `openapi` connector action. */
@@ -1440,7 +1804,9 @@ export interface ConnectorSourcePullConnectorResult extends ConnectorSourcePullR
      * The incremental half, when the mapping's `connectorSource.watermark` is
      * declared: `from` is the starting point sent as `query[param]` (the
      * position the latest committed pull of the mapping stored: the highest
-     * value it wrote to `target`), `undefined` when none is stored.
+     * value it wrote to `target`, or on a date or datetime target the start of
+     * its read when that is earlier), less the stretch the mapping reads again
+     * (`rereadSeconds` / `rereadAmount`), `undefined` when none is stored.
      */
     watermark?: { field: string; target: string; param: string; from: unknown };
 }
@@ -1463,9 +1829,9 @@ export interface ConnectorSourcePullDatasourceResult extends ConnectorSourcePull
     readPath: 'builtin' | 'floored';
     /**
      * The window field, the position the read started from, and the position
-     * this run committed at a window's end (absent when the run wrote no row),
-     * each in the field's storage form: an ISO date-time, an ISO date or an
-     * integer.
+     * this run committed at a window's end (absent when the run wrote no row,
+     * or reached no position at or above the one it resumed from), each in the
+     * field's storage form: an ISO date-time, an ISO date or an integer.
      */
     watermark: { field: string; from: string | number; committed?: string | number };
 }
@@ -1810,9 +2176,9 @@ export interface FlowDryRunReadStep extends FlowDryRunStepBase {
  *    named user. `'allowed'` says that check admits the write, never that the
  *    write would succeed.
  *  - `'not_judged'`: every delete (the check has no delete arm), and every
- *    write when no object-level check is installed. `canWriteObject` is a
- *    method of `@objectstack/plugin-security`'s service, not of
- *    `ISecurityService`, so a kernel without that plugin has none. ⛔
+ *    write when no object-level check is installed. `canWriteObject` is an
+ *    optional member of `ISecurityService`, so a kernel with no `security`
+ *    service has none, and neither has one whose service omits it. ⛔
  *    `'not_judged'` never means allowed.
  *
  * Never reported, for any operation, whatever the answer: the refusals that
@@ -1833,13 +2199,22 @@ export interface FlowDryRunWriteStep extends FlowDryRunStepBase {
     /**
      * The rows the write targets. For an update or a delete, the live rows (or
      * placeholder ids) it would change, as the named user's scope reads them.
-     * For a create, the one placeholder id the run binds to the new row.
+     * For a create, the one placeholder id the run binds to the new row, or
+     * for a `create_record` with a `collection` one per item, in item order.
      */
     recordIds: string[];
     /**
-     * The field values as the node computed them; absent for a delete.
+     * The field values as the node computed them; absent for a delete, and for
+     * a `create_record` with a `collection`, whose values are in {@link rows}.
      */
     values?: Record<string, unknown>;
+    /**
+     * A `create_record` with a `collection`: the field values of each record,
+     * in the order of `recordIds`, the first 200. Absent on every other write.
+     */
+    rows?: Record<string, unknown>[];
+    /** `true` when the step makes more records than `rows` shows. */
+    rowsTruncated?: true;
     /** The named user's permission for this write, as far as a dry run judges it. */
     permission: FlowDryRunWritePermission;
 }
@@ -2029,8 +2404,9 @@ export interface IAutomationService {
      *  - A definition {@link registerFlow} would refuse under the definition's
      *    own `name`: throws what {@link registerFlow} throws for it. Nothing is
      *    registered.
-     *  - A `tenantId` naming an organization the named user is not a member
-     *    of, then admission: `status: 'refused'`, `PERMISSION_DENIED` in
+     *  - The named user's grants, needed but not readable (Admission, below),
+     *    then a `tenantId` naming an organization the named user is not a
+     *    member of, then admission: `status: 'refused'`, `PERMISSION_DENIED` in
      *    `refusal`, and no steps.
      *  - Then the start condition. A start node whose `condition` does not hold
      *    for the supplied `record` / `previous` answers
@@ -2103,8 +2479,16 @@ export interface IAutomationService {
      *    run starts with no action in hand, so no AI opt-in stands.
      *  - A named user missing any capability the definition's
      *    `requiredPermissions` names is refused.
-     *  - Each refusal is `code: 'PERMISSION_DENIED'` with the message the
+     *  - Each refusal above is `code: 'PERMISSION_DENIED'` with the message the
      *    by-name start answers for the same rule.
+     *  - When the call needs the named user's grants (`options.tenantId`, a
+     *    definition declaring `runAs: 'system'`, or one naming
+     *    `requiredPermissions`) and they could not be read, none of those
+     *    questions can be judged, so the dry run is refused under the same
+     *    `PERMISSION_DENIED` code with one message in all three cases, "The
+     *    named user's grants could not be read, so the dry run did not
+     *    start.", and never with a missing capability or membership as the
+     *    reason.
      *
      * **Writes: simulated, never made.**
      *  - `create_record`, `update_record` and `delete_record` write nothing, and
@@ -2317,6 +2701,36 @@ export interface IAutomationService {
     getRun?(runId: string): Promise<ExecutionLog | null>;
 
     /**
+     * {@link listRunsPage} and {@link getRun} for a reader who is served the
+     * runs of exactly `organizations`. A `null` in the list stands for the runs
+     * that name no organization; without it, those are not served.
+     *
+     * Who reads a flow's runs is a member of their organization (ADR-0093
+     * D8.1), and where the organization wall stands on the active organization
+     * (`isolated`), of that one. A door that serves runs to a person reads them
+     * here, with the organizations the caller is served. The organization of a
+     * run is the one it is stored under, as {@link suspendedRunOrganization}
+     * answers it.
+     *
+     * An implementation keeps three things:
+     *  - The window is taken after the narrowing: a page holds `limit` runs
+     *    where the reader has that many, and `hasMore` speaks of the runs this
+     *    reader may be served and of no others.
+     *  - `getRun` answers `null` for a run outside `organizations`, as for an
+     *    unknown id, and for a run whose organization it cannot tell.
+     *  - An empty list serves nothing.
+     *
+     * **Optional, and its absence refuses.** A door cannot hand its caller's
+     * organizations to a service that omits this member, so with such a service
+     * the run reads are served to the system and a platform administrator
+     * alone. In-process callers that act for no reader use {@link listRunsPage}
+     * and {@link getRun}, which are not narrowed.
+     */
+    runReadsWithin?(
+        organizations: ReadonlyArray<string | null>,
+    ): Required<Pick<IAutomationService, 'listRunsPage' | 'getRun'>>;
+
+    /**
      * Get the action descriptors published by registered node executors
      * (ADR-0018). Backs flow validation and the designer palette. Plugins
      * that register an executor with a descriptor extend this set, so the
@@ -2367,12 +2781,78 @@ export interface IAutomationService {
      * pull keeping the windows it read to their end. A pull whose rows the
      * import runner refused RESOLVES, and says so in `summary.errors`.
      *
+     * One run of a mapping goes on at a time in an organization ([ADR-0153 D2]).
+     * While another pull of it does, or a purge of its rows, this one rejects
+     * before it reads anything: `RESOURCE_CONFLICT`, 409, `reason`
+     * `'pull_running'` or `'sync_purge_running'`, with the `sys_sync_run` id of
+     * the run in the way as `runId` where its row is known. Nothing failed: a
+     * scheduled caller skips, and one a person waits on names that run.
+     *
      * Optional for the reason {@link getConnectorDescriptors} is: a connector
      * registry is a capability of the flow-engine implementation, not of every
      * automation slot. A caller that finds it absent reports that nothing can
      * pull, rather than calling.
      */
     pullConnectorSource?(request: ConnectorSourcePullRequest): Promise<ConnectorSourcePullResult>;
+
+    /**
+     * Start {@link pullConnectorSource} and answer once nothing ahead of the
+     * first read of the source can refuse it; the pull goes on in the
+     * background and its `sys_sync_run` row says how it ends. Rejects as
+     * `pullConnectorSource` does, `409 RESOURCE_CONFLICT` included when a pull
+     * or a purge of the mapping is running, and with `503 SERVICE_UNAVAILABLE`
+     * where no run record is served, or while the server stops: there would be
+     * no run to answer with. `requestedBy` is who asked, for the record; it
+     * grants nothing.
+     *
+     * Optional: absent on an implementation that serves no pull.
+     */
+    startConnectorSourcePull?(request: ConnectorSourcePullRequest & { requestedBy?: string }): Promise<SyncRunStarted>;
+
+    /**
+     * Read the first page of a connector source once, and try its second, for
+     * a builder who has not saved a mapping yet. Only a read is sent: `GET` on
+     * a `rest` connector, an action whose `effect` is `'read'` on an `openapi`
+     * one. No record is written, no `sys_sync_run` row, no read position and no
+     * lease; one log line says who asked for what.
+     *
+     * Resolves whenever the source was asked, whatever it answered
+     * (`outcome`). Rejects, with an ADR-0112 `code` + `status` and a `reason`,
+     * only when it was not: a connector the package does not reach or that a
+     * pull could not read, an action that is not a read, an input the action
+     * refuses, or a test of the same connector by the same person that is still
+     * waiting (`409`, `'trial_running'`).
+     *
+     * Optional: absent on an implementation that serves no pull.
+     */
+    trialConnectorSource?(request: ConnectorSourceTrialInput): Promise<ConnectorSourceTrialReport>;
+
+    /**
+     * Whether this deployment runs package-authored scheduled work, read now
+     * from the policy the engine binds time-triggered flows by. A surface that
+     * creates scheduled work says it before the person saves.
+     *
+     * Optional: absent on an implementation that cannot say.
+     */
+    getScheduledWorkState?(): ScheduledWorkState;
+
+    /**
+     * [ADR-0153 D4] Remove the rows one mapping wrote into a `synced` object,
+     * in one organization, for good: no recycle bin holds a copy. Drops the
+     * read position of every mapping that fills the object there, so the next
+     * pull of each reads from the start.
+     *
+     * Answers once nothing can refuse the start; the rows are then removed in
+     * the background, and the `sys_sync_run` row named by `runId` says how it
+     * goes. Rejects with an ADR-0112 `code` + `status` and removes nothing
+     * when the object is not a `synced` one, when a pull of the mapping or
+     * another purge of it is open, or when a record still references a row
+     * under `deleteBehavior: 'restrict'` (`409 DELETE_RESTRICTED`, the rows
+     * named).
+     *
+     * Optional: absent on an implementation with no purge.
+     */
+    purgeSyncedRows?(request: SyncPurgeRequest): Promise<SyncPurgeStarted>;
 
     /**
      * Every `credentialRef` an installed package's declarative connector
@@ -2545,6 +3025,11 @@ export interface IAutomationService {
      * the one-line declaration that lifts it, so this is recoverable by the
      * plugin author rather than only by the platform.
      *
+     * **A `wait` step of the timer kind ends when its time comes.** Before
+     * that a resume is refused with the same code, and the message says until
+     * when the run waits, unless `signal` carries
+     * {@link RESUME_OPERATOR_ADMISSION} and it answers `true`.
+     *
      * @param runId - The paused run's id
      * @param signal - Optional output to merge and/or branch label to follow
      * @returns The result of continuing the run (may itself be `'paused'` again)
@@ -2572,10 +3057,60 @@ export interface IAutomationService {
      * reason; a synchronous reading of this method can only ever answer for the
      * current process lifetime.
      *
-     * A run that does not exist, is no longer suspended, or paused at a
-     * non-screen node still resolves to `null`.
+     * A run that waits at a `subflow` node for a run it called answers the
+     * screen THAT run is paused at, and so on down the calls; `null` while the
+     * called run waits on anything else, such as an approval, though the
+     * calling run is still suspended. When the called run has no pause to read
+     * (it was cancelled, or is being resumed), the answer is the screen the
+     * call first paused at, if it was one.
+     *
+     * A run whose restored pause holds the result the called run handed over
+     * answers `null`: it reads no form again. {@link isSuspendedRunReadyToContinue}
+     * tells it from a run that waits on something other than a screen.
+     *
+     * A run that does not exist, is no longer suspended, or is paused at any
+     * other non-screen node resolves to `null`.
      */
     getSuspendedScreen?(runId: string): Promise<ScreenSpec | null>;
+
+    /**
+     * Whether a paused run waits for nothing more and only needs a
+     * {@link resume} that carries nothing: its pause was restored, and it holds
+     * the result which the run or the `map` item it waited for handed over. A
+     * run that waits for such a run, down any number of `subflow` calls, is
+     * ready as well. Anything sent with the resume is not taken, and is named
+     * on {@link AutomationResult.unusedAnswer}.
+     *
+     * With `screenNodeId`, also whether that is the screen the call first
+     * paused at (`ScreenSpec.nodeId`), which such a run showed before. A door
+     * that holds an answer to the screen it was given on asks this. A `map`
+     * item's screen is never the run's own, so there it is `false`.
+     *
+     * `false` for every other paused run, and when no run is suspended under
+     * `runId`. Read-only and durable, like {@link getSuspendedScreen}; a store
+     * that cannot be read throws.
+     */
+    isSuspendedRunReadyToContinue?(runId: string, screenNodeId?: string): Promise<boolean>;
+
+    /**
+     * The organization a paused run belongs to: the one it is stored under.
+     * `organizationId` is `null` for a run that names none, and the answer is
+     * `null` when no run is suspended under `runId`. Read-only and durable,
+     * like {@link getSuspendedScreen}; a store that cannot be read throws.
+     *
+     * Who continues a run of an organization, or reads the screen it waits on,
+     * is a current member of it (ADR-0093 D8.1). The doors that resume a run
+     * on a caller's request, or serve its screen, read the run's side of that
+     * rule here.
+     *
+     * **Optional, and its absence refuses.** A door cannot judge a run whose
+     * organization it cannot read, so with a service that omits this member
+     * it admits only a caller the rule does not bound: the system, a platform
+     * administrator, or a context built in process that carries no membership
+     * set. Every person a door authenticates carries one, so every other
+     * person is refused, and the server log names the missing member.
+     */
+    suspendedRunOrganization?(runId: string): Promise<{ organizationId: string | null } | null>;
 
     /**
      * **Operator verb — end a suspended run** (ADR-0044's run-cancel
@@ -2653,7 +3188,10 @@ export interface IAutomationService {
      *    screen — and nothing else; ⚠️ the resume signal is NOT replayed (the
      *    continuation must be re-issued through {@link resume}, through the
      *    same authority gate as any other), and ⚠️ the failed attempt is NOT
-     *    undone — this re-arms a pause, it does not roll a transaction back;
+     *    undone — this re-arms a pause, it does not roll a transaction back. A
+     *    pause that waited for a called run or a batch item goes back with the
+     *    result that run handed over: resume it with nothing, and the run goes
+     *    on with that result, not with what the resume carries;
      *  - it does not resume: it re-arms the pause and stops;
      *  - it is idempotent by construction: a suspension is keyed by run id,
      *    so a second restore finds one live and is refused (`RUN_SUSPENDED`),

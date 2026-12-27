@@ -171,6 +171,30 @@ describe('[#41802] S23: who really loses what', () => {
     expect(screen.queryByTestId('access-impact-truncated')).toBeNull();
   });
 
+  it('what reaches a person\'s own records only is said apart from the other verbs', async () => {
+    const people = [
+      person({
+        userId: 'u1',
+        name: '王磊',
+        gained: { ...empty, objects: ['crm_account', 'crm_lead'].map((object) => ({ object, cells: ['allowDeleteOwn', 'allowEdit', 'allowRead', 'allowRestoreOwnDeleted'] })) },
+      }),
+      person({ userId: 'u2', name: '陈静', lost: { ...empty, objects: [{ object: 'crm_lead', cells: ['allowDeleteOwn'] }] } }),
+    ];
+    await draw(answer({ people }));
+    expect(lines()).toEqual([
+      '王磊 —— 将能查看、编辑客户、线索；删除自己负责的客户、线索（连同明细）；恢复自己删除的客户、线索。',
+      '陈静 —— 将不能删除自己负责的线索（连同明细）。',
+    ]);
+    cleanup();
+    held.locale = 'en-US';
+    const english: Record<string, string> = { crm_account: 'Account', crm_lead: 'Lead' };
+    await draw(answer({ people }), { labels: { object: (n) => english[n] ?? n } });
+    expect(lines()).toEqual([
+      '王磊 — will be able to view, edit Account, Lead; delete Account, Lead records they own (line items included); restore Account, Lead records they deleted.',
+      '陈静 — will no longer be able to delete Lead records they own (line items included).',
+    ]);
+  });
+
   it('S24, both directions: a field one person loses, one keeps through the other set, and one gains over the set that hides it', async () => {
     await draw(
       answer({
@@ -336,6 +360,48 @@ describe('[#41802] the linkage notices, one sentence per code', () => {
       .toHaveTextContent('Of the 2 people who change, 1 keeps some or all of what this takes away through another source.');
     expect(screen.getByTestId('access-impact-unchanged-kept'))
       .toHaveTextContent('Of the 1 person with no change, 1 still holds what this takes away, because another source gives it.');
+  });
+
+  // objectstack#44018 — the position gets a set that gives several objects different operations.
+  it.each([
+    ['zh-CN', '李娜 —— 将能查看、新建、编辑 Expense Line、发票；新建、编辑报销单；看到应用「Showcase」。'],
+    ['en', '李娜 — will be able to view, create, edit Expense Line, 发票; create, edit 报销单; see the apps "Showcase".'],
+  ])('groups of objects stand apart from the items in them, and a Latin name from the word before it (%s)', async (locale, text) => {
+    held.locale = locale;
+    const names: Record<string, string> = { expense_line: 'Expense Line', invoice: '发票', expense: '报销单' };
+    const all = ['allowRead', 'allowCreate', 'allowEdit'];
+    await draw(answer({
+      people: [person({
+        userId: 'u_li', name: '李娜',
+        gained: {
+          ...empty,
+          objects: [
+            { object: 'expense_line', cells: all },
+            { object: 'invoice', cells: all },
+            { object: 'expense', cells: ['allowCreate', 'allowEdit'] },
+          ],
+          apps: [{ app: 'showcase_app', from: null, to: 'visible' }],
+        },
+      })],
+    }), { labels: { ...labels, object: (n) => names[n] ?? n } });
+    expect(lines()[0]).toBe(text);
+  });
+
+  it('a default visibility change never says a permission was taken away; the person\'s own line says what still shows the records', async () => {
+    await draw(answer({
+      change: { kind: 'sharing_model', target: 'crm_opportunity' },
+      total: 0,
+      counts: { holders: 1, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 },
+      people: [person({
+        userId: 'u_admin', name: '管理员', changed: false,
+        remaining: [{
+          permissionSet: 'crm_sales_user', source: { kind: 'direct' },
+          objects: [{ object: 'crm_opportunity', cells: ['viewAllRecords'] }], fields: [], apps: [], systemPermissions: [],
+        }],
+      })],
+    }));
+    expect(lines()[0]).toBe('管理员 —— 没有变化。仍能查看全部商机，来自个人例外的「CRM 销售用户」。');
+    expect(screen.queryByTestId('access-impact-unchanged-kept')).toBeNull();
   });
 
   it('each keeper sentence is hidden when its count is 0', async () => {

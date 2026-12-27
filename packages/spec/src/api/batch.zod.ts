@@ -2,7 +2,7 @@
 
 import { z } from 'zod';
 import { ApiErrorSchema, BaseResponseSchema, RecordDataSchema } from './contract.zod';
-import { DroppedFieldsEventSchema } from '../data/data-engine.zod';
+import { DroppedFieldsEventSchema, ValidationAdvisoryEventSchema } from '../data/data-engine.zod';
 import { retiredKey } from '../shared/retired-key';
 
 /**
@@ -42,6 +42,20 @@ export type BatchOperationType = z.input<typeof BatchOperationType>;
 // Batch Request Schemas
 // ==========================================
 
+// [#43693] The single-record door's optimistic lock, per row: the same key,
+// token and comparison as `UpdateDataRequestSchema.expectedVersion`. Without it
+// the two per-object doors dropped the key and wrote the row, answering
+// success to a caller who had asked for the write to be guarded.
+const ROW_VERSION_DESCRIPTION =
+  'The optimistic concurrency token of this row\'s record (typically the `updated_at` value the client read), '
+  + 'the same token `expectedVersion` / `If-Match` carries on the single-record door, compared the same way and '
+  + 'in the write itself. It is judged when the row is reached, so it also conflicts with a write an earlier row '
+  + 'of the same request made to that record. A token that does not match fails the row with `errors[0].code` '
+  + 'CONCURRENT_UPDATE (`httpStatus` 409, the version it met in `details.currentVersion` where it is known) and '
+  + 'the record is not written; the other rows follow `options.atomic` and `options.continueOnError` as for any '
+  + 'failed row. An empty or blank token, or a value that is not a string (a JSON null included), is refused 400 before '
+  + 'any row runs. ';
+
 /**
  * Batch Record Schema
  * Individual record in a batch operation
@@ -64,6 +78,10 @@ export const BatchRecordSchema = lazySchema(() => z.object({
     + '[\'erp_ref\']` beside `operation: \'upsert\'`, with each row carrying that field\'s value in its '
     + '`data`.',
   ),
+  expectedVersion: z.string().optional().describe(
+    ROW_VERSION_DESCRIPTION
+    + 'On an upsert it is compared when the row matches a record; a row that matches none is created, with '
+    + 'nothing to compare. A create ignores the token, an empty one included, but a value that is not a string is refused there too. Optional: omit to write without the check.'),
 }));
 
 export type BatchRecord = z.input<typeof BatchRecordSchema>;
@@ -89,7 +107,9 @@ export const BatchOptionsSchema = lazySchema(() => z.object({
     + 'carries `errors[0].code` ROLLED_BACK (written, then undone), the causal row its own error, and rows '
     + 'never reached NOT_ATTEMPTED. A runtime that cannot roll back REFUSES the request '
     + '(501 NOT_IMPLEMENTED) rather than silently degrading to best-effort — probe '
-    + '`capabilities.transactionalBatch` on /discovery first. Takes precedence over continueOnError. '
+    + '`capabilities.transactionalBatch` on /discovery first. On a database that has only short transactions '
+    + '(remote Turso) that answer holds for `POST /data/{object}/batch` and `POST /batch`; `updateMany` and '
+    + '`deleteMany` still refuse atomic there. Takes precedence over continueOnError. '
     + 'Default false: sequential best-effort.'),
   returnRecords: z.boolean().optional().default(false).describe('If true, return full record data in response'),
   continueOnError: z.boolean().optional().default(false).describe(
@@ -158,7 +178,7 @@ export type MatchFields = z.input<typeof MatchFieldsSchema>;
 export const BatchUpdateRequestSchema = lazySchema(() => z.object({
   operation: BatchOperationType.describe('Type of batch operation'),
   // [#3939] No `.max()` here: the batch-size cap is
-  // `RestServerConfig.batch.maxBatchSize` (1..1000, default 200), enforced at
+  // `RestServerConfig.batch.maxBatchSize` (1..1000, default 501), enforced at
   // the route so one place decides it. A hardcoded bound in the spec was a
   // second source of truth that never matched — it said 200 while the routes
   // enforced nothing at all. `.min(1)` is gone too: an empty batch is a no-op
@@ -267,6 +287,8 @@ export type BatchUpdateRequestParsed = z.infer<typeof BatchUpdateRequestSchema>;
 export const UpdateManyRecordSchema = lazySchema(() => z.object({
   id: z.string().describe('Record ID'),
   data: RecordDataSchema.describe('Fields to update'),
+  expectedVersion: z.string().optional().describe(
+    ROW_VERSION_DESCRIPTION + 'Optional: omit to write without the check.'),
 }));
 
 export type UpdateManyRecord = z.input<typeof UpdateManyRecordSchema>;
@@ -462,10 +484,11 @@ export const CrossObjectBatchOperationSchema = lazySchema(() => z.object({
   // The single-record door's optimistic lock, per operation: the same key and
   // the same token as `UpdateDataRequestSchema.expectedVersion` /
   // `DeleteDataRequestSchema.expectedVersion` (the `If-Match` header on
-  // `PATCH` / `DELETE /data/:object/:id`), compared the same way. Unlike that
-  // door, whose comparison is part of the write itself, the batch judges every
-  // token in a read before its first write, so simultaneous batches holding one
-  // version are not serialised against each other. Without it this door wrote every update unconditionally, so a stale save
+  // `PATCH` / `DELETE /data/:object/:id`), compared the same way. The batch
+  // locks every record it judges that the caller can read until it commits, so
+  // of simultaneous batches holding one version one commits, as one of
+  // simultaneous single writes does.
+  // Without it this door wrote every update unconditionally, so a stale save
   // of a form with child rows (the console's master-detail form saves here)
   // replaced a newer one and answered 200.
   expectedVersion: z.string().optional().describe(
@@ -473,10 +496,10 @@ export const CrossObjectBatchOperationSchema = lazySchema(() => z.object({
     + '(typically the `updated_at` value the client read), the same token `expectedVersion` / `If-Match` '
     + 'carries on the single-record door, compared the same way. Every token of the batch is judged '
     + 'before the first operation runs, against the record as it stood when the batch began, so a write of '
-    + 'this batch that moves a later operation\'s record is never a conflict. Unlike the single-record door, '
-    + 'whose comparison is part of the write itself, this check is a read made before the first write: '
-    + 'concurrent batches holding the same version are not serialised against each other, and both may pass. '
-    + 'A token that does not match '
+    + 'this batch that moves a later operation\'s record is never a conflict. Each of those records '
+    + 'that the caller can read is locked from that check until the batch commits, so of concurrent batches '
+    + 'holding the same version one commits and the others are refused; on a database without row locks (the in-memory and MongoDB '
+    + 'drivers) the check is only a read before the write, and both may commit. A token that does not match '
     + 'answers 409 CONCURRENT_UPDATE with `currentVersion` and `currentRecord` (the record as the caller '
     + 'reads it) and `failedOperation` naming this operation, and nothing in the batch is written. An empty '
     + 'or blank token is refused 400 VALIDATION_FAILED, not treated as omitted, and so is a token on an '
@@ -541,6 +564,38 @@ export const CrossObjectBatchDroppedFieldsSchema = lazySchema(() => DroppedField
 export type CrossObjectBatchDroppedFields = z.input<typeof CrossObjectBatchDroppedFieldsSchema>;
 
 /**
+ * The save notice of one operation of a cross-object batch, tagged with the
+ * operation it belongs to. It is what the single-record create and update
+ * answer as `notice` (`CreateDataResponseSchema.notice`), and it rides a
+ * parallel top-level list for the reason
+ * {@link CrossObjectBatchDroppedFieldsSchema} gives: a `results` entry is the
+ * bare record, which may have a field named `notice` of its own.
+ */
+export const CrossObjectBatchNoticeSchema = lazySchema(() => z.object({
+  index: z.number().int().min(0).describe('Index of the operation in the request `operations` array'),
+  notice: z.string().min(1).describe(
+    'The author-written message telling the person who made the write what the save set in motion, ' +
+    'as the single-record create and update answer it'
+  ),
+}).describe('The save notice of one cross-object batch operation, plus the operation index'));
+
+export type CrossObjectBatchNotice = z.input<typeof CrossObjectBatchNoticeSchema>;
+
+/**
+ * One advisory validation-rule hit of a cross-object batch, tagged with the
+ * operation it belongs to: an entry of what the single-record create and update
+ * answer as `warnings` (`CreateDataResponseSchema.warnings`), on a parallel
+ * top-level list for the reason {@link CrossObjectBatchDroppedFieldsSchema}
+ * gives. It extends the engine's own event, which is also what those answers
+ * carry, so every member here is a member of `ValidateDataIssueSchema`.
+ */
+export const CrossObjectBatchWarningSchema = lazySchema(() => ValidationAdvisoryEventSchema.extend({
+  index: z.number().int().min(0).describe('Index of the operation in the request `operations` array'),
+}).describe('An advisory validation-rule hit of one cross-object batch operation, plus the operation index'));
+
+export type CrossObjectBatchWarning = z.input<typeof CrossObjectBatchWarningSchema>;
+
+/**
  * Response for the cross-object transactional batch — one result per operation,
  * index-aligned with the request `operations` (create/update echo the record,
  * delete echoes the driver's delete result).
@@ -556,6 +611,21 @@ export const CrossObjectBatchResponseSchema = lazySchema(() => z.object({
     'landed. Each event carries the `index` of its operation. Present ONLY when ≥1 field was ' +
     'dropped; the batch still committed without them (results/success semantics unchanged). ' +
     'Optional — omit-when-empty keeps the shape backward-compatible.'
+  ),
+  warnings: z.array(CrossObjectBatchWarningSchema).optional().describe(
+    'The advisory validation-rule hits of this batch, in operation order: each `severity: \'warning\'` or ' +
+    '`\'info\'` rule whose verdict on the written record of a create or an update was "violated", a ' +
+    'parent\'s and a child\'s alike, with the rule\'s author-written `message`. Advisory rules never ' +
+    'block, so the batch committed; these are for the person who made it. Present ONLY when ≥1 advisory ' +
+    'rule hit. A refused batch answers its error, never `warnings`, and the answer to a repeated ' +
+    '`Idempotency-Key` carries none.'
+  ),
+  notices: z.array(CrossObjectBatchNoticeSchema).optional().describe(
+    'The save notices of this batch, in operation order: at most one per create or update, a ' +
+    'parent\'s and a child\'s alike, set by a hook on that write (`ctx.notice(message)`) or by a ' +
+    '`save_notice` node of a flow it triggered. Info severity: an outcome, never a problem. Present ' +
+    'ONLY when ≥1 operation set one. A refused batch answers its error, never a notice, and the ' +
+    'answer to a repeated `Idempotency-Key` carries none. Response-only: never stored on a record.'
   ),
 }));
 

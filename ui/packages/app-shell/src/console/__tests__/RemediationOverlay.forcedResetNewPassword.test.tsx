@@ -78,14 +78,35 @@ describe('RemediationOverlay — a forced reset asks for a new password', () => 
   it('sends a different new password on to the server', async () => {
     renderWith(FORCED, 'en');
     submit('Temp0rary!Issued', 'Ch0sen!ByThe-User', EN);
-    await vi.waitFor(() => expect(changePassword).toHaveBeenCalledWith('Temp0rary!Issued', 'Ch0sen!ByThe-User'));
+    await vi.waitFor(() => expect(changePassword).toHaveBeenCalledWith('Temp0rary!Issued', 'Ch0sen!ByThe-User', { revokeOtherSessions: true }));
     expect(screen.queryByText('Choose a new password that is different from your temporary password.')).toBeNull();
   });
 
   it('leaves an expiry to the server: the same password is sent on', async () => {
     renderWith({ code: 'PASSWORD_EXPIRED', message: '' }, 'en');
     submit('Same!Passw0rd-1', 'Same!Passw0rd-1', EN_EXPIRED);
-    await vi.waitFor(() => expect(changePassword).toHaveBeenCalledWith('Same!Passw0rd-1', 'Same!Passw0rd-1'));
+    await vi.waitFor(() => expect(changePassword).toHaveBeenCalledWith('Same!Passw0rd-1', 'Same!Passw0rd-1', { revokeOtherSessions: true }));
     expect(screen.queryByText('Choose a new password that is different from your temporary password.')).toBeNull();
+  });
+});
+
+describe('RemediationOverlay — the change ends the other sessions unless the person keeps them', () => {
+  it.each([
+    ['a forced reset', FORCED, EN],
+    ['an expiry', { code: 'PASSWORD_EXPIRED', message: '' }, EN_EXPIRED],
+  ] as const)('%s: ended by default, kept when the box is cleared', async (_label, posture, labels) => {
+    renderWith(posture, 'en');
+    const box = screen.getByRole('checkbox', { name: 'Sign out other devices' });
+    expect(box.getAttribute('aria-checked')).toBe('true');
+    submit('Temp0rary!Issued', 'Ch0sen!ByThe-User', labels);
+    await vi.waitFor(() =>
+      expect(changePassword).toHaveBeenLastCalledWith('Temp0rary!Issued', 'Ch0sen!ByThe-User', { revokeOtherSessions: true }));
+    cleanup();
+
+    renderWith(posture, 'en');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Sign out other devices' }));
+    submit('Temp0rary!Issued', 'Ch0sen!ByThe-User', labels);
+    await vi.waitFor(() =>
+      expect(changePassword).toHaveBeenLastCalledWith('Temp0rary!Issued', 'Ch0sen!ByThe-User', { revokeOtherSessions: false }));
   });
 });

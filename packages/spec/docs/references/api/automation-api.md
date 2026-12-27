@@ -46,6 +46,7 @@ POST   /api/v1/automation/:name/clone          — Copy a flow, switched off, in
 GET    /api/v1/automation/:name/runs           — List execution runs
 GET    /api/v1/automation/:name/runs/:runId    — Get single execution run
 POST   /api/v1/automation/_record-starts       — Flows a proposed record update would start
+POST   /api/v1/automation/_source-trial        — Test one read of a connector source
 ```
 
 > **Source:** `packages/spec/src/api/automation-api.zod.ts`
@@ -53,8 +54,8 @@ POST   /api/v1/automation/_record-starts       — Flows a proposed record updat
 ## TypeScript Usage
 
 ```typescript
-import { AutomationApiErrorCode, AutomationFlowPathParamsSchema, AutomationRunPathParamsSchema, CloneFlowRequestSchema, CloneFlowResponseSchema, DeleteFlowRequestSchema, DeleteFlowResponseSchema, FlowFailureDetailsSchema, FlowInnerRefusalSchema, GetFlowRequestSchema, GetFlowResponseSchema, GetRunRequestSchema, GetRunResponseSchema, ListRunsRequestSchema, ListRunsResponseSchema, RecordUpdateStartSchema, RecordUpdateStartsRequestSchema, RecordUpdateStartsResponseSchema, ResumeFailureDetailsSchema, ToggleFlowRequestSchema, ToggleFlowResponseSchema, TriggerFlowRequestSchema, TriggerFlowResponseSchema, UpdateFlowRequestSchema, UpdateFlowResponseSchema } from '@objectstack/spec/api';
-import type { AutomationApiErrorCode, AutomationFlowPathParams, AutomationRunPathParams, CloneFlowRequest, CloneFlowResponse, DeleteFlowRequest, DeleteFlowResponse, FlowFailureDetails, FlowInnerRefusal, GetFlowRequest, GetFlowResponse, GetRunRequest, GetRunResponse, ListRunsRequest, ListRunsResponse, RecordUpdateStart, RecordUpdateStartsRequest, RecordUpdateStartsResponse, ResumeFailureDetails, ToggleFlowRequest, ToggleFlowResponse, TriggerFlowRequest, TriggerFlowResponse, UpdateFlowRequest, UpdateFlowResponse } from '@objectstack/spec/api';
+import { AutomationApiErrorCode, AutomationFlowPathParamsSchema, AutomationRunPathParamsSchema, CloneFlowRequestSchema, CloneFlowResponseSchema, ConnectorSourceTrialReportSchema, ConnectorSourceTrialRequestSchema, ConnectorSourceTrialResponseSchema, DeleteFlowRequestSchema, DeleteFlowResponseSchema, FlowFailureDetailsSchema, FlowInnerRefusalSchema, GetFlowRequestSchema, GetFlowResponseSchema, GetRunRequestSchema, GetRunResponseSchema, ListRunsRequestSchema, ListRunsResponseSchema, PurgeSyncedRowsRequestSchema, PurgeSyncedRowsResponseSchema, RecordUpdateStartSchema, RecordUpdateStartsRequestSchema, RecordUpdateStartsResponseSchema, ResumeFailureDetailsSchema, RunPullJobRequestSchema, RunPullJobResponseSchema, ToggleFlowRequestSchema, ToggleFlowResponseSchema, TriggerFlowRequestSchema, TriggerFlowResponseSchema, UpdateFlowRequestSchema, UpdateFlowResponseSchema } from '@objectstack/spec/api';
+import type { AutomationApiErrorCode, AutomationFlowPathParams, AutomationRunPathParams, CloneFlowRequest, CloneFlowResponse, ConnectorSourceTrialReport, ConnectorSourceTrialRequest, ConnectorSourceTrialResponse, DeleteFlowRequest, DeleteFlowResponse, FlowFailureDetails, FlowInnerRefusal, GetFlowRequest, GetFlowResponse, GetRunRequest, GetRunResponse, ListRunsRequest, ListRunsResponse, PurgeSyncedRowsRequest, PurgeSyncedRowsResponse, RecordUpdateStart, RecordUpdateStartsRequest, RecordUpdateStartsResponse, ResumeFailureDetails, RunPullJobRequest, RunPullJobResponse, ToggleFlowRequest, ToggleFlowResponse, TriggerFlowRequest, TriggerFlowResponse, UpdateFlowRequest, UpdateFlowResponse } from '@objectstack/spec/api';
 
 // Validate data
 const result = AutomationApiErrorCode.parse(data);
@@ -136,6 +137,9 @@ const result = AutomationApiErrorCode.parse(data);
 | **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
 | **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
 | **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **retryable** | `boolean` | optional | Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed |
+| **retryStrategy** | `Enum<'no_retry' \| 'retry_immediate' \| 'retry_backoff' \| 'retry_after'>` | optional | Recommended retry strategy |
+| **retryAfterSeconds** | `integer` | optional | Whole seconds to wait before sending the request again; the Retry-After response header carries the same number |
 | **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
 | **details** | `any` | optional | Additional error context (e.g. field validation errors) |
 | **requestId** | `string` | optional | Request ID for tracking |
@@ -157,6 +161,163 @@ const result = AutomationApiErrorCode.parse(data);
 | **packageId** | `string` | ✅ | The package the copy landed in: the one the request named, else the source's paired customization package `<base>.custom`. |
 | **notice** | `string` | ✅ | One line for the administrator, in the server's words: the copy is switched off until someone switches it on, and its references are not re-pointed. |
 | **noticeCode** | `string` | optional | A stable code naming the `notice` sentence beside it, so a client can show that sentence in its own language: a client maps a code it knows to its own translated sentence, and falls back to `notice` verbatim for a code it does not know or when this key is absent (an older server sends none). The values are the server's; `notice` stays the English fallback. |
+
+
+---
+
+## ConnectorSourceTrialReport
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **outcome** | `Enum<'records' \| 'no_records' \| 'no_list' \| 'not_json' \| 'unauthorized' \| 'not_found' \| 'rejected' \| 'rate_limited' \| 'source_error' \| 'unreachable' \| 'timed_out'>` | ✅ | How the first page went. `records`: read. `no_records`: a list with nothing in it. `no_list`: the answer holds no list of records, or none at `recordsPath`. `not_json`: the answer is not JSON. `unauthorized`: the source refused the connector's credential, or there is none to send. `not_found`: it knows no such address. `rejected`: it refused the request for another reason. `rate_limited`: it asks for fewer calls. `source_error`: it failed itself. `unreachable`: no answer came back. `timed_out`: no answer came back in time. |
+| **sourceStatus** | `integer` | optional | The HTTP status the source answered the first page with, when it answered. |
+| **calls** | `integer` | ✅ | How often the connector was called: at most 3. The connector itself may send one call again after an error or a rate limit. |
+| **durationMs** | `integer` | ✅ | How long the test took, in milliseconds. |
+| **lists** | `{ path: string; records: integer }[]` | ✅ | The lists of records the first answer holds, the likeliest first. |
+| **recordsPath** | `string` | optional | The list that was read. |
+| **records** | `integer` | ✅ | Records on the first page. `fields` counts over all of them. |
+| **fields** | `{ name: string; parent?: string; type: Enum<'text' \| 'integer' \| 'number' \| 'boolean' \| 'date' \| 'datetime' \| 'odata_date' \| …>; filled: integer; … }[]` | ✅ | The fields of the records, in the order they first appear. |
+| **fieldsLeftOut** | `integer` | ✅ | Fields found beyond the ones listed. |
+| **sample** | `Record<string, string \| number \| boolean \| null>[]` | ✅ | At most 20 records, top-level fields only. A long text is cut, and an object or a list is its JSON text, cut. |
+| **keys** | `string[]` | ✅ | Fields that can tell one record from another, the likeliest first: filled in every record of the page and different in each. |
+| **changeTimes** | `{ field: string; testFrom?: string }[]` | ✅ | Fields that can say when a record was last changed, the likeliest first. |
+| **paging** | `{ state: Enum<'proven' \| 'complete' \| 'repeated' \| 'unknown' \| 'marker_missing' \| …>; style?: Enum<'page' \| 'cursor' \| 'offset' \| 'none'>; param?: string; nextPath?: string; … }` | ✅ | Whether every page can be read. Only `proven` and `complete` say so. |
+| **watermark** | `{ state: Enum<'kept' \| 'ignored' \| 'unproven'> }` | optional | The answer to a `watermark` test; absent when none was asked or the source did not answer with a list. |
+
+### Nested Shape: `ConnectorSourceTrialReport.lists[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **path** | `string` | ✅ | Dot path to the list, as `connectorSource.recordsPath` takes it. |
+| **records** | `integer` | ✅ | How many records the list holds on this page. |
+
+### Nested Shape: `ConnectorSourceTrialReport.fields[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **name** | `string` | ✅ | The key in the record. With `parent`, the key inside that object. |
+| **parent** | `string` | optional | The key of the object this one is inside. |
+| **type** | `Enum<'text' \| 'integer' \| 'number' \| 'boolean' \| 'date' \| 'datetime' \| 'odata_date' \| …>` | ✅ | What the values are. `odata_date` is the text form `/Date(…)/`. `unknown`: no record of the page holds a value. |
+| **filled** | `integer` | ✅ | Records of the page that hold a value here. |
+| **problem** | `Enum<'nested' \| 'object' \| 'list' \| 'odata_date' \| 'inexact' \| 'undeclared'>` | optional | Why a sync cannot copy the field. `nested`: it is inside an object, and a sync copies top-level fields. `object`, `list`: the value is not one value. `odata_date`: a date field refuses this form. `inexact`: whole numbers too large to arrive with every digit. `undeclared`: the connector's OpenAPI document does not declare it, so the sync is refused. |
+
+### Nested Shape: `ConnectorSourceTrialReport.changeTimes[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **field** | `string` | ✅ | A date and time that every record of the page holds. |
+| **testFrom** | `string` | optional | The time to send as `watermark.from` to test a "changed since" parameter. Absent when the page holds too few different times to tell. |
+
+### Nested Shape: `ConnectorSourceTrialReport.paging`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **state** | `Enum<'proven' \| 'complete' \| 'repeated' \| 'unknown' \| 'marker_missing' \| …>` | ✅ | `proven`: the second page held new records, by the first of `keys` (but see `repeated`), and a sync could go on from it. `complete`: the source says, or an empty second page shows, that the first page is everything. `repeated`: the second page held nothing new, or the same records by all their other fields where the first of `keys` is not named as an id, or named the cursor it was sent, so the source does not page by this parameter. `unknown`: the first answer does not say how to ask for more, or names a parameter that a sync cannot send or cannot start by. `marker_missing`: the first answer holds nothing at `nextPath`, or no next page there while it says elsewhere that there is more; a sync would read no further than this page. `marker_is_link`: the next page is named by a link only, which a sync cannot follow. `zero_based`: the source counts its pages from 0 and a sync from 1, as its answer says or as page 1 shows, which does not hold the first records. `second_page_empty`: the second page held no records though the source says that there is more; it may count its pages from 0, or take another parameter. `second_page_failed`: the source did not answer the second page, or the first one asked for by the parameter, with a list, or a sync could not go on from it; or the call that compares page 1 with an answer to no page ended in a timeout, no answer, a rate limit or an error on the way, which the next test may not meet. `not_tried`: the test brought no records (any `outcome` but `records`), or the request asked for no second page (`paging` with style `none`, or a `watermark` test). |
+| **style** | `Enum<'page' \| 'cursor' \| 'offset' \| 'none'>` | optional | The convention that was tried; at `complete` with nothing to try, the one the answer suggests. With `param` and `nextPath` it is a `connectorSource.paging` block. |
+| **param** | `string` | optional |  |
+| **nextPath** | `string` | optional | Where the next cursor, the "more pages" marker or the link was found or looked for. |
+| **sourceStatus** | `integer` | optional | The HTTP status the source answered with, at `second_page_failed`. |
+
+### Nested Shape: `ConnectorSourceTrialReport.watermark`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **state** | `Enum<'kept' \| 'ignored' \| 'unproven'>` | ✅ | `kept`: every record is from that time on, and some are later. `ignored`: the source sent a record from before it, or one with no time. `unproven`: no later record came back, so the test cannot tell. |
+
+
+---
+
+## ConnectorSourceTrialRequest
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **package** | `string` | ✅ | The package the mapping would belong to: a package id, or `_env` for the environment. The connector name is resolved from it, as the mapping's pull resolves it. |
+| **connector** | `string` | ✅ | Name of a declared `rest` or `openapi` connector instance. |
+| **action** | `string` | ✅ | The action that reads the records: `request` on a `rest` connector, the key of an operation declared a read (`GET` or `HEAD`) on an `openapi` one. |
+| **path** | `string \| Record<string, string \| number \| boolean>` | optional | On a `rest` connector, the path appended to its base URL. On an `openapi` one, the values of the operation's path parameters, by name. |
+| **query** | `Record<string, string \| number \| boolean \| (string \| number \| boolean)[]>` | optional | Fixed query parameters, by name. |
+| **recordsPath** | `string` | optional | Dot path to the list of records in the action's result, such as `body.results`. Omitted, the first of the lists the answer holds is read. |
+| **paging** | `{ style: Enum<'page' \| 'cursor' \| 'offset' \| 'none'>; param?: string; nextPath?: string }` | optional | How the source pages. Omitted, the test looks for it in the first answer and tries what it finds. |
+| **watermark** | `{ field: string; param: string; from: string }` | optional | Test the "changed since" parameter instead of the paging: one call, and the answer says whether the source kept to it. |
+
+### Nested Shape: `ConnectorSourceTrialRequest.paging`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **style** | `Enum<'page' \| 'cursor' \| 'offset' \| 'none'>` | ✅ | As `connectorSource.paging.style`. `none` states that one answer is everything, and no second page is asked for. |
+| **param** | `string` | optional | The query parameter that receives the page, offset or cursor. Required for every style but `none`. |
+| **nextPath** | `string` | optional | Dot path to the next cursor, or to the marker that says there are more pages. Required for `cursor`. |
+
+### Nested Shape: `ConnectorSourceTrialRequest.watermark`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **field** | `string` | ✅ | The field that holds when a record was last changed. |
+| **param** | `string` | ✅ | The query parameter that asks for the records changed since a time. |
+| **from** | `string` | ✅ | The time to ask from: the `testFrom` an earlier test answered for this field. |
+
+
+---
+
+## ConnectorSourceTrialResponse
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **success** | `boolean` | ✅ | Operation success status |
+| **error** | `{ code: Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| …>; declaredCode?: string; message: string; userMessage?: string; … }` | optional | Error details if success is false |
+| **meta** | `{ timestamp: string; duration?: integer; requestId?: string; traceId?: string }` | optional | Response metadata |
+| **data** | `{ outcome: Enum<'records' \| 'no_records' \| 'no_list' \| 'not_json' \| 'unauthorized' \| 'not_found' \| …>; sourceStatus?: integer; calls: integer; durationMs: integer; … }` | ✅ |  |
+
+### Nested Shape: `ConnectorSourceTrialResponse.error`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| …>` | ✅ | Error code (e.g. VALIDATION_ERROR; StandardErrorCode ∪ the ledger the serving side registers — ERROR_CODE_LEDGER for framework packages) |
+| **declaredCode** | `string` | optional | The producer-declared code, verbatim, when it is not a member of the closed `code` vocabulary — the open, author-authored channel (app-specific spellings; ADR-0112) |
+| **message** | `string` | ✅ | Readable error message |
+| **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
+| **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
+| **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **retryable** | `boolean` | optional | Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed |
+| **retryStrategy** | `Enum<'no_retry' \| 'retry_immediate' \| 'retry_backoff' \| 'retry_after'>` | optional | Recommended retry strategy |
+| **retryAfterSeconds** | `integer` | optional | Whole seconds to wait before sending the request again; the Retry-After response header carries the same number |
+| **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
+| **details** | `any` | optional | Additional error context (e.g. field validation errors) |
+| **requestId** | `string` | optional | Request ID for tracking |
+
+### Nested Shape: `ConnectorSourceTrialResponse.meta`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **timestamp** | `string` | ✅ |  |
+| **duration** | `integer` | optional | Server-side processing duration in milliseconds |
+| **requestId** | `string` | optional |  |
+| **traceId** | `string` | optional |  |
+
+### Nested Shape: `ConnectorSourceTrialResponse.data`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **outcome** | `Enum<'records' \| 'no_records' \| 'no_list' \| 'not_json' \| 'unauthorized' \| 'not_found' \| …>` | ✅ | How the first page went. `records`: read. `no_records`: a list with nothing in it. `no_list`: the answer holds no list of records, or none at `recordsPath`. `not_json`: the answer is not JSON. `unauthorized`: the source refused the connector's credential, or there is none to send. `not_found`: it knows no such address. `rejected`: it refused the request for another reason. `rate_limited`: it asks for fewer calls. `source_error`: it failed itself. `unreachable`: no answer came back. `timed_out`: no answer came back in time. |
+| **sourceStatus** | `integer` | optional | The HTTP status the source answered the first page with, when it answered. |
+| **calls** | `integer` | ✅ | How often the connector was called: at most 3. The connector itself may send one call again after an error or a rate limit. |
+| **durationMs** | `integer` | ✅ | How long the test took, in milliseconds. |
+| **lists** | `{ path: string; records: integer }[]` | ✅ | The lists of records the first answer holds, the likeliest first. |
+| **recordsPath** | `string` | optional | The list that was read. |
+| **records** | `integer` | ✅ | Records on the first page. `fields` counts over all of them. |
+| **fields** | `{ name: string; parent?: string; type: Enum<'text' \| 'integer' \| 'number' \| 'boolean' \| 'date' \| 'datetime' \| 'odata_date' \| …>; filled: integer; … }[]` | ✅ | The fields of the records, in the order they first appear. |
+| **fieldsLeftOut** | `integer` | ✅ | Fields found beyond the ones listed. |
+| **sample** | `Record<string, string \| number \| boolean \| null>[]` | ✅ | At most 20 records, top-level fields only. A long text is cut, and an object or a list is its JSON text, cut. |
+| **keys** | `string[]` | ✅ | Fields that can tell one record from another, the likeliest first: filled in every record of the page and different in each. |
+| **changeTimes** | `{ field: string; testFrom?: string }[]` | ✅ | Fields that can say when a record was last changed, the likeliest first. |
+| **paging** | `{ state: Enum<'proven' \| 'complete' \| 'repeated' \| 'unknown' \| 'marker_missing' \| …>; style?: Enum<'page' \| 'cursor' \| 'offset' \| 'none'>; param?: string; nextPath?: string; … }` | ✅ | Whether every page can be read. Only `proven` and `complete` say so. |
+| **watermark** | `{ state: Enum<'kept' \| 'ignored' \| 'unproven'> }` | optional | The answer to a `watermark` test; absent when none was asked or the source did not answer with a list. |
 
 
 ---
@@ -193,6 +354,9 @@ const result = AutomationApiErrorCode.parse(data);
 | **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
 | **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
 | **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **retryable** | `boolean` | optional | Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed |
+| **retryStrategy** | `Enum<'no_retry' \| 'retry_immediate' \| 'retry_backoff' \| 'retry_after'>` | optional | Recommended retry strategy |
+| **retryAfterSeconds** | `integer` | optional | Whole seconds to wait before sending the request again; the Retry-After response header carries the same number |
 | **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
 | **details** | `any` | optional | Additional error context (e.g. field validation errors) |
 | **requestId** | `string` | optional | Request ID for tracking |
@@ -234,7 +398,7 @@ const result = AutomationApiErrorCode.parse(data);
 | **acted** | `integer` | ✅ | Total records written / effects dispatched by the run |
 | **skipped** | `integer` | ✅ | Total node executions a closed gate prevented |
 | **unmeasured** | `integer` | optional | Total executions that may have caused an effect the platform cannot count. Absent = not tracked (an older run), which is not the same as zero. |
-| **failed** | `integer` | optional | Total node executions that failed — a fold of `nodes[].failures`, INCLUDING what a delegating node (`subflow` / `map`) rolled up from a child run that COMPLETED while containing failures: this total answers "what did this run cause", subflows included, so a parent whose child lost rows does not read `failed: 0`. A child that FAILED — whether or not it also contained failures before it failed — counts once, as the delegating step's own failure, and its own `failed` stays on its row (unlike `acted`, which carries a failed child's writes). On a run that completed every one of them was contained (caught by a `try_catch` or routed down a `fault` edge) and the run went on. Absent = not tracked (an older run), which is not the same as zero. |
+| **failed** | `integer` | optional | Total node executions that failed — a fold of `nodes[].failures`, INCLUDING what a delegating node (`subflow` / `map`) rolled up from a child run that COMPLETED while containing failures: this total answers "what did this run cause", subflows included, so a parent whose child lost rows does not read `failed: 0`. A child that FAILED — whether or not it also contained failures before it failed — counts once, as the delegating step's own failure, and its own `failed` stays on its row (unlike `acted`, which carries a failed child's writes). On a run that completed every one of them was contained (caught by a `try_catch`, routed down a `fault` edge, or passed over under `errorHandling.strategy: 'continue_on_error'`) and the run went on. Absent = not tracked (an older run), which is not the same as zero. |
 | **nodes** | `{ nodeId: string; nodeType: string; nodeLabel?: string; status: Enum<'success' \| 'failure' \| 'skipped'>; … }[]` | ✅ | Per-node breakdown, in first-execution order |
 | **gates** | `{ nodeId: string; targetNodeId: string; edgeId?: string; label?: string; … }[]` | ✅ | Gates that closed during the run, most-skipped first |
 | **detailOmitted** | `boolean` | optional | Set when persistence dropped `nodes`/`gates` to keep the stored row bounded — the totals are still exact. Declared so empty arrays are never mistaken for "nothing ran". |
@@ -255,7 +419,7 @@ const result = AutomationApiErrorCode.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +404 more>` | ✅ | The inner refusal's code in its WIRE spelling - the ADR-0112 member a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`); the closed set `ApiErrorSchema.code` parses against |
+| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +418 more>` | ✅ | The inner refusal's code in its WIRE spelling - the ADR-0112 member a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`); the closed set `ApiErrorSchema.code` parses against |
 | **message** | `string` | ✅ | The inner refusal's own diagnostic text, verbatim, without the node and operation prefixes the run's failure text adds |
 
 ### Allowed Values: `FlowInnerRefusal.code`
@@ -354,6 +518,7 @@ const result = AutomationApiErrorCode.parse(data);
 * `CLOUD_FETCH_FAILED`
 * `CLOUD_UNCONFIGURED`
 * `COMMIT_NOT_FOUND`
+* `COMMIT_REVERT_CONFIRMATION_REQUIRED`
 * `CONCURRENT_UPDATE`
 * `CONFLICT`
 * `CONFLICTING_MAPPING`
@@ -376,6 +541,8 @@ const result = AutomationApiErrorCode.parse(data);
 * `DEPENDENCY_MISSING`
 * `DESTRUCTIVE_CHANGE`
 * `DEVICE_CODE_FAILED`
+* `DOCUMENT_REFUSED`
+* `DOCUMENT_ROWS_INVALID`
 * `DOMAIN_VERIFICATION_DISABLED`
 * `DOMAIN_VERIFICATION_FAILED`
 * `DRIVER_UNAVAILABLE`
@@ -404,17 +571,24 @@ const result = AutomationApiErrorCode.parse(data);
 * `ERR_FILE_CONSTRAINT`
 * `ERR_FILE_REFERENCE_COPY`
 * `ERR_HOME_CURRENCY_UNSET`
+* `ERR_HOOK_MOVED_INCREMENT`
 * `ERR_HOOK_TARGET_REBIND`
+* `ERR_IDEMPOTENCY_KEY_REUSED`
 * `ERR_READONLY_FIELD_REJECTED`
 * `ERR_SUMMARY_RECOMPUTE`
 * `ERR_SYNC_PROVENANCE_WRITE_REFUSED`
 * `ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED`
+* `ERR_TRANSACTION_BUSY`
+* `ERR_TRANSACTION_ENDED`
+* `ERR_TRANSACTION_OUTCOME_UNKNOWN`
+* `ERR_TRANSACTION_TIME_LIMIT`
 * `ERR_TRANSACTION_UNSUPPORTED`
 * `ERR_UNIT_CODE_REQUIRED`
 * `ERR_UNIT_CODE_RETIRED`
 * `ERR_UNIT_CODE_UNKNOWN`
 * `ERR_UNIT_DELETE_REFUSED`
 * `ERR_UNIT_DIMENSION_MISMATCH`
+* `ERR_UNIT_FACTOR_MISSING`
 * `ERR_WORK_CALENDAR_INVALID`
 * `ERR_WORK_CALENDAR_NOT_MAINTAINED`
 * `ERR_WORK_CALENDAR_UNRESOLVED`
@@ -453,7 +627,10 @@ const result = AutomationApiErrorCode.parse(data);
 * `HOOK_ABORTED`
 * `HOOK_UNSCOPED_DATA_ACCESS`
 * `IMPORT_JOB_CREATE_FAILED`
+* `IMPORT_JOB_INTERRUPTED`
 * `IMPORT_ROW_FAILED`
+* `IMPORT_ROW_OUTCOME_UNKNOWN`
+* `INCREMENT_OUT_OF_BOUNDS`
 * `INEXACT_MATCH_KEY`
 * `INSTALL_MODE_NOT_PERMITTED`
 * `INTERNAL`
@@ -530,6 +707,7 @@ const result = AutomationApiErrorCode.parse(data);
 * `OBJECT_PACKAGE_DISABLED`
 * `OPENAPI_UNAVAILABLE`
 * `ORGANIZATION_CREATION_DISABLED`
+* `ORGANIZATION_MISMATCH`
 * `ORGANIZATION_OWNERSHIP_MIGRATION_REQUIRED`
 * `ORGANIZATION_SLUG_LOCKED_BY_ACTIVE_ENVIRONMENTS`
 * `OS_PROTOCOL_INCOMPATIBLE`
@@ -707,6 +885,9 @@ const result = AutomationApiErrorCode.parse(data);
 | **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
 | **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
 | **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **retryable** | `boolean` | optional | Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed |
+| **retryStrategy** | `Enum<'no_retry' \| 'retry_immediate' \| 'retry_backoff' \| 'retry_after'>` | optional | Recommended retry strategy |
+| **retryAfterSeconds** | `integer` | optional | Whole seconds to wait before sending the request again; the Retry-After response header carries the same number |
 | **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
 | **details** | `any` | optional | Additional error context (e.g. field validation errors) |
 | **requestId** | `string` | optional | Request ID for tracking |
@@ -736,9 +917,9 @@ const result = AutomationApiErrorCode.parse(data);
 | **variables** | `{ name: string; type: string; isInput?: boolean; isOutput?: boolean; … }[]` | optional | Flow variables |
 | **nodes** | `{ id: string; type: string; label: string; config?: Record<string, any>; … }[]` | ✅ | Flow nodes |
 | **edges** | `{ id: string; source: string; target: string; condition?: string \| object; … }[]` | ✅ | Flow connections |
-| **runAs** | `Enum<'system' \| 'user'>` | optional (default: `"user"`) | Execution identity for the run: system = elevated (bypasses RLS) — system flows keep system privileges; after an approval decision their attribution user is the decider; user = the human whose act is running this segment: the trigger user until a human decision, the decider after it (RLS-respecting; the nodes after an approval decision run with the decider's identity and permissions, so a node the decider may not perform is refused; a decision made through an OAuth-delegated agent runs them on the agent's consented scope intersected with the decider's permissions). Elevation does not reach identity assignment: a system run's governed writes (insert, update, delete, transfer, restore, purge) to sys_user_position, sys_user_permission_set, sys_invitation and sys_member are refused with PERMISSION_DENIED; declare user for position holdings and permission-set grants (the ADR-0090 D12 delegated-administration gate then judges the user the run acts for), and change invitations and memberships through the organization endpoints. Nor does it reach a ledger: a system run's update, transfer, delete, purge or restore of an object declared managedBy: 'append-only' (the audit log, the activity feed and their siblings) is refused with PERMISSION_DENIED, and so is its delete of a record such a ledger row references, because that delete would change the ledger row; an insert is not judged by this rule. Nor does it lift the organization wall: a system run for a user has its reads and writes judged by that user's organization wall. A write whose own data names an organization outside it, or empties a record's organization, is refused with PERMISSION_DENIED. Where the wall denies the user (no active organization under isolated, no membership under group), its reads of an organization's records return none, its deletes remove none, and its other writes are refused with PERMISSION_DENIED. A run that began for no caller is not judged by it, after an approval decision too. A record-change run fired by a guest's write (a public form submission, a write through an anonymous door) keeps that guest origin and has its reads and writes judged by the guest's organization wall, as an elevated hook under the same write is, after an approval decision too: the decider is its attribution user and never widens that boundary, and a run that a write of its decided segment starts keeps the same boundary. A segment that runs as its decider (user after a decision, or a user sub-flow started after one) writes as the decider, and a run that write starts begins for the decider. A run with no trigger user has no identity to scope to, so under user its data operations are REFUSED — declare system to make the elevation explicit. This covers schedule/time-relative/api triggers AND any record-change flow fired by a write that carried no user. Except behind an anonymous door: publish refuses system on a flow that an authRequired: false endpoint of type flow triggers (ADR-0138 D2b); serve that caller through an authenticated endpoint, the flow's signed inbound hook, or a public form. A sub-flow declared system and started from a parent's subflow or map step is refused with PERMISSION_DENIED for a run that began for a guest, for a run that names no user and carries no system mark (a record-change run never carries it, whatever wrote the record), for a run acting for an AI service account, and for a run whose user's kind cannot be read; a run for a signed-in person or with the system mark starts it. Put the elevated steps in the entry flow itself (a record-change flow declared system runs them), or start them from an entry a signed-in user or a schedule reaches. For a run that began for a guest or names no user, a sub-flow declared user does the work only after a human decision, when it runs as the decider: before one the run still names no user, and its data steps are refused. A run that names a user (an AI service account, a user whose kind cannot be read) can declare the sub-flow user. |
+| **runAs** | `Enum<'system' \| 'user'>` | optional (default: `"user"`) | Execution identity for the run: system = elevated (bypasses RLS) — system flows keep system privileges; after an approval decision their attribution user is the decider; user = the human whose act is running this segment: the trigger user until a human decision, the decider after it (RLS-respecting; the nodes after an approval decision run with the decider's identity and permissions, so a node the decider may not perform is refused; a decision made through an OAuth-delegated agent runs them on the agent's consented scope intersected with the decider's permissions). Elevation does not reach identity assignment: a system run's governed writes (insert, update, delete, transfer, restore, purge) to sys_user_position, sys_user_permission_set, sys_invitation and sys_member are refused with PERMISSION_DENIED; declare user for position holdings and permission-set grants (the ADR-0090 D12 delegated-administration gate then judges the user the run acts for), and change invitations and memberships through the organization endpoints. Nor does it reach a ledger: a system run's update, transfer, delete, purge or restore of an object declared managedBy: 'append-only' (the audit log, the activity feed and their siblings) is refused with PERMISSION_DENIED, and so is its delete of a record such a ledger row references, because that delete would change the ledger row; an insert is not judged by this rule. Nor does it lift the organization wall: a system run for a user has its reads and writes judged by that user's organization wall. A write whose own data names an organization outside it, or empties a record's organization, is refused with PERMISSION_DENIED. Where the wall denies the user (no active organization under isolated, no membership under group), its reads of an organization's records return none, its deletes remove none, and its other writes are refused with PERMISSION_DENIED. A run that began for no caller is not judged by it, after an approval decision too. A record-change run fired by a guest's write (a public form submission, a write through an anonymous door) keeps that guest origin and has its reads and writes judged by the guest's organization wall, as an elevated hook under the same write is, after an approval decision too: the decider is its attribution user and never widens that boundary, and a run that a write of its decided segment starts keeps the same boundary. A segment that runs as its decider (user after a decision, or a user sub-flow started after one) writes as the decider, and a run that write starts begins for the decider. A run with no trigger user has no identity to scope to, so under user its data operations are REFUSED — declare system to make the elevation explicit. This covers schedule/time-relative/api triggers AND any record-change flow fired by a write that carried no user. Except behind an anonymous door: publish refuses system on a flow that an authRequired: false endpoint of type flow triggers (ADR-0138 D2b); serve that caller through an authenticated endpoint, the flow's signed inbound hook, or a public form. A sub-flow declared system and started from a parent's subflow or map step is refused with PERMISSION_DENIED for a run that began for a guest, for a run that names no user and carries no system mark (a record-change run never carries it, whatever wrote the record), for a run acting for an AI service account, and for a run whose user's kind cannot be read; a run for a signed-in person or with the system mark starts it. Put the elevated steps in the entry flow itself (a record-change flow declared system runs them), or start them from an entry a signed-in user or a schedule reaches. For a run that began for a guest or names no user, a sub-flow declared user does the work only after a human decision, when it runs as the decider: before one the run still names no user, and its data steps are refused. A run that names a user (an AI service account, a user whose kind cannot be read) can declare the sub-flow user. Under either value, a signed-in person who starts the flow by name is a member of an organization: one who is a member of none is refused with PERMISSION_DENIED until they are given a membership. An endpoint that needs no sign-in (authRequired: false) serves them as a guest, for a flow declared user only: the run names no user, so its data steps are refused before a human decision. |
 | **requiredPermissions** | `string[]` | optional | [ADR-0066 D4] Capabilities required to START this flow, the flow-level twin of an action's requiredPermissions. Checked at every door that starts a flow by name (the trigger route, an action of type flow over REST and MCP run_action, a declared endpoint of type flow): a caller that is not the system principal must hold every named capability, or the door answers 403 PERMISSION_DENIED and nothing runs. An action that starts this flow inherits the list even when it declares none; one that declares its own needs both. A child flow started from a parent's subflow step, or from a map step for an item, is held to the same capability check against the user the run acts for, whatever the parent runAs: a user missing a capability fails the step with the same PERMISSION_DENIED refusal and the child never starts; a run that names a user is judged as that user; a run with no user starts it as the system principal only with the system mark (startedBySystem) and only when it did not begin for a guest; only the server sets the mark (a schedule, a time-relative sweep, a door the system principal calls), and a record-change run never carries it, whatever wrote the record; every other run with no user (a signed inbound hook, every record-change run, a public form submission) holds no capability, so a child that names any capability fails the step with the same refusal. Grants that cannot be read admit no capability. Use this, not current_user.positions inside the flow, to say who may start an elevated (runAs: system) screen or api flow. |
-| **errorHandling** | `{ strategy?: Enum<'fail' \| 'retry' \| 'continue'>; maxRetries?: integer; backoffMs?: integer; backoffMultiplier?: number; … }` | optional | Flow-level error handling configuration. A durable pause ends the retry-governed segment: strategy: 'retry' describes one synchronous dispatch, so a run that parks on an approval/screen/wait node and later resumes gets one attempt for anything that fails after the pause. Protect the post-pause half with its own failure handling in the flow — a try_catch node's retry around the post-resume work, or fault edges to a handler node. |
+| **errorHandling** | `{ strategy?: Enum<'fail' \| 'retry' \| 'continue_on_error'>; maxRetries?: integer; backoffMs?: integer; backoffMultiplier?: number; … }` | optional | Flow-level error handling configuration. A durable pause ends the retry-governed segment: strategy: 'retry' describes one synchronous dispatch, so a run that parks on an approval/screen/wait node and later resumes gets one attempt for anything that fails after the pause. Protect the post-pause half with its own failure handling in the flow — a try_catch node's retry around the post-resume work, or fault edges to a handler node. |
 | **protection** | `{ lock: Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>; reason: string; docsUrl?: string }` | optional | Package author protection block — lock policy for this flow. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
@@ -785,6 +966,9 @@ const result = AutomationApiErrorCode.parse(data);
 | **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
 | **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
 | **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **retryable** | `boolean` | optional | Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed |
+| **retryStrategy** | `Enum<'no_retry' \| 'retry_immediate' \| 'retry_backoff' \| 'retry_after'>` | optional | Recommended retry strategy |
+| **retryAfterSeconds** | `integer` | optional | Whole seconds to wait before sending the request again; the Retry-After response header carries the same number |
 | **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
 | **details** | `any` | optional | Additional error context (e.g. field validation errors) |
 | **requestId** | `string` | optional | Request ID for tracking |
@@ -856,6 +1040,9 @@ const result = AutomationApiErrorCode.parse(data);
 | **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
 | **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
 | **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **retryable** | `boolean` | optional | Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed |
+| **retryStrategy** | `Enum<'no_retry' \| 'retry_immediate' \| 'retry_backoff' \| 'retry_after'>` | optional | Recommended retry strategy |
+| **retryAfterSeconds** | `integer` | optional | Whole seconds to wait before sending the request again; the Retry-After response header carries the same number |
 | **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
 | **details** | `any` | optional | Additional error context (e.g. field validation errors) |
 | **requestId** | `string` | optional | Request ID for tracking |
@@ -877,6 +1064,105 @@ const result = AutomationApiErrorCode.parse(data);
 | **total** | `integer` | optional | Total matching runs |
 | **nextCursor** | `string` | optional | Cursor for the next page |
 | **hasMore** | `boolean` | ✅ | Whether more runs matched than this response carries — widen `limit` to see them. Under `status`, `false` means no further match within the scanned window rather than none at all: the window is taken before the filter is applied. |
+
+
+---
+
+## PurgeSyncedRowsRequest
+
+### Union Options
+
+This schema accepts one of the following structures:
+
+#### Option 1
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **object** | `string` | ✅ | Machine name of the `synced` object the rows are in. |
+| **mapping** | `string` | ✅ | Name of the mapping whose rows are removed, as the rows' `_sync_source` column holds it. The mapping need not exist any more. |
+| **package** | `string` | ✅ | The package that holds the mapping, as the rows' `_sync_source_package` column names it: a package id, or `_env` for a mapping the environment holds. The package need not be installed any more. |
+
+---
+
+#### Option 2
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **object** | `string` | ✅ | Machine name of the `synced` object the rows are in. |
+| **mapping** | `string` | ✅ | Name of the mapping, as the rows' `_sync_source` column holds it. |
+| **withoutPackage** | `true` | ✅ | Removes every row of the mapping's name whose `_sync_source_package` is empty, whichever package's mapping wrote it. Only rows last written before that column existed have it empty. |
+
+---
+
+#### Option 3
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **object** | `string` | ✅ | Machine name of the `synced` object the rows are in. |
+| **withoutSource** | `true` | ✅ | Removes every row whose `_sync_source` is empty, so it belongs to no mapping: a row pulled before the platform stamped rows, or one a script or another system write created. A pull brings back only what its source still sends. |
+
+---
+
+
+---
+
+## PurgeSyncedRowsResponse
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **success** | `boolean` | ✅ | Operation success status |
+| **error** | `{ code: Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| …>; declaredCode?: string; message: string; userMessage?: string; … }` | optional | Error details if success is false |
+| **meta** | `{ timestamp: string; duration?: integer; requestId?: string; traceId?: string }` | optional | Response metadata |
+| **data** | `{ runId: string; object: string; mapping: string \| null; package: string \| null; … }` | ✅ |  |
+
+### Nested Shape: `PurgeSyncedRowsResponse.error`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| …>` | ✅ | Error code (e.g. VALIDATION_ERROR; StandardErrorCode ∪ the ledger the serving side registers — ERROR_CODE_LEDGER for framework packages) |
+| **declaredCode** | `string` | optional | The producer-declared code, verbatim, when it is not a member of the closed `code` vocabulary — the open, author-authored channel (app-specific spellings; ADR-0112) |
+| **message** | `string` | ✅ | Readable error message |
+| **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
+| **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
+| **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **retryable** | `boolean` | optional | Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed |
+| **retryStrategy** | `Enum<'no_retry' \| 'retry_immediate' \| 'retry_backoff' \| 'retry_after'>` | optional | Recommended retry strategy |
+| **retryAfterSeconds** | `integer` | optional | Whole seconds to wait before sending the request again; the Retry-After response header carries the same number |
+| **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
+| **details** | `any` | optional | Additional error context (e.g. field validation errors) |
+| **requestId** | `string` | optional | Request ID for tracking |
+
+### Nested Shape: `PurgeSyncedRowsResponse.meta`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **timestamp** | `string` | ✅ |  |
+| **duration** | `integer` | optional | Server-side processing duration in milliseconds |
+| **requestId** | `string` | optional |  |
+| **traceId** | `string` | optional |  |
+
+### Nested Shape: `PurgeSyncedRowsResponse.data`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **runId** | `string` | ✅ | Id of the `sys_sync_run` record that says how the purge goes: `status`, `purged_count` and, when it stopped, `failure`. |
+| **object** | `string` | ✅ | The object the rows are removed from. |
+| **mapping** | `string \| null` | ✅ | The mapping whose rows are removed; null when the rows that name no mapping are. |
+| **package** | `string \| null` | ✅ | The package that holds it, or `_env` for the environment; null when the rows with no package or no source are removed. |
+| **rows** | `integer` | ✅ | Rows found to remove. |
+| **left** | `integer` | ✅ | Rows that stay because they name the mapping but no package, and no run record says which one wrote them. |
+| **withoutSource** | `integer` | ✅ | Rows of the object that stay because they name no mapping; `withoutSource: true` removes them. 0 when that was asked for. |
+| **jobs** | `{ name: string; packageId?: string }[]` | ✅ | Jobs that still pull the mapping, and so write its rows again at their next run. |
+| **sharedWith** | `{ name: string; packageId?: string; mapping: string; mappingPackage?: string }[]` | optional | Enabled jobs that write the same records through another mapping. Records of theirs can be among the removed rows. The purge drops their read position too, so their next pull reads from the start and brings back those its source still sends. Absent when there is none, and when no row is removed. |
+| **message** | `string` | ✅ | What was started, in words: that it cannot be undone, and, when rows stay, how to remove them. |
 
 
 ---
@@ -928,6 +1214,9 @@ const result = AutomationApiErrorCode.parse(data);
 | **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
 | **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
 | **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **retryable** | `boolean` | optional | Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed |
+| **retryStrategy** | `Enum<'no_retry' \| 'retry_immediate' \| 'retry_backoff' \| 'retry_after'>` | optional | Recommended retry strategy |
+| **retryAfterSeconds** | `integer` | optional | Whole seconds to wait before sending the request again; the Retry-After response header carries the same number |
 | **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
 | **details** | `any` | optional | Additional error context (e.g. field validation errors) |
 | **requestId** | `string` | optional | Request ID for tracking |
@@ -959,6 +1248,69 @@ const result = AutomationApiErrorCode.parse(data);
 | **runId** | `string` | ✅ | The run the resume was addressed to - the run that failed, and on the `stranded` arm the run an operator verb can re-arm. Named so a caller acts on an identifier instead of parsing one out of the message |
 | **status** | `Enum<'failed' \| 'stranded'>` | optional | The engine's own lifecycle verdict for the run, forwarded verbatim when the producer stamped one and never synthesised by the door - absent when the engine reported no status (a subflow child that failed terminally, an engine that predates the discriminator). `stranded` is the terminally-failed-but-repairable run of `AutomationResult.status`; `failed` says the run ran and was rejected. These two terminal-failure members of that union are the only ones that can reach a 400 |
 | **repairable** | `boolean` | ✅ | Whether the engine says this run can still be re-armed by an operator verb. Answered from the engine, two ways, and never from the message text: where the engine stamped a `status`, that word decides (`stranded` is the run whose OWN pause a resume consumed before a downstream node threw); where it stamped none, the door asks the engine's read-only inspection (`IAutomationService.inspectConsumedSuspension`) and relays its verdict. The second half is not a fallback but the honest answer for a real exit: a subflow DELEGATION failure carries no status, because nothing re-arms an ancestor by resuming it, and yet the ancestor's consumed pause is journalled and the restore verb re-arms that chain as one unit. Always present on this arm: an absent member would be indistinguishable from a server that predates this field. Every way of not getting an answer is fail-closed - a service that declares no inspection member, and a store the inspection could not read - because promising a repair verb that will refuse is worse than promising nothing |
+
+
+---
+
+## RunPullJobRequest
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **package** | `string` | ✅ | The package that holds the job: a package id, or `_env` for a job the environment holds. |
+| **job** | `string` | ✅ | Machine name of a job that declares a `pull`. |
+
+
+---
+
+## RunPullJobResponse
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **success** | `boolean` | ✅ | Operation success status |
+| **error** | `{ code: Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| …>; declaredCode?: string; message: string; userMessage?: string; … }` | optional | Error details if success is false |
+| **meta** | `{ timestamp: string; duration?: integer; requestId?: string; traceId?: string }` | optional | Response metadata |
+| **data** | `{ runId: string; package: string; job: string; mapping: string; … }` | ✅ |  |
+
+### Nested Shape: `RunPullJobResponse.error`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| …>` | ✅ | Error code (e.g. VALIDATION_ERROR; StandardErrorCode ∪ the ledger the serving side registers — ERROR_CODE_LEDGER for framework packages) |
+| **declaredCode** | `string` | optional | The producer-declared code, verbatim, when it is not a member of the closed `code` vocabulary — the open, author-authored channel (app-specific spellings; ADR-0112) |
+| **message** | `string` | ✅ | Readable error message |
+| **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
+| **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
+| **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **retryable** | `boolean` | optional | Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed |
+| **retryStrategy** | `Enum<'no_retry' \| 'retry_immediate' \| 'retry_backoff' \| 'retry_after'>` | optional | Recommended retry strategy |
+| **retryAfterSeconds** | `integer` | optional | Whole seconds to wait before sending the request again; the Retry-After response header carries the same number |
+| **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
+| **details** | `any` | optional | Additional error context (e.g. field validation errors) |
+| **requestId** | `string` | optional | Request ID for tracking |
+
+### Nested Shape: `RunPullJobResponse.meta`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **timestamp** | `string` | ✅ |  |
+| **duration** | `integer` | optional | Server-side processing duration in milliseconds |
+| **requestId** | `string` | optional |  |
+| **traceId** | `string` | optional |  |
+
+### Nested Shape: `RunPullJobResponse.data`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **runId** | `string` | ✅ | Id of the `sys_sync_run` record that says how the pull goes: `status`, the counts and, when it failed, `failure`. |
+| **package** | `string` | ✅ | The package that holds the job, or `_env` for the environment. |
+| **job** | `string` | ✅ | The job that was started. |
+| **mapping** | `string` | ✅ | The mapping it pulls. |
+| **scheduled** | `boolean` | ✅ | Whether this deployment also runs jobs on their schedule. When false, this job runs only when somebody starts it. |
+| **message** | `string` | ✅ | What was started, in words, and that nothing runs on a schedule here when that is so. |
 
 
 ---
@@ -996,6 +1348,9 @@ const result = AutomationApiErrorCode.parse(data);
 | **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
 | **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
 | **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **retryable** | `boolean` | optional | Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed |
+| **retryStrategy** | `Enum<'no_retry' \| 'retry_immediate' \| 'retry_backoff' \| 'retry_after'>` | optional | Recommended retry strategy |
+| **retryAfterSeconds** | `integer` | optional | Whole seconds to wait before sending the request again; the Retry-After response header carries the same number |
 | **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
 | **details** | `any` | optional | Additional error context (e.g. field validation errors) |
 | **requestId** | `string` | optional | Request ID for tracking |
@@ -1056,6 +1411,9 @@ const result = AutomationApiErrorCode.parse(data);
 | **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
 | **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
 | **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **retryable** | `boolean` | optional | Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed |
+| **retryStrategy** | `Enum<'no_retry' \| 'retry_immediate' \| 'retry_backoff' \| 'retry_after'>` | optional | Recommended retry strategy |
+| **retryAfterSeconds** | `integer` | optional | Whole seconds to wait before sending the request again; the Retry-After response header carries the same number |
 | **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
 | **details** | `any` | optional | Additional error context (e.g. field validation errors) |
 | **requestId** | `string` | optional | Request ID for tracking |
@@ -1090,6 +1448,7 @@ const result = AutomationApiErrorCode.parse(data);
 | **refusalMessage** | `string` | optional | Rendered refusal, set when `status` is `refused` - the `end` node's `message` template interpolated against the run's variables, so it names the record. Authored per-record text (not a flow-level copy like the two above); absent on every other status. A runner shows it with Close only |
 | **summary** | `{ selected: integer; acted: integer; skipped: integer; unmeasured?: integer; … }` | optional | What the run did - records selected / acted on, gate skips, per-node status. Set on a TERMINAL result (a paused run has not finished doing it yet). |
 | **droppedFields** | `{ object: string; fields: string[]; reason: Enum<'readonly' \| 'readonly_when' \| 'primary_key' \| 'computed' \| 'stored_expression'> }[]` | optional | Caller-supplied field values a write step of the run did not store (e.g. a `readonly` field an `update_record` step wrote): the data engine's own drop events, one per object and reason in first-seen order; a field named means at least one write dropped it, not every write. The steps still succeeded and the run's outcome is unchanged - this tells the caller which values never landed. Set on a terminal success only, and only when a field was dropped. Delegated writes roll up here too: a `subflow` child's run and each `map` item's run, whether it completed without pausing or paused and resumed. A child run that failed answers no drops, so where a `try_catch` or `fault` edge contains that failure an absent member is not proof the failed child dropped nothing. A `map` item whose paused run an operator cancelled answers none either (its slot in `results` holds the cancelled marker). |
+| **unusedAnswer** | `{ variables?: string[]; output?: string[]; branchLabel?: string }` | optional | What a resume sent and the run did not use, by name and never by value. A run that waits for a called flow or a batch item that has ended goes on with the result it holds, or without one, and takes nothing from the resume. Set on a successful resume only, and only when something was sent |
 
 
 ---
@@ -1119,9 +1478,9 @@ const result = AutomationApiErrorCode.parse(data);
 | **variables** | `{ name: string; type: string; isInput?: boolean; isOutput?: boolean; … }[]` | optional | Flow variables |
 | **nodes** | `{ id: string; type: string; label: string; config?: Record<string, any>; … }[]` | ✅ | Flow nodes |
 | **edges** | `{ id: string; source: string; target: string; condition?: string \| object; … }[]` | ✅ | Flow connections |
-| **runAs** | `Enum<'system' \| 'user'>` | optional (default: `"user"`) | Execution identity for the run: system = elevated (bypasses RLS) — system flows keep system privileges; after an approval decision their attribution user is the decider; user = the human whose act is running this segment: the trigger user until a human decision, the decider after it (RLS-respecting; the nodes after an approval decision run with the decider's identity and permissions, so a node the decider may not perform is refused; a decision made through an OAuth-delegated agent runs them on the agent's consented scope intersected with the decider's permissions). Elevation does not reach identity assignment: a system run's governed writes (insert, update, delete, transfer, restore, purge) to sys_user_position, sys_user_permission_set, sys_invitation and sys_member are refused with PERMISSION_DENIED; declare user for position holdings and permission-set grants (the ADR-0090 D12 delegated-administration gate then judges the user the run acts for), and change invitations and memberships through the organization endpoints. Nor does it reach a ledger: a system run's update, transfer, delete, purge or restore of an object declared managedBy: 'append-only' (the audit log, the activity feed and their siblings) is refused with PERMISSION_DENIED, and so is its delete of a record such a ledger row references, because that delete would change the ledger row; an insert is not judged by this rule. Nor does it lift the organization wall: a system run for a user has its reads and writes judged by that user's organization wall. A write whose own data names an organization outside it, or empties a record's organization, is refused with PERMISSION_DENIED. Where the wall denies the user (no active organization under isolated, no membership under group), its reads of an organization's records return none, its deletes remove none, and its other writes are refused with PERMISSION_DENIED. A run that began for no caller is not judged by it, after an approval decision too. A record-change run fired by a guest's write (a public form submission, a write through an anonymous door) keeps that guest origin and has its reads and writes judged by the guest's organization wall, as an elevated hook under the same write is, after an approval decision too: the decider is its attribution user and never widens that boundary, and a run that a write of its decided segment starts keeps the same boundary. A segment that runs as its decider (user after a decision, or a user sub-flow started after one) writes as the decider, and a run that write starts begins for the decider. A run with no trigger user has no identity to scope to, so under user its data operations are REFUSED — declare system to make the elevation explicit. This covers schedule/time-relative/api triggers AND any record-change flow fired by a write that carried no user. Except behind an anonymous door: publish refuses system on a flow that an authRequired: false endpoint of type flow triggers (ADR-0138 D2b); serve that caller through an authenticated endpoint, the flow's signed inbound hook, or a public form. A sub-flow declared system and started from a parent's subflow or map step is refused with PERMISSION_DENIED for a run that began for a guest, for a run that names no user and carries no system mark (a record-change run never carries it, whatever wrote the record), for a run acting for an AI service account, and for a run whose user's kind cannot be read; a run for a signed-in person or with the system mark starts it. Put the elevated steps in the entry flow itself (a record-change flow declared system runs them), or start them from an entry a signed-in user or a schedule reaches. For a run that began for a guest or names no user, a sub-flow declared user does the work only after a human decision, when it runs as the decider: before one the run still names no user, and its data steps are refused. A run that names a user (an AI service account, a user whose kind cannot be read) can declare the sub-flow user. |
+| **runAs** | `Enum<'system' \| 'user'>` | optional (default: `"user"`) | Execution identity for the run: system = elevated (bypasses RLS) — system flows keep system privileges; after an approval decision their attribution user is the decider; user = the human whose act is running this segment: the trigger user until a human decision, the decider after it (RLS-respecting; the nodes after an approval decision run with the decider's identity and permissions, so a node the decider may not perform is refused; a decision made through an OAuth-delegated agent runs them on the agent's consented scope intersected with the decider's permissions). Elevation does not reach identity assignment: a system run's governed writes (insert, update, delete, transfer, restore, purge) to sys_user_position, sys_user_permission_set, sys_invitation and sys_member are refused with PERMISSION_DENIED; declare user for position holdings and permission-set grants (the ADR-0090 D12 delegated-administration gate then judges the user the run acts for), and change invitations and memberships through the organization endpoints. Nor does it reach a ledger: a system run's update, transfer, delete, purge or restore of an object declared managedBy: 'append-only' (the audit log, the activity feed and their siblings) is refused with PERMISSION_DENIED, and so is its delete of a record such a ledger row references, because that delete would change the ledger row; an insert is not judged by this rule. Nor does it lift the organization wall: a system run for a user has its reads and writes judged by that user's organization wall. A write whose own data names an organization outside it, or empties a record's organization, is refused with PERMISSION_DENIED. Where the wall denies the user (no active organization under isolated, no membership under group), its reads of an organization's records return none, its deletes remove none, and its other writes are refused with PERMISSION_DENIED. A run that began for no caller is not judged by it, after an approval decision too. A record-change run fired by a guest's write (a public form submission, a write through an anonymous door) keeps that guest origin and has its reads and writes judged by the guest's organization wall, as an elevated hook under the same write is, after an approval decision too: the decider is its attribution user and never widens that boundary, and a run that a write of its decided segment starts keeps the same boundary. A segment that runs as its decider (user after a decision, or a user sub-flow started after one) writes as the decider, and a run that write starts begins for the decider. A run with no trigger user has no identity to scope to, so under user its data operations are REFUSED — declare system to make the elevation explicit. This covers schedule/time-relative/api triggers AND any record-change flow fired by a write that carried no user. Except behind an anonymous door: publish refuses system on a flow that an authRequired: false endpoint of type flow triggers (ADR-0138 D2b); serve that caller through an authenticated endpoint, the flow's signed inbound hook, or a public form. A sub-flow declared system and started from a parent's subflow or map step is refused with PERMISSION_DENIED for a run that began for a guest, for a run that names no user and carries no system mark (a record-change run never carries it, whatever wrote the record), for a run acting for an AI service account, and for a run whose user's kind cannot be read; a run for a signed-in person or with the system mark starts it. Put the elevated steps in the entry flow itself (a record-change flow declared system runs them), or start them from an entry a signed-in user or a schedule reaches. For a run that began for a guest or names no user, a sub-flow declared user does the work only after a human decision, when it runs as the decider: before one the run still names no user, and its data steps are refused. A run that names a user (an AI service account, a user whose kind cannot be read) can declare the sub-flow user. Under either value, a signed-in person who starts the flow by name is a member of an organization: one who is a member of none is refused with PERMISSION_DENIED until they are given a membership. An endpoint that needs no sign-in (authRequired: false) serves them as a guest, for a flow declared user only: the run names no user, so its data steps are refused before a human decision. |
 | **requiredPermissions** | `string[]` | optional | [ADR-0066 D4] Capabilities required to START this flow, the flow-level twin of an action's requiredPermissions. Checked at every door that starts a flow by name (the trigger route, an action of type flow over REST and MCP run_action, a declared endpoint of type flow): a caller that is not the system principal must hold every named capability, or the door answers 403 PERMISSION_DENIED and nothing runs. An action that starts this flow inherits the list even when it declares none; one that declares its own needs both. A child flow started from a parent's subflow step, or from a map step for an item, is held to the same capability check against the user the run acts for, whatever the parent runAs: a user missing a capability fails the step with the same PERMISSION_DENIED refusal and the child never starts; a run that names a user is judged as that user; a run with no user starts it as the system principal only with the system mark (startedBySystem) and only when it did not begin for a guest; only the server sets the mark (a schedule, a time-relative sweep, a door the system principal calls), and a record-change run never carries it, whatever wrote the record; every other run with no user (a signed inbound hook, every record-change run, a public form submission) holds no capability, so a child that names any capability fails the step with the same refusal. Grants that cannot be read admit no capability. Use this, not current_user.positions inside the flow, to say who may start an elevated (runAs: system) screen or api flow. |
-| **errorHandling** | `{ strategy?: Enum<'fail' \| 'retry' \| 'continue'>; maxRetries?: integer; backoffMs?: integer; backoffMultiplier?: number; … }` | optional | Flow-level error handling configuration. A durable pause ends the retry-governed segment: strategy: 'retry' describes one synchronous dispatch, so a run that parks on an approval/screen/wait node and later resumes gets one attempt for anything that fails after the pause. Protect the post-pause half with its own failure handling in the flow — a try_catch node's retry around the post-resume work, or fault edges to a handler node. |
+| **errorHandling** | `{ strategy?: Enum<'fail' \| 'retry' \| 'continue_on_error'>; maxRetries?: integer; backoffMs?: integer; backoffMultiplier?: number; … }` | optional | Flow-level error handling configuration. A durable pause ends the retry-governed segment: strategy: 'retry' describes one synchronous dispatch, so a run that parks on an approval/screen/wait node and later resumes gets one attempt for anything that fails after the pause. Protect the post-pause half with its own failure handling in the flow — a try_catch node's retry around the post-resume work, or fault edges to a handler node. |
 | **protection** | `{ lock: Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>; reason: string; docsUrl?: string }` | optional | Package author protection block — lock policy for this flow. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |
@@ -1156,6 +1515,9 @@ const result = AutomationApiErrorCode.parse(data);
 | **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
 | **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
 | **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **retryable** | `boolean` | optional | Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed |
+| **retryStrategy** | `Enum<'no_retry' \| 'retry_immediate' \| 'retry_backoff' \| 'retry_after'>` | optional | Recommended retry strategy |
+| **retryAfterSeconds** | `integer` | optional | Whole seconds to wait before sending the request again; the Retry-After response header carries the same number |
 | **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
 | **details** | `any` | optional | Additional error context (e.g. field validation errors) |
 | **requestId** | `string` | optional | Request ID for tracking |
@@ -1185,9 +1547,9 @@ const result = AutomationApiErrorCode.parse(data);
 | **variables** | `{ name: string; type: string; isInput?: boolean; isOutput?: boolean; … }[]` | optional | Flow variables |
 | **nodes** | `{ id: string; type: string; label: string; config?: Record<string, any>; … }[]` | ✅ | Flow nodes |
 | **edges** | `{ id: string; source: string; target: string; condition?: string \| object; … }[]` | ✅ | Flow connections |
-| **runAs** | `Enum<'system' \| 'user'>` | optional (default: `"user"`) | Execution identity for the run: system = elevated (bypasses RLS) — system flows keep system privileges; after an approval decision their attribution user is the decider; user = the human whose act is running this segment: the trigger user until a human decision, the decider after it (RLS-respecting; the nodes after an approval decision run with the decider's identity and permissions, so a node the decider may not perform is refused; a decision made through an OAuth-delegated agent runs them on the agent's consented scope intersected with the decider's permissions). Elevation does not reach identity assignment: a system run's governed writes (insert, update, delete, transfer, restore, purge) to sys_user_position, sys_user_permission_set, sys_invitation and sys_member are refused with PERMISSION_DENIED; declare user for position holdings and permission-set grants (the ADR-0090 D12 delegated-administration gate then judges the user the run acts for), and change invitations and memberships through the organization endpoints. Nor does it reach a ledger: a system run's update, transfer, delete, purge or restore of an object declared managedBy: 'append-only' (the audit log, the activity feed and their siblings) is refused with PERMISSION_DENIED, and so is its delete of a record such a ledger row references, because that delete would change the ledger row; an insert is not judged by this rule. Nor does it lift the organization wall: a system run for a user has its reads and writes judged by that user's organization wall. A write whose own data names an organization outside it, or empties a record's organization, is refused with PERMISSION_DENIED. Where the wall denies the user (no active organization under isolated, no membership under group), its reads of an organization's records return none, its deletes remove none, and its other writes are refused with PERMISSION_DENIED. A run that began for no caller is not judged by it, after an approval decision too. A record-change run fired by a guest's write (a public form submission, a write through an anonymous door) keeps that guest origin and has its reads and writes judged by the guest's organization wall, as an elevated hook under the same write is, after an approval decision too: the decider is its attribution user and never widens that boundary, and a run that a write of its decided segment starts keeps the same boundary. A segment that runs as its decider (user after a decision, or a user sub-flow started after one) writes as the decider, and a run that write starts begins for the decider. A run with no trigger user has no identity to scope to, so under user its data operations are REFUSED — declare system to make the elevation explicit. This covers schedule/time-relative/api triggers AND any record-change flow fired by a write that carried no user. Except behind an anonymous door: publish refuses system on a flow that an authRequired: false endpoint of type flow triggers (ADR-0138 D2b); serve that caller through an authenticated endpoint, the flow's signed inbound hook, or a public form. A sub-flow declared system and started from a parent's subflow or map step is refused with PERMISSION_DENIED for a run that began for a guest, for a run that names no user and carries no system mark (a record-change run never carries it, whatever wrote the record), for a run acting for an AI service account, and for a run whose user's kind cannot be read; a run for a signed-in person or with the system mark starts it. Put the elevated steps in the entry flow itself (a record-change flow declared system runs them), or start them from an entry a signed-in user or a schedule reaches. For a run that began for a guest or names no user, a sub-flow declared user does the work only after a human decision, when it runs as the decider: before one the run still names no user, and its data steps are refused. A run that names a user (an AI service account, a user whose kind cannot be read) can declare the sub-flow user. |
+| **runAs** | `Enum<'system' \| 'user'>` | optional (default: `"user"`) | Execution identity for the run: system = elevated (bypasses RLS) — system flows keep system privileges; after an approval decision their attribution user is the decider; user = the human whose act is running this segment: the trigger user until a human decision, the decider after it (RLS-respecting; the nodes after an approval decision run with the decider's identity and permissions, so a node the decider may not perform is refused; a decision made through an OAuth-delegated agent runs them on the agent's consented scope intersected with the decider's permissions). Elevation does not reach identity assignment: a system run's governed writes (insert, update, delete, transfer, restore, purge) to sys_user_position, sys_user_permission_set, sys_invitation and sys_member are refused with PERMISSION_DENIED; declare user for position holdings and permission-set grants (the ADR-0090 D12 delegated-administration gate then judges the user the run acts for), and change invitations and memberships through the organization endpoints. Nor does it reach a ledger: a system run's update, transfer, delete, purge or restore of an object declared managedBy: 'append-only' (the audit log, the activity feed and their siblings) is refused with PERMISSION_DENIED, and so is its delete of a record such a ledger row references, because that delete would change the ledger row; an insert is not judged by this rule. Nor does it lift the organization wall: a system run for a user has its reads and writes judged by that user's organization wall. A write whose own data names an organization outside it, or empties a record's organization, is refused with PERMISSION_DENIED. Where the wall denies the user (no active organization under isolated, no membership under group), its reads of an organization's records return none, its deletes remove none, and its other writes are refused with PERMISSION_DENIED. A run that began for no caller is not judged by it, after an approval decision too. A record-change run fired by a guest's write (a public form submission, a write through an anonymous door) keeps that guest origin and has its reads and writes judged by the guest's organization wall, as an elevated hook under the same write is, after an approval decision too: the decider is its attribution user and never widens that boundary, and a run that a write of its decided segment starts keeps the same boundary. A segment that runs as its decider (user after a decision, or a user sub-flow started after one) writes as the decider, and a run that write starts begins for the decider. A run with no trigger user has no identity to scope to, so under user its data operations are REFUSED — declare system to make the elevation explicit. This covers schedule/time-relative/api triggers AND any record-change flow fired by a write that carried no user. Except behind an anonymous door: publish refuses system on a flow that an authRequired: false endpoint of type flow triggers (ADR-0138 D2b); serve that caller through an authenticated endpoint, the flow's signed inbound hook, or a public form. A sub-flow declared system and started from a parent's subflow or map step is refused with PERMISSION_DENIED for a run that began for a guest, for a run that names no user and carries no system mark (a record-change run never carries it, whatever wrote the record), for a run acting for an AI service account, and for a run whose user's kind cannot be read; a run for a signed-in person or with the system mark starts it. Put the elevated steps in the entry flow itself (a record-change flow declared system runs them), or start them from an entry a signed-in user or a schedule reaches. For a run that began for a guest or names no user, a sub-flow declared user does the work only after a human decision, when it runs as the decider: before one the run still names no user, and its data steps are refused. A run that names a user (an AI service account, a user whose kind cannot be read) can declare the sub-flow user. Under either value, a signed-in person who starts the flow by name is a member of an organization: one who is a member of none is refused with PERMISSION_DENIED until they are given a membership. An endpoint that needs no sign-in (authRequired: false) serves them as a guest, for a flow declared user only: the run names no user, so its data steps are refused before a human decision. |
 | **requiredPermissions** | `string[]` | optional | [ADR-0066 D4] Capabilities required to START this flow, the flow-level twin of an action's requiredPermissions. Checked at every door that starts a flow by name (the trigger route, an action of type flow over REST and MCP run_action, a declared endpoint of type flow): a caller that is not the system principal must hold every named capability, or the door answers 403 PERMISSION_DENIED and nothing runs. An action that starts this flow inherits the list even when it declares none; one that declares its own needs both. A child flow started from a parent's subflow step, or from a map step for an item, is held to the same capability check against the user the run acts for, whatever the parent runAs: a user missing a capability fails the step with the same PERMISSION_DENIED refusal and the child never starts; a run that names a user is judged as that user; a run with no user starts it as the system principal only with the system mark (startedBySystem) and only when it did not begin for a guest; only the server sets the mark (a schedule, a time-relative sweep, a door the system principal calls), and a record-change run never carries it, whatever wrote the record; every other run with no user (a signed inbound hook, every record-change run, a public form submission) holds no capability, so a child that names any capability fails the step with the same refusal. Grants that cannot be read admit no capability. Use this, not current_user.positions inside the flow, to say who may start an elevated (runAs: system) screen or api flow. |
-| **errorHandling** | `{ strategy?: Enum<'fail' \| 'retry' \| 'continue'>; maxRetries?: integer; backoffMs?: integer; backoffMultiplier?: number; … }` | optional | Flow-level error handling configuration. A durable pause ends the retry-governed segment: strategy: 'retry' describes one synchronous dispatch, so a run that parks on an approval/screen/wait node and later resumes gets one attempt for anything that fails after the pause. Protect the post-pause half with its own failure handling in the flow — a try_catch node's retry around the post-resume work, or fault edges to a handler node. |
+| **errorHandling** | `{ strategy?: Enum<'fail' \| 'retry' \| 'continue_on_error'>; maxRetries?: integer; backoffMs?: integer; backoffMultiplier?: number; … }` | optional | Flow-level error handling configuration. A durable pause ends the retry-governed segment: strategy: 'retry' describes one synchronous dispatch, so a run that parks on an approval/screen/wait node and later resumes gets one attempt for anything that fails after the pause. Protect the post-pause half with its own failure handling in the flow — a try_catch node's retry around the post-resume work, or fault edges to a handler node. |
 | **protection** | `{ lock: Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>; reason: string; docsUrl?: string }` | optional | Package author protection block — lock policy for this flow. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |

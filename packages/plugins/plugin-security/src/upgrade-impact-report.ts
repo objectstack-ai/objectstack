@@ -19,17 +19,23 @@
  *
  * **C, the switched types** (flow, action, webhook):
  *
- * 1. **Orphans** — ledger rows whose name no package ships at this boot.
- * 2. **Suspected re-enablements** — a switched-off orphan whose recorded
- *    `package_id` is P, and every name of the same type P now ships that no
- *    ledger row names: a rename makes the item active again by default.
- *    "Suspected", as in the access report: nothing records which name
- *    replaced which.
- * 3. **Switch-offs on a shared action name** — a switched-off action whose
- *    name more than one served object declares. The ledger addresses an
- *    action by name alone, so the row switches every one of them off; the
- *    activation door refuses such a flip, but an upgrade can add the second
- *    declaration after the row was written.
+ * 1. **Orphans** — ledger rows whose name no package ships at this boot. For a
+ *    flow or an action, one the environment wrote itself keeps the row in use:
+ *    the row switches it off, so the name is no orphan ({@link heldNames}).
+ * 2. **Suspected re-enablements** — a switched-off name that no package ships,
+ *    whose recorded `package_id` is P, and every name of the same type P now
+ *    ships that no ledger row names: a rename makes the item active again by
+ *    default. "Suspected", as in the access report: nothing records which name
+ *    replaced which. The row is listed with the orphans too, whoever else has
+ *    its name; the log and the notice say it once.
+ * 3. **Switch-offs on a shared action name** — a switched-off action name in
+ *    use in two or more places: on each served object that has an action of
+ *    the name, and, as one more place, by an action that belongs to no object
+ *    (#43760). The ledger addresses an action by name alone, so the row
+ *    switches every one of them off. The activation door refuses to switch off
+ *    a name another owner shares until the names differ, but an upgrade can
+ *    add the second action after the row was written; while the row is off, the
+ *    door always switches the name on again.
  * 4. **Shadowed stored flows** — an active `sys_metadata` flow row whose name
  *    a package ships. The packaged flow is armed and the stored one never runs
  *    (ADR-0126 §2, `service-automation`'s `flow-precedence.ts`).
@@ -194,13 +200,17 @@ export interface NavDiagnosticLike {
 /** The registry reads this report needs — ObjectQL's `SchemaRegistry` offers each as it stands. */
 export interface UpgradeImpactRegistry {
   getArtifactItem(type: string, name: string, packageId?: string, member?: string): unknown;
-  listItems(type: string, packageId?: string): unknown[];
+  listItems(type: string, packageId?: string, options?: { includeDisabledPackages?: boolean }): unknown[];
   getAllObjects(): unknown[];
   getObjectContributors(name: string): readonly ObjectContributorLike[];
   getPackagedObjectOwner(name: string): { packageId?: string } | undefined;
   getPackage(id: string): { source?: string; manifest?: unknown } | undefined;
   getAllPackages?(): ReadonlyArray<{ manifest?: unknown }>;
   isPackageDisabled(id?: string): boolean;
+  /** Does a disabled package own the object? The data plane then refuses it, and its actions with it. */
+  isObjectPackageDisabled?(name: string): boolean;
+  /** Is the action a disabled package's, or one that launches into a disabled package? Then it is not served. */
+  isActionWithheldByDisabledPackage?(action: unknown): boolean;
   /**
    * Every package holding `(type, name)`; with `includeDisabledPackages`, a
    * disabled package's included (`SchemaRegistry.packageScopedHoldersOf`).
@@ -244,7 +254,7 @@ export interface UpgradeImpactReportDeps {
   settings?: SettingsManifestReader;
 }
 
-/** A ledger row whose name no package ships. */
+/** A ledger row that covers nothing, or a {@link SuspectedSwitchReEnablement}'s own row. */
 export interface SwitchOrphan {
   type: UpgradeImpactLedgerType;
   name: string;
@@ -253,7 +263,7 @@ export interface SwitchOrphan {
   switchedOff: boolean;
 }
 
-/** A switched-off orphan whose package ships unswitched names of its type. */
+/** A switched-off name no package ships, whose package ships unswitched names of its type. */
 export interface SuspectedSwitchReEnablement {
   type: UpgradeImpactLedgerType;
   /** The switched-off name no package ships. */
@@ -263,12 +273,19 @@ export interface SuspectedSwitchReEnablement {
   candidates: string[];
 }
 
-/** A switched-off action whose name more than one served object declares. */
+/** A switched-off action name in use in two or more places. */
 export interface SharedActionSwitch {
   name: string;
   packageId: string | null;
-  /** The objects declaring an action of that name, every one switched off by the row. */
+  /** The objects with an action of that name, every one switched off by the row. */
   objects: string[];
+  /**
+   * [#43760] Set when an action of that name that belongs to no object is
+   * switched off with them. Absent otherwise, never `false`: the finding set's
+   * digest reads this record, and a finding on objects alone must keep the
+   * digest under which it was already told ({@link upgradeImpactDedupKey}).
+   */
+  onNoObject?: true;
 }
 
 /** An active stored flow row a packaged flow of the same name shadows. */
@@ -562,6 +579,56 @@ interface ActionDeclaration {
   object: string;
   /** The package shipping it; `null` for an action the environment authored. */
   packageId: string | null;
+  /** Does its switch-off stop it here ({@link switchStops}), on an object that is served? */
+  stopped: boolean;
+}
+
+/**
+ * Does a ledger row that switches `action`'s name off stop this action? Every
+ * action this server dispatches, whatever its type. Not an `api` action whose
+ * `target` is on another origin: the browser calls it and this server never
+ * sees the call, so the activation door refuses to switch one (`runtime`'s
+ * `offOriginApiActivationRefusal`, whose `isSameOriginApiTarget` this repeats).
+ */
+function switchStops(action: Record<string, unknown>): boolean {
+  if (action.type !== 'api') return true;
+  return typeof action.target === 'string' && /^\/[^/\\]/.test(action.target);
+}
+
+/**
+ * [#43760] The names of the served actions that belong to no object and that
+ * their switch-off stops, whoever authored them. An action that names an object
+ * is that object's: the registry lists it in the served object's own `actions`,
+ * so {@link servedActionDeclarations} already counts it. "No object" is
+ * `objectql`'s `standaloneActionOwnerKey` and `isObjectLessActionKey`, which
+ * the wiring test holds this reading to.
+ */
+function objectLessActionNames(registry: UpgradeImpactRegistry): Set<string> {
+  const names = new Set<string>();
+  for (const action of registry.listItems('action')) {
+    if (!isRecord(action) || registry.isActionWithheldByDisabledPackage?.(action)) continue;
+    const object = [action.objectName, action.object].find((o) => typeof o === 'string' && o !== '') ?? 'global';
+    const name = nameOf(action.name);
+    if (name !== undefined && (object === 'global' || object === '*') && switchStops(action)) names.add(name);
+  }
+  return names;
+}
+
+/**
+ * [#44069] The names of every flow, or every action, this registry holds,
+ * whoever wrote it: an action on no object is in no object's `actions`, and
+ * the artifact lookup reads only what a package ships in code. A disabled
+ * package's items count, as they do for a shipped name: they are withheld, not
+ * gone, and the row covers them again once the package is enabled. An
+ * uninstalled package's are gone.
+ */
+function heldNames(registry: UpgradeImpactRegistry, type: 'flow' | 'action'): Set<string> {
+  const names = new Set<string>();
+  for (const item of registry.listItems(type, undefined, { includeDisabledPackages: true })) {
+    const name = isRecord(item) ? nameOf(item.name) : undefined;
+    if (name !== undefined) names.add(name);
+  }
+  return names;
 }
 
 /**
@@ -577,6 +644,7 @@ function servedActionDeclarations(registry: UpgradeImpactRegistry): Map<string, 
     const objectName = nameOf(object.name);
     if (objectName === undefined || !Array.isArray(object.actions)) continue;
     const owner = bindingOf(registry.getPackagedObjectOwner(objectName)?.packageId);
+    const served = registry.isObjectPackageDisabled?.(objectName) !== true;
     for (const action of object.actions as unknown[]) {
       if (!isRecord(action)) continue;
       const name = nameOf(action.name);
@@ -585,7 +653,7 @@ function servedActionDeclarations(registry: UpgradeImpactRegistry): Map<string, 
         ? String(action._packageId)
         : isTenantAuthored(action) ? null : owner;
       const list = byName.get(name) ?? [];
-      list.push({ object: objectName, packageId });
+      list.push({ object: objectName, packageId, stopped: served && switchStops(action) });
       byName.set(name, list);
     }
   }
@@ -646,6 +714,7 @@ export async function collectUpgradeImpactFindings(
     if (registry) {
       // ── C: 1. orphans, 2. suspected re-enablements, 3. switch-offs on a shared action name.
       const actions = servedActionDeclarations(registry);
+      const onNoObject = objectLessActionNames(registry);
       const shipper = (type: UpgradeImpactLedgerType, name: string): string | null | undefined => {
         const shipped = shippingPackage(registry, type, name);
         if (shipped !== undefined || type !== 'action') return shipped;
@@ -688,20 +757,32 @@ export async function collectUpgradeImpactFindings(
         type === 'webhook'
           ? webhookRowKeys.has(webhookKey(packageId, name)) || webhookRowKeys.has(webhookKey(null, name))
           : ledgerNames[type].has(name);
+      const held = { flow: heldNames(registry, 'flow'), action: heldNames(registry, 'action') };
       for (const row of ledger) {
         if (ships(row)) {
           if (row.type !== 'action' || !row.switchedOff) continue;
-          const objects = [...new Set((actions.get(row.name) ?? []).map((d) => d.object))].sort(compare);
-          if (objects.length > 1) report.sharedActionSwitches.push({ name: row.name, packageId: row.packageId, objects });
+          const objects = [...new Set((actions.get(row.name) ?? []).filter((d) => d.stopped).map((d) => d.object))].sort(compare);
+          const alsoOnNoObject = onNoObject.has(row.name);
+          if (objects.length + (alsoOnNoObject ? 1 : 0) > 1) {
+            report.sharedActionSwitches.push({
+              name: row.name, packageId: row.packageId, objects, ...(alsoOnNoObject ? { onNoObject: true as const } : {}),
+            });
+          }
+          continue;
+        }
+        const { packageId } = row;
+        const candidates = !row.switchedOff || packageId === null
+          ? []
+          : shippedNames(row.type, packageId).filter((name) => !covered(row.type, name, packageId));
+        if (packageId !== null && candidates.length > 0) {
+          report.reEnablements.push({ type: row.type, name: row.name, packageId, candidates });
+        } else if (row.type !== 'webhook' && held[row.type].has(row.name)) {
+          // [#44069] The environment has the name, so the row is no leftover.
+          // Beside a re-enablement the row stays listed: the notice does not
+          // show it, and without it the notice's key would change for the same text.
           continue;
         }
         report.orphans.push({ ...row });
-        if (!row.switchedOff || row.packageId === null) continue;
-        const packageId = row.packageId;
-        const candidates = shippedNames(row.type, packageId).filter((name) => !covered(row.type, name, packageId));
-        if (candidates.length > 0) {
-          report.reEnablements.push({ type: row.type, name: row.name, packageId: row.packageId, candidates });
-        }
       }
 
       // ── C: 4. shadowed stored flows; O: 6. overlay orphans; E: 8. refused object rows.
@@ -914,11 +995,13 @@ const CATEGORY_LINES: Record<FindingKey, (count: number) => string> = {
     'package ships at this boot, so the switch covers nothing. Nothing was changed. Fix: if the item was renamed, ' +
     'switch the new name as the old one was; reinstalling the package that shipped it clears the line at the next boot.',
   sharedActionSwitches: (n) =>
-    `[security] upgrade impact: ${n} switched-off action name(s) are declared on more than one object, and the ` +
-    'activation ledger addresses an action by its name alone (ADR-0126 §4), so the one row switches the action ' +
-    'off on every one of those objects. Nothing was changed. Fix: if only one of them was meant, switch the row ' +
-    'back on (POST /api/v1/actions/_activation/<object>/<action> with { "enabled": true }) and ask the packages ' +
-    'for distinct machine names.',
+    `[security] upgrade impact: ${n} switched-off action name(s) are declared on more than one object, or on an ` +
+    'object and by an action that belongs to no object (a finding marked onNoObject), and the activation ledger ' +
+    'addresses an action by its name alone (ADR-0126 §4), so the one row switches every one of those actions off. ' +
+    'Nothing was changed. Fix: if only one of them was meant, switch the row back on (POST ' +
+    '/api/v1/actions/_activation/<object>/<action> with { "enabled": true }, which the door takes while the row is ' +
+    'off) and ask the packages for distinct machine names; until the names differ, one of two owners\' actions ' +
+    'cannot be switched off alone.',
   shadowedFlows: (n) =>
     `[security] upgrade impact: ${n} stored flow row(s) hold the name of a flow a package ships, so the packaged ` +
     'flow runs and the stored one never does (ADR-0126 §2: a packaged base is never overridden). Nothing was ' +

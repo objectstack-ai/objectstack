@@ -47,7 +47,10 @@ import {
   Card,
   CardContent,
 } from '@object-ui/components';
-import { useObjectTranslation } from '@object-ui/i18n';
+import { formatDate } from '@object-ui/core';
+import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import {
   linkArrival,
@@ -81,8 +84,22 @@ function ProviderTile({ name }: { name: string }) {
   );
 }
 
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
 export function LinkedAccountsPage() {
-  const { t, language } = useObjectTranslation();
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className="mx-auto max-w-3xl">
+      <LinkedAccountsPageBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function LinkedAccountsPageBody() {
+  const { t } = useObjectTranslation();
+  const displayLocale = useDisplayLocale();
   const { user, getAuthConfig, listLinkedAccounts, unlinkAccount, linkSocialAccount, signOut } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
@@ -117,7 +134,7 @@ export function LinkedAccountsPage() {
   );
 
   // ADR-0167 D1 / D3 (objectstack#41436) — a settings page is a column page:
-  // the frame draws the 44px bar and the page's `h1` in the centred column.
+  // the frame draws the 48px bar and the page's `h1` in the centred column.
   const frame = {
     title: t('linkedAccounts.title'),
     subtitle: t('linkedAccounts.subtitle'),
@@ -203,12 +220,12 @@ export function LinkedAccountsPage() {
     }
   };
 
-  const linkedOn = (account: LinkedAccount) => {
-    const date = account.createdAt ? new Date(account.createdAt) : null;
-    return date && !Number.isNaN(date.getTime())
-      ? t('linkedAccounts.linkedOn', { date: date.toLocaleDateString(language) })
+  const linkedOn = ({ createdAt }: LinkedAccount) =>
+    createdAt && !Number.isNaN(new Date(createdAt).getTime())
+      ? t('linkedAccounts.linkedOn', {
+          date: formatDate(createdAt, undefined, { locale: displayLocale, alwaysShowYear: true }),
+        })
       : t('linkedAccounts.linked');
-  };
 
   return (
     <ConsoleColumnPage {...frame} data-testid="linked-accounts-page">
@@ -248,7 +265,7 @@ export function LinkedAccountsPage() {
                     disabled={busy}
                     onClick={() => void startLink(arrival.provider)}
                   >
-                    <Link2 className="mr-1 h-4 w-4" aria-hidden="true" />
+                    <Link2 className="me-1 h-4 w-4" aria-hidden="true" />
                     {t('linkedAccounts.confirmLink', { provider: arrival.provider.name })}
                   </Button>
                   <Button
@@ -298,7 +315,7 @@ export function LinkedAccountsPage() {
                     </div>
                     <p className="text-sm text-muted-foreground">{t('linkedAccounts.passwordHint', { email })}</p>
                   </div>
-                  <span className="flex basis-full items-center gap-1 pl-[3.25rem] text-xs text-muted-foreground sm:basis-auto sm:pl-0">
+                  <span className="flex basis-full items-center gap-1 ps-[3.25rem] text-xs text-muted-foreground sm:basis-auto sm:ps-0">
                     <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                     {t('linkedAccounts.passwordNotUnlinkable')}
                   </span>
@@ -373,7 +390,7 @@ export function LinkedAccountsPage() {
                     aria-label={t('linkedAccounts.confirmLink', { provider: provider.name })}
                     onClick={() => void startLink(provider)}
                   >
-                    <Link2 className="mr-1 h-4 w-4" aria-hidden="true" />
+                    <Link2 className="me-1 h-4 w-4" aria-hidden="true" />
                     {t('linkedAccounts.link')}
                   </Button>
                 </li>

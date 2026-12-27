@@ -51,9 +51,11 @@ import {
   TableRow,
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
 import { usePermissions } from '@object-ui/permissions';
 import { useMetadata } from '@object-ui/react';
 import { useAdapter } from '../../providers/AdapterProvider.js';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { formatMetadataError } from '@object-ui/data-objectstack';
@@ -74,7 +76,8 @@ import {
   type PublicFormRow,
 } from './publicForms.js';
 import { addressHolderShownName } from '../studio-design/publicForm/publicFormDesign.js';
-import { fetchListedPackageManifests, type ListedPackageManifest } from '../studio-design/packages-io.js';
+import type { ListedPackageSummary } from '../studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from '../studio-design/packageSummaryRead.js';
 
 /**
  * The recipe that routes a submission to an owner and tells them: an assignment
@@ -126,7 +129,7 @@ function addressTakenText(t: Translate, row: PublicFormRow, read: HolderRead | n
 /** The holder of an address, with the package list its package's display name is read from (`null`: unreadable). */
 interface HolderRead {
   holder: PublicAddressHolder;
-  packageNames: ReadonlyMap<string, ListedPackageManifest> | null;
+  packageNames: ReadonlyMap<string, ListedPackageSummary> | null;
 }
 
 /** What each row's 提交后 line is read from, or `null` when it could not be read. */
@@ -200,7 +203,20 @@ function AfterSubmitLine({ row, routing }: { row: PublicFormRow; routing: Routin
   );
 }
 
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
 export function PublicFormsSetupPage() {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className="mx-auto max-w-5xl">
+      <PublicFormsSetupPageBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function PublicFormsSetupPageBody() {
   const { t } = useObjectTranslation();
   const { hasCapabilities } = usePermissions();
   const allowed = hasCapabilities([PUBLIC_FORMS_CAPABILITY]);
@@ -310,7 +326,7 @@ function PublicFormsSetupBody() {
     const holder = refusedAddressHolderOf(err, read.kind === 'ready' ? read.rows : []);
     if (!holder) return null;
     // Only a holder sharing the row's title is named with its package.
-    const packageNames = holder.title === row.title ? await fetchListedPackageManifests().catch(() => null) : null;
+    const packageNames = holder.title === row.title ? await fetchListedPackageSummaries().catch(() => null) : null;
     return { holder, packageNames };
   };
 
@@ -359,7 +375,7 @@ function PublicFormsSetupBody() {
       data-testid="public-forms-refresh"
     >
       <RefreshCw className={`h-3.5 w-3.5 ${read.kind === 'loading' ? 'animate-spin' : ''}`} />
-      <span className="ml-1.5">{t('publicFormsSetup.refresh')}</span>
+      <span className="ms-1.5">{t('publicFormsSetup.refresh')}</span>
     </Button>
   );
 
@@ -407,7 +423,7 @@ function PublicFormsSetupBody() {
                 <TableHead>{t('publicFormsSetup.columnObject')}</TableHead>
                 <TableHead>{t('publicFormsSetup.columnAddress')}</TableHead>
                 <TableHead>{t('publicFormsSetup.columnStatus')}</TableHead>
-                <TableHead className="text-right">{t('publicFormsSetup.columnActions')}</TableHead>
+                <TableHead className="text-end">{t('publicFormsSetup.columnActions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -456,7 +472,7 @@ function PublicFormsSetupBody() {
                         </span>
                       </div>
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-end">
                       <div className="inline-flex gap-1">
                         <Button
                           variant="ghost"

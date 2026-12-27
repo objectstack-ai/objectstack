@@ -160,10 +160,12 @@ const SITES: ReadonlyArray<Site & { readonly noPackage: boolean; readonly dispos
         why: 'the lock\'s artifact layer (the one item-lock resolution), never an envelope on a served body; [#28746] at the override write gate\'s bundle member when it names one' },
     { file: SEAM_FILE, member: 'shippedArtifactsOf', args: 'type, name, packageId, member', noPackage: false, disposition: 'no',
         why: 'scoped to a named package, and kept only when it is that package\'s own; [#28746] at the override write gate\'s bundle member when it names one' },
+    { file: SEAM_FILE, member: 'shippedArtifactsOf', args: 'type, name, packageId, member, { besides: shipped }', noPackage: false, disposition: 'no',
+        why: '[#43762, ADR-0150 D4] the same named package\'s actions of the name on its other objects, one at a time; only its own artifacts answer' },
     { member: 'static', args: '...a', noPackage: true, disposition: 'no',
         why: '[#25467 E2] the host factory\'s closure in the class\'s static block: it forwards the moved bodies\' calls (their rows above, in their modules) unchanged, so its disposition is theirs' },
     { member: 'shippedArtifactsOf', args: '...a', noPackage: true, disposition: 'no',
-        why: '[#25467 cut 15] the class member\'s host closure: it forwards the moved body\'s two calls (the rows above) unchanged, so its disposition is theirs' },
+        why: '[#25467 cut 15] the class member\'s host closure: it forwards the moved body\'s three calls (the rows above) unchanged, so its disposition is theirs' },
     { file: 'protocol-registry-hydration.ts', member: 'hydrateOverlayIntoRegistry', args: 'type, (data as any).name, envelopePackage ?? undefined, bundleMemberOf(type, data)', noPackage: true, disposition: 'no',
         why: 'scoped to the row\'s own package; [#32568] for a package-less row of a type ADR-0150 addresses by (package, name), its one holder, and no lookup at all with two (never the first-registered\'s) or, [#33127 heal 2] for a healed overlay type, with none served (never a disabled holder\'s); undefined only for another type\'s package-less row, whose body names no package; [#23074] at the row\'s own bundle member' },
     { file: 'protocol-registry-hydration.ts', member: 'healSoleHolderEnvelopes', args: 'record.type, record.name, holder, record.member', noPackage: false, disposition: 'no',
@@ -171,7 +173,7 @@ const SITES: ReadonlyArray<Site & { readonly noPackage: boolean; readonly dispos
     { file: 'protocol-registry-hydration.ts', member: 'packagedArtifactStands', args: 'type, name, undefined, member', noPackage: true, disposition: 'no',
         why: '[#42793] a boolean predicate: whether the delete heal has a baseline to register at all; the artifact only names the item the registry\'s binding question is asked over' },
     { file: 'protocol-exact-qualifier.ts', member: 'declinedCopyReplaced', args: 'request.type, request.name, holder, wantedMember', noPackage: false, disposition: 'no',
-        why: '[#32568] the admitted holder\'s own shipped item, served in place of a declined package-less copy at that holder\'s exact address: body and envelope are one artifact of the address\'s holder' },
+        why: '[#32568] the admitted holder\'s own shipped item, served in place of a declined package-less copy at that holder\'s exact address: body and envelope are one artifact of the address\'s holder; [#43523] for a read naming no package, the one enabled holder of the name, and only that package\'s own artifact is taken (`declinedStoredEntryReplaced`)' },
     { file: 'protocol-registry-hydration.ts', member: 'expandRuntimeViewContainer', args: 'type, String(item.name), ownPackageId', noPackage: false, disposition: 'no',
         why: 'not called without a package, and kept only when it is the container\'s own package\'s' },
     { file: 'protocol-registry-hydration.ts', member: 'shippedViewContainerOf', args: 'type, name, packageId', noPackage: false, disposition: 'no',
@@ -214,12 +216,12 @@ describe('[#22024] every lookupArtifactItem( in protocol.ts has a recorded dispo
         expect(found.length).toBe(SITES.length);
     });
 
-    it('[#25467 cut 15] the seam module is scanned: the definition\'s body and both of shippedArtifactsOf\'s calls are found there', () => {
+    it('[#25467 cut 15] the seam module is scanned: the definition\'s body and shippedArtifactsOf\'s three calls are found there', () => {
         // Non-vacuity for the second file: a scan that read the wrong file, or none, finds no site there.
         expect(found.filter((site) => site.file === SEAM_FILE).map(keyOf).sort()).toEqual(
             SITES.filter((site) => site.file === SEAM_FILE).map(keyOf).sort(),
         );
-        expect(found.filter((site) => site.file === SEAM_FILE)).toHaveLength(3);
+        expect(found.filter((site) => site.file === SEAM_FILE)).toHaveLength(4);
     });
 
     it('[#25467 E1] every module of the split is scanned, the host split\'s own included', () => {

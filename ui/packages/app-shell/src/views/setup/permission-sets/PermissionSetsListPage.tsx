@@ -8,7 +8,10 @@
  *  - columns permission set / source / used by positions / people. The people
  *    column is the server's count of distinct people (`_holderCount`), "—"
  *    when it served none, and the personal exceptions below it when there are
- *    any. A set visitors get counts no people: visitors are not members;
+ *    any. A set visitors get counts no people: visitors are not members.
+ *    The people are the active organization's, and the sets are the whole
+ *    environment's, so a line above the table says so unless there is one
+ *    organization (`organizationScope.ts`, objectstack#43764);
  *  - a set the platform rule calls high privilege carries the 高权限 tag;
  *  - a row opens the set's page in Setup, never Studio;
  *  - "New permission set" is offered only to a caller who may author.
@@ -45,6 +48,7 @@ import {
   usedByPositionsOf,
   type ServedPermissionSetUsage,
 } from './permissionSetsModel.js';
+import { useOneOrganization } from './organizationScope.js';
 import { HighPrivilegeTag, positionLabel, usePermissionSetsContext, useSourceOf } from './permissionSetsUi.js';
 import { NewSetDialog } from './SetFormDialogs.js';
 import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID, adjustmentOf as positionAdjustmentOf } from '../positions/positionsModel.js';
@@ -85,7 +89,7 @@ export function SetPeople({ set, c }: { set: ServedPermissionSetUsage; c: Permis
         <span className="tabular-nums">{count}</span>
       )}
       {direct !== null && direct > 0 && (
-        <span className="ml-1.5 text-xs text-muted-foreground" data-testid="permission-set-direct">
+        <span className="ms-1.5 text-xs text-muted-foreground [unicode-bidi:isolate]" data-testid="permission-set-direct">
           {c('list.direct', { n: direct })}
         </span>
       )}
@@ -96,6 +100,7 @@ export function SetPeople({ set, c }: { set: ServedPermissionSetUsage; c: Permis
 export function PermissionSetsListPage({ creatingAtStart = false }: { creatingAtStart?: boolean }): React.ReactElement {
   const { data, canWrite } = usePermissionSetsContext();
   const { c } = usePermissionSetsCopy();
+  const oneOrganization = useOneOrganization();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const sourceOf = useSourceOf();
@@ -125,7 +130,7 @@ export function PermissionSetsListPage({ creatingAtStart = false }: { creatingAt
         actions={
           canWrite ? (
             <Button size="sm" onClick={() => setCreating(true)} data-testid="setup-permission-sets-new">
-              <Plus className="mr-1.5 h-4 w-4" />
+              <Plus className="me-1.5 h-4 w-4" />
               {c('list.new')}
             </Button>
           ) : undefined
@@ -133,17 +138,22 @@ export function PermissionSetsListPage({ creatingAtStart = false }: { creatingAt
       />
       <div className="space-y-4 p-4 sm:p-6">
         <div className="relative w-full max-w-xs">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Search className="pointer-events-none absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={c('list.search')}
             aria-label={c('list.search')}
-            className="pl-8"
+            className="ps-8"
             data-testid="setup-permission-sets-search"
           />
         </div>
+        {!oneOrganization && !data.loading && !data.error && data.sets.length > 0 && (
+          <p className="text-sm text-muted-foreground" data-testid="setup-permission-sets-scope">
+            {c('list.here')}
+          </p>
+        )}
         {data.loading ? (
           <div className="space-y-2" role="status" aria-label={c('list.loading')} data-testid="setup-permission-sets-loading">
             <Skeleton className="h-10 w-full" />
@@ -250,7 +260,7 @@ export function PermissionSetsListPage({ creatingAtStart = false }: { creatingAt
                               </Badge>
                             )}
                           </div>
-                          {description && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{description}</div>}
+                          {description && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground"><span dir="auto">{description}</span></div>}
                           {/* A narrow screen reads the row as one column. */}
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground md:hidden">
                             <SourceBadge source={sourceOf.set(s)} className="whitespace-normal" testId="permission-set-source-compact" />

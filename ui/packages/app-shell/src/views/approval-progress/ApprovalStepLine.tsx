@@ -171,7 +171,7 @@ export const ApprovalStepLine: React.FC<ApprovalStepLineProps> = ({ steps, decid
       {list}
       <p className="flex items-start gap-2" data-testid="approval-step-outcome" data-outcome={outcome?.status}>
         <span className="flex w-5 justify-center pt-0.5">
-          <CornerDownRight className="h-3 w-3 text-muted-foreground" aria-hidden />
+          <CornerDownRight className="h-3 w-3 text-muted-foreground rtl:-scale-x-100" aria-hidden />
         </span>
         <span className="min-w-0 flex-1 pt-0.5 text-xs text-muted-foreground break-words">{after}</span>
       </p>

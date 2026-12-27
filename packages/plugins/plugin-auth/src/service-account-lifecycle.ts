@@ -402,25 +402,36 @@ const RESUME_REFUSAL_COPY = {
   },
 } as const satisfies Record<string, Record<ResumeRefusal, string>>;
 
-const RESUME_REFUSAL_LOCALES = Object.keys(RESUME_REFUSAL_COPY) as (keyof typeof RESUME_REFUSAL_COPY)[];
+/** The languages these doors word a refusal in; every table holds each of them. */
+type RefusalLocale = keyof typeof RESUME_REFUSAL_COPY;
+
+const REFUSAL_LOCALES = Object.keys(RESUME_REFUSAL_COPY) as RefusalLocale[];
 
 /**
  * The language ladder a request names: its `Accept-Language` tags in the
  * order sent (the Console sends its in-app language alone), quality weights
  * dropped. The workspace default (the ladder's second rung) is not read at
- * this door, so a request naming no language here is answered in English.
+ * these doors, so a request naming no language here is answered in English.
  */
 function requestLocales(request: Request): string[] {
   const header = request.headers.get('accept-language') ?? '';
   return header.split(',').map((part) => part.split(';')[0]!.trim()).filter((tag) => tag.length > 0 && tag !== '*');
 }
 
-/** `refusal`, carrying its `userMessage` in the request's language. */
-function resumeRefusal(request: Request, refusal: EndpointResult, which: ResumeRefusal): EndpointResult {
-  const locale = pickSentenceLocale(requestLocales(request), RESUME_REFUSAL_LOCALES);
-  const error = { ...refusal.body.error!, userMessage: RESUME_REFUSAL_COPY[locale][which] };
+/** `refusal`, carrying its `userMessage` from a door's `copy` in the request's language. */
+function refusalInWords<Which extends string>(
+  request: Request,
+  refusal: EndpointResult,
+  copy: Record<RefusalLocale, Record<Which, string>>,
+  which: Which,
+): EndpointResult {
+  const locale = pickSentenceLocale(requestLocales(request), REFUSAL_LOCALES);
+  const error = { ...refusal.body.error!, userMessage: copy[locale][which] };
   return { status: refusal.status, body: { ...refusal.body, error } };
 }
+
+const resumeRefusal = (request: Request, refusal: EndpointResult, which: ResumeRefusal): EndpointResult =>
+  refusalInWords(request, refusal, RESUME_REFUSAL_COPY, which);
 
 export async function runResumeServiceAccount(
   deps: ServiceAccountLifecycleDeps,
@@ -484,6 +495,82 @@ export async function runResumeServiceAccount(
 
 // ── POST /service-account/set-owner ────────────────────────────────────────
 
+/** The set-owner refusals whose sentence the person who asked reads. */
+type SetOwnerRefusal = 'not_a_member' | 'owner_disabled' | 'retired' | 'not_administrator';
+
+/** The set-owner door's refusals in the person's words, as {@link RESUME_REFUSAL_COPY} holds the resume door's. */
+const SET_OWNER_REFUSAL_COPY = {
+  en: {
+    not_a_member: 'The person you named is not a member of this AI service account\'s organization. Name a new accountable owner who is.',
+    owner_disabled: 'The account of the person you named is disabled. Name a new accountable owner whose account is active.',
+    retired: 'This AI service account was retired and belongs to no organization, so its accountable owner cannot be set.',
+    not_administrator: 'Only an administrator of this AI service account\'s organization, or a platform administrator, can set its accountable owner.',
+  },
+  'zh-Hans': {
+    not_a_member: '您指定的人不是该 AI 服务账号所属组织的成员。请指定该组织的成员作为新的责任人。',
+    owner_disabled: '您指定的人的账号已被停用。请指定账号有效的人作为新的责任人。',
+    retired: '该 AI 服务账号已退役，不再属于任何组织，因此无法设置责任人。',
+    not_administrator: '只有该 AI 服务账号所属组织的管理员或平台管理员才能设置它的责任人。',
+  },
+  'zh-Hant': {
+    not_a_member: '您指定的人不是此 AI 服務帳號所屬組織的成員。請指定該組織的成員作為新的負責人。',
+    owner_disabled: '您指定的人的帳號已被停用。請指定帳號有效的人作為新的負責人。',
+    retired: '此 AI 服務帳號已退役，不再屬於任何組織，因此無法設定負責人。',
+    not_administrator: '只有此 AI 服務帳號所屬組織的管理員或平台管理員才能設定它的負責人。',
+  },
+  es: {
+    not_a_member: 'La persona que indicaste no es miembro de la organización de esta cuenta de servicio de IA. Designa como nuevo responsable a alguien que lo sea.',
+    owner_disabled: 'La cuenta de la persona que indicaste está deshabilitada. Designa como nuevo responsable a alguien cuya cuenta esté activa.',
+    retired: 'Esta cuenta de servicio de IA se retiró y no pertenece a ninguna organización, por lo que no se puede establecer su responsable.',
+    not_administrator: 'Solo un administrador de la organización de esta cuenta de servicio de IA o un administrador de la plataforma puede establecer su responsable.',
+  },
+  ar: {
+    not_a_member: 'الشخص الذي اخترته ليس عضوًا في مؤسسة حساب خدمة الذكاء الاصطناعي هذا. عيّن مسؤولًا جديدًا عن الحساب من أعضاء المؤسسة.',
+    owner_disabled: 'حساب الشخص الذي اخترته معطّل. عيّن مسؤولًا جديدًا عن الحساب يكون حسابه نشطًا.',
+    retired: 'تم سحب حساب خدمة الذكاء الاصطناعي هذا نهائيًا ولم يعد ينتمي إلى أي مؤسسة، لذا لا يمكن تعيين المسؤول عنه.',
+    not_administrator: 'لا يستطيع تعيين المسؤول عن حساب خدمة الذكاء الاصطناعي هذا إلا مسؤول إدارة مؤسسته أو مسؤول المنصة.',
+  },
+  fr: {
+    not_a_member: 'La personne indiquée n’est pas membre de l’organisation de ce compte de service IA. Désignez comme nouveau responsable une personne qui en est membre.',
+    owner_disabled: 'Le compte de la personne indiquée est désactivé. Désignez comme nouveau responsable une personne dont le compte est actif.',
+    retired: 'Ce compte de service IA a été retiré et n’appartient à aucune organisation : son responsable ne peut pas être défini.',
+    not_administrator: 'Seul un administrateur de l’organisation de ce compte de service IA ou un administrateur de la plateforme peut définir son responsable.',
+  },
+  'pt-BR': {
+    not_a_member: 'A pessoa indicada não é membro da organização desta conta de serviço de IA. Defina como novo responsável alguém que seja membro.',
+    owner_disabled: 'A conta da pessoa indicada está desativada. Defina como novo responsável alguém cuja conta esteja ativa.',
+    retired: 'Esta conta de serviço de IA foi aposentada e não pertence a nenhuma organização, por isso não é possível definir o responsável por ela.',
+    not_administrator: 'Só um administrador da organização desta conta de serviço de IA ou um administrador da plataforma pode definir o responsável por ela.',
+  },
+  ru: {
+    not_a_member: 'Указанный человек не является участником организации этой сервисной учётной записи ИИ. Назначьте новым ответственным лицом участника этой организации.',
+    owner_disabled: 'Учётная запись указанного человека отключена. Назначьте новым ответственным лицом человека с активной учётной записью.',
+    retired: 'Эта сервисная учётная запись ИИ выведена из эксплуатации и не принадлежит ни одной организации, поэтому назначить ей ответственное лицо нельзя.',
+    not_administrator: 'Назначить ответственное лицо этой сервисной учётной записи ИИ может только администратор её организации или администратор платформы.',
+  },
+  de: {
+    not_a_member: 'Die angegebene Person ist kein Mitglied der Organisation dieses KI-Dienstkontos. Benennen Sie als neue verantwortliche Person ein Mitglied dieser Organisation.',
+    owner_disabled: 'Das Konto der angegebenen Person ist deaktiviert. Benennen Sie eine neue verantwortliche Person, deren Konto aktiv ist.',
+    retired: 'Dieses KI-Dienstkonto wurde stillgelegt und gehört keiner Organisation mehr an. Seine verantwortliche Person kann nicht festgelegt werden.',
+    not_administrator: 'Nur ein Administrator der Organisation dieses KI-Dienstkontos oder ein Plattformadministrator kann dessen verantwortliche Person festlegen.',
+  },
+  ja: {
+    not_a_member: '指定した人は、この AI サービスアカウントが所属する組織のメンバーではありません。新しい責任者には、その組織のメンバーを指定してください。',
+    owner_disabled: '指定した人のアカウントは無効になっています。新しい責任者には、アカウントが有効な人を指定してください。',
+    retired: 'この AI サービスアカウントは廃止済みで、どの組織にも属していないため、責任者を設定できません。',
+    not_administrator: 'この AI サービスアカウントの責任者を設定できるのは、所属組織の管理者またはプラットフォーム管理者だけです。',
+  },
+  ko: {
+    not_a_member: '지정한 사람은 이 AI 서비스 계정이 속한 조직의 구성원이 아닙니다. 해당 조직의 구성원을 새 책임자로 지정하세요.',
+    owner_disabled: '지정한 사람의 계정이 비활성화되었습니다. 계정이 활성 상태인 사람을 새 책임자로 지정하세요.',
+    retired: '이 AI 서비스 계정은 폐기되어 어떤 조직에도 속하지 않으므로 책임자를 지정할 수 없습니다.',
+    not_administrator: '이 AI 서비스 계정이 속한 조직의 관리자 또는 플랫폼 관리자만 책임자를 지정할 수 있습니다.',
+  },
+} as const satisfies Record<RefusalLocale, Record<SetOwnerRefusal, string>>;
+
+const setOwnerRefusal = (request: Request, refusal: EndpointResult, which: SetOwnerRefusal): EndpointResult =>
+  refusalInWords(request, refusal, SET_OWNER_REFUSAL_COPY, which);
+
 export async function runSetServiceAccountOwner(
   deps: ServiceAccountLifecycleDeps,
   caller: ServiceAccountCaller,
@@ -501,23 +588,23 @@ export async function runSetServiceAccountOwner(
   }
   const found = await locate(deps, caller, read.id);
   if (isResult(found)) return found;
-  if (!found.isAdministrator) return administratorOnly('change its owner');
-  if (!found.organizationId) return retired(read.id);
+  if (!found.isAdministrator) return setOwnerRefusal(request, administratorOnly('change its owner'), 'not_administrator');
+  if (!found.organizationId) return setOwnerRefusal(request, retired(read.id), 'retired');
 
   if ((await activeMemberships(found.engine, ownerId, found.nowMs, found.organizationId)).length === 0) {
     const message = `The accountable owner '${ownerId}' is not a member of the AI service account's organization. `
       + 'Name a person who is.';
-    return {
+    return setOwnerRefusal(request, {
       status: 400,
       body: { success: false, error: { code: 'VALIDATION_FAILED', message, fields: [{ field: 'ownerId', code: 'invalid_value', message }] } },
-    };
+    }, 'not_a_member');
   }
   if (!(await isAccountableOwnerActive(found.engine, ownerId, found.nowMs))) {
     const message = inactiveOwnerMessage(ownerId);
-    return {
+    return setOwnerRefusal(request, {
       status: 400,
       body: { success: false, error: { code: 'VALIDATION_FAILED', message, fields: [{ field: 'ownerId', code: 'invalid_value', message }] } },
-    };
+    }, 'owner_disabled');
   }
 
   try {

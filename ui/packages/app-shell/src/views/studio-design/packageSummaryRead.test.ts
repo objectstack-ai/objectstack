@@ -1,12 +1,17 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#42688 — `fetchPackageSummaries`, over a stubbed `fetch`:
+ * objectstack#42688, #43261 — `fetchPackageSummaries` and
+ * `fetchListedPackageSummaries`, over a stubbed `fetch`:
  *
  *  - it asks `GET /api/v1/packages/summary` with `cache: 'no-cache'`, so the
  *    browser revalidates its stored answer, and never the full list;
  *  - the entry it answers carries the name, the namespace and the served
  *    writable verdict, kernel packages left out, as `fetchPackages` does;
+ *  - the map lists every package, kernel ones included, with the version and
+ *    the admitted types the row carries; readers asking together send one
+ *    request;
+ *  - a member the summary does not serve is a compile error on its entry;
  *  - a read asked after a package write is never answered by a request sent
  *    before it, whatever is still on the wire;
  *  - a refusal reaches the caller as the server's sentence.
@@ -16,7 +21,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchPackageSummaries } from './packageSummaryRead';
+import { fetchListedPackageSummaries, fetchPackageSummaries } from './packageSummaryRead';
+import { forgetPackageListReads } from './packages-io';
 
 const answer = (packages: unknown[]) =>
   new Response(JSON.stringify({ success: true, data: { packages } }), { status: 200 });
@@ -28,6 +34,7 @@ const SETUP = { manifest: { id: 'com.objectstack.setup', name: 'Setup', scope: '
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  forgetPackageListReads();
   fetchMock = vi.fn(async () => answer([SETUP, CRM, BASE]));
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -53,7 +60,8 @@ describe('fetchPackageSummaries (objectstack#42688)', () => {
     let release!: (res: Response) => void;
     fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve; }));
     const before = fetchPackageSummaries();
-    // A package is written here: the server's list now names one more.
+    // A package is written here, and every package write drops the read in flight: the server's list now names one more.
+    forgetPackageListReads();
     const NEW = { manifest: { id: 'com.acme.fresh', name: 'Fresh' }, writable: true };
     fetchMock.mockImplementationOnce(async () => answer([CRM, NEW]));
     const after = await fetchPackageSummaries();
@@ -61,6 +69,32 @@ describe('fetchPackageSummaries (objectstack#42688)', () => {
     expect(after.map((p) => p.id)).toEqual(['app.acme.crm', 'com.acme.fresh']);
     expect((await before).map((p) => p.id)).toEqual(['app.acme.crm']);
     expect(reads()).toHaveLength(2);
+  });
+
+  it('lists every package by id, with its version and the types it admits, off the one request on the wire', async () => {
+    const PAIR = { manifest: { id: 'app.acme.crm.custom', version: '0.0.1' }, writable: true, admittedTypes: ['view', 'object_extension'] };
+    fetchMock.mockImplementationOnce(async () =>
+      answer([SETUP, { ...CRM, manifest: { ...CRM.manifest, version: '2.4.0' } }, PAIR]),
+    );
+    const [entries, listed] = await Promise.all([fetchPackageSummaries(), fetchListedPackageSummaries()]);
+    expect(reads()).toHaveLength(1);
+    expect(entries.map((p) => p.id)).toEqual(['app.acme.crm', 'app.acme.crm.custom']);
+    expect([...listed.keys()]).toEqual(['com.objectstack.setup', 'app.acme.crm', 'app.acme.crm.custom']);
+    expect(listed.get('app.acme.crm')?.manifest.version).toBe('2.4.0');
+    expect(listed.get('app.acme.crm.custom')).toMatchObject({ writable: true, admittedTypes: ['view', 'object_extension'] });
+    expect(listed.get('app.acme.crm')?.admittedTypes).toBeUndefined();
+  });
+
+  it('a member only the full list serves does not compile on a summary entry', async () => {
+    const entry = (await fetchListedPackageSummaries()).get('app.acme.crm');
+    // @ts-expect-error `dependencies` is a manifest member the summary does not serve.
+    expect(entry?.manifest.dependencies).toBeUndefined();
+    // @ts-expect-error `description` is a manifest member the summary does not serve.
+    expect(entry?.manifest.description).toBeUndefined();
+    // @ts-expect-error `source` is a row member the summary does not serve.
+    expect(entry?.source).toBeUndefined();
+    // @ts-expect-error `enabled` is a row member the summary does not serve.
+    expect(entry?.enabled).toBeUndefined();
   });
 
   it('rejects with the server\'s sentence, or the status when there is none', async () => {

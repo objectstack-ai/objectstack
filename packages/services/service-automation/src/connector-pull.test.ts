@@ -11,7 +11,7 @@
  * a real `rest` connector lives in `connector-pull.integration.test.ts`.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { buildFieldMetaMap, runImport } from '@objectstack/core';
 import { PackageScopedNameRefusedError } from '@objectstack/core';
 import { ObjectQL, SchemaRegistry } from '@objectstack/objectql';
@@ -28,11 +28,14 @@ import {
 } from './connector-pull.js';
 import { SYNC_PULL_WRITE } from '@objectstack/objectql';
 import { ledgerCommittedAt } from './committed-position.testkit.js';
+import { ObjectStoreSyncRunLedger, SYNC_RUN_OBJECT } from './sync-run-ledger.js';
+import { SysSyncRun } from './sys-sync-run.object.js';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} } as unknown as ConnectorPullDeps['logger'];
 
 const contactObject = {
     name: 'contact',
+    managedBy: 'synced',
     fields: {
         external_id: { name: 'external_id', type: 'text' },
         name: { name: 'name', type: 'text' },
@@ -486,6 +489,7 @@ describe('[#31810] connector pull — a record whose match key is blank is a row
 
     it('CONTROL: a record that still carries its key upserts as before — the stored row is updated, nothing is refused', async () => {
         const h = harness({
+            mapping: baseMapping({ connectorSource: { ...baseMapping().connectorSource, deletePolicy: 'ignore' } }),
             stored: [{ id: 'rec_1', external_id: 'c1', name: 'Ada', synced_at: '2026-01-01' }],
             result: { status: 200, ok: true, body: [{ id: 'c1', name: 'Ada Lovelace', updated_at: '2026-01-02' }] },
         });
@@ -543,7 +547,10 @@ describe('a failed pull logs one warn line naming the mapping and the reason', (
     });
 
     it('CONTROL: a pull that succeeds logs no warn line', async () => {
-        const h = harness({ result: { status: 200, ok: true, body: [{ id: 'c1', name: 'Ada' }] } });
+        const h = harness({
+            mapping: baseMapping({ connectorSource: { connector: 'crm_api', action: 'request', paging: { style: 'none' } } }),
+            result: { status: 200, ok: true, body: [{ id: 'c1', name: 'Ada', updated_at: '2026-01-02' }] },
+        });
         const { warns } = recording(h);
         const res = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         expect(res.pulled).toBe(1);
@@ -691,20 +698,26 @@ describe('[#32071] connector pull — a package caller reads the mapping from it
         expect(pathPulled(h)).toBe('alpha');
     });
 
-    it('CONTROL: a runtime row over the package\'s mapping is its overlay (ADR-0005), served to both callers alike', async () => {
-        // A package-less row of a name a package ships is no second holder:
-        // the registry files it as that package's overlay, so the package
-        // caller's own item IS the row, as the no-package read's is.
+    it('a runtime row under the package\'s mapping name customizes nothing (`mapping` is sealed, ADR-0146 D2, D11): both callers pull the package\'s own', async () => {
+        const row = mappingOf('env');
         const h = overRegistry((r) => {
             install(r, ALPHA);
             ship(r, ALPHA);
-            r.registerItem('mapping', { ...mappingOf('env'), _provenance: 'org' } as never, 'name' as never);
+            r.registerItem('mapping', { ...row, _provenance: 'org' } as never, 'name' as never);
         });
+        // The row's copy in the registry's bare slot does not answer the no-package read.
         await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
-        expect(pathPulled(h)).toBe('env');
-        h.handler.mockClear();
-        await pullConnectorSource(h.deps, { mapping: 'crm_contacts', callerPackageId: ALPHA });
-        expect(pathPulled(h)).toBe('env');
+        expect(pathPulled(h)).toBe('alpha');
+        // The package caller reads the registry itself, and no boot leaves that
+        // copy there: the hydration of the stored rows, run here, declines the
+        // row and takes the copy out, as an install of the package does.
+        const stored = { id: 'r1', type: 'mapping', name: 'crm_contacts', state: 'active', package_id: null, metadata: JSON.stringify(row) };
+        await new ObjectStackProtocolImplementation({ registry: h.registry, find: async () => [stored] } as never).loadMetaFromDb();
+        for (const callerPackageId of [undefined, ALPHA]) {
+            h.handler.mockClear();
+            await pullConnectorSource(h.deps, { mapping: 'crm_contacts', callerPackageId });
+            expect(pathPulled(h), callerPackageId ?? 'no package').toBe('alpha');
+        }
     });
 
     it('D3 (c): the only holder is outside the caller\'s closure — refused naming it, before any call or write', async () => {
@@ -945,15 +958,14 @@ describe('[#31699] connector pull — the connector resolves from the mapping\'s
 });
 
 describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', () => {
-    const syncedContact = { ...contactObject, managedBy: 'synced' };
     const body = [{ id: 'c-1', name: 'Ada', updated_at: '2026-01-02' }, { id: 'c-2', name: 'Lin', updated_at: '2026-01-03' }];
 
     it('every write carries the mapping, the source key and the write time, and no run column without a ledger, under the pull\'s mark', async () => {
-        const h = harness({ object: syncedContact, result: { status: 200, ok: true, body } });
+        const h = harness({ result: { status: 200, ok: true, body } });
         await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context: { isSystem: true } });
         expect(h.writes).toHaveLength(2);
         for (const [i, w] of (h.writes as Array<{ data: Record<string, unknown>; context: Record<PropertyKey, unknown> }>).entries()) {
-            expect(w.data).toMatchObject({ _sync_source: 'crm_contacts', _sync_external_id: body[i]!.id });
+            expect(w.data).toMatchObject({ _sync_source: 'crm_contacts', _sync_source_package: '_env', _sync_external_id: body[i]!.id });
             expect('_sync_run_id' in w.data).toBe(false);
             expect(typeof w.data._sync_pulled_at).toBe('string');
             expect('_sync_deleted_at' in w.data).toBe(false);
@@ -962,27 +974,47 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
         }
     });
 
+    // The save door accepts these keys and refuses the last one: `sourcedMappingFindings` (`@objectstack/spec/data`).
+    it('[#32062] an upsertKey on a column the pull fills itself writes the row; one on _sync_external_id is blank, so none is written', async () => {
+        for (const column of ['_sync_source', '_sync_source_package', '_sync_pulled_at']) {
+            const h = harness({ mapping: baseMapping({ upsertKey: ['external_id', column] }), result: { status: 200, ok: true, body } });
+            const pulled = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
+            expect({ column, written: h.writes.length, errors: pulled.summary.errors }).toEqual({ column, written: 2, errors: 0 });
+        }
+        const h = harness({ mapping: baseMapping({ upsertKey: ['external_id', '_sync_external_id'] }), result: { status: 200, ok: true, body } });
+        const pulled = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
+        expect({ written: h.writes.length, errors: pulled.summary.errors }).toEqual({ written: 0, errors: 2 });
+    });
+
     it('a pull with no context writes as the system, so the read-only stamps are kept', async () => {
-        const h = harness({ object: syncedContact, result: { status: 200, ok: true, body: body.slice(0, 1) } });
+        const h = harness({ result: { status: 200, ok: true, body: body.slice(0, 1) } });
         await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         const [w] = h.writes as Array<{ context: Record<PropertyKey, unknown> }>;
         expect(w!.context).toMatchObject({ isSystem: true });
         expect(w!.context[SYNC_PULL_WRITE]).toBe(true);
     });
 
-    it('CONTROL: a target of no synced bucket gets no stamp and no mark', async () => {
-        const h = harness({ result: { status: 200, ok: true, body: body.slice(0, 1) } });
-        const context = { isSystem: true, tenantId: 'org_1' };
-        await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context });
-        const [w] = h.writes as Array<{ data: Record<string, unknown>; context: unknown }>;
-        expect(Object.keys(w!.data).filter((k) => k.startsWith('_sync_'))).toEqual([]);
-        expect(w!.context).toMatchObject(context);
-        expect(SYNC_PULL_WRITE in (w!.context as object)).toBe(false);
+    it.each<[string, string | undefined]>([['unset', undefined], ["'platform'", 'platform']])(
+        'a target whose managedBy is %s is refused mapping_target_refused (400): the action is not called and nothing is written', async (said, managedBy) => {
+            const h = harness({ object: { ...contactObject, managedBy } });
+            const err = await refusal(h);
+            expectRefused(err, { code: 'VALIDATION_ERROR', status: 400, reason: 'mapping_target_refused' });
+            for (const part of ['"crm_contacts"', "'contact'", `it is ${said}`, "managedBy: 'synced'"]) expect(err.message).toContain(part);
+            expect(h.handler).not.toHaveBeenCalled();
+            expect(h.writes).toEqual([]);
+        });
+
+    it('[#32062] a target that is an external object is refused mapping_target_refused (400): the action is not called and nothing is written', async () => {
+        const h = harness({ object: { ...contactObject, external: { remoteName: 'contacts', writable: true } } });
+        const err = await refusal(h);
+        expectRefused(err, { code: 'VALIDATION_ERROR', status: 400, reason: 'mapping_target_refused' });
+        for (const part of ['"crm_contacts"', "'contact'", 'is an external object']) expect(err.message).toContain(part);
+        expect(h.handler).not.toHaveBeenCalled();
+        expect(h.writes).toEqual([]);
     });
 
     it('a mapping that writes a _sync_ column itself is refused mapping_target_refused (400) before the action is called', async () => {
         const h = harness({
-            object: syncedContact,
             mapping: baseMapping({ fieldMapping: [...baseMapping().fieldMapping, { source: 'name', target: '_sync_source' }] }),
         });
         expectRefused(await refusal(h), { code: 'VALIDATION_ERROR', status: 400, reason: 'mapping_target_refused' });
@@ -999,7 +1031,7 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
 
     it('[slice-5 review N9] a metadata read that throws is refused the same way, and its sentence is not the not-registered one', async () => {
         const unregistered = await refusal(harness({ object: null }));
-        const h = harness({ object: syncedContact });
+        const h = harness();
         const served = h.deps.protocol.getMetaItem.bind(h.deps.protocol);
         h.deps.protocol.getMetaItem = async (request) => {
             if (request.type === 'object') throw new Error('metadata store unavailable');
@@ -1014,7 +1046,7 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
 
     it('a synced target that withholds every injected column (systemFields: false) under deletePolicy ignore is written unstamped, unmarked', async () => {
         const ignore = baseMapping({ connectorSource: { ...baseMapping().connectorSource, deletePolicy: 'ignore' } });
-        const h = harness({ object: { ...syncedContact, systemFields: false }, mapping: ignore, result: { status: 200, ok: true, body: body.slice(0, 1) } });
+        const h = harness({ object: { ...contactObject, systemFields: false }, mapping: ignore, result: { status: 200, ok: true, body: body.slice(0, 1) } });
         const result = await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context: { isSystem: true } });
         expect(result.source === 'connector' && result.deletes).toBeUndefined();
         const [w] = h.writes as Array<{ data: Record<string, unknown>; context: object }>;
@@ -1023,12 +1055,41 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
     });
 
     it('[ADR-0153 D3] the same target under deletePolicy absent (mark) is refused mapping_target_refused (400) before the action: no row could carry the mark', async () => {
-        const h = harness({ object: { ...syncedContact, systemFields: false }, result: { status: 200, ok: true, body: body.slice(0, 1) } });
+        const h = harness({ object: { ...contactObject, systemFields: false }, result: { status: 200, ok: true, body: body.slice(0, 1) } });
         const err = await refusal(h);
         expectRefused(err, { code: 'VALIDATION_ERROR', status: 400, reason: 'mapping_target_refused' });
         expect(err.message).toContain('systemFields: false');
         expect(h.handler).not.toHaveBeenCalled();
         expect(h.writes).toEqual([]);
+    });
+});
+
+describe('[ADR-0153 D8] a connector source writes into its job\'s organization', () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it.each([['isolated', ['c1', 'c3']], ['single', ['c1', 'c2', 'c3']]])('%s', async (posture, written) => {
+        vi.stubEnv('OS_TENANCY_POSTURE', posture);
+        const mapping = baseMapping();
+        const h = harness({
+            object: { ...contactObject, fields: { ...contactObject.fields, organization_id: { name: 'organization_id', label: 'Organization', type: 'text' } } },
+            mapping: { ...mapping, fieldMapping: [...(mapping.fieldMapping as unknown[]), { source: 'org', target: 'organization_id' }] },
+            result: { status: 200, ok: true, body: [['c1', 'org_a'], ['c2', 'org_b'], ['c3', null]].map(([id, org]) => ({ id, org, name: 'N', updated_at: '2026-01-01' })) },
+        });
+        const result = await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context: { isSystem: true, tenantId: 'org_a' } });
+        expect((h.writes as Array<{ data: Record<string, unknown> }>).map((w) => w.data.external_id)).toEqual(written);
+        expect(result.summary.results.filter((r) => !r.ok).map((r) => r.code)).toEqual(written.length === 3 ? [] : ['ORGANIZATION_MISMATCH']);
+    });
+
+    it('isolated: a pull that names no organization is refused before the source is called; under single it runs', async () => {
+        vi.stubEnv('OS_TENANCY_POSTURE', 'isolated');
+        const h = harness();
+        const err = await refusal(h);
+        expectRefused(err, { code: 'VALIDATION_ERROR', status: 400, reason: 'job_organization_missing' });
+        expect(h.handler).not.toHaveBeenCalled();
+        expect(h.writes).toEqual([]);
+        vi.stubEnv('OS_TENANCY_POSTURE', 'single');
+        await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context: { isSystem: true } });
+        expect(h.handler).toHaveBeenCalled();
     });
 });
 
@@ -1047,14 +1108,14 @@ describe('[ADR-0153 D3] delete marking on a connector source, on a real engine',
     const rec = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id.toUpperCase(), updated_at: '2026-01-01', ...extra });
 
     /** The pull over a real SQLite engine; each call of the action answers the next of `answers`. */
-    async function onEngine(source: Record<string, unknown>, answers: Array<Array<Record<string, unknown>>>) {
+    async function onEngine(source: Record<string, unknown>, answers: Array<Array<Record<string, unknown>>>, more: Record<string, unknown> = {}) {
         const ql = new ObjectQL();
         ql.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
         await ql.init();
         ql.registry.registerObject(SYNCED_CONTACT as never);
         await ql.syncSchemas();
         await installDefaultOrganization(ql);
-        const mapping = baseMapping({ connectorSource: { connector: 'crm_api', action: 'request', ...source } });
+        const mapping = baseMapping({ connectorSource: { connector: 'crm_api', action: 'request', ...source }, ...more });
         let call = 0;
         const handler = vi.fn(async () => ({ status: 200, ok: true, body: answers[Math.min(call++, answers.length - 1)] }));
         const h = harness({ mapping });
@@ -1077,7 +1138,7 @@ describe('[ADR-0153 D3] delete marking on a connector source, on a real engine',
             const rows = await ql.find('contact', { context: SYS } as never);
             return Object.fromEntries(rows.map((r: Record<string, unknown>) => [String(r.external_id), r._sync_deleted_at != null]));
         };
-        return { ql, handler, pull, marks };
+        return { ql, handler, pull, marks, deps: h.deps };
     }
 
     it("a full pull whose one response is the whole set (paging: { style: 'none' }) marks the record it no longer sends, and clears it when it comes back", async () => {
@@ -1089,6 +1150,42 @@ describe('[ADR-0153 D3] delete marking on a connector source, on a real engine',
         const third = await e.pull();
         expect(third.source === 'connector' && third.deletes).toEqual({ note: 'judged', marked: 0, cleared: 1 });
         expect(await e.marks()).toEqual({ c1: false, c2: false, c3: false });
+    });
+
+    it('[#32062] a key that names a _sync_ column writes and updates its rows, leaves _sync_external_id empty, and marks no deletion', async () => {
+        const e = await onEngine({ paging: { style: 'none' } }, [[rec('c1'), rec('c2')], [rec('c1')]], { upsertKey: ['external_id', '_sync_source'] });
+        const first = await e.pull();
+        const second = await e.pull();
+        expect([first.summary, second.summary]).toMatchObject([{ created: 2, errors: 0 }, { created: 0, updated: 1, errors: 0 }]);
+        expect(second.source === 'connector' && second.deletes).toEqual({ note: 'unjudged, rows refused', marked: 0, cleared: 0 });
+        expect(await e.marks()).toEqual({ c1: false, c2: false });
+        const rows = await e.ql.find('contact', { context: SYS } as never) as Array<Record<string, unknown>>;
+        expect(rows.map((r) => r._sync_external_id ?? null)).toEqual([null, null]);
+    });
+
+    it.each([
+        ['by absence', undefined],
+        ['by deletedField', 'archived'],
+    ])('a mark that fails part-way (%s) leaves the count of the rows it marked on the failed run', async (_how, deletedField) => {
+        const all = [rec('c1'), rec('c2'), rec('c3')];
+        const e = await onEngine(
+            { paging: { style: 'none' }, ...(deletedField ? { deletedField } : {}) },
+            [all, deletedField ? all.map((r) => ({ ...r, archived: true })) : [rec('c1')]],
+        );
+        e.ql.registry.registerObject(SysSyncRun as never);
+        await e.ql.syncSchemas();
+        e.deps.runs = new ObjectStoreSyncRunLedger(e.ql as never);
+        await e.pull();
+        const update = e.deps.protocol.updateData;
+        let marked = 0;
+        e.deps.protocol.updateData = async (args) => {
+            if ((args.data as Record<string, unknown>)._sync_deleted_at != null && ++marked === 2) throw new Error('the store went away');
+            return update(args);
+        };
+        await expect(e.pull()).rejects.toThrow('the store went away');
+        expect(Object.values(await e.marks()).filter(Boolean)).toHaveLength(1);
+        const [run] = await e.ql.find(SYNC_RUN_OBJECT, { where: { status: 'failed' }, context: SYS } as never) as Array<Record<string, unknown>>;
+        expect({ read: Number(run.read_count), marked: Number(run.marked_deleted_count) }).toEqual({ read: deletedField ? 3 : 1, marked: 1 });
     });
 
     it('[review M1] a full pull whose records stopped sending the upsertKey field marks nothing by absence (unjudged, rows refused)', async () => {
@@ -1129,6 +1226,41 @@ describe('[ADR-0153 D3] delete marking on a connector source, on a real engine',
         const third = await e.pull();
         expect(third.source === 'connector' && third.deletes).toEqual({ note: 'by deletedField', marked: 0, cleared: 1 });
         expect(await e.marks()).toEqual({ c1: false, c2: false });
+    });
+
+    describe('no record carries deletedField', () => {
+        const NOT_SEEN = 'unjudged, deletedField not seen';
+        const INCREMENTAL = { watermark: { field: 'updated_at', param: 'since' }, deletedField: 'archived' };
+        const FULL_READ = { paging: { style: 'none' }, deletedField: 'archived' };
+        const flag = (id: string, archived: boolean | null, updated_at = '2026-01-01') => rec(id, { archived, updated_at });
+
+        it.each([['incremental', INCREMENTAL], ['full', FULL_READ]])('%s: a row that came back is cleared as before, and the run says that no record carried the field', async (_kind, source) => {
+            // A source that sends the flag on deleted records only: this is its ordinary run.
+            const e = await onEngine(source, [[rec('c1'), flag('c2', true)], [rec('c1', { updated_at: '2026-01-05' }), rec('c2', { updated_at: '2026-01-05' })]]);
+            await e.pull();
+            expect(await e.marks()).toEqual({ c1: false, c2: true });
+            const second = await e.pull();
+            expect(second.source === 'connector' && second.deletes).toEqual({ note: NOT_SEEN, marked: 0, cleared: 1 });
+            expect(await e.marks()).toEqual({ c1: false, c2: false });
+        });
+
+        it('one record that carries it, null included, is enough for the run to say what it did', async () => {
+            const e = await onEngine(INCREMENTAL, [[flag('c1', false), flag('c2', true)], [flag('c1', null, '2026-01-05'), rec('c2', { updated_at: '2026-01-05' })]]);
+            await e.pull();
+            const second = await e.pull();
+            expect(second.source === 'connector' && second.deletes).toEqual({ note: 'by deletedField', marked: 0, cleared: 1 });
+        });
+
+        it.each([
+            ['the run read nothing', INCREMENTAL, [], 'by deletedField'],
+            ['deletePolicy ignore reads no flag', { ...INCREMENTAL, deletePolicy: 'ignore' }, [rec('c1', { updated_at: '2026-01-05' })], 'ignored'],
+            ['no deletedField is declared', { paging: { style: 'none' } }, [rec('c1')], 'judged'],
+        ])('CONTROL: %s: the note is what it was', async (_name, source, answer, note) => {
+            const e = await onEngine(source, [[flag('c1', false)], answer]);
+            await e.pull();
+            const second = await e.pull();
+            expect(second.source === 'connector' && second.deletes?.note).toBe(note);
+        });
     });
 
     it('an incremental source under mark with no deletedField is refused delete_policy_unhonourable (400) before the action is called', async () => {

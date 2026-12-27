@@ -173,7 +173,7 @@ describe('a roll-up summary left stale by a seed is loud and counted (framework#
 
     // REMEDY — both routes back to a correct summary.
     expect(message).toContain('re-run the seed');
-    expect(message).toContain('trigger any write on the affected parent record(s)');
+    expect(message).toContain('write any child record of the affected parent record(s)');
 
     // The original cause travels with it, structurally (not just pasted in).
     expect(message).toContain('Cause: Roll-up summary recompute failed after retries');

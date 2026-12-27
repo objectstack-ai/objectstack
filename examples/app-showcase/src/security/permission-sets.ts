@@ -20,6 +20,9 @@
  *     `showcase_guest_portal`
  *   • delegated administration (`adminScope`, ADR-0090 D12) —
  *     `showcase_field_ops_delegate`
+ *   • locking a field this app adds to the platform's Users —
+ *     `showcase_employee_number_lock` withholds the edit, `showcase_people_admin`
+ *     keeps it
  *   • who may EXPORT (`allowExport`) — the roles that take data out in a
  *     real business: contributors their own work, managers and executives
  *     the pipeline they oversee, auditors their evidence, back-office ops the
@@ -438,6 +441,45 @@ export const FieldOpsDelegatePermissionSet = definePermissionSet({
   },
 });
 
+// ── Locking a field this app adds to Users ─────────────────────────────────
+/**
+ * Two sets lock `sys_user.showcase_employee_number`, the field
+ * src/data/extensions/user.extension.ts adds. Neither grants an object: each
+ * only says who may edit the one field.
+ *
+ * This half withholds the edit. It is `isDefault: true`, so it is suggested for
+ * everyone and does nothing until an administrator accepts it (Setup → Access &
+ * Sharing → Positions → Everyone). Until then a person can edit the number on
+ * their own row. It is declared after `showcase_member_default` on purpose: the
+ * first default set of the served app is in force from the first start, with no
+ * acceptance.
+ */
+export const EmployeeNumberLockPermissionSet = definePermissionSet({
+  name: 'showcase_employee_number_lock',
+  label: 'Employee Number (Read Only)',
+  isDefault: true,
+  objects: {},
+  fields: {
+    'sys_user.showcase_employee_number': { readable: true, editable: false },
+  },
+});
+
+/**
+ * This half keeps the edit. Everyone holds the accepted lock, administrators
+ * included, and field permissions merge most permissively, so whoever maintains
+ * the number must hold a set that says `editable: true`. The
+ * `showcase_people_admin` position (positions.ts) hands this one out. It opens
+ * no other person's row: that stays with the platform administrators.
+ */
+export const PeopleAdminPermissionSet = definePermissionSet({
+  name: 'showcase_people_admin',
+  label: 'People Administrator',
+  objects: {},
+  fields: {
+    'sys_user.showcase_employee_number': { readable: true, editable: true },
+  },
+});
+
 export const allPermissionSets = [
   ContributorPermissionSet,
   ManagerPermissionSet,
@@ -448,4 +490,6 @@ export const allPermissionSets = [
   GuestPortalPermissionSet,
   FieldOpsDelegatePermissionSet,
   ClientLiaisonPermissionSet,
+  EmployeeNumberLockPermissionSet,
+  PeopleAdminPermissionSet,
 ];

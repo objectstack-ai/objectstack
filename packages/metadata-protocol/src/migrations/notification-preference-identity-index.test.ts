@@ -229,7 +229,7 @@ describe('sys_notification_preference: one admin-global default per key', () => 
             // statement is the remedy there too.
             expect(message).toContain(buildNotificationPreferenceDuplicateProbeSql());
             // [#41873] The cause named is the one that can be true here.
-            expect(message).toContain('MySQL before 8.0.13 and MariaDB have none');
+            expect(message).toContain('MySQL has them since 8.0.13, MariaDB since 10.3');
             expect(message).not.toContain('There is no in-dialect fix');
         });
 

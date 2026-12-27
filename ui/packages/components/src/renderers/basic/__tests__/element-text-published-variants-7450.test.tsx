@@ -52,6 +52,8 @@ import { ElementTextPropsSchema } from '@objectstack/spec/ui';
 // Module scope, not a hook: the cold transform is billed to the import phase,
 // which has no test/hook timeout (AGENTS.md, objectui#3010).
 import '../../../renderers';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@object-ui/react-runtime';
 
 const PUBLISHED = shapeEnumOptions(TextSchema, 'variant');
 const CONTRACT = shapeEnumOptions(ElementTextPropsSchema, 'variant');
@@ -81,9 +83,12 @@ const elementText = (variant?: string) =>
 const uiText = (variant?: string) =>
   renderNode({ type: 'ui:text', content: CONTENT, ...(variant ? { variant } : {}) });
 
-/** `element:text` always paints an alignment class; `ui:text` only when one is authored. */
+/**
+ * `element:text` always paints an alignment class, `ui:text` only when one is
+ * authored; and `element:text` alone keeps typed line breaks (objectstack#42846).
+ */
 const withoutAlign = (classes: Set<string>) =>
-  [...classes].filter((cls) => !/^text-(left|center|right|justify)$/.test(cls)).sort();
+  [...classes].filter((cls) => !/^(text-(start|left|center|right|justify)|whitespace-pre-line)$/.test(cls)).sort();
 
 /** The html tier's manifest, built the way `page.tsx` builds it: from every known type's `inputs`. */
 function htmlTierManifest() {
@@ -212,5 +217,38 @@ describe('objectui#7450 — every objectui gate accepts exactly the installed co
   it('CONTROL — safeValidateSchema refuses a value outside the contract', () => {
     const result = safeValidateSchema({ type: 'element:text', properties: { content: CONTENT, variant: 'title' } });
     expect(result.success).toBe(false);
+  });
+});
+
+describe('objectstack#45247 — a text block follows the page it stands on', () => {
+  const aligned = (align?: string) => ({
+    type: 'element:text',
+    properties: align ? { content: CONTENT, align } : { content: CONTENT },
+  });
+
+  it('with no align it starts on the side the page is read from', () => {
+    const { classes } = renderNode(aligned());
+    expect(classes).toContain('text-start');
+    expect(classes).not.toContain('text-left');
+  });
+
+  it.each(['left', 'center', 'right'])('a written %s stays the side that was written', (align) => {
+    const { classes } = renderNode(aligned(align));
+    expect(classes).toContain(`text-${align}`);
+    expect(classes).not.toContain('text-start');
+  });
+
+  it('ui:text with no align adds no side of its own', () => {
+    const { classes, elementCount } = uiText('body');
+    expect(elementCount).toBe(1);
+    expect([...classes].filter((c) => /^text-(left|right|start|end|center|justify)$/.test(c))).toEqual([]);
+  });
+
+  it('Korean, and only Korean, breaks between words, in both blocks', () => {
+    for (const { classes } of [elementText('body'), uiText('body')]) {
+      expect(classes).toContain('[&:lang(ko)]:break-keep');
+      expect(classes).toContain('[&:lang(ko)]:wrap-break-word');
+      expect(classes).not.toContain('break-keep');
+    }
   });
 });

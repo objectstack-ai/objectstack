@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A NEW position or permission set never starts with holders: the refusal of a
- * create whose name stored assignments still carry.
+ * A NEW position or permission set never starts with holders, and one that has
+ * holders is not deleted: the refusal of a create, or a delete, whose name
+ * stored assignments still carry.
  *
  * An assignment names its position, and a grant names its permission set, by
  * NAME (ADR-0131 D4). The rule: a definition is created under a name no stored
@@ -27,6 +28,25 @@
  * item a package ships, makes the write an edit. A permission set is
  * `(package, name)`, so it is an edit only where the package the write lands
  * in already holds the set. An edit is never judged here.
+ *
+ * ## What a delete is
+ *
+ * The same rule at the other end: a definition is removed once no stored
+ * assignment carries its name. It is judged where a removal leaves the name
+ * undefined: the delete door (`deleteMetaItem`, an active row) and the removal
+ * limb of a commit revert. A removal that leaves a shipped definition served
+ * (an overlay reset, the removal of a pair's row) or another stored row of a
+ * position is not one, and neither is a draft discard, a package's uninstall or
+ * the delete half of a package move-in (`heldNameExemption`). For a permission set the
+ * positions that hand it out count beside its grants. The refusal points to
+ * deactivation, which stops the grant and keeps the holders.
+ *
+ * A rename is not judged where nothing is left behind: a position that stands
+ * already and declares this name in `renamedFrom` takes its holders. The delete
+ * door passes when it takes every one, and announces it once the old position
+ * is gone, which moves them at once. A row that would stay (its person holds
+ * both, or an invitation, which is never moved) keeps the refusal, and so does
+ * a commit revert, which announces nothing.
  *
  * ## Who counts the rows
  *
@@ -60,7 +80,9 @@
  * definition carries. The holders come last because a 4xx message crosses the
  * REST boundary bounded at 500 characters with its tail truncated. The number
  * is told only to a writer whose own read reaches every counted row, the rule
- * the engine's `DELETE_RESTRICTED` follows; anyone else, and the draft verdict,
+ * the engine's `DELETE_RESTRICTED` follows. That one compares row ids; here both
+ * reads share one predicate and the writer's can only be narrower, so equal
+ * counts are the same rows. Anyone else, and the draft verdict,
  * which knows no reader, is told that assignments still name it.
  */
 
@@ -79,6 +101,9 @@ export type HeldNameRefusal = Error & { code: 'RESOURCE_CONFLICT'; status: 409 }
 
 /** The most holders the refusal names. */
 export const NAMED_HOLDERS_CAP = 5;
+
+/** The most positions the refusal of a permission set's delete names before it counts the rest. */
+const NAMED_POSITIONS_CAP = 3;
 
 /** The longest display name the refusal prints, so five of them fit the bounded message. */
 const HOLDER_NAME_MAX = 40;
@@ -133,9 +158,87 @@ export async function heldNameCreateRefusal(
     const packageId = landsIn || null;
     if (await definitionStands(host, singularType, name, packageId)) return undefined;
     const held = await reader({ name, packageId, ...(actor !== undefined ? { actor } : {}) });
-    const invited = held.pendingInvitations ?? 0;
-    if (held.count <= 0 && invited <= 0) return undefined;
+    const told = heldNameSentence(held);
+    if (!told) return undefined;
     const word = TYPE_WORDS[singularType] ?? singularType;
+    return refusal(`Cannot create the ${word} "${name}": ${told.why}. ${told.first} first, or choose another name. `
+        + `A new ${word} starts with no holders.${heldBy(held)}`);
+}
+
+/** What a removal takes away, as its door resolved it. */
+export interface HeldNameRemoval {
+    readonly singularType: string;
+    readonly name: string;
+    /** The package the removed row is bound to, or `null`. */
+    readonly packageId: string | null;
+    /** A package's shipped definition is served once the row is gone: the removal resets the item, it does not delete it. */
+    readonly stillShipped: boolean;
+    readonly actor?: string;
+}
+
+/** What the delete door does with a removal that passed: the position to announce once it is done. */
+export interface HeldNameDeleteVerdict {
+    readonly refusal?: HeldNameRefusal;
+    readonly renamedTo?: string;
+}
+
+/**
+ * The delete door's verdict: the refusal, or the renamed position that takes
+ * every holder along (module header, "What a delete is").
+ */
+export async function heldNameDeleteVerdict(host: HeldNameHost, removal: HeldNameRemoval): Promise<HeldNameDeleteVerdict> {
+    const held = await heldByRemoval(host, removal);
+    if (held?.renamedTo?.takesAll) return { renamedTo: held.renamedTo.name };
+    const refused = held && deleteRefusal(removal, held);
+    return refused ? { refusal: refused } : {};
+}
+
+/**
+ * The refusal of a removal that would leave stored assignments naming a
+ * definition that no longer exists (module header, "What a delete is"), or
+ * `undefined`.
+ */
+export async function heldNameDeleteRefusal(host: HeldNameHost, removal: HeldNameRemoval): Promise<HeldNameRefusal | undefined> {
+    const held = await heldByRemoval(host, removal);
+    return held && deleteRefusal(removal, held);
+}
+
+/** What holds the name a removal leaves undefined, or `undefined` where the removal is not judged. */
+async function heldByRemoval(host: HeldNameHost, removal: HeldNameRemoval): Promise<CatalogNameHolders | undefined> {
+    const { singularType, name, packageId, actor } = removal;
+    const reader = catalogNameHolderReaderOf(host.engine, singularType);
+    if (!reader || host.authoringChannel === 'package-author' || removal.stillShipped) return undefined;
+    if (singularType === 'position') {
+        // One slot per name: another stored row of the name still defines it.
+        const rows = await host.readItemActiveRows(singularType, name);
+        if (rows.some((row) => ((row as { package_id?: string | null }).package_id || null) !== packageId)) return undefined;
+    }
+    return reader({ name, packageId, removing: true, ...(actor !== undefined ? { actor } : {}) });
+}
+
+function deleteRefusal({ singularType, name }: HeldNameRemoval, held: CatalogNameHolders): HeldNameRefusal | undefined {
+    const told = heldNameSentence(held);
+    if (!told) return undefined;
+    const word = TYPE_WORDS[singularType] ?? singularType;
+    return refusal(`Cannot delete the ${word} "${name}": ${told.why}. ${told.first} first, or deactivate the ${word} instead: `
+        + `it then grants nothing.${renameHint(singularType, held)}${heldBy(held)}`);
+}
+
+/** How to rename a held position, or why the rename that stands does not free the name. */
+function renameHint(singularType: string, held: CatalogNameHolders): string {
+    if (singularType !== 'position') return '';
+    return held.renamedTo && !held.renamedTo.takesAll
+        ? ` Its rename to "${held.renamedTo.name}" would not take all of them along.`
+        : ' To rename it, first publish the new position with this name in renamedFrom.';
+}
+
+const refusal = (message: string): HeldNameRefusal =>
+    Object.assign(new Error(message), { code: 'RESOURCE_CONFLICT' as const, status: 409 as const });
+
+/** What holds the name, and what to do first; `undefined` when nothing does. */
+function heldNameSentence(held: CatalogNameHolders): { why: string; first: string } | undefined {
+    const invited = held.pendingInvitations ?? 0;
+    const positions = held.positions ?? [];
     const why: string[] = [];
     const first: string[] = [];
     if (held.count > 0) {
@@ -150,10 +253,14 @@ export async function heldNameCreateRefusal(
         why.push(`${one ? '1 pending invitation assigns' : `${many} assign`} it on acceptance`);
         first.push(`cancel ${one ? 'that invitation' : 'those invitations'}`);
     }
+    if (positions.length > 0) {
+        const named = positions.slice(0, NAMED_POSITIONS_CAP).map((position) => `"${position}"`).join(', ');
+        const more = positions.length - NAMED_POSITIONS_CAP;
+        why.push(`${positions.length === 1 ? 'the position' : 'the positions'} ${named}${more > 0 ? ` and ${more} more` : ''} `
+            + `${positions.length === 1 ? 'hands' : 'hand'} it out`);
+        first.push(`take it out of ${positions.length === 1 ? 'that position' : 'those positions'}`);
+    }
+    if (why.length === 0) return undefined;
     const remedy = first.join(' and ');
-    return Object.assign(new Error(
-        `Cannot create the ${word} "${name}": ${why.join(', and ')}. `
-        + `${remedy.charAt(0).toUpperCase()}${remedy.slice(1)} first, or choose another name. `
-        + `A new ${word} starts with no holders.${heldBy(held)}`,
-    ), { code: 'RESOURCE_CONFLICT' as const, status: 409 as const });
+    return { why: why.join(', and '), first: `${remedy.charAt(0).toUpperCase()}${remedy.slice(1)}` };
 }

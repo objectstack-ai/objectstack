@@ -2,6 +2,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IStorageService } from '@objectstack/spec/contracts';
+import { storedHookRow } from '@objectstack/core';
 import type { FileRecord } from './metadata-store.js';
 import { isFileUploader } from './upload-ownership.js';
 import { preRecordBindingOf } from './pre-record-upload.js';
@@ -319,7 +320,9 @@ export function installAttachmentLifecycleHooks(
   // on BOTH phases and BOTH paths — by-id unconditionally since #7867 (the
   // read that also produces the 404, so it is never skipped), per-row from the
   // batch's single doomed-row read (#5038/#5574 D7). It costs no extra round
-  // trip on either path for the same reason.
+  // trip on either path for the same reason. The three handlers read it, and the
+  // stored row, through `storedHookRow`: the join row as stored, whatever an
+  // app's hook did to the write's answer or to the pre-image.
   //
   // ── The `MULTI_DELETE_RESOLVE_LIMIT` limb that went with the stash ────────
   // The old `beforeDelete` had a second branch — `else if
@@ -356,7 +359,7 @@ export function installAttachmentLifecycleHooks(
       // on purpose and identically to the `afterUpdate` leg below: a missed
       // tombstone leaves an orphan lingering, while a tombstone written off a
       // guess puts real bytes on the reap path.
-      const fileId = ctx?.previous?.file_id;
+      const fileId = (storedHookRow(ctx).previous as any)?.file_id;
       if (fileId === undefined || fileId === null || fileId === '') return;
       await tombstoneOrphanedFiles(engine, logger, [String(fileId)]);
     },
@@ -369,14 +372,14 @@ export function installAttachmentLifecycleHooks(
     'afterInsert',
     async (ctx: any) => {
       try {
-        // An after-insert context carries the stored row on `ctx.result`, and the
+        // An after-insert dispatch has the stored row on its `result` side, and the
         // written payload under `input.data` — `data` is the ONLY spelling any
         // engine path produces, measured and pinned by objectql's
         // `hook-input-shape-contract.test.ts` ("insert carries `data` — never
         // `doc`", #5273). An `input.doc` alias limb used to sit between these two
         // for a producer that never existed; removed in #5906 (same family as
         // #5671) rather than left as a second de-facto contract (PD #12).
-        const row: any = ctx?.result ?? ctx?.input?.data;
+        const row: any = storedHookRow(ctx).result ?? ctx?.input?.data;
         const fileId = row?.file_id;
         if (!fileId) return;
         const file = await engine.findOne('sys_file', { where: { id: String(fileId) }, context: { ...SYSTEM_CTX } });
@@ -442,16 +445,19 @@ export function installAttachmentLifecycleHooks(
   engine.registerHook(
     'afterUpdate',
     async (ctx: any) => {
-      // Only a payload that actually re-points `file_id` can detach anything.
-      const data = ctx?.input?.data;
-      if (!data || typeof data !== 'object' || !('file_id' in data)) return;
+      // Only a write that actually re-points `file_id` can detach anything: the
+      // stored row says where it points now, and the payload where the answer
+      // has no such column (or there is none).
+      const { result, previous } = storedHookRow(ctx) as { result: any; previous: any };
+      const written = [result, ctx?.input?.data].find((row) => row && typeof row === 'object' && 'file_id' in row);
+      if (!written) return;
       // No pre-image (an engine that does not bind it, a row that was not
       // there) means the prior id is unknowable — tombstone nothing and keep
       // the file, which is the retention-biased side of the trade.
-      const priorFileId = ctx?.previous?.file_id;
+      const priorFileId = previous?.file_id;
       if (priorFileId === undefined || priorFileId === null || priorFileId === '') return;
       // A write that re-states the same id detaches nothing.
-      if (String(priorFileId) === String(data.file_id)) return;
+      if (String(priorFileId) === String(written.file_id)) return;
       await tombstoneOrphanedFiles(engine, logger, [String(priorFileId)]);
     },
     { object: 'sys_attachment', packageId: PACKAGE_ID },

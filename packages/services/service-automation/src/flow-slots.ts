@@ -90,6 +90,8 @@ export class FlowSlotTable {
     private readonly byKey = new Map<string, FlowSlot>();
     /** name → (package id, `''` for none) → key */
     private readonly byName = new Map<string, Map<string, string>>();
+    /** [#42773] key → the content checksum of the body armed there, where it has one. */
+    private readonly bodies = new Map<string, string>();
 
     /** The slot `key` files, or `undefined` for a key no slot holds. */
     slot(key: string): FlowSlot | undefined {
@@ -113,7 +115,12 @@ export class FlowSlotTable {
 
     /** [#41931] Is the registry's one holder of `name` the package `packageId`? Asked of the registry, never of the slots. */
     isHeldBy(name: string, packageId: string): boolean {
-        return this.heldByPackage?.(name) === packageId;
+        return this.soleHolder(name) === packageId;
+    }
+
+    /** [#42773] The package the registry's one holder of `name` is, or `undefined` for none, the environment's, or two. */
+    soleHolder(name: string): string | undefined {
+        return this.heldByPackage?.(name);
     }
 
     /** [M1] Is `name` shared: two or more slots hold it, or one does while the registry holds it twice. Every reader asks this. */
@@ -135,6 +142,18 @@ export class FlowSlotTable {
         this.rekey(onlyKey, name);
         packages.set(onlyPackage, name);
         return [{ from: onlyKey, to: name }];
+    }
+
+    /** [#42773] Record the content checksum of the body armed in the slot `key` files; `undefined` for a body with none. */
+    noteBody(key: string, checksum: string | undefined): void {
+        if (checksum === undefined) this.bodies.delete(key);
+        else this.bodies.set(key, checksum);
+    }
+
+    /** [#42773] The key of the one slot of `name` whose body has `checksum`; `undefined` for none, or for two holding the same body. */
+    keyOfBody(name: string, checksum: string): string | undefined {
+        const keys = this.keysOf(name).filter((key) => this.bodies.get(key) === checksum);
+        return keys.length === 1 ? keys[0] : undefined;
     }
 
     /** Every key, in arrival order. */
@@ -168,6 +187,7 @@ export class FlowSlotTable {
         const slot = this.byKey.get(key);
         if (!slot) return [];
         this.byKey.delete(key);
+        this.bodies.delete(key);
         const packages: Map<string, string> = this.byName.get(slot.name)!;
         packages.delete(slot.packageId ?? '');
         if (packages.size === 0) {
@@ -200,6 +220,8 @@ export class FlowSlotTable {
         if (!slot) return;
         this.byKey.delete(from);
         this.byKey.set(to, slot);
+        this.noteBody(to, this.bodies.get(from));
+        this.bodies.delete(from);
     }
 }
 

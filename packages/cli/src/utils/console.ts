@@ -57,8 +57,8 @@ export const CONSOLE_PATH = '/_console';
 /**
  * The anonymous form door the Console's public form page (`/f/:slug`) reads:
  * the page fetches `GET /api/v1/forms/<slug>` and renders what it answers.
- * The `/forms/:slug` redirect below asks this same door, so it redirects
- * exactly when the page it redirects to would be served the form.
+ * The `/forms/:slug` redirect below asks this same door first, for the one
+ * answer it passes on instead of redirecting: the door's `429`.
  */
 const PUBLIC_FORM_DOOR = '/api/v1/forms';
 
@@ -1109,9 +1109,9 @@ function stampScriptNonce(html: string, nonce: string): string {
  *
  * It also answers the path an author writes as a public form's
  * `sharing.publicLink`: `GET /forms/<slug>` redirects (302) to the Console's
- * public form page, `/_console/f/<slug>` with the request's query string, when
- * the anonymous form door serves that slug, and otherwise gets the same
- * not-found answer as before. Mounted
+ * public form page, `/_console/f/<slug>` with the request's query string,
+ * whether or not the anonymous form door serves that slug: the page tells the
+ * visitor, in their language, that a form is missing or switched off. Mounted
  * only with the Console, because without it there is no page to send anyone to.
  *
  * It tells search engines to stay out of the app: every answer under
@@ -1315,9 +1315,15 @@ export function createConsoleStaticPlugin(
 
       // The path an author writes as a public form's `sharing.publicLink`
       // (`/forms/<slug>`) is served by the Console at `/f/<slug>`. Redirect it
-      // there only when the anonymous form door serves that slug to this
-      // request; anything else falls through to the unmatched-request answer
-      // every other unrouted path gets.
+      // there.
+      //
+      // A slug the anonymous form door does not serve goes to the same page:
+      // its reader is a visitor with a printed code or an old link, and the
+      // page says in their language that the form does not exist or is closed,
+      // where the unmatched-request answer is JSON. A form that is switched off
+      // and one that never existed get the same redirect, so the answer tells
+      // no one which it was. Such a slug asks the rest of the chain first, so
+      // an app that serves the path itself keeps it.
       //
       // The request's query string travels with it: the public form page reads
       // `?prefill_<field>=` to seed its fields, so a link that carries one must
@@ -1328,16 +1334,22 @@ export function createConsoleStaticPlugin(
       //
       // A door that answers `429` (its per-form, per-address limit) is passed
       // through as it answered, `Retry-After` included: a visitor over the
-      // limit is told so, not sent to the not-found answer.
+      // limit is told so, not sent to a page that would ask the door again.
       app.get('/forms/:slug', async (c: any, next: () => Promise<void>) => {
         const slug = String(c.req.param('slug') ?? '');
-        const answer = slug ? await askAnonymousFormDoor(app, c, slug) : 'not-served';
-        if (answer === 'served') {
-          const query = new URL(c.req.url).search;
-          return c.redirect(`${CONSOLE_PATH}${PUBLIC_FORM_PAGE}/${encodeURIComponent(slug)}${query}`, 302);
-        }
+        if (!slug) return next();
+        const query = new URL(c.req.url).search;
+        const location = `${CONSOLE_PATH}${PUBLIC_FORM_PAGE}/${encodeURIComponent(slug)}${query}`;
+        const toFormPage = new Response(null, { status: 302, headers: { location } });
+        const answer = await askAnonymousFormDoor(app, c, slug);
         if (answer instanceof Response) return answer;
+        if (answer === 'served') return toFormPage;
         await next();
+        if (c.res?.status !== 404) return;
+        // Clear the not-found answer first, as `/robots.txt` does above:
+        // assigning over it would carry its headers onto the redirect.
+        c.res = undefined;
+        c.res = toFormPage;
       });
 
       // Serve static files with SPA fallback
@@ -1718,8 +1730,7 @@ export function createRuntimeAssetsPlugin(distPath: string, dirSource: 'OS_RUNTI
  * withdrawal in another metadata layer, the organization an anonymous request
  * reads, and whether the deployment's tenancy posture lets the form take an
  * anonymous submission. A second copy of any of that here would drift from the
- * doors, and the redirect would then send a visitor to a page that answers
- * not-found. So the visitor's own request is re-addressed to the door and
+ * doors. So the visitor's own request is re-addressed to the door and
  * dispatched in-process through the same app: same headers (the host and
  * cookies that pick the environment), same connection (`c.env`), same
  * middleware. A `200` is `'served'`. A `429` — the door's per-form,

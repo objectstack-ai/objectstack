@@ -35,19 +35,15 @@ vi.mock('./studioListSource', async (importOriginal) => {
   };
 });
 
-vi.mock('../studio-design/packages-io', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../studio-design/packages-io')>();
-  return {
-    ...actual,
-    fetchListedPackageManifests: async () =>
-      new Map(
-        writable.ids.map((id) => [
-          id,
-          { id, name: id, writable: true, manifest: { id }, ...(restricted.byId[id] ? { admittedTypes: restricted.byId[id] } : {}) },
-        ]),
-      ),
-  };
-});
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchListedPackageSummaries: async () =>
+    new Map(
+      writable.ids.map((id) => [
+        id,
+        { id, name: id, writable: true, manifest: { id }, ...(restricted.byId[id] ? { admittedTypes: restricted.byId[id] } : {}) },
+      ]),
+    ),
+}));
 
 import { PermissionSetCloneDialog } from './PermissionSetCloneDialog';
 import { subscribeMetadataRefresh } from '../../assistant/assistantBus';

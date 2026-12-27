@@ -31,7 +31,7 @@ import { publishHealthFromResponse, type PublishHealth } from '@object-ui/plugin
 import { useMetadataClient } from '../views/metadata-admin/useMetadata.js';
 import { emitMetadataRefresh, emitPublishReceipt } from '../assistant/assistantBus.js';
 import { lintDraftCapabilityReferences } from './capabilityLint.js';
-import { appDraftPackages } from './usePendingDrafts.js';
+import { draftsOfApp } from './usePendingDrafts.js';
 import { refusedItemsText } from './publishRefusal.js';
 import { agentSaveRefusalSentenceLazy } from './agentSaveRefusalLazy.js';
 import { isNavigationTargetType, useNavigationWrites } from '../hooks/useNavigationSync.js';
@@ -49,7 +49,7 @@ export interface PublishAllResult {
 export interface PublishAllOptions {
   /**
    * objectstack#34610 — publish only this app's pending drafts: those in its
-   * package or its paired customization package (`appDraftPackages`), the
+   * package or the one its customizations are saved in (`draftsOfApp`), the
    * draft bar's scope, the one its count and its changes panel read. Absent,
    * every pending draft in the environment (Home's *Publish all*).
    */
@@ -69,10 +69,9 @@ export function usePublishAllDrafts(t: TranslateFn) {
     try {
       // One app's drafts come off the env-wide list: its customization pair
       // may not be installed, and a `?package=` read refuses one that is not.
-      const appScope = scope ? appDraftPackages(scope) : null;
-      const pending = ((await client.listDrafts?.({})) || [])
-        .filter((d) => d && typeof d.type === 'string' && typeof d.name === 'string')
-        .filter((d) => appScope === null || (typeof d.packageId === 'string' && appScope.includes(d.packageId)))
+      const listed = ((await client.listDrafts?.({})) || [])
+        .filter((d) => d && typeof d.type === 'string' && typeof d.name === 'string');
+      const pending = (scope ? await draftsOfApp(scope, listed) : listed)
         .map((d) => ({
           type: d.type as string,
           name: d.name as string,

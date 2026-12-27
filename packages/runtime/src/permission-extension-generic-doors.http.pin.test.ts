@@ -296,7 +296,7 @@ describe('[ADR-0168 D3.3] the generic doors refuse a change of an app set\'s adj
       items: [{ type: TYPE, name: SET, existedBefore: false, prevVersion: null }],
     });
     expect(commit?.commitId, 'the commit was recorded').toEqual(expect.any(String));
-    const res = await as(adminToken, 'POST', `/packages/${PAIR}/commits/${commit.commitId}/revert`, {});
+    const res = await as(adminToken, 'POST', `/packages/${PAIR}/commits/${commit.commitId}/revert`, { laterEdits: 'replace' });
     const answer = res.body?.data ?? res.body;
     expect(answer?.success, JSON.stringify(res.body)).toBe(false);
     expect(answer?.failed).toEqual([expect.objectContaining({ name: SET, code: 'VALIDATION_ERROR' })]);

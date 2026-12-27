@@ -315,7 +315,7 @@ describe('[ADR-0149 D3] stdio dataset tools read a field\'s label for the term-n
   const TIMESHEET = {
     name: 'timesheet',
     label: 'Timesheet',
-    fields: { id: { type: 'text', label: 'Id' }, hours: { type: 'number', label: 'Hours' }, billable: { type: 'boolean', label: 'Billable' } },
+    fields: { id: { type: 'text', label: 'Id' }, hours: { type: 'number', label: 'Hours' }, billable: { type: 'boolean', label: 'Billable' }, kind: { type: 'select', label: 'Kind', options: [{ value: 'on_site', label: 'On site' }] } },
   };
   const TIMESHEETS = {
     name: 'timesheets',
@@ -324,7 +324,7 @@ describe('[ADR-0149 D3] stdio dataset tools read a field\'s label for the term-n
     dimensions: [],
     measures: [{ name: 'billable_hours', label: '计费工时', aggregate: 'sum', field: 'hours', filter: { billable: true } }],
   };
-  const ZH_FIELD = { objects: { timesheet: { fields: { hours: { label: '工时' } } } } };
+  const ZH_FIELD = { objects: { timesheet: { fields: { hours: { label: '工时' }, kind: { label: '类型', options: { on_site: '现场' } } } } } };
 
   async function wiredAnalytics(): Promise<AnalyticsService> {
     const engine = {
@@ -350,7 +350,8 @@ describe('[ADR-0149 D3] stdio dataset tools read a field\'s label for the term-n
     return registered.analytics as AnalyticsService;
   }
 
-  async function bridgeWithDefault(defaultLocale: string) {
+  async function bridgeWithDefault(defaultLocale: string, security?: Record<string, unknown>) {
+    let reads = 0;
     const analytics = await wiredAnalytics();
     const bound: Array<Parameters<StdioDatasetToolsService['datasetTools']>[0]> = [];
     const spy: StdioDatasetToolsService = {
@@ -363,9 +364,13 @@ describe('[ADR-0149 D3] stdio dataset tools read a field\'s label for the term-n
       engine: {} as any,
       metadataService: { list: async () => [] } as any,
       protocol: () => ({
-        getMetaItems: async ({ type }: { type: string }) => ({ items: type === 'dataset' ? [TIMESHEETS] : type === 'object' ? [TIMESHEET] : [] }),
+        getMetaItems: async ({ type }: { type: string }) => {
+          if (type === 'object') reads += 1;
+          return { items: type === 'dataset' ? [TIMESHEETS] : type === 'object' ? [TIMESHEET] : [] };
+        },
       }) as any,
       resolvePrincipal: async () => PRINCIPAL as any,
+      ...(security ? { security: () => security as any } : {}),
       datasetTools: spy,
       i18n: () => ({
         getLocales: () => ['zh-CN', 'en'],
@@ -373,7 +378,7 @@ describe('[ADR-0149 D3] stdio dataset tools read a field\'s label for the term-n
         getDefaultLocale: () => defaultLocale,
       }),
     });
-    return { bridge, bound };
+    return { bridge, bound, objectReads: () => reads };
   }
 
   it('the read answers the authored label and the bundle label for the default locale, from the object describe_object serves', async () => {
@@ -383,6 +388,26 @@ describe('[ADR-0149 D3] stdio dataset tools read a field\'s label for the term-n
     expect(await read('timesheet', 'hours', undefined)).toEqual({ authored: 'Hours', translated: '工时' });
     expect(await read('timesheet', 'no_such_field', undefined)).toEqual({ authored: undefined, translated: undefined });
     expect(await read('no_such_object', 'hours', undefined)).toBeUndefined();
+  });
+
+  it('[#45539] the read answers the select options in the default locale, reads an object once per call, and tells neither label nor options of a field not served', async () => {
+    const KIND = { authored: 'Kind', translated: '类型', options: [{ value: 'on_site', label: '现场' }] };
+    const { bridge, bound, objectReads } = await bridgeWithDefault('zh-CN');
+    bridge.datasetToolDefinitions!();
+    const read = bound[0].readFieldLabel!;
+    expect(await Promise.all([read('timesheet', 'kind', undefined), read('timesheet', 'hours', undefined)]))
+      .toEqual([KIND, { authored: 'Hours', translated: '工时' }]);
+    const once = objectReads();
+    await read('timesheet', 'billable', undefined);
+    expect(objectReads()).toBe(once);
+    // Another call reads it again: nothing is kept across calls.
+    bridge.datasetToolDefinitions!();
+    await bound[1].readFieldLabel!('timesheet', 'kind', undefined);
+    expect(objectReads()).toBeGreaterThan(once);
+
+    const narrow = await bridgeWithDefault('zh-CN', { getReadableFields: async () => ['id', 'hours', 'billable'] });
+    narrow.bridge.datasetToolDefinitions!();
+    expect(await narrow.bound[0].readFieldLabel!('timesheet', 'kind', undefined)).toEqual({ authored: undefined, translated: undefined });
   });
 
   it('工时, the bundle label of the field a filtered measure sums ⇒ no_measure, no candidate, the field named', async () => {

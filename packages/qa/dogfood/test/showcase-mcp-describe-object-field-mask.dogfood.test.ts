@@ -88,6 +88,14 @@ function inProcessTransport() {
   return { transport, rpc, notify: (method: string) => transport.onmessage?.({ jsonrpc: '2.0', method }) };
 }
 
+/**
+ * The limit of the case that reads one object over /meta, MCP HTTP and MCP stdio.
+ * Vitest's default is 5000 ms; in 10 green merge-queue builds of 2026-12-22
+ * it ran for 1776 to 3124 ms.
+ * It is a ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const SLOW_CASE_LIMIT_MS = 60_000;
+
 describe('showcase: MCP describe_object answers the field-masked object schema the /meta door answers (ADR-0106)', () => {
   let stack: VerifyStack;
   let ql: IDataEngine;
@@ -257,7 +265,7 @@ describe('showcase: MCP describe_object answers the field-masked object schema t
     for (const listed of [await httpTool(tokens.member, 'list_objects', {}), await stdio.tool('list_objects', {})]) {
       expect(listed.json.objects.find((o: any) => o.name === OBJECT)?.fieldCount).toBe(metaNames.length);
     }
-  });
+  }, SLOW_CASE_LIMIT_MS);
 
   it('CONTROL — a member with no deny and the exempt admin are served the field, byte-identical', async () => {
     const peerMeta = await metaItem(tokens.peer);

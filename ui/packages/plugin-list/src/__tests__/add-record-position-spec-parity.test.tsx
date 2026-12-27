@@ -83,6 +83,7 @@ function renderList(schema: Partial<ListViewSchema>, ds: any) {
       <ListView
         schema={{ type: 'list-view', objectName: 'proj', fields: ['name'], ...schema } as any}
         dataSource={ds}
+        onAddRecord={vi.fn()}
       />
     </SchemaRendererProvider>,
   );

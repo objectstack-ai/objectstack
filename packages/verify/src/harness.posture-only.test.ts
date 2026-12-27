@@ -24,6 +24,8 @@
 // claim untestable: green whether or not the option actually stands alone.
 
 import { describe, it, expect, afterEach, beforeAll } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/service-automation';
 import { bootStack } from './harness.js';
 
 const app = {
@@ -116,19 +118,40 @@ describe("bootStack multiTenant: 'posture-only' (#5261)", () => {
   it(
     'never overrides an explicit caller-provided OS_TENANCY_POSTURE',
     async () => {
-      process.env.OS_TENANCY_POSTURE = 'group';
+      process.env.OS_TENANCY_POSTURE = 'single';
       const stack = await bootStack(app, { multiTenant: 'posture-only' });
       try {
         const tenancy = await stack.kernel.getServiceAsync<TenancyShape>('tenancy');
-        // The stand-in declares `supportedPostures: ['group', 'isolated']`
-        // (ADR-0105 D12), so `group` is entitled and stands up as itself.
-        expect(tenancy.requestedPosture).toBe('group');
-        expect(tenancy.posture).toBe('group');
+        expect(tenancy.requestedPosture).toBe('single');
+        expect(tenancy.posture).toBe('single');
         expect(tenancy.degraded).toBe(false);
       } finally {
         await stack.stop();
       }
-      expect(process.env.OS_TENANCY_POSTURE).toBe('group');
+      expect(process.env.OS_TENANCY_POSTURE).toBe('single');
+    },
+    BOOT_TIMEOUT,
+  );
+
+  // A host that is not `os serve`: the composed kernel itself refuses, so an
+  // embedding that never reaches the CLI's gate cannot start in the posture.
+  it.each([
+    ['with the runtime mounted', { multiTenant: 'posture-only' as const }, undefined],
+    ['with the runtime mounted and OS_ALLOW_DEGRADED_TENANCY=1', { multiTenant: 'posture-only' as const }, '1'],
+    ['with no runtime mounted and OS_ALLOW_DEGRADED_TENANCY=1', {}, '1'],
+  ])(
+    "refuses to boot under OS_TENANCY_POSTURE=group — %s",
+    async (_name, options, degraded) => {
+      const prevDegraded = process.env.OS_ALLOW_DEGRADED_TENANCY;
+      process.env.OS_TENANCY_POSTURE = 'group';
+      if (degraded === undefined) delete process.env.OS_ALLOW_DEGRADED_TENANCY;
+      else process.env.OS_ALLOW_DEGRADED_TENANCY = degraded;
+      try {
+        await expect(bootStack(app, options)).rejects.toThrow(/OS_TENANCY_POSTURE=isolated/);
+      } finally {
+        if (prevDegraded === undefined) delete process.env.OS_ALLOW_DEGRADED_TENANCY;
+        else process.env.OS_ALLOW_DEGRADED_TENANCY = prevDegraded;
+      }
     },
     BOOT_TIMEOUT,
   );

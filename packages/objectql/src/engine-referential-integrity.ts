@@ -59,6 +59,8 @@ import { DatasourceUnavailableError } from './driver-connect-errors.js';
 import { ValidationError, buildFieldError } from './validation/record-validator.js';
 import { staticReadonlyInsertSubject } from './validation/rule-validator.js';
 import { servedAsStored } from './engine-top-level.js';
+import { treeParentGuard } from './tree-parent-cycle.js';
+import { carriesOwningCompany } from './owning-company-stamp.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -295,6 +297,16 @@ export async function assertReferencesResolve(
   storedRows?: StoredReferenceRows,
   wallJudgesOrganization?: boolean,
 ): Promise<void> {
+  // [#43730] An update's new `tree` parent must not put a record under itself.
+  // Ahead of the system exit below, because a system write is judged too. An
+  // insert has no stored rows and is judged by its own batch (`engine-insert.ts`).
+  if (storedRows) {
+    const treeParents = treeParentGuard(schema, (object, query) => this.find(object, query), context, msgCtx as any);
+    if (treeParents && data && treeParents.sets(data)) {
+      const rows = (await storedRows() ?? []).filter(isRow);
+      await treeParents.judge(data, rows.map((stored) => ({ id: stored.id, stored })));
+    }
+  }
   // [#28881] A system caller is exempt, except a flow run's elevated write:
   // its elevation is for authorization, and it keeps this check (see
   // `keepsFlowWriteReferenceCheck`, @objectstack/core).
@@ -342,7 +354,13 @@ export async function assertReferencesResolve(
     // `sys_` object or a platform-internal `managedBy` bucket. There the
     // value is the caller's and is stored as sent, so it is judged like any
     // lookup the caller names ({@link suppliedTenantColumnKeptOnCreate}).
-    if (fields[name]?.readonly === true && !suppliedTenantColumnKeptOnCreate(schema, name, data, supplied, systemWrite, wallJudgesOrganization === true)) continue;
+    //
+    // [ADR-0117] The other one is the owning company on a create, which the
+    // create-side strip leaves to the caller: judged like any lookup too
+    // ({@link suppliedOwningCompanyKeptOnCreate}).
+    if (fields[name]?.readonly === true
+      && !suppliedTenantColumnKeptOnCreate(schema, name, data, supplied, systemWrite, wallJudgesOrganization === true)
+      && !suppliedOwningCompanyKeptOnCreate(schema, name, data, supplied, systemWrite, storedRows !== undefined)) continue;
     // Only a value the CALLER actually supplied is theirs to answer for.
     //
     // Key presence is not enough: a form serializes an unpicked control as
@@ -519,6 +537,28 @@ function suppliedTenantColumnKeptOnCreate(
 }
 
 /**
+ * [ADR-0117] Whether `name` is the platform's owning company column holding the
+ * value a non-system caller supplied on a create. The create-side strip leaves
+ * it on the row ({@link carriesOwningCompany}), so it is the caller's to answer
+ * for: a unit that does not exist and one the caller cannot read answer the same
+ * `reference_not_found`, before the write says anything about the unit's kind
+ * or place (`owning-company-stamp.ts`). On an update the strip has taken the
+ * caller's value. A row holding another value than the caller's was written by
+ * a hook, which is not the caller's to answer for.
+ */
+export function suppliedOwningCompanyKeptOnCreate(
+  schema: unknown,
+  name: string,
+  data: Record<string, unknown>,
+  supplied: Record<string, unknown> | null | undefined,
+  systemWrite: boolean,
+  update: boolean,
+): boolean {
+  if (name !== SystemFieldName.OWNING_COMPANY_ID || systemWrite || update) return false;
+  return carriesOwningCompany(schema) && data[name] === supplied?.[name];
+}
+
+/**
  * [#30205] The user object whose rows a reference check also asks about a ban.
  *
  * Banning a user leaves the row in place, so the existence probe resolves a
@@ -623,6 +663,27 @@ function storedReferenceIds(value: unknown): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const m of members) if (typeof m === 'string' || typeof m === 'number') ids.add(String(m));
   return ids;
+}
+
+/**
+ * The payload whose references {@link assertReferencesResolve} judges, for the
+ * engine's own referential write to one link that holds several records
+ * (`OperationContext.referentialClear`): of that link, only the members
+ * `stored` does not hold. The clear writes the remaining members back and a
+ * restore's re-link writes them beside the restored one, and neither asks a
+ * right on the holder (ruling record 8033782226), so those members are not
+ * asked of the caller's read either. A member that was not stored, and every
+ * other field, is judged as on any update.
+ */
+export function referencesBesideStoredMembers(
+  data: Record<string, unknown>,
+  stored: Readonly<Record<string, unknown>> | null | undefined,
+  field: string | undefined,
+): Record<string, unknown> {
+  const members = field === undefined ? undefined : data[field];
+  if (field === undefined || !Array.isArray(members)) return data;
+  const held = storedReferenceIds(stored?.[field]);
+  return { ...data, [field]: members.filter((member) => !held.has(String(member))) };
 }
 
 /**

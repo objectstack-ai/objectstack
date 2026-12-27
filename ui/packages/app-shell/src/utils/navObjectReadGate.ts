@@ -32,15 +32,18 @@
  *
  * `type: 'object'` only: the one navigation item whose spec shape names an
  * object in a declared key (`objectName`). A `dashboard`, `report`, `page`,
- * `component` or `action` entry names its own kind of target; which objects
- * that target reads is the target's own question, and no object is guessed
- * from a route string. An object entry's `children` go with it, as a gated
+ * `component` or `action` entry names its own kind of target, and no object is
+ * guessed here for any of them. For a `dashboard` entry, and a `report` entry
+ * that names its report, the SERVER knows the datasets behind the target: it
+ * leaves the entry out of the app it serves when this member is refused every
+ * one of them (objectstack's `meta-app-nav-dataset-admission.ts`), so the entry
+ * never reaches this function. An object entry's `children` go with it, as a gated
  * node's subtree does in the layout's item guard.
  *
  * ## Why the host prunes, and the layout does not ask
  *
- * The server leaves object visibility to the client by design (objectstack's
- * `filterAppForUserWithReason` docblock). `@object-ui/layout` holds no
+ * The server leaves the visibility of `type: 'object'` entries to the client by
+ * design (objectstack's `filterAppForUserWithReason` docblock). `@object-ui/layout` holds no
  * permissions: it asks its host through callbacks, and none of them asks
  * whether the MEMBER may read an object (`CapabilityChecker` asks whether the
  * RUNTIME has one). So the host hands the layout an already-pruned tree, and

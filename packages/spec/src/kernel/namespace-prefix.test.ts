@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+import { NAMESPACE_PATTERN, NAMESPACE_REFUSED_LITERALS, PLATFORM_RESERVED_NAMESPACES } from './address-grammar';
 import {
   validateObjectNamespacePrefix,
   deriveNamespaceFromPackageId,
@@ -59,6 +60,48 @@ describe('deriveNamespaceFromPackageId', () => {
     expect(deriveNamespaceFromPackageId(undefined)).toBeNull();
     expect(deriveNamespaceFromPackageId('com.example.x')).toBeNull(); // single char < 2
     expect(deriveNamespaceFromPackageId('com.example.123')).toBeNull(); // must start with a letter
+  });
+
+  it.each([
+    ['cuts back to the last whole word', 'qa1224-ceshi-yingyong', 'qa1224_ceshi'],
+    ['cuts back at 21 characters', 'abcdefghij-klmnopqrst', 'abcdefghij'],
+    ['drops a cut that leaves only the separator', 'abcdefghijklmnopqrs-tu', 'abcdefghijklmnopqrs'],
+    ['drops a run of separators at the cut', 'abcdefghijklmnopqr---tu', 'abcdefghijklmnopqr'],
+    ['keeps all 20 characters when a word ends there', 'abcdefghij-klmnopqrs-tu', 'abcdefghij_klmnopqrs'],
+    ['counts from the first letter, after leading digits', '2024-qa1224-ceshi-yingyong', 'qa1224_ceshi'],
+    ['treats digits as part of a word', 'project-2024-20251224', 'project_2024'],
+    ['keeps a two-character first word', 'ab-cdefghijklmnopqrstuvwxyz', 'ab'],
+  ])('a segment over 20 characters: %s', (_why, segment, expected) => {
+    expect(deriveNamespaceFromPackageId(`com.example.${segment}`)).toBe(expected);
+    expect(expected).toMatch(NAMESPACE_PATTERN);
+  });
+
+  it.each([
+    ['one long word', 'abcdefghijklmnopqrstuvwxyz', 'abcdefghijklmnopqrst'],
+    ['a first word of one letter', 'a-bcdefghijklmnopqrstuvwxyz', 'a_bcdefghijklmnopqrs'],
+    ['a platform-reserved first word', 'system-administration', 'system_administratio'],
+    ['a first word the address grammar reads as a literal', 'global-administration', 'global_administratio'],
+  ])('cuts at 20 characters when no whole word leaves a namespace: %s', (_why, segment, expected) => {
+    expect(deriveNamespaceFromPackageId(`com.example.${segment}`)).toBe(expected);
+    expect(expected).toMatch(NAMESPACE_PATTERN);
+  });
+
+  it.each([...PLATFORM_RESERVED_NAMESPACES, ...NAMESPACE_REFUSED_LITERALS])(
+    'never cuts back to a namespace the install door refuses: %s',
+    (refused) => {
+      const segment = `${refused}-abcdefghijklmnopqrstuvwxyz`;
+      expect(deriveNamespaceFromPackageId(`com.example.${segment}`)).toBe(segment.replace('-', '_').slice(0, 20));
+    },
+  );
+
+  it('leaves a segment of 20 characters or fewer unchanged', () => {
+    expect(deriveNamespaceFromPackageId('com.example.abcdefghij-klmnopqrs')).toBe('abcdefghij_klmnopqrs'); // exactly 20
+    expect(deriveNamespaceFromPackageId('com.example.leave-request-forms')).toBe('leave_request_forms');
+  });
+
+  it('answers a prefix every object named under the plain 20-character cut still carries', () => {
+    const derived = deriveNamespaceFromPackageId('com.example.qa1224-ceshi-yingyong')!;
+    expect(validateObjectNamespacePrefix('qa1224_ceshi_yingyon_shebei', derived)).toBeNull();
   });
 });
 

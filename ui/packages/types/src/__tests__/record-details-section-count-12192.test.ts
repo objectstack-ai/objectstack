@@ -21,7 +21,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import type { z } from 'zod';
-import { RecordDetailsProps, SECTION_HEADING_COUNT_HOLE } from '@objectstack/spec/ui';
+import { SECTION_HEADING_COUNT_HOLE } from '@objectstack/spec/browser-safe';
+import { RecordDetailsProps } from '@objectstack/spec/ui';
 import { arrayElementSchema, listedShapeKeys, resolvePropsShape } from '@object-ui/test-support';
 import type { RecordDetailsComponentProps } from '../record-components';
 

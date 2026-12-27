@@ -50,7 +50,8 @@ import type {
 } from '@objectstack/spec/contracts';
 import type { FieldMaskingRule } from '@objectstack/spec/data';
 import { controlledByParentMasterOf, controlledByParentWriteRequiresMasterRead, isOwnerAnchorUnprovable } from '@objectstack/spec/data';
-import type { PermissionSet } from '@objectstack/spec/security';
+import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
+import { describeDepthUnits, resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
 import type {
   AuthzPosture,
   ExplainDecision,
@@ -61,9 +62,12 @@ import type {
   TenancyPosture,
 } from '@objectstack/spec/security';
 import type { PermissionEvaluator, FieldVoteSources } from './permission-evaluator.js';
+import { deletesByConditionOf } from './own-delete-admission.js';
+import { attributeOwnDelete, explainedOwnDeleteOf, OWN_DELETE_KEY_SENTENCE, type ExplainedOwnDelete } from './explain-own-delete.js';
 import { superuserBypassBitForOperation } from './permission-evaluator.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import { rowRuleSetNames, rowRuleSetsApply, type RowRuleCollector } from './explain-row-rule-sets.js';
+import { rowRulesSkippedForSuperuser } from './superuser-row-rule-skip.js';
 import { ExplainObjectNotFoundError } from './errors.js';
 import { RLS_DENY_FILTER, compiledObjectDefaultRowScopeOf, compiledPolicyNameOf } from './rls-compiler.js';
 import {
@@ -87,7 +91,10 @@ import {
 import { grantSetNameOf } from './grant-permission-set-name.js';
 import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-ends.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
-import { isExternalAudienceContext, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { isExternalAudienceContext, isUnownedBusinessObject, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { externalGrantHolder } from './external-owd-grant-stamp.js';
+import { unitShareRule, withUnitShareSentences, type UnitShareAnswer, type UnitShareRow } from './explain-unit-shares.js';
+import { owdBaselineSentence, ROW_RULE_MISSING, rowRuleMissingReading, type OwdReading } from './explain-unowned-rows.js';
 // [ADR-0168, epic phase 2] Read-only provenance: an answer the organization's adjustment decides.
 import {
   deniedByAdjustment,
@@ -364,6 +371,9 @@ export interface ExplainEngineDeps {
   evaluator: PermissionEvaluator;
   getObjectSecurityMeta: (object: string) => Promise<{
     isPrivate: boolean;
+    /** [#44927] With `isPrivate`, the posture the doors skip a View All holder's row rules on (`posturePermits`). Absent reads as `false`: the rules stay. */
+    tenancyDisabled?: boolean;
+    isBetterAuthManaged?: boolean;
     requiredPermissions: any;
     fieldRequiredPermissions: Record<string, string[]>;
     /** [#3545] Posture could not be read — the middleware denies (fail-closed). */
@@ -514,7 +524,8 @@ export interface ExplainEngineDeps {
    * [#39485 · ruling 7402324742] The second admission the read door makes
    * beside the CRUD grant: the pending approver reads the records a pending
    * step waits on them for. The door's own judgment
-   * (`pendingApproverReadAdmission`): the scope `id IN <the vouched ids>` and
+   * (`pendingApproverUngrantedRead`): the scope `id IN <the vouched ids>`, or
+   * the details directly under them (`detailOf` names the object under review), and
    * the requests that vouch for them, or null.
    *
    * Optional, as {@link delegatedUnitReadScope} is: absent, such a read is
@@ -525,7 +536,7 @@ export interface ExplainEngineDeps {
     engineOperation: string,
     context: any,
     delegatorSets: PermissionSet[] | null,
-  ) => Promise<{ scope: Record<string, unknown>; requestIds: readonly string[] } | null>;
+  ) => Promise<{ scope: Record<string, unknown>; requestIds: readonly string[]; detailOf?: string } | null>;
 
   // ── [C2 / ADR-0095] Record-grained deps. All OPTIONAL: absent → the engine
   // stays object-level and byte-compatible. Present → the sharing / rls / owd /
@@ -583,6 +594,13 @@ export interface ExplainEngineDeps {
    */
   hierarchyResolverMounted?: () => boolean;
   /**
+   * [ADR-0090 Addendum] How enforcement applies a hierarchy depth: the sharing
+   * service's own answer, the one its owner match reads. The depth layer names
+   * the units of a depth only as far as it applies them. Absent → not known,
+   * and the layer says nothing about units.
+   */
+  hierarchyDepthSupport?: () => HierarchyDepthSupport | undefined;
+  /**
    * The concrete `sys_record_share` rows attached to the record (for `rules[]`
    * attribution).
    *
@@ -595,7 +613,15 @@ export interface ExplainEngineDeps {
     object: string,
     recordId: string,
     context: any,
-  ) => Promise<Array<{ id?: string; recipient_type?: string; recipient_id?: string; access_level?: 'read' | 'edit' | 'full'; source?: string; source_id?: string }>>;
+  ) => Promise<Array<{ id?: string; recipient_type?: string; recipient_id?: string; access_level?: 'read' | 'edit' | 'full'; source?: string; source_id?: string; rule_name?: string }>>;
+  /**
+   * [ADR-0170 D4] What each of those rows gives the principal where it names a
+   * business unit, in the rows' order, and `null` for a row that names none:
+   * plugin-sharing's own answer, by the match its gates enforce. Optional: a
+   * deps bag wired without it reports a unit row as evaluated and `neutral`, as
+   * before; a throw counts as no answer.
+   */
+  unitShares?: (object: string, shares: readonly UnitShareRow[], context: any) => Promise<ReadonlyArray<UnitShareAnswer | null>>;
   /**
    * [ADR-0155 ② ruled R2] Why share grants do not count on the object, or
    * `null` when they do: the sharing service's own verdict
@@ -1131,6 +1157,9 @@ export async function resolveDelegatorContext(
   // back on a walled posture ({@link delegatedOrganizationRefusal}).
   if (context?.tenantId != null) dctx.tenantId = context.tenantId;
   if (context?.org_user_ids != null) dctx.org_user_ids = context.org_user_ids;
+  // [ADR-0053 D-D1 item 14] ...with that organization's zone, so the two legs
+  // of one delegated read put a bare day of one rule at the same instant.
+  if (context?.timezone != null) dctx.timezone = context.timezone;
   // [ADR-0105 D2] The delegator's own org access set is NOT inherited — it is
   // the delegator's membership that bounds a delegated read, and
   // `buildContextForUser` resolves it for them. Inheriting the live principal's
@@ -1237,9 +1266,9 @@ export function narrowerScope(a: string, b: string): string {
  * `query_records` result must then SAY so rather than serve a bare count.
  */
 export function intersectDelegatedScope(
-  ceilingScope: string | undefined,
-  delegatorScope: string,
-): { agentLegScope: string; narrowedByCeiling: boolean } {
+  ceilingScope: ObjectAccessScope | undefined,
+  delegatorScope: ObjectAccessScope,
+): { agentLegScope: ObjectAccessScope; narrowedByCeiling: boolean } {
   if (ceilingScope === undefined) {
     return { agentLegScope: 'org', narrowedByCeiling: false };
   }
@@ -1379,13 +1408,15 @@ function describeMaskingRule(rule: FieldMaskingRule): string {
  * [Ruling of record 6355206139] The OWD an EXTERNAL principal meets, as
  * plugin-sharing applies it (`owdForAudience`, `@objectstack/core`): the
  * object's own reading for an internal principal, or when a held grant's RLS
- * speaks for the object; otherwise owner_only, whatever the object declares.
+ * speaks for the object; otherwise owner_only, whatever the object declares, and
+ * on an object without an owner no record at all (`explain-unowned-rows.ts`).
  */
 function owdForPrincipal(
-  owd: ReturnType<typeof describeOwd>,
+  owd: OwdReading,
   context: any,
   grantSpeaks: boolean,
-): ReturnType<typeof describeOwd> {
+): OwdReading {
+  if (owd.unowned && isExternalAudienceContext(context) && !grantSpeaks) return rowRuleMissingReading(owd);
   // A controlled_by_parent detail derives from its master (ADR-0055), whose
   // own model meets the floor — plugin-sharing does not floor the detail.
   if (owd.effect === 'private' || owd.model === 'controlled_by_parent' || !isExternalAudienceContext(context) || grantSpeaks) return owd;
@@ -1408,7 +1439,7 @@ function owdModelOf(schema: any): 'private' | 'public_read' | 'public_read_write
 }
 
 /** D1-equivalent OWD reading (mirrors plugin-sharing's effectiveSharingModel). */
-function describeOwd(schema: any): { model: string; declared: boolean; effect: 'private' | 'read' | 'public' } {
+export function describeOwd(schema: any): { model: string; declared: boolean; effect: 'private' | 'read' | 'public' } {
   const m = schema?.sharingModel ?? schema?.security?.sharingModel;
   if (m === 'private') return { model: 'private', declared: true, effect: 'private' };
   if (m === 'public_read') return { model: 'public_read', declared: true, effect: 'read' };
@@ -2094,7 +2125,7 @@ interface RecordAttributionContext {
   context: any;
   sets: PermissionSet[];
   layers: ExplainLayer[];
-  owd: { model: string; effect: 'private' | 'read' | 'public' };
+  owd: OwdReading;
   capsDeny: boolean;
   crudAllowed: boolean;
   /**
@@ -2330,6 +2361,7 @@ async function applyRecordAttribution(
           detail: owd.effect === 'private'
             ? (ownerIsMe
                 ? 'Caller owns the record — the private baseline admits it.'
+                : owd.rowRuleMissing ? ROW_RULE_MISSING.owd_baseline
                 : 'Private baseline admits only the owner; a share or sharing rule may still widen access (see the sharing layer).')
             : `Baseline ${owd.model} admits the record at the row level; capability and field layers still apply.`,
         };
@@ -2343,19 +2375,26 @@ async function applyRecordAttribution(
   // share arm, no share row is consulted: each is evaluated and `neutral`, and
   // the layer's detail carries the sentence below.
   const sharesInertReason = (shares ?? []).length > 0 ? shareGrantsInertReasonOf(deps, object) : undefined;
-  const shareRules: ExplainMatchedRule[] = (shares ?? []).map((s) => {
+  // [ADR-0170 D4] Whom a row that names a business unit reaches is asked of the
+  // service that enforces it, for this principal, and told by `explain-unit-shares.ts`.
+  // Not where share grants do not count: no unit row is consulted there either.
+  const unitAnswers = deps.unitShares && (shares ?? []).length > 0 && sharesInertReason === undefined
+    ? await deps.unitShares(object, shares, context).catch(() => [])
+    : [];
+  const shareRules: ExplainMatchedRule[] = (shares ?? []).map((s, index) => {
     const recipMatchesUser = sharesInertReason === undefined
       && s.recipient_type === 'user' && s.recipient_id != null && String(s.recipient_id) === String(context?.userId);
     const kind: ExplainMatchedRule['kind'] =
       s.source === 'rule' ? 'sharing_rule' : s.source === 'team' ? 'team' : 'record_share';
     return {
       kind,
-      name: String(s.source_id || s.id || 'share'),
+      name: String(s.rule_name || s.source_id || s.id || 'share'),
       grants: s.access_level,
       via: `${s.recipient_type ?? 'user'}:${s.recipient_id ?? '?'}`,
-      // A group/role/unit recipient can't be confirmed against the principal
+      // A group or position recipient can't be confirmed against the principal
       // without expansion → reported `neutral` (evaluated, effect unknown here).
       effect: recipMatchesUser ? 'admits' : 'neutral',
+      ...unitShareRule(s, unitAnswers[index]),
     };
   });
   // [#26180] A pending approval step the principal is on grants READ of the
@@ -2552,6 +2591,13 @@ async function applyRecordAttribution(
       delegatorComposed +
       '. No master is consulted for it.'
     : undefined;
+  // [#44501] The read door returns it, and a pending approval step waits on the
+  // principal for it: that alone admits it, whether or not they can read its
+  // master. Narration only, as the arm above is.
+  const masterReadApprovalAdmits: string | undefined = masterReadOrFault === false && approvalRequests.length > 0
+    ? `Read is granted via approval request ${approvalRequests.join(', ')}, whether or not the principal can read the ` +
+      "record's master: the principal is on its pending step's slate or holds the override, and the grant ends when the step resolves."
+    : undefined;
   // One master leg per verb: the write check for a by-id write, the read
   // door's master scope for a read. At most one of the two is ever asked.
   const masterLegRefusal = masterRefusal ?? masterReadRefusal;
@@ -2617,6 +2663,15 @@ async function applyRecordAttribution(
   } else {
     sharingOutcome = 'excluded';
   }
+  // [ADR-0170 D4] The unit rows, told in the detail where the layer judged the
+  // record: as the reason it is admitted only at a level that opens the
+  // explained verb, and no share opens a delete (ADR-0111 D3).
+  const unitSharesTold = (detail: string): string => {
+    if (sharingOutcome !== 'admitted' && sharingOutcome !== 'excluded') return detail;
+    const answered = (shares ?? []).map((share, index) => ({ share, answer: unitAnswers[index] }));
+    const opens = answered.filter(({ share }) => isRead || (writeClass === 'update' && share.access_level !== 'read'));
+    return withUnitShareSentences(sharingOutcome === 'admitted' ? opens : [], answered, detail);
+  };
   const sharingLayer = layers.find((l) => l.layer === 'sharing');
   if (sharingLayer) {
     sharingLayer.record = {
@@ -2628,7 +2683,7 @@ async function applyRecordAttribution(
       rules: shareRules,
       // A fault is only ever recorded against an existing record, and the
       // master leg [ADR-0055] is only ever asked of one.
-      detail: withSharesInertSentence(sharesInertReason, sharingFaultDetail ?? masterLegRefusal?.detail ?? masterReadNullArmAdmits ?? (!recordExists
+      detail: withSharesInertSentence(sharesInertReason, unitSharesTold(sharingFaultDetail ?? masterLegRefusal?.detail ?? masterReadApprovalAdmits ?? masterReadNullArmAdmits ?? (!recordExists
         ? 'Record not found; sharing not evaluated.'
         : owd.effect !== 'private'
           ? 'Baseline is not private — sharing adds nothing beyond it for this record.'
@@ -2643,7 +2698,7 @@ async function applyRecordAttribution(
                     ? `The write gate admits this record via the Modify All Data bypass [${vamaSets.join(', ')}], ` +
                       'not ownership or a share (see the vama_bypass layer).'
                     : 'The sharing service grants write on this record (ownership or an edit/full share).')
-                : 'No ownership and no edit/full share grants write on this record.' +
+                : (owd.rowRuleMissing ? ROW_RULE_MISSING.sharing : 'No ownership and no edit/full share grants write on this record.') +
                   (authoredRowWriteAdmits
                     ? ` The by-id ${engineOp} does not stop at that refusal: an app-authored row-level ${authoredDeferralVerb} ` +
                       'policy admits this record, so the write gate defers to row-level security (see the rls layer).'
@@ -2667,10 +2722,10 @@ async function applyRecordAttribution(
                           'service imposes no owner-match on this object (rowFilter null), so the record is admitted without one.'
                         : `The sharing service's read filter admits this record (see rowFilter), but none of the ` +
                           `${shareRules.length} share(s) attached names the caller directly.`)
-                : `${shareRules.length} share(s) attached; none grants the caller access to this record.` +
+                : (owd.rowRuleMissing ? ROW_RULE_MISSING.sharing : `${shareRules.length} share(s) attached; none grants the caller access to this record.`) +
                   (vamaEffective
                     ? ` Superseded by the View/Modify All Data bypass [${vamaSets.join(', ')}] — see the vama_bypass layer.`
-                    : ''))),
+                    : '')))),
     };
   }
 
@@ -2697,6 +2752,8 @@ async function applyRecordAttribution(
               '(see the sharing layer).')
           : owd.effect !== 'private'
             ? depthRecord('not_evaluated', 'Baseline is not private — read depth adds nothing beyond it for this record.')
+            : owd.rowRuleMissing && depthScope !== 'org'
+            ? depthRecord('not_evaluated', ROW_RULE_MISSING.depth)
             : delegatedRead
               ? depthRecord('not_evaluated',
                   'On an on-behalf-of read the sharing filter is asked with the delegated context as it stands, so ' +
@@ -2890,7 +2947,7 @@ async function applyRecordAttribution(
   // only where the record's own row-level security admits it, and is named on
   // the same layer.
   else if (masterLegRefusal) { visible = false; decidedBy = 'sharing'; }
-  else if (!businessRowAdmits) { visible = false; decidedBy = owd.effect === 'private' ? 'sharing' : 'owd_baseline'; }
+  else if (!businessRowAdmits) { visible = false; decidedBy = owd.effect === 'private' && !owd.rowRuleMissing ? 'sharing' : 'owd_baseline'; }
   // [#5493 / ADR-0105 D3] A row the write gate refused and its deferral
   // admitted was last admitted by the app-authored row-level policy.
   else if (authoredRowWriteAdmits) { visible = true; decidedBy = 'rls'; }
@@ -3218,7 +3275,7 @@ interface ObjectPass {
   sets: PermissionSet[];
   setNames: string[];
   positions: string[];
-  owd: { model: string; effect: 'private' | 'read' | 'public' };
+  owd: OwdReading;
   capsDeny: boolean;
   crudAllowed: boolean;
   vamaEffective: boolean;
@@ -3233,6 +3290,10 @@ interface ObjectPass {
   delegatedUnitScope: Record<string, unknown> | null;
   /** [#39485] The pending approver's read's confinement, when the object grant admitted the read through it. */
   pendingApproverScope: Record<string, unknown> | null;
+  /** [ADR-0148 D2] The grant to delete one's own record, where no other grant admits the delete. */
+  ownDelete: ExplainedOwnDelete | null;
+  /** `allowed`, had the object grant admitted the operation. */
+  allowedPastGrant: boolean;
 }
 
 async function explainOnce(deps: ExplainEngineDeps, input: ExplainInput, asker: ExplainAsker | undefined): Promise<ExplainDecision> {
@@ -3240,7 +3301,7 @@ async function explainOnce(deps: ExplainEngineDeps, input: ExplainInput, asker: 
   // Object-level (no recordId) is left BYTE-IDENTICAL: no tenant_isolation
   // layer, no kernelTier, no posture, no per-layer/decision `record`.
   const recordPart = input.recordId ? await explainRecordOnPass(deps, pass, input.recordId, asker) : undefined;
-  return decisionOf(pass, recordPart);
+  return decisionOf(recordPart?.admittedByOwnDelete ? { ...pass, allowed: pass.allowedPastGrant } : pass, recordPart);
 }
 
 /** [#29112] The object-level pass of {@link explainOnce}: the nine layers, and the facts the record pass reads. */
@@ -3551,6 +3612,20 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   const pendingApproverScope = pendingApprover?.scope ?? null;
   const crudAllowed = (agentCrud || delegatedUnitScope !== null || pendingApproverScope !== null)
     && delegatorCrud && !delegatorRefused && !postureUnresolved;
+  // [ADR-0148 D2] What `allowDeleteOwn` adds to a delete no grant admits: one
+  // owned record at a time. The object's answer stays the grant's own, and
+  // names the key; whether it admits a record is that record's answer
+  // ({@link explainRecordOnPass}).
+  const ownDelete = engineOp === 'delete' && !(agentCrud && delegatorCrud) && !postureUnresolved && !delegatorRefused
+    ? explainedOwnDeleteOf(deps.evaluator, {
+      object,
+      schemaOf: (name) => (typeof deps.ql?.getSchema === 'function' ? deps.ql.getSchema(name) : undefined),
+      deletesByCondition: deletesByConditionOf(deps.ql),
+      isPrivate: secMeta.isPrivate,
+      caller: { userId: context?.userId, permissionSets: sets },
+      ...(delegatorSets ? { delegator: { userId: delegatorContextForRls?.userId, permissionSets: delegatorSets } } : {}),
+    }, setContributor)
+    : null;
   const setsGranting = (op: string): string[] => sets
     .filter((s) => deps.evaluator.checkObjectPermission(op, object, [s], { isPrivate: secMeta.isPrivate }))
     .map((s: any) => String(s.name ?? '?'));
@@ -3585,14 +3660,15 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
         : pendingApprover !== null
         ? `${operation} on '${object}' is granted via approval request ${pendingApprover.requestIds.join(', ')}: ` +
           `the principal may read, as a pending approver, the records the request's pending step waits on ` +
-          `them for, and no other, until the step resolves (see readFilter). No resolved permission set ` +
+          `them for${pendingApprover.detailOf ? ` and the '${object}' records directly under such a '${pendingApprover.detailOf}' record` : ''}` +
+          `, and no other, until the step resolves (see readFilter). No resolved permission set ` +
           `grants ${operation} on '${object}'.`
         : (transferHalves
           ? `${operation} on '${object}' is granted: edit by [${transferHalves.edit.join(', ')}] and the transfer ` +
             `grant by [${transferHalves.grant.join(', ')}]`
           : `${operation} on '${object}' is granted by [${granting.join(', ')}]`) +
           (delegatorSets ? ' AND by the delegator (D10 intersection).' : '.')
-      : postureUnresolved
+      : (postureUnresolved
         // [#10401] One wording, shared with the middleware's own throw, so
         // explanation and enforcement cannot drift into telling a reader two
         // different things about one refusal. See `unresolved-posture.ts`.
@@ -3610,7 +3686,8 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
                   ? `No resolved permission set grants edit on '${object}'. A transfer is an update of the record's ` +
                     `owner, so it needs edit beside the transfer grant: the transfer grant alone transfers no record.`
                   : `No resolved permission set grants ${operation} on '${object}'` +
-                  (secMeta.isPrivate ? " (object is 'private' posture — non-superuser '*' wildcards are excluded, ADR-0066 D2)." : '.'),
+                  (secMeta.isPrivate ? " (object is 'private' posture — non-superuser '*' wildcards are excluded, ADR-0066 D2)." : '.')) +
+        (ownDelete ? ` ${OWN_DELETE_KEY_SENTENCE}` : ''),
     contributors: [
       ...granting.map((n) => {
         const adjustment = provenance ? objectCellAdjustment(provenance, n, object, operation) : undefined;
@@ -3743,28 +3820,29 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // floor unless a held grant's RLS speaks — the same answer the middleware
   // stamps for plugin-sharing, so the report and the query cannot disagree.
   const owdOpClass: 'read' | 'write' = dataOp === 'find' ? 'read' : 'write';
+  const unowned = isUnownedBusinessObject(schema);
+  const ruleHolder = externalGrantHolder(
+    { unownedBusinessObject: unowned }, { sets, context }, delegatorSets && { sets: delegatorSets, context: delegatorContextForRls },
+  );
   const owd = owdForPrincipal(
-    describeOwdFor(schema, rlsOp, deps.sharingServiceWired === true),
+    { ...describeOwdFor(schema, rlsOp, deps.sharingServiceWired === true), unowned },
     context,
-    isExternalAudienceContext(context) && deps.externalGrantSpeaks?.(sets, object, owdOpClass, dataOp, context) === true,
+    isExternalAudienceContext(context) && deps.externalGrantSpeaks?.(ruleHolder.sets, object, owdOpClass, dataOp, ruleHolder.context) === true,
   );
   layers.push({
     layer: 'owd_baseline',
     verdict: owd.effect === 'public' ? 'neutral' : 'narrows',
     detail:
-      `Record baseline (OWD) is ${owd.model}: ` +
-      (owd.effect === 'private'
-        ? 'rows are owner-visible only; sharing can only WIDEN from here.'
-        : owd.effect === 'read'
-          ? 'all rows readable org-wide, writes owner-scoped.'
-          : 'rows are org-shared at this baseline.'),
+      `Record baseline (OWD) is ${owd.model}: ` + owdBaselineSentence(owd),
     contributors: [],
     owd: { model: owdModelOf(schema), effect: owd.effect, ...objectDefaultVisibilityProvenance(deps.ql?.registry, object) },
   });
 
   // ── 6. depth ───────────────────────────────────────────────────────────
   const opClass = dataOp === 'find' ? 'read' : 'write';
-  const agentScope = deps.evaluator.getEffectiveScope(opClass as 'read' | 'write', object, sets, { isPrivate: secMeta.isPrivate });
+  const agentDepth = await resolveRecordDepth(
+    { permissionEvaluator: deps.evaluator, ql: deps.ql }, opClass, object, context, sets, { isPrivate: secMeta.isPrivate },
+  );
   // [ADR-0090 D10 — ruling 2026-09-08] The delegated row set is the AND of the
   // two identity legs, so the depth a reader of this report cares about is the
   // narrower of them — and a ceiling that DECLARES no depth contributes no
@@ -3773,23 +3851,27 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // step 2.6), computed by the SAME function from the SAME two evaluator calls,
   // so a report saying "narrowed to 'own'" can never sit beside a query that
   // was not narrowed.
-  const delegatorScope = delegatorSets
-    ? deps.evaluator.getEffectiveScope(opClass as 'read' | 'write', object, delegatorSets, { isPrivate: secMeta.isPrivate })
+  const delegatorDepth = delegatorSets
+    ? await resolveRecordDepth(
+        { permissionEvaluator: deps.evaluator, ql: deps.ql }, opClass, object, delegatorContextForRls, delegatorSets, { isPrivate: secMeta.isPrivate },
+      )
     : null;
+  const delegatorScope = delegatorDepth?.scope ?? null;
   const delegated = delegatorSets
     ? intersectDelegatedScope(
-        deps.evaluator.getDeclaredScope(opClass as 'read' | 'write', object, sets, { isPrivate: secMeta.isPrivate }),
+        deps.evaluator.getDeclaredScope(opClass, object, sets, { isPrivate: secMeta.isPrivate }),
         delegatorScope!,
       )
     : null;
-  const scope = delegated ? narrowerScope(delegated.agentLegScope, delegatorScope!) : agentScope;
+  const scope = delegated ? narrowerScope(delegated.agentLegScope, delegatorScope!) : agentDepth.scope;
   const depthApplies = owd.effect !== 'public';
   // The scope as the `depth` layer's structured `scope` (ruling 「允许加只读字段」):
   // the same value `detail` names, published only as one of the canonical depths.
   const reportedScope = SCOPE_ORDER.find((s) => s === scope);
+  const depthSupport = deps.hierarchyDepthSupport?.();
   layers.push({
     layer: 'depth',
-    verdict: !depthApplies ? 'not_applicable' : scope === 'own' ? 'neutral' : 'widens',
+    verdict: !depthApplies ? 'not_applicable' : scope === 'own' || (owd.rowRuleMissing && scope !== 'org') ? 'neutral' : 'widens',
     detail: !depthApplies
       ? 'Depth axis does not apply (baseline already org-wide).'
       : `Effective ${opClass} depth: '${scope}' (ADR-0057 D1 — widest across granting sets; ` +
@@ -3798,7 +3880,11 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
             ? `narrowed from the delegator's '${delegatorScope}' to the agent ceiling's '${delegated.agentLegScope}' by the D10 intersection; `
             : `the agent ceiling declares no depth, so the delegator's '${delegatorScope}' stands under the D10 intersection; `
           : '') +
-        `assignment BU anchors narrow which unit 'unit*' means, ADR-0090 Addendum).`,
+        // With no resolver no unit is read at all, so nothing narrows one.
+        `${depthSupport === 'none' ? '' : "assignment BU anchors narrow which unit 'unit*' means, "}ADR-0090 Addendum).` +
+        // The units of the person whose posts the depth comes from: the
+        // delegator's on an on-behalf-of ask, whose own leg is a ceiling.
+        await describeDepthUnits(deps.ql, delegatorDepth ?? agentDepth, depthSupport),
     contributors: [],
     ...(depthApplies && reportedScope ? { scope: reportedScope } : {}),
   });
@@ -3806,8 +3892,8 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // ── 7. sharing ─────────────────────────────────────────────────────────
   layers.push({
     layer: 'sharing',
-    verdict: owd.effect === 'private' ? 'widens' : 'not_applicable',
-    detail: owd.effect === 'private'
+    verdict: owd.effect === 'private' && !owd.rowRuleMissing ? 'widens' : 'not_applicable',
+    detail: owd.rowRuleMissing ? ROW_RULE_MISSING.sharingLayer : owd.effect === 'private'
       ? 'Record shares, sharing rules and team grants OR-in additional rows at query time (record-level; evaluate per record via the sharing service).'
       : 'Baseline already grants the rows sharing would add.',
     contributors: [],
@@ -3911,10 +3997,16 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // [#42596] The held sets whose own row rules narrow this read, so a reader
   // can name them: the verdict alone also reads `narrows` for the tenant wall.
   // A collection that throws names no set; the filter above already decided.
+  // [#44927] The door's own decision, not the bit alone: beside View All the
+  // rules stay on every object whose posture does not permit skipping them.
+  // Asked of the sets the collection is asked of, as the door asks each leg of
+  // an on-behalf-of read.
   let rowRuleSets: string[] = [];
-  if (readFilter && !denyAll && !vamaEffective && rowRuleSetsApply(operation) && deps.collectRowRules) {
+  if (readFilter && !denyAll && rowRuleSetsApply(operation) && deps.collectRowRules) {
     try {
-      rowRuleSets = rowRuleSetNames(sets, deps.collectRowRules(sets, object, rlsOp, context));
+      rowRuleSets = rowRulesSkippedForSuperuser(deps.evaluator, secMeta, object, rlsOp, sets)
+        ? []
+        : rowRuleSetNames(sets, deps.collectRowRules(sets, object, rlsOp, context));
     } catch {
       rowRuleSets = [];
     }
@@ -3928,7 +4020,8 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
         ? 'Row-level security narrows the row set (see readFilter for the composed predicate)' +
           (delegatorFilter ? ' — intersection of agent + delegator filters (D10).' : '.') +
           (delegatedUnitScope ? ' The delegated business-unit read is confined to the units the delegated admin scope covers (ADR-0090 D12).' : '') +
-          (pendingApproverScope ? ' The pending approver\'s read is confined to the records the pending approval requests are about.' : '') +
+          (pendingApproverScope ? ' The pending approver\'s read is confined to the records the pending approval requests are about' +
+            (pendingApprover?.detailOf ? ', and those directly under them.' : '.') : '') +
           (objectDefaults.length > 0 ? objectDefaultRowScopeSource(object, objectDefaults) : '')
         : 'No RLS policy applies.') +
       (membershipKeys.length > 0 ? await membershipKeySource(deps, membershipKeys) : ''),
@@ -3937,12 +4030,15 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
     contributors: rowRuleSets.map((n) => ({ kind: 'permission_set' as const, name: n, via: viaOf(n) })),
   });
 
-  const allowed = !capsDeny && crudAllowed && !denyAll && !delegatorMissing;
+  // [ADR-0148 D2] What stands in the way beside the object grant: the record
+  // pass answers `allowed` again for a record the key admits.
+  const allowedPastGrant = !capsDeny && !denyAll && !delegatorMissing;
+  const allowed = allowedPastGrant && crudAllowed;
 
   return {
     object, operation, context, dataOp, rlsOp, layers, sets, setNames, positions, owd, capsDeny, crudAllowed,
     vamaEffective, vamaSets, declaredColumns, scope, delegatorSets, delegatorContextForRls, readFilter, allowed,
-    delegatedUnitScope, pendingApproverScope,
+    delegatedUnitScope, pendingApproverScope, ownDelete, allowedPastGrant,
   };
 }
 
@@ -3956,9 +4052,9 @@ async function explainRecordOnPass(
   pass: ObjectPass,
   recordId: string,
   asker: ExplainAsker | undefined,
-): Promise<{ record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture }> {
+): Promise<{ record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture; admittedByOwnDelete: boolean }> {
   const {
-    object, operation, context, dataOp, rlsOp, layers, sets, owd, capsDeny, crudAllowed, vamaEffective, vamaSets,
+    object, operation, context, dataOp, rlsOp, layers, sets, owd, capsDeny, vamaEffective, vamaSets,
     declaredColumns, scope, delegatorSets, delegatorContextForRls, delegatedUnitScope, pendingApproverScope,
   } = pass;
   let recordVerdict: NonNullable<ExplainDecision['record']>;
@@ -3991,6 +4087,13 @@ async function explainRecordOnPass(
     : askerIsPrincipal
       ? readQuestion !== undefined && (await readQuestion(object, recordId, context))
       : await asker!.cannotRead(object, recordId);
+  // [ADR-0148 D2] The delete of a record the principal owns, where the key is
+  // what admits it. Asked only past the asker's read: whose record it is, is
+  // nothing an asker who cannot read it may learn, so they get the object's
+  // answer, as they do for an id no row carries.
+  const admittedByOwnDelete = pass.ownDelete !== null && !askerCannotRead
+    && await attributeOwnDelete(pass.ownDelete, layers, recordId, deps.fetchRecord);
+  const crudAllowed = pass.crudAllowed || admittedByOwnDelete;
   // [#21771] Ruling A on the write doors: a row the principal cannot READ is
   // a row that does not exist, so an update or delete of it answers what a
   // nonexistent id answers, wherever enforcement reaches that question: past
@@ -4066,7 +4169,7 @@ async function explainRecordOnPass(
     attributeTheRefusedRead(layers, readDecider);
     recordVerdict = { recordId, visible: false, ...(readDecider ? { decidedBy: readDecider } : {}) };
   }
-  return { record: recordVerdict, posture: out.posture };
+  return { record: recordVerdict, posture: out.posture, admittedByOwnDelete };
 }
 
 /** [#29112] The decision {@link explainOnce} answers: the object-level pass, with its record part when one was asked. */

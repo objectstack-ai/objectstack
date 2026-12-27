@@ -49,6 +49,7 @@ import {
   getRecordDisplayName,
   groupingLevelOf,
   isEmptyValue,
+  isOptionWithdrawn,
   resolveNameField,
   resolveAffordance,
   isDeadlineSettled,
@@ -62,6 +63,8 @@ import {
   withheldNamesLeftOut,
   NO_WITHHELD_NAMES_LEFT_OUT,
   viewBindingFieldRefs,
+  declaresQuantityUnit,
+  withObjectUnitCode,
   type SchemaLike,
 } from '@object-ui/core';
 import {
@@ -75,6 +78,8 @@ import {
   RequiredFieldsDialog,
   type RequiredFieldsDialogField,
   type RequiredWhenPromptField,
+  recordMeasureUnit,
+  recordMeasureUnitField,
 } from '@object-ui/fields';
 import { usePermissions } from '@object-ui/permissions';
 import { KANBAN_UNCOLUMNED_ID } from './index';
@@ -105,8 +110,10 @@ import {
   readLaneCounts,
   readLaneKeys,
   readLaneStatistic,
+  readLaneUnits,
   type KanbanLaneStatisticRequest,
   type LaneFigure,
+  type LaneUnits,
 } from './KanbanLaneStatistic';
 
 /**
@@ -132,6 +139,7 @@ const KANBAN_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // and the related list draw, so a host pack that translates them translates
   // this board too; these rows are the provider-less fallback and say exactly
   // what the `en` pack says.
+  'kanban.loadError': 'Error loading kanban data: {{message}}',
   'list.loadErrorForbiddenTitle': 'You don’t have access',
   'list.loadErrorForbiddenMessage': 'You don’t have permission to view these records. Contact your administrator if you think you should have access.',
 };
@@ -180,6 +188,16 @@ type KanbanCardMoveOutcome = Exclude<
   void
 >;
 const MOVED: KanbanCardMoveOutcome = { kind: 'moved' };
+
+/**
+ * A row that names `unit` in the field a `record`-mode measure reads its unit
+ * from (`recordMeasureUnitField`), so the measure's own cell draws a lane's
+ * total in it: the sibling field, or the parent's under a two-segment path.
+ */
+function rowInUnit(unitField: string, unit: string): Record<string, unknown> {
+  const [via, codeField] = unitField.split('.');
+  return codeField === undefined ? { [via]: unit } : { [via]: { [codeField]: unit } };
+}
 
 /**
  * objectstack#37327 — the fields a referenced record's title is read from
@@ -1580,11 +1598,15 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
             // every field type renders with its canonical widget.
             const fieldType = resolveCellRendererType(def ?? { type: 'text' });
             const CellRenderer = getCellRenderer(fieldType);
-            const fieldForCell: any = def ?? { name: f, type: fieldType };
+            // A unit reads by its name, also where a quantity of this object
+            // points at the field (ADR-0158); the row says whose unit it is
+            // and holds the code of a quantity beside it.
+            const fieldForCell: any = withObjectUnitCode(def, f, objectDef?.fields) ?? { name: f, type: fieldType };
             const node = (
               <CellRenderer
                 value={raw}
                 field={fieldForCell}
+                {...(declaresQuantityUnit(fieldForCell) ? { dependentValues: item } : {})}
                 deadlineSettled={isDeadlineSettled(def, item, { scope: predicateScope, fields: objectDef?.fields })}
               />
             );
@@ -1725,7 +1747,10 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     // field declares one (`lanesFromOptions`, objectstack#26612). The kind is
     // read off the RAW options by value, so the i18n hop cannot drop it.
     if (schema.groupBy && objectDef?.fields?.[schema.groupBy]?.options) {
-        const declared = objectDef.fields[schema.groupBy].options as Array<any>;
+        // One removed from the field has a lane while a card is in it (objectstack#45521).
+        const lane = schema.groupBy;
+        const declared = (objectDef.fields[lane].options as Array<any>)
+          .filter((opt) => !isOptionWithdrawn(opt) || effectiveData.some((card: any) => String(card?.[lane]).toLowerCase() === String(opt.value).toLowerCase()));
         const rawOptions = declared.map((opt: any) => ({
             value: opt.value,
             label: opt.label,
@@ -1855,6 +1880,21 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     hostLaneRead && summarizeTotalDrawable && statisticType !== 'none' && statisticType !== 'count' && !isLaneAggregate(statisticType)
       ? summarizeField
       : undefined;
+  /**
+   * objectstack#44733 — the field naming each record's unit of the measure the
+   * lanes total (ADR-0144 D6, ADR-0158 U7 R1), by the rule a list's footer
+   * asks: absent for a plain number, a `fixed`-mode quantity and an amount in
+   * one currency, whose totals stand as they are. The lane read groups by it.
+   * The door groups by no parent path and by no field the reader may not read,
+   * so such a measure is not asked at all: asked, the refusal would take every
+   * lane's count with it.
+   */
+  const measureTotalled = isLaneAggregate(statisticType) ? statisticField : summarizeField;
+  const measureUnitField = measureTotalled ? recordMeasureUnitField(objectDef?.fields?.[measureTotalled]) : undefined;
+  const measureUnitAskable =
+    measureUnitField === undefined
+    || (!!objectDef?.fields?.[measureUnitField]
+      && !(perms?.isLoaded && schema.objectName && !perms.checkField(schema.objectName, measureUnitField, 'read')));
   const laneStatisticQuestion = useMemo((): string => {
     if (!laneReadAsked || !schema.groupBy) return '';
     // Asked once the definition settles: what it asks (the statistic, the
@@ -1870,25 +1910,28 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     // `statisticFieldDrawable` / `summarizeTotalDrawable` are false.
     const withheld = readWithheldFieldNames(objectDef);
     if (refersToWithheldField(schema.groupBy, withheld)) return '';
-    const statistic = statisticFieldDrawable && isLaneAggregate(statisticType) && statisticField
+    const statistic = statisticFieldDrawable && measureUnitAskable && isLaneAggregate(statisticType) && statisticField
       ? { type: statisticType, field: statisticField }
       : undefined;
     const hostSearch = JSON.parse(hostSearchKey) as { $search?: string; $searchFields?: string[] };
     const query = compileLaneReadQuery({
       laneField: schema.groupBy,
       statistic,
-      ...(hostLaneRead ? { laneCount: true, ...(headerTotalField ? { totalField: headerTotalField } : {}) } : {}),
+      ...(hostLaneRead ? { laneCount: true, ...(headerTotalField && measureUnitAskable ? { totalField: headerTotalField } : {}) } : {}),
+      ...((statistic || headerTotalField) && measureUnitAskable && measureUnitField ? { unitField: measureUnitField } : {}),
       filter: withoutWithheldFilterFields(queryFilter, withheld),
       search: hostSearch.$search,
       searchFields: hostSearch.$searchFields,
     });
     return query ? JSON.stringify([schema.objectName, query]) : '';
-  }, [laneReadAsked, objectDefReady, objectDef, hostLaneRead, headerTotalField, statisticFieldDrawable, statisticType, statisticField, schema.groupBy, schema.objectName, dataSource, hostSearchKey, queryFilter]);
+  }, [laneReadAsked, objectDefReady, objectDef, hostLaneRead, headerTotalField, measureUnitField, measureUnitAskable, statisticFieldDrawable, statisticType, statisticField, schema.groupBy, schema.objectName, dataSource, hostSearchKey, queryFilter]);
   type LaneReadAnswer = {
     question: string;
     figures: Record<string, LaneFigure> | null;
     counts: Record<string, number> | null;
     totals: Record<string, LaneFigure> | null;
+    /** The unit of each lane's figure or total, over a measure in each record's own unit. */
+    units: LaneUnits | null;
     keys: string[] | null;
   };
   const [laneStatistics, setLaneStatistics] = useState<LaneReadAnswer | null>(null);
@@ -1909,21 +1952,24 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         if (cancelled) return;
         setLaneStatistics({
           question,
-          figures: isLaneAggregate(statisticType) && statisticField
+          figures: isLaneAggregate(statisticType) && statisticField && measureUnitAskable
             ? readLaneStatistic(rows, { ...base, type: statisticType, field: statisticField })
             : null,
           counts: hostLaneRead ? readLaneCounts(rows, base) : null,
-          totals: headerTotalField ? readLaneStatistic(rows, { ...base, type: 'sum', field: headerTotalField }) : null,
+          totals: headerTotalField && measureUnitAskable ? readLaneStatistic(rows, { ...base, type: 'sum', field: headerTotalField }) : null,
+          units: measureTotalled && measureUnitField && measureUnitAskable
+            ? readLaneUnits(rows, { ...base, field: measureTotalled, unitField: measureUnitField })
+            : null,
           keys: hostLaneRead ? readLaneKeys(rows, laneField) : null,
         });
       },
       () => {
         // A refusal (a field the reader may not read: `403`) draws no figure.
-        if (!cancelled) setLaneStatistics({ question, figures: null, counts: null, totals: null, keys: null });
+        if (!cancelled) setLaneStatistics({ question, figures: null, counts: null, totals: null, units: null, keys: null });
       },
     );
     return () => { cancelled = true; };
-  }, [laneStatisticQuestion, statisticLanesKey, dataSource, statisticType, statisticField, hostLaneRead, headerTotalField, schema.groupBy, refreshKey, invalidationNonce, hostReloadKey]);
+  }, [laneStatisticQuestion, statisticLanesKey, dataSource, statisticType, statisticField, hostLaneRead, headerTotalField, measureTotalled, measureUnitField, measureUnitAskable, schema.groupBy, refreshKey, invalidationNonce, hostReloadKey]);
   // Read in the render the question changes, never one render late.
   const laneReadHeld =
     laneStatistics && laneStatistics.question === laneStatisticQuestion + statisticLanesKey && laneStatisticQuestion !== ''
@@ -1941,6 +1987,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
   const headerTotals: Readonly<Record<string, LaneFigure>> | null | undefined = headerTotalField
     ? laneReadHeld?.totals ?? null
     : undefined;
+  const laneUnits = laneReadHeld?.units ?? null;
   /**
    * objectstack#37844 — the swimlane read. A board drawn in swimlanes that
    * holds a WINDOW of its query (a page its host hands in, or its own fetch
@@ -2256,6 +2303,17 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       min: tt('grid.summary.min', 'Min'),
       max: tt('grid.summary.max', 'Max'),
     };
+    // What a total over `def` draws beside its number. A measure in each
+    // record's own unit reads that unit off a row: the lane's cards when they
+    // are added up, and a row naming the lane's one unit when it is drawn.
+    const unitFaceOf = (def: any) => {
+      const unitField = recordMeasureUnitField(def);
+      if (unitField === undefined) return { rowOf: () => ({}), channel: {} };
+      return {
+        rowOf: (unit: string | undefined) => (unit === undefined ? {} : { dependentValues: rowInUnit(unitField, unit) }),
+        channel: { unitOf: (card: Record<string, unknown>) => recordMeasureUnit(def, card), units: laneUnits },
+      };
+    };
     if (statisticType === 'none') return null;
     if (statisticType === 'count') {
       return {
@@ -2273,13 +2331,15 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       const fieldType = resolveCellRendererType(def ?? { type: 'number' });
       const CellRenderer = getCellRenderer(fieldType);
       const fieldForCell = def ?? { name: statisticField, type: fieldType };
+      const unitFace = unitFaceOf(def);
       return {
         field: statisticField,
         label: fieldLabel(objectDef?.name || schema.objectName || '', statisticField, def?.label || statisticField),
         typeLabel: words[statisticType],
         type: statisticType,
         placement: 'foot',
-        renderTotal: (total: number | string) => <CellRenderer value={total} field={fieldForCell} />,
+        renderTotal: (total: number | string, unit?: string) => <CellRenderer value={total} field={fieldForCell} {...unitFace.rowOf(unit)} />,
+        ...unitFace.channel,
         ...(laneFigures !== undefined ? { figures: laneFigures } : {}),
       };
     }
@@ -2292,14 +2352,16 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     const fieldType = resolveCellRendererType(def ?? { type: 'number' });
     const CellRenderer = getCellRenderer(fieldType);
     const fieldForCell = def ?? { name: summarizeField, type: fieldType };
+    const unitFace = unitFaceOf(def);
     return {
       field: summarizeField,
       label: fieldLabel(objectDef?.name || schema.objectName || '', summarizeField, def?.label || summarizeField),
-      renderTotal: (total: number | string) => <CellRenderer value={total} field={fieldForCell} />,
+      renderTotal: (total: number | string, unit?: string) => <CellRenderer value={total} field={fieldForCell} {...unitFace.rowOf(unit)} />,
+      ...unitFace.channel,
       // objectstack#37327 — the whole lane's total on the board handed one page.
       ...(headerTotals !== undefined ? { figures: headerTotals } : {}),
     };
-  }, [statisticType, statisticField, statisticFieldDrawable, laneFigures, summarizeField, summarizeTotalDrawable, summarizeFieldDef, headerTotals, objectDef, schema.objectName, fieldLabel, tt]);
+  }, [statisticType, statisticField, statisticFieldDrawable, laneFigures, summarizeField, summarizeTotalDrawable, summarizeFieldDef, headerTotals, laneUnits, objectDef, schema.objectName, fieldLabel, tt]);
   // objectstack#36370 — how a card draws its fields (`kanban.showFieldLabels`).
   const showFieldLabels = schema.showFieldLabels !== false;
   // objectstack#36423 — the counts at each card's foot (`kanban.cardFooter`):
@@ -2605,17 +2667,23 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
   // in `@object-ui/core`), so a warning-only, inactive or insert-only machine
   // closes nothing, and neither does an undeclared from-state. The
   // "Uncategorized" lane is the mover's own business (it writes nothing for a
-  // drop INTO it), so the gate leaves it open. The server still refuses an
-  // invalid move and `handleCardMove`'s rollback stays.
+  // drop INTO it), so the gate leaves it open. The lane of an option removed
+  // from the field takes no card (objectstack#45521). The server still refuses
+  // an invalid move and `handleCardMove`'s rollback stays.
+  const laneRemoved = React.useCallback((laneId: string): boolean => {
+    const options: unknown = schema.groupBy ? objectDef?.fields?.[schema.groupBy]?.options : undefined;
+    return Array.isArray(options) && options.some((option) => String(option?.value) === laneId && isOptionWithdrawn(option));
+  }, [schema.groupBy, objectDef]);
   const canDropCard = React.useMemo(() => {
     const groupBy = schema.groupBy;
     if (!groupBy || !objectDef) return undefined;
     return (fromColumnId: string, toColumnId: string): boolean => {
       if (toColumnId === KANBAN_UNCOLUMNED_ID) return true;
+      if (fromColumnId !== toColumnId && laneRemoved(String(toColumnId))) return false;
       const reachable = stateMachineNextValues(objectDef, groupBy, fromColumnId);
       return reachable === null || reachable.has(String(toColumnId));
     };
-  }, [schema.groupBy, objectDef]);
+  }, [schema.groupBy, objectDef, laneRemoved]);
 
   // Why a lane the gate closed is closed (#27099): the `message` of each rule
   // that refuses the move, the sentence the server's refusal of the same move
@@ -2710,7 +2778,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     const declaredLabel = typeof f.def.label === 'string' ? f.def.label : '';
     return {
       ...f,
-      def: { ...f.def, ...(localized ? { options: localized } : {}) },
+      def: withObjectUnitCode({ ...f.def, ...(localized ? { options: localized } : {}) }, f.name, objectDef?.fields),
       label: fieldLabel(objectKey, f.name, declaredLabel || f.name),
     };
   };
@@ -2743,7 +2811,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
 
   // objectstack#36370 — the host's lane menu, with the lanes that take its
   // hide and create actions: every lane but `Uncategorized`, which holds the
-  // records whose value names no lane.
+  // records whose value names no lane, and one of an option removed since.
   const laneMenuCollapseKey = laneMenu?.collapseKey;
   const laneMenuHide = laneMenu?.onHideLane;
   const laneMenuCreate = laneMenu?.onCreateInLane;
@@ -2753,11 +2821,11 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
           collapseKey: laneMenuCollapseKey,
           onHideLane: laneMenuHide,
           onCreateInLane: laneMenuCreate,
-          laneTakesActions: (laneId: string) => laneId !== KANBAN_UNCOLUMNED_ID,
+          laneTakesActions: (laneId: string) => laneId !== KANBAN_UNCOLUMNED_ID && !laneRemoved(laneId),
         }
       : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the request's parts, not its identity
-    [!!laneMenu, laneMenuCollapseKey, laneMenuHide, laneMenuCreate],
+    [!!laneMenu, laneMenuCollapseKey, laneMenuHide, laneMenuCreate, laneRemoved],
   );
 
   // Error branch renders only after every hook above has run, so hook order
@@ -2784,7 +2852,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
   if (error) {
     return (
       <div className="p-4 border border-destructive/50 rounded bg-destructive/10 text-destructive">
-        Error loading kanban data: {error.message}
+        {t('kanban.loadError', { message: error.message })}
       </div>
     );
   }

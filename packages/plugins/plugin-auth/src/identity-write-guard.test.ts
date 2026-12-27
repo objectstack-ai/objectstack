@@ -450,7 +450,7 @@ describe('identity write guard — fields a code package adds (ADR-0092 D2 Amend
 
   it('does not list the added fields a caller did not send', async () => {
     const refusal = await update({ id: 'u1', email: 'evil@x' }).then(() => undefined, (e: Error) => e.message);
-    expect(refusal).toContain('Editable fields: name, image, locale, and the writable fields an installed package adds.');
+    expect(refusal).toContain('Editable fields: name, image, locale, and the writable fields an installed package or an administrator adds.');
     expect(refusal).not.toContain('acme_');
   });
 

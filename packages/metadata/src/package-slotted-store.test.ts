@@ -20,6 +20,7 @@ import {
   latestMemberOf,
   newSlotView,
   readPlatformEntry,
+  readStoreEntry,
   recordStoreWrite,
   refuseSeveralSlots,
   refuseSlotNotHeld,
@@ -272,5 +273,40 @@ describe('[#37013] the platform\'s record of a name keeps the bare slot beside a
     expect(isPlatformOrigin(nested)).toBe(false);
     expect(carriesPlatformStamp(nested)).toBe(false);
     expect(carriesPlatformStamp(stamped)).toBe(true);
+  });
+});
+
+describe('[#43762, ADR-0150 D4] a by-name read of one package\'s action bound to several objects', () => {
+  const action = (objectName: string | undefined, packageId: string | undefined) => ({
+    name: 'approve', ...(objectName ? { objectName } : {}), ...(packageId ? { _packageId: packageId, _provenance: 'package' } : {}),
+  });
+  type Action = ReturnType<typeof action>;
+  const storeOf = (...items: Action[]) => {
+    const store = new Map<string, Action>();
+    for (const item of items) {
+      const { key, replaces } = storeWriteKey(store, 'action', 'approve', item);
+      for (const replaced of replaces) store.delete(replaced);
+      store.set(key, item);
+      recordStoreWrite(store, key);
+    }
+    return store;
+  };
+  const read = (store: Map<string, Action>, packageId?: string) => {
+    const answer = readStoreEntry(store, 'action', 'approve', packageId);
+    return answer.found ? (answer.data as Action).objectName ?? 'none' : 'absent';
+  };
+
+  it('answers the one bound to no object, in either order, whether or not the read names the package', () => {
+    for (const objects of [['lead', undefined], [undefined, 'lead'], [undefined, 'lead', 'deal']]) {
+      const store = storeOf(...objects.map((on) => action(on, ALPHA)));
+      expect(store.size).toBe(objects.length);
+      expect([read(store), read(store, ALPHA)], JSON.stringify(objects)).toEqual(['none', 'none']);
+    }
+  });
+
+  it('CONTROLs: bound to two objects, the one written last; beside the environment\'s own item, a read naming no package answers that item', () => {
+    expect([read(storeOf(action('lead', ALPHA), action('deal', ALPHA))), read(storeOf(action('deal', ALPHA), action('lead', ALPHA)), ALPHA)]).toEqual(['deal', 'lead']);
+    const beside = storeOf(action(undefined, ALPHA), action('lead', ALPHA), action('contact', undefined));
+    expect([read(beside), read(beside, ALPHA)]).toEqual(['contact', 'none']);
   });
 });

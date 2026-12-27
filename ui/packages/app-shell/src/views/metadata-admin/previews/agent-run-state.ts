@@ -19,9 +19,9 @@ export const AGENT_RUNS_PAGE_SIZE = 50;
  * The filter chips of the runs list, each one a server-side filter of the
  * runs route (no chip narrows only the rows already loaded).
  */
-export type AgentRunsFilter = 'all' | 'background' | 'test_panel' | 'written' | 'skipped' | 'failed';
+export type AgentRunsFilter = 'all' | 'background' | 'batch' | 'test_panel' | 'written' | 'skipped' | 'failed';
 
-export const AGENT_RUNS_FILTERS: readonly AgentRunsFilter[] = ['all', 'background', 'test_panel', 'written', 'skipped', 'failed'];
+export const AGENT_RUNS_FILTERS: readonly AgentRunsFilter[] = ['all', 'background', 'batch', 'test_panel', 'written', 'skipped', 'failed'];
 
 /** What the runs list asks the route for: a chip, and optionally one agent chain. */
 export interface AgentRunsSelection {
@@ -36,6 +36,9 @@ export function runsQueryFor(selection: AgentRunsSelection): AiAgentRunsQuery {
   switch (selection.filter) {
     case 'background':
       query.trigger = 'background';
+      break;
+    case 'batch':
+      query.trigger = 'batch';
       break;
     case 'test_panel':
       query.trigger = 'test_panel';
@@ -190,6 +193,8 @@ export type AgentBackgroundState =
   | { status: 'refused'; httpStatus: number; message?: string }
   | { status: 'offline' };
 
+const BACKGROUND_LOADING: AgentBackgroundState = { status: 'loading' };
+
 /** Whether the agent runs in the background now, as far as the panel knows. */
 export function isBackgroundIdle(state: AgentBackgroundState): boolean {
   return state.status === 'not_configured' || (state.status === 'ready' && !!state.data.notRunningReason);
@@ -201,14 +206,24 @@ export function isBackgroundIdle(state: AgentBackgroundState): boolean {
  * which is the same shape, without a second read. Once a state is shown, a
  * re-read that fails keeps it, and a re-read that started before the latest
  * `PUT` answer was installed is dropped: it would put back what the write
- * changed.
+ * changed. `packageId` is the package holding the agent, sent as the door's
+ * `package`; left out for an agent no package holds. A state is one agent's:
+ * when the name or the package changes, the page is loading again, and an
+ * answer to the agent it left is not installed.
  */
 export function useAgentBackground(
   agentName: string,
   enabled: boolean,
   reloadKey: number,
+  packageId?: string,
 ): { state: AgentBackgroundState; replace: (data: AiAgentBackground) => void } {
-  const [state, setState] = React.useState<AgentBackgroundState>({ status: 'loading' });
+  const agent = `${packageId ?? ''}:${agentName}`;
+  const [read, setRead] = React.useState<{ agent: string; state: AgentBackgroundState }>({ agent, state: BACKGROUND_LOADING });
+  const state = read.agent === agent ? read.state : BACKGROUND_LOADING;
+  const shownAgent = React.useRef(agent);
+  React.useEffect(() => {
+    shownAgent.current = agent;
+  }, [agent]);
   // Bumped by each installed `PUT` answer: a read that started before it carries an older state.
   const writes = React.useRef(0);
 
@@ -217,24 +232,26 @@ export function useAgentBackground(
     const controller = new AbortController();
     let alive = true;
     const startedAfter = writes.current;
-    setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
+    const isShown = (prev: { agent: string; state: AgentBackgroundState }) => prev.agent === agent && prev.state.status === 'ready';
+    setRead((prev) => (isShown(prev) ? prev : { agent, state: BACKGROUND_LOADING }));
     (async () => {
       const { fetchAgentBackground } = await import('./agent-run-api.js');
-      const result = await fetchAgentBackground(agentName, controller.signal);
+      const result = await fetchAgentBackground(agentName, controller.signal, packageId);
       if (!alive || writes.current !== startedAfter) return;
       // A re-read that fails keeps the state already shown rather than replacing it with the failure.
-      setState((prev) => (prev.status === 'ready' && result.kind !== 'ok' ? prev : toBackgroundState(result)));
+      setRead((prev) => (isShown(prev) && result.kind !== 'ok' ? prev : { agent, state: toBackgroundState(result) }));
     })();
     return () => {
       alive = false;
       controller.abort();
     };
-  }, [agentName, enabled, reloadKey]);
+  }, [agent, agentName, packageId, enabled, reloadKey]);
 
   const replace = React.useCallback((data: AiAgentBackground) => {
+    if (shownAgent.current !== agent) return;
     writes.current += 1;
-    setState({ status: 'ready', data });
-  }, []);
+    setRead({ agent, state: { status: 'ready', data } });
+  }, [agent]);
   return { state, replace };
 }
 

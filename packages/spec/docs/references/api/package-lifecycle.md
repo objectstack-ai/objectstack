@@ -50,12 +50,40 @@ authored after that retirement per the ruling's sequencing (3A).
 ## TypeScript Usage
 
 ```typescript
-import { DiscardPackageDraftsResponseSchema, DuplicatePackageResponseSchema, EnsureCustomizationPackageRequestSchema, EnsureCustomizationPackageResponseSchema, EnsureOrganizationCustomizationPackageRequestSchema, EnsureOrganizationCustomizationPackageResponseSchema, GetPackageCustomizationsRequestSchema, GetPackageCustomizationsResponseSchema, ImportUnmanagedPackageRequestSchema, ImportUnmanagedPackageResponseSchema, ListPackageCommitsResponseSchema, MoveIntoPackageItemSchema, MoveIntoPackageMovedItemSchema, MoveIntoPackageRefusedItemSchema, MoveIntoPackageRequestSchema, MoveIntoPackageResponseSchema, PackageExportBundleSchema, PackageExportManifestSchema, PackagePublishResultSchema, RevertPackageCommitResponseSchema, RollbackToPackageCommitResponseSchema } from '@objectstack/spec/api';
-import type { DiscardPackageDraftsResponse, DuplicatePackageResponse, EnsureCustomizationPackageRequest, EnsureCustomizationPackageResponse, EnsureOrganizationCustomizationPackageRequest, EnsureOrganizationCustomizationPackageResponse, GetPackageCustomizationsRequest, GetPackageCustomizationsResponse, ImportUnmanagedPackageRequest, ImportUnmanagedPackageResponse, ListPackageCommitsResponse, MoveIntoPackageItem, MoveIntoPackageMovedItem, MoveIntoPackageRefusedItem, MoveIntoPackageRequest, MoveIntoPackageResponse, PackageExportBundle, PackageExportManifest, PackagePublishResult, RevertPackageCommitResponse, RollbackToPackageCommitResponse } from '@objectstack/spec/api';
+import { CommitRevertConfirmationDetailsSchema, DiscardPackageDraftsResponseSchema, DuplicatePackageResponseSchema, EnsureCustomizationPackageRequestSchema, EnsureCustomizationPackageResponseSchema, EnsureOrganizationCustomizationPackageRequestSchema, EnsureOrganizationCustomizationPackageResponseSchema, GetPackageCustomizationsRequestSchema, GetPackageCustomizationsResponseSchema, ImportUnmanagedPackageRequestSchema, ImportUnmanagedPackageResponseSchema, ListPackageCommitsResponseSchema, MoveIntoPackageItemSchema, MoveIntoPackageMovedItemSchema, MoveIntoPackageRefusedItemSchema, MoveIntoPackageRequestSchema, MoveIntoPackageResponseSchema, PackageExportBundleSchema, PackageExportManifestSchema, PackagePublishResultSchema, RevertPackageCommitRequestSchema, RevertPackageCommitResponseSchema, RollbackToPackageCommitResponseSchema } from '@objectstack/spec/api';
+import type { CommitRevertConfirmationDetails, DiscardPackageDraftsResponse, DuplicatePackageResponse, EnsureCustomizationPackageRequest, EnsureCustomizationPackageResponse, EnsureOrganizationCustomizationPackageRequest, EnsureOrganizationCustomizationPackageResponse, GetPackageCustomizationsRequest, GetPackageCustomizationsResponse, ImportUnmanagedPackageRequest, ImportUnmanagedPackageResponse, ListPackageCommitsResponse, MoveIntoPackageItem, MoveIntoPackageMovedItem, MoveIntoPackageRefusedItem, MoveIntoPackageRequest, MoveIntoPackageResponse, PackageExportBundle, PackageExportManifest, PackagePublishResult, RevertPackageCommitRequest, RevertPackageCommitResponse, RollbackToPackageCommitResponse } from '@objectstack/spec/api';
 
 // Validate data
-const result = DiscardPackageDraftsResponseSchema.parse(data);
+const result = CommitRevertConfirmationDetailsSchema.parse(data);
 ```
+
+---
+
+## CommitRevertConfirmationDetails
+
+What a refused per-commit revert names: the items changed since, and how to answer.
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **commitId** | `string` | ✅ | The commit the revert named. |
+| **findings** | `{ type: string; name: string; member?: string; change: Enum<'edited' \| 'deleted' \| 'recreated' \| 'unknown'>; … }[]` | ✅ | Every item of the commit that was changed since: what, who and when. |
+| **findingSet** | `string` | ✅ | The token of this set of findings; send it back as `findingSet` with the choice. |
+| **confirmWith** | `'laterEdits'` | ✅ | The request member that answers the refusal. |
+
+### Nested Shape: `CommitRevertConfirmationDetails.findings[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **type** | `string` | ✅ | Metadata type of the item. |
+| **name** | `string` | ✅ | Name of the item. |
+| **member** | `string` | optional | The bundle member the item is, for a bundled type; absent otherwise. |
+| **change** | `Enum<'edited' \| 'deleted' \| 'recreated' \| 'unknown'>` | ✅ | What happened to the item since the commit: `edited` (its content is no longer what the commit wrote), `deleted`, `recreated` (deleted and created again, with the same content or another), or `unknown` (the commit does not record the version it wrote, so the revert cannot tell). |
+| **by** | `string \| null` | ✅ | User id of whoever made the newest change to the item, `null` when none is recorded. |
+| **at** | `string \| null` | ✅ | When that change was made (ISO-8601 string), `null` when none is recorded. |
+| **describe** | `string` | ✅ | The finding as one sentence. |
+
 
 ---
 
@@ -102,6 +130,7 @@ const result = DiscardPackageDraftsResponseSchema.parse(data);
 | **targetPackageId** | `string` | ✅ | The new package the base was cloned into. |
 | **copied** | `{ type: string; name: string }[]` | ✅ | Every item that was copied. |
 | **failed** | `{ type: string; name: string; error: string }[]` | ✅ | Every item the clone could not copy. |
+| **notes** | `{ type: string; name: string; label?: string \| Record<string, string>; code: Enum<'form_public_link_removed' \| 'webhook_switched_off' \| 'flow_switched_off' \| 'job_switched_off'>; … }[]` | optional | What the copy changed in an item it did copy, one entry per item and change, in the order the items were written. Every item named here is in `copied`, and a note never makes `success` false. Absent when there is nothing to say. |
 
 ### Nested Shape: `DuplicatePackageResponse.copied[number]`
 
@@ -117,6 +146,17 @@ const result = DiscardPackageDraftsResponseSchema.parse(data);
 | **type** | `string` | ✅ | Metadata type of the failing item. |
 | **name** | `string` | ✅ | Name of the failing item. |
 | **error** | `string` | ✅ | Why copying it failed. |
+
+### Nested Shape: `DuplicatePackageResponse.notes[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **type** | `string` | ✅ | Metadata type of the copied item. |
+| **name** | `string` | ✅ | Name of the copied item, as `copied` lists it. |
+| **label** | `string \| Record<string, string>` | optional | The item's own title as authored, to show in place of its name. Absent when it has none. |
+| **code** | `Enum<'form_public_link_removed' \| 'webhook_switched_off' \| 'flow_switched_off' \| 'job_switched_off'>` | ✅ | What the copy changed. `form_public_link_removed`: the source form names a public address, which one form of a deployment holds, so the copied form has none and is open to no visitor until its author gives it one. A duplicate removes it from every copied form, and the source form keeps its address; an unmanaged install removes it only where another form of the deployment, or an earlier form of the same package, holds the address, and keeps it where the address is free. `webhook_switched_off`: the stored source webhook does not say `isActive: false` and the copy names the same receiver, so the copied webhook is stored with `isActive: false`. Only the stored definitions are judged: where the activation switch holds a choice for a webhook, that choice decides whether it sends, the source and the copy each by its own. The source webhook is unchanged. `flow_switched_off`: the stored source flow starts by itself, on a record or on a schedule, and its `status` does not say off, so the copied flow is stored with `status: 'obsolete'` and does not run, also when another flow or an action calls it, until its author sets it to `active`. What the flow does is not judged. A flow that starts only when it is called is copied as it is. The source flow is unchanged. `job_switched_off`: the stored source job does not say `enabled: false`, so the copied job is stored with `enabled: false` and does not run until its author switches it on, whatever it runs. The source job is unchanged. |
+| **publicLink** | `string` | optional | For `form_public_link_removed`: the link the source form names, which the copied form does not carry. |
+| **sharedObject** | `{ name: string; label?: string \| Record<string, string> }` | optional | For `job_switched_off`: the object the copied job writes the same records of as the source job, because the copy did not copy the object. Switched on, both jobs write them. Absent when the copied job writes other records, or none. |
 
 
 ---
@@ -150,7 +190,7 @@ const result = DiscardPackageDraftsResponseSchema.parse(data);
 
 ## EnsureOrganizationCustomizationPackageRequest
 
-Request of the organization customization package's ensure door. It takes no input: the package's id, namespace, name and the two types it takes are fixed constants of the spec, never requested. Any key is refused.
+Request of the organization customization package's ensure door. It takes no input: the package's id, namespace, name and the types it takes are fixed constants of the spec, never requested. Any key is refused.
 
 ### Properties
 
@@ -302,6 +342,7 @@ A navigation item another installed package contributes to an app the base owns,
 | **copiedCount** | `number` | ✅ | How many items were copied. |
 | **copied** | `{ type: string; name: string }[]` | ✅ | Every item that was copied, in the order it was written. |
 | **strippedLocks** | `{ type: string; name: string; lock: Enum<'no-overlay' \| 'no-delete' \| 'full'>; reason?: string }[]` | ✅ | Every protection lock the package shipped on a copied item and the copy does not keep, in the order the items were written. Empty when the package locked nothing. |
+| **notes** | `{ type: string; name: string; label?: string \| Record<string, string>; code: Enum<'form_public_link_removed' \| 'webhook_switched_off' \| 'flow_switched_off' \| 'job_switched_off'>; … }[]` | optional | What the install changed in an item it copied, one entry per item and change, in the order the items were written: today a form written without its public link (`form_public_link_removed`), because another form already holds that address. Every item named here is in `copied`. Absent when there is nothing to say. |
 
 ### Nested Shape: `ImportUnmanagedPackageResponse.copied[number]`
 
@@ -318,6 +359,17 @@ A navigation item another installed package contributes to an app the base owns,
 | **name** | `string` | ✅ | Name of the copied item. |
 | **lock** | `Enum<'no-overlay' \| 'no-delete' \| 'full'>` | ✅ | The lock the package shipped on the item — its `protection` block's `lock`, else its `_lock`. The copy carries no lock. |
 | **reason** | `string` | optional | The reason the package gave for that lock, verbatim. Absent when it gave none. |
+
+### Nested Shape: `ImportUnmanagedPackageResponse.notes[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **type** | `string` | ✅ | Metadata type of the copied item. |
+| **name** | `string` | ✅ | Name of the copied item, as `copied` lists it. |
+| **label** | `string \| Record<string, string>` | optional | The item's own title as authored, to show in place of its name. Absent when it has none. |
+| **code** | `Enum<'form_public_link_removed' \| 'webhook_switched_off' \| 'flow_switched_off' \| 'job_switched_off'>` | ✅ | What the copy changed. `form_public_link_removed`: the source form names a public address, which one form of a deployment holds, so the copied form has none and is open to no visitor until its author gives it one. A duplicate removes it from every copied form, and the source form keeps its address; an unmanaged install removes it only where another form of the deployment, or an earlier form of the same package, holds the address, and keeps it where the address is free. `webhook_switched_off`: the stored source webhook does not say `isActive: false` and the copy names the same receiver, so the copied webhook is stored with `isActive: false`. Only the stored definitions are judged: where the activation switch holds a choice for a webhook, that choice decides whether it sends, the source and the copy each by its own. The source webhook is unchanged. `flow_switched_off`: the stored source flow starts by itself, on a record or on a schedule, and its `status` does not say off, so the copied flow is stored with `status: 'obsolete'` and does not run, also when another flow or an action calls it, until its author sets it to `active`. What the flow does is not judged. A flow that starts only when it is called is copied as it is. The source flow is unchanged. `job_switched_off`: the stored source job does not say `enabled: false`, so the copied job is stored with `enabled: false` and does not run until its author switches it on, whatever it runs. The source job is unchanged. |
+| **publicLink** | `string` | optional | For `form_public_link_removed`: the link the source form names, which the copied form does not carry. |
+| **sharedObject** | `{ name: string; label?: string \| Record<string, string> }` | optional | For `job_switched_off`: the object the copied job writes the same records of as the source job, because the copy did not copy the object. Switched on, both jobs write them. Absent when the copied job writes other records, or none. |
 
 
 ---
@@ -489,7 +541,18 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 | **namespace** | `string` | optional | The namespace the package was installed with, as its registry row's manifest declares it; absent when the row declares none. An install of the export keeps it instead of deriving one from the id, so a `.custom` pair is reinstalled under its own namespace rather than `custom`. |
 | **dependencies** | `Record<string, string>` | optional | The packages this package depends on, each id mapped to its version range, as its registry row's manifest declares them; absent when the row declares none. An install of the export orders it after each of them (ADR-0141 D5), and a `.custom` pair keeps the edge to its base that admits its overrides (ADR-0146 D2). |
 | **label** | `string` | optional | Display label, when the package declares one. |
+| **type** | `Enum<'plugin' \| 'ui' \| 'driver' \| 'server' \| 'app' \| 'theme' \| 'agent' \| 'objectql' \| …>` | optional | The type of the package, as its manifest declares it. An installed package of type `app` is the App that the customizations of its modules belong to. |
+| **scope** | `Enum<'cloud' \| 'system' \| 'project'>` | optional | The deployment scope the manifest declares. |
+| **description** | `string` | optional | The package's description, when it has one. |
+| **defaultDatasource** | `string` | optional | The name of the datasource the package's objects use when they name none, as the manifest declares it. A name only: the datasource itself is never exported. Where no datasource of that name is connected, the objects use the default one. |
+| **engines** | `{ platform?: string; protocol?: string }` | optional | The protocol and platform versions the package supports, as its manifest declares them. An install checks them before it loads the package. |
+| **engine** | `{ objectstack: string }` | optional | The older spelling of `engines`, when the manifest declares it. |
+| **installModes** | `Enum<'managed' \| 'unmanaged'>[]` | optional | The install modes the package permits, as its manifest declares them. Absent means `managed` only. |
+| **i18n** | `{ defaultLocale: string; supportedLocales: string[]; fallbackLocale?: string; sourceLocale?: string }` | optional | The languages of the package: the default one, by which a managed install picks the starting data, and the one its labels are written in. |
+| **contributes** | `{ kinds?: object[] }` | optional | The metadata kinds the package registers. |
+| **navigationContributions** | `any[]` | optional | The menu entries the package adds to apps of other packages, as its manifest declares them, pruned to the entries the reading account is served, as an app's own menu is. A managed install adds them to the same apps; an entry for an app that is not installed is kept and does not show. An unmanaged install refuses a package that has them. |
 | **withheldMaps** | `{ type: 'connector'; name: string; path: Enum<'providerConfig.headers' \| 'providerConfig.defaultHeaders' \| …> }[]` | optional | Every map the export withheld WHOLE because a served read never carries it: a connector's header and environment-variable maps. The item is written with that map absent, so an import reads this list to tell an incomplete map from one the package never had, and names each one for an operator to re-enter. Positions only: no header or variable name is listed. Absence says nothing about what was withheld when the exporter predates this key; from an exporter that writes it, absence means nothing was withheld. |
+| **leftOut** | `{ type: string; count: integer; names?: string[]; reason: Enum<'connection_details' \| 'database_snapshot' \| 'customization_package' \| …> }[]` | optional | What the package holds and this export does not carry, one entry per metadata type or manifest key and reason. Every other item and key of the package is in the export. An entry never holds a value: no setting, credential, code or record. Business records, users and position assignments are not part of a package and are not listed. An install accepts the key and does not act on it. Absence says nothing about what was left out when the exporter predates this key; from an exporter that writes it, absence means no item was left out. An older exporter names items only, and no manifest key. |
 
 
 ---
@@ -506,7 +569,56 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 | **namespace** | `string` | optional | The namespace the package was installed with, as its registry row's manifest declares it; absent when the row declares none. An install of the export keeps it instead of deriving one from the id, so a `.custom` pair is reinstalled under its own namespace rather than `custom`. |
 | **dependencies** | `Record<string, string>` | optional | The packages this package depends on, each id mapped to its version range, as its registry row's manifest declares them; absent when the row declares none. An install of the export orders it after each of them (ADR-0141 D5), and a `.custom` pair keeps the edge to its base that admits its overrides (ADR-0146 D2). |
 | **label** | `string` | optional | Display label, when the package declares one. |
+| **type** | `Enum<'plugin' \| 'ui' \| 'driver' \| 'server' \| 'app' \| 'theme' \| 'agent' \| 'objectql' \| 'module' \| 'gateway' \| 'adapter'>` | optional | The type of the package, as its manifest declares it. An installed package of type `app` is the App that the customizations of its modules belong to. |
+| **scope** | `Enum<'cloud' \| 'system' \| 'project'>` | optional | The deployment scope the manifest declares. |
+| **description** | `string` | optional | The package's description, when it has one. |
+| **defaultDatasource** | `string` | optional | The name of the datasource the package's objects use when they name none, as the manifest declares it. A name only: the datasource itself is never exported. Where no datasource of that name is connected, the objects use the default one. |
+| **engines** | `{ platform?: string; protocol?: string }` | optional | The protocol and platform versions the package supports, as its manifest declares them. An install checks them before it loads the package. |
+| **engine** | `{ objectstack: string }` | optional | The older spelling of `engines`, when the manifest declares it. |
+| **installModes** | `Enum<'managed' \| 'unmanaged'>[]` | optional | The install modes the package permits, as its manifest declares them. Absent means `managed` only. |
+| **i18n** | `{ defaultLocale: string; supportedLocales: string[]; fallbackLocale?: string; sourceLocale?: string }` | optional | The languages of the package: the default one, by which a managed install picks the starting data, and the one its labels are written in. |
+| **contributes** | `{ kinds?: object[] }` | optional | The metadata kinds the package registers. |
+| **navigationContributions** | `any[]` | optional | The menu entries the package adds to apps of other packages, as its manifest declares them, pruned to the entries the reading account is served, as an app's own menu is. A managed install adds them to the same apps; an entry for an app that is not installed is kept and does not show. An unmanaged install refuses a package that has them. |
 | **withheldMaps** | `{ type: 'connector'; name: string; path: Enum<'providerConfig.headers' \| 'providerConfig.defaultHeaders' \| …> }[]` | optional | Every map the export withheld WHOLE because a served read never carries it: a connector's header and environment-variable maps. The item is written with that map absent, so an import reads this list to tell an incomplete map from one the package never had, and names each one for an operator to re-enter. Positions only: no header or variable name is listed. Absence says nothing about what was withheld when the exporter predates this key; from an exporter that writes it, absence means nothing was withheld. |
+| **leftOut** | `{ type: string; count: integer; names?: string[]; reason: Enum<'connection_details' \| 'database_snapshot' \| 'customization_package' \| …> }[]` | optional | What the package holds and this export does not carry, one entry per metadata type or manifest key and reason. Every other item and key of the package is in the export. An entry never holds a value: no setting, credential, code or record. Business records, users and position assignments are not part of a package and are not listed. An install accepts the key and does not act on it. Absence says nothing about what was left out when the exporter predates this key; from an exporter that writes it, absence means no item was left out. An older exporter names items only, and no manifest key. |
+
+### Nested Shape: `PackageExportManifest.engines`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **platform** | `string` | optional | ObjectStack platform release range (SemVer, e.g. ">=4.0 &lt;5") |
+| **protocol** | `string` | optional | Runtime/metadata protocol range, checked first (ADR §3.10 #3) |
+
+### Nested Shape: `PackageExportManifest.engine`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **objectstack** | `string` | ✅ | ObjectStack platform version requirement (SemVer range, e.g. ">=3.0.0") |
+
+### Nested Shape: `PackageExportManifest.i18n`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **defaultLocale** | `string` | ✅ | Default locale (e.g., "en") |
+| **supportedLocales** | `string[]` | ✅ | Supported BCP-47 locale codes |
+| **fallbackLocale** | `string` | optional | Fallback locale code |
+| **sourceLocale** | `string` | optional | Language the inline metadata text (a plain-string label) is written in, when it differs from defaultLocale (e.g. "en" for an English-authored app whose users default to "zh-CN"). Absent, it is defaultLocale. Read by os lint, os i18n check and os i18n extract as the source language; their --default-locale flag overrides it. The serving layer reads it as the authored label's language too: a request in this locale is answered from the inline text. |
+
+### Nested Shape: `PackageExportManifest.contributes`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **kinds** | `{ id: string; description?: string }[]` | optional | Metadata kind identifiers this package registers |
+| **events** | `never` | optional | [REMOVED] `manifest.contributes.events` was removed in @objectstack/spec 17 (ADR-0049 enforce-or-remove) — nothing ever read the list: its only in-repo author already subscribed imperatively in plugin code, so the declaration was decorative. Delete the key. Subscribe to system events in the plugin itself — `ctx.hook('kernel:ready', …)` (or the events service) from `init`/`start` is the enforced channel; record lifecycle hooks register on the data engine. |
+| **menus** | `never` | optional | [REMOVED] `manifest.contributes.menus` was removed in @objectstack/spec 17 (ADR-0049 enforce-or-remove) — no renderer ever read it; two alias maps already redirected this spelling to `navigation`. Delete the key. Declare navigation in the app's `navigation` tree, or inject items into another package's app via `manifest.navigationContributions` (ADR-0029 D7), which the engine registers. |
+| **themes** | `never` | optional | [REMOVED] `manifest.contributes.themes` was removed in @objectstack/spec 17 (ADR-0049 enforce-or-remove) — it never had an effect: theme registration reaches the registry only through the stack-level `themes` collection (a `ThemeSchema` surface, unrelated to this `{ id, label, path }` shape), never through `contributes.themes`. Delete the key; declare themes in the stack `themes` collection instead. |
+| **translations** | `never` | optional | [REMOVED] `manifest.contributes.translations` was removed in @objectstack/spec 17 (ADR-0049 enforce-or-remove) — no loader ever read these `{ locale, path }` entries; authoring them registered no translations. Delete the key. Declare translations as `translation` metadata: `defineTranslationBundle({ … })` in the stack's `translations` collection (`defineStack({ translations: […] })`), which the engine registers and the i18n pipeline serves. |
+| **actions** | `never` | optional | [REMOVED] `manifest.contributes.actions` was removed in @objectstack/spec 17 (ADR-0049 enforce-or-remove) — nothing ever read it; actions declared here were never invocable. Delete the key. Declare actions in the stack `actions` collection (registered by the engine) or register imperatively via `engine.registerAction`. |
+| **drivers** | `never` | optional | [REMOVED] `manifest.contributes.drivers` was removed in @objectstack/spec 17 (ADR-0049 enforce-or-remove) — it never had an effect: a storage driver is wired by registering a kernel SERVICE named `driver.*` (the objectql plugin picks it up and calls `registerDriver`), and its only in-repo author was registered that way, not by this declaration. Delete the key. |
+| **fieldTypes** | `never` | optional | [REMOVED] `manifest.contributes.fieldTypes` was removed in @objectstack/spec 17 (ADR-0049 enforce-or-remove) — there is no `registerFieldType` seam anywhere: the declaration advertised an extension point the platform does not have, so authoring it configured nothing. Delete the key. The field-type vocabulary is the spec `FieldType` enum; extending it is a spec change, not a manifest declaration. |
+| **functions** | `never` | optional | [REMOVED] `manifest.contributes.functions` was removed in @objectstack/spec 17 (ADR-0049 enforce-or-remove) — nothing ever read it; ObjectQL functions declared here were never registered. Delete the key. Declare functions on the stack (`defineStack({ functions: […] })`), which the hook binder registers via `engine.registerFunction`. |
+| **routes** | `never` | optional | [REMOVED] `manifest.contributes.routes` was removed in @objectstack/spec 17 (ADR-0049 enforce-or-remove) — nothing ever read it: the HttpDispatcher never registered a prefix from the declaration, so an entry here parsed cleanly and served nothing while published material kept recommending it. Delete the key. An app does not mount routes on `http.server` — that service is the platform's own door-building primitive, and a code-mounted route gets no caller identity, auth gate, rate limit, namespace carve-out or OpenAPI entry. Declare the endpoint under `defineStack({ apis })` (`type: 'object_operation'` or `'flow'`, ADR-0121), compute in a flow, and register code as a stack function (`defineStack({ functions })`) or a connector. |
+| **commands** | `never` | optional | [REMOVED] `manifest.contributes.commands` was removed in @objectstack/spec 17 (ADR-0049 enforce-or-remove) — the CLI never resolved commands from this declaration: commands are auto-discovered through oclif's native plugin system (the plugin package declares an `oclif` section in its own `package.json`; see `cli-extension.zod.ts`), and the `objectstack.config.ts` plugins array no longer determines CLI commands. Delete the key. |
 
 ### Nested Shape: `PackageExportManifest.withheldMaps[number]`
 
@@ -515,6 +627,15 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 | **type** | `'connector'` | ✅ | Metadata type of the item whose map was withheld. |
 | **name** | `string` | ✅ | Name of the item whose map was withheld. |
 | **path** | `Enum<'providerConfig.headers' \| 'providerConfig.defaultHeaders' \| …>` | ✅ | Dot path of the withheld map inside the item. |
+
+### Nested Shape: `PackageExportManifest.leftOut[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **type** | `string` | ✅ | What was left out: the metadata type of the items, singular (e.g. `datasource`), or the manifest key itself (e.g. `functions`). |
+| **count** | `integer` | ✅ | How many items of the type, or entries of the key, were left out for this reason. A key that is no list counts as one. |
+| **names** | `string[]` | optional | The names of those items. Absent when the reader may not read items of the type, and when no item has a name; an item with no name is counted and not listed. `count` always says how many. For a manifest key, only the names of functions and of platform capabilities are given. |
+| **reason** | `Enum<'connection_details' \| 'database_snapshot' \| 'customization_package' \| …>` | ✅ | Why they were left out. `connection_details`: a datasource holds the connection details of this environment, so it is set up again in the target environment. `database_snapshot`: a catalog read from a connected database, read again from the database in the target environment. `customization_package`: an install of a customization package does not accept items of this type, so they are made again in the target environment. `no_language`: a translation that does not say which language it is for. `code`: code, or the description of a file of code; it travels in the build of the package, never in this file. `deployment_settings`: a setting of the server that the package's own project starts, which no install applies; set it on the target server. `not_readable`: the reader may not open these items; an export made by a reader who may carries them. A `seed` listed so is in `data` without its records. `not_supported`: this version of the export cannot carry the type or key, or the value does not match its declaration. |
 
 
 ---
@@ -543,18 +664,34 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 
 ---
 
+## RevertPackageCommitRequest
+
+Body of the per-commit revert: the caller's choice for items changed since the commit.
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **laterEdits** | `Enum<'keep' \| 'replace'>` | optional | What to do with the items of the commit that were changed since it was made, for the whole revert: `keep` leaves them as they are and reverts the rest, `replace` reverts them too. Omitted, a commit with such an item is refused `409 COMMIT_REVERT_CONFIRMATION_REQUIRED` with nothing written; a commit without one is reverted whatever this says. |
+| **findingSet** | `string` | optional | The `findingSet` of the refusal this call answers. When another set of findings stands now (an item was changed once more), the revert is refused again with the new set. Omitted, the choice applies to whatever stands now. |
+
+
+---
+
 ## RevertPackageCommitResponse
 
 ### Properties
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **success** | `boolean` | ✅ | True exactly when nothing failed. |
+| **success** | `boolean` | ✅ | True exactly when nothing failed and the revert did what was asked: at least one item was reverted, or every item changed since was kept. |
 | **revertedCount** | `number` | ✅ | How many items were reverted. |
 | **failedCount** | `number` | ✅ | How many items could not be reverted. |
 | **reverted** | `{ type: string; name: string; action: Enum<'removed' \| 'restored'> }[]` | ✅ | Every item the revert touched. |
 | **failed** | `{ type: string; name: string; error: string; code?: string }[]` | ✅ | Every item the revert could not touch. |
-| **revertCommitId** | `string` | optional | Id of the commit the revert itself created, when one was written. |
+| **kept** | `{ type: string; name: string; member?: string; change: Enum<'edited' \| 'deleted' \| 'recreated' \| 'unknown'> }[]` | optional | The items changed since the commit that `laterEdits: "keep"` left as they are. Nothing was written for them. Omitted when there is none. |
+| **replaced** | `{ type: string; name: string; member?: string; change: Enum<'edited' \| 'deleted' \| 'recreated' \| 'unknown'> }[]` | optional | The items changed since the commit that `laterEdits: "replace"` reverted with the rest: their later change is in the item's version history. Omitted when there is none. |
+| **revertCommitId** | `string` | optional | Id of the commit the revert itself created, when one was written. A revert that kept items and changed no row writes none. |
 | **advisories** | `{ rule: string; path: string; where: string; message: string; … }[]` | optional | What the revert did beyond restoring its items, for each object an item restored, in the same element shape and omitted-when-empty discipline as `SaveMetaItemResponseSchema.advisories`. Present ONLY when at least one entry was raised: an empty array is never emitted, so a clean answer's bytes are unchanged and a caller that ignores this key behaves exactly as before. Three rules ride it: `object-storage-sync-refused` (`warning`), the restored object's storage sync was refused; and, per stored computed field (a non-`formula` field declaring `expression`) the restore makes compute something new (added back, turned from a formula or a plain field, or its expression, stored type or scale changed), the fill of the object's existing rows the save door also runs: `stored-expression-filled` (`info`, the rows written) or `stored-expression-fill-incomplete` (`warning`, what is left and how to fill it). The items it names reverted either way. |
 
 ### Nested Shape: `RevertPackageCommitResponse.reverted[number]`
@@ -573,6 +710,24 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 | **name** | `string` | ✅ | Name of the failing item. |
 | **error** | `string` | ✅ | Why the revert failed for this item. |
 | **code** | `string` | optional | Machine-readable failure code, when one was recorded. |
+
+### Nested Shape: `RevertPackageCommitResponse.kept[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **type** | `string` | ✅ | Metadata type of the item. |
+| **name** | `string` | ✅ | Name of the item. |
+| **member** | `string` | optional | The bundle member the item is, for a bundled type; absent otherwise. |
+| **change** | `Enum<'edited' \| 'deleted' \| 'recreated' \| 'unknown'>` | ✅ | What happened to the item since the commit: `edited` (its content is no longer what the commit wrote), `deleted`, `recreated` (deleted and created again, with the same content or another), or `unknown` (the commit does not record the version it wrote, so the revert cannot tell). |
+
+### Nested Shape: `RevertPackageCommitResponse.replaced[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **type** | `string` | ✅ | Metadata type of the item. |
+| **name** | `string` | ✅ | Name of the item. |
+| **member** | `string` | optional | The bundle member the item is, for a bundled type; absent otherwise. |
+| **change** | `Enum<'edited' \| 'deleted' \| 'recreated' \| 'unknown'>` | ✅ | What happened to the item since the commit: `edited` (its content is no longer what the commit wrote), `deleted`, `recreated` (deleted and created again, with the same content or another), or `unknown` (the commit does not record the version it wrote, so the revert cannot tell). |
 
 ### Nested Shape: `RevertPackageCommitResponse.advisories[number]`
 
@@ -598,6 +753,7 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 | **success** | `boolean` | ✅ | True exactly when nothing failed. |
 | **revertedCommits** | `string[]` | ✅ | Ids of the commits that were rolled back, in the order they were reverted. |
 | **failed** | `{ commitId: string; error: string }[]` | ✅ | Every commit the rollback could not revert. |
+| **replaced** | `{ commitId: string; type: string; name: string; member?: string; … }[]` | optional | Every item that was changed after a reverted commit and that the rollback took back with it; a rollback always replaces later edits. Omitted when there is none. |
 | **advisories** | `{ rule: string; path: string; where: string; message: string; … }[]` | optional | Every reverted commit's own `advisories` (`RevertPackageCommitResponseSchema.advisories`: a refused storage sync, and the fill of each restored object's changed stored computed fields), in the order the commits were reverted. Present ONLY when at least one step raised one: an empty array is never emitted, so a clean answer's bytes are unchanged. |
 
 ### Nested Shape: `RollbackToPackageCommitResponse.failed[number]`
@@ -606,6 +762,16 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 | :--- | :--- | :--- | :--- |
 | **commitId** | `string` | ✅ | The commit that could not be reverted. |
 | **error** | `string` | ✅ | Why reverting it failed. |
+
+### Nested Shape: `RollbackToPackageCommitResponse.replaced[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **commitId** | `string` | ✅ | The reverted commit the item belongs to. |
+| **type** | `string` | ✅ | Metadata type of the item. |
+| **name** | `string` | ✅ | Name of the item. |
+| **member** | `string` | optional | The bundle member the item is, for a bundled type; absent otherwise. |
+| **change** | `Enum<'edited' \| 'deleted' \| 'recreated' \| 'unknown'>` | ✅ | What happened to the item since the commit: `edited` (its content is no longer what the commit wrote), `deleted`, `recreated` (deleted and created again, with the same content or another), or `unknown` (the commit does not record the version it wrote, so the revert cannot tell). |
 
 ### Nested Shape: `RollbackToPackageCommitResponse.advisories[number]`
 

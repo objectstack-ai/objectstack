@@ -19,7 +19,8 @@
  * On each: the line reaches the host's `ObjectLogger` and not the console, the
  * host's redact word is applied to the cause, and the answer is the same bytes
  * a runtime with no logger gives. CONTROL: with no logger the line still falls
- * back to the console, where the host's word is not applied.
+ * back to the console, where the host's word is not applied (a URL's userinfo
+ * is withheld there all the same).
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -35,7 +36,8 @@ type Bridge = McpDataBridge & McpActionBridge;
 
 /** The host's redact word: not one of the default four (`password`, `token`, `secret`, `key`). */
 const HOST_REDACT_WORD = 'dsn';
-const DSN = 'postgres://ops:pw@db.internal/prod';
+const DSN_USERINFO = 'ops:pw';
+const DSN = `postgres://${DSN_USERINFO}@db.internal/prod`;
 
 /** A fault wrapping the driver's state, whose `dsn` member only the host's word redacts. */
 function fault(): Error {
@@ -242,7 +244,10 @@ describe.each([
     expect(captured.console).toHaveBeenCalledTimes(1);
     const [message, meta] = captured.console.mock.calls[0]! as [string, { causes?: Array<{ message: string }> }];
     expect(message).toBe('[5xx] 500 tools/call get_record task — connection pool exhausted');
-    expect(meta.causes?.[0]?.message).toContain(DSN);
+    // The member itself stands; its URL's userinfo is withheld on every line, whatever the redact words.
+    const cause = meta.causes?.[0]?.message;
+    for (const part of DSN.split(DSN_USERINFO)) expect(cause).toContain(part);
+    expect(cause).not.toContain(DSN_USERINFO);
   });
 });
 

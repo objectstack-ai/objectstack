@@ -64,8 +64,7 @@ const READY = /Press Ctrl\+C to stop/;
 const BOOT_TIMEOUT_MS = 180_000;
 /** How long a phase waits for a 1-second interval job to have written a row. */
 const RUN_WAIT_MS = 20_000;
-/** "Writes no further row": let an in-flight run land, take the floor, then read again this much later. */
-const SETTLE_MS = 1_500;
+/** "Writes no further row": how long a stopped job is watched after its last run has ended. */
 const QUIET_WAIT_MS = 4_000;
 
 /** The development dev-admin seed — see the #21321 sibling for why it is the operator on every boot. */
@@ -339,17 +338,43 @@ async function awaitRuns(live: LiveStart, token: string, pkg: Pkg, floor: number
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * The reading for an act that must STOP `pkg`'s job: let a run already in
- * flight land, take the row count as the floor, wait, and count again. A job
- * that was stopped leaves `after === floor`; one still scheduled (every
- * second) adds rows in between.
+ * Wait (bounded) until every run of the job `jobName` that is in flight NOW has
+ * ended, read off its `sys_job_run` rows: a run opens its row before its body
+ * starts and settles it after the body's last write. However long a run takes
+ * on a loaded machine, a row count taken after this holds every row of the runs
+ * that had begun before it. A run that begins later is not waited for, so a job
+ * that should have stopped and did not still shows.
  */
-async function quietAfter(live: LiveStart, token: string, pkg: Pkg): Promise<{ floor: number; after: number }> {
-  await sleep(SETTLE_MS);
-  const floor = await countOf(live, token, pkg);
+async function inFlightRunsEnded(live: LiveStart, token: string, jobName: string): Promise<void> {
+  const runs = () => http(live, 'GET', `/api/v1/data/sys_job_run?job_name=${encodeURIComponent(jobName)}&limit=500`, token);
+  const running = (answer: Answer) => rowsOf(answer).filter((r) => r.status === 'running').map((r) => String(r.id));
+  const first = await runs();
+  if (rowsOf(first).length === 0) throw new Error(`no sys_job_run row of ${jobName} to wait on: ${JSON.stringify(first.body)}`);
+  const begun = new Set(running(first));
+  const deadline = Date.now() + RUN_WAIT_MS;
+  while (begun.size > 0 && Date.now() < deadline) {
+    await sleep(200);
+    const still = new Set(running(await runs()));
+    for (const id of begun) if (!still.has(id)) begun.delete(id);
+  }
+}
+
+/** The rows `pkg` has written once the runs in flight have ended: the floor only a LATER run lifts. */
+async function floorOf(live: LiveStart, token: string, pkg: Pkg, jobName: string): Promise<number> {
+  await inFlightRunsEnded(live, token, jobName);
+  return countOf(live, token, pkg);
+}
+
+/**
+ * The reading for an act that must STOP `pkg`'s job: take the floor, wait, and
+ * count again the same way. A job that was stopped leaves `after === floor`;
+ * one still scheduled (every second) has begun a run in between, whose row is
+ * waited for.
+ */
+async function quietAfter(live: LiveStart, token: string, pkg: Pkg, jobName: string): Promise<{ floor: number; after: number }> {
+  const floor = await floorOf(live, token, pkg, jobName);
   await sleep(QUIET_WAIT_MS);
-  const after = await countOf(live, token, pkg);
-  return { floor, after };
+  return { floor, after: await floorOf(live, token, pkg, jobName) };
 }
 
 /** The job catalogue an operator reads in Setup: `sys_job` names, and the `job_name` of every `sys_job_run` row. */
@@ -415,21 +440,20 @@ beforeAll(async () => {
   readings.alphaAloneCatalogue = await catalogue(first, token);
 
   // BETA and GAMMA declare the same job name. The floor for ALPHA is taken
-  // AFTER both installs answered, so only a run that happens once they are in
-  // lifts it.
+  // AFTER both installs answered and the run then in flight ended, so only a
+  // run that begins once they are in lifts it.
   readings.installs.beta = await packageInstall(dirOf.beta, first, deadline);
   readings.installs.gamma = await packageInstall(dirOf.gamma, first, deadline);
-  await sleep(SETTLE_MS);
-  readings.alphaAfterOthers = await awaitRuns(first, token, ALPHA, await countOf(first, token, ALPHA));
+  readings.alphaAfterOthers = await awaitRuns(first, token, ALPHA, await floorOf(first, token, ALPHA, SHARED_JOB));
   readings.betaRuns = await awaitRuns(first, token, BETA, 0);
   readings.gammaRuns = await awaitRuns(first, token, GAMMA, 0);
   readings.sharedCatalogue = await catalogue(first, token);
 
   // Uninstall BETA — a holder of a package-scoped identity.
   readings.betaUninstall = await http(first, 'DELETE', `/api/v1/marketplace/install-local/${BETA.id}`, token);
-  readings.betaGone = await quietAfter(first, token, BETA);
-  readings.alphaAfterBetaGone = await awaitRuns(first, token, ALPHA, await countOf(first, token, ALPHA));
-  readings.gammaAfterBetaGone = await awaitRuns(first, token, GAMMA, await countOf(first, token, GAMMA));
+  readings.betaGone = await quietAfter(first, token, BETA, scopedKey(BETA));
+  readings.alphaAfterBetaGone = await awaitRuns(first, token, ALPHA, await floorOf(first, token, ALPHA, SHARED_JOB));
+  readings.gammaAfterBetaGone = await awaitRuns(first, token, GAMMA, await floorOf(first, token, GAMMA, scopedKey(GAMMA)));
   readings.output.hot = first.output();
   await stopGroup(first.child);
 
@@ -441,8 +465,8 @@ beforeAll(async () => {
 
   // Uninstall ALPHA — the holder of the bare name.
   readings.alphaUninstall = await http(second, 'DELETE', `/api/v1/marketplace/install-local/${ALPHA.id}`, token2);
-  readings.alphaGone = await quietAfter(second, token2, ALPHA);
-  readings.gammaAfterAlphaGone = await awaitRuns(second, token2, GAMMA, await countOf(second, token2, GAMMA));
+  readings.alphaGone = await quietAfter(second, token2, ALPHA, SHARED_JOB);
+  readings.gammaAfterAlphaGone = await awaitRuns(second, token2, GAMMA, await floorOf(second, token2, GAMMA, scopedKey(GAMMA)));
   readings.output.restart = second.output();
   await stopGroup(second.child);
 }, SETUP_BUDGET_MS);

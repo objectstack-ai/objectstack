@@ -137,3 +137,30 @@ export class SharingRuleObjectNotEnforcedError extends Error {
     this.object = object;
   }
 }
+
+/** The operators a bare day bounds, in a condition object and in a condition list. */
+const DAY_BOUND_OPERATORS = new Set([
+  '$gt', '$gte', '$lt', '$lte', '$between', '>', '>=', '<', '<=', 'between',
+]);
+const BARE_DAY = /^\s*\d{4}-\d{2}-\d{2}\s*$/;
+
+/**
+ * [ADR-0053 D-D1 items 11-18] Can what this criteria selects depend on an
+ * organization's time zone? True when it bounds a field by a bare day, or
+ * holds a `{placeholder}` that may resolve to one. Equality on a bare day does
+ * not depend on the zone, so it is false. The field's type is not asked: a
+ * bound on a `date` field answers true as well, which costs a pass per
+ * organization, never a wrong grant.
+ */
+export function criteriaReadsADay(raw: unknown): boolean {
+  const reads = (value: unknown, bounded: boolean): boolean => {
+    if (typeof value === 'string') return value.includes('{') || (bounded && BARE_DAY.test(value));
+    if (Array.isArray(value)) {
+      const operand = value.some((item) => typeof item === 'string' && DAY_BOUND_OPERATORS.has(item));
+      return value.some((item) => reads(item, bounded || operand));
+    }
+    if (value === null || typeof value !== 'object') return false;
+    return Object.entries(value).some(([key, item]) => reads(item, bounded || DAY_BOUND_OPERATORS.has(key)));
+  };
+  return reads(parseCriteria(raw), false);
+}

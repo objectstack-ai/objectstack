@@ -10,6 +10,7 @@
 
 import * as React from 'react';
 import { DOCK_CONTENT_MIN_WIDTH, DOCK_KEYBOARD_STEP } from '../../layout/chatDockState.js';
+import { isRightToLeft } from '../../layout/consoleSidebarRail.js';
 
 /**
  * objectstack#34725 — the slot's width, resizable from its left edge and
@@ -76,7 +77,7 @@ export interface StudioSlotWidth {
   dragging: boolean;
   /** Pointer-down on the left-edge handle: dragging left widens the slot. */
   onResizePointerDown: (e: React.PointerEvent) => void;
-  /** Arrow keys on the focused handle: Left widens, Right narrows. */
+  /** Arrow keys on the focused handle: the one toward the page widens (Left, or Right in a right-to-left page). */
   onResizeKeyDown: (e: React.KeyboardEvent) => void;
 }
 
@@ -91,7 +92,9 @@ export function useStudioSlotWidth(): StudioSlotWidth {
       e.preventDefault();
       const startX = e.clientX;
       const startWidth = clampStudioSlotWidth(current, window.innerWidth);
-      const widthAt = (x: number) => clampStudioSlotWidth(startWidth + (startX - x), window.innerWidth);
+      // The slot ends the row: the edge toward the page is its left one, or its right one right to left.
+      const toward = isRightToLeft(e.currentTarget) ? 1 : -1;
+      const widthAt = (x: number) => clampStudioSlotWidth(startWidth + toward * (x - startX), window.innerWidth);
       setDragging(true);
       const onMove = (ev: PointerEvent) => {
         setCurrent(widthAt(ev.clientX));
@@ -113,7 +116,8 @@ export function useStudioSlotWidth(): StudioSlotWidth {
     (e: React.KeyboardEvent) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault();
-      const step = e.key === 'ArrowLeft' ? DOCK_KEYBOARD_STEP : -DOCK_KEYBOARD_STEP;
+      const widens = (e.key === 'ArrowRight') === isRightToLeft(e.currentTarget);
+      const step = widens ? DOCK_KEYBOARD_STEP : -DOCK_KEYBOARD_STEP;
       const next = clampStudioSlotWidth(clampStudioSlotWidth(current, window.innerWidth) + step, window.innerWidth);
       setCurrent(next);
       writeStoredSlotWidth(next);

@@ -386,7 +386,7 @@ describe('#32183 — a disabled package holds no name: the by-name read judges t
     const ROW_SERVED_TYPES: readonly string[] = [
         'dashboard', 'email_template', 'permission', 'report',
         'flow', 'action', 'hook', 'webhook', 'mapping', 'connector', 'app', 'page', 'dataset', 'analytics_cube', 'book',
-        'tool', 'skill', 'ai_context', 'knowledge_source', 'agent',
+        'tool', 'skill', 'ai_context', 'knowledge_source', 'agent', 'job',
     ];
     for (const type of PACKAGE_SCOPED_READ_TYPES) {
         // [contract review M1, S2] Both registration orders: a reader that takes

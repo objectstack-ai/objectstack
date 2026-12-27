@@ -107,6 +107,23 @@ describe('[#42711] accessSentencesFor', () => {
     expect(described('zh-CN', CASES['lost tightening, renamed'], i18n)).toContain('岗位「销售主管」：应用把 crm_lead 改名为 团队主管');
   });
 
+  it('[#43800] a third-language reader reads the app\'s labels as authored unless the app declares its source language', () => {
+    const owned = (name: string) => ({ name, _packageId: CRM });
+    const lineIn = (declared: string | undefined) => {
+      const i18n = deploymentI18n();
+      i18n.setPackageSourceLocale(CRM, declared);
+      const report = accessSentencesFor('ja', {
+        ...sources(i18n),
+        engine: { getObject: (name: string) => (name === 'crm_deal' ? { ...DEAL, _packageId: CRM } : undefined), find: async () => [], registry: { getItem: (_type: string, name: string) => owned(name) } } as never,
+      })!.report({ ...EMPTY, ...CASES['wider object cell'] });
+      return (report.adjustments[0] as { describe?: string }).describe!;
+    };
+    expect(lineIn(undefined)).toContain('Deal');
+    expect(lineIn(undefined)).toContain('Sales user');
+    expect(lineIn('en')).toContain('商机');
+    expect(lineIn('en')).toContain('销售用户');
+  });
+
   it('with no i18n service: this package\'s pack, over the authored labels', () => {
     expect(described('zh-CN', CASES['wider object cell'])).toContain('权限集「Sales user」，Deal × 创建：应用的值是「不允许」');
   });

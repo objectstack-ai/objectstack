@@ -23,12 +23,18 @@ import { definePage } from '@objectstack/spec/ui';
  * The chart is written in the spec `ChartConfig` shape (#3729) and its axes are
  * bound explicitly (#3701) to show the object-bound result-column rule: an
  * inline `aggregate` returns rows keyed by the RAW FIELD NAMES — `status` (its
- * `groupBy`) and `total` (its `field`) — not by a dataset-style measure name.
- * `os validate` checks both halves.
+ * `groupBy`) and `amount_home` (its `field`) — not by a dataset-style measure
+ * name. `os validate` checks both halves.
+ *
+ * It sums `amount_home`, never `total` or `amount`: those are in each invoice's
+ * own currency (`currency_code`), and the engine refuses a sum that would add
+ * euros to yen (ADR-0144 D6). `amount_home` is the invoice converted into the
+ * organization's home currency when it was saved, so the bars add up; the axis
+ * writes no currency sign, because this metadata does not know that currency.
  *
  * The selected account is bound BY REACT STATE, not by a record context: `sel`
- * is the parent id, so the invoice list is an ordinary `<ListView>` filtered on
- * the child's lookup (`['account', '=', sel]`) and the summary is an
+ * is the parent id, so the chart and the invoice list (an ordinary `<ListView>`)
+ * are filtered on the child's lookup (`['account', '=', sel]`) and the summary is an
  * `<ObjectForm mode="view">`. Both read their binding from their own props,
  * which is what makes them work on this tier.
  *
@@ -167,7 +173,7 @@ function Page() {
               <Stat label="Open AR" value={related.capped ? related.openInvoices + '+' : related.openInvoices} accent="hsl(38 92% 50%)" />
             </div>
 
-            <ObjectChart objectName="showcase_invoice" type="bar" aggregate={{ field: 'total', function: 'sum', groupBy: 'status' }} xAxis={{ field: 'status' }} yAxis={[{ field: 'total', format: '$0,0' }]} series={[{ name: 'total', label: 'Invoice value' }]} title="Invoice value by status" showLegend={true} />
+            <ObjectChart objectName="showcase_invoice" type="bar" filter={['account', '=', sel]} aggregate={{ field: 'amount_home', function: 'sum', groupBy: 'status' }} xAxis={{ field: 'status' }} yAxis={[{ field: 'amount_home', format: '0,0' }]} series={[{ name: 'amount_home', label: 'Invoice value incl. tax (home currency)' }]} title="Invoice value by status" showLegend={true} />
 
             <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: 'hsl(var(--foreground))' }}>Invoices</h3>
             <ListView data={{ provider: 'object', object: 'showcase_invoice' }} filters={['account', '=', sel]} columns={['name', 'status', 'total']} navigation={{ mode: 'none' }} />

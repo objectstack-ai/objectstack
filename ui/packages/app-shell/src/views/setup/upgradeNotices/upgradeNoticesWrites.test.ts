@@ -123,17 +123,18 @@ describe('[#41804] permission set: the set door, the set in force with one cell 
     });
   });
 
-  it('a widening the door asks about comes back as confirm; confirmed, it is sent with the flag', async () => {
+  it('a widening the door asks about comes back as confirm, with the cells it names; confirmed, it is sent with the flag', async () => {
     const { io, calls } = rig();
+    const widened = [{ kind: 'object', target: 'crm_account', cell: 'allowExport', from: false, to: true }];
     io.fetchImpl = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body));
       calls.push({ url: String(url), method: String(init?.method), body });
       return body.confirmWidening
         ? ok()
-        : json(400, { success: false, error: { code: 'VALIDATION_FAILED', message: 'widens', details: { fields: [{ field: 'confirmWidening' }], widened: [] } } });
+        : json(400, { success: false, error: { code: 'VALIDATION_FAILED', message: 'widens', details: { fields: [{ field: 'confirmWidening' }], widened } } });
     });
     const narrower = finding({ class: 'in_force_narrower_than_app', type: 'permission_extension', name: 'crm_sales_user', cell: 'objects.crm_account.allowExport', value: false, appValue: true });
-    expect(await runNoticeAction(narrower, 'adopt', io)).toEqual({ kind: 'confirm' });
+    expect(await runNoticeAction(narrower, 'adopt', io)).toEqual({ kind: 'confirm', widened });
     expect(await runNoticeAction(narrower, 'adopt', io, true)).toEqual({ kind: 'done' });
     expect(calls[1]!.body).toMatchObject({ confirmWidening: true, permissionSet: { objects: { crm_account: { allowExport: true } } } });
   });

@@ -559,3 +559,27 @@ describe('`record` — bound only where an entrance hands the flow a record (#22
     expect(recordRefusals({ objects: OBJECTS, flows: [written] })).toHaveLength(1);
   });
 });
+
+describe('a `create_record` over a list binds its item for its own `fields` alone', () => {
+  const cel = (source: string) => ({ dialect: 'cel', source });
+  const create = (config: AnyRec): AnyRec => ({ id: 'enroll', type: 'create_record', config: { objectName: 'acct', ...config } });
+  const rootsRefused = (middle: AnyRec[], edgeCondition?: unknown) =>
+    validateStackExpressions(flowStack({ variables: [{ name: 'people', type: 'list' }], middle, edgeCondition }))
+      .filter((issue) => issue.severity === 'error').map((issue) => issue.source);
+
+  it('takes the declared names, and `item` when none is declared', () => {
+    expect(rootsRefused([create({ collection: cel('people'), iteratorVariable: 'person', indexVariable: 'i', fields: { status: cel('person.name'), amount: cel('i + 1') } })])).toEqual([]);
+    expect(rootsRefused([create({ collection: cel('people'), fields: { status: cel('item.name') } })])).toEqual([]);
+  });
+
+  it('refuses them in the `collection` itself, on an edge and in another node', () => {
+    const list = create({ collection: cel('people'), iteratorVariable: 'person', fields: { status: cel('person.name') } });
+    expect(rootsRefused([create({ collection: cel('person.friends'), iteratorVariable: 'person', fields: { status: 'x' } })])).toEqual(['person.friends']);
+    expect(rootsRefused([list], 'person.age > 1')).toEqual(['person.age > 1']);
+    expect(rootsRefused([list, { id: 'other', type: 'assignment', config: { assignments: { x: cel('person.name') } } }])).toEqual(['person.name']);
+  });
+
+  it('refuses `item` in the form that creates one record', () => {
+    expect(rootsRefused([create({ fields: { status: cel('item.name') } })])).toEqual(['item.name']);
+  });
+});

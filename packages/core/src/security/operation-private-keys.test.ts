@@ -21,10 +21,10 @@ describe('withoutOperationPrivateKeys', () => {
     const out = withoutOperationPrivateKeys({
       userId: 'u1',
       tenantId: 't1',
-      __readScope: 'org',
-      __writeScope: 'org',
-      __delegatorReadScope: 'unit',
-      __delegatorWriteScope: 'unit',
+      __readScope: { scope: 'org' },
+      __writeScope: { scope: 'org' },
+      __delegatorReadScope: { scope: 'unit' },
+      __delegatorWriteScope: { scope: 'unit' },
       __expandRead: true,
       __referentialFieldClear: true,
     });
@@ -50,7 +50,7 @@ describe('withoutOperationPrivateKeys', () => {
       audience: 'api',
       rlsMembership: { unit: 'u' },
       timezone: 'Asia/Shanghai',
-      __readScope: 'org',
+      __readScope: { scope: 'org' },
     };
 
     const out = withoutOperationPrivateKeys(envelope) as Record<string, unknown>;
@@ -69,7 +69,7 @@ describe('withoutOperationPrivateKeys', () => {
     expect(out).not.toBe(envelope);
     expect(out).toEqual(envelope);
 
-    out.__writeScope = 'org';
+    out.__writeScope = { scope: 'org' };
     expect(envelope).toEqual({ userId: 'u1' });
   });
 

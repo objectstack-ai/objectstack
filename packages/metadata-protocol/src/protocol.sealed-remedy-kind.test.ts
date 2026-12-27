@@ -14,7 +14,8 @@
  * written here. GET /api/v1/meta/TYPE lists the names in use." The wording is
  * the ruled text, so it is pinned whole for a type with no regime row; on a
  * type a declared override can replace it gains the declare-or-rename sentence
- * (ADR-0146 D2, #28410). A type
+ * (ADR-0146 D2, #28410), and on a type a second item changes (`object`,
+ * `picklist`, `position`) what changes it (#43562). A type
  * with a regime row keeps its regime sentence (ADR-0126 §2: a Regime C refusal
  * names its sanctioned path; the origin-gated row names the source a
  * code-defined datasource is declared in).
@@ -29,6 +30,8 @@
  * status. The control: an overlay type's first overlay write (`view`) is not
  * refused at all.
  */
+// Pays the lint root's first load at collection, never inside a clocked case.
+import './lint-root-preload.testkit.js';
 import { describe, expect, it } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { DEFAULT_METADATA_TYPE_REGISTRY, getOverrideTypeClassification } from '@objectstack/spec/kernel';
@@ -82,14 +85,27 @@ const declareOrRename = (type: string) => {
 /**
  * [#28412] The Regime C types whose declared override is open although the
  * closed list records D9 conditions for them: the conditions are delivered
- * (`CONDITIONS_DELIVERED` in `protocol-packaged-base-refusal.ts`).
+ * (`CONDITIONS_DELIVERED` in `packaged-base-regime.ts`).
  */
 const OPEN_REGIME_C: ReadonlySet<string> = new Set(['flow']);
+
+/** [#43562] What changes an installed app's item of a type a second item changes, spelled out. */
+const CHANGED_BY_A_SECOND_ITEM: Readonly<Record<string, string>> = {
+    object: " To add fields or validation rules (named `…__c`) to an installed app's object, or relabel it, save an "
+        + "`object_extension` under its name in the app's paired `.custom` package "
+        + '(PUT /api/v1/meta/object_extension/:name, {extend, fields}). Kernel objects take none.',
+    picklist: " To add values (named `…__c`) to an installed app's picklist, save a `picklist_extension` under its name "
+        + "in the app's paired `.custom` package (PUT /api/v1/meta/picklist_extension/:name, {extend, options}). "
+        + 'A kernel package has no such pair.',
+    position: " To change which permission sets an installed app's position grants, adjust it in Setup, "
+        + 'or PUT /api/v1/security/positions/:name/adjustment, {addSets, removeSets}. '
+        + 'An audience, built-in or platform position takes no adjustment.',
+};
 
 /** The ruled sentence, for a type with no regime row. */
 const oneSentence = (type: string, name: string) =>
     `'${type}/${name}' is provided by a managed package and is sealed: it cannot be written here. `
-    + `${listingOf(type)} lists the names in use.${declareOrRename(type)}`;
+    + `${listingOf(type)} lists the names in use.${declareOrRename(type)}${CHANGED_BY_A_SECOND_ITEM[type] ?? ''}`;
 
 /** Advice the door cannot give truthfully: a create's, and the source artifact's. */
 const CREATE_ADVICE = /choose a name|name no package|author your own/i;

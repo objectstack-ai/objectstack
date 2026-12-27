@@ -22,6 +22,7 @@
 import * as React from 'react';
 import { checkPageRecordPlacesComponent } from '@objectstack/spec/browser-safe';
 import { registerMetadataResource, anchorByField } from './registry.js';
+import { objectCell } from './objectCell.js';
 
 /**
  * objectstack#39710 — the report list's 数据来源 cell names the dataset by its
@@ -38,21 +39,6 @@ const datasetCell = (value: unknown): React.ReactNode =>
     React.Suspense,
     { fallback: typeof value === 'string' ? value : null },
     React.createElement(DatasetValueCell, { value }),
-  );
-
-/**
- * The action list's Object Name and the dataset and sharing-rule lists' Object
- * column name the object by its label (`./objectNameCell.tsx`), loaded on first draw for the
- * reason the dataset cell above is.
- */
-const ObjectValueCell = React.lazy(() =>
-  import('./objectNameCell.js').then((m) => ({ default: m.ObjectValueCell })),
-);
-const objectCell = (value: unknown): React.ReactNode =>
-  React.createElement(
-    React.Suspense,
-    { fallback: typeof value === 'string' ? value : null },
-    React.createElement(ObjectValueCell, { value }),
   );
 
 /**
@@ -174,6 +160,80 @@ export function registerBuiltinAnchors(): void {
       },
     },
     createDefaults: { events: [] },
+  });
+
+  // webhook: no anchor, only a create form (objectstack#43588). Without one the
+  // form offered the schema's required keys and hid the object, the trigger
+  // events, the signing secret and the headers, so a new webhook saved live and
+  // never fired. The bounds and defaults are `WebhookSchema`'s
+  // (`ResourceEditPage.webhookTriggers-43588.test.tsx` pins that they agree); the words live in
+  // the Studio catalogue (`./create-form-locale.ts`).
+  registerMetadataResource({
+    type: 'webhook',
+    createFields: [
+      'label', 'name', 'object', 'triggers', 'url', 'method', 'secret', 'headers', 'timeoutMs', 'isActive', 'description',
+    ],
+    createDerive: [
+      { from: 'label', to: 'name', transform: 'slugify', untilUserEdits: true },
+    ],
+    createSchema: {
+      type: 'object',
+      required: ['name', 'triggers', 'url'],
+      properties: {
+        label: { type: 'string' },
+        name: { type: 'string', pattern: '^[a-z_][a-z0-9_]*$' },
+        object: { type: 'string', widget: 'ref:object' },
+        triggers: {
+          type: 'array',
+          items: { type: 'string', enum: ['create', 'update', 'delete', 'bulk_update', 'bulk_delete'] },
+        },
+        url: { type: 'string', format: 'uri' },
+        method: { type: 'string', enum: ['POST', 'PUT', 'PATCH', 'DELETE'], default: 'POST' },
+        secret: { type: 'string', widget: 'secret' },
+        headers: { type: 'object', additionalProperties: { type: 'string' } },
+        timeoutMs: { type: 'integer', minimum: 1000, maximum: 300000, default: 30000 },
+        isActive: { type: 'boolean', default: true },
+        description: { type: 'string' },
+      },
+    },
+    createDefaults: { method: 'POST' },
+    // The schema keeps `triggers` optional, but a webhook without one never
+    // fires (`webhook/without-triggers` in `@objectstack/spec/kernel`). One
+    // that is switched off is not meant to, so it saves as it is.
+    requiredRows: (draft): Record<string, string> =>
+      draft.isActive === false ? {} : { triggers: 'engine.validation.webhookWithoutTriggers' },
+  });
+
+  // seed: no anchor, only a create form (objectstack#43587). Its schema states
+  // no `name` (a seed is stored under its address), so the served keys alone
+  // never offered the one the save asks for. `externalId` is here because its
+  // default, `name`, is refused for an object without that field.
+  registerMetadataResource({
+    type: 'seed',
+    createFields: ['name', 'object', 'externalId', 'mode', 'env', 'records'],
+    createSchema: {
+      type: 'object',
+      required: ['name', 'object', 'records'],
+      properties: {
+        name: { type: 'string', pattern: '^[a-z_][a-z0-9_]*$' },
+        object: { type: 'string', widget: 'ref:object' },
+        externalId: { type: 'string', widget: 'field-ref' },
+        mode: { type: 'string', enum: ['ignore', 'upsert', 'update'] },
+        env: { type: 'array', items: { type: 'string', enum: ['prod', 'dev', 'test'] } },
+        records: { type: 'array', items: { type: 'object' } },
+      },
+    },
+    createDefaults: { mode: 'ignore' },
+    // objectstack#39767 — for the same reason the served list has no name
+    // column; the server stamps each row's name beside the body.
+    listExtraColumns: [{ key: 'name', label: 'Name' }],
+    // A cleared picker holds '' and a cleared choice holds []: both mean the
+    // default, where the save would read a field named '' and no environment.
+    createBuildBody: ({ externalId, env, ...draft }) => ({
+      ...draft,
+      ...(externalId ? { externalId } : {}),
+      ...(Array.isArray(env) && env.length > 0 ? { env } : {}),
+    }),
   });
 
   // Approval is no longer a standalone metadata type (ADR-0019) — it is a flow
@@ -368,17 +428,58 @@ export function registerBuiltinAnchors(): void {
       groupLabel: 'Flows',
       order: 50,
     }],
-    createFields: ['label', 'name', 'type', 'description'],
+    // No `type` row (objectstack#44713): a `record_change` or `api` flow is
+    // refused until its Start node says what starts it, which this form cannot
+    // ask. What starts the flow is chosen on the Start node, as after the
+    // Flows list's own create, which writes `autolaunched` too.
+    createFields: ['label', 'name', 'description'],
     createDerive: [
       { from: 'label', to: 'name', transform: 'slugify', untilUserEdits: true },
     ],
-    // `type` is a required FlowSchema enum (autolaunched | record_change |
-    // schedule | screen | api). Seed the canonical default so a create→save
-    // that never touches the type picker can't 422 — mirrors the server's
-    // BUILTIN_METADATA_CREATE_SEEDS and the Studio inline skeleton
-    // (buildFlowSkeleton). See objectui#2326.
+    // `type` is a required FlowSchema enum: the spec's create seed value.
     createDefaults: { type: 'autolaunched', nodes: [], edges: [] },
+    // The Flows list's own skeleton, start and end nodes named in the author's
+    // language, and switched off as that create leaves it (objectstack#44713):
+    // the server refuses a flow with no start node. Loaded on the save, so the
+    // console's first load does not carry the designer's strings.
+    createSeed: async () => {
+      const [{ buildFlowSkeleton }, { designerLocaleOf, t }] = await Promise.all([
+        import('../studio-design/skeletons.js'),
+        import('./i18n.js'),
+      ]);
+      const locale = designerLocaleOf(document.documentElement.lang);
+      const { nodes, edges } = buildFlowSkeleton(
+        '',
+        '',
+        t('engine.studio.auto.nodeStart', locale),
+        t('engine.studio.auto.nodeEnd', locale),
+      );
+      return { nodes, edges, status: 'obsolete' };
+    },
   });
+
+  // objectstack#44830: a job made here can only import data. The save door
+  // refuses one with no `pull`, and `pull` is optional in the schema, so the
+  // default create list (required keys and the header) left it out and no job
+  // could be saved.
+  registerMetadataResource({
+    type: 'job',
+    createFields: ['label', 'name', 'description', 'schedule', 'pull', 'organization', 'enabled'],
+    createDerive: [
+      { from: 'label', to: 'name', transform: 'slugify', untilUserEdits: true },
+    ],
+  });
+
+  // objectstack#44830: `provider` and what goes with it are optional in the
+  // schema, so the default create list made only entries nothing can call.
+  registerMetadataResource({
+    type: 'connector',
+    createFields: ['label', 'name', 'type', 'description', 'provider', 'providerConfig', 'auth', 'enabled'],
+    createDerive: [
+      { from: 'label', to: 'name', transform: 'slugify', untilUserEdits: true },
+    ],
+  });
+
   // ADR-0020: `workflow` retired as a metadata type — record state machines
   // are a `state_machine` validation rule on the object (no separate anchor).
 

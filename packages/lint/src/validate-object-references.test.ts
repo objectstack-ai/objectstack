@@ -595,6 +595,20 @@ describe('[#35143] validateObjectReferences — the object a seed, a flow node o
     ]);
   });
 
+  it("[#37838 N5] an action that writes the object-less key out is refused, and the fix is to leave `objectName` out", () => {
+    const judge = (objectName: string, objects = baseStack().objects) =>
+      validateObjectReferences({ objects, actions: [{ name: 'go', label: 'Go', objectName }] });
+    const written = judge('global');
+    expect(written.map((f) => [f.severity, f.rule, f.path])).toEqual([
+      ['error', OBJECT_REFERENCE_UNKNOWN, 'actions[0].objectName'],
+    ]);
+    expect(written[0].hint.startsWith('Remove `objectName`')).toBe(true);
+    // Any other miss keeps the generic fix, and a stack that really owns an
+    // object of that name binds to it.
+    expect(judge('crm_laed')[0].hint.startsWith('Remove `objectName`')).toBe(false);
+    expect(judge('global', [...baseStack().objects, { name: 'global', fields: { name: { type: 'text' } } }])).toEqual([]);
+  });
+
   describe('at the runtime publish doors', () => {
     const objects = baseStack().objects.map((o) => ({ ...o, sharingModel: 'private' }));
     const objectRefErrors = (r: { errors: Array<{ rule: string; path: string }> }) =>
@@ -620,6 +634,7 @@ describe('[#35143] validateObjectReferences — the object a seed, a flow node o
           context: { objects },
         });
       expect(objectRefErrors(write('crm_laed'))).toEqual(['actions[0].objectName']);
+      expect(objectRefErrors(write('global'))).toEqual(['actions[0].objectName']);
       expect(write('crm_lead').errors).toEqual([]);
     });
 

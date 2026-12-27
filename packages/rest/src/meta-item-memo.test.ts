@@ -489,7 +489,7 @@ describe('[#42127] the item port table is a closed record', () => {
         expect(Object.keys(ITEM_MEMO_PORTS).sort()).toEqual([
             'STORED_VERSION_DOOR_POLICY', 'anonymousFormIntakeWarnings', 'extractLocale', 'getObjectItem',
             'isItemOfDisabledPackage', 'listMetaItems', 'maskObjectDocument', 'metaItemAnswerSources', 'metaItemReadGate',
-            'metaReadAudienceSources', 'metaTypeSingular', 'navPruneLogged', 'objectQLProvider',
+            'metaReadAudienceSources', 'metaTypeSingular', 'navDatasetReads', 'navPruneLogged', 'objectQLProvider',
             'packagelessLayeredReadRefusal', 'requestLocale', 'resolveAudienceSystemPermissions', 'resolveCaller',
             'resolveExecCtx', 'resolveI18nService', 'resolveMessageTranslator', 'resolveObjectMasker', 'resolveProtocol',
             'resolveRequestEnvironmentId', 'resolveSecurityService', 'routeManager', 'sendMetaReadRefusal',

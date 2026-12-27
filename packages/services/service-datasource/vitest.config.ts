@@ -73,7 +73,10 @@ export default defineConfig({
     // real `SETUP_APP` and `SETUP_NAV_CONTRIBUTIONS`: aliased so the placement is
     // judged against the Setup shell in the checkout, with the same explicit
     // subpath entry as `/system` above.
+    // `@objectstack/types/slug-han` names the fields of a Chinese table: aliased
+    // so the names are judged against the rule in the checkout.
     alias: [
+      { find: /^@objectstack\/types\/slug-han$/, replacement: path.resolve(__dirname, '../../types/src/slug-han.ts') },
       // The memory driver the default driver factory loads lazily: from source,
       // so a test's verdict is about the checkout, and so a test that reaches
       // that lazy load needs no module binding of a frozen driver (#6664's

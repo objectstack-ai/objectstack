@@ -111,6 +111,32 @@ export const STRADDLE_OVERRIDES = Object.freeze([
 ].map((pair) => Object.freeze(pair)));
 
 /**
+ * Menu paths a namespace catalogue quotes, as the platform's hand-written
+ * zh-Hant bundle (`packages/platform-objects/src/apps/translations/zh-Hant.ts`)
+ * labels them: a sentence that sends a person to a menu entry must say what
+ * the menu says. Keyed on the whole SIMPLIFIED path and put in place before
+ * the conversion, so no other string takes these words (objectstack#43954).
+ *
+ * @type {ReadonlyArray<readonly [string, string]>}
+ */
+export const MENU_PATHS = Object.freeze([
+  ['账户 → 日历订阅', '帳戶 → 行事曆訂閱'],
+  ['用户与组织 → 当前组织', '使用者與組織 → 目前組織'],
+].map((pair) => Object.freeze(pair)));
+
+/**
+ * The same rule for the pack itself: a sentence that counts a page's own kind of
+ * item, on that page, uses the word the page's menu entry and title use. Keyed on
+ * the counted phrase, so no other string takes these words (objectstack#44746).
+ *
+ * @type {ReadonlyArray<readonly [string, string]>}
+ */
+const PACK_COUNTED_KINDS = Object.freeze([
+  ['条分配规则', '條指派規則'],
+  ['条共享规则', '條共用規則'],
+].map((pair) => Object.freeze(pair)));
+
+/**
  * The locative 里 → 裡, only behind a listed word: a two-character STPhrases
  * entry that pins 里 (a place name, a measure word) can match across the word
  * boundary and take the locative with it. A whitelist by construction, because
@@ -119,7 +145,7 @@ export const STRADDLE_OVERRIDES = Object.freeze([
  * @type {ReadonlyArray<readonly [RegExp, string]>}
  */
 export const LOCATIVE_LI = Object.freeze([
-  [/(指令碼|腳本|架構|系統|週報|檔案|定義|函數|函式)里(?!程)/g, '$1裡'],
+  [/(版本|指令碼|腳本|架構|系統|週報|檔案|定義|函數|函式|組織)里(?!程)/g, '$1裡'],
   [/(知道|報道|頻道|通道)里(?!程)/g, '$1裡'],
 ].map((pair) => Object.freeze(pair)));
 
@@ -222,6 +248,8 @@ export const CONVERSION_CASES = Object.freeze([
   ['数据 程序 对象 接口 服务器', '資料 程式 物件 介面 伺服器'],
   ['软件 信息 缓存 用户 默认 缺省', '軟體 資訊 快取 使用者 預設 預設'],
   ['流程隐藏在脚本里', '流程隱藏在腳本裡'],
+  ['在新版本里不再生效', '在新版本裡不再生效'],
+  ['版本里程碑', '版本里程碑'],
   ['五公里', '五公里'],
   ['系统里程碑', '系統里程碑'],
   // The Console's own words, as its packs write them.
@@ -325,6 +353,15 @@ const SOURCE_DECLARATION = '\nconst zh = {';
 const SOURCE_EXPORT = 'export default zh;';
 
 /**
+ * @param {string} body
+ * @param {ReadonlyArray<readonly [string, string]>} words Simplified phrase → its Traditional wording
+ * @returns {string}
+ */
+function inPlatformWords(body, words) {
+  return words.reduce((text, [simplified, traditional]) => text.replaceAll(simplified, traditional), body);
+}
+
+/**
  * `zhHansSource` converted: the source's doc comment becomes `header`, the
  * declaration `zh` becomes `zhHant`, and the body passes through `prepare`
  * before the conversion. Refuses (throws) when the conversion no longer answers
@@ -358,24 +395,26 @@ function convertCatalogue(zhHansSource, header, prepare) {
  * the same keys in the same order, the same comments (converted), the same
  * `as const`. Only the pack's doc comment and its own name change (`zh` →
  * `zhHant`) and the header says the file is generated.
+ * {@link PACK_COUNTED_KINDS} go in the platform's words.
  *
  * @param {string} zhHansSource the text of `src/locales/zh-Hans.ts`
  * @returns {string} the text of `src/locales/zh-Hant.ts`
  */
 export function generateZhHantPack(zhHansSource) {
-  return convertCatalogue(zhHansSource, GENERATED_HEADER, (body) => body);
+  return convertCatalogue(zhHansSource, GENERATED_HEADER, (body) => inPlatformWords(body, PACK_COUNTED_KINDS));
 }
 
 /**
  * A pack-shaped namespace's zh-Hant catalogue (`src/namespaces/<ns>/zh-Hant.ts`),
  * generated from its zh-Hans catalogue the way {@link generateZhHantPack}
- * generates the pack: same keys, same order, converted text.
+ * generates the pack: same keys, same order, converted text, with the
+ * {@link MENU_PATHS} it quotes in the platform's words.
  *
  * @param {string} zhHansSource the text of `src/namespaces/<ns>/zh-Hans.ts`
  * @returns {string} the text of `src/namespaces/<ns>/zh-Hant.ts`
  */
 export function generateZhHantNamespaceCatalogue(zhHansSource) {
-  return convertCatalogue(zhHansSource, NAMESPACE_GENERATED_HEADER, (body) => body);
+  return convertCatalogue(zhHansSource, NAMESPACE_GENERATED_HEADER, (body) => inPlatformWords(body, MENU_PATHS));
 }
 
 /**
@@ -411,6 +450,41 @@ export const ZH_HANT_TARGETS = Object.freeze([
   Object.freeze({
     source: 'src/namespaces/calendar-subscription/zh-Hans.ts',
     target: 'src/namespaces/calendar-subscription/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/grid-import/zh-Hans.ts',
+    target: 'src/namespaces/grid-import/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/grid-range/zh-Hans.ts',
+    target: 'src/namespaces/grid-range/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/list-fields/zh-Hans.ts',
+    target: 'src/namespaces/list-fields/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/settings-pages/zh-Hans.ts',
+    target: 'src/namespaces/settings-pages/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/setup-access/zh-Hans.ts',
+    target: 'src/namespaces/setup-access/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/chart-notes/zh-Hans.ts',
+    target: 'src/namespaces/chart-notes/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/block-words/zh-Hans.ts',
+    target: 'src/namespaces/block-words/zh-Hant.ts',
     generate: generateZhHantNamespaceCatalogue,
   }),
 ]);

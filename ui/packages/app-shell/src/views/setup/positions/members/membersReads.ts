@@ -12,8 +12,8 @@
  *  - the departments' names from `sys_business_unit`, where the composition
  *    registers it;
  *  - the people the admin may add: the active organization's members
- *    (`readOrganizationMemberIds`, as the holder list read them) who do not
- *    hold the position yet.
+ *    (`readOrganizationMemberIds`, as the holder list read them), less the
+ *    people the caller leaves out.
  *
  * A refused read of the rows or the people rejects: the tab says the read
  * failed, in the server's words, and never draws an empty list for it. A
@@ -127,6 +127,20 @@ export async function readMembersData(
   return { rows, truncated, people, units };
 }
 
+/**
+ * One person's rows of `position`, read by person, so the answer is neither as
+ * old as the tab's list nor short of what lies past its first page. A refused
+ * read rejects.
+ */
+export async function readPersonAssignments(source: MembersReadSource, position: string, userId: string): Promise<MemberRow[]> {
+  return memberRowsOf(
+    await source.find(MEMBER_OBJECT, {
+      $filter: { [MEMBER_POSITION_FIELD]: position, user_id: userId },
+      $top: MEMBER_PAGE_SIZE,
+    }),
+  );
+}
+
 /** The people the admin may add, and whether the list stops short. */
 export interface MemberCandidates {
   people: MemberPerson[];
@@ -136,7 +150,7 @@ export interface MemberCandidates {
 
 /**
  * The people who may be added: the members of `organizationId` (or, where the
- * server judges no membership, every user) who do not hold the position.
+ * server judges no membership, every user), less those in `holding`.
  * A refused read rejects.
  */
 export async function readCandidates(
@@ -183,4 +197,39 @@ export async function readAnchorUnits(
     .map((u) => ({ id: str(u.id), name: str(u.name) || str(u.id) }))
     .filter((u) => u.id)
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const INVITATION_OBJECT = 'sys_invitation';
+
+/**
+ * Does a pending, unexpired invitation this caller can read place its invitee
+ * into `position`? Read as the server reads one (`invitation-placement.ts`,
+ * `@objectstack/plugin-security`): a business unit and the position's name.
+ * An answer that cannot be read is `false`: the delete door still judges it.
+ */
+export async function isInvitedInto(
+  source: { find(resource: string, params?: Record<string, unknown>): Promise<unknown> },
+  position: string,
+): Promise<boolean> {
+  try {
+    const res = await source.find(INVITATION_OBJECT, {
+      $filter: { status: 'pending', expires_at: { $gt: new Date().toISOString() } },
+      $top: MEMBER_PAGE_SIZE,
+    });
+    const rows = Array.isArray(res) ? res : (res as { data?: unknown } | null)?.data;
+    return Array.isArray(rows) && rows.some((row) => Boolean(row?.business_unit_id) && positionsOf(row.positions).includes(position));
+  } catch {
+    return false;
+  }
+}
+
+/** An invitation's stored `positions`: a list, its JSON text, or one bare name. */
+function positionsOf(value: unknown): unknown[] {
+  if (typeof value !== 'string') return Array.isArray(value) ? value : [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [value];
+  }
 }

@@ -70,7 +70,7 @@ const RECORD_ACTION_FIRST_SENTENCE =
   "`interfaceConfig.recordAction: 'modal'` was removed in @objectstack/spec 18.3.0 (ADR-0087 D2) — a record "
   + 'opens one way per object: in the drawer, which expands to the full page, or as the full page where the '
   + 'page declares `page`, so a centred dialog was a third surface for the same record.';
-const MIGRATE_SENTENCE = 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources;';
+const MIGRATE_SENTENCE = 'Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources;';
 
 const RETIRED_MODES = ['modal', 'split', 'popover'] as const;
 const LIVE_MODES = ['drawer', 'page', 'new_window', 'none'] as const;

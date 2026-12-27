@@ -3,8 +3,8 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TRANSACTION_UNSUPPORTED_CODE } from '@objectstack/objectql';
-import { RELEASE_SYNC } from 'quickjs-emscripten';
-import { QuickJSScriptRunner, SandboxError } from './quickjs-runner.js';
+import { QuickJSContext, RELEASE_SYNC } from 'quickjs-emscripten';
+import { QuickJSScriptRunner, SandboxError, safeJsonStringify } from './quickjs-runner.js';
 import type { ScriptContext, ScriptRunOptions } from './script-runner.js';
 
 // A pass-through spy on module construction, for the ADR-0102 isolation pin at
@@ -407,7 +407,72 @@ describe('QuickJSScriptRunner — L2 hook script', () => {
   });
 });
 
+describe('safeJsonStringify — an object is dropped only when it is its own ancestor', () => {
+  const written = (v: unknown): any => JSON.parse(safeJsonStringify(v));
+
+  it('writes a record two rows share in both rows, and once more where it is nested deeper', () => {
+    const w = { id: 1, site: { code: 'A' } };
+    expect(safeJsonStringify([{ w }, { w }])).toBe('[{"w":{"id":1,"site":{"code":"A"}}},{"w":{"id":1,"site":{"code":"A"}}}]');
+    expect(written([{ w }, { w }, { deep: [w, w] }])).toEqual([{ w }, { w }, { deep: [w, w] }]);
+  });
+
+  it('drops a true cycle at the back-edge, on every path that reaches it', () => {
+    const parent: Record<string, unknown> = { id: 'p' };
+    const child: Record<string, unknown> = { id: 'c', parent };
+    parent.children = [child];
+    // `null` is what JSON writes for a dropped array member.
+    expect(written([parent, parent])).toEqual([
+      { id: 'p', children: [{ id: 'c' }] },
+      { id: 'p', children: [{ id: 'c' }] },
+    ]);
+    expect(written(child)).toEqual({ id: 'c', parent: { id: 'p', children: [null] } });
+  });
+
+  it('writes a shared bigint, date, null-prototype row, class-instance row and class-instance cell in every row', () => {
+    class Cell { constructor(readonly low: number) {} }
+    class Row { constructor(readonly parent: unknown) {} }
+    const at = new Date(0);
+    const bare = Object.assign(Object.create(null), { n: 9n, at, cell: new Cell(7) });
+    const row = { n: '9', at: at.toISOString(), cell: { low: 7 } };
+    expect(written([{ bare }, { bare }])).toEqual([{ bare: row }, { bare: row }]);
+    const plain = { id: 1 };
+    const shared = new Row(plain);
+    expect(written({ a: shared, b: shared })).toEqual({ a: { parent: plain }, b: { parent: plain } });
+    expect(written([new Row(plain), new Row(plain)])).toEqual([{ parent: plain }, { parent: plain }]);
+  });
+
+  it('writes what a host object links to once, so linked host objects cost their number and not their paths', () => {
+    // Timers of one duration are linked in one list, each to its neighbours: a
+    // host object in every sense (#2674). Written along every path, the list
+    // costs twice; the requests of one HTTP agent grow with the square.
+    class Host { links: Host[] = []; }
+    const hosts = Array.from({ length: 8 }, () => new Host());
+    for (const h of hosts) h.links = hosts.filter((o) => o !== h);
+    // Every path through 8 fully linked objects is over 10,000 of them.
+    expect(safeJsonStringify({ host: hosts[0] }).length).toBeLessThan(2_000);
+
+    const timers = Array.from({ length: 50 }, () => setTimeout(() => {}, 60_000));
+    try {
+      const starts = safeJsonStringify({ timer: timers[25] }).split('"_idleStart"').length - 1;
+      expect(starts).toBeGreaterThan(0);
+      expect(starts).toBeLessThanOrEqual(timers.length);
+    } finally {
+      timers.forEach(clearTimeout);
+    }
+  });
+});
+
 describe('QuickJSScriptRunner — L2 action script', () => {
+  it('receives an object two parameters share under both, and returns one it uses twice in both places', async () => {
+    const item = { id: 'i1', price: 3 };
+    const r = await runner.runScript(
+      { language: 'js', source: 'const one = { n: 1 }; return { ids: input.lines.map((l) => l.item && l.item.price), first: one, second: one };', capabilities: [] },
+      { input: { lines: [{ item }, { item }, { item }] } },
+      actionOpts,
+    );
+    expect(r.value).toEqual({ ids: [3, 3, 3], first: { n: 1 }, second: { n: 1 } });
+  });
+
   it('passes input as the first argument and returns a value', async () => {
     const r = await runner.runScript(
       {
@@ -901,6 +966,105 @@ describe('QuickJSScriptRunner — CPU budget vs wall ceiling (ADR-0102)', () => 
       ),
     ).rejects.toThrow(/wall-clock ceiling of 300ms/);
   }, 10000);
+});
+
+describe('QuickJSScriptRunner — a limit that runs out during the setup of the sandbox', () => {
+  const LIMIT = 5_000;
+  const BODY = "return 'ran';";
+  // Every value the setup marshals and every graft it installs, for its kind.
+  const FULL: Record<'job' | 'hook' | 'action', { ctx: ScriptContext; opts?: Partial<ScriptRunOptions> }> = {
+    job: { ctx: { input: { a: 1 }, api: {}, session: { id: 's' } } as never },
+    hook: {
+      ctx: {
+        input: { a: 1 }, previous: { a: 0 }, user: { id: 'u' }, session: { id: 's' }, api: {}, result: { id: 'r' },
+        dispatch: { mode: 'record' }, inputOptions: { multi: false }, provenance: { flowRunId: 'f' },
+      } as never,
+      opts: { resultChange: 'carry' },
+    },
+    action: { ctx: { input: { a: 1 }, record: { id: 'r' }, user: { id: 'u' }, api: {} } as never },
+  };
+  const KINDS = ['job', 'hook', 'action'] as const;
+
+  /** Runs a body with `step` in the place of every evaluation in the VM, in order. */
+  async function runWith(
+    kind: (typeof KINDS)[number],
+    step: (code: string, index: number, evaluate: (code: string) => ReturnType<QuickJSContext['evalCode']>) => ReturnType<QuickJSContext['evalCode']>,
+  ): Promise<unknown> {
+    const real = QuickJSContext.prototype.evalCode;
+    let index = 0;
+    const spy = vi.spyOn(QuickJSContext.prototype, 'evalCode').mockImplementation(function (this: QuickJSContext, code, ...rest) {
+      return step(code, index++, (c) => real.call(this, c, ...rest));
+    });
+    try {
+      const run = new QuickJSScriptRunner().run(
+        { language: 'js', source: BODY, capabilities: [] }, FULL[kind].ctx,
+        { ...FULL[kind].opts, origin: { kind, name: 'slow' }, timeoutMs: LIMIT },
+      );
+      return await run.then((r) => r.value, (err: unknown) => err);
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  /** What the VM evaluates up to and including the body, in order. */
+  async function stepsOf(kind: (typeof KINDS)[number]): Promise<string[]> {
+    const codes: string[] = [];
+    expect(await runWith(kind, (code, _i, evaluate) => (codes.push(code), evaluate(code)))).toBe('ran');
+    return codes.slice(0, codes.findIndex((code) => code.includes(BODY)) + 1);
+  }
+
+  let now: { ahead: number };
+  beforeEach(() => {
+    now = { ahead: 0 };
+    const clock = Date.now.bind(Date);
+    vi.spyOn(Date, 'now').mockImplementation(() => clock() + now.ahead);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  // The clock jumps over the limit as the step begins, and the step then runs long
+  // enough for the engine to ask whether it is to stop: every step in turn, so one
+  // added later is covered, and no machine has to be slow.
+  it.each(KINDS)("a %s ends with the limit's message, whichever step the limit stops", async (kind) => {
+    const steps = await stepsOf(kind);
+    expect(steps.some((code) => code.includes('JSON.stringify, Array.isArray'))).toBe(true);
+    expect(steps.some((code) => code.includes('__ctx.api.transaction ='))).toBe(true);
+    expect(steps.length).toBeGreaterThan(8);
+
+    const answers: Array<{ step: string; answer: unknown }> = [];
+    for (const [at, code] of steps.entries()) {
+      const answer = await runWith(kind, (source, index, evaluate) => {
+        if (index !== at) return evaluate(source);
+        now.ahead += LIMIT + 1;
+        return evaluate(`{ let spin = 0; while (spin < 20000) spin++; }\n${source}`);
+      });
+      answers.push({ step: code.slice(0, 80), answer });
+    }
+
+    const message = `${kind} 'slow' exceeded CPU budget of ${LIMIT}ms (after 0 pump iterations)`;
+    expect(answers.map(({ step, answer }) => ({ step, message: (answer as Error)?.message ?? answer })))
+      .toEqual(steps.map((code) => ({ step: code.slice(0, 80), message })));
+    for (const { answer } of answers) {
+      expect(answer).toBeInstanceOf(SandboxError);
+      expect((answer as SandboxError).innerMessage).toBe(kind === 'action' ? `Action 'slow' timed out: it exceeded its ${LIMIT} ms time limit and was stopped.` : undefined);
+      expect((answer as SandboxError).status).toBe(kind === 'action' ? 500 : undefined);
+    }
+  });
+
+  // The clock is over the limit here too, once the step has failed: what stopped it decides.
+  it.each([
+    ['JSON.stringify, Array.isArray', 'failed to install the query argument encoder: Error: broken'],
+    ['__ctx.api.transaction =', 'failed to install ctx.api.transaction: Error: broken'],
+  ])('a step that fails for another reason keeps its own message (%s)', async (mark, message) => {
+    for (const kind of KINDS) {
+      const answer = await runWith(kind, (code, _index, evaluate) => {
+        if (!code.includes(mark)) return evaluate(code);
+        const failed = evaluate("throw new Error('broken')");
+        now.ahead += LIMIT + 1;
+        return failed;
+      });
+      expect((answer as Error).message).toContain(message);
+    }
+  });
 });
 
 describe('QuickJSScriptRunner — long-running async host work (pump budget)', () => {
@@ -1584,28 +1748,91 @@ describe('QuickJSScriptRunner — idle pump backoff (#3233)', () => {
     // Caught within a backoff slice of the ~120ms settlement, nowhere near the timeout.
     expect(Date.now() - start).toBeLessThan(1000);
   }, 10000);
+
+  // [#44391] The settling call ends the sleep; the timer is only the fallback.
+  it('goes on when the host call settles, without waiting for the sleep to run out', async () => {
+    // The loop's own sleeps (8 ms at most) never run out here, so only the call
+    // that settles can end one. Every other timer is real.
+    const realSetTimeout = globalThis.setTimeout;
+    let asleep = 0;
+    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms !== undefined && ms <= 8) { asleep++; return realSetTimeout(() => {}, 0); }
+      return realSetTimeout(fn, ms);
+    }) as typeof setTimeout);
+    try {
+      const api = {
+        object: () => ({
+          update: async ({ n }: { n: number }) => {
+            await new Promise<void>((r) => realSetTimeout(r, 30));
+            if (n === 3) throw new Error('refused');
+            return { n };
+          },
+        }),
+      };
+      const run = runner.runScript(
+        {
+          language: 'js', capabilities: ['api.write'], timeoutMs: 5000,
+          source: `const x = ctx.api.object('x'); const a = await x.update({ n: 1 }); const b = await x.update({ n: 2 });
+            let c; try { await x.update({ n: 3 }); } catch (e) { c = 'rejected'; } return [a.n, b.n, c];`,
+        },
+        ctx({ api }),
+        hookOpts,
+      );
+      const answer = await Promise.race([run.then((r) => r.value), new Promise((r) => realSetTimeout(() => r('still asleep'), 3000))]);
+      expect(answer).toEqual([1, 2, 'rejected']);
+      expect(asleep).toBeGreaterThanOrEqual(3);
+    } finally {
+      spy.mockRestore();
+    }
+  }, 10000);
+
+  it('cuts a call that never settles, beside and after calls that did, in no more passes than an idle wait takes', async () => {
+    // Ten calls settle first, some before the loop sleeps and some during a
+    // sleep; one settles beside the stuck call. None may leave a wake behind:
+    // the second of waiting that follows takes about 130 passes of the loop.
+    const api = {
+      object: () => ({
+        find: async ({ ms }: { ms: number }) => { if (ms) await new Promise<void>((r) => setTimeout(r, ms)); return []; },
+        update: () => new Promise<never>(() => {}),
+      }),
+    };
+    const err = await new QuickJSScriptRunner({ wallCeilingMs: 1000 })
+      .runScript(
+        {
+          language: 'js', capabilities: ['api.read', 'api.write'], timeoutMs: 1000,
+          source: `const x = ctx.api.object('x'); for (let i = 0; i < 10; i++) await x.find({ ms: i % 2 ? 3 : 0 });
+            return await Promise.all([x.find({ ms: 20 }), x.update({})]);`,
+        },
+        ctx({ api }),
+        hookOpts,
+      )
+      .then(() => null, (e) => e as SandboxError);
+    expect(err?.message).toMatch(/wall-clock ceiling of 1000ms/);
+    expect(Number(/after (\d+) pump iterations/.exec(err!.message)![1])).toBeLessThan(250);
+  }, 10000);
 });
 
-describe('QuickJSScriptRunner — one fresh WASM module and memory per invocation (ADR-0102 D2 invariant)', () => {
+describe('QuickJSScriptRunner — one fresh WASM module per invocation, no memory shared by two running bodies (ADR-0102 D2 invariant)', () => {
   const body = { language: 'js' as const, source: 'return { ok: true };', capabilities: [] };
 
-  it('builds a new module with its own linear memory for every run, concurrent runs included', async () => {
+  it('builds a new module for every run, and gives concurrent runs memories of their own', async () => {
     built.length = 0;
     await runner.runScript(body, ctx(), hookOpts);
     await Promise.all([runner.runScript(body, ctx(), hookOpts), runner.runScript(body, ctx(), actionOpts)]);
 
     expect(built).toHaveLength(3);
-    expect(new Set(built.map((b) => b.memory())).size).toBe(3);
+    expect(built[1].memory()).not.toBe(built[2].memory());
   });
 
-  it('builds them from one precompiled variant, never the stock one that compiles per run (D3)', async () => {
+  it('never builds from the stock variant, which compiles per run (D3)', async () => {
     built.length = 0;
     await runner.runScript(body, ctx(), hookOpts);
     await runner.runScript(body, ctx(), hookOpts);
 
     expect(built).toHaveLength(2);
-    expect(built[0].variant).toBeDefined();
-    expect(built[0].variant).not.toBe(RELEASE_SYNC);
-    expect(built[1].variant).toBe(built[0].variant);
+    for (const { variant } of built) {
+      expect(variant).toBeDefined();
+      expect(variant).not.toBe(RELEASE_SYNC);
+    }
   });
 });

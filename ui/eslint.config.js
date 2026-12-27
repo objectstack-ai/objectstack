@@ -345,6 +345,16 @@ export default tseslint.config({
     'object-ui/no-line-address-in-test-name': 'error',
   },
 }, {
+  // objectstack#43501 ratchet — the two test waits behind most false reds: a fixed sleep, and `findBy…` followed by
+  // one read of the element's content. Existing places are in each rule's `*.baseline.js`, which only shrinks
+  // (`eslint-rules/line-baseline.js`); error, so a new or edited line fails CI.
+  files: ['**/*.test.{ts,tsx}', '**/__tests__/**/*.{ts,tsx}'],
+  plugins: { 'object-ui': objectUi },
+  rules: {
+    'object-ui/no-fixed-sleep-in-test': 'error',
+    'object-ui/no-read-once-after-find': 'error',
+  },
+}, {
   // objectui#4045 ratchet — a `<button>` with no `type` is `type="submit"` per
   // HTML, so it submits any <form> it is composed into instead of running its
   // own handler. In an SDUI renderer that composition is a JSON metadata

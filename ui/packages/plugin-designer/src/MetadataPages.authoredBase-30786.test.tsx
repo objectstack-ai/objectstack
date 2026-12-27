@@ -136,6 +136,12 @@ function zhClient(): MetadataClient {
   });
 }
 
+// Both pages make the `layered()` read, and the first one in a file also loads
+// the answer schemas, the `@objectstack/spec/api` graph, through `import()`.
+// Make it once here, at module scope, so no case pays for that load inside
+// `waitFor`'s 1 s (ui/AGENTS.md 测试纪律).
+await zhClient().layered('object', 'showcase_task');
+
 beforeEach(() => {
   overlay = null;
   layersStatus = 200;

@@ -589,7 +589,7 @@ describe('[#16137] §1 — an open-only composition RESOLVES the wall, with no s
         // constant — so the entitlement seam terminates inside Apache-2.0 code
         // and there is nothing left for a licence to be checked against.
         const svc = c.kernel.getService<OrganizationsPlugin>('org-scoping');
-        expect([...svc.supportedPostures].sort()).toEqual(['group', 'isolated']);
+        expect([...svc.supportedPostures]).toEqual(['isolated']);
         expect(svc.supportedPostures).toBe(c.orgPlugin!.supportedPostures);
     });
 });

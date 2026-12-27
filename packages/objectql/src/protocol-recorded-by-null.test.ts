@@ -92,6 +92,7 @@ const sysMetadataHistoryObject = {
         change_note: { name: 'change_note', label: 'Note', type: 'textarea' as const },
         source: { name: 'source', label: 'Source', type: 'text' as const },
         organization_id: { name: 'organization_id', label: 'Org', type: 'text' as const },
+        package_id: { name: 'package_id', label: 'Package', type: 'text' as const },
         // The real declaration, not a `text` stand-in — see the file header.
         // The target key is `reference`, the ONLY spelling `referenceTargetOf`
         // reads and the one `Field.lookup` emits; the pin below holds it there.

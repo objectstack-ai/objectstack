@@ -60,9 +60,9 @@ const UNRESOLVED: EnvironmentEntitlementsState = {
 const REFRESH = { name: 'refresh_all', label: 'Refresh', type: 'api', locations: ['list'] };
 
 describe('EnvironmentListToolbar', () => {
-  it('no production env → "Set up your production environment" (primary)', () => {
+  it('no production env → "Set up your system" (primary)', () => {
     renderToolbar(<EnvironmentListToolbar actions={[CREATE]} entitlements={st({ hasProductionEnv: false })} />);
-    const btn = screen.getByText('Set up your production environment');
+    const btn = screen.getByText('Set up your system');
     expect(btn).toBeTruthy();
     expect(btn.getAttribute('data-variant')).toBe('primary');
     expect(screen.queryByTestId(RETIRED_LOCKED_MARK)).toBeNull();
@@ -81,7 +81,7 @@ describe('EnvironmentListToolbar', () => {
     renderToolbar(<EnvironmentListToolbar actions={[CREATE, REFRESH]} entitlements={st({})} />);
     expect(screen.getByText('Refresh')).toBeTruthy();
     expect(screen.queryByText('Create Environment')).toBeNull();
-    expect(screen.queryByText('Set up your production environment')).toBeNull();
+    expect(screen.queryByText('Set up your system')).toBeNull();
   });
 });
 
@@ -209,7 +209,7 @@ describe('EnvironmentListToolbar — loading state (objectui#3482)', () => {
     expect(screen.getByTestId(CREATE_LOADING)).toBeTruthy();
 
     rerender(tree(st({ hasProductionEnv: false })));
-    expect(screen.getByText('Set up your production environment')).toBeTruthy();
+    expect(screen.getByText('Set up your system')).toBeTruthy();
     expect(screen.queryByTestId(CREATE_LOADING)).toBeNull();
     // The metadata label never appeared — not before, not after.
     expect(container.textContent).not.toContain(CREATE.label);
@@ -226,7 +226,7 @@ describe('EnvironmentListToolbar — ?runAction=create_environment deep link (#8
   it('marks the create action autoTrigger once entitlements resolve, then strips the param', async () => {
     withRunActionParam();
     renderToolbar(<EnvironmentListToolbar actions={[CREATE]} entitlements={st({ hasProductionEnv: false })} />);
-    const btn = screen.getByText('Set up your production environment');
+    const btn = screen.getByText('Set up your system');
     // The SchemaRenderer stub surfaces autoTrigger as data-autotrigger.
     expect(btn.getAttribute('data-autotrigger')).toBe('true');
     // Param is consumed exactly once — stripped from the URL.

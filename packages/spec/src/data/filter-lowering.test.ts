@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { lowerFilterCondition, type FilterLoweringOptions } from './filter-lowering';
 import { filterSubtreeProvenanceOf, markFilterSubtreeProvenance } from './filter-subtree-provenance';
 import { FILTER_LOGIC_CASES } from './filter-logic-conformance';
-import { TEMPORAL_CASES } from './temporal-conformance';
+import { TEMPORAL_CASES, TEMPORAL_ROWS, TEMPORAL_ZONE_AXIS } from './temporal-conformance';
 
 /** A typed seam whose `at` column is the one declared `datetime`. */
 const TYPED: FilterLoweringOptions = { isDatetimeColumn: (column) => column === 'at' };
@@ -120,7 +120,75 @@ const PASS_THROUGH_ROWS: readonly Row[] = [
     input: { at: '2026-07-28' }, output: { at: '2026-07-28' }, options: TYPED },
 ];
 
-const ALL_ROWS = [...BOUND_ROWS, ...SCOPE_ROWS, ...NULL_ROWS, ...PASS_THROUGH_ROWS];
+/** `at` declared a `datetime`, read in `timezone`; the whole-day rule widens every column, as a seam that cannot name one does. */
+const zoned = (timezone: string): FilterLoweringOptions => ({
+  isDatetimeColumn: () => true,
+  dayZone: { timezone, isDeclaredDatetimeColumn: (column) => column === 'at' },
+});
+const EAST = zoned('Asia/Shanghai');
+const WEST = zoned('America/New_York');
+
+/** Rule 4 — a bare day is the zone's day (ADR-0053 D-D1 items 11-19). */
+const ZONE_ROWS: readonly Row[] = [
+  { name: 'east: every ordering operator is anchored where the day starts, $lte after it was widened',
+    input: { at: { $gte: '2026-07-01', $gt: '2026-07-02', $lte: '2026-07-28' } },
+    output: { at: { $gte: '2026-06-30T16:00:00.000Z', $gt: '2026-07-01T16:00:00.000Z', $lt: '2026-07-28T16:00:00.000Z' } }, options: EAST },
+  { name: 'west: the same day starts after midnight UTC',
+    input: { at: { $gte: '2026-07-28', $lt: '2026-07-29' } },
+    output: { at: { $gte: '2026-07-28T04:00:00.000Z', $lt: '2026-07-29T04:00:00.000Z' } }, options: WEST },
+  { name: '$between: both ends',
+    input: { at: { $between: ['2026-07-28', '2026-07-28'] } },
+    output: { at: { $gte: '2026-07-27T16:00:00.000Z', $lt: '2026-07-28T16:00:00.000Z' } }, options: EAST },
+  { name: '$between: an instant end is kept, a day end is anchored',
+    input: { at: { $between: ['2026-07-28', '2026-07-28T10:00:00.000Z'] } },
+    output: { at: { $gte: '2026-07-27T16:00:00.000Z', $lte: '2026-07-28T10:00:00.000Z' } }, options: EAST },
+  { name: 'the last supported day: no upper bound, and its start is still a bound',
+    input: { at: { $between: ['9999-12-31', '9999-12-31'] } }, output: { at: { $gte: '9999-12-31T05:00:00.000Z' } }, options: WEST },
+  { name: 'a collision keeps both bounds, both anchored',
+    input: { at: { $lt: '2026-07-20', $lte: '2026-07-28' } },
+    output: { at: { $lt: '2026-07-19T16:00:00.000Z' }, $and: [{ at: { $lt: '2026-07-28T16:00:00.000Z' } }] }, options: EAST },
+  { name: 'every depth, a $not operand and the arm of a NULL escape included',
+    input: { $or: [{ at: { $null: true } }, { at: { $gte: '2026-07-28' } }], $not: { at: { $lt: '2026-07-28' } } },
+    output: {
+      $or: [{ at: { $null: true } }, { at: { $gte: '2026-07-27T16:00:00.000Z' } }],
+      $not: { $and: [{ at: { $null: false } }, { at: { $lt: '2026-07-27T16:00:00.000Z' } }] },
+    }, options: EAST },
+  { name: 'a skipped midnight west of UTC: the day starts at the transition, not the day before (Santiago)',
+    input: { at: { $gte: '2026-09-06' } }, output: { at: { $gte: '2026-09-06T04:00:00.000Z' } }, options: zoned('America/Santiago') },
+  { name: 'a skipped midnight east of UTC (Cairo)',
+    input: { at: { $gte: '2026-04-24' } }, output: { at: { $gte: '2026-04-23T22:00:00.000Z' } }, options: zoned('Africa/Cairo') },
+  { name: 'a padded day is the day it spells: every ordering operator and both $between ends',
+    input: { at: { $gte: ' 2026-07-28', $gt: '2026-07-28 ', $lt: ' 2026-07-29 ', $lte: ' 2026-07-29' }, $and: [{ at: { $between: [' 2026-07-28 ', '2026-07-28 '] } }] },
+    output: {
+      at: { $gte: '2026-07-27T16:00:00.000Z', $gt: '2026-07-27T16:00:00.000Z', $lt: '2026-07-28T16:00:00.000Z' },
+      $and: [{ at: { $gte: '2026-07-27T16:00:00.000Z', $lt: '2026-07-28T16:00:00.000Z' } }, { at: { $lt: '2026-07-29T16:00:00.000Z' } }],
+    }, options: EAST },
+  { name: 'a zone at a quarter-hour offset (Kathmandu, +05:45)',
+    input: { at: { $gte: '2026-07-28', $lte: '2026-07-28' } },
+    output: { at: { $gte: '2026-07-27T18:15:00.000Z', $lt: '2026-07-28T18:15:00.000Z' } }, options: zoned('Asia/Kathmandu') },
+  { name: '$lte across a spring-forward day: 23 hours (New York)',
+    input: { at: { $gte: '2026-03-08', $lte: '2026-03-08' } },
+    output: { at: { $gte: '2026-03-08T05:00:00.000Z', $lt: '2026-03-09T04:00:00.000Z' } }, options: WEST },
+  { name: '$lte across a fall-back day: 25 hours (New York)',
+    input: { at: { $gte: '2026-11-01', $lte: '2026-11-01' } },
+    output: { at: { $gte: '2026-11-01T04:00:00.000Z', $lt: '2026-11-02T05:00:00.000Z' } }, options: WEST },
+  { name: 'equality keeps the storage rule: a bare value, $eq, $in',
+    input: { at: '2026-07-28', $and: [{ at: { $eq: '2026-07-28' } }, { at: { $in: ['2026-07-28'] } }] },
+    output: { at: '2026-07-28', $and: [{ at: { $eq: '2026-07-28' } }, { at: { $in: ['2026-07-28'] } }] }, options: EAST },
+  { name: 'equality keeps the storage rule: $ne and $nin take only their NULL escape',
+    input: { $or: [{ at: { $null: true } }, { at: { $ne: '2026-07-28' } }] },
+    output: { $or: [{ at: { $null: true } }, { at: { $ne: '2026-07-28' } }] }, options: EAST },
+  { name: 'an instant, a Date, a zone-less timestamp and an impossible day are not days',
+    input: { $and: [{ at: { $gte: '2026-07-28T00:00:00Z' } }, { at: { $gte: new Date(0) } }, { at: { $gte: '2026-07-28 08:00:00' } }, { at: { $gte: '2026-02-30' } }] },
+    output: { $and: [{ at: { $gte: '2026-07-28T00:00:00Z' } }, { at: { $gte: new Date(0) } }, { at: { $gte: '2026-07-28 08:00:00' } }, { at: { $gte: '2026-02-30' } }] }, options: EAST },
+  { name: 'never type-blind: a column widened but not declared is widened and keeps its bare day',
+    input: { unnamed: { $gte: '2026-07-01', $lte: '2026-07-28' } },
+    output: { unnamed: { $gte: '2026-07-01', $lt: '2026-07-29' } }, options: EAST },
+  { name: 'the first supported day is anchored in the year before it, east of UTC',
+    input: { at: { $gte: '1000-01-01' } }, output: { at: { $gte: '0999-12-31T14:00:00.000Z' } }, options: zoned('Etc/GMT-10') },
+];
+
+const ALL_ROWS = [...BOUND_ROWS, ...SCOPE_ROWS, ...NULL_ROWS, ...PASS_THROUGH_ROWS, ...ZONE_ROWS];
 
 /** Every operator key (`$`-prefixed) anywhere in a filter. */
 function operatorKeys(value: unknown, out = new Set<string>()): Set<string> {
@@ -180,6 +248,45 @@ describe('lowerFilterCondition — idempotence (a bound is lowered at most once)
       { $not: { $and: [{ stage: { $null: false } }, { stage: 'won' }] } },
     ]) {
       expect(lowerFilterCondition(lowered, TYPED)).toBe(lowered);
+    }
+  });
+});
+
+describe('lowerFilterCondition — the day\'s zone', () => {
+  const filters = [...ALL_ROWS.map((row) => row.input), ...TEMPORAL_CASES.map((c) => c.filter)];
+
+  it('no zone, UTC, an empty and an unresolvable zone lower byte-identical to a seam that passes none', () => {
+    for (const timezone of ['UTC', '', 'Mars/Olympus_Mons']) {
+      for (const filter of filters) {
+        const plain = lowerFilterCondition(filter, { isDatetimeColumn: () => true });
+        expect(lowerFilterCondition(filter, zoned(timezone)), `${timezone}: ${JSON.stringify(filter)}`).toEqual(plain);
+      }
+    }
+    const untouched = { at: { $gte: '2026-07-28' } };
+    expect(lowerFilterCondition(untouched, zoned('UTC'))).toBe(untouched);
+  });
+
+  it('a second seam never anchors an anchored bound again, whatever its zone', () => {
+    for (const filter of filters) {
+      const once = lowerFilterCondition(filter, EAST);
+      expect(lowerFilterCondition(once, WEST), JSON.stringify(filter)).toEqual(once);
+    }
+  });
+
+  it('the zone axis: every filter lowers to bounds that select its rows as instants', () => {
+    const typed = (timezone: string): FilterLoweringOptions => ({ ...TYPED, dayZone: { timezone, isDeclaredDatetimeColumn: TYPED.isDatetimeColumn! } });
+    const holds = (value: number, op: string, bound: number) =>
+      op === '$gte' ? value >= bound : op === '$gt' ? value > bound : op === '$lt' ? value < bound : value <= bound;
+    const ordering = TEMPORAL_ZONE_AXIS.filter((c) => {
+      const spec = (c.filter as Record<string, unknown>).at;
+      return spec !== null && typeof spec === 'object' && !('$in' in spec);
+    });
+    expect(ordering.length).toBeGreaterThan(14);
+    for (const c of ordering) {
+      const { at } = lowerFilterCondition(c.filter, typed(c.timezone)) as { at: Record<string, unknown> };
+      const kept = TEMPORAL_ROWS.filter((row) => Object.entries(at).every(([op, bound]) =>
+        op === '$null' ? true : holds(Date.parse(row.at), op, Date.parse(bound as string))));
+      expect(kept.map((row) => row.id).sort(), c.name).toEqual(c.expected);
     }
   });
 });

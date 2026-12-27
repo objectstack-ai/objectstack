@@ -392,12 +392,14 @@ describe('packagedBaseRefusal — each Regime C type names its OWN sanctioned pa
             });
         }
 
-        it(`\`permission\` — save names its clone and no switch (${environmentId ? 'environment' : 'host-config'} kernel)`, () => {
+        it(`\`permission\` — save names its adjustment and its clone, and no switch (${environmentId ? 'environment' : 'host-config'} kernel)`, () => {
             const message = expectRegimeC(refusalOn(environmentId, 'permission', 'pkg_perm', 'save'), 'permission', 'pkg_perm', 'save');
             // The clone route's spelling moved with C3 stage 8 (the retired
             // object's data route → the catalog's clone door); the sentence did not.
-            expect(message).toContain('Clone it under a new name to customize it (the "Save as new" action on the permission set, or POST /api/v1/');
-            expect(message).toContain(' with a new name).');
+            // [#43562, ADR-0168 D3.3] The adjustment in place comes first.
+            expect(message).toContain('Adjust it in Setup (PUT /api/v1/security/permission-sets/:name/adjustment; not a platform set), '
+                + 'or clone it under a new name to customize it (the "Save as new" action on the permission set, '
+                + 'or POST /api/v1/security/permission-sets/:name/clone).');
             expect(message.toLowerCase()).not.toContain('switch it off');
             expect(message).not.toContain('_activation');
             expect(message).not.toContain('/automation/');
@@ -774,6 +776,101 @@ describe('the override write gate — only the base\'s paired .custom declares a
         expect(stored()).toEqual([]);
     });
 
+    // ── [#43449] the extended type: `object` ──
+
+    const LOCKED_ENVELOPE = { code: 'ITEM_LOCKED', status: 403, lockSource: 'package', packageId: BASE, docs: 'docs/adr/0010-metadata-protection-model.md' };
+    const envelope = (e: any) => ({ code: e?.code, status: e?.status, lockSource: e?.lockSource, packageId: e?.packageId, docs: e?.docs });
+
+    it('a save of an installed app\'s `object` in place is told the extension, never the source artifact', async () => {
+        for (const mode of ['draft', 'publish'] as const) {
+            const { protocol, stored } = gateProtocol();
+            const e = await thrown(protocol.saveMetaItem({
+                type: 'object', name: 'crm_account', packageId: BASE, mode, item: body('object', 'crm_account'),
+            }));
+            expect(stored()).toEqual([]);
+            expect(envelope(e)).toEqual(LOCKED_ENVELOPE);
+            expect(e.message).toBe(
+                `Cannot overlay 'object' in package '${BASE}': that package is read-only, and its packaged base is locked `
+                + 'against in-place edits. To add fields or validation rules (named `…__c`) to an installed app\'s '
+                + 'object, or relabel it, save an `object_extension` under its name in the app\'s paired `.custom` package '
+                + '(PUT /api/v1/meta/object_extension/:name, {extend, fields}). Kernel objects take none. '
+                + 'OS_METADATA_WRITABLE does not open a managed item.',
+            );
+        }
+    });
+
+    it('the `object` sentence arrives whole through the REST door\'s 500-character bound for a 60-character package id', () => {
+        const longId = `com.example.${'x'.repeat(48)}`;
+        expect(longId).toHaveLength(60);
+        const registry = { getArtifactItem: (_type: string, name: string) => shipped(name) };
+        const p = new ObjectStackProtocolImplementation(
+            { registry, manifests: new Map([[longId, {}]]) } as never, () => new Map(), 'env_1',
+        );
+        const e: any = p.packagedBaseRefusal({ type: 'object', name: 'held', operation: 'save', packageId: longId });
+        expect(e?.code).toBe('ITEM_LOCKED');
+        expect(String(e.message).length).toBeLessThan(500);
+    });
+
+    it('following the `object` sentence saves an `object_extension` draft in the pair', async () => {
+        const { protocol, rows, stored } = gateProtocol();
+        const refused = await thrown(protocol.saveMetaItem({
+            type: 'object', name: 'crm_account', packageId: BASE, mode: 'draft',
+            item: { ...body('object', 'crm_account'), fields: { region: { type: 'text', label: 'Region' } } },
+        }));
+        // The two names the sentence gives are the ones the save below uses:
+        // the item type and its route, under the refused item's own name.
+        const type = /PUT \/api\/v1\/meta\/(\w+)\/:name/.exec(String(refused?.message))?.[1];
+        expect(type).toBe('object_extension');
+
+        // The object as the real registry serves it: resolved, with its owner.
+        const crmAccount = { ...artifact('object', 'crm_account'), fields: { name: { type: 'text' } } };
+        Object.assign(protocol.engine.registry, {
+            getObject: (name: string) => (name === 'crm_account' ? crmAccount : undefined),
+            getObjectOwner: (name: string) => (name === 'crm_account' ? { packageId: BASE, definition: crmAccount } : undefined),
+        });
+        const extension = {
+            extend: 'crm_account',
+            label: 'Client',
+            fields: { region__c: { type: 'text', label: 'Region' } },
+            validations: [{
+                type: 'script', name: 'region_required__c', message: 'Region is required.', severity: 'error',
+                condition: 'isBlank(record.region__c)', events: ['insert', 'update'],
+            }],
+        };
+        await protocol.saveMetaItem({ type, name: 'crm_account', packageId: PAIR, mode: 'draft', item: extension });
+        expect(stored()).toEqual([{ type: 'object_extension', name: 'crm_account', package_id: PAIR, state: 'draft' }]);
+        expect(JSON.parse(Array.from(rows.values())[0].metadata)).toMatchObject({
+            extend: 'crm_account', label: 'Client', fields: { region__c: { type: 'text' } },
+        });
+
+        // Each clause of the sentence is load-bearing: the same item without
+        // the `__c` ending, or into the base itself, is refused.
+        const unsuffixed = await thrown(protocol.saveMetaItem({
+            type, name: 'crm_account', packageId: PAIR, mode: 'draft',
+            item: { extend: 'crm_account', fields: { region: { type: 'text', label: 'Region' } } },
+        }));
+        expect(shape(unsuffixed)).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
+        const intoBase = await thrown(protocol.saveMetaItem({ type, name: 'crm_account', packageId: BASE, mode: 'draft', item: extension }));
+        expect(shape(intoBase)).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
+        expect(stored()).toHaveLength(1);
+    });
+
+    it('control: the package-less write and the removal of a packaged `object` keep the managed seal', async () => {
+        const { protocol } = gateProtocol();
+        for (const packageId of [undefined, PAIR]) {
+            const e = await thrown(protocol.saveMetaItem({ type: 'object', name: 'crm_account', packageId, item: body('object', 'crm_account') }));
+            expect(shape(e)).toEqual(REFUSED);
+            // [#43562] …and then what changes an installed app's object.
+            expect(e.message).toBe("'object/crm_account' is provided by a managed package and is sealed: it cannot be written here. "
+                + 'GET /api/v1/meta/object lists the names in use. To add fields or validation rules (named `…__c`) to an '
+                + "installed app's object, or relabel it, save an `object_extension` under its name in the app's paired "
+                + '`.custom` package (PUT /api/v1/meta/object_extension/:name, {extend, fields}). Kernel objects take none.');
+        }
+        const del: any = protocol.packagedBaseRefusal({ type: 'object', name: 'crm_account', operation: 'delete' });
+        expect(shape(del)).toEqual(REFUSED);
+        expect(del.message).not.toContain('object_extension');
+    });
+
     // [#28412, ADR-0146 D9] `flow`'s D9 conditions are delivered (the flow
     // precedence arms the pair's declaration over the loader's body, version
     // pinning landed in #28405), so the same gate admits the pair's declared
@@ -1092,13 +1189,21 @@ describe('[#30062] each excluded type\'s refusal names a remedy that works for i
         expect(refusalOf('queue')).toContain('in Setup › Queues');
         expect(refusalOf('datasource')).toContain('Setup › Datasources');
         expect(refusalOf('field')).toContain('`object_extension` item saved through');
+        expect(refusalOf('picklist')).toContain('save a `picklist_extension` under its name');
     });
 
     it('a code-only type names a new version of the base that ships it', () => {
-        for (const type of ['job', 'api', 'picklist', 'assignment_rule']) {
+        for (const type of ['api', 'assignment_rule']) {
             expect(refusalOf(type), type).toContain(`changes only with a new version of '${BASE_ID}'`);
         }
         expect(refusalOf('api')).toContain('but an api takes no override');
+    });
+
+    it('[ADR-0153 D11] a runtime-creatable job names a create under a new name, not a base version', () => {
+        const message = refusalOf('job');
+        expect(message).toContain('a job takes no override');
+        expect(message).toContain('create your own job under a new name');
+        expect(message).not.toContain('changes only with a new version');
     });
 
     it('[ADR-0164 D2] a runtime-creatable agent names a create under a new name, not a base version', () => {

@@ -377,7 +377,9 @@ export function CapabilityMultiSelectField({
   return (
     <div className={cn('flex flex-col gap-3', className)}>
       {caps === null && groups.length === 0 && (
-        <span className="text-sm text-muted-foreground">Loading capabilities…</span>
+        <span className="text-sm text-muted-foreground">
+          {t('fields.capabilitiesLoading', { defaultValue: 'Loading capabilities…' })}
+        </span>
       )}
       {groups.map((group) => (
         <div key={group.scope} className="flex flex-col gap-1.5">

@@ -27,6 +27,7 @@ import {
   ALL_LAZY_METADATA_TYPES,
   collectHostRoutes,
   metadataReadsForAppRoute,
+  routeReadsOwnObjects,
   type AppRouteHandle,
   type LazyMetadataType,
 } from '../appRouteMetadataReads';
@@ -181,5 +182,21 @@ describe('a host route declares its reads on the route itself (objectstack#42692
     expect(metadataReadsForAppRoute('system/settings', collectHostRoutes(declared, declared))).toEqual([]);
     expect(metadataReadsForAppRoute('system/settings', collectHostRoutes(declared, undeclared))).toEqual(ALL_LAZY_METADATA_TYPES);
     expect(metadataReadsForAppRoute('system/settings', collectHostRoutes(undeclared, declared))).toEqual(ALL_LAZY_METADATA_TYPES);
+  });
+});
+
+describe('the inbox (objectstack#42692)', () => {
+  it('waits for no metadata list, and its shell reads only its own names', () => {
+    for (const subPath of ['inbox', 'inbox/approvals', '/inbox/activity']) {
+      expect(metadataReadsForAppRoute(subPath)).toEqual([]);
+      expect(routeReadsOwnObjects(subPath)).toBe(true);
+    }
+  });
+
+  it('CONTROL: no other route is taken for one that reads its own objects', () => {
+    for (const subPath of ['', 'crm_lead', 'crm_lead/record/r1', 'search', 'system/marketplace', 'inbox/approvals/more']) {
+      expect(routeReadsOwnObjects(subPath)).toBe(false);
+    }
+    expect(routeReadsOwnObjects('inbox', ['inbox'])).toBe(routeReadsOwnObjects('inbox'));
   });
 });

@@ -40,10 +40,13 @@
  *    action's `params`) a text value is a literal as well: objectstack#19939
  *    S7 deleted the single-brace resolver, so no flow string outside the text
  *    slots reads a `{…}` token. Its cell has no picker and no reference check.
- *  - objectstack#27834: with `keysByLabel` the key cell is a searchable picker
- *    over `keyOptions` that shows a field by its label and stores its API name;
- *    a key the list does not hold is still typeable through the picker's own
+ *  - objectstack#27834, objectstack#44784: with `keyOptions` the key cell is a
+ *    searchable picker that shows a key by its label and stores its value; a
+ *    key the list does not hold is still typeable through the picker's own
  *    "Use «text»" row.
+ *  - With `choicesOf`, the text value of a choice field is picked from the
+ *    field's options, by label, and stored as the option's value. The
+ *    expression toggle stays beside it.
  */
 
 import * as React from 'react';
@@ -53,7 +56,17 @@ import { RequiredMarker, uniqueId } from './_shared.js';
 import { VariableTextInput } from './VariableTextInput.js';
 import { InspectorComboField } from './InspectorComboField.js';
 import type { ScopeGroup } from './useFlowScope.js';
+import {
+  OptionLiteralNotice,
+  OptionValueSelect,
+  OptionValuesSelect,
+  optionLiteralMessage,
+  optionLiteralVerdict,
+  type ChoiceOption,
+} from './OptionValueField.js';
+import { useMetadataLocale } from '../i18n.js';
 import { FlowExprIssue } from './FlowExprIssue.js';
+import { FlowVariableNameInput, FlowVariableNameNote } from './FlowVariableNameInput.js';
 import {
   ASSIGNMENT_ARRAY_FORM_PRESCRIPTION,
   isBlankExpressionRefusal,
@@ -75,6 +88,15 @@ export interface Row {
   /** The stored envelope an expression row was read from, so its `meta` survives an edit. */
   envelope?: Record<string, unknown>;
 }
+
+/** The declared choices of the field a key names, and whether it holds several of them. */
+export interface ValueChoices {
+  options: readonly ChoiceOption[];
+  multiple: boolean;
+}
+
+/** The choices behind a row's key; `undefined` when its value is typed. */
+type ChoicesOf = (key: string) => ValueChoices | undefined;
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -147,9 +169,26 @@ export function toRows(value: unknown, existingIds: string[], envelopeSlot = fal
   });
 }
 
-/** The value one row stores: its envelope when it is an expression, else the smart-parsed text. */
-function rowValue(row: Row): unknown {
-  return row.mode === 'expression' ? writeValueEnvelope(row.envelope, row.raw) : parseValue(row.raw);
+/**
+ * The value one row stores: its envelope when it is an expression, else the
+ * smart-parsed text. An option's value is the string the field holds, so it is
+ * stored as that string: smart-parsed, an option coded `007` would become 7.
+ */
+function rowValue(row: Row, choicesOf?: ChoicesOf): unknown {
+  if (row.mode === 'expression') return writeValueEnvelope(row.envelope, row.raw);
+  return choicesOf?.(row.key.trim())?.options.some((o) => o.value === row.raw) ? row.raw : parseValue(row.raw);
+}
+
+/**
+ * The options a row's text picks, for a field that holds several: a list of
+ * strings, or the one string the server wraps into a list. `undefined` when the
+ * text is anything else, which only the text box can show.
+ */
+function pickedMembers(raw: string): string[] | undefined {
+  if (raw === '') return [];
+  const parsed = parseValue(raw);
+  if (Array.isArray(parsed)) return parsed.every((v) => typeof v === 'string') ? parsed : undefined;
+  return typeof parsed === 'object' ? undefined : [raw];
 }
 
 /**
@@ -195,13 +234,14 @@ export function splitRows(rows: Row[]): {
 export function rowsToValue(
   rows: Row[],
   arrayShape: boolean,
+  choicesOf?: ChoicesOf,
 ): Record<string, unknown> | Array<Record<string, unknown>> {
   const { kept } = splitRows(rows);
   if (writesArrayShape(kept.map(([, r]) => r), arrayShape)) {
-    return kept.map(([k, r]) => ({ variable: k, value: rowValue(r) }));
+    return kept.map(([k, r]) => ({ variable: k, value: rowValue(r, choicesOf) }));
   }
   const out: Record<string, unknown> = {};
-  for (const [k, r] of kept) out[k] = rowValue(r);
+  for (const [k, r] of kept) out[k] = rowValue(r, choicesOf);
   return out;
 }
 
@@ -269,20 +309,22 @@ export interface FlowKeyValueFieldProps {
   /** The spec requires this map (objectui#10948): the label carries {@link RequiredMarker}. */
   required?: boolean;
   /**
-   * objectui#11788: suggestions for the KEY cell — the target object's fields
-   * on a record node's field-value map. The key stays free text (a field the
-   * catalog does not list yet is still typeable); omitted, the key is a plain
-   * box as before.
+   * objectui#11788: what the KEY cell is picked from — the target object's
+   * fields on a record node's map, a connector action's declared inputs. Each is
+   * shown by its label and stored as its value. A key the list does not hold is
+   * still typeable; omitted or empty, the key is a plain box. A `typedOnly` key
+   * is listed only once it is typed in full.
    */
-  keyOptions?: ReadonlyArray<{ value: string; label: string }>;
+  keyOptions?: ReadonlyArray<{ value: string; label: string; typedOnly?: boolean }>;
   /** One line under the rows about where {@link keyOptions} come from. */
   keyHint?: string;
   /**
-   * objectstack#27834: render the key cell as a picker that shows each of
-   * {@link keyOptions} by its label and stores its value, while there are
-   * options. Omitted, the key is the text box with the options as suggestions.
+   * The choices of the field a key names. A text value of such a field is
+   * picked from them instead of typed; a value that is not plain text (an
+   * object) keeps the text box, and so does every key this answers
+   * `undefined` for.
    */
-  keysByLabel?: boolean;
+  choicesOf?: ChoicesOf;
   /**
    * objectui#12101: `'hole'` when every value of the map is a flow text slot
    * that renders `{{ }}` holes. Omitted, a text value is a literal, with no
@@ -304,6 +346,12 @@ export interface FlowKeyValueFieldProps {
    * refused key is marked, never dropped. Omitted, no key is judged.
    */
   keyRefusal?: (key: string) => string | null;
+  /**
+   * objectstack#43647: each key names a flow variable (an assignment's
+   * targets), so its box takes only the characters of a readable name and says
+   * so under it.
+   */
+  keysNameVariables?: boolean;
 }
 
 /**
@@ -339,24 +387,21 @@ export function FlowKeyValueField({
   required,
   keyOptions,
   keyHint,
-  keysByLabel,
   valueMode,
   valueRefusal = valueEnvelopeRefusal,
   keyRefusal,
+  keysNameVariables,
+  choicesOf,
 }: FlowKeyValueFieldProps) {
-  const keyListId = React.useId();
+  const locale = useMetadataLocale();
   const keyIssueId = React.useId();
-  const suggestsKeys = !!keyOptions && keyOptions.length > 0;
   // Preserve whichever shape the value was authored in (object map vs the
   // assignment-node array form) across edits.
   const arrayShape = Array.isArray(value);
   const envelopeSlot = valueEnvelope !== undefined;
   // Normalized serialization of the stored value — used only to detect an
   // EXTERNAL change (node switch) that should resync the rows.
-  const external = React.useMemo(
-    () => serialize(rowsToValue(toRows(value, [], envelopeSlot), arrayShape)),
-    [value, arrayShape, envelopeSlot],
-  );
+  const external = serialize(rowsToValue(toRows(value, [], envelopeSlot), arrayShape, choicesOf));
   const [rows, setRows] = React.useState<Row[]>(() => toRows(value, [], envelopeSlot));
   // Track the last value we committed so an external change can resync rows
   // without clobbering an in-progress edit of the same node.
@@ -371,7 +416,7 @@ export function FlowKeyValueField({
 
   /** Commit `nextRows` and return the rows to show afterwards. */
   const flush = (nextRows: Row[]): Row[] => {
-    const out = rowsToValue(nextRows, arrayShape);
+    const out = rowsToValue(nextRows, arrayShape, choicesOf);
     lastCommitted.current = serialize(out);
     const empty = Array.isArray(out) ? out.length === 0 : Object.keys(out).length === 0;
     onCommit(empty ? undefined : out);
@@ -399,11 +444,15 @@ export function FlowKeyValueField({
     setRows((rs) => flush(rs.map((r) => (r.id === id ? { ...r, key } : r))));
   };
 
+  const setRowRaw = (id: string, raw: string) => {
+    setRows((rs) => flush(rs.map((r) => (r.id === id ? { ...r, raw } : r))));
+  };
+
   // A picker only over a list to pick from: with none (no object chosen, or
   // its fields not read) the key is the plain box.
-  const pickKeys = !!keysByLabel && suggestsKeys;
+  const pickKeys = !!keyOptions && keyOptions.length > 0;
   const keyPickerOptions = React.useMemo(
-    () => (keyOptions ?? []).map((o) => ({ value: o.value, label: o.label })),
+    () => (keyOptions ?? []).map((o) => ({ value: o.value, label: o.label, typedOnly: o.typedOnly })),
     [keyOptions],
   );
 
@@ -438,7 +487,7 @@ export function FlowKeyValueField({
           // map's values are `{{ }}` text slots.
           const hole = valueMode === 'hole' && !expression;
           const pickerGroups = expression || hole ? (scopeGroups ?? []) : [];
-          const refusal = envelopeSlot && writesMap ? valueRefusal(rowValue(row)) : null;
+          const refusal = envelopeSlot && writesMap ? valueRefusal(rowValue(row, choicesOf)) : null;
           const blankText = valueEnvelope?.blankExpressionMessage;
           const shownRefusal = refusal
             ? [...new Set(refusal.map((m) => (blankText && isBlankExpressionRefusal(m) ? blankText : m)))]
@@ -450,6 +499,14 @@ export function FlowKeyValueField({
             : keyRefusal && row.key.trim() !== ''
               ? keyRefusal(row.key.trim())
               : null;
+          const choices = expression || hole ? undefined : choicesOf?.(row.key.trim());
+          const members = choices?.multiple ? pickedMembers(row.raw) : undefined;
+          // A stored object or list on a single-choice field is shown as typed.
+          const picksOne = !!choices && !choices.multiple && typeof parseValue(row.raw) !== 'object';
+          const stray = choices && (picksOne || members)
+            ? (members ?? [row.raw]).find((v) => optionLiteralVerdict(v, choices.options))
+            : undefined;
+          const verdict = choices && stray !== undefined ? optionLiteralVerdict(stray, choices.options) : undefined;
           const issueId = `${keyIssueId}-${row.id}`;
           return (
             <div key={row.id} className="space-y-1">
@@ -469,13 +526,29 @@ export function FlowKeyValueField({
                       options={keyPickerOptions}
                       placeholder={keyLabel}
                       disabled={disabled}
-                      mono
+                      mono={row.key !== ''}
+                      invalid={!!unsavedReason}
+                      describedBy={keyIssue ? issueId : undefined}
                       className={cn(unsavedReason && 'border-destructive')}
                     />
                   </div>
+                ) : keysNameVariables ? (
+                  <FlowVariableNameInput
+                    dotted
+                    value={row.key}
+                    onValueChange={(key) => setRowField(row.id, { key })}
+                    onBlur={flushShown}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                    }}
+                    placeholder={keyLabel}
+                    disabled={disabled}
+                    aria-invalid={unsavedReason ? true : undefined}
+                    aria-describedby={keyIssue ? `${issueId} ${issueId}-name` : `${issueId}-name`}
+                    className={cn('h-8 min-w-0 flex-1 font-mono text-xs', unsavedReason && 'border-destructive')}
+                  />
                 ) : (
                   <Input
-                    list={suggestsKeys ? keyListId : undefined}
                     value={row.key}
                     onChange={(e) => setRowField(row.id, { key: e.target.value })}
                     onBlur={flushShown}
@@ -502,6 +575,7 @@ export function FlowKeyValueField({
                   <X className="h-3.5 w-3.5" />
                 </Button>
               </div>
+              {keysNameVariables && <FlowVariableNameNote dotted id={`${issueId}-name`} name={row.key} locale={locale} />}
               {keyIssue && (
                 <p
                   id={issueId}
@@ -513,20 +587,44 @@ export function FlowKeyValueField({
                 </p>
               )}
               <div className="flex items-center gap-1.5" data-testid="flow-kv-value-line">
-                <VariableTextInput
-                  mode={hole ? 'hole' : 'expression'}
-                  mono={expression}
-                  value={row.raw}
-                  onValueChange={(v) => setRowField(row.id, { raw: v })}
-                  onBlur={flushShown}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                  }}
-                  groups={pickerGroups}
-                  placeholder={expression && valueEnvelope ? valueEnvelope.expressionPlaceholder : valueLabel}
-                  disabled={disabled}
-                  className="flex-1"
-                />
+                {choices && members ? (
+                  <OptionValuesSelect
+                    values={members}
+                    options={choices.options}
+                    onChange={(next) => setRowRaw(row.id, JSON.stringify(next))}
+                    disabled={disabled}
+                    ariaLabel={valueLabel}
+                    className="h-8 flex-1 text-sm"
+                    testId="flow-kv-option-values"
+                  />
+                ) : choices && picksOne ? (
+                  <div className="min-w-0 flex-1">
+                    <OptionValueSelect
+                      value={row.raw}
+                      options={choices.options}
+                      onChange={(v) => setRowRaw(row.id, v)}
+                      disabled={disabled}
+                      ariaLabel={valueLabel}
+                      className="h-8 text-sm"
+                      testId="flow-kv-option-value"
+                    />
+                  </div>
+                ) : (
+                  <VariableTextInput
+                    mode={hole ? 'hole' : 'expression'}
+                    mono={expression}
+                    value={row.raw}
+                    onValueChange={(v) => setRowField(row.id, { raw: v })}
+                    onBlur={flushShown}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                    }}
+                    groups={pickerGroups}
+                    placeholder={expression && valueEnvelope ? valueEnvelope.expressionPlaceholder : valueLabel}
+                    disabled={disabled}
+                    className="flex-1"
+                  />
+                )}
                 {valueEnvelope && (
                   <Button
                     type="button"
@@ -551,6 +649,14 @@ export function FlowKeyValueField({
                     </p>
                   ))}
                 </div>
+              ) : verdict && stray !== undefined ? (
+                <OptionLiteralNotice
+                  verdict={verdict}
+                  message={optionLiteralMessage(verdict, stray, locale)}
+                  onUseValue={(v) => setRowRaw(row.id, members ? JSON.stringify(members.map((m) => (m === stray ? v : m))) : v)}
+                  disabled={disabled}
+                  testId="flow-kv-option-warning"
+                />
               ) : expression ? (
                 <FlowExprIssue value={rowValue(row)} role="value" scopeGroups={scopeGroups} />
               ) : hole ? (
@@ -568,18 +674,9 @@ export function FlowKeyValueField({
         onClick={addRow}
         disabled={disabled}
       >
-        <Plus className="mr-1 h-3.5 w-3.5" />
+        <Plus className="me-1 h-3.5 w-3.5" />
         {addLabel}
       </Button>
-      {suggestsKeys && keyOptions && !pickKeys && (
-        <datalist id={keyListId}>
-          {keyOptions.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </datalist>
-      )}
       {keyHint && <p className="text-[11px] leading-snug text-muted-foreground">{keyHint}</p>}
       {help && <p className="text-[11px] leading-snug text-muted-foreground">{help}</p>}
     </div>

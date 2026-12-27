@@ -110,3 +110,8 @@ export { actionBodyFunctionExpression, hookBodyFunctionExpression } from './acti
 // once, and names its refusals by the same rule id.
 export { AGENT_AUTHORING_WITHDRAWN, customerAgentBoundViolations } from './validate-ai-agent-authoring.js';
 export type { AgentSkillCatalog, CustomerAgentBoundViolation } from './validate-ai-agent-authoring.js';
+
+// [#43647] The flow variable names no `{{ }}` hole reads, for the publish gate's
+// one question the pure rule cannot answer: which of them the live flow already
+// binds, and so are advisories on its edit instead of refusals.
+export { FLOW_VARIABLE_NAME_UNREADABLE, unreadableFlowVariableNameSites } from './validate-flow-variable-names.js';

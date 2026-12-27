@@ -32,6 +32,7 @@ import {
   RETIRED_FIELD_TYPES,
   RetiredFieldTombstone,
 } from '@object-ui/fields';
+import { declaresUnitCode } from '@object-ui/core';
 import { TEXTUAL_REF_FALLBACK_TYPES } from './fieldEnrichment';
 
 /**
@@ -183,6 +184,8 @@ export function isKnownFieldType(type: string | undefined): boolean {
 export function usesInlinePlainTextInput(field: Record<string, any>): boolean {
   const type = field?.type as string | undefined;
   if (!type) return true;
+  // A unit code field stores a string too, but is chosen in the unit picker.
+  if (declaresUnitCode(field)) return false;
   if (INLINE_PLAIN_TEXT_FIELD_TYPES.has(type)) return true;
   return type === 'select' && !field.multiple;
 }
@@ -201,6 +204,28 @@ export function extractLookupId(value: unknown): unknown {
     return obj.id ?? obj._id ?? obj.value ?? '';
   }
   return value;
+}
+
+/**
+ * The line a short control is drawn in, so it shares the middle line of the
+ * 40 px (`h-10`) inputs of its row (objectstack#43162). A switch, a checkbox
+ * and the compact upload button are all shorter than that input; at the top of
+ * a field-grid row they sat higher than the inputs beside them. `min-h-10`
+ * matches the input's height and `items-center` centres the control in it; a
+ * control taller than the line (an upload list) grows the box as before, and
+ * the child keeps the full width of the cell (`flex-1`), as outside the line.
+ */
+export const INLINE_ROW_LINE_CLASS = 'flex min-h-10 items-center [&>*]:min-w-0 [&>*]:flex-1';
+
+/**
+ * The id of a part of a field's row (its label, its refusal text) that the
+ * row's input names by IDREF. `prefix` is the host's `useId`: two hosts of one
+ * page may draw the same field. An IDREF attribute is a space-separated list,
+ * so the name carries no space. A row whose entry names no field still renders,
+ * as a placeholder without an input.
+ */
+export function fieldRowPartId(prefix: string, fieldName: string | undefined, part: 'label' | 'refusal'): string {
+  return `${prefix}${(fieldName ?? '').replace(/\s+/g, '_')}-${part}`;
 }
 
 export interface InlineFieldInputProps {
@@ -261,6 +286,17 @@ export interface InlineFieldInputProps {
    * editor reads it: each already fits a cell.
    */
   compact?: boolean;
+  /**
+   * The id of the label the host draws beside the input: the input's accessible
+   * name (objectstack#42846). By IDREF, not a `<label for>`: that reaches only a
+   * labelable element, and several editors (a file drop area, a slider, a group
+   * of choices) are none. Forwarded, like the two below, to every editor drawn.
+   */
+  'aria-labelledby'?: string;
+  /** The id of the refusal text the host draws under the input, while there is one. */
+  'aria-describedby'?: string;
+  /** The field must have a value, as its object declares it. */
+  'aria-required'?: boolean;
 }
 
 /**
@@ -319,7 +355,23 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
   error,
   dependentValues,
   compact,
+  'aria-labelledby': labelledBy,
+  'aria-describedby': describedBy,
+  'aria-required': required,
 }) => {
+  // Each widget puts these on the element that takes the focus, or on the group
+  // that holds several (`toDomProps` in `@object-ui/fields`).
+  const aria = {
+    'aria-labelledby': labelledBy,
+    'aria-describedby': describedBy,
+    'aria-required': required || undefined,
+  };
+  // A button's own text says what it holds or does ("Contoso", "Upload"), so it
+  // is named by the label AND itself: the label alone would drop that text.
+  // A checkbox takes the id too: with one it leaves out its hidden label, which
+  // would be read a second time.
+  const controlId = labelledBy ? `${labelledBy}-control` : undefined;
+  const buttonAria = controlId ? { ...aria, id: controlId, 'aria-labelledby': `${labelledBy} ${controlId}` } : aria;
   const editType = field.type;
   // Per-field widget override (ADR-0056 P1) — honor a `widget` hint before the
   // type switch so a structured editor replaces the raw type in inline edit too,
@@ -374,6 +426,7 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
         value={Array.isArray(value) ? value : value == null || value === '' ? [] : [value]}
         onChange={(v) => onChange(v)}
         error={error}
+        {...aria}
         dependentValues={dependentValues}
       />
     ) : (
@@ -382,19 +435,28 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
         value={value == null ? '' : String(value)}
         onChange={(v) => onChange(v)}
         error={error}
+        {...aria}
         dependentValues={dependentValues}
       />
     );
   }
   // Boolean → Switch widget instead of free-text "true"/"false".
+  //
+  // Drawn in the row line (objectstack#43162): the switch or checkbox is far
+  // shorter than the 40 px inputs beside it, so it is centred on their middle
+  // line rather than left at the top of the row.
   if (editType === 'boolean') {
     return (
-      <BooleanField
-        field={field as any}
-        value={!!value}
-        onChange={(v) => onChange(v)}
-        error={error}
-      />
+      <div className={INLINE_ROW_LINE_CLASS} data-inline-row-line="">
+        <BooleanField
+          field={field as any}
+          value={!!value}
+          onChange={(v) => onChange(v)}
+          error={error}
+          {...aria}
+          id={controlId}
+        />
+      </div>
     );
   }
   // File-backed fields carry a `sys_file` reference (id / descriptor / URL), not
@@ -403,16 +465,24 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
   // preview, replace, add and remove files (objectui image inline-edit showing a
   // bare URL string).
   if (editType === 'image') {
-    return <ImageField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} />;
+    return <ImageField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} {...buttonAria} />;
   }
   if (editType === 'avatar') {
-    return <AvatarField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} />;
+    return <AvatarField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} {...buttonAria} />;
   }
   if (editType === 'signature') {
-    return <SignatureField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} />;
+    return <SignatureField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} {...aria} />;
   }
   if (editType === 'file' || editType === 'video' || editType === 'audio') {
-    return <FileField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} compact={compact} />;
+    const fileInput = <FileField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} {...buttonAria} compact={compact} />;
+    // The compact face is one upload button, shorter than the inputs beside
+    // it: drawn in the row line like the boolean above (objectstack#43162).
+    // The full dropzone is taller than the line and keeps its own layout.
+    return compact ? (
+      <div className={INLINE_ROW_LINE_CLASS} data-inline-row-line="">
+        {fileInput}
+      </div>
+    ) : fileInput;
   }
   // Markdown and textarea → `TextAreaField`, the fields package's multi-line
   // widget, the one a `textarea` field edits with in the record form and in a
@@ -434,10 +504,10 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
   // form does. That editor writes nothing on open, and its source mode is a
   // multi-line textarea too, so nothing the reason above protects is lost.
   if (editType === 'markdown') {
-    return <RichTextField field={field as any} value={value} onChange={(v) => onChange(v)} autoFocus={autoFocus} error={error} />;
+    return <RichTextField field={field as any} value={value} onChange={(v) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} />;
   }
   if (editType === 'html' || editType === 'richtext' || editType === 'textarea') {
-    return <TextAreaField field={field as any} value={value} onChange={(v) => onChange(v)} autoFocus={autoFocus} error={error} />;
+    return <TextAreaField field={field as any} value={value} onChange={(v) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} />;
   }
   // Reference fields (lookup / master_detail / tree / user / owner) store an id
   // but may arrive `$expand`-ed as a record object. A plain text input would
@@ -469,6 +539,7 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
         onChange={(v: any) => onChange(v)}
         dataSource={dataSource}
         error={error}
+        {...buttonAria}
         dependentValues={dependentValues}
       />
     );
@@ -480,13 +551,13 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
   // (`decimal`/`integer` are not spec FieldTypes — metadata should declare
   // `number` with `scale`, so they are deliberately not aliased here.)
   if (editType === 'number') {
-    return <NumberField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} />;
+    return <NumberField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} />;
   }
   if (editType === 'currency') {
-    return <CurrencyField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} />;
+    return <CurrencyField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} />;
   }
   if (editType === 'percent') {
-    return <PercentField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} />;
+    return <PercentField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} />;
   }
   // Structured-value composites → the SAME widgets the create/edit dialog uses
   // (objectui#4216). Their stored value is an OBJECT, and the terminal text
@@ -508,13 +579,13 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
   // latitude / the coordinate box), so entering inline edit on the field lands
   // the caret in the same place a single-input type would.
   if (editType === 'address') {
-    return <AddressField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} />;
+    return <AddressField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} />;
   }
   if (editType === 'location') {
-    return <LocationField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} />;
+    return <LocationField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} />;
   }
   if (editType === 'geolocation') {
-    return <GeolocationField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} />;
+    return <GeolocationField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} />;
   }
   // Everything the switch did not route, and that is not class D, edits with
   // the SAME widget the form uses (objectui#4220). One fallback branch, not a
@@ -567,6 +638,8 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
         onChange={(v: any) => onChange(v)}
         autoFocus={autoFocus}
         error={error}
+        {...aria}
+        id={controlId}
         dependentValues={dependentValues}
       />
     );
@@ -588,6 +661,7 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
       // No widget sits behind this branch to honour the #3222 slot, so the
       // refusal marking is applied to the element itself.
       aria-invalid={error ? true : undefined}
+      {...aria}
       className="w-full min-h-[44px] sm:min-h-10 px-2 py-1.5 text-sm border rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-ring"
       value={inputValue}
       onChange={(e) => onChange(e.target.value)}

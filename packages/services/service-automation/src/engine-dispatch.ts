@@ -24,9 +24,9 @@
  * `index.ts` re-exports nothing from this module.
  */
 
-import type { AutomationContext, Logger } from '@objectstack/spec/contracts';
+import type { AutomationContext, Logger, ScheduledWorkState } from '@objectstack/spec/contracts';
 import type { FlowParsed } from '@objectstack/spec/automation';
-import { resolveScheduledWorkPolicy, type ScheduledWorkPolicy } from '@objectstack/types';
+import { resolveScheduledWorkPolicy, scheduledWorkDisabledReason, type ScheduledWorkPolicy } from '@objectstack/types';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { qualifiedFlowKey, unfiledFlowKey, type FlowSlotTable } from './flow-slots.js';
 import { flowSlotRunStore } from './flow-slot-run-store.js';
@@ -123,6 +123,14 @@ export class DispatchModule {
         return typeof source === 'function' ? source() : source;
     }
 
+    /** `AutomationEngine#getScheduledWorkState`. */
+    getScheduledWorkState(): ScheduledWorkState {
+        const policy = this.readScheduledWorkPolicy();
+        if (policy.enabled) return { enabled: true };
+        const reason = scheduledWorkDisabledReason(policy);
+        return policy.hostDisabledReason === undefined ? { enabled: false, reason } : { enabled: false, reason, hostDisabled: true };
+    }
+
     /** `AutomationEngine#setFlowDispatchStore`; the method's docblock there is its contract. */
     setFlowDispatchStore(store: FlowDispatchStore): void {
         this.flowDispatchStore = store;
@@ -182,8 +190,8 @@ export class DispatchModule {
             } catch (err) {
                 this.logger().warn(
                     `[automation] flow-dispatch settle '${key}' → '${outcome}' failed against the persisted ledger — ` +
-                        `the claim stays UNSETTLED, which reads as 'not delivered': a later replay of this window is ` +
-                        `allowed through rather than refused. The store failure is in this record's meta.`,
+                        `the claim keeps the outcome it had, or stays UNSETTLED. Unless it already read 'succeeded', a later ` +
+                        `replay may run this window again. The store failure is in this record's meta.`,
                     describeThrownForLog(err),
                 );
             }
@@ -235,6 +243,29 @@ export class DispatchModule {
             outcome: rec.outcome,
             settledAt: null,
         };
+    }
+
+    /** `AutomationEngine#readDispatches`; the method's docblock there is its contract. */
+    async readDispatches(keys: readonly string[]): Promise<FlowDispatchClaim[] | null> {
+        const store = this.flowDispatchStore;
+        // Without `settle` its claims hold no outcome, and without a read nobody can ask.
+        if (store && !(store.settle && (store.readMany || store.read))) return null;
+        try {
+            if (store?.readMany) return await store.readMany(keys);
+            const claims: FlowDispatchClaim[] = [];
+            for (const key of keys) {
+                const claim = store?.read ? await store.read(key) : await this.readDispatch(key);
+                if (claim) claims.push(claim);
+            }
+            return claims;
+        } catch (err) {
+            this.logger().warn(
+                `[automation] reading ${keys.length} flow-dispatch claim(s) failed against the persisted ledger — ` +
+                    `answering that they cannot be read. The store failure is in this record's meta.`,
+                describeThrownForLog(err),
+            );
+            return null;
+        }
     }
 
     /** `AutomationEngine#missedRunLimit`; the method's docblock there is its contract. */
@@ -313,11 +344,20 @@ export function slotKeyedRunStore(store: SuspendedRunStore, flowSlots: () => Flo
             const slot = flowSlots().slot(key);
             const cut = key.lastIndexOf('/');
             const flowName = slot?.name ?? (cut >= 0 ? key.slice(cut + 1) : key);
-            const packageId = flowPackage || (slot ? slot.packageId ?? undefined : cut >= 0 ? key.slice(0, cut) : undefined);
+            // [#42773] A package's own stored flow is armed in the package-less slot while it is alone. Its run
+            // names that package, as the boot backfill would bind it: else, once a second package saves a flow
+            // of the name, the run names neither after a restart and resumes on no flow.
+            const packageId = flowPackage
+                || (slot ? slot.packageId ?? flowSlots().soleHolder(slot.name) : cut >= 0 ? key.slice(0, cut) : undefined);
             return { flowName, ...(packageId ? { flowPackage: packageId } : {}) };
         },
-        key: (flowName, flowPackage) => {
-            if (!flowPackage) return flowSlots().isShared(flowName) ? unfiledFlowKey(flowName) : flowName;
+        key: (flowName, flowPackage, flowChecksum) => {
+            if (!flowPackage) {
+                if (!flowSlots().isShared(flowName)) return flowName;
+                // [#42773] A run an older version stored with no package. The body it ran says whose it is, when
+                // exactly one of the flows is that body; else it is no flow's, never picked.
+                return (flowChecksum && flowSlots().keyOfBody(flowName, flowChecksum)) || unfiledFlowKey(flowName);
+            }
             const key = flowSlots().keyOf(flowName, flowPackage);
             if (key !== undefined) return key;
             // A row the boot backfill bound to the name's one durable holder

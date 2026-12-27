@@ -34,7 +34,12 @@ import { authIdentityObjects } from './manifest.js';
 import { createTenancyService } from './tenancy-service.js';
 import { mintScimConnectionCredential, revokeScimConnectionCredential } from './scim-connection-service.js';
 import { runDeleteIdpGroupMapping, runSetIdpGroupMapping, type IdpGroupMappingAdminDeps } from './idp-group-mapping-admin.js';
-import { createScimGroupProjection, scimGroupProjectionReason, type OrganizationBoundaryJudge } from './scim-group-projection.js';
+import {
+  createScimGroupProjection,
+  nameProjectedPermissionSets,
+  scimGroupProjectionReason,
+  type OrganizationBoundaryJudge,
+} from './scim-group-projection.js';
 import {
   IDP_GROUP_MAPPING_MATCH_PACKAGE_ID,
   refreshAllMappingMatches,
@@ -48,6 +53,7 @@ import 'better-auth/plugins';
 import 'better-auth/plugins/admin';
 import 'better-auth/plugins/organization';
 import '@better-auth/scim';
+import '@objectstack/core/egress';
 
 const BASE = 'http://localhost:3000';
 const AUTH = `${BASE}/api/v1/auth`;
@@ -249,14 +255,14 @@ function mappingIdOf(saved: Awaited<ReturnType<typeof runSetIdpGroupMapping>>): 
   return String(saved.body.data.mappingId);
 }
 
-/** The state the vendor hands `reconcileUser` for one user whose one group maps to `mappingId`. */
-function projectedState(userId: string, mappingId: string) {
+/** The state the vendor hands `reconcileUser` for one user whose one stored group, `groupId`, maps to the set `role`. */
+function projectedState(userId: string, groupId: string, role: string = SALES) {
   return {
     provisioningDomainId: CONNECTION,
     userId,
     active: true,
     sources: [],
-    grants: [{ source: { type: 'group' as const, id: 'grp', externalId: 'okta-grp-sales', displayName: 'Sales' }, role: mappingId }],
+    grants: [{ source: { type: 'group' as const, id: groupId, externalId: 'okta-grp-sales', displayName: 'Sales' }, role }],
   } as never;
 }
 
@@ -276,6 +282,20 @@ function withoutOrganization(engine: ObjectQL, object: string): never {
       return typeof value === 'function' ? value.bind(target) : value;
     },
   }) as never;
+}
+
+/** The vendor's projection records for one user: the title people read, and the stored role. */
+async function recordsOf(h: Harness, userId: string): Promise<Array<{ title: unknown; role: unknown }>> {
+  const rows = (await h.engine.find('sys_scim_projection_grant', { where: { user_id: userId } }, SYSTEM)) as Array<Record<string, unknown>>;
+  return rows.map((row) => ({ title: row.display_title, role: row.role })).sort((a, b) => String(a.role).localeCompare(String(b.role)));
+}
+
+function deleteMapping(h: Harness, mappingId: string, door: IdpGroupMappingAdminDeps = h.door) {
+  return runDeleteIdpGroupMapping(
+    door,
+    ADMIN,
+    new Request(`${AUTH}/admin/scim/delete-group-mapping`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mappingId }) }),
+  );
 }
 
 const projected = (set: string) => ({ permission_set: set, organization_id: ORG, reason: scimGroupProjectionReason(CONNECTION) });
@@ -405,8 +425,9 @@ describe('SCIM group push → mapped permission set', () => {
   it('(S1) the projection never writes a grant without an organization, whatever a mapping row holds', async () => {
     const h = await boot();
     const saved = await saveMapping(h, { connectionId: CONNECTION, groupExternalId: 'okta-grp-sales', permissionSet: SALES });
-    const mappingId = mappingIdOf(saved);
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
     const frank = await provision(h, 'frank');
+    const groupId = await pushGroup(h, { displayName: 'Sales', externalId: 'okta-grp-sales' }, []);
     const warn = vi.fn();
     const projection = createScimGroupProjection({
       getEngine: () => withoutOrganization(h.engine, 'sys_idp_group_mapping') as never,
@@ -414,7 +435,7 @@ describe('SCIM group push → mapped permission set', () => {
       warn,
     });
 
-    await projection.reconcileUser(projectedState(frank.userId, mappingId), {} as never);
+    await projection.reconcileUser(projectedState(frank.userId, groupId), {} as never);
 
     expect(await grantsOf(h, frank.userId)).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -425,23 +446,28 @@ describe('SCIM group push → mapped permission set', () => {
     const h = await boot();
     const saved = await saveMapping(h, { connectionId: CONNECTION, groupExternalId: 'okta-grp-sales', permissionSet: SALES });
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-    const mappingId = mappingIdOf(saved);
     const gina = await provision(h, 'gina');
+    const groupId = await pushGroup(h, { displayName: 'Sales', externalId: 'okta-grp-sales' }, []);
     catalogPermissions = catalogPermissions.map((p) => (p.name === SALES ? { ...p, adminScope: { businessUnits: ['*'] } } : p));
     expect(await h.judge.organizationBoundaryFailure(SALES), 'the redefined set is outside the boundary').not.toBeNull();
     const warn = vi.fn();
 
     // reconcileUser alone, as a vendor path that does not consult roles.exists first would call it.
     const projection = createScimGroupProjection({ getEngine: () => h.engine as never, boundary: async () => h.judge, warn });
-    await projection.reconcileUser(projectedState(gina.userId, mappingId), {} as never);
+    await projection.reconcileUser(projectedState(gina.userId, groupId), {} as never);
 
     expect(await grantsOf(h, gina.userId)).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toMatch(/grants nothing/);
 
     // Through the vendor as well: the push lands, and grants nothing.
-    await pushGroup(h, { displayName: 'Sales', externalId: 'okta-grp-sales' }, [gina.scimId]);
+    const res = await h.send('PATCH', `/Groups/${groupId}`, {
+      schemas: [PATCH_SCHEMA],
+      Operations: [{ op: 'add', path: 'members', value: [{ value: gina.scimId }] }],
+    });
+    expect(res.status, await res.clone().text()).toBeLessThan(300);
     expect(await grantsOf(h, gina.userId)).toEqual([]);
+    expect(await recordsOf(h, gina.userId), 'a refused grant leaves no record of one').toEqual([]);
   });
   it('(S4) a revoked credential does not count: revoke in one organization, mint in another, and the save lands in the new one', async () => {
     const h = await boot();
@@ -492,6 +518,188 @@ describe('SCIM group push → mapped permission set', () => {
     expect(error.code).toBe('VALIDATION_FAILED');
     expect(error.fields.map((f) => [f.field, f.code])).toEqual([['connectionId', 'rule_violation']]);
     expect(await h.engine.find('sys_idp_group_mapping', {}, SYSTEM)).toEqual([]);
+  });
+});
+
+// #43518: the vendor stores the slug `roles.map` answers in
+// `sys_scim_projection_grant.role`, which the record's title and the list's Role
+// column show. The slug is the permission set's name, never the mapping's id.
+describe('the projection record names the permission set it stands for', () => {
+  /** Alice in a group mapped to the sales set, pushed by the connection. */
+  async function pushed() {
+    const h = await boot();
+    const mappingId = mappingIdOf(await saveMapping(h, { connectionId: CONNECTION, groupExternalId: 'okta-grp-sales', permissionSet: SALES }));
+    const alice = await provision(h, 'alice');
+    const groupId = await pushGroup(h, { displayName: 'Sales', externalId: 'okta-grp-sales' }, [alice.scimId]);
+    return { h, mappingId, alice, groupId };
+  }
+  const NAMED = { title: `${SALES} → alice Example`, role: SALES };
+
+  it('a mapped group push stores the set\'s name, and the title reads it', async () => {
+    const { h, alice } = await pushed();
+    expect(await recordsOf(h, alice.userId)).toEqual([NAMED]);
+    expect(await grantsOf(h, alice.userId)).toEqual([projected(SALES)]);
+  });
+
+  it('deleting the mapping takes the record and the grant with it', async () => {
+    const { h, mappingId, alice } = await pushed();
+    expect((await deleteMapping(h, mappingId)).status).toBe(200);
+    expect(await recordsOf(h, alice.userId)).toEqual([]);
+    expect(await grantsOf(h, alice.userId)).toEqual([]);
+  });
+
+  it('with SCIM switched off the delete still succeeds, and the record left beside the grant still names the set', async () => {
+    const { h, mappingId, alice } = await pushed();
+    expect((await deleteMapping(h, mappingId, { ...h.door, isScimEnabled: () => false })).status).toBe(200);
+    expect(await h.engine.find('sys_idp_group_mapping', {}, SYSTEM)).toEqual([]);
+    expect(await recordsOf(h, alice.userId)).toEqual([NAMED]);
+    expect(await grantsOf(h, alice.userId)).toEqual([projected(SALES)]);
+  });
+
+  it('mapping the group to a second set adds a record and a grant that name it', async () => {
+    const { h, alice } = await pushed();
+    catalogPermissions = [...catalogPermissions, { name: 'support_reader' }];
+    expect((await saveMapping(h, { connectionId: CONNECTION, groupExternalId: 'okta-grp-sales', permissionSet: 'support_reader' })).status).toBe(200);
+    expect(await recordsOf(h, alice.userId)).toEqual([NAMED, { title: 'support_reader → alice Example', role: 'support_reader' }]);
+    expect(await grantsOf(h, alice.userId)).toEqual([projected(SALES), projected('support_reader')]);
+  });
+
+  it('two groups mapped to one set: leaving one keeps the grant, leaving both ends it', async () => {
+    const { h, alice, groupId } = await pushed();
+    await saveMapping(h, { connectionId: CONNECTION, groupDisplayName: 'Field Sales', permissionSet: SALES });
+    const second = await pushGroup(h, { displayName: 'Field Sales' }, [alice.scimId]);
+    expect(await recordsOf(h, alice.userId), 'one record per group').toEqual([NAMED, NAMED]);
+    await removeMember(h, groupId, alice.scimId);
+    expect(await recordsOf(h, alice.userId)).toEqual([NAMED]);
+    expect(await grantsOf(h, alice.userId)).toEqual([projected(SALES)]);
+    await removeMember(h, second, alice.scimId);
+    expect(await recordsOf(h, alice.userId)).toEqual([]);
+    expect(await grantsOf(h, alice.userId)).toEqual([]);
+  });
+
+  it('another connection\'s mapping of the same group and set never grants in that connection\'s organization', async () => {
+    const { h, alice, groupId } = await pushed();
+    const OTHER = 'okta-other';
+    const ORG_B = 'org_scim_30959_b';
+    await mintScimConnectionCredential(h.engine as never, SECRET, { connectionId: OTHER, organizationId: ORG_B });
+    const other = await saveMapping(h, { connectionId: OTHER, groupExternalId: 'okta-grp-sales', permissionSet: SALES });
+    expect((other.body as unknown as { data: { organizationId: string } }).data.organizationId).toBe(ORG_B);
+    const projection = createScimGroupProjection({ getEngine: () => h.engine as never, boundary: async () => h.judge, warn: vi.fn() });
+    await projection.reconcileUser(projectedState(alice.userId, groupId), {} as never);
+    expect(await grantsOf(h, alice.userId)).toEqual([projected(SALES)]);
+  });
+
+  it('one connection moved to another organization: each group grants the set in its own mapping\'s organization alone', async () => {
+    const { h, alice } = await pushed();
+    const jade = await provision(h, 'jade');
+    await pushGroup(h, { displayName: 'Field Sales' }, [jade.scimId]);
+    const ORG_B = 'org_scim_30959_b';
+    await revokeScimConnectionCredential(h.engine as never, h.credentialId);
+    await mintScimConnectionCredential(h.engine as never, SECRET, { connectionId: CONNECTION, organizationId: ORG_B });
+
+    // The save re-projects the connection's users, through the vendor.
+    const second = await saveMapping(h, { connectionId: CONNECTION, groupDisplayName: 'Field Sales', permissionSet: SALES });
+    expect((second.body as unknown as { data: { organizationId: string } }).data.organizationId).toBe(ORG_B);
+
+    expect(await grantsOf(h, alice.userId), 'the first group\'s member').toEqual([projected(SALES)]);
+    expect(await grantsOf(h, jade.userId), 'the second group\'s member').toEqual([{ ...projected(SALES), organization_id: ORG_B }]);
+  });
+
+  it('a set the group is not mapped to grants nothing, and neither does a group that is not stored', async () => {
+    const { h, groupId } = await pushed();
+    const hugo = await provision(h, 'hugo');
+    catalogPermissions = [...catalogPermissions, { name: 'support_reader' }];
+    const projection = createScimGroupProjection({ getEngine: () => h.engine as never, boundary: async () => h.judge, warn: vi.fn() });
+    await projection.reconcileUser(projectedState(hugo.userId, groupId, 'support_reader'), {} as never);
+    expect(await grantsOf(h, hugo.userId)).toEqual([]);
+    await projection.reconcileUser(projectedState(hugo.userId, 'no-such-group'), {} as never);
+    expect(await grantsOf(h, hugo.userId)).toEqual([]);
+    // CONTROL: the same call with the mapped set and the stored group grants it.
+    await projection.reconcileUser(projectedState(hugo.userId, groupId), {} as never);
+    expect(await grantsOf(h, hugo.userId)).toEqual([projected(SALES)]);
+  });
+
+  it('a mapping that may not grant answers no slug, so no record of a grant is made for it', async () => {
+    const { h, groupId } = await pushed();
+    const input = {
+      connectionId: CONNECTION,
+      provisioningDomainId: CONNECTION,
+      source: { type: 'group', id: groupId, externalId: 'okta-grp-sales', displayName: 'Sales' },
+    } as never;
+    const over = (engine: unknown) => createScimGroupProjection({ getEngine: () => engine as never, boundary: async () => h.judge, warn: vi.fn() });
+    expect(await over(withoutOrganization(h.engine, 'sys_idp_group_mapping')).roles!.map(input, {} as never)).toEqual([]);
+    // CONTROL: the same mapping with its organization answers its set.
+    expect(await over(h.engine).roles!.map(input, {} as never)).toEqual([SALES]);
+  });
+
+  it('the boot step names the set in records that hold a mapping id, changes no grant, and the next push leaves one record', async () => {
+    const { h, mappingId, alice, groupId } = await pushed();
+    const setRole = (role: string) => h.engine.update('sys_scim_projection_grant', { role }, { where: { user_id: alice.userId }, multi: true, ...SYSTEM } as never);
+    await setRole(mappingId);
+    expect(await recordsOf(h, alice.userId)).toEqual([{ title: `${mappingId} → alice Example`, role: mappingId }]);
+    const writes = observeGrantWrites(h);
+
+    expect(await nameProjectedPermissionSets(h.engine as never)).toBe(1);
+    expect(await recordsOf(h, alice.userId)).toEqual([NAMED]);
+    expect(await nameProjectedPermissionSets(h.engine as never), 'a second boot has nothing to rewrite').toBe(0);
+    expect(writes).toEqual([]);
+
+    const bella = await provision(h, 'bella');
+    const res = await h.send('PATCH', `/Groups/${groupId}`, {
+      schemas: [PATCH_SCHEMA],
+      Operations: [{ op: 'add', path: 'members', value: [{ value: bella.scimId }] }],
+    });
+    expect(res.status, await res.clone().text()).toBeLessThan(300);
+    expect(await recordsOf(h, alice.userId)).toEqual([NAMED]);
+    expect(await grantsOf(h, alice.userId)).toEqual([projected(SALES)]);
+
+    // A record whose mapping is gone holds an id nothing stored can name.
+    await setRole('gone-mapping-id');
+    expect(await nameProjectedPermissionSets(h.engine as never)).toBe(0);
+    expect((await recordsOf(h, alice.userId)).map((record) => record.role)).toEqual(['gone-mapping-id']);
+  });
+});
+
+// The vendor computes the desired slugs afresh through `roles.map` on every
+// reconcile and compares stored records by `grant_key` alone; it never hands a
+// stored `role` back. That is what lets the slug change form between versions
+// (an upgrade, a rolling deploy, a rollback) without taking a right away. This
+// pins it: a vendor release that starts reading stored slugs fails here.
+describe('a stored role no mapping knows never costs its user the grant', () => {
+  it('another member joins, the user changes, the domain is re-projected: the grant is never deleted', async () => {
+    const h = await boot();
+    await saveMapping(h, { connectionId: CONNECTION, groupExternalId: 'okta-grp-sales', permissionSet: SALES });
+    const alice = await provision(h, 'alice');
+    const bella = await provision(h, 'bella');
+    const groupId = await pushGroup(h, { displayName: 'Sales', externalId: 'okta-grp-sales' }, [alice.scimId]);
+    // The key covers the slug, so a record in another form carries another key.
+    await h.engine.update(
+      'sys_scim_projection_grant',
+      { role: 'slug-of-another-version', grant_key: 'key-of-another-version' },
+      { where: { user_id: alice.userId }, multi: true, ...SYSTEM } as never,
+    );
+    expect((await recordsOf(h, alice.userId)).map((record) => record.role)).toEqual(['slug-of-another-version']);
+    const writes = observeGrantWrites(h);
+
+    const joined = await h.send('PATCH', `/Groups/${groupId}`, {
+      schemas: [PATCH_SCHEMA],
+      Operations: [{ op: 'add', path: 'members', value: [{ value: bella.scimId }] }],
+    });
+    expect(joined.status, await joined.clone().text()).toBeLessThan(300);
+    expect(await grantsOf(h, alice.userId)).toEqual([projected(SALES)]);
+
+    const changed = await h.send('PATCH', `/Users/${alice.scimId}`, {
+      schemas: [PATCH_SCHEMA],
+      Operations: [{ op: 'replace', path: 'displayName', value: 'Alice Renamed' }],
+    });
+    expect(changed.status, await changed.clone().text()).toBe(200);
+    await h.manager.reconcileScimProjectionDomain(CONNECTION);
+
+    expect(await grantsOf(h, alice.userId)).toEqual([projected(SALES)]);
+    expect(writes, 'the one grant write is the new member\'s').toEqual([{ op: 'insert', actor: SCIM_ACTOR }]);
+    expect(await recordsOf(h, alice.userId), 'the record was replaced in this version\'s form').toEqual([
+      { title: `${SALES} → Alice Renamed`, role: SALES },
+    ]);
   });
 });
 
@@ -560,10 +768,11 @@ describe('an identity-provider group mapping never grants an agent ceiling set',
     // A row that reached the table without the save's judgment.
     await h.engine.update('sys_idp_group_mapping', { id: mappingId, permission_set: ceiling }, SYSTEM);
     const hana = await provision(h, 'hana');
+    const groupId = await pushGroup(h, { displayName: 'Sales', externalId: 'okta-grp-sales' }, []);
     const warn = vi.fn();
     const projection = createScimGroupProjection({ getEngine: () => h.engine as never, boundary: async () => h.judge, warn });
 
-    await projection.reconcileUser(projectedState(hana.userId, mappingId), {} as never);
+    await projection.reconcileUser(projectedState(hana.userId, groupId, ceiling), {} as never);
 
     expect(await grantsOf(h, hana.userId)).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -572,11 +781,12 @@ describe('an identity-provider group mapping never grants an agent ceiling set',
 
   it('positive control: the per-grant admission grants an ordinary set', async () => {
     const h = await boot();
-    const mappingId = mappingIdOf(await saveMapping(h, { connectionId: CONNECTION, groupExternalId: 'okta-grp-sales', permissionSet: SALES }));
+    mappingIdOf(await saveMapping(h, { connectionId: CONNECTION, groupExternalId: 'okta-grp-sales', permissionSet: SALES }));
     const ivan = await provision(h, 'ivan');
+    const groupId = await pushGroup(h, { displayName: 'Sales', externalId: 'okta-grp-sales' }, []);
     const projection = createScimGroupProjection({ getEngine: () => h.engine as never, boundary: async () => h.judge, warn: vi.fn() });
 
-    await projection.reconcileUser(projectedState(ivan.userId, mappingId), {} as never);
+    await projection.reconcileUser(projectedState(ivan.userId, groupId), {} as never);
 
     expect(await grantsOf(h, ivan.userId)).toEqual([projected(SALES)]);
   });
@@ -728,14 +938,8 @@ describe('a group mapping says whether it matches a current group of its source'
 });
 
 describe('auth-plugin binds the match trigger and runs the boot sweep on `kernel:ready`', () => {
-  it('after-hooks on sys_scim_group (insert, update, delete) and on sys_idp_group_mapping (insert, update), and one sweep read', async () => {
-    const registered: Array<{ event: string; options: any }> = [];
-    const swept: string[] = [];
-    const engine = {
-      registerHook: (event: string, _handler: unknown, options: any) => { registered.push({ event, options }); },
-      getSchema: (name: string) => (name === 'sys_idp_group_mapping' ? { name } : undefined),
-      find: async (object: string) => { swept.push(object); return []; },
-    };
+  /** Start the plugin over `engine` and run its `kernel:ready` work. */
+  async function runKernelReady(engine: unknown): Promise<void> {
     const ready: Array<() => Promise<void>> = [];
     const ctx = {
       registerService: vi.fn(),
@@ -756,6 +960,17 @@ describe('auth-plugin binds the match trigger and runs the boot sweep on `kernel
     for (const handler of ready) {
       try { await handler(); } catch { /* other kernel:ready work needs services this double does not offer */ }
     }
+  }
+
+  it('after-hooks on sys_scim_group (insert, update, delete) and on sys_idp_group_mapping (insert, update), and one sweep read', async () => {
+    const registered: Array<{ event: string; options: any }> = [];
+    const swept: string[] = [];
+    const engine = {
+      registerHook: (event: string, _handler: unknown, options: any) => { registered.push({ event, options }); },
+      getSchema: (name: string) => (name === 'sys_idp_group_mapping' ? { name } : undefined),
+      find: async (object: string) => { swept.push(object); return []; },
+    };
+    await runKernelReady(engine);
 
     expect(
       registered
@@ -769,5 +984,18 @@ describe('auth-plugin binds the match trigger and runs the boot sweep on `kernel
       ['afterUpdate', 'sys_idp_group_mapping'],
     ]);
     expect(swept.filter((o) => o === 'sys_idp_group_mapping'), 'the boot sweep read the mappings once').toEqual(['sys_idp_group_mapping']);
+  });
+
+  it('the boot names the permission set in projection records that hold a mapping id', async () => {
+    const h = await boot();
+    const mappingId = mappingIdOf(await saveMapping(h, { connectionId: CONNECTION, groupExternalId: 'okta-grp-sales', permissionSet: SALES }));
+    const alice = await provision(h, 'alice');
+    await pushGroup(h, { displayName: 'Sales', externalId: 'okta-grp-sales' }, [alice.scimId]);
+    await h.engine.update('sys_scim_projection_grant', { role: mappingId }, { where: { user_id: alice.userId }, multi: true, ...SYSTEM } as never);
+
+    await runKernelReady(h.engine);
+
+    expect(await recordsOf(h, alice.userId)).toEqual([{ title: `${SALES} → alice Example`, role: SALES }]);
+    expect(await grantsOf(h, alice.userId)).toEqual([projected(SALES)]);
   });
 });

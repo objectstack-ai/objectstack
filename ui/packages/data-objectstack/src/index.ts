@@ -7,7 +7,7 @@
  */
 
 import { ObjectStackClient, type QueryOptions as ObjectStackQueryOptions } from '@objectstack/client';
-import type { DroppedFieldsEvent, EngineAggregateOptions } from '@objectstack/spec/data';
+import type { DroppedFieldsEvent, EngineAggregateOptions, QueryAST } from '@objectstack/spec/data';
 import type { Dataset } from '@objectstack/spec/ui';
 // objectui#11013 — a VALUE import: the keys `listViews` carries off a stored
 // ViewItem record are the spec's own record of the console's round-trip keys,
@@ -38,7 +38,7 @@ import { isFilterAST, parseFilterAST } from '@objectstack/spec/browser-safe';
 // and `ValueDataSource` read these same two functions, so the rule-entry form
 // below cannot judge a different set than the `$` dialect beside it.
 import { isRefusedTextComparand, textComparandRefusalReason } from '@objectstack/spec/browser-safe';
-import type { ApiError, BatchUpdateResponse, ValidateDataIssue } from '@objectstack/spec/api';
+import type { BatchUpdateResponse, ValidateDataIssue } from '@objectstack/spec/api';
 import { DATASET_QUERY_BATCH_MAX_QUERIES } from '@objectstack/spec/browser-safe';
 // #40029: both helpers are zod-free and served by the browser-safe entry, so
 // this first-load reader no longer pulls the kernel and system barrels.
@@ -67,7 +67,10 @@ import type {
   DeleteViewResult,
   ViewHomeDeleteOutcome,
   BatchTransactionOperation,
+  BatchTransactionOptions,
   BulkWriteResult,
+  RecordUpdate,
+  RecordUpdateOutcome,
   BulkWriteRowError,
   DataSourceMutationEvent,
   QueryParams,
@@ -96,17 +99,33 @@ import {
   emulateBatchTransaction,
   normalizeSchemaReferenceKeys,
   isApiAccessDeniedError,
+  declaredUserMessage,
+  captureUpdateUndoVersions,
   type DatasetDrillRange,
+  newRepeatableSave,
+  SaveNotConfirmedError,
+  isSaveNotConfirmed,
+  isSaveAlreadyStored,
 } from '@object-ui/core';
 import { MetadataCache } from './cache/MetadataCache';
 import { AppBundleStore, indexAppBundle, type AppBundleAnswer, type AppBundlePeek } from './app-bundle';
 import { MetadataClient } from './metadata-client';
+import { HeldListReadStore } from './heldListReads';
 // #40029: the api answer schemas, loaded with `import()` where an answer is judged.
 type SpecApiSchemas = typeof import('./specApiSchemas.js');
 const loadSpecApiSchemas = (): Promise<SpecApiSchemas> => import('./specApiSchemas.js');
 import { authoredPublished, type AuthoredLayers } from './authored-layers';
 import { formatMetadataError } from './metadata-error';
-import { getSharedDiscovery } from './sharedDiscovery';
+import { dropSharedDiscovery, getSharedDiscovery } from './sharedDiscovery';
+import { namesRecordsOnly, sendRepeatableSave } from './repeatableSave';
+import {
+  ENVIRONMENT_START_BUDGET_MS,
+  isResendableRead,
+  signalOf,
+  startingAnswerOf,
+  waitFor,
+  type StartingAnswer,
+} from './startingEnvironment';
 import { authoredBuffer } from './authored-layers';
 import {
   ObjectStackError,
@@ -125,6 +144,8 @@ import {
 import { readErrorEnvelope } from './error-envelope';
 import { createObjectStackUploadAdapter } from './upload-adapter';
 import { recordPageNamedObjects, writeStalesRecordPage } from './recordPageStaleness';
+import { longListReadBody, tooLongForAddress } from './find-request';
+import { sendRecordUpdates, sendRecordUpdatesOneByOne, type UpdateMany } from './recordUpdates';
 
 /**
  * Map human-readable filter operator names produced by SDUI view configs
@@ -1028,6 +1049,9 @@ export {
   // (#25921); tests import it from `sharedDiscovery` directly.
 } from './sharedDiscovery';
 
+// objectstack#43217 — the console's boot waits for its environment as long.
+export { ENVIRONMENT_START_BUDGET_MS } from './startingEnvironment';
+
 /**
  * Read the cross-object atomic-batch capability from a `discovery` document
  * (objectstack-ai/objectstack#3298 / objectui #2693). The server advertises it hierarchically
@@ -1050,12 +1074,17 @@ export {
 export function readTransactionalBatchCapability(
   discovery: unknown,
 ): boolean | undefined {
+  return readDeclaredCapability(discovery, 'transactionalBatch');
+}
+
+/** One `capabilities` entry of a discovery document, in either of its two forms. */
+function readDeclaredCapability(discovery: unknown, name: string): boolean | undefined {
   const caps = (discovery as { capabilities?: unknown } | null | undefined)?.capabilities;
   if (!caps || typeof caps !== 'object') return undefined;
-  const value = (caps as Record<string, unknown>).transactionalBatch;
-  // Flat form: `{ transactionalBatch: true }`.
+  const value = (caps as Record<string, unknown>)[name];
+  // Flat form: `{ <name>: true }`.
   if (typeof value === 'boolean') return value;
-  // Hierarchical form: `{ transactionalBatch: { enabled: true } }`.
+  // Hierarchical form: `{ <name>: { enabled: true } }`.
   if (
     value &&
     typeof value === 'object' &&
@@ -1416,7 +1445,9 @@ export class AnalyticsUnauthenticatedError extends Error {
  *
  * `serverMessage` is kept for diagnostics only. The producer deliberately
  * names the object and nothing else, but it is still platform prose, not text
- * addressed to the end user.
+ * addressed to the end user. `userMessage` is: a refusal the producer marked
+ * with a sentence for the person (a query over a field they may not see says
+ * to remove it) carries that sentence, and a renderer shows it.
  */
 export class AnalyticsForbiddenError extends Error {
   readonly code = 'PERMISSION_DENIED';
@@ -1425,9 +1456,14 @@ export class AnalyticsForbiddenError extends Error {
   readonly serverCode?: string;
   /** The server's own message, verbatim (diagnostics only). */
   readonly serverMessage?: string;
+  /**
+   * The refusal's producer-marked user-facing text (`userMessage`, ADR-0112),
+   * verbatim and already in the request's language, when it carried one.
+   */
+  readonly userMessage?: string;
   /** The dataset the refused query asked for, when it named one. */
   readonly datasetName?: string;
-  constructor(opts: { serverCode?: string; serverMessage?: string; datasetName?: string } = {}) {
+  constructor(opts: { serverCode?: string; serverMessage?: string; userMessage?: string; datasetName?: string } = {}) {
     super(
       `Analytics query refused: this user may not read the data behind ` +
       `${opts.datasetName ? `dataset "${opts.datasetName}"` : 'this dataset'}.` +
@@ -1436,6 +1472,7 @@ export class AnalyticsForbiddenError extends Error {
     this.name = 'AnalyticsForbiddenError';
     this.serverCode = opts.serverCode;
     this.serverMessage = opts.serverMessage;
+    this.userMessage = opts.userMessage;
     this.datasetName = opts.datasetName;
   }
 }
@@ -1480,12 +1517,12 @@ export class AnalyticsForbiddenError extends Error {
  * the headline came from a status two conditions share while the quote came
  * from the one that had actually happened.
  */
-function readAnalyticsErrorEnvelope(body: unknown): { code?: string; message?: string } {
+function readAnalyticsErrorEnvelope(body: unknown): { code?: string; message?: string; userMessage?: string } {
   if (!body || typeof body !== 'object') return {};
-  const flat = body as { code?: unknown; message?: unknown; error?: unknown };
+  const flat = body as { code?: unknown; message?: unknown; userMessage?: unknown; error?: unknown };
   const wrapped =
     flat.error && typeof flat.error === 'object'
-      ? (flat.error as { code?: unknown; message?: unknown })
+      ? (flat.error as { code?: unknown; message?: unknown; userMessage?: unknown })
       : undefined;
   const source = wrapped ?? flat;
   const code = typeof source.code === 'string' && source.code.length > 0 ? source.code : undefined;
@@ -1498,7 +1535,10 @@ function readAnalyticsErrorEnvelope(body: unknown): { code?: string; message?: s
     typeof source.message === 'string' && source.message.length > 0 ? source.message
     : typeof flat.error === 'string' && flat.error.length > 0 ? flat.error
     : undefined;
-  return { code, message };
+  // Presence is the marking: a blank or non-string value is no marking.
+  const userMessage =
+    typeof source.userMessage === 'string' && source.userMessage.trim() ? source.userMessage : undefined;
+  return { code, message, userMessage };
 }
 
 /**
@@ -1642,7 +1682,7 @@ function datasetQueryRefusal({ status, statusText, body: errBody, dataset, surfa
   dataset: Record<string, unknown> | string;
   surface: string;
 }): Error {
-  const { code: serverCode, message: serverMessage } = readAnalyticsErrorEnvelope(errBody);
+  const { code: serverCode, message: serverMessage, userMessage } = readAnalyticsErrorEnvelope(errBody);
   // The generic branch's tail, and ONLY the generic branch's: it falls back
   // to the raw body so an unclassifiable failure still shows an operator
   // something the server actually sent. Every classified branch below
@@ -1720,6 +1760,7 @@ function datasetQueryRefusal({ status, statusText, body: errBody, dataset, surfa
     return new AnalyticsForbiddenError({
       serverCode,
       serverMessage,
+      userMessage,
       datasetName: requestedDatasetName,
     });
   }
@@ -2061,47 +2102,6 @@ export function isConcurrentUpdateError(error: unknown): error is ConcurrentUpda
 }
 
 /**
- * The one declared key this boundary carries, anchored to the contract rather
- * than to a string literal: `ApiError` is `z.input<typeof ApiErrorSchema>` in
- * `@objectstack/spec`, so a rename there fails this file at compile time
- * instead of silently going quiet. The same anchor `@object-ui/react`'s
- * reader uses.
- */
-type MarkedRefusal = Pick<ApiError, 'userMessage'>;
-
-/**
- * Lift the producer's user-facing marking off a client error.
- *
- * `userMessage` (`ApiErrorSchema.userMessage`, objectstack `79c46da90`) is the opt-in
- * channel an application author sets at throw time to say "this text is for
- * the end user". The contract states it **status-agnostic** — not a 403
- * special case, any refusal status may carry it — so this read is
- * deliberately gated on neither a status nor a code.
- *
- * Read from the same two places, under the same declared key, as the shared
- * reader `declaredUserMessage` in `@object-ui/react`: the error itself
- * (`@objectstack/client` lifts a marked body onto `err.userMessage`, from
- * either wire dialect) and `details`, which the client falls back to the WHOLE
- * response body — the identical pair the `fields[]` read below uses. The
- * predicate (non-empty after trimming, returned untrimmed) matches that reader
- * exactly, so a marking that survives this boundary is one the surface accepts.
- *
- * Deliberately not imported from `@object-ui/react`: that package depends on
- * THIS one, so the symbol cannot travel in this direction. The key is anchored
- * to the contract type rather than to either copy of the predicate.
- */
-function liftUserMessage(
-  e: Record<string, unknown>,
-  details: Record<string, unknown>,
-): MarkedRefusal['userMessage'] | null {
-  if (typeof e.userMessage === 'string' && e.userMessage.trim()) return e.userMessage;
-  if (typeof details.userMessage === 'string' && details.userMessage.trim()) {
-    return details.userMessage;
-  }
-  return null;
-}
-
-/**
  * Convert any error thrown by the upstream client into a typed error when we
  * recognise its shape. Returns the original error untouched otherwise, so
  * callers can simply `throw normaliseClientError(err)` from their catch blocks.
@@ -2113,7 +2113,7 @@ function liftUserMessage(
  *     instead of showing one undirected toast.
  *
  * Both re-wraps preserve the producer's `userMessage` marking (see
- * {@link liftUserMessage}). Re-wrapping used to drop it, which made the
+ * {@link declaredUserMessage}). Re-wrapping used to drop it, which made the
  * marking unreadable at every surface downstream of this boundary — nothing
  * threw, the typed error was otherwise correct, and the user simply got a
  * generic string.
@@ -2127,7 +2127,7 @@ export function normaliseClientError(error: unknown): unknown {
   const details = (e.details ?? {}) as Record<string, unknown>;
   // Status-agnostic on purpose: lifted before either branch decides a shape,
   // so a 400 and a 409 carry the marking identically.
-  const userMessage = liftUserMessage(e, details);
+  const userMessage = declaredUserMessage(error);
 
   if (e.code === 'VALIDATION_FAILED' || e.name === 'ValidationError') {
     const rawFields = Array.isArray(details.fields)
@@ -2330,6 +2330,16 @@ export interface BatchProgressEvent {
  * Event listener type for connection state changes
  */
 export type ConnectionStateListener = (event: ConnectionStateEvent) => void;
+
+/**
+ * Why the connection state is `error` when the environment did not start in
+ * time (objectstack#43217): it answered every try of a read "still starting"
+ * until the read's budget was spent.
+ */
+export interface EnvironmentStartFailure {
+  /** The error code of the last answer, when the server named one. */
+  code?: string;
+}
 
 /**
  * Event listener type for batch operation progress
@@ -3093,9 +3103,9 @@ function sameWireValue(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Read a single-record write answer's `warnings` — the advisory validation-rule
- * hits the spec declares on `CreateDataResponseSchema` /
- * `UpdateDataResponseSchema` (objectui#12107).
+ * Read a write answer's `warnings` — the advisory validation-rule hits the spec
+ * declares on `CreateDataResponseSchema` / `UpdateDataResponseSchema`
+ * (objectui#12107), and on a cross-object batch's answer.
  *
  * Each entry is PARSED through the spec's `ValidateDataIssueSchema`, never
  * asserted into it: an entry the schema refuses is not shown, because what the
@@ -3124,8 +3134,9 @@ async function readWriteWarnings(result: unknown): Promise<ValidateDataIssue[]> 
 }
 
 /**
- * Read a single-record write answer's `notice` — the message a hook set for
- * the requester (objectstack-ai/objectstack#28000). The spec declares it a
+ * Read a write answer's `notice` — the message a hook set for the requester
+ * (objectstack-ai/objectstack#28000), off a single-record answer or off one
+ * entry of a cross-object batch's `notices`. The spec declares it a
  * non-empty string; anything else, the key's absence included, answers
  * `undefined`, so an answer from a runtime that predates it adds nothing.
  */
@@ -3610,10 +3621,12 @@ function refuseUnsentUploadOptions(
   );
 }
 
-/** The message of a rejection, after the client error is normalised. */
-function rowErrorMessage(err: unknown): string {
+/** One row's rejection, after the client error is normalised, as its entry in a bulk result. */
+function rowErrorFrom(id: string, err: unknown): BulkWriteRowError {
   const normalised = normaliseClientError(err);
-  return normalised instanceof Error ? normalised.message : String(normalised);
+  const error = normalised instanceof Error ? normalised.message : String(normalised);
+  const userMessage = declaredUserMessage(normalised);
+  return userMessage === null ? { id, error } : { id, error, userMessage };
 }
 
 /**
@@ -3635,6 +3648,12 @@ function rowErrorMessage(err: unknown): string {
  * no `errors[]` — `deleteMany`'s "matched, and not removed" outcome — gets a
  * generic reason naming the verb.
  *
+ * `error` keeps the server's whole message. When a reason also carries words
+ * marked for the end user (`errors[].userMessage`), the entry's `userMessage`
+ * holds them; of several reasons, an unmarked one reads as its message there.
+ *
+ * An updated row carries its record, whose version goes into `versions`.
+ *
  * Shapes other than the response object keep their historical reading: a
  * bare array is a count of rows written, and no body (`deleteMany` used to
  * answer `void`) means every requested row was written.
@@ -3648,8 +3667,9 @@ function bulkWriteResultFrom(
   if (!res || typeof res !== 'object') return { succeeded: requested.length, errors: [] };
   const body = res as Partial<BatchUpdateResponse>;
   const errors: BulkWriteRowError[] = [];
+  const versions = new Map<string, string>();
   for (const row of Array.isArray(body.results) ? body.results : []) {
-    if (!row || row.success !== false) continue;
+    if (!row) continue;
     const id =
       typeof row.index === 'number' && requested[row.index] !== undefined
         ? requested[row.index]
@@ -3657,14 +3677,34 @@ function bulkWriteResultFrom(
           ? row.id
           : undefined;
     if (id === undefined) continue;
-    const reasons = (row.errors ?? [])
-      .map((e) => e?.message)
-      .filter((m): m is string => typeof m === 'string' && m.trim() !== '');
-    errors.push({ id, error: reasons.length > 0 ? reasons.join('; ') : `Record was not ${verb}` });
+    if (row.success !== false) {
+      if (verb === 'updated') keepVersion(versions, id, row.data);
+      continue;
+    }
+    const text = (m: unknown): m is string => typeof m === 'string' && m.trim() !== '';
+    const refusals = row.errors ?? [];
+    const reasons = refusals.map((e) => e?.message).filter(text);
+    const error = reasons.length > 0 ? reasons.join('; ') : `Record was not ${verb}`;
+    errors.push(
+      refusals.some((e) => declaredUserMessage(e) !== null)
+        ? { id, error, userMessage: refusals.map((e) => declaredUserMessage(e) ?? e?.message).filter(text).join('; ') }
+        : { id, error },
+    );
   }
   const succeeded =
     typeof body.succeeded === 'number' ? body.succeeded : requested.length - errors.length;
-  return { succeeded, errors };
+  return { succeeded, errors, ...versionsMember(versions) };
+}
+
+/** Note the version a write left a record at, where its answer carries one. */
+function keepVersion(versions: Map<string, string>, id: string, record: unknown): void {
+  const { version } = captureUpdateUndoVersions(undefined, record);
+  if (version) versions.set(id, version);
+}
+
+/** `versions` as a {@link BulkWriteResult} member, left out when none is known. */
+function versionsMember(versions: ReadonlyMap<string, string>): Pick<BulkWriteResult, 'versions'> {
+  return versions.size > 0 ? { versions: Object.fromEntries(versions) } : {};
 }
 
 /**
@@ -3716,6 +3756,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   private maxReconnectAttempts: number;
   private reconnectDelay: number;
   private reconnectAttempts: number = 0;
+  /** Reads waiting to be sent again while the environment starts ({@link sendRequest}). */
+  private readsWaitingForStart = 0;
+  /** Set once a read's wait for the environment ran out ({@link getEnvironmentStartFailure}). */
+  private environmentStartFailure: EnvironmentStartFailure | undefined;
   private baseUrl: string;
   private token?: string;
   /** One "analytics capability is missing" console line per adapter, not per widget. */
@@ -3761,6 +3805,14 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   private recordPageReadsOnTheWire = new Set<Promise<unknown>>();
   private prefetchedRecordPages = new Map<string, Promise<RecordPagePayload | null>>();
   private recordPageNames = new Map<string, readonly string[]>();
+  /**
+   * objectstack#43826 — the last few list answers, shown at once on a return
+   * to the list while its read is out. Each write settles there first
+   * ({@link emitMutation}); the rules live in `./heldListReads`. A write also
+   * ends the sharing of the list reads on the wire: a list opened after a save
+   * must not join, and then hold, an answer asked before it.
+   */
+  readonly heldListReads = new HeldListReadStore(stableStringify, () => this.inflightFinds.clear());
   // objectstack#27626 — `getRecordFieldAccess` asks, keyed by resource + id.
   // One record open asked the same projection four times in the same
   // millisecond (`record:details`, `record:highlights`, the form and the
@@ -3795,6 +3847,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   // possible; dropping it there would turn "saves, less safe" into "no save
   // path" on older backends (#2679 compatibility constraint).
   private atomicBatchCapability: boolean | undefined;
+  // Whether the server stores one save per key (`capabilities.idempotentBatch`,
+  // objectstack#44545). Only then does batchTransaction repeat a save by itself:
+  // any other server ignores the key and would store the save twice.
+  private idempotentBatchCapability = false;
   // Subscribers registered via onMutation(). Emitted after each successful
   // create/update/delete so data-bound views (ListView, ObjectView, kanban,
   // calendar) auto-refresh — the interface ListView relies on to reflect
@@ -3854,11 +3910,11 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // server answered" (a Response, whatever its status) can be told apart
     // from "no HTTP answer at all" (the fetch rejected), so the connection
     // state follows the requests the host already makes; see
-    // `observeServerAnswer`.
+    // `observeServerAnswer`. It is also where a read is sent again while the
+    // environment starts; see `sendRequest`.
     const transport = config.fetch || globalThis.fetch.bind(globalThis);
     this.uploadTransport = transport;
-    this.fetchImpl = (input, init) =>
-      this.observeServerAnswer(() => transport(input, init), init);
+    this.fetchImpl = (input, init) => this.sendRequest(transport, input, init);
     // objectstack-ai/objectstack#27774 — one origin for the client and for every
     // raw read below; the client joins `/api/v1/...` onto its base as given.
     const baseUrl = serverOriginOf(config.baseUrl);
@@ -3935,42 +3991,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    */
   private async attemptConnect(): Promise<void> {
     try {
-      // Use the module-level discovery cache so multiple adapter instances
-      // (or React StrictMode double-mounts) at the same baseUrl share a
-      // single network round trip. We inject the result into the client's
-      // private `discoveryInfo` field to avoid client.connect() re-fetching.
-      const baseUrl = this.baseUrl;
-      const discoveryUrl = `${baseUrl}/api/v1/discovery`;
-
-      const data = await getSharedDiscovery(baseUrl, async () => {
-        const res = await this.fetchImpl(discoveryUrl, {
-          method: 'GET',
-          headers: this.token
-            ? { Authorization: `Bearer ${this.token}` }
-            : undefined,
-        });
-        if (!res.ok) {
-          // The server answered: its status rides on the error, so the
-          // ConnectionError below carries the server's status rather than
-          // none (objectstack#29916).
-          throw Object.assign(new Error(`discovery ${res.status} ${res.statusText}`), {
-            status: res.status,
-          });
-        }
-        const body = await res.json();
-        return body && typeof body.success === 'boolean' && 'data' in body
-          ? body.data
-          : body;
-      });
-
-      // Prime the underlying client's cached discovery so capability/route
-      // helpers continue to work without a redundant fetch.
-      (this.client as unknown as { discoveryInfo?: unknown }).discoveryInfo = data;
-
-      // Record the declared cross-object atomic-batch capability (objectstack-ai/objectstack#3298) so
-      // batchTransaction can decide declaratively at call time whether it may
-      // trust server atomicity instead of runtime-probing 404/405/501.
-      this.atomicBatchCapability = readTransactionalBatchCapability(data);
+      await this.readDiscovery();
 
       this.connected = true;
       this.reconnectAttempts = 0;
@@ -3997,6 +4018,47 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         throw connectionError;
       }
     }
+  }
+
+  /** Read what the server declares, and keep what batchTransaction decides by. */
+  private async readDiscovery(): Promise<void> {
+    // Use the module-level discovery cache so multiple adapter instances
+    // (or React StrictMode double-mounts) at the same baseUrl share a
+    // single network round trip. We inject the result into the client's
+    // private `discoveryInfo` field to avoid client.connect() re-fetching.
+    const baseUrl = this.baseUrl;
+    const discoveryUrl = `${baseUrl}/api/v1/discovery`;
+
+    const data = await getSharedDiscovery(baseUrl, async () => {
+      const res = await this.fetchImpl(discoveryUrl, {
+        method: 'GET',
+        headers: this.token
+          ? { Authorization: `Bearer ${this.token}` }
+          : undefined,
+      });
+      if (!res.ok) {
+        // The server answered: its status rides on the error, so the
+        // ConnectionError below carries the server's status rather than
+        // none (objectstack#29916).
+        throw Object.assign(new Error(`discovery ${res.status} ${res.statusText}`), {
+          status: res.status,
+        });
+      }
+      const body = await res.json();
+      return body && typeof body.success === 'boolean' && 'data' in body
+        ? body.data
+        : body;
+    });
+
+    // Prime the underlying client's cached discovery so capability/route
+    // helpers continue to work without a redundant fetch.
+    (this.client as unknown as { discoveryInfo?: unknown }).discoveryInfo = data;
+
+    // Record the declared cross-object atomic-batch capability (objectstack-ai/objectstack#3298) so
+    // batchTransaction can decide declaratively at call time whether it may
+    // trust server atomicity instead of runtime-probing 404/405/501.
+    this.atomicBatchCapability = readTransactionalBatchCapability(data);
+    this.idempotentBatchCapability = readDeclaredCapability(data, 'idempotentBatch') === true;
   }
 
   /**
@@ -4083,6 +4145,108 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
+   * Send one request, and send a READ again while the environment starts
+   * (objectstack#43217). An environment that is still starting answers a
+   * declared 503 (`./startingEnvironment.ts`): nothing was executed, ask again
+   * after so many seconds. The adapter does that for the caller, who sees one
+   * request that took longer, and the connection state reads `waking`
+   * meanwhile. No try starts past {@link ENVIRONMENT_START_BUDGET_MS}; the last
+   * answer then reaches the caller and the state moves to `error`, with
+   * {@link getEnvironmentStartFailure} naming it.
+   *
+   * A read is a `GET`, or one of the listed `POST` routes that only read
+   * ({@link isResendableRead}). A write is never sent again: its 503 goes to the
+   * caller, whose form says the save was not executed. With
+   * `autoReconnect: false` nothing is resent, and before the first successful
+   * {@link connect} its discovery read has its own retries.
+   *
+   * Public for a host whose own requests go to the same server past this
+   * adapter (the console's metadata clients, objectstack#44285): `transport` is
+   * the host's authenticated fetch, called with `input` and `init` as given. It
+   * brings its own headers; the adapter adds none. Before the first successful
+   * {@link connect} a host's request is sent once, a read too, and moves no
+   * state.
+   */
+  async sendRequest(
+    transport: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response> {
+    const send = () => this.observeServerAnswer(() => transport(input, init), init);
+    if (!this.connected || !this.autoReconnect || !isResendableRead(input, init)) return (await send()).response;
+
+    const startedAt = Date.now();
+    let waiting = false;
+    try {
+      for (;;) {
+        const { response, starting } = await send();
+        if (!starting) return response;
+        if (Date.now() - startedAt + starting.retryAfterMs >= ENVIRONMENT_START_BUDGET_MS) {
+          this.noteEnvironmentStartFailed(starting.code);
+          return response;
+        }
+        if (!waiting) {
+          waiting = true;
+          this.readsWaitingForStart++;
+        }
+        // A spent budget stands until something else is answered or the host
+        // asks again (`retryEnvironment`): the console's polling reads would
+        // otherwise take the failure away every few seconds.
+        if (!this.environmentStartFailure && this.connectionState !== 'waking') {
+          this.setConnectionState('waking');
+        }
+        await waitFor(starting.retryAfterMs, signalOf(input, init));
+      }
+    } finally {
+      if (waiting) {
+        this.readsWaitingForStart--;
+        if (this.readsWaitingForStart === 0 && this.connectionState === 'waking') {
+          this.setConnectionState('connected');
+        }
+      }
+    }
+  }
+
+  /** A read's wait for the environment ran out. */
+  private noteEnvironmentStartFailed(code: string | undefined): void {
+    if (this.environmentStartFailure) return;
+    this.environmentStartFailure = code ? { code } : {};
+    this.setConnectionState(
+      'error',
+      new ConnectionError('the environment is still starting', undefined, code ? { code } : undefined, 503),
+    );
+  }
+
+  /**
+   * Why the state is `error`, when it is because the environment did not start
+   * within a read's budget; `undefined` for every other state and error.
+   */
+  getEnvironmentStartFailure(): EnvironmentStartFailure | undefined {
+    return this.connectionState === 'error' ? this.environmentStartFailure : undefined;
+  }
+
+  /**
+   * Ask the environment again after {@link getEnvironmentStartFailure}: one
+   * discovery read with a fresh budget. Resolves `true` once the server
+   * answers it with anything but "still starting", and `false` when that budget
+   * is spent too or nothing answers. The caller then reads its data again.
+   */
+  async retryEnvironment(): Promise<boolean> {
+    this.environmentStartFailure = undefined;
+    this.setConnectionState('waking');
+    try {
+      const response = await this.fetchImpl(`${this.baseUrl}/api/v1/discovery`, {
+        method: 'GET',
+        headers: this.getAuthHeaders(),
+      });
+      return (await startingAnswerOf(response)) === undefined;
+    } catch {
+      // Unanswered: `noteServerUnanswered` has moved the state.
+      return false;
+    }
+  }
+
+  /**
    * Run one request through the adapter's fetch and let its outcome move the
    * connection state (objectui#12295). Before the first successful
    * {@link connect} this records nothing: `connect()` owns the state until
@@ -4090,7 +4254,9 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    *
    * - **Answered** — the fetch resolved with a Response, whatever its status.
    *   A 4xx or 5xx is an answer: the server is reachable, so it counts the
-   *   same as a 200 and ends any outage.
+   *   same as a 200 and ends any outage. The one exception is the declared
+   *   "still starting" answer (`starting` in the result): with `autoReconnect`
+   *   it leaves the state to {@link sendRequest}.
    * - **Not answered** — the fetch rejected: no HTTP answer at all (refused,
    *   reset, DNS, an offline browser). A rejection the caller asked for by
    *   aborting is not evidence about the server and records nothing.
@@ -4100,7 +4266,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   private async observeServerAnswer(
     send: () => Promise<Response>,
     init?: RequestInit,
-  ): Promise<Response> {
+  ): Promise<{ response: Response; starting?: StartingAnswer }> {
     let response: Response;
     try {
       response = await send();
@@ -4108,14 +4274,19 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       if (!isCallerAbort(error, init)) this.noteServerUnanswered(error);
       throw error;
     }
-    this.noteServerAnswered();
-    return response;
+    const starting = response.status === 503 ? await startingAnswerOf(response) : undefined;
+    if (!starting || !this.autoReconnect) this.noteServerAnswered();
+    return { response, starting };
   }
 
   /** An answered request after the first connect: the server is reachable. */
   private noteServerAnswered(): void {
     if (!this.connected) return;
     this.reconnectAttempts = 0;
+    this.environmentStartFailure = undefined;
+    // While reads still wait for the environment the state says so: a route
+    // that answers without it (a sign-in read) does not end their wait.
+    if (this.readsWaitingForStart > 0 && this.connectionState === 'waking') return;
     if (this.connectionState !== 'connected') this.setConnectionState('connected');
   }
 
@@ -4193,13 +4364,25 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         // and the server skips the `count(*)` it otherwise runs beside every
         // paged read. Only an explicit `false` routes here — an absent
         // `$count` already gets the total, and `true` asks for nothing more.
-        const result = await this.rawFindWithPopulate(resource, params);
+        const result = await this.rawFindWithPopulate(resource, params).catch((err: unknown) => {
+          // A definition read before a field was removed can still name it
+          // among the related fields, and the door then refuses the whole
+          // list. Whole records name no field, so they are asked for instead.
+          // A refusal about anything else is answered again, by that read.
+          const { code, details } = (err ?? {}) as { code?: unknown; details?: { code?: unknown } };
+          if (!params?.$expandFields || (code ?? details?.code) !== 'INVALID_FIELD') throw err;
+          const { $expandFields: _refused, ...whole } = params;
+          return this.rawFindWithPopulate(resource, whole);
+        });
         return this.normalizeQueryResult(result, params);
       }
 
       const queryOptions = this.convertQueryParams(params);
+      const longRead = this.longListRead(params);
       try {
-        const result: unknown = await this.client.data.find<T>(resource, queryOptions);
+        const result: unknown = longRead
+          ? await this.client.data.query<T>(resource, longRead)
+          : await this.client.data.find<T>(resource, queryOptions);
         return this.normalizeQueryResult(result, params);
       } catch (err) {
         // An `enable`-block denial is NOT a missing collection. The object
@@ -4326,6 +4509,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       };
       err.status = res.status;
       err.code = envelope.code;
+      Object.assign(err, envelope.retry);
       throw err;
     }
 
@@ -4431,6 +4615,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    */
   private emitMutation(event: DataSourceMutationEvent<T>): void {
     this.dropInflightReads(event.resource);
+    this.heldListReads.wrote(event);
     if (this.mutationHoldDepth > 0) {
       // Inside a `batchMutationEvents` scope (objectui#13442): hold the event
       // instead of delivering it. The write itself has already happened.
@@ -4484,13 +4669,15 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
 
   /** Hand one event to every mutation subscriber, each isolated. */
   private deliverMutation(event: DataSourceMutationEvent<T>): void {
-    for (const listener of this.mutationListeners) {
-      try {
-        listener(event);
-      } catch (err) {
-        console.warn('ObjectStackAdapter: mutation listener error', err);
+    this.heldListReads.announce(event, () => {
+      for (const listener of this.mutationListeners) {
+        try {
+          listener(event);
+        } catch (err) {
+          console.warn('ObjectStackAdapter: mutation listener error', err);
+        }
       }
-    }
+    });
   }
 
   /**
@@ -4688,6 +4875,66 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         droppedFields: [live],
       });
     }
+  }
+
+  /**
+   * The same batch answer's `notices` (objectstack-ai/objectstack#45421) and
+   * `warnings` (objectstack-ai/objectstack#45523): what a hook on an operation's
+   * write told the person who saves, and the advisory validation-rule hits of
+   * its record, each tagged with the `index` of its operation. They become the
+   * event a single write's do, naming its record (a create's from the echo), so
+   * the save surface that claims its write shows them on that write's one toast.
+   *
+   * A hook or a rule on the lines of a document runs for every line saved, so a
+   * sentence several records of one object share is said once, and the warnings
+   * of one object's records go out on one event, the first record's.
+   */
+  private async notifyBatchFeedback(operations: BatchTransactionOperation[], payload: unknown): Promise<void> {
+    const { notices, warnings, results } = (payload ?? {}) as { notices?: unknown; warnings?: unknown; results?: unknown };
+    const events = new Map<number, WriteWarningEvent>();
+    const eventAt = (index: number, op: BatchTransactionOperation): WriteWarningEvent => {
+      const known = events.get(index);
+      if (known) return known;
+      const echo = Array.isArray(results)
+        ? (results[index] as { id?: string; _id?: string } | null | undefined)
+        : undefined;
+      const id = op.id ?? echo?.id ?? echo?._id;
+      const event: WriteWarningEvent = {
+        operation: (op.action ?? 'create') === 'create' ? 'create' : 'update',
+        resource: op.object,
+        ...(id !== undefined && id !== null ? { id } : {}),
+        droppedFields: [],
+      };
+      events.set(index, event);
+      return event;
+    };
+    const indexed = (entry: unknown): { index: number; op: BatchTransactionOperation; kind: string } | undefined => {
+      const index = (entry as { index?: unknown } | null)?.index;
+      const op = typeof index === 'number' ? operations[index] : undefined;
+      return op && { index: index as number, op, kind: JSON.stringify([op.action ?? 'create', op.object]) };
+    };
+
+    const said = new Set<string>();
+    for (const entry of Array.isArray(notices) ? notices : []) {
+      const at = indexed(entry);
+      const notice = readWriteNotice(entry);
+      if (!at || notice === undefined || said.has(at.kind + notice)) continue;
+      said.add(at.kind + notice);
+      eventAt(at.index, at.op).notice = notice;
+    }
+
+    const warned = new Map<string, WriteWarningEvent>();
+    for (const entry of Array.isArray(warnings) ? warnings : []) {
+      const at = indexed(entry);
+      const [warning] = at ? await readWriteWarnings({ warnings: [entry] }) : [];
+      if (!at || !warning) continue;
+      const event = warned.get(at.kind) ?? eventAt(at.index, at.op);
+      warned.set(at.kind, event);
+      if (event.warnings?.some((w) => w.message === warning.message)) continue;
+      event.warnings = [...(event.warnings ?? []), warning];
+    }
+
+    for (const [, event] of [...events].sort(([a], [b]) => a - b)) this.emitWriteWarning(event);
   }
 
   /**
@@ -5149,6 +5396,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       return await this.client.recycleBin.restore(resource, entryId);
     } catch (err) {
       throw normaliseClientError(err);
+    } finally {
+      this.heldListReads.clear();
     }
   }
 
@@ -5205,16 +5454,50 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // kept under its own id with its own reason.
     let succeeded = 0;
     const errors: BulkWriteRowError[] = [];
+    const versions = new Map<string, string>();
     for (const id of strIds) {
       try {
-        await this.client.data.update<T>(resource, id, patch);
+        const written = await this.client.data.update<T>(resource, id, patch);
+        keepVersion(versions, id, written?.record);
         succeeded++;
       } catch (err) {
         // continueOnError semantics — the run goes on, the reason is kept.
-        errors.push({ id, error: rowErrorMessage(err) });
+        errors.push(rowErrorFrom(id, err));
       }
     }
-    return emitBulk({ succeeded, errors });
+    return emitBulk({ succeeded, errors, ...versionsMember(versions) });
+  }
+
+  /**
+   * Update many records, each with its own patch and the version it was made
+   * on (objectstack#45404): `POST /api/v1/data/:object/updateMany` with
+   * `continueOnError`, at most 200 records a request. The answer names what
+   * became of every record. One update event per written record, naming it, so
+   * a list that draws the writes itself is not read again.
+   */
+  async updateRecords(
+    resource: string,
+    records: ReadonlyArray<RecordUpdate<T>>,
+  ): Promise<RecordUpdateOutcome<T>[]> {
+    if (records.length === 0) return [];
+    await this.connect();
+    // String, as `update` sends it, whatever a row typed `any` holds.
+    const asked = records.map((record) => ({ ...record, id: String(record.id) }));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const updateMany = (this.client.data as any).updateMany as UpdateMany | undefined;
+    const outcomes = typeof updateMany === 'function'
+      ? await sendRecordUpdates<T>(updateMany, resource, asked, normaliseClientError)
+      : await sendRecordUpdatesOneByOne<T>(
+          (id, data, ifMatch) => this.client.data.update<T>(resource, id, data, ifMatch ? { ifMatch } : undefined),
+          asked,
+          normaliseClientError,
+        );
+    for (const outcome of outcomes) {
+      if (outcome.ok) this.emitMutation({ type: 'update', resource, id: outcome.id, ...(outcome.record ? { record: { ...outcome.record } } : {}) });
+    }
+    // A record that may have been written tells no event, so no held answer may outlive it.
+    if (outcomes.some((outcome) => !outcome.ok && outcome.written === 'unknown')) this.heldListReads.clear();
+    return outcomes;
   }
 
   /**
@@ -5263,7 +5546,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         succeeded++;
       } catch (err) {
         // continueOnError semantics — the run goes on, the reason is kept.
-        errors.push({ id, error: rowErrorMessage(err) });
+        errors.push(rowErrorFrom(id, err));
       }
     }
     return emitBulk({ succeeded, errors });
@@ -5304,9 +5587,15 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    *     still possible. Removing that here would regress older backends from
    *     "saves, less safe" to "no save path" (#2679 compatibility constraint).
    *     The non-atomic fallback stays isolated to THIS adapter.
+   *
+   * Sent twice (objectstack#44545): where discovery also declares
+   * `idempotentBatch`, every save carries a key and is repeated once by itself
+   * after an answer that was lost ({@link sendRepeatableSave}). `options.save`
+   * keeps that key across attempts; a call without one gets a key of its own.
    */
   async batchTransaction(
     operations: BatchTransactionOperation[],
+    options?: BatchTransactionOptions,
   ): Promise<{ results: any[] }> {
     // Ensure discovery (and thus the objectstack-ai/objectstack#3298 capability) is loaded so the
     // decision below is declarative, not "fire a batch and read the status".
@@ -5318,19 +5607,32 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // fallback below stays active.
     const guaranteed = this.atomicBatchCapability === true;
 
+    // An earlier attempt of this save may be stored, and the server no longer
+    // says that it stores one save per key (objectstack#44545). Without the key
+    // the document would be stored twice, so nothing is sent.
+    if (options?.save?.unconfirmed.length && !(guaranteed && this.idempotentBatchCapability)) {
+      throw new SaveNotConfirmedError(undefined, { canAskAgain: false });
+    }
+
     // Already degraded on a non-declaring backend — skip the SDK call.
     // (Unreachable once `guaranteed`: that path never sets `batchUnsupported`.)
     if (!guaranteed && this.batchUnsupported) {
       return emulateBatchTransaction(this, operations);
     }
 
+    const save = options?.save ?? newRepeatableSave();
     try {
       // Typed SDK method — guaranteed present by the `@objectstack/client@^16`
       // dependency floor (objectstack-ai/objectstack#3271). No hand-rolled POST /api/v1/batch.
-      const payload = await this.client.data.batchTransaction(operations);
-      this.emitBatchMutations(operations, payload?.results);
-      this.notifyBatchDroppedFields(operations, payload);
-      return payload;
+      if (guaranteed && this.idempotentBatchCapability) {
+        return await sendRepeatableSave(
+          operations,
+          save,
+          (ops, idempotencyKey) => this.sendBatch(ops, { idempotencyKey }),
+          options?.onConfirming,
+        );
+      }
+      return await this.sendBatch(operations);
     } catch (err) {
       // On a non-declaring backend, endpoint missing (404/405) or a runtime that
       // can't do transactions (the framework rest-server answers 501
@@ -5344,8 +5646,78 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       if (!guaranteed && this.batchStatusUnsupported(status)) {
         return this.fallbackToEmulation(operations, status);
       }
+      // The server took back what it had declared, for example after a restart
+      // with other settings: ask it again and go by its present answer. ⛔ Never
+      // while an earlier attempt may be stored, since row by row would store it
+      // twice: that ends as SaveNotConfirmedError, which has no status.
+      if (guaranteed && status === 501 && !(await this.stillDeclaresBatch())) {
+        return this.fallbackToEmulation(operations, status);
+      }
+      if (isSaveNotConfirmed(err) && this.errorStatusOf(err.cause) === 501
+        && !((await this.stillDeclaresBatch()) && this.idempotentBatchCapability)) {
+        throw new SaveNotConfirmedError(err.cause, { canAskAgain: false });
+      }
+      // The repeat was refused, which does not say what became of the attempt
+      // whose answer was lost. A caller with a `save` of its own sees that there;
+      // any other is told here.
+      if (!options?.save && save.unconfirmed.length > 0 && !isSaveNotConfirmed(err) && !isSaveAlreadyStored(err)) {
+        throw new SaveNotConfirmedError(err);
+      }
       throw err;
     }
+  }
+
+  /** One `POST /batch`, and what its answer says to the rest of the console. */
+  private async sendBatch(
+    operations: BatchTransactionOperation[],
+    options?: { idempotencyKey: string },
+  ): Promise<{ results: any[] }> {
+    const payload = await this.client.data.batchTransaction(operations, ...(options ? [options] : []));
+    // The answer to a repeat carries no field values: read them, so that a form
+    // that stays open sends the right versions with its next save.
+    if (options && namesRecordsOnly(payload?.results)) {
+      payload.results = await this.readStored(operations, payload.results);
+    }
+    this.emitBatchMutations(operations, payload?.results);
+    // Before the save answers: its surface takes the feedback right after.
+    await this.notifyBatchFeedback(operations, payload);
+    this.notifyBatchDroppedFields(operations, payload);
+    return payload;
+  }
+
+  /** The records a stored save names, as they are now; the id alone where one cannot be read. */
+  private async readStored(
+    operations: BatchTransactionOperation[],
+    results: Array<{ id: string }>,
+  ): Promise<any[]> {
+    const ids = new Map<string, string[]>();
+    operations.forEach((op, i) => {
+      if (op.action === 'delete' || !results[i]) return;
+      ids.set(op.object, [...(ids.get(op.object) ?? []), results[i].id]);
+    });
+    const records = new Map<string, any>();
+    await Promise.all([...ids].map(async ([object, wanted]) => {
+      try {
+        const { data } = await this.find(object, { $filter: { id: { $in: wanted } }, $top: wanted.length });
+        for (const record of data as any[]) records.set(JSON.stringify([object, record.id]), record);
+      } catch {
+        // The save is stored either way.
+      }
+    }));
+    return results.map((r, i) => (operations[i]?.action === 'delete'
+      ? true
+      : records.get(JSON.stringify([operations[i]?.object, r.id])) ?? r));
+  }
+
+  /** Ask the server again whether it saves a batch whole. An answer that fails counts as yes. */
+  private async stillDeclaresBatch(): Promise<boolean> {
+    dropSharedDiscovery(this.baseUrl);
+    try {
+      await this.readDiscovery();
+    } catch {
+      return true;
+    }
+    return this.atomicBatchCapability === true;
   }
 
   /** True for statuses that mean "this backend can't do a transactional batch". */
@@ -5607,6 +5979,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       return result;
     } catch (err) {
       throw normaliseClientError(err);
+    } finally {
+      this.heldListReads.clear();
     }
   }
 
@@ -5656,7 +6030,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     }
   }
 
-  /** Poll an import job's progress. Requires {@link createImportJob} support. */
+  /**
+   * Poll an import job's progress. Requires {@link createImportJob} support.
+   * The job writes between two polls, so each one drops the held list answers.
+   */
   async getImportJobProgress(jobId: string): Promise<ImportJobProgressInfo> {
     await this.connect();
     const api = this.importJobApi();
@@ -5671,6 +6048,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       return await api.getImportJobProgress.call(this.client.data, jobId);
     } catch (err) {
       throw normaliseClientError(err);
+    } finally {
+      this.heldListReads.clear();
     }
   }
 
@@ -5748,6 +6127,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       return await api.undoImportJob.call(this.client.data, jobId);
     } catch (err) {
       throw normaliseClientError(err);
+    } finally {
+      this.heldListReads.clear();
     }
   }
 
@@ -5797,8 +6178,15 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * Used when $expand is needed, since the client SDK's data.find() does not
    * support populate/expand. The server's REST API routes GET /data/:object
    * to findData({ object, query: req.query }) which processes `populate`.
+   *
+   * A read too long for an address goes to the query door instead
+   * ({@link longListRead}); the client stamps the same `status` / `code` /
+   * `details` on a refusal there as this method does below.
    */
   private async rawFindWithPopulate(resource: string, params: QueryParams): Promise<unknown> {
+    const longRead = this.longListRead(params);
+    if (longRead) return this.client.data.query<T>(resource, longRead);
+
     const queryParams = new URLSearchParams();
 
     // Populate: comma-separated field names for lookup expansion
@@ -5880,6 +6268,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       // (objectui#4408). Same precedence as the client's wrapper: the top-level
       // `code` first, then the nested envelope's.
       err.code = envelope.code;
+      Object.assign(err, envelope.retry);
       err.httpStatus = res.status;
       // …and the answer's structured members, on `details`, where the client's
       // wrapper puts them (its `details` falls back to the WHOLE body when the
@@ -5901,6 +6290,18 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
+   * The `POST /data/:object/query` body of a list read whose filter is too long
+   * for an address, or `undefined` for every other read (`find-request.ts`).
+   * The filter and the sort are lowered exactly as both GET routes lower them.
+   */
+  private longListRead(params: QueryParams | undefined): Partial<QueryAST> | undefined {
+    return longListReadBody(params, {
+      filter: translateFilterToAST(params?.$filter),
+      sort: serializeOrderBy(params?.$orderby),
+    }) as Partial<QueryAST> | undefined;
+  }
+
+  /**
    * Synchronously download a server-streamed export (csv / json / xlsx).
    *
    * Hits `GET /api/v1/data/:object/export`, which streams matching rows in the
@@ -5909,6 +6310,9 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * filter / sort are translated the same way as `rawFindWithPopulate` so the
    * exported file mirrors the active list view. Returns the file as a Blob;
    * the caller triggers the browser download.
+   *
+   * A filter too long for an address goes to the same route's `POST`, which
+   * takes the same parameters in its body (objectstack#44103).
    */
   async exportDownload(resource: string, request: ExportDownloadRequest = {}): Promise<Blob> {
     const queryParams = new URLSearchParams();
@@ -5972,20 +6376,25 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * stamps the client's locale the same way. Both requests then carry the same
    * locale.
    */
-  async downloadImportTemplate(resource: string, options?: { fields?: readonly string[] }): Promise<Blob> {
+  async downloadImportTemplate(resource: string, options?: { fields?: readonly string[]; mappingName?: string }): Promise<Blob> {
     const locale = this.client.getLocale();
     const fields = options?.fields ?? [];
     return this.fetchExportBlob(
       resource,
-      new URLSearchParams({ template: 'true', ...(fields.length > 0 ? { fields: fields.join(',') } : {}) }),
+      new URLSearchParams({
+        template: 'true',
+        ...(fields.length > 0 ? { fields: fields.join(',') } : {}),
+        ...(options?.mappingName ? { mappingName: options.mappingName } : {}),
+      }),
       locale ? { 'Accept-Language': locale } : undefined,
     );
   }
 
   /**
-   * GET `/api/v1/data/:object/export` with the given query and answer the body
-   * as a Blob. A failure throws an `Error` that carries the server's `status`
-   * and its ADR-0112 `code`. The one request path {@link exportDownload} and
+   * GET `/api/v1/data/:object/export` with the given query, or POST that query
+   * as a JSON body when it is too long for an address, and answer the body as a
+   * Blob. A failure throws an `Error` that carries the server's `status`, its
+   * ADR-0112 `code` and the `column` it names. The one request path {@link exportDownload} and
    * {@link downloadImportTemplate} share.
    */
   private async fetchExportBlob(
@@ -5993,18 +6402,30 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     queryParams: URLSearchParams,
     extraHeaders?: Record<string, string>,
   ): Promise<Blob> {
-    const url = `${this.baseUrl}/api/v1/data/${encodeURIComponent(resource)}/export?${queryParams.toString()}`;
-
+    const door = `${this.baseUrl}/api/v1/data/${encodeURIComponent(resource)}/export`;
     const headers: Record<string, string> = { ...this.getAuthHeaders(), ...extraHeaders };
+    // Every export parameter is set once, so the entries are the whole query.
+    const [url, request]: [string, RequestInit] = tooLongForAddress(queryParams)
+      ? [door, {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.fromEntries(queryParams)),
+        }]
+      : [`${door}?${queryParams.toString()}`, { method: 'GET', headers }];
     // `credentials: 'include'` carries the session cookie for the browser
     // console (which authenticates by cookie, not a bearer token).
-    const res = await this.fetchImpl(url, { method: 'GET', headers, credentials: 'include' });
+    const res = await this.fetchImpl(url, { ...request, credentials: 'include' });
     if (!res.ok) {
       const errorBody = await res.json().catch(() => ({ message: res.statusText }));
       const envelope = readErrorEnvelope(errorBody);
       const err = new Error(envelope.message ?? res.statusText) as any;
       err.status = res.status;
       err.code = envelope.code;
+      // The column an export was refused for, when it was one: beside the code
+      // in a permission or exposure refusal, in `details` in an `INVALID_FIELD`.
+      const column = errorBody?.column ?? errorBody?.error?.details?.column;
+      if (typeof column === 'string') err.column = column;
+      Object.assign(err, envelope.retry);
       throw err;
     }
     return await res.blob();
@@ -6150,6 +6571,11 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     }
   }
 
+  /** {@link getObjectSchema}'s answer when the cache holds it, with no request. */
+  peekObjectSchema(objectName: string): unknown {
+    return normalizeSchemaReferenceKeys(this.metadataCache.getCachedSync(objectName));
+  }
+
   /**
    * Fetch a single object's schema while always revalidating the browser cache.
    *
@@ -6233,6 +6659,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       const err: any = new Error(envelope.message ?? res.statusText);
       err.status = res.status;
       err.code = envelope.code;
+      Object.assign(err, envelope.retry);
       throw err;
     }
     return res.json();
@@ -6801,7 +7228,30 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
 
   /** The one round trip behind {@link readObjectViewRows}. */
   private async requestObjectViewRows(objectName: string): Promise<any[]> {
-    const url = `${this.baseUrl}/api/v1/meta/view?object=${encodeURIComponent(objectName)}`;
+    return ObjectStackAdapter.objectBoundViewRows(await this.requestItemsOfObject('view', objectName), objectName);
+  }
+
+  /**
+   * The published pages or views bound to one object, asked of the server by
+   * that object (`GET /api/v1/meta/{type}?object=OBJECT`, objectstack#42692):
+   * what a reader of one object's record page needs, without the whole list of
+   * every object's. Each item is as the list serves it to this caller.
+   *
+   * It keeps the contract of the client's list read: it asks the server, and is
+   * never answered from a settled entry. A server that does not read `?object=`
+   * answers its whole list, so the rows of other objects are left out here.
+   * Rejects as that read does, with the server's `status` and ADR-0112 `code`.
+   */
+  async readItemsOfObject(type: 'page' | 'view', objectName: string): Promise<any[]> {
+    const answer: any = await this.requestItemsOfObject(type, objectName);
+    if (type === 'view') return ObjectStackAdapter.objectBoundViewRows(answer, objectName);
+    const items: any[] = Array.isArray(answer?.items) ? answer.items : Array.isArray(answer) ? answer : [];
+    return items.filter((item) => item && typeof item === 'object' && item.object === objectName);
+  }
+
+  /** `GET /meta/{type}?object=OBJECT`, unwrapped: the list envelope, or the bare array. */
+  private async requestItemsOfObject(type: 'page' | 'view', objectName: string): Promise<unknown> {
+    const url = `${this.baseUrl}/api/v1/meta/${type}?object=${encodeURIComponent(objectName)}`;
     const locale = this.client.getLocale();
     const headers: Record<string, string> = {
       ...this.getAuthHeaders(),
@@ -6819,14 +7269,13 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       err.status = res.status;
       err.httpStatus = res.status;
       err.code = envelope.code;
+      Object.assign(err, envelope.retry);
       throw err;
     }
     const body = await res.json();
-    const answer =
-      body && typeof body === 'object' && typeof body.success === 'boolean' && 'data' in body
-        ? body.data
-        : body;
-    return ObjectStackAdapter.objectBoundViewRows(answer, objectName);
+    return body && typeof body === 'object' && typeof body.success === 'boolean' && 'data' in body
+      ? body.data
+      : body;
   }
 
   /**
@@ -8026,6 +8475,12 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     /** Raw grouped values per row (aligned to `rows` by index) for drill filters. */
     drillRawRows?: Array<Record<string, unknown>>;
     /**
+     * The same for `totals`: entry `[i][j]` holds the stored values behind
+     * `totals[i].rows[j]`. A grouped layout looks its totals up by these, so
+     * without them two records of one name cannot keep a total each.
+     */
+    drillRawTotals?: Array<Array<Record<string, unknown>>>;
+    /**
      * Half-open date-range drill scope per row (framework#1752), aligned to
      * `rows` by index: dimension NAME → the field and `[gte, lt)` bounds of that
      * row's time bucket. The RANGE companion to `drillRawRows`, which handles
@@ -8046,6 +8501,13 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
      * `DatasetDrillRange` declares them `unknown`.
      */
     drillRanges?: Array<Record<string, DatasetDrillRange>>;
+    /**
+     * The same ranges for the row's `<measure>__compare` numbers
+     * (objectstack#45463): what the shifted window counted. A drill on one
+     * lists by these in place of `drillRanges` and of the widget's own date
+     * windows; a row with none offers no drill.
+     */
+    compareDrillRanges?: Array<Record<string, DatasetDrillRange>>;
     /**
      * The per-MEASURE drill scope (objectstack-ai/objectstack#30526): measure
      * NAME → the list filter that selects the records that measure aggregates
@@ -8108,6 +8570,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         ? ((data as any).dimensionFields as Record<string, string>)
         : undefined;
     const drillRawRows = Array.isArray((data as any)?.drillRawRows) ? (data as any).drillRawRows : undefined;
+    const drillRawTotals = Array.isArray((data as any)?.drillRawTotals) ? (data as any).drillRawTotals : undefined;
     // framework#1752 — the date-range sidecar. Dropping it here (objectui#3813)
     // made date-bucket drill-through impossible through the only real adapter:
     // a widget grouped ONLY by a date dimension gets no `dimensionFields` (the
@@ -8116,6 +8579,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // away, the whole drill entry point disappeared, and a mixed grouping
     // drilled to a superset (every bucket, not the clicked one).
     const drillRanges = Array.isArray((data as any)?.drillRanges) ? (data as any).drillRanges : undefined;
+    // objectstack#45463 — the same ranges for the `<measure>__compare` numbers.
+    const compareDrillRanges = Array.isArray((data as any)?.compareDrillRanges) ? (data as any).compareDrillRanges : undefined;
     // objectstack-ai/objectstack#30526 — the measure drill scope. Hand-picked
     // like every key above, so it is named here or it never reaches a drill:
     // the fourth key of this family, after objectui#3613, #3752 and #3813.
@@ -8124,7 +8589,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       ? (rawScopes as NonNullable<AnalyticsResult['drillScopes']>)
       : undefined;
     const totals = Array.isArray((data as any)?.totals) ? (data as any).totals : undefined;
-    return { rows, fields, object, dimensionFields, drillRawRows, drillRanges, drillScopes, totals };
+    return { rows, fields, object, dimensionFields, drillRawRows, drillRawTotals, drillRanges, compareDrillRanges, drillScopes, totals };
   }
 
   /**
@@ -8368,6 +8833,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // objectstack#27627 — the world the bundles were read in is gone (an
     // organization, session or locale switch).
     this.appBundles.clear();
+    // objectstack#43826 — and so are the rows read in it.
+    this.heldListReads.clear();
   }
 
   /**

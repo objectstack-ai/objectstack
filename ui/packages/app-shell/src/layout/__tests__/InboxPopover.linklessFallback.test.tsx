@@ -104,6 +104,8 @@ vi.mock('lucide-react', async (importOriginal) => ({
 }));
 
 import { InboxPopover, type InboxNotification } from '../InboxPopover';
+// The source's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const app = (name: string, extra: Record<string, unknown> = {}) => ({ name, label: name, ...extra });
 
@@ -153,7 +155,7 @@ describe('A linkless bell notification opens the full inbox (objectui#5190)', ()
 
   it('navigates to the user-scoped inbox when the row carries no action_url', async () => {
     const { target } = await clickNotification(notif({ id: 'n1' }));
-    expect(target).toBe('/apps/crm/sys_inbox_message?view=mine');
+    expect(target).toBe('/apps/crm/inbox?item=n1');
   });
 
   it('closes the popover instead of sitting open on the consumed row', async () => {
@@ -170,7 +172,7 @@ describe('A linkless bell notification opens the full inbox (objectui#5190)', ()
     // `resolveNotificationTarget` returns null for a blank url precisely so the
     // caller can fall back rather than navigate a fabricated target.
     const { target } = await clickNotification(notif({ id: 'n1', action_url: '   ' }));
-    expect(target).toBe('/apps/crm/sys_inbox_message?view=mine');
+    expect(target).toBe('/apps/crm/inbox?item=n1');
   });
 
   it('hosts the fallback under a RESOLVED app segment, never an empty one', async () => {
@@ -182,17 +184,17 @@ describe('A linkless bell notification opens the full inbox (objectui#5190)', ()
     currentAppNameFixture = undefined;
     routeAppNameFixture = undefined;
     const { target } = await clickNotification(notif({ id: 'n1' }));
-    expect(target).toBe('/apps/hr/sys_inbox_message?view=mine');
+    expect(target).toBe('/apps/hr/inbox?item=n1');
     expect(target).not.toContain('/apps//');
   });
 
-  it('sends the fallback to the same page the "View all notifications" drill does', async () => {
-    // One question, one answer: the footer drill and the linkless click are the
-    // same navigation, so they must not be able to drift apart.
+  it('sends the fallback to the page the "View all notifications" drill opens, on that message', async () => {
+    // One page for both, so they must not be able to drift apart. The click
+    // names its message: it is read by now, and the page lists the unread ones.
     const { target } = await clickNotification(notif({ id: 'n1' }));
     const user = userEvent.setup();
     await user.click(screen.getByText('View all notifications'));
-    expect(navigateMock.mock.calls.at(-1)?.[0]).toBe(target);
+    expect(target).toBe(`${navigateMock.mock.calls.at(-1)?.[0]}?item=n1`);
   });
 
   it('CONTROL: a row that DOES carry a link still goes to the record', async () => {
@@ -226,7 +228,7 @@ describe('The pre-ADR-0030 source_object/source_id arm is gone (objectui#5190)',
     stray.source_object = 'showcase_task';
     stray.source_id = 't_42';
     const { target } = await clickNotification(stray);
-    expect(target).toBe('/apps/crm/sys_inbox_message?view=mine');
+    expect(target).toBe('/apps/crm/inbox?item=n1');
     expect(target).not.toBe('/apps/crm/showcase_task/t_42');
   });
 

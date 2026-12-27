@@ -139,7 +139,7 @@ describe.each(DIALECTS)('[#42785] a federated read that names its columns ($labe
   it('explain plans the statement find() runs: remote columns in the projection and the sort', async () => {
     const { driver } = federated(d);
     const plan = await driver.explain('ticket', { fields: ['title'], orderBy: [{ field: 'note', order: 'desc' }] }, BYPASS);
-    expect(plan.sql).toBe(`select ${d.q('FULL_TITLE')} from ${d.q(TABLE)} order by ${d.q('NOTE')} desc`);
+    expect(plan.sql).toBe(`select ${d.q('FULL_TITLE')} from ${d.q(TABLE)} order by ${d.q('NOTE')} desc, ${d.q('TICKET_ID')} desc`);
   });
 
   it('any other failure of the database stays a server fault', async () => {

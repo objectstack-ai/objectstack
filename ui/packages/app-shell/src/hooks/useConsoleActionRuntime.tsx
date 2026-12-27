@@ -56,6 +56,7 @@ import { entitlementDialogFromError, type EntitlementDialogSpec } from '../envir
 import { resolvePageVarTokens } from '../utils/resolvePageVarTokens.js';
 import { launchConsoleFlow, withAnnouncedUpdateDroppedFields } from '../utils/flowLaunch.js';
 import { useScreenFlowQueue } from './useScreenFlowQueue.js';
+import { useDialogRunToasts } from './useDialogRunToasts.js';
 import type { TranslateFn } from '@object-ui/i18n';
 import { apiActionRefusalResult } from '../utils/flowResponse.js';
 import { invitationVerifyEmailPromptPath, isAcceptNeedsVerifiedEmail } from '../console/organizations/orgErrorMessage.js';
@@ -70,6 +71,7 @@ import {
 import { createConsoleServerActionHandler } from '../utils/consoleServerAction.js';
 import { browserPrintFallback, printDoorBody, PRINT_FALLBACK_TOAST_MS } from '../utils/printBrowserFallback.js';
 import { withNewTabUrlFastPath } from '../utils/newTabUrlFastPath.js';
+import { modalActionPackageId } from '../utils/modalActionPackage.js';
 import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics.js';
 import { actionContextOrg } from '../utils/actionContextOrg.js';
 import { resolveHostAppSegment } from '../utils/appRoute.js';
@@ -114,6 +116,13 @@ export interface ConsoleActionRuntimeOptions {
    * app the user had open, not necessarily one they are in now.
    */
   routeAppSegment?: string;
+  /**
+   * The package of the page the caller draws (its served `_packageId`). A
+   * `type: 'modal'` button written on that page opens the page its own package
+   * ships under the target name (objectstack#43601). Omitted where the actions
+   * come from an object: those name their package through it.
+   */
+  hostPackageId?: string;
 }
 
 export interface ConsoleActionRuntime {
@@ -174,7 +183,7 @@ export interface ConsoleActionRuntime {
 }
 
 export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): ConsoleActionRuntime {
-  const { dataSource, objects, objectName, onRefresh, routeAppSegment } = opts;
+  const { dataSource, objects, objectName, onRefresh, routeAppSegment, hostPackageId } = opts;
   const navigate = useNavigate();
   const { user, activeOrganization } = useAuth();
   // [ADR-0066 D4] System capabilities for the action capability gate. Forwarded
@@ -250,6 +259,9 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
   // Promise-based confirm / param / result dialogs.
   const [confirmState, setConfirmState] = useState<ConfirmDialogState>({ open: false, message: '' });
   const [paramState, setParamState] = useState<ParamDialogState>({ open: false, params: [] });
+  // The error toasts raised while the open param dialog runs its action
+  // (objectstack#43605).
+  const { holdDuring, holdable } = useDialogRunToasts();
   const [resultDialogState, setResultDialogState] = useState<ResultDialogState>({ open: false });
   // The paused `screen`-node flows awaiting user input, shown one after
   // another (objectstack#36931 — a per-record bulk run can pause many).
@@ -406,7 +418,9 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         resolve,
         // The runner's `run`, so Confirm runs the action from inside the
         // dialog and a refusal keeps what the user typed (objectui#13161).
-        run,
+        // Its error toasts are held while it runs, and only those whose
+        // sentence the dialog does not show are raised (objectstack#43605).
+        run: run && holdDuring(run),
         // The panel above the params (objectstack#30205).
         // The action's declared `preflight` read joins the same slot
         // (objectstack#31808): judged against the params the runner handed
@@ -422,17 +436,17 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         }),
       });
     })(); });
-  }, [objectName, objectDef, objects, metadata, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language]);
+  }, [objectName, objectDef, objects, metadata, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language, holdDuring]);
 
   const currentUser = user
     ? { id: user.id, name: user.name, avatar: user.image, isPlatformAdmin: (user as any)?.isPlatformAdmin ?? false, systemPermissions }
     : { ...FALLBACK_USER, systemPermissions };
 
-  const toastHandler = useCallback<ToastHandler>((message, options) => {
+  const raiseToast = useCallback<ToastHandler>((message, options) => {
     // objectstack#40960 — an outcome the author toned `error` is still a
     // success (the work was done): its toast keeps the description and the
-    // Undo the success variant carries. A failed run passes neither, and
-    // with nothing to carry the toast is raised bare, as it always was.
+    // Undo the success variant carries. A failed run passes neither, only
+    // how long it stays; with nothing to carry the toast is raised bare.
     if (options?.type === 'error') {
       const errorOptions = {
         ...(options.duration !== undefined ? { duration: options.duration } : {}),
@@ -441,9 +455,10 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
           ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
           : {}),
       };
-      if (Object.keys(errorOptions).length > 0) toast.error(message, errorOptions);
-      else toast.error(message);
-      return;
+      const id = Object.keys(errorOptions).length > 0 ? toast.error(message, errorOptions) : toast.error(message);
+      // objectstack#46050 — a refusal stays until it is closed; the runner
+      // closes it when the action runs again.
+      return () => { toast.dismiss(id); };
     }
     // objectstack#37867 — a write that went through with warnings: the
     // runner's success toast on its warning variant, the warnings under the
@@ -481,6 +496,9 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         : {}),
     });
   }, [undoCtl]);
+
+  // A refusal the open param dialog shows gets no toast (objectstack#43605).
+  const toastHandler = useMemo<ToastHandler>(() => holdable(raiseToast), [holdable, raiseToast]);
 
   // The app an in-place hop is hosted under (objectui#13379): the inbox's own
   // answer to the same question — `resolveHostAppSegment` over the shell's
@@ -1047,10 +1065,14 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
    * retirement handed authors (objectui#4767). Change the contract there, not
    * here.
    */
-  const modalActionHandler = useCallback(async (action: ActionDef, _context?: ActionContext): Promise<ActionResult> => {
+  const modalActionHandler = useCallback(async (action: ActionDef, context?: ActionContext): Promise<ActionResult> => {
     const schema = (action as any).modal ?? action.target ?? (action as any).params?.schema;
-    const descriptor = schema != null ? await resolveModalTarget(schema) : null;
-    if (descriptor) return modalHandler(descriptor);
+    // The package whose page the target names (objectstack#43601).
+    const packageId = modalActionPackageId(action, { objects, objectName, hostPackageId });
+    const descriptor = schema == null
+      ? null
+      : await (packageId ? resolveModalTarget(schema, packageId) : resolveModalTarget(schema));
+    if (descriptor) return modalHandler(descriptor, context);
     return {
       success: false,
       error: modalTargetRefusalMessage({
@@ -1059,7 +1081,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         serverHandlerHint: true,
       }),
     };
-  }, [resolveModalTarget, modalHandler]);
+  }, [resolveModalTarget, modalHandler, objects, objectName, hostPackageId]);
 
   const actionProviderProps = useMemo(() => ({
     context: {

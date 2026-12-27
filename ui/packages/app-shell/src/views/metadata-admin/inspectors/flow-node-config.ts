@@ -30,9 +30,10 @@
  */
 
 import type { FlowTriggerKind } from '@objectstack/spec/automation';
-import { SIBLING_GATES, type DeclaredConfigKey } from './json-schema-to-fields.js';
+import { SCREEN_FIELD_TYPES, SCREEN_FIELD_TYPE_SYNONYMS } from '@objectstack/spec/browser-safe';
+import { SIBLING_GATES, enumOptions, type DeclaredConfigKey } from './json-schema-to-fields.js';
 import type { RegistryAndDataValueSource, RegistryValueSource } from '../../../utils/approverValueSources.js';
-import { flowFieldZh, isZhLocale } from '../i18n.js';
+import { flowFieldZh, isZhLocale, type FlowColumnZh } from '../i18n.js';
 import { isUnsetFieldValue } from '../storedValue.js';
 
 export type FlowConfigFieldKind =
@@ -216,6 +217,13 @@ export interface FlowConfigColumn {
   /** What the column means, shown under it — a schema description lands here, never in `placeholder`. */
   help?: string;
   options?: Array<{ value: string; label: string }>;
+  /**
+   * For `kind: 'select'` — values the contract still accepts and {@link options}
+   * leaves out (the schema's `xEnumDeprecated`). It tells the two kinds of stored
+   * value the options do not hold apart: one listed here is deprecated, any other
+   * is a value the contract refuses.
+   */
+  deprecated?: string[];
   /** For `kind: 'reference'` — the picker data source (may be polymorphic). */
   ref?: FlowReferenceSpec;
   /**
@@ -379,7 +387,7 @@ export interface FlowConfigField {
    *     token there, so the picker inserts `{{ x }}` and the inline check flags
    *     a single brace with the double-brace fix. Set on the slots the spec's
    *     `FLOW_NODE_TEXT_SLOTS` names: `notify` `title` / `message` /
-   *     `actionUrl`, `screen` `title` / `description`, `end` `message`, `http`
+   *     `actionUrl` / `dedupKey`, `screen` `title` / `description`, `end` `message`, `http`
    *     `url`, and `http` `headers`, a key/value map whose every value is one
    *     (objectui#12101) — and carried onto a served field of the same key by
    *     `mergeServerFlowFields`, since the published descriptor marks none of
@@ -812,8 +820,19 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
   ],
   create_record: [
     cfg('objectName', 'Object', 'reference', { ref: { kind: 'object' } }),
-    cfg('fields', 'Field values', 'keyValue', { help: 'Field values to write on the new record.' }),
-    cfg('outputVariable', 'Output variable', 'text', { placeholder: 'newRecord' }),
+    // A value slot, as on `loop` and `map` (rendered from the spec's ledger).
+    // Its presence is what makes the node create a list.
+    cfg('collection', 'Create one per item of', 'expression', {
+      placeholder: 'people',
+      help: 'Leave empty to create one record. With a list, one record is created per item, at most 10,000: a CEL expression evaluating to a list (e.g. people), or the items as a JSON array.',
+    }),
+    cfg('iteratorVariable', 'Item variable', 'text', { placeholder: 'item', help: 'With a list: the name of the current item in the field values below.' }),
+    cfg('indexVariable', 'Index variable', 'text', { placeholder: 'index', help: 'With a list: an optional name for the current position, from 0, in the field values below.' }),
+    cfg('fields', 'Field values', 'keyValue', { help: 'Field values to write on the new record. With a list, computed once per item.' }),
+    cfg('outputVariable', 'Output variable', 'text', {
+      placeholder: 'newRecord',
+      help: 'Holds the created record. With a list, holds total, created, refused, ids and refusals.',
+    }),
   ],
   update_record: [
     cfg('objectName', 'Object', 'reference', { ref: { kind: 'object' } }),
@@ -834,6 +853,15 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     cfg('objectName', 'Object', 'reference', { ref: { kind: 'object' } }),
     cfg('filter', 'Filter', 'keyValue', {
       help: 'Field/value pairs to match (e.g. status \u2192 active). Each value is a literal, or a CEL expression. Operator values like {"$ne": null} are preserved.',
+    }),
+    // The query's own sort entries, first row first. The direction is left
+    // unset by a new row and read as ascending (`SortNodeSchema`).
+    cfg('sort', 'Sort', 'objectList', {
+      help: 'The order the records are read in, applied before the limit; each later row decides the ties before it. Leave it out for no particular order.',
+      columns: [
+        { key: 'field', label: 'Field', kind: 'reference', ref: { kind: 'object-field', objectSource: 'objectName' } },
+        { key: 'order', label: 'Direction', kind: 'select', options: enumOptions(['asc', 'desc']) },
+      ],
     }),
     cfg('limit', 'Limit', 'number', { placeholder: '100' }),
     cfg('outputVariable', 'Output variable', 'text', { placeholder: 'records' }),
@@ -944,8 +972,9 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
   ],
   // Screen — collect input (a flat `fields` list) OR render an object's full
   // create/edit form (`objectName`, master-detail). `title`/`description`
-  // head the screen (both render `{{ }}` holes); `waitForInput` forces a
-  // pause on a field-less message/confirmation screen. All optional and shown
+  // head the screen (both render `{{ }}` holes); `waitForInput` off skips a
+  // screen, and unset a field-less screen with a title or text stops on a
+  // run a person started (objectstack#43807). All optional and shown
   // together so neither a message screen nor an object-form step needs JSON.
   screen: [
     cfg('title', 'Title', 'text', { placeholder: 'Request a discount', help: 'Heading shown above the screen.', refMode: 'hole' }),
@@ -959,15 +988,26 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
       columns: [
         { key: 'name', label: 'Name', kind: 'text', placeholder: 'discount' },
         { key: 'label', label: 'Label', kind: 'text', placeholder: 'Discount %' },
-        { key: 'type', label: 'Type', kind: 'text', placeholder: 'number' },
+        {
+          key: 'type',
+          label: 'Type',
+          kind: 'select',
+          help: 'What the user fills in. Leave it empty for a one-line text input.',
+          options: enumOptions([...SCREEN_FIELD_TYPES], [...SCREEN_FIELD_TYPE_SYNONYMS]),
+          deprecated: [...SCREEN_FIELD_TYPE_SYNONYMS],
+        },
         { key: 'required', label: 'Required', kind: 'boolean' },
         // A sibling-field shape (the flows guide's example): the predicate binds
         // this screen's own fields, never a run variable (objectui#10743).
         { key: 'visibleWhen', label: 'Visible when', kind: 'expression', placeholder: 'createOpportunity == true' },
       ],
     }),
-    cfg('waitForInput', 'Wait for input', 'boolean', {
-      help: 'Pause to show this screen even with no fields (a message / confirmation). A field-less screen with this off is a server pass-through.',
+    // objectstack#43807 — no `defaultValue`: unset does not mean one thing on
+    // every screen (the spec applies no `.default()`), so the inspector draws
+    // the unset tick from this node in its flow and clears the key when a
+    // commit lands on what unset does (`screenWaitForInput.ts`).
+    cfg('waitForInput', 'Stop for the user to confirm', 'boolean', {
+      help: 'On by default. When off, a text-only page is skipped and the user never sees it.',
     }),
     cfg('objectName', 'Object form', 'reference', {
       ref: { kind: 'object' },
@@ -1135,6 +1175,17 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     cfg('restorePriorValues', 'Restore prior values', 'boolean', {
       defaultValue: 'true',
       help: 'When a request of this step is rejected, recalled or abandoned, put the record back to its values before the save that started the approval. Only an approval started by an update of the record has values to put back.',
+    }),
+    // [#45520] `defaultValue` mirrors the spec's `.default('platform')`.
+    cfg('outcomeNotice', 'Who tells the submitter the outcome', 'select', {
+      options: [
+        { value: 'platform', label: 'The platform (default)' },
+        { value: 'flow', label: 'This flow' },
+        { value: 'flow_on_approve', label: 'This flow if approved, the platform if rejected' },
+        { value: 'flow_on_reject', label: 'This flow if rejected, the platform if approved' },
+      ],
+      defaultValue: 'platform',
+      help: 'Choose this flow when it sends the submitter its own notice, so that they are not told twice. The platform does not check that the flow really sends something.',
     }),
     cfg('approvalStatusField', 'Status field', 'reference', {
       ref: { kind: 'object-field', objectSource: '$trigger' },
@@ -1321,6 +1372,11 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     // `actionUrl`; a stored `url` shows in the Advanced (JSON) block.
     cfg('actionUrl', 'Click-through URL', 'text', {
       help: 'Explicit link; overrides the one synthesized from Link object/record. Renders {{ }} holes.',
+      refMode: 'hole',
+    }),
+    cfg('dedupKey', 'Send once per', 'text', {
+      placeholder: 'low-stock-{{ record.id }}',
+      help: 'Stops this step from sending the same notification twice. A later run whose text here comes out the same sends nothing to anyone, even if the recipients changed. Add what makes a notification new, such as a date or a status. Leave empty to send on every run.',
       refMode: 'hole',
     }),
   ],
@@ -1548,7 +1604,7 @@ function withUnmappedDeclaredKeys(
 /** Overlay a column's zh label / help / option labels (English is the fallback). */
 function localizeColumn(
   col: FlowConfigColumn,
-  cz: { label?: string; help?: string; placeholder?: string; opts?: Record<string, string> } | undefined,
+  cz: FlowColumnZh | undefined,
 ): FlowConfigColumn {
   if (!cz) return col;
   const out: FlowConfigColumn = { ...col };
@@ -1560,6 +1616,9 @@ function localizeColumn(
   if (col.placeholder && cz.placeholder) out.placeholder = cz.placeholder;
   if (col.options && cz.opts) {
     out.options = col.options.map((o) => ({ ...o, label: cz.opts![o.value] ?? o.label }));
+  }
+  if (col.columns && cz.cols) {
+    out.columns = col.columns.map((c) => localizeColumn(c, cz.cols![c.key]));
   }
   return out;
 }

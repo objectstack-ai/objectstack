@@ -63,7 +63,7 @@ Each method's keys are a **closed set**: a key outside it is refused by name wit
 list, never ignored. An `aggregate` bag takes no `fields`, `orderBy` or `limit`: grouped
 fields are selected for you, and each measure is read, and named in `having`, under its
 `alias`. A literal that carries `object` is a `QueryAST`: an `expand` value or the protocol's
-`findData` `query`, never an engine bag.
+`findData` `query`.
 
 Operators, one example each in [filter rules](./rules/filters.md#operator-reference): `$eq`
 `$ne` `$gt` `$gte` `$lt` `$lte` `$in` `$nin` `$between` `$contains` `$notContains`
@@ -96,9 +96,9 @@ Each is accepted and answers, wrong or slow, with no error.
    paging, a `where` on the sort key past the last row seen, in the sort's direction (`$lt`
    under `desc`, `$gt` under `asc`), plus `limit`:
    `{ where: { created_at: { $lt: lastSeen } }, orderBy: [{ field: 'created_at', order: 'desc' }], limit: 20 }`.
-   An `offset` still scans the rows it skips.
+   An `offset` still scans the rows it skips; a `select` / `radio` sort [needs one](./rules/pagination.md#keyset-pagination-manual).
 6. **`where` scopes the rows before grouping; `having` filters the groups; a measure's own
-   `filter` scopes that measure.** A total and a conditional count share one call. A date
+   `filter` scopes that measure.** A date
    bucket is `groupBy: [{ field: 'closed_at', dateGranularity: 'month' }]`, never bucketed
    by hand. Under a non-UTC `timezone` it runs in the database only on a driver declaring
    `supports.zonedDateBucketing` (PostgreSQL) with an area/location zone (`Asia/Taipei`);
@@ -113,18 +113,19 @@ Each is accepted and answers, wrong or slow, with no error.
 
 ## Full-Text Search
 
-`search` is a bare string, with `searchFields` beside it to narrow:
+`search` is a bare string; `searchFields` beside it only narrows the object's
+`searchableFields` or default set:
 `engine.find('article', { search: 'machine learning', searchFields: ['title', 'content'] })`.
 Whitespace-separated terms are AND-ed, each an `$icontains` across the fields; a
-`select` / `status` field matches by option *label*. Omitted, `searchFields` is the object's
-`searchableFields` or its default set; it only narrows. `count` and `aggregate` take the
+`select` / `status` field matches by option *label*. `count` and `aggregate` take the
 same pair.
 
-- **`search` never traverses**: a dotted path (`project_id.name`) is refused at the protocol
-  door and when it stands alone; beside real fields the engine drops it silently. A
-  relation condition in `where` is a filter, not a search. To search by a related record's
-  title, mirror it into a **stored** field of the queried object (**objectstack-data →
-  Search Fields**) and name that: `searchFields: ['title', 'project_name']`.
+- **`search` never traverses**: a dotted path (`project_id.name`), like any field outside
+  that set, is refused at the protocol door and when it stands alone; beside real fields
+  the engine drops it silently. A relation condition in `where` is a filter, not a search.
+  To search by a related record's title, mirror it into a **stored** field of the queried
+  object (**objectstack-data → Search Fields**) and name that:
+  `searchFields: ['title', 'project_name']`.
 - **Six knobs validate, then do nothing**: `fuzzy`, `boost`, `operator`, `minScore`,
   `language`, `highlight` of the object form `search: { query, fields }`.
 

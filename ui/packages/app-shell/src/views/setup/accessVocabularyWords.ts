@@ -35,6 +35,7 @@ export const ACCESS_WORD_IDS = {
   'obj.allowCreate': 'securityAccessOperationAllowCreate',
   'obj.allowEdit': 'securityAccessOperationAllowEdit',
   'obj.allowDelete': 'securityAccessOperationAllowDelete',
+  'obj.allowDeleteOwn': 'securityAccessOperationAllowDeleteOwn',
   'obj.readScope': 'securityAccessOperationReadScope',
   'obj.writeScope': 'securityAccessOperationWriteScope',
   'obj.allowExport': 'securityAccessOperationAllowExport',
@@ -79,6 +80,7 @@ export const ACCESS_WORD_FALLBACK: Readonly<Record<AccessWordKey, string>> = {
   'obj.allowCreate': 'Create',
   'obj.allowEdit': 'Edit',
   'obj.allowDelete': 'Delete',
+  'obj.allowDeleteOwn': 'Delete own',
   'obj.readScope': 'Record scope (view)',
   'obj.writeScope': 'Record scope (change)',
   'obj.allowExport': 'Export',
@@ -154,6 +156,21 @@ export function fillAccessWord(template: string, values?: Record<string, string 
   return template.replace(/\{\{\s*(\w+)\s*\}\}/g, (whole, name: string) =>
     Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : whole,
   );
+}
+
+/**
+ * The record-scope words under the holes a Setup sentence names them by, so a
+ * sentence says a scope in the word the page beside it shows
+ * (objectstack#43150). ⛔ No copy table spells a scope word itself.
+ */
+export function scopeWordValues(words: AccessWords): Record<string, string> {
+  return {
+    scopeOwn: words['scope.own'],
+    scopeOwnAndReports: words['scope.own_and_reports'],
+    scopeUnit: words['scope.unit'],
+    scopeUnitAndBelow: words['scope.unit_and_below'],
+    scopeOrg: words['scope.org'],
+  };
 }
 
 /**

@@ -190,6 +190,8 @@ function webhookRow(overrides: Record<string, unknown> = {}) {
         url: 'https://receiver.example/hook',
         method: 'post',
         active: true,
+        // An active webhook names a trigger (`active_webhook_has_trigger`).
+        triggers: ['create'],
         definition_json: JSON.stringify({
             name: 'crm_hook',
             object: 'contact',

@@ -30,10 +30,9 @@ import type { DatasetTermNamedField } from './dataset-term-matcher.js';
  * Both sentences are composed from the answer the caller is served and from
  * nothing else: `nextStep` from that answer's catalogue entries (their
  * `matches`, and the labels of the members they list) and its `candidates`,
- * `sourceLine` from the answer's `provenance` (and, for the fields its filter
- * names, the labels of the dimensions the caller may use), the date windows the
- * caller sent and the fact that a row restriction applied, never which one. A
- * withheld member, an
+ * `sourceLine` from the answer's `provenance`, whose `filterFields` holds only
+ * labels of dimensions the caller may use, and whose `scope` says that a row
+ * restriction applied, never which one. A withheld member, an
  * `internal`-field member and a dataset the caller may not query are not in
  * that answer, so no sentence can name them (ADR-0149 D2, ADR-0100). The
  * caller's own terms are quoted back as sent.
@@ -804,60 +803,49 @@ export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNe
  */
 const FILTERED_SOURCE_LINE_MAX = 280;
 
-/** [#42678] What the `sourceLine` states beside `provenance`; every member left out states nothing. */
-export interface DatasetSourceFacts {
-  /** The label each field the runtime filter names may be shown by. */
-  readonly fieldLabels?: ReadonlyMap<string, string>;
-  /** The `dateRange` of each `timeDimensions` entry that carries one, as sent. */
-  readonly windows?: readonly { readonly dimension: string; readonly dateRange: string | readonly string[] }[];
-  /** The dimensions of `provenance` that only carry a window: not groupings of the answer. */
-  readonly ungrouped?: ReadonlySet<string>;
-  /** Whether a row-level restriction applied to the records behind the figures. */
-  readonly rowsRestricted?: boolean;
-}
-
 /**
  * [ADR-0149 M1 note] `query_dataset`'s `sourceLine`: the answer's
  * `provenance` as one line to cite — each measure's label and the dataset's
  * label, then each grouping's label, then the date windows, then the caller's
  * own runtime filter, then the row restriction — in the caller's language.
- * Composed from `provenance`, which names only the members the selection asked
- * for and the service answered, and `facts`, after the query ran.
+ * Composed after the query ran, from `provenance` alone, which names only the
+ * members the selection asked for and the service answered, and the labels the
+ * fields of the runtime filter may be shown by (`filterFields`).
  *
  * [#42678] The filter is the caller's own condition as compact JSON, the form
- * the object tools' source line writes: operators, values and relative-date
- * tokens exactly as sent, so the clause says the same thing in every language.
- * Only a field name is shown differently, by its label in `fieldLabels`. No
- * filter, or an empty one, leaves the line as it was. A filter too long for
- * the line is cut and ends in `…`; `provenance.runtimeFilter` carries it whole.
+ * the object tools' source line writes: operators, numbers and relative-date
+ * tokens exactly as sent. A field name is shown by its label in `filterFields`
+ * and, [#45042], a select value by its label in that entry's `options`, both in
+ * the caller's language. No filter, or an empty one, leaves the line as it was.
+ * A filter too long for the line is cut and ends in `…`;
+ * `provenance.runtimeFilter` carries it whole, as sent.
  *
  * [#42678] A window is written by its dimension's label and its bounds, preset
  * name or date tokens as sent, like the filter's. The row restriction is stated
  * when one applied to this caller's answer or cannot be ruled out
  * (`dataset-row-restriction.ts`): two callers with different totals are then
  * cited by two lines, and a caller known to be unrestricted is not told the
- * figure is partial. `provenance` carries neither fact.
+ * figure is partial. Both, and the filter's labels, are read off `provenance`,
+ * the block the in-product chat draws, so the line and the block state one thing.
  */
 export function composeDatasetSourceLine(
   provenance: DatasetProvenance,
   locales: readonly (string | undefined)[],
-  facts: DatasetSourceFacts = {},
 ): string {
   const copy = COPY[datasetToolSentenceLocale(locales)];
-  const dimensions = provenance.dimensions ?? [];
-  const windows = (facts.windows ?? []).map(({ dimension, dateRange }) => {
-    const label = dimensions.find((d) => d.name === dimension)?.label ?? dimension;
-    return `${label} ${typeof dateRange === 'string' ? dateRange : copy.sourceRange(dateRange[0], dateRange[1])}`;
-  });
+  const windows = (provenance.dateRanges ?? []).map(({ label, dateRange }) => (
+    `${label} ${typeof dateRange === 'string' ? dateRange : copy.sourceRange(dateRange[0], dateRange[1])}`
+  ));
   const line = copy.source(
     provenance.measures.map((m) => m.label),
     provenance.dataset.label,
-    dimensions.filter((d) => !facts.ungrouped?.has(d.name)).map((d) => d.label),
+    (provenance.dimensions ?? []).map((d) => d.label),
   ) + (windows.length > 0 ? copy.sourceWindows(windows) : '');
-  const close = facts.rowsRestricted ? copy.sourceRestricted : '';
+  const close = provenance.scope === 'visible_to_you' ? copy.sourceRestricted : '';
   const filter = provenance.runtimeFilter;
   if (!isPlainRecord(filter) || Object.keys(filter).length === 0) return line + close;
-  const text = JSON.stringify(withFieldLabels(filter, unambiguousLabels(filter, facts.fieldLabels ?? new Map())));
+  const fields = new Map((provenance.filterFields ?? []).map((field) => [field.name, field]));
+  const text = JSON.stringify(withFilterLabels(filter, fields));
   const room = FILTERED_SOURCE_LINE_MAX - Array.from(line + copy.sourceFilter('') + close).length;
   return line + copy.sourceFilter(cutText(text, room)) + close;
 }
@@ -873,30 +861,92 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** The field names a filter's conditions are keyed by, through `$and` / `$or` / `$not`. */
-function filterFieldNames(filter: unknown): string[] {
+export function filterFieldNames(filter: unknown): string[] {
   if (Array.isArray(filter)) return filter.flatMap(filterFieldNames);
   if (!isPlainRecord(filter)) return [];
   return Object.entries(filter).flatMap(([key, value]) => (key.startsWith('$') ? filterFieldNames(value) : [key]));
 }
 
 /**
- * The labels this filter may be written with: none when two of the fields it
- * names would read the same, so a line never merges two conditions into one.
+ * [#45042] The operators whose comparand is a whole stored value, or a list of
+ * them, on every field: the ones an option's value can stand in. The bound of a
+ * range is no option. The in-product chat labels a value under the same
+ * operators, these and {@link MEMBER_OPERATORS} (`AnswerSource.tsx`,
+ * `@object-ui/plugin-chatbot`).
  */
-function unambiguousLabels(filter: unknown, labels: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
-  const names = new Set(filterFieldNames(filter));
-  const shown = new Set([...names].map((name) => labels.get(name) ?? name));
-  return shown.size === names.size ? labels : new Map();
+const STORED_VALUE_OPERATORS: ReadonlySet<string> = new Set(['$eq', '$ne', '$in', '$nin']);
+
+/**
+ * [#45369] The operators that ask for one member of the list on a field that
+ * stores several values, so their comparand is a whole stored value there. On
+ * any other field it is a piece of text, and no option.
+ */
+const MEMBER_OPERATORS: ReadonlySet<string> = new Set(['$contains', '$notContains']);
+
+/**
+ * [#45042] The stored values `filter` compares each field with, by the field's
+ * key, through `$and` / `$or` / `$not`. A condition nested on a related record
+ * compares fields of that record, so it gives its outer key none.
+ *
+ * [#45369] `multiValue` names the fields that store a list of values: the one
+ * place that decides what a {@link MEMBER_OPERATORS} comparand is. On any other
+ * field it is text, and a value the filter also looks for as text there is left
+ * out: a reader of `provenance` is told the value and not under which operator,
+ * and would show the text by the option's label.
+ */
+export function filterStoredValues(filter: unknown, multiValue: ReadonlySet<string> = new Set()): Map<string, Set<unknown>> {
+  const found = new Map<string, Set<unknown>>();
+  const texts: Array<readonly [string, unknown]> = [];
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) node.forEach(walk);
+    if (!isPlainRecord(node)) return;
+    for (const [key, comparand] of Object.entries(node)) {
+      if (key.startsWith('$')) {
+        walk(comparand);
+        continue;
+      }
+      const values = isPlainRecord(comparand)
+        ? Object.entries(comparand).flatMap(([op, value]) => {
+          if (MEMBER_OPERATORS.has(op) && !multiValue.has(key)) texts.push([key, value]);
+          else if (STORED_VALUE_OPERATORS.has(op) || MEMBER_OPERATORS.has(op)) return value;
+          return [];
+        })
+        : [comparand];
+      found.set(key, new Set([...(found.get(key) ?? []), ...values]));
+    }
+  };
+  walk(filter);
+  const isText = (key: string, value: unknown): boolean => texts.some(([field, text]) => field === key && text === value);
+  return new Map([...found].map(([key, values]) => [key, new Set([...values].filter((value) => !isText(key, value)))]));
+}
+
+type FilterField = NonNullable<DatasetProvenance['filterFields']>[number];
+
+/**
+ * `filter` with each condition's field written by its label and, [#45042], each
+ * select value by its option's. Any other value is left as sent.
+ */
+function withFilterLabels(filter: unknown, fields: ReadonlyMap<string, FilterField>): unknown {
+  if (Array.isArray(filter)) return filter.map((item) => withFilterLabels(item, fields));
+  if (!isPlainRecord(filter)) return filter;
+  return Object.fromEntries(Object.entries(filter).map(([key, value]) => {
+    if (key.startsWith('$')) return [key, withFilterLabels(value, fields)];
+    const field = fields.get(key);
+    return field ? [field.label, withOptionLabels(value, field)] : [key, value];
+  }));
 }
 
 /**
- * `filter` with each condition's field written by its label. A condition's
- * value is left as sent: it is the comparison, not a name.
+ * One condition's comparand with each stored value written by its option's
+ * label. A listed option is a stored value wherever the filter names it, under
+ * {@link MEMBER_OPERATORS} too ({@link filterStoredValues}).
  */
-function withFieldLabels(filter: unknown, labels: ReadonlyMap<string, string>): unknown {
-  if (Array.isArray(filter)) return filter.map((item) => withFieldLabels(item, labels));
-  if (!isPlainRecord(filter)) return filter;
-  return Object.fromEntries(Object.entries(filter).map(([key, value]) => (
-    key.startsWith('$') ? [key, withFieldLabels(value, labels)] : [labels.get(key) ?? key, value]
-  )));
+function withOptionLabels(comparand: unknown, { options }: FilterField): unknown {
+  if (options === undefined) return comparand;
+  const show = (value: unknown): unknown => options.find((o) => o.value === value)?.label ?? value;
+  if (!isPlainRecord(comparand)) return show(comparand);
+  return Object.fromEntries(Object.entries(comparand).map(([op, value]) => {
+    if (!STORED_VALUE_OPERATORS.has(op) && !MEMBER_OPERATORS.has(op)) return [op, value];
+    return [op, Array.isArray(value) ? value.map(show) : show(value)];
+  }));
 }

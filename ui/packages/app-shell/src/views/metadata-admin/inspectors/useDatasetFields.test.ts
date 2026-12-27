@@ -163,6 +163,13 @@ describe('buildFieldOptions', () => {
     expect(opts).toContainEqual({ value: 'account.region', label: 'Region', type: 'text', group: 'Account → Account' });
   });
 
+  it("carries a choice field's options, on the base object and through a relationship", () => {
+    const options = [{ value: 'signed', label: 'Signed off' }];
+    const field = { name: 'status', label: 'Status', type: 'select', def: { type: 'select', options } };
+    const opts = buildFieldOptions({ ...base, fields: [field] }, ['account'], { account: { ...accountObj, fields: [field] } });
+    expect(opts.map((o) => [o.value, o.options])).toEqual([['status', options], ['account.status', options]]);
+  });
+
   it('skips included relationships whose target is not loaded', () => {
     const opts = buildFieldOptions(base, ['account'], {});
     expect(opts.some((o) => o.value.startsWith('account.'))).toBe(false);

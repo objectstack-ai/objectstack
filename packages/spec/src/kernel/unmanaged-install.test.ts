@@ -70,6 +70,8 @@ describe('the unmanaged-install key classification is total against the three sc
     // unclassified refuses every export that carries it as an unrecognised key.
     expect(UNMANAGED_INSTALL_KEY_DISPOSITIONS.withheldMaps).toBe('door');
     expect(UNMANAGED_INSTALL_KEY_DISPOSITIONS.label).toBe('door');
+    // [#43792] …and the list of what the export left out, which the door sets aside.
+    expect(UNMANAGED_INSTALL_KEY_DISPOSITIONS.leftOut).toBe('door');
   });
 
   it('refuses exactly code, uncopyable content and an artifact envelope', () => {

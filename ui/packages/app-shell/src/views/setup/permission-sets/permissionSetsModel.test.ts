@@ -19,7 +19,11 @@ import {
   simpleRuleOf,
   usingOf,
   withAppVisibility,
+  fieldConditionOf,
+  withConditionalFieldAccess,
   withFieldAccess,
+  withFieldCondition,
+  withObjectBulk,
   withObjectFlag,
   withObjectScope,
   withRecordRule,
@@ -28,6 +32,7 @@ import {
   restrictedFieldCount,
   type SetDefinition,
 } from './permissionSetsModel.js';
+import { ownDeleteCellOf } from '../../metadata-admin/permission-slice';
 
 const base = (over: Partial<SetDefinition> = {}): SetDefinition => ({ name: 's', objects: { a: { allowRead: true } }, ...over });
 
@@ -54,7 +59,7 @@ describe('object edits keep the schema\'s implications', () => {
     expect(all.objects!.a).toMatchObject({ modifyAllRecords: true, viewAllRecords: true, allowRead: true, allowDelete: true });
     expect(all.objects!.a).not.toHaveProperty('readScope');
     expect(all.objects!.a).not.toHaveProperty('writeScope');
-    expect(withObjectFlag(all, 'a', 'viewAllRecords', false).objects!.a.modifyAllRecords).toBe(false);
+    expect(withObjectFlag(all, 'a', 'viewAllRecords', false)).toEqual(scoped);
   });
 
   it('unticking View All / Modify All brings back the depth the row had, and the ticked body carries none', () => {
@@ -64,20 +69,68 @@ describe('object edits keep the schema\'s implications', () => {
     expect(JSON.parse(JSON.stringify(viewAll)).objects.a).not.toHaveProperty('readScope');
     expect(viewAll.objects!.a.writeScope).toBe('own');
     expect(withObjectFlag(viewAll, 'a', 'viewAllRecords', false).objects!.a).toMatchObject({ readScope: 'org', writeScope: 'own' });
-    // Modify All: both go; unticking it alone brings the write depth back, View All stays on.
+    // Modify All: both go; unticking it brings both back, with View All off as it was.
     const all = withObjectFlag(scoped, 'a', 'modifyAllRecords', true);
     const saved = JSON.parse(JSON.stringify(all)).objects.a;
     expect(saved).not.toHaveProperty('readScope');
     expect(saved).not.toHaveProperty('writeScope');
     const noModify = withObjectFlag(all, 'a', 'modifyAllRecords', false);
-    expect(noModify.objects!.a.writeScope).toBe('own');
-    expect(JSON.parse(JSON.stringify(noModify)).objects.a).not.toHaveProperty('readScope');
-    const back = withObjectFlag(noModify, 'a', 'viewAllRecords', false);
-    expect(back.objects!.a).toMatchObject({ readScope: 'org', writeScope: 'own', viewAllRecords: false, modifyAllRecords: false });
+    expect(noModify).toEqual(scoped);
+    // View All ticked first is the administrator's: it stays on, and holds the read depth until it goes.
+    const under = withObjectFlag(withObjectFlag(viewAll, 'a', 'modifyAllRecords', true), 'a', 'modifyAllRecords', false);
+    expect(under.objects!.a).toMatchObject({ viewAllRecords: true, writeScope: 'own' });
+    expect(under.objects!.a).not.toHaveProperty('readScope');
+    expect(withObjectFlag(under, 'a', 'viewAllRecords', false).objects!.a).toMatchObject({ readScope: 'org', writeScope: 'own', viewAllRecords: false });
     // Unticking View All under Modify All clears both and restores both; the round trip is not a change.
     const both = withObjectFlag(all, 'a', 'viewAllRecords', false);
     expect(both.objects!.a).toMatchObject({ readScope: 'org', writeScope: 'own' });
     expect(definitionsDiffer(withObjectFlag(viewAll, 'a', 'viewAllRecords', false), { ...scoped, objects: { a: { ...scoped.objects!.a, viewAllRecords: false, modifyAllRecords: false } } })).toBe(false);
+  });
+
+  describe('Modify All ticked and unticked', () => {
+    const tick = (def: SetDefinition) => withObjectFlag(def, 'a', 'modifyAllRecords', true);
+    const untick = (def: SetDefinition) => withObjectFlag(def, 'a', 'modifyAllRecords', false);
+    const row = (grant: Record<string, unknown>) => base({ objects: { a: grant } });
+
+    it.each([
+      ['keys left out', { allowRead: true, readScope: 'own' }],
+      ['keys spelled false', { allowRead: true, allowDelete: false, viewAllRecords: false, modifyAllRecords: false, readScope: 'own' }],
+      ['no read', { allowCreate: true }],
+      ['delete and a write depth of its own', { allowRead: true, allowEdit: true, allowDelete: true, writeScope: 'unit' }],
+      ['View All of its own', { allowRead: true, viewAllRecords: true }],
+    ])('leaves the row as it was and no unsaved change: %s', (_name, grant) => {
+      const start = row(grant);
+      const back = untick(tick(start));
+      expect(back).toEqual(start);
+      expect(definitionsDiffer(start, back)).toBe(false);
+      // A second round reads the same start.
+      expect(untick(tick(back))).toEqual(start);
+    });
+
+    it('goes back the same when View All or Delete is the box that turns Modify All off', () => {
+      const start = row({ allowRead: true, readScope: 'own' });
+      expect(withObjectFlag(tick(start), 'a', 'viewAllRecords', false)).toEqual(start);
+      expect(withObjectFlag(tick(start), 'a', 'allowDelete', false)).toEqual(start);
+      // A box the row already had on, unticked, is off: only what the tick added goes back.
+      const own = row({ allowRead: true, allowDelete: true });
+      expect(withObjectFlag(tick(own), 'a', 'allowDelete', false).objects!.a).toEqual({ allowRead: true, allowDelete: false });
+    });
+
+    it('keeps what the administrator ticks in between, with the read it needs', () => {
+      const back = untick(withObjectFlag(tick(row({ allowCreate: true })), 'a', 'allowEdit', true));
+      expect(back.objects!.a).toEqual({ allowCreate: true, allowEdit: true, allowRead: true });
+    });
+
+    it('keeps the ticked body to the keys the schema names, and a stored Modify All unticks alone', () => {
+      expect(JSON.parse(JSON.stringify(tick(row({ allowRead: true })))).objects.a).toEqual({
+        allowRead: true,
+        allowDelete: true,
+        viewAllRecords: true,
+        modifyAllRecords: true,
+      });
+      const stored = { allowRead: true, allowDelete: true, viewAllRecords: true, modifyAllRecords: true };
+      expect(untick(row(stored)).objects!.a).toEqual({ ...stored, modifyAllRecords: false });
+    });
   });
 
   it('a row ticked with no depth comes back with the default, and a depth chosen after the untick is kept', () => {
@@ -127,7 +180,70 @@ describe('record rules the dropdowns express', () => {
   });
 });
 
+describe('"delete their own" (objectstack#40588)', () => {
+  const row = (r: Record<string, unknown>) => base({ objects: { a: r } });
+  const own = { allowRead: true, allowDeleteOwn: true, allowRestoreOwnDeleted: true };
+
+  it('is given with read and its restore, and withdrawn with its restore', () => {
+    const on = withObjectFlag(row({}), 'a', 'allowDeleteOwn', true);
+    expect(on.objects!.a).toEqual(own);
+    expect(withObjectFlag(on, 'a', 'allowDeleteOwn', false).objects!.a).toEqual({ allowRead: true, allowDeleteOwn: false, allowRestoreOwnDeleted: false });
+  });
+
+  it('read turned off clears it, and writes no key on a row that never had it', () => {
+    expect(withObjectFlag(row(own), 'a', 'allowRead', false).objects!.a).toMatchObject({ allowDeleteOwn: false, allowRestoreOwnDeleted: false });
+    expect(withObjectFlag(row({ allowRead: true }), 'a', 'allowRead', false).objects!.a).not.toHaveProperty('allowDeleteOwn');
+  });
+
+  it('is kept under Delete, which covers it, and its restore is not taken from a row that deletes', () => {
+    const both = withObjectFlag(row(own), 'a', 'allowDelete', true);
+    expect(ownDeleteCellOf(both.objects!.a)).toBe('implied');
+    expect(both.objects!.a).toMatchObject(own);
+    expect(withObjectFlag(both, 'a', 'allowDeleteOwn', false).objects!.a).toMatchObject({ allowDelete: true, allowRestoreOwnDeleted: true });
+    expect(ownDeleteCellOf(withObjectFlag(both, 'a', 'allowDelete', false).objects!.a)).toBe('granted');
+  });
+
+  it('the shortcuts: `read` and `none` withdraw it, `crud` and `all` leave the stored key', () => {
+    expect(withObjectBulk(row(own), 'a', 'read').objects!.a).toMatchObject({ allowRead: true, allowDeleteOwn: false, allowRestoreOwnDeleted: false });
+    expect(withObjectBulk(row(own), 'a', 'none').objects!.a).toEqual({});
+    for (const action of ['crud', 'all'] as const) {
+      expect(withObjectBulk(row(own), 'a', action).objects!.a).toMatchObject(own);
+      expect(withObjectBulk(row({}), 'a', action).objects!.a).not.toHaveProperty('allowDeleteOwn');
+    }
+  });
+
+  it('is never written on the all-objects entry', () => {
+    const all = base({ objects: { '*': { allowRead: true } } });
+    expect(withObjectFlag(all, '*', 'allowDeleteOwn', true)).toBe(all);
+  });
+
+  it('survives every edit of its row and of the set around it', () => {
+    const start = base({ objects: { a: own, b: { allowRead: true } } });
+    const edits: Array<(def: SetDefinition) => SetDefinition> = [
+      (def) => withObjectFlag(def, 'a', 'allowEdit', true),
+      (def) => withObjectFlag(def, 'a', 'allowDelete', true),
+      (def) => withObjectFlag(def, 'a', 'allowDelete', false),
+      (def) => withObjectFlag(def, 'b', 'allowDelete', true),
+      (def) => withObjectBulk(def, 'a', 'crud'),
+      (def) => withObjectScope(def, 'a', 'writeScope', 'unit'),
+      (def) => withAppVisibility(def, 'sales', 'hidden'),
+    ];
+    const end = edits.reduce((def, edit) => {
+      const next = edit(def);
+      expect(next.objects!.a).toMatchObject({ allowDeleteOwn: true, allowRestoreOwnDeleted: true });
+      return next;
+    }, start);
+    expect(end.objects!.b).not.toHaveProperty('allowDeleteOwn');
+  });
+});
+
 describe('the anchor guard asks the spec predicate', () => {
+  it('全体成员 may be given the delete of one\'s own records; 访客 may not', () => {
+    const own = base({ objects: { a: { allowRead: true, allowDeleteOwn: true } } });
+    expect(anchorGuardOf(own, ['everyone'], [])).toBeNull();
+    expect(anchorGuardOf(own, ['guest'], [])).toEqual({ anchor: 'guest', bit: { kind: 'guest_delete_own', object: 'a' } });
+  });
+
   it('全体成员 refuses delete; 访客 refuses edit; a plain read passes', () => {
     const del = withObjectFlag(base(), 'a', 'allowDelete', true);
     expect(anchorGuardOf(del, ['everyone'], [])).toEqual({ anchor: 'everyone', bit: { kind: 'delete_transfer', object: 'a' } });
@@ -135,6 +251,13 @@ describe('the anchor guard asks the spec predicate', () => {
     expect(anchorGuardOf(edit, ['everyone'], [])).toBeNull();
     expect(anchorGuardOf(edit, ['guest'], [])?.bit.kind).toBe('guest_edit');
     expect(anchorGuardOf(base(), ['everyone', 'guest'], [])).toBeNull();
+  });
+
+  it('全体成员 and 访客 refuse managing the recycle bin, the purge grant (ADR-0090 D5)', () => {
+    const purge = base({ objects: { a: { allowRead: true, manageRecycleBin: true } } });
+    const bit = { kind: 'delete_transfer', object: 'a' };
+    expect(anchorGuardOf(purge, ['everyone'], [])).toEqual({ anchor: 'everyone', bit });
+    expect(anchorGuardOf(purge, ['guest'], [])).toEqual({ anchor: 'guest', bit });
   });
 
   it('an app-declared capability is excused for 全体成员; a platform one never is', () => {
@@ -158,5 +281,67 @@ describe('the draft', () => {
     expect(zh).toMatch(/^permset_[a-z0-9]+$/);
     expect(isValidSetName(zh)).toBe(true);
     expect(isValidSetName('Bad Name')).toBe(false);
+  });
+});
+
+describe('[objectstack#45242] withObjectBulk: a whole row at once', () => {
+  const def = (row: Record<string, unknown>) => ({ name: 's', objects: { a: row, b: { allowRead: true } } }) as SetDefinition;
+  const rowAfter = (row: Record<string, unknown>, action: Parameters<typeof withObjectBulk>[2]) =>
+    withObjectBulk(def(row), 'a', action).objects?.a;
+  const granted = (row: Record<string, unknown> | undefined) =>
+    Object.keys(row ?? {}).filter((key) => row?.[key] === true).sort();
+
+  it('grants what each shortcut names, and clears what it does not', () => {
+    expect(granted(rowAfter({}, 'read'))).toEqual(['allowRead']);
+    expect(granted(rowAfter({ allowRead: true, allowDelete: true, modifyAllRecords: true, viewAllRecords: true }, 'read'))).toEqual(['allowRead']);
+    expect(granted(rowAfter({ allowTransfer: true }, 'crud'))).toEqual(['allowCreate', 'allowDelete', 'allowEdit', 'allowRead']);
+    expect(granted(rowAfter({}, 'all'))).toEqual(
+      ['allowCreate', 'allowDelete', 'allowEdit', 'allowRead', 'allowTransfer', 'modifyAllRecords', 'viewAllRecords'],
+    );
+  });
+
+  it('never turns Export on, and keeps one already on', () => {
+    expect(rowAfter({}, 'all')?.allowExport).not.toBe(true);
+    expect(rowAfter({ allowRead: true, allowExport: true }, 'crud')?.allowExport).toBe(true);
+  });
+
+  it('keeps the depths of the row on a shortcut that leaves them meaning something', () => {
+    expect(rowAfter({ allowRead: true, readScope: 'own' }, 'crud')).toMatchObject({ readScope: 'own' });
+  });
+
+  it('empties the row on none, and touches no other object', () => {
+    const next = withObjectBulk(def({ allowRead: true, readScope: 'own', allowExport: true }), 'a', 'none');
+    expect(next.objects).toEqual({ a: {}, b: { allowRead: true } });
+  });
+});
+
+describe('[objectstack#45242] a field entry with a row condition', () => {
+  const when = 'status == "approved"';
+  const def = (row: Record<string, unknown>) => ({ name: 's', fields: { 'a.f': row, 'a.g': { readable: true } } }) as SetDefinition;
+  const rowOf = (next: SetDefinition) => next.fields?.['a.f'];
+  const locked = { readable: true, editable: false, when };
+
+  it('is written and read on a row the set names, and a blank one is taken off', () => {
+    const next = withFieldCondition(def({ readable: true, editable: false }), 'a', 'f', when);
+    expect(rowOf(next)).toEqual(locked);
+    expect(fieldConditionOf(next, 'a', 'f')).toBe(when);
+    expect(rowOf(withFieldCondition(next, 'a', 'f', '  '))).toEqual({ readable: true, editable: false });
+    expect(fieldConditionOf(next, 'a', 'g')).toBe('');
+    const unnamed = def(locked);
+    expect(withFieldCondition(unnamed, 'a', 'other', when)).toBe(unnamed);
+  });
+
+  it('survives its Edit box either way, and goes with Read', () => {
+    const editable = withConditionalFieldAccess(def(locked), 'a', 'f', 'edit');
+    expect(rowOf(editable)).toEqual({ readable: true, editable: true, when });
+    expect(rowOf(withConditionalFieldAccess(editable, 'a', 'f', 'read'))).toEqual(locked);
+    expect(rowOf(withConditionalFieldAccess(def(locked), 'a', 'f', 'none'))).toEqual({ readable: false, editable: false });
+  });
+
+  it('CONTROL — a row with no condition follows its boxes as withFieldAccess has them', () => {
+    for (const access of ['edit', 'read', 'none'] as const) {
+      const plain = def({ readable: true, editable: false });
+      expect(withConditionalFieldAccess(plain, 'a', 'f', access)).toEqual(withFieldAccess(plain, 'a', 'f', access));
+    }
   });
 });

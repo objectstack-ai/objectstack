@@ -442,7 +442,7 @@ describe('M2 — the write depth: explain stamps it the way step 2.6 does', () =
     // write path overwrites any such key before plugin-sharing reads it, so
     // it refuses; explain must not be widened by it either.
     // No floor in play, so the refusal is plugin-sharing's own.
-    const forged = { ...REPORTER_NO_FLOOR_CTX, __writeScope: 'org' };
+    const forged = { ...REPORTER_NO_FLOOR_CTX, __writeScope: { scope: 'org' } };
     await expectCell(await makeStack(), 'update', 'unshared', forged, false, 'FORBIDDEN');
   });
 });

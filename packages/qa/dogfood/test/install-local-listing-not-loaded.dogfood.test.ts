@@ -22,7 +22,8 @@
 //      older runtime — and boot 2's rehydrate refuses it.
 //   2. The listing on boot 2 serves the CRM entry with
 //      `notLoaded: { code: 'OS_PROTOCOL_INCOMPATIBLE', requiredRange }` in place
-//      of `withSampleData`; the loadable package's item is byte-identical to its
+//      of `withSampleData` and `openAddresses` (a package that is not loaded
+//      opens nothing); the loadable package's item is byte-identical to its
 //      boot-1 item.
 //   3. That GET logs no seed-row warning. Control: an unreadable ledger file
 //      planted before boot 2 makes the same GET log its own `warn` through the
@@ -172,7 +173,12 @@ describe('dogfood: the install-local listing marks a package the restart refused
     const crm = itemOf(afterRestart, CRM);
     expect(crm?.notLoaded).toEqual({ code: 'OS_PROTOCOL_INCOMPATIBLE', requiredRange: OLD_RANGE });
     expect(crm).not.toHaveProperty('withSampleData');
-    const { withSampleData: _was, ...unchangedFields } = itemOf(beforeRestart, CRM)!;
+    // [#43670] Boot 1 listed the form the app opens to anyone; not loaded, it opens nothing.
+    expect(itemOf(beforeRestart, CRM)?.openAddresses).toEqual([
+      { kind: 'form', method: 'GET', path: '/_console/f/web-to-lead', name: 'crm_lead.web_to_lead', packageId: CRM },
+    ]);
+    expect(crm).not.toHaveProperty('openAddresses');
+    const { withSampleData: _was, openAddresses: _opened, ...unchangedFields } = itemOf(beforeRestart, CRM)!;
     expect(crm).toEqual({ ...unchangedFields, notLoaded: { code: 'OS_PROTOCOL_INCOMPATIBLE', requiredRange: OLD_RANGE } });
   });
 

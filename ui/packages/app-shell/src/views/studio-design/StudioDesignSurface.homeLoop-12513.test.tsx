@@ -17,6 +17,10 @@ import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 const SHOWCASE = 'com.example.showcase';
 const NODES = [
@@ -89,14 +93,11 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   return { ...mod, useMetadataClient: () => mockClient, useMetadataTypes: () => ({ entries: [] }) };
 });
 
-vi.mock('./packages-io', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('./packages-io')>();
-  return {
-    ...mod,
-    // The stock showcase: its one installed package is read-only.
-    fetchPackages: vi.fn(async () => [{ id: SHOWCASE, name: 'Showcase', writable: false, namespace: 'showcase' }]),
-  };
-});
+vi.mock('./packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  // The stock showcase: its one installed package is read-only.
+  fetchPackageSummaries: vi.fn(async () => [{ id: SHOWCASE, name: 'Showcase', writable: false, namespace: 'showcase' }]),
+}));
 
 vi.mock('@object-ui/react', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@object-ui/react')>();

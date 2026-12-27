@@ -250,6 +250,19 @@ describe('OrganizationsPage — pending invitations (objectstack#38535)', () => 
     expect(navigate).toHaveBeenCalledWith('/accept-invitation/inv1');
   });
 
+  // jsdom has no layout, so this pins the rule: only a wide row may cut the line that holds the day.
+  it('cuts the role and expiry line only in a wide row, and moves the button below it in a narrow one (objectstack#43756)', async () => {
+    authState.listUserInvitations = vi.fn().mockResolvedValue([invitation()]);
+    render(<OrganizationsPage />);
+    const details = await screen.findByTestId('pending-invitation-details-inv1');
+    expect(details).toHaveClass('break-words', '@md:truncate');
+    expect(details).not.toHaveClass('truncate');
+    const row = screen.getByTestId('pending-invitation-inv1');
+    expect(row).toHaveClass('flex-wrap', '@md:flex-nowrap');
+    expect(row.parentElement).toHaveClass('@container');
+    expect(screen.getByTestId('pending-invitation-open-inv1')).toHaveClass('basis-full', '@md:basis-auto');
+  });
+
   it('shows no section when nothing is pending', async () => {
     authState.organizations = [
       { id: 'o1', name: 'Alpha', slug: 'alpha' },

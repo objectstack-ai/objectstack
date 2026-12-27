@@ -72,7 +72,7 @@ describe('RemediationOverlay — an enrollment refusal reads in the user’s lan
   it('zh: INVALID_PASSWORD shows the password screen’s sentence', async () => {
     refusal = refused('Invalid password', { status: 400, code: 'INVALID_PASSWORD' });
     submitPassword('zh', '确认您的密码');
-    expect(await screen.findByText('你输入的密码不正确，请检查后重试。')).toBeTruthy();
+    expect(await screen.findByText('当前密码不正确，请检查后重试。')).toBeTruthy();
   });
 
   it('CONTROL: another refusal keeps the server’s message', async () => {

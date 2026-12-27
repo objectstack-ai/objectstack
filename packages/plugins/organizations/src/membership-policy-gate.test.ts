@@ -161,14 +161,6 @@ describe('walled posture + membership policy (cloud#1092)', () => {
 // ── Posture coverage ─────────────────────────────────────────────────────────
 
 describe('which postures the gate covers', () => {
-  it('refuses under `group` as well as `isolated` — both are walls', async () => {
-    posture('group');
-    const { ctx } = makeCtx({ authPolicy: 'auto', settings: { source: 'default', value: 'auto' } });
-    const err = await refusal(ctx);
-    expect(err).not.toBeNull();
-    expect(err!.posture).toBe('group');
-  });
-
   it('covers the legacy boolean pathway — OS_MULTI_ORG_ENABLED=true resolves to a wall', async () => {
     // ADR-0105 D1 demoted the boolean to a FALLBACK for the posture, so it
     // still expresses the same request. A gate that keyed off

@@ -55,8 +55,9 @@ export type CallerCompanyAddressReader = () => Promise<{ state?: unknown; city?:
 /**
  * [#40165] Whether the caller may read `sys_business_unit.location` at all,
  * answered from schema and permissions, never from a row (the security
- * service's `getReadableFields`). `false` is a real field-level mask;
- * `true` or `undefined` (no answer) is not. Asked only when a unit row comes
+ * service's `getReadableFields`). `false` is a real field-level mask, and a
+ * check that throws counts as one; `true` or `undefined` (nothing to ask: no
+ * security service, or no schema for the object) is not. Asked only when a unit row comes
  * back without a `location` key, because a driver may omit a key whose value
  * is null — every unit saved before the column existed — and that must read
  * as "no value", not as a mask.
@@ -223,10 +224,10 @@ export async function resolveCallerIdentity(
   const units: CallerBusinessUnit[] = [];
   // [#40165] Each unit's `location` as read on the same walk: a string when
   // written, `null` when empty, `undefined` when field-level security masks
-  // it. A row with no `location` key is masked ONLY when
-  // `options.locationReadable` answers `false`; otherwise the key is absent
-  // because the value is null (a driver may omit null keys, and every unit
-  // saved before the column existed has none), which is "no value".
+  // it. A row with no `location` key is masked when
+  // `options.locationReadable` answers `false` or throws; otherwise the key is
+  // absent because the value is null (a driver may omit null keys, and every
+  // unit saved before the column existed has none), which is "no value".
   const locations: Array<string | null | undefined> = [];
   let locationMasked: Promise<boolean> | undefined;
   const isLocationMasked = (): Promise<boolean> => {
@@ -235,8 +236,9 @@ export async function resolveCallerIdentity(
       try {
         return (await options.locationReadable()) === false;
       } catch {
-        // No answer is not a mask: the read itself served the row.
-        return false;
+        // A check that failed did not say the caller may read the field, so
+        // the field counts as masked and the walk gives no location.
+        return true;
       }
     })();
     return locationMasked;
@@ -298,7 +300,8 @@ export async function resolveCallerIdentity(
  * unanswerable: a `kind = company` unit with no location (one group-level
  * address could name the wrong province for a subsidiary, and silence is
  * safer than a wrong tier), a `location` field-level security masks from the
- * caller (a unit may well carry one they may not read), and a chain that ended
+ * caller, or whose readability could not be read (a unit may well carry one
+ * they may not read), and a chain that ended
  * before the top (unreadable, looping or cut: a company unit may sit above).
  */
 async function unitChainLocation(

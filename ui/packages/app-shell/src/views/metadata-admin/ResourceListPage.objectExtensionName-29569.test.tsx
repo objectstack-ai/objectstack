@@ -38,6 +38,10 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 // specifier (see `ResourceListPage.environmentScope-7611.test.tsx`).
 import '@objectstack/spec/identity';
 import { MetadataAreaHostContext, type MetadataAreaHost } from './metadataAreaHost';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 const BASE = 'com.example.showcase';
 const PAIR = 'com.example.showcase.custom';
@@ -116,7 +120,7 @@ const fetchMock = vi.fn(async (url: string) => {
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const u = String(url);
-  if (u === '/api/v1/packages') {
+  if (u === '/api/v1/packages/summary') {
     return json(200, { success: true, data: { packages: [{ manifest: { id: BASE, name: 'Showcase', scope: 'installed' }, writable: false }] } });
   }
   if (/^\/api\/v1\/packages\/[^/]+\/customizations$/.test(u)) return json(200, { success: true, data: read });

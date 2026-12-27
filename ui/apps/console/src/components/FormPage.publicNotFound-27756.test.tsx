@@ -5,9 +5,12 @@
  * loader's English throw, `Failed to load form (STATUS): BODY`, to an
  * anonymous visitor in every session language, server body included.
  *
- * A 404 from the public resolver now draws the console's shared not-found
- * state (`console.notFound.*`), as the internal route does since #27446, with
- * no "Go back": a guest from a shared link has no console page behind it.
+ * A 404 from the public resolver draws one sentence written for a visitor
+ * (`publicForm.unavailable`), the same for a form that never existed and one
+ * that is switched off, with no "Go back": a guest from a shared link has no
+ * console page behind it. The internal route keeps the console's own not-found
+ * state, whose "view in this app" means nothing to a guest. A submit answered
+ * 404 (the form was switched off after it was opened) says the same sentence.
  * Every other failure keeps a banner, in the session language
  * (`form.errorLoading`), and the server body never reaches the page.
  *
@@ -17,8 +20,10 @@
  */
 
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { toast } from 'sonner';
 import { createI18n } from '@object-ui/i18n';
 import { FormPage } from './FormPage';
 
@@ -60,25 +65,59 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('FormPage: a missing public form renders the shared localized not-found state (#27756)', () => {
-  it('zh: the not-found state is the zh pack\'s, and no English reaches the page', async () => {
+const SENTENCE = {
+  zh: '此表单不存在，或已停止接受提交。',
+  en: 'This form does not exist or no longer accepts responses.',
+};
+
+/** The form as it was when the visitor opened it; its submit answers `status`. */
+function stubClosedAfterOpening(status: number, body: unknown) {
+  return vi.fn(async (_url: string, init?: RequestInit) => {
+    const post = init?.method === 'POST';
+    const answer = post
+      ? body
+      : {
+          slug: 'no_such_slug',
+          object: 'inquiry',
+          label: '联系我们',
+          form: { type: 'simple', sections: [{ fields: ['name'] }] },
+          objectSchema: { name: 'inquiry', fields: { name: { type: 'text', label: '姓名' } } },
+        };
+    return {
+      ok: !post,
+      status: post ? status : 200,
+      statusText: post ? 'Refused' : 'OK',
+      json: async () => answer,
+      text: async () => JSON.stringify(answer),
+    } as unknown as Response;
+  });
+}
+
+async function submitAndReadBanner(submitName: string): Promise<string> {
+  await userEvent.type(await screen.findByLabelText('姓名'), '王芳');
+  await userEvent.click(screen.getByRole('button', { name: submitName }));
+  await waitFor(() => expect(document.querySelector('[id^="form-error:"]')).not.toBeNull());
+  return document.querySelector('[id^="form-error:"]')?.textContent ?? '';
+}
+
+describe('FormPage: a missing public form tells the visitor so in one sentence (#27756)', () => {
+  it('zh: the sentence is the zh pack\'s, and no English reaches the page', async () => {
     inLanguage('zh');
     vi.stubGlobal('fetch', stubResolver(404));
     renderMissingPublicForm();
 
     const state = await screen.findByTestId('form-not-found');
-    expect(state).toHaveTextContent('页面不存在');
-    expect(state).toHaveTextContent('你访问的链接与该应用中的任何视图都不匹配。');
+    expect(state.textContent).toBe(SENTENCE.zh);
     expect(document.body.textContent).not.toMatch(/[A-Za-z]{3,}/);
   });
 
-  it('en: the same state in English, with no "Go back" for the guest', async () => {
+  it('en: the same sentence in English, with no "Go back" for the guest', async () => {
     inLanguage('en');
     vi.stubGlobal('fetch', stubResolver(404));
     renderMissingPublicForm();
 
     const state = await screen.findByTestId('form-not-found');
-    expect(state).toHaveTextContent('Page not found');
+    expect(state.textContent).toBe(SENTENCE.en);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain('Failed to load form');
     expect(document.body.textContent).not.toContain(SERVER_DETAIL);
@@ -93,5 +132,37 @@ describe('FormPage: a missing public form renders the shared localized not-found
     expect(banner).toHaveTextContent('表单加载失败');
     expect(screen.queryByTestId('form-not-found')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/[A-Za-z]{3,}/);
+  });
+});
+
+describe('FormPage: a public form switched off after it was opened says the same sentence on submit', () => {
+  afterEach(() => vi.mocked(toast.error).mockClear());
+
+  for (const [language, submitName] of [['zh', '提交'], ['en', 'Submit']] as const) {
+    it(`${language}: the banner and the toast say it, never the server's text, and the answers stay`, async () => {
+      inLanguage(language);
+      vi.stubGlobal('fetch', stubClosedAfterOpening(404, {
+        code: 'FORM_NOT_FOUND',
+        error: SERVER_DETAIL,
+        // Even a sentence the server marks for the reader: it is the page's to say.
+        userMessage: SERVER_DETAIL,
+      }));
+      renderMissingPublicForm();
+
+      expect(await submitAndReadBanner(submitName)).toBe(SENTENCE[language]);
+      expect(vi.mocked(toast.error).mock.calls.map((c) => c[0])).toEqual([SENTENCE[language]]);
+      expect(document.body.textContent).not.toContain(SERVER_DETAIL);
+      expect(screen.getByLabelText('姓名')).toHaveValue('王芳');
+    });
+  }
+
+  it('CONTROL: a 429 submit still says the server\'s own sentence', async () => {
+    inLanguage('zh');
+    const sentence = '提交过于频繁，请稍后再试。';
+    vi.stubGlobal('fetch', stubClosedAfterOpening(429, {
+      error: { code: 'RATE_LIMIT_EXCEEDED', message: sentence },
+    }));
+    renderMissingPublicForm();
+    expect(await submitAndReadBanner('提交')).toBe(sentence);
   });
 });

@@ -261,9 +261,23 @@ function fieldEntries(fields: any): Array<[string, any]> {
  */
 const deriveTitleFieldCache = new WeakMap<object, string | undefined>();
 
+/**
+ * Is this one of the platform's injected text columns: the ownership `queue`,
+ * or a `_sync_*` provenance column of an object copied from an external source?
+ * The same exclusion as the derivation in `@objectstack/spec/data`
+ * (`display-name.ts`). The platform puts these columns first, so rung 3 would
+ * title every record by a queue's or a mapping's name. Both need
+ * `system: true`, so a field an author wrote is never matched.
+ */
+function isInjectedTextColumn(name: string, def: any): boolean {
+  return def?.system === true && (name === 'queue' || name.startsWith('_sync_'));
+}
+
 /** Uncached field scan — the body of {@link deriveTitleField}. */
 function computeDerivedTitleField(objectDef: any): string | undefined {
-  const entries = fieldEntries(objectDef?.fields).filter(([, def]) => isTitleEligibleField(def));
+  const entries = fieldEntries(objectDef?.fields).filter(
+    ([name, def]) => isTitleEligibleField(def) && !isInjectedTextColumn(name, def),
+  );
   if (entries.length === 0) return undefined;
 
   // 1. name-ish exact (in NAME_ISH_EXACT priority order).
@@ -291,6 +305,8 @@ function computeDerivedTitleField(objectDef: any): string | undefined {
  *                         `display_name` (case-insensitive)
  *   2. name-ish affix   — `*_name`, `*_title`, `name_*` (case-insensitive)
  *   3. declaration order — first remaining title-eligible field
+ *
+ * The platform's injected `queue` and `_sync_*` columns are never derived.
  *
  * Returns the field name, or undefined when `fields` is absent/empty or holds
  * no title-eligible field.

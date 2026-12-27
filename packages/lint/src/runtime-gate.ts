@@ -74,10 +74,16 @@ import {
   type AuthoringRuleContext,
 } from './authoring-rules.js';
 import { isSystemObject } from './validate-security-posture.js';
-import { RELATED_LIST_REF_UNKNOWN, relatedListRefStableMessage } from './validate-related-list-refs.js';
+import {
+  RELATED_LIST_GROUP_NOT_BODY,
+  RELATED_LIST_REF_UNKNOWN,
+  relatedListGroupNotBodyStableMessage,
+  relatedListRefStableMessage,
+} from './validate-related-list-refs.js';
 import {
   TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE,
   TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER,
+  transferCascadeSiblingFinding,
   transferCascadeStableMessage,
 } from './validate-transfer-cascades.js';
 import { membershipKeyOwnersOf } from './validate-membership-key-declarations.js';
@@ -283,6 +289,13 @@ const TYPE_TO_STACK_KEY: Readonly<Record<string, string>> = {
   // `stackKeyForType('connector')` itself. Not a context row either, for the
   // `position` / `app` reason above: the rule judges each entry on its own.
   connector: 'connectors',
+  // [#43823] `webhook` — `PUT /meta/webhook/:name` publishes one, and
+  // `validateFunctionalCompleteness` crosses the wall for it with this row. ⛔
+  // NOT a mapping ahead of its rule: the rule walks `stack.webhooks`, the key
+  // `ObjectStackDefinitionSchema` gives the collection, and
+  // `runtime-gate.webhook-writes.test.ts` fires it through the door. Not a
+  // context row either: the rule judges each entry on its own.
+  webhook: 'webhooks',
   // [#31998] `object_extension` — `allowRuntimeCreate: true` (ADR-0146 D10):
   // Studio's add-field on a base's `.custom` pair and the `/meta` doors write
   // one, and its publish reaches this gate like any other item. Until this row
@@ -387,8 +400,8 @@ const TYPE_TO_STACK_KEY: Readonly<Record<string, string>> = {
  *   subjects reach a separate SUBJECT differential that runs the
  *   reference-integrity suite with `subjectPass` set, which runs only its
  *   members declaring `subjects: ['flows']` (`validateReadonlyFlowWrites`).
- *   The host carries the WRITTEN package's live flows on an `object` write
- *   only.
+ *   The host carries the WRITTEN package's live flows on an `object` write,
+ *   and on a `permission` write (`validateDeciderWriteUngranted`).
  * - On a write of the subject's own type (a `flow` write), the gate drops the
  *   context copy, so the written flow stays the sole member of its collection
  *   and its findings keep the positional `flows[0]` spelling the flow-write
@@ -398,7 +411,10 @@ const TYPE_TO_STACK_KEY: Readonly<Record<string, string>> = {
  *   charged to the object write; only the conflicts this write ADDS refuse it.
  *   Its objects are `subjectObjects` when the host states them (the publish
  *   batch's fold WITHOUT the written object's own draft, so the stored self is
- *   the live body), `objects` otherwise.
+ *   the live body), `objects` otherwise; its permission sets are
+ *   `subjectPermissions`, the same way, on a permission-set write. Such a write
+ *   over a stored set has two passes, not three: the stored universe takes the
+ *   baseline's place (`runRuntimeAuthoringRules` says why).
  *
  * [commit a227afa41] `positions` / `apps` are the measured limit of that sentence, and
  * the reason it now says RESOLVES rather than reads. `security-role-word`
@@ -475,8 +491,9 @@ export interface RuntimeStackContext {
   datasets?: readonly unknown[];
   /**
    * [#32666] The written package's live flow declarations (stack key `flows`),
-   * carried on an OBJECT write only, as judged subjects (see the interface's
-   * docblock).
+   * carried as judged subjects (see the interface's docblock) on an OBJECT
+   * write, and on a PERMISSION-SET write, where `validateDeciderWriteUngranted`
+   * reports an approval flow whose step the written set no longer allows.
    *
    * `validateReadonlyFlowWrites` judges each against the candidate's objects:
    * an object write that makes a field `readonly` while a carried `runAs:'user'`
@@ -636,9 +653,9 @@ function narrowObjectsToWriteClosure(
  * write that names an OBJECT directly is judged against the closure on
  * purpose: a flow trigger, a list view or a dataset's base object outside it
  * is refused (`flow-trigger-unknown-object` at `error` under a closure,
- * `list-view-object-outside-closure`, the closure fix line on
- * `object-reference-unknown`). A list view's `chart.dataset` re-admitting the
- * object the view lists would wave that verdict through. A dashboard or report
+ * `list-view-object-outside-closure`, `page-object-outside-closure` for a page
+ * or a block on it, the closure fix line on `object-reference-unknown`). A
+ * list view's `chart.dataset` re-admitting the object the view lists would wave that verdict through. A dashboard or report
  * reaches an object only THROUGH a dataset, and the dataset door is what binds
  * it, so the re-admitted object is exactly the universe the door resolves the
  * filter in.
@@ -678,6 +695,12 @@ export function datasetBoundObjectNames(
     }
   }
   return objects;
+}
+
+/** Every name in an object collection, narrowed or not. */
+function objectNamesOf(objects: readonly unknown[] | undefined): ReadonlySet<string> {
+  const names = (objects ?? []).map((entry) => (entry as AnyRec | null | undefined)?.name);
+  return new Set(names.filter((name): name is string => typeof name === 'string' && name !== ''));
 }
 
 /**
@@ -872,6 +895,11 @@ export function stackKeyForType(type: string): string | null {
  * that parent (an object save adding a lookup to it) respells a stored
  * dangling name's sentence without making it this write's.
  *
+ * [#42969] A `related-list-group-not-body` finding is keyed without the
+ * relationships its group's entry names
+ * ({@link relatedListGroupNotBodyStableMessage}), for the same reason: a save
+ * of the named child that adds a lookup to the parent respells it.
+ *
  * [#37397] The two transfer-cascade findings that say why an object is
  * ineligible are keyed without that reason
  * ({@link transferCascadeStableMessage}): a parent save that swaps one reason
@@ -887,6 +915,8 @@ function stableMessage(f: AuthoringFinding): string {
   switch (f.rule) {
     case RELATED_LIST_REF_UNKNOWN:
       return relatedListRefStableMessage(f.message);
+    case RELATED_LIST_GROUP_NOT_BODY:
+      return relatedListGroupNotBodyStableMessage(f.message);
     case TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER:
     case TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE:
       return transferCascadeStableMessage(f.message);
@@ -1417,6 +1447,7 @@ function subjectContextFor(
   type: string,
   context: RuntimeStackContext | undefined,
   subjectObjects: readonly unknown[] | undefined,
+  subjectPermissions: readonly unknown[] | undefined,
 ): RuntimeStackContext | null {
   if (context === undefined) return null;
   const writtenKey = stackKeyForType(type);
@@ -1424,7 +1455,11 @@ function subjectContextFor(
     (k) => k !== writtenKey && (context[k]?.length ?? 0) > 0,
   );
   if (carried.length === 0) return null;
-  return subjectObjects !== undefined ? { ...context, objects: subjectObjects } : context;
+  return {
+    ...context,
+    ...(subjectObjects !== undefined ? { objects: subjectObjects } : {}),
+    ...(subjectPermissions !== undefined ? { permissions: subjectPermissions } : {}),
+  };
 }
 
 /**
@@ -1446,6 +1481,27 @@ function withServedApps(
   };
 }
 
+/** The writes `servedPositions` rides: the two `validateDeciderWriteUngranted` judges. */
+const POSITION_READING_WRITE_TYPES: ReadonlySet<string> = new Set(['flow', 'permission']);
+
+/**
+ * The snapshot set with the host's positions carried as `positions`, on a write
+ * that reads them; unchanged otherwise. The same array in every pass, so it
+ * moves no baseline (see `servedPositions` on {@link runRuntimeAuthoringRules}).
+ */
+function withServedPositions(
+  snapshots: ReturnType<typeof buildRuntimeWriteSnapshotSet>,
+  type: string,
+  servedPositions: readonly unknown[] | undefined,
+): ReturnType<typeof buildRuntimeWriteSnapshotSet> {
+  if (!snapshots || !POSITION_READING_WRITE_TYPES.has(type) || servedPositions === undefined) return snapshots;
+  return {
+    baseline: { ...snapshots.baseline, positions: servedPositions },
+    candidate: { ...snapshots.candidate, positions: servedPositions },
+    ...(snapshots.stored ? { stored: { ...snapshots.stored, positions: servedPositions } } : {}),
+  };
+}
+
 /**
  * The differential over one snapshot set: the findings the candidate holds
  * that neither the baseline nor (#22118) the stored universe answers for,
@@ -1459,6 +1515,12 @@ function addedFindings(
   item: unknown,
 ): AuthoringFinding[] {
   const before = new Set(runRules(rules, snapshots.baseline, ctx).map(fingerprint));
+  const stackKey = stackKeyForType(type)!;
+  const located = {
+    stackKey,
+    itemName: (item as AnyRec).name as string,
+    writtenSlot: (snapshots.candidate[stackKey] as readonly unknown[]).length - 1,
+  };
   // [#22118] The stored universe answers for a sibling's finding that needs
   // the written item present: one located on ANOTHER entry that the stored
   // universe already holds is not new, so it is not this write's. Findings
@@ -1467,25 +1529,24 @@ function addedFindings(
   // against the baseline alone. Positional paths compare across the passes
   // because `stored` puts the stored self at the item's slot.
   if (snapshots.stored) {
-    const stackKey = stackKeyForType(type)!;
-    const located = {
-      snapshot: snapshots.stored,
-      stackKey,
-      itemName: (item as AnyRec).name as string,
-      writtenSlot: (snapshots.candidate[stackKey] as readonly unknown[]).length - 1,
-    };
     for (const f of runRules(rules, snapshots.stored, ctx)) {
-      if (isLocatedOnAnotherEntry(f.path, located)) before.add(fingerprint(f));
+      if (isLocatedOnAnotherEntry(f.path, { ...located, snapshot: snapshots.stored })) before.add(fingerprint(f));
     }
   }
   return runRules(rules, snapshots.candidate, ctx)
     .filter((f) => !before.has(fingerprint(f)))
+    // [#39764] A transfer cascade this write stops on another entry is worded
+    // for this write's author. After the differential, which compares the
+    // rule's own sentences.
+    .map((f) => (isLocatedOnAnotherEntry(f.path, { ...located, snapshot: snapshots.candidate })
+      ? transferCascadeSiblingFinding(f)
+      : f))
     // [commit def0d3e63] The wire shape: collection-resident findings key their
     // top-level collection entry by NAME, not by this gate's private snapshot
     // index. Rewritten only on what leaves the gate — the differential above
     // ran on the rules' raw positional paths.
     .map((f) => {
-      const path = nameKeyFindingPath(f.path, snapshots.candidate, stackKeyForType(type) ?? undefined);
+      const path = nameKeyFindingPath(f.path, snapshots.candidate, stackKey);
       return path === f.path ? f : { ...f, path };
     });
 }
@@ -1565,6 +1626,15 @@ export function runRuntimeAuthoringRules(args: {
    */
   subjectObjects?: readonly unknown[];
   /**
+   * On a `permission` write: the permission sets the SUBJECT differential
+   * judges the carried flows against, for the reason `subjectObjects` states on
+   * an object write: the publish batch's fold WITHOUT the written set's own
+   * draft, so the stored self is the live set and a right the draft takes away
+   * is charged to it. The ordinary differential keeps `context.permissions`.
+   * Omitted, the subject differential uses `context.permissions`.
+   */
+  subjectPermissions?: readonly unknown[];
+  /**
    * [#33494] On an `object_extension` write: the written entry's target's
    * OTHER packages' published extensions, as the host's registry holds them
    * (package, priority, fields), disabled packages left out. `context.objects`
@@ -1631,6 +1701,19 @@ export function runRuntimeAuthoringRules(args: {
    */
   servedApps?: readonly unknown[];
   /**
+   * On a `flow` or `permission` write: the positions the host serves, plus the
+   * batch's own position drafts. Carried into every snapshot of that write as
+   * `positions`, the same array in every pass, so it moves no baseline; with it
+   * `validateDeciderWriteUngranted` reads the permission sets an approver named
+   * by position holds. Omitted, such an approver is judged as one the metadata
+   * does not resolve.
+   *
+   * ⛔ Not a {@link RuntimeStackContext} row, for the `servedApps` reason: only
+   * this rule resolves into positions, so they ride only the writes it judges.
+   * Ignored on every other write type.
+   */
+  servedPositions?: readonly unknown[];
+  /**
    * [ADR-0109 M2 publish half] On a `tool` write: the packages' targets as the
    * host read them (registry and stored rows folded, the batch's own action
    * and flow drafts on top), with the written record's package named. Handed
@@ -1670,7 +1753,7 @@ export function runRuntimeAuthoringRules(args: {
   // withheld here, every rule of the door judges the snapshot it judged before
   // the collection was carried. The subjects are judged below, on their own.
   const ordinaryContext = withoutSubjectCollections(args.context);
-  const snapshots = withServedApps(
+  const snapshots = withServedPositions(withServedApps(
     buildRuntimeWriteSnapshotSet({
       type: args.type,
       item: args.item,
@@ -1679,7 +1762,7 @@ export function runRuntimeAuthoringRules(args: {
     }),
     args.type,
     args.servedApps,
-  );
+  ), args.type, args.servedPositions);
   if (!snapshots) return empty;
 
   // [#9313] `runtimeWriteType` tells a registry-of-registries entry (the
@@ -1698,6 +1781,12 @@ export function runRuntimeAuthoringRules(args: {
     // nowhere in this deployment; only the CLI, whose stack is one app, still
     // cannot decide that.
     ...(packageScopeInForce(args.packageScope) ? { packageScope: args.packageScope } : {}),
+    // [#44031] On a page write under a closure, the names of the WHOLE
+    // collection the builder above narrowed; the same value in every pass, so
+    // it moves no baseline. Names only: the snapshot's `objects` stay the closure.
+    ...(args.type === 'page' && packageScopeInForce(args.packageScope)
+      ? { deploymentObjectNames: objectNamesOf(args.context?.objects) }
+      : {}),
     // [#20611] Spelled against the CANDIDATE, the one snapshot that holds the
     // written item. The baseline pass shares the set and cannot match it: the
     // item is not in the baseline, and every other entry sits at an index the
@@ -1798,23 +1887,31 @@ export function runRuntimeAuthoringRules(args: {
   // [#32666] The SUBJECT differential: the carried subjects, judged by only
   // the members declaring them (`ReferenceIntegrityRule.subjects`), against
   // `subjectObjects` when the host states them. Same three passes, so a
-  // conflict the stored universe already holds is not charged.
-  const subjectContext = subjectContextFor(args.type, args.context, args.subjectObjects);
+  // conflict the stored universe already holds is not charged; a permission-set
+  // write over a stored set has no baseline pass (below).
+  const subjectContext = subjectContextFor(args.type, args.context, args.subjectObjects, args.subjectPermissions);
   if (subjectContext) {
     const subjectRules = rules.filter((r) => SUBJECT_PASS_ENTRIES.has(r.name));
     const subjectSnapshots = subjectRules.length > 0
-      ? buildRuntimeWriteSnapshotSet({
+      ? withServedPositions(buildRuntimeWriteSnapshotSet({
           type: args.type,
           item: args.item,
           context: subjectContext,
           ...(args.packageScope !== undefined ? { packageScope: args.packageScope } : {}),
-        })
+        }), args.type, args.servedPositions)
       : null;
     if (subjectSnapshots) {
       // `restoredCredentialPaths` is spelled against the ordinary candidate;
       // no subject member reads it, so it is not carried across.
       const { restoredCredentialPaths: _spelledForOrdinary, ...subjectCtx } = ctx;
-      added.push(...addedFindings(subjectRules, subjectSnapshots, { ...subjectCtx, subjectPass: true }, args.type, args.item));
+      // A permission-set write is compared with the stored universe alone. The
+      // stack WITHOUT the written set is no state that ever was: there the set
+      // grants nothing, so a flow the set used to allow already reads as
+      // broken, and the right this write takes away would be cancelled by it.
+      const compared = args.type === 'permission' && subjectSnapshots.stored
+        ? { ...subjectSnapshots, baseline: subjectSnapshots.stored }
+        : subjectSnapshots;
+      added.push(...addedFindings(subjectRules, compared, { ...subjectCtx, subjectPass: true }, args.type, args.item));
     }
   }
 

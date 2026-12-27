@@ -34,6 +34,10 @@ import '@objectstack/lint';
 // objectstack#36900 — the surface mounts the command palette, which reaches the
 // record preview's `lazy()` detail entry: its first load is paid at collection too.
 import '@object-ui/plugin-detail';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 const OWN = 'com.example.sales';
 const FLAT_KERNEL = 'sys.env-artifact-cache';
@@ -84,7 +88,7 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
 
-/** `GET /api/v1/packages` as both producers serve it: the durable half nested, the registry half flat. */
+/** `GET /api/v1/packages/summary` as both producers serve it: the durable half nested, the registry half flat. */
 const PACKAGE_LIST = {
   success: true,
   data: [
@@ -105,7 +109,7 @@ beforeEach(() => {
     vi.fn(async (input: unknown) => {
       const url = new URL(String(input), 'http://localhost');
       const path = url.pathname;
-      if (path === '/api/v1/packages') return json(PACKAGE_LIST);
+      if (path === '/api/v1/packages/summary') return json(PACKAGE_LIST);
       if (path === '/api/v1/meta/_drafts') {
         return json({ drafts: url.searchParams.get('type') === 'app' ? srv.appDrafts : [] });
       }

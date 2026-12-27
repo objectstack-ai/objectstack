@@ -52,10 +52,11 @@
  * Every grouped field under its own name holding the RAW stored value — a
  * lookup key is the referenced record's id, never the record, and the empty
  * group's key is `null`. Resolving a key to a label is the consumer's, exactly
- * as for a cell, so a reference-typed grouping key is resolved here with one
- * `find` on the referenced object per grouped field (the same resolution
- * `ObjectChart` applies to a grouped series); a failed resolution keeps the id
- * rather than failing the grid. Ordering the groups is the consumer's too:
+ * as for a cell, so a reference-typed grouping key is resolved here with a
+ * `find` on the referenced object per `LABEL_READ_CHUNK` keys of a grouped
+ * field (the same resolution `ObjectChart` applies to a grouped series); a
+ * failed read keeps the ids of its own keys rather than failing the grid.
+ * Ordering the groups is the consumer's too:
  * `useGroupedData` applies `GroupingField.order` over the header set — by the
  * group key, or, for a level naming an `orderBy` (objectstack#25786), by the
  * `min` / `max` column the header query compiles for it, read under the name
@@ -104,6 +105,14 @@ import { isExpandableFieldType, referencedRecordTitle } from '@object-ui/core';
 import { readLookupTargetDef } from './lookupGroupTargets';
 import { groupOrderByOf, serverSummaryOf, type GroupAggregationConfig, type UsableGroupingField } from './useGroupedData';
 import { honestGroupAggregationsByDepth } from './recordCurrencyAggregates';
+
+/**
+ * How many referenced records one label read asks for. The ids travel in the
+ * request's address, and the server refuses an address and headers over 16 KB
+ * (HTTP 431): measured on app-crm, 600 ids of 16 characters pass and 700 do
+ * not. 200 leaves room for longer ids.
+ */
+const LABEL_READ_CHUNK = 200;
 
 /**
  * `aggregations` as the summary columns the header query compiles from. An
@@ -317,29 +326,35 @@ export function useServerGroupHeaders(input: ServerGroupHeadersInput): ServerGro
             const [reference, displayField] = target;
             const ids = [...new Set(deepest.map((row) => row[field]).filter((v) => v !== null && v !== undefined && v !== ''))];
             if (ids.length === 0) return;
-            try {
-              // The target's definition rides beside the record read: with no
-              // `displayField` on the lookup, its declared `nameField` names
-              // the record, as the lookup's own cell names it.
-              const [result, targetDef] = await Promise.all([
-                dataSource.find(reference, {
-                  $filter: { id: { $in: ids } },
-                  $top: ids.length,
-                }),
-                readLookupTargetDef(dataSource, reference),
-              ]);
-              const byId: Record<string, string> = {};
-              for (const rec of (result?.data ?? []) as Array<Record<string, unknown>>) {
-                const id = rec?.id;
-                if (id === undefined || id === null) continue;
-                const label = referencedRecordTitle(targetDef, rec, displayField ?? undefined);
-                if (label !== undefined) byId[String(id)] = label;
-              }
-              keyLabels[field] = byId;
-            } catch (err) {
-              // The ids still group correctly; only their labels are missing.
-              console.warn(`[ObjectGrid] Failed to resolve group labels for '${field}' (${reference}):`, err);
+            const chunks: unknown[][] = [];
+            for (let at = 0; at < ids.length; at += LABEL_READ_CHUNK) chunks.push(ids.slice(at, at + LABEL_READ_CHUNK));
+            // The target's definition rides beside the record reads: with no
+            // `displayField` on the lookup, its declared `nameField` names
+            // the record, as the lookup's own cell names it.
+            const [targetDef, ...reads] = await Promise.all([
+              readLookupTargetDef(dataSource, reference),
+              ...chunks.map(async (chunk) => {
+                try {
+                  const result = await dataSource.find(reference, {
+                    $filter: { id: { $in: chunk } },
+                    $top: chunk.length,
+                  });
+                  return (result?.data ?? []) as Array<Record<string, unknown>>;
+                } catch (err) {
+                  // The ids still group correctly; only this read's labels are missing.
+                  console.warn(`[ObjectGrid] Failed to resolve group labels for '${field}' (${reference}):`, err);
+                  return [];
+                }
+              }),
+            ]);
+            const byId: Record<string, string> = {};
+            for (const rec of reads.flat()) {
+              const id = rec?.id;
+              if (id === undefined || id === null) continue;
+              const label = referencedRecordTitle(targetDef, rec, displayField ?? undefined);
+              if (label !== undefined) byId[String(id)] = label;
             }
+            keyLabels[field] = byId;
           }),
         );
 

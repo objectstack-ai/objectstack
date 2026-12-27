@@ -110,6 +110,46 @@ export function readRecordFormFocus(state: unknown): string | undefined {
 }
 
 /**
+ * The history-state key a Duplicate marks its create form with
+ * (objectstack#43804): what the form says about where its values came from.
+ * The values themselves ride {@link RECORD_FORM_CREATE_VALUES_STATE}, for the
+ * overlay and the full-page form alike. ⛔ Never the query string there: a
+ * whole record is not a link anyone may copy or a proxy may log, and the
+ * query string would turn every value into text.
+ */
+export const RECORD_FORM_DUPLICATE_STATE = 'recordFormDuplicate';
+
+/** Where a duplicated record's opening values came from, as the form states it. */
+export interface RecordDuplicateNotice {
+  /** The source record's title, or its id when it has none. */
+  source: string;
+  /** The state fields that started over, each with the value it now holds. */
+  restarted: Array<{ field: string; value: string }>;
+  /** What stayed with the source: its related lists' titles, and its attachments. */
+  notCopied: string[];
+}
+
+/** The history state a Duplicate opens its create form with. */
+export function recordDuplicateState(
+  values: Record<string, unknown>,
+  notice: RecordDuplicateNotice,
+): Record<string, unknown> {
+  return { [RECORD_FORM_CREATE_VALUES_STATE]: values, [RECORD_FORM_DUPLICATE_STATE]: notice };
+}
+
+/** The Duplicate a history entry's create form came from, if any. */
+export function readRecordFormDuplicate(state: unknown): RecordDuplicateNotice | undefined {
+  if (!state || typeof state !== 'object') return undefined;
+  const notice = (state as Record<string, unknown>)[RECORD_FORM_DUPLICATE_STATE] as
+    | Partial<RecordDuplicateNotice>
+    | undefined;
+  return notice && typeof notice === 'object' && typeof notice.source === 'string' &&
+    Array.isArray(notice.restarted) && Array.isArray(notice.notCopied)
+    ? (notice as RecordDuplicateNotice)
+    : undefined;
+}
+
+/**
  * Build a record-form navigation target.
  *
  * Returns:

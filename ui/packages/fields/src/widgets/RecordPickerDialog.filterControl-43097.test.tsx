@@ -249,11 +249,12 @@ describe('a picker that declares its own filter columns', () => {
       filterColumns,
       lookupFilters: [{ field: 'stage', operator: 'notIn', value: ['lost'] }],
     });
-    expect(columns).toEqual([
+    expect(columns).toMatchObject([
       { field: 'close_date', type: 'text' },
       { field: 'bare_stage', type: 'select' },
       { field: 'stage', type: 'select', options: FIELDS.stage.options },
     ]);
+    expect(columns[1].options).toBeUndefined();
   });
 
   it('sends a day on a date field as it is stored', async () => {
@@ -296,5 +297,26 @@ describe('a picker that declares its own filter columns', () => {
     expect((ds.find.mock.calls.at(-1)?.[1] as any).$filter).toEqual({
       created_at: { $gte: '2026-03-09T16:00:00.000Z', $lt: '2026-03-10T16:00:00.000Z' },
     });
+  });
+});
+
+describe('an entry that only leaves one record out by its id (#43730)', () => {
+  const NOT_A: Entries = [{ field: 'id', operator: 'ne', value: 'a' }];
+
+  it('alone: no filter button, and the record is not listed', async () => {
+    const ds = makeDataSource();
+    render(dialog(ds, { fieldsMeta: FIELDS, lookupFilters: NOT_A }));
+    await expectRows(['Deal B', 'Deal C', 'Deal D']);
+    expect(screen.queryByTestId('record-picker-filter-bar')).toBeNull();
+  });
+
+  it('beside another entry: the panel draws the other one only', async () => {
+    const columns = await columnsFor({ lookupFilters: [...CLOSED_FROM, ...NOT_A] });
+    expect(columns.map((c) => c.field)).toEqual(['close_date']);
+  });
+
+  it('beside a list of allowed ids: the control stays, without the record left out', async () => {
+    const columns = await columnsFor({ lookupFilters: [{ field: 'id', operator: 'in', value: ['a', 'b'] }, ...NOT_A] });
+    expect(columns.map((c) => [c.field, c.type, c.options?.map((o) => o.value)])).toEqual([['id', 'select', ['b']]]);
   });
 });

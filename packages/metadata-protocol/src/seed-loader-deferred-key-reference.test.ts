@@ -243,7 +243,7 @@ describe('seed: a key reference empty on the first load holds one row across loa
     expect(store.dkr_task[0].id).toMatch(/^gen-/);
   });
 
-  it('CONTROL: a composite key over plain fields is matched as before, engine-minted id', async () => {
+  it('CONTROL: a composite key over plain fields is matched as before, no id derived from the key', async () => {
     const { engine, store } = createEngine();
     const seeds = [{
       object: 'dkr_tag', externalId: ['name', 'kind'], mode: 'upsert', env: ['prod', 'dev', 'test'],
@@ -253,7 +253,8 @@ describe('seed: a key reference empty on the first load holds one row across loa
     for (let boot = 0; boot < 3; boot++) await load(engine, seeds);
 
     expect(store.dkr_tag).toHaveLength(2);
-    expect(store.dkr_tag.every((r) => /^gen-/.test(r.id))).toBe(true);
+    // [#44379] Two rows are one batch, so the loader makes their ids: fresh ones, which say nothing about the key.
+    expect(store.dkr_tag.filter((r) => /^seed_/.test(r.id))).toEqual([]);
   });
 });
 

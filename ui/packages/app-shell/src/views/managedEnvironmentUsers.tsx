@@ -5,11 +5,15 @@
  *
  * The environment serves `features.cloudManaged: true` when the cloud's
  * control plane runs it (`isCloudManaged()` server-side; the
- * objectstack-ai/objectstack#25083 ruling, Q1 B and Q3 A). People arrive from
- * the hosting organisation through its identity provider and the server
- * refuses the doors that add people here, so the Users list:
+ * objectstack-ai/objectstack#25083 ruling, Q1 B and Q3 A). People sign in
+ * through the hosting organisation's identity provider, so the platform's own
+ * invitation and Create User are refused here. A platform administrator adds
+ * them on this page instead, with `sys_user`'s Add User (`add_sso_user`) and
+ * Import Users. So the Users list:
  *
- * - says where to invite, in one line above the list (`ManagedUsersInviteLine`);
+ * - says that people are added here, in one line above the list
+ *   (`ManagedUsersInviteLine`); a reader the page does not offer Add User is
+ *   told who adds them (objectstack#43482);
  * - marks a user who holds no permission set beyond the baseline
  *   (`UnauthorizedUserMarker`), so the admin sees who arrived with nothing
  *   granted yet. No default-set control lives on this page (the ruling).
@@ -62,7 +66,9 @@
 
 import * as React from 'react';
 import { Badge } from '@object-ui/components';
+import { useCapabilityGate, usePredicateScope } from '@object-ui/react';
 import { Info } from 'lucide-react';
+import { listToolbarDrawsAction } from '../utils/managedByEmptyState.js';
 
 /** The object whose list carries the line and the marker. */
 export const MANAGED_USERS_OBJECT = 'sys_user';
@@ -74,8 +80,25 @@ export function isManagedEnvironment(features: { cloudManaged?: unknown } | null
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
 
-/** The one line above the Users list that says where people are invited. */
-export function ManagedUsersInviteLine({ t }: { t: Translate }) {
+/** The `sys_user` action that adds one person on a managed environment. */
+const ADD_USER_ACTION = 'add_sso_user';
+
+/**
+ * The one line above the Users list that says people are added on this page.
+ *
+ * `actions` is the list's own actions, the ones its toolbar is given. Whether
+ * Add User is offered is the toolbar's verdict on them
+ * (`listToolbarDrawsAction`), never a second statement of the action's rule
+ * here: a reader without the button is told who adds people, not to do it.
+ */
+export function ManagedUsersInviteLine({ t, actions }: { t: Translate; actions: readonly unknown[] | null | undefined }) {
+  const mayInvoke = useCapabilityGate();
+  const predicateScope = usePredicateScope();
+  const offersAddUser = listToolbarDrawsAction(
+    actions?.filter((action) => (action as { name?: unknown } | null)?.name === ADD_USER_ACTION),
+    mayInvoke,
+    predicateScope,
+  );
   return (
     <div
       className="flex items-start gap-2 border-b bg-muted/30 px-3 sm:px-4 py-2 text-sm text-muted-foreground"
@@ -83,10 +106,15 @@ export function ManagedUsersInviteLine({ t }: { t: Translate }) {
     >
       <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <p className="min-w-0">
-        {t('console.objectView.managedUsers.inviteLine', {
-          defaultValue:
-            'Managed from the cloud: invite people in your cloud organization. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
-        })}
+        {offersAddUser
+          ? t('console.objectView.managedUsers.inviteLine', {
+              defaultValue:
+                'Managed from the cloud: add people here, on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
+            })
+          : t('console.objectView.managedUsers.inviteLineNoAdd', {
+              defaultValue:
+                'Managed from the cloud: a platform administrator adds people on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
+            })}
       </p>
     </div>
   );

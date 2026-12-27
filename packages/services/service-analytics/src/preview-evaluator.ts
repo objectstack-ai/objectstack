@@ -767,9 +767,17 @@ export function lowerPreviewDateRange(
  * - a column the host names no type for (an object the registry does not
  *   hold yet, a key that is not a column) is read type-blind, item 7's reading
  *   for a seam that cannot read the declaration.
+ *
+ * [ADR-0053 D-D1 items 13-14] `timezone` is the query's: a bare day on a column
+ * declared `datetime` starts at that zone's day, as the published faces read
+ * it, and a column the host names no type for never takes the zone.
  */
-export function declaredPreviewLowering(declaredType?: (field: string) => string | undefined): FilterLoweringOptions {
+export function declaredPreviewLowering(
+  declaredType?: (field: string) => string | undefined,
+  timezone?: string,
+): FilterLoweringOptions {
   return {
+    ...(timezone ? { dayZone: { timezone, isDeclaredDatetimeColumn: (field) => declaredType?.(field) === 'datetime' } } : {}),
     isDatetimeColumn: (field) => {
       const type = declaredType?.(field);
       return typeof type !== 'string' || type === '' ? true : type === 'datetime';
@@ -918,7 +926,7 @@ export function lowerPreviewRowFilters(
     for (const [member, column] of aliased) out[member] = r[column];
     return out;
   };
-  const lowering = declaredPreviewLowering(whereType);
+  const lowering = declaredPreviewLowering(whereType, query.timezone);
   // 1. Row-level filters: `where`, then timeDimension dateRanges.
   // [#19810] The operator vocabulary is decided BEFORE the rows are read, so an
   // unevaluable predicate refuses over an empty seed draft too — see
@@ -991,7 +999,7 @@ export function lowerPreviewRowFilters(
     ? (member: string) => storedJsonClass(whereColumns?.[member] ?? member)
     : undefined;
   // The time window below names columns, so it reads the declarations as written.
-  const windowLowering = declaredPreviewLowering(declaredType);
+  const windowLowering = declaredPreviewLowering(declaredType, query.timezone);
   const kindOf = previewTemporalKind(declaredType);
   const timeDims = query.timeDimensions ?? [];
   const windows: (Row | undefined)[] = [];

@@ -19,7 +19,7 @@ import { ACTION_PARAM_BUILTIN_KEYS, validateActionParams, resolveI18nLabel, type
 import { templateSlotSource } from '@objectstack/spec/automation';
 // [#15124] The facade's `find` judges its own parameter against the SAME
 // declaration its type names, so the refusal and the type cannot drift apart.
-import { EngineQueryOptionsSchema, DATA_ACTION_TO_API_OPERATION, type DroppedFieldsEvent } from '@objectstack/spec/data';
+import { EngineQueryOptionsSchema, DATA_ACTION_TO_API_OPERATION, REFERENCE_VALUE_TYPES, referenceTargetOf, type DroppedFieldsEvent } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { IHttpServer, IObjectQLEngine, InternalFieldEvaluationQuery, QueryEvaluationGate, ServiceSlotContract, ServiceSlotContracts } from '@objectstack/spec/contracts';
@@ -45,14 +45,15 @@ import { checkApiExposure, type ApiExposureDecision, type ObjectApiDef } from '.
 // door's and the MCP stdio bridge's, imported rather than re-walked so this door
 // cannot disagree with them about which conditions a filter holds.
 import { registryObjectPackageDisabled, relationConditionSites } from '@objectstack/core';
+import { assertObjectFieldsJudgeable } from '@objectstack/core';
 // [ADR-0090 D10 rule 5] The agent forward credential: minted here, redeemed by
 // the doors that serve forward targets (the dispatcher, the REST face, the
 // identity mount). One module in `@objectstack/rest`, which all three reach.
 import { FORWARD_CREDENTIAL_HEADER, withForwardCredential, type ForwardAgentProvenance } from '@objectstack/rest';
 import { MCP_OAUTH_SCOPE_ACTIONS, MCP_OAUTH_SCOPE_DATA_READ, MCP_OAUTH_SCOPE_DATA_WRITE, MCP_OAUTH_SCOPE_METADATA_WRITE } from '@objectstack/spec/ai';
-// [#25653] The app-automation elevation mark an action body's context carries
-// — see `buildActionExecutionContext`.
-import { markAppAutomationElevation } from '@objectstack/core';
+// The one constructor of app-authored code's system context, which carries the
+// app-automation elevation mark — see `buildActionExecutionContext`.
+import { appAuthoredSystemContext } from '@objectstack/core';
 // Managing API keys is a signed-in-session act: the one rule this door's
 // per-object gate asks beside the exposure decision, shared with `RestServer`.
 import { apiKeyManagementCredentialRefusal } from '@objectstack/core';
@@ -69,6 +70,7 @@ import {
     classifyFlowRefusal,
     flowFailureDetails,
     flowFailureEnvelope,
+    flowFailureMessage,
     flowIsUnknown,
     flowNotFoundMessage,
     FLOW_NOT_FOUND_STATUS,
@@ -78,7 +80,7 @@ import {
 // the declared endpoint share (the maintainer's rulings, letters B and A, and
 // the flow's own `requiredPermissions`).
 import { flowDeclaredRecordReads, flowRunsElevated, flowStartRefusal, systemStartMark, type FlowWalkReads } from './flow-start-admission.js';
-import { flowRunPrincipal } from './flow-run-principal.js';
+import { flowRunPermissionSetAddresses, flowRunPrincipal } from './flow-run-principal.js';
 // [#31696] A flow action's `target` resolves from the action's own package,
 // and its start admission walks callees from the calling flow's package.
 import { flowServiceForCaller, flowWalkReads } from './flow-slot-view.js';
@@ -708,6 +710,27 @@ function assertNoInternalFieldEvaluatedBy(engine: unknown, object: string, query
     gate.call(engine, object, query);
 }
 
+/**
+ * [engine-undeclared-field-refusal] Refuse an MCP read on an object whose field
+ * schema this process cannot read — an external-datasource object, or a package
+ * object with no registered schema. With no declared field set nothing can be
+ * judged against the object's columns, so the data bridge must not SERVE it: a
+ * query name could not be checked against its columns, so the object is refused
+ * rather than served, as a name the object does not declare is refused wherever
+ * the schema IS readable.
+ * The generic engine read path serves such an object (an in-process read on a
+ * raw table); this arm, the external MCP caller, does not — the judgement and
+ * the ADR-0112 refusal envelope are the engine's one {@link
+ * assertObjectFieldsJudgeable}. Falls OPEN when there is no registry to ask (a
+ * raw driver on the multi-env path), as {@link assertNoInternalFieldEvaluatedBy}
+ * does — then the object either has a schema elsewhere or is the caller's own.
+ */
+export function assertObjectFieldsJudgeableBy(engine: unknown, object: string, operation: string, context: { isSystem?: unknown } | undefined): void {
+    const registry = (engine as { registry?: { getObject?: (name: string) => unknown } } | null | undefined)?.registry;
+    if (typeof registry?.getObject !== 'function') return;
+    assertObjectFieldsJudgeable(object, operation, registry.getObject(object), context);
+}
+
 export async function callData(deps: ActionExecutionDeps,
     requestContext: HttpProtocolContext,
     action: string,
@@ -715,6 +738,14 @@ export async function callData(deps: ActionExecutionDeps,
     dataDriver?: any,
     scopeId?: string,
     executionContext?: ExecutionContext,
+    // [undeclared-field-refusal] An optional gate the caller runs AFTER this
+    // function's disabled-package and exposure verdicts and before the read —
+    // the one place the MCP data tools interpose their schema-less-object
+    // refusal ({@link assertObjectFieldsJudgeableBy}), so a disabled package or
+    // an unexposed object answers its own refusal first and this gate is asked
+    // only of an object that is otherwise served. REST passes none; its reads
+    // are unchanged.
+    afterExposure?: (object: string) => void | Promise<void>,
 ): Promise<any> {
     // The object-level API exposure gate ({@link refuseUnexposedDataAction}).
     // [#22823] Decided ONCE, here: the same bypass covers each nested-relation
@@ -734,6 +765,10 @@ export async function callData(deps: ActionExecutionDeps,
     // [#25120] `'refuse'`: a disabled package's object is refused here, on
     // every arm, the `aggregate` arm that never reaches the protocol included.
     await refuseUnexposedDataAction(deps, requestContext, action, params?.object, scopeId, executionContext, 'refuse');
+    // [undeclared-field-refusal] The MCP data tools' schema-less-object refusal,
+    // after the disabled-package and exposure verdicts above and before the
+    // read below. Only the MCP data tools pass one; REST passes none.
+    if (afterExposure && typeof params?.object === 'string') await afterExposure(params.object);
 
     const protocol = await deps.resolveService(requestContext, 'protocol', scopeId);
     const qlService = dataDriver ?? await deps.getObjectQL(requestContext, scopeId);
@@ -2693,6 +2728,23 @@ function flowActionCallerParamKeys(action: any, objectName: string, params: Reco
 }
 
 /**
+ * [#43185, ruling 8013996529] The caller's keys that answer the flow's screens
+ * ahead of their pause, as flow start admission reads them
+ * ({@link refuseUnreadableFlowStartRecords}): the keys the run is told its
+ * caller supplied ({@link flowActionCallerParamKeys}), so what is read is what
+ * can skip a screen, less the params that declare `checkAsCaller: false`.
+ * Whatever type a declared param has, its value is read against the screen's
+ * field. A param declaring `checkAsCaller: false` is left out: the author's
+ * exemption (#40212, ruling 7879706667).
+ */
+function flowActionScreenAnswers(action: any, objectName: string, params: Record<string, unknown>): string[] {
+    const exempt = new Set((Array.isArray(action?.params) ? action.params : [])
+        .filter((p: any) => p?.checkAsCaller === false)
+        .map((p: any) => p.name ?? p.field));
+    return flowActionCallerParamKeys(action, objectName, params).filter((key) => !exempt.has(key));
+}
+
+/**
  * The row slots the CALLER's own `params` fill at this door, as flow start
  * admission's third question reads them ({@link refuseUnreadableFlowStartRecords}):
  * each row-id key ({@link flowActionRowIdKeys}) the caller's bag names, whose
@@ -3030,6 +3082,8 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
             objectName,
             recordKeys: flowActionCallerRecordKeys(action, objectName, params, recordId, subject),
             inputs: flowActionStartInputs(action, objectName, params, runParams),
+            // [#43185, ruling 8013996529] The caller's keys that answer the flow's screens.
+            screenAnswers: flowActionScreenAnswers(action, objectName, params),
         },
         ec,
         (object, id) => callData(deps, requestContext, 'get', { object, id }, requestContext?.dataDriver, envId, ec),
@@ -3053,6 +3107,7 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
         userId: ec?.userId,
         ...(Array.isArray(ec?.positions) && ec.positions.length ? { positions: ec.positions } : {}),
         ...(Array.isArray(ec?.permissions) && ec.permissions.length ? { permissions: ec.permissions } : {}),
+        ...flowRunPermissionSetAddresses(ec),
         ...(ec?.tenantId ? { tenantId: ec.tenantId } : {}),
         // [ADR-0093 D8.1, as amended] The caller's already-resolved membership
         // set, the trigger door's twin (`buildAutomationContext`): forwarded
@@ -3096,6 +3151,7 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
     // available and ignored. A disabled flow invoked through an action told the
     // caller a run had failed when no node ever executed.
     const refusal = classifyFlowRefusal(action.target, result);
+    const describeFailure = (error: string | undefined) => `Flow '${action.target}' failed: ${error ?? 'unknown error'}`;
     if (refusal) {
         // The ran-and-failed row keeps THIS door's wording, byte for byte:
         // it has been on the wire since #3962, the ruling is about status
@@ -3122,7 +3178,7 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
             // the carrier for the handler to put at the envelope's top level.
             // The message keeps this door's wording byte for byte.
             throw new FlowActionRefusal(
-                `Flow '${action.target}' failed: ${result.error ?? 'unknown error'}`,
+                flowFailureMessage(result, describeFailure),
                 refusal,
                 flowFailureDetails(result),
                 flowFailureEnvelope(result)?.userMessage,
@@ -3141,7 +3197,7 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
     // narrowing which refusals reach it is this card's change, re-labelling
     // the residual is not.
     if (result && typeof result === 'object' && 'success' in result && result.success === false) {
-        const err: any = new Error(`Flow '${action.target}' failed: ${result.error ?? 'unknown error'}`);
+        const err: any = new Error(flowFailureMessage(result, describeFailure));
         err.status = 400;
         err.code = 'FLOW_FAILED';
         throw err;
@@ -3659,6 +3715,23 @@ export async function refuseDeniedSubjectBeforeHandOff(
     refuseUndeliveredActionSelection(objectName, wiring.selection, ec);
 }
 
+/**
+ * [#42024] The slots of `action` whose declared condition only hides or greys
+ * its button. A slot counts when it holds an expression, in either stored
+ * shape: a non-blank string, or an envelope with a non-blank `source`. A
+ * boolean literal is settled at authoring time and is not a condition.
+ *
+ * Slot names only, never the expression: it can name fields this caller is not
+ * shown.
+ */
+function displayOnlyConditionSlots(action: any): Array<'visible' | 'disabled'> {
+    return (['visible', 'disabled'] as const).filter((slot) => {
+        const declared = action?.[slot];
+        const source = typeof declared === 'string' ? declared : declared?.source;
+        return typeof source === 'string' && source.trim() !== '';
+    });
+}
+
 export function summarizeAction(
     deps: ActionExecutionDeps, action: any, obj: any, objectName: string, flow?: any, objectOf?: ActionParamObjectLookup,
 ): any {
@@ -3680,6 +3753,7 @@ export function summarizeAction(
         (typeof action?.ai?.description === 'string' ? action.ai.description : undefined) ??
         (typeof action?.label === 'string' ? action.label : undefined);
     const params = summarizeActionParams(action, obj, flow, objectOf);
+    const displayOnlyConditions = displayOnlyConditionSlots(action);
     return {
         name: action.name,
         objectName,
@@ -3692,6 +3766,10 @@ export function summarizeAction(
         ...(declarativeUpdate ? { operation: DECLARATIVE_UPDATE_OPERATION } : {}),
         requiresRecord: Boolean(requiresRecord),
         requiresConfirmation: actionLooksDestructive(deps, action),
+        // [#42024] No door that runs the action reads its button conditions, so
+        // the row says which it declares. Emitted only when there is one, like
+        // `operation`.
+        ...(displayOnlyConditions.length > 0 ? { displayOnlyConditions } : {}),
         // [#27681] The author's AI opt-in, attested by the bridge that read the
         // declaration. The MCP tool layer reads it to let a `sys_*` action
         // through its own fail-closed filter (`allowSystemObjects` off): it
@@ -3804,19 +3882,21 @@ export function summarizeActionParams(
 
 /**
  * One input of a flow, as {@link summarizeFlowInputParams} lists it. It is a
- * summary, not an action param declaration: `type` is one of the four words
+ * summary, not an action param declaration: `type` is one of the five words
  * below, never a field type, and the options are reduced to `enum`.
  */
 export interface FlowInputParamSummary {
     /** The flow variable's name: the key an invoker sends. */
     name: string;
     /**
-     * The JSON type {@link jsonTypeOf} gives the collecting screen field's
-     * type, or the variable's own type when no screen field collects it. A type
-     * it does not know is `'string'`, and that includes a `list` or an `object`
-     * variable: for those two this is not the shape the flow expects.
+     * The JSON type of the value to send. The collecting screen field's type
+     * decides it ({@link jsonTypeOf}); with no such field, or a field that
+     * names no type, the variable's own type does, and there a `list` is
+     * `'array'` and an `object` is `'object'`. What the list or the object
+     * holds is not described: a flow variable does not declare it. A type
+     * neither reading knows is `'string'`.
      */
-    type: 'string' | 'number' | 'boolean' | 'array';
+    type: 'string' | 'number' | 'boolean' | 'array' | 'object';
     /** Whether the screen field that collects the variable requires it. */
     required: boolean;
     /** The collecting screen field's label; absent when it has none. */
@@ -3827,6 +3907,24 @@ export interface FlowInputParamSummary {
      * when no option value is a string.
      */
     enum?: string[];
+}
+
+/**
+ * The JSON type of a flow variable's own `type`. `list` and `object` are words
+ * of `FlowVariableSchema.type` and of no field type, so they are read here and
+ * not in {@link jsonTypeOf}, which also reads the field types of declared
+ * action params. The run binds the caller's value as sent, so a list listed as
+ * a string reaches the flow as a string.
+ */
+function flowVariableJsonType(t: string | undefined): FlowInputParamSummary['type'] {
+    switch (t) {
+        case 'list':
+            return 'array';
+        case 'object':
+            return 'object';
+        default:
+            return jsonTypeOf(t);
+    }
 }
 
 /**
@@ -3861,7 +3959,7 @@ export function summarizeFlowInputParams(flow: any): FlowInputParamSummary[] {
         const name: unknown = v?.name;
         if (v?.isInput !== true || typeof name !== 'string' || !name) continue;
         const field = screenFields.get(name);
-        const type = jsonTypeOf(field?.type ?? v?.type);
+        const type = field?.type != null ? jsonTypeOf(field.type) : flowVariableJsonType(v?.type);
         const description = typeof field?.label === 'string' && field.label ? field.label : undefined;
         const enumVals = Array.isArray(field?.options)
             ? field.options
@@ -4146,8 +4244,7 @@ export function buildActionSession(_deps: ActionExecutionDeps, ec: any): ActionS
  * `main` found none that writes those objects.
  */
 export function buildActionExecutionContext(ec: any): Record<string, unknown> {
-    const base = ec && typeof ec === 'object' ? { ...(ec as Record<string, unknown>) } : {};
-    return markAppAutomationElevation({ ...base, isSystem: true }, 'action');
+    return appAuthoredSystemContext('action', ec && typeof ec === 'object' ? (ec as Record<string, unknown>) : undefined);
 }
 
 /**
@@ -4841,6 +4938,17 @@ export type FlowStartRecordKeys = ReadonlyArray<readonly [key: string, value: un
  * or the start is refused `404 RECORD_NOT_FOUND` for that object. This holds
  * whether or not the start names an object, and whatever object it names.
  *
+ * ## The screen a start answers
+ *
+ * [#43185, ruling 8013996529] A headless start fills a screen's fields ahead of
+ * its pause, and the run skips the screen. `start.screenAnswers` names the
+ * inputs a door hands on as such answers: each is judged against the
+ * `reference` object of the screen's `lookup` field of that name too, by the
+ * same load and the same refusals, as the resume doors judge a screen's answer
+ * (`screen-input-caller-reads.ts`), one id or a list of them. Required, so a
+ * door that never considered it does not compile. Every door names the keys its
+ * caller supplied; the action door leaves out a param its author exempted.
+ *
  * ## What stays as it was
  *
  *  - **The system principal** (`isSystem`, never set on inbound HTTP) starts
@@ -4862,7 +4970,7 @@ export type FlowStartRecordKeys = ReadonlyArray<readonly [key: string, value: un
 export async function refuseUnreadableFlowStartRecords(
     automation: unknown,
     flowName: string,
-    start: { objectName: unknown; recordKeys: FlowStartRecordKeys; inputs?: FlowStartRecordKeys },
+    start: { objectName: unknown; recordKeys: FlowStartRecordKeys; inputs?: FlowStartRecordKeys; screenAnswers: readonly string[] },
     executionContext: { isSystem?: boolean } | null | undefined,
     readRecord: (objectName: string, recordId: string) => Promise<unknown>,
     walk?: FlowWalkReads,
@@ -4898,7 +5006,8 @@ export async function refuseUnreadableFlowStartRecords(
     const reads = await flowDeclaredRecordReads(automation, flowName, walk);
     for (const [key, value] of inputs) {
         for (const read of reads.get(key) ?? []) {
-            const ids = read.many ? recordIdListOrRefuse(key, value) : [oneRecordIdOrRefuse(key, value)];
+            if (read.screenField && !start.screenAnswers.includes(key)) continue;
+            const ids = read.many || (read.screenField && Array.isArray(value)) ? recordIdListOrRefuse(key, value) : [oneRecordIdOrRefuse(key, value)];
             for (const recordId of ids) await loadOrRefuse(read.object, recordId);
         }
     }
@@ -5085,6 +5194,160 @@ export function refuseUndeliveredActionSelection(
 }
 
 /**
+ * [#40212, ruling 7879706667] One declared reference param whose values the
+ * door reads in the caller's own scope: the param's request key, the object
+ * its values name, and the distinct ids the call carries for it.
+ */
+export interface ActionParamCallerRead {
+    param: string;
+    object: string;
+    ids: string[];
+}
+
+/** The verdict of the caller-scope reads of a call's reference params. */
+export interface ActionParamReadLoad {
+    paramReadDenied: boolean;
+    /** The first param, its object and its id the caller's scope did not deliver. */
+    param?: string;
+    object?: string;
+    undelivered?: string;
+}
+
+/**
+ * [#40212, ruling 7879706667] The record ids a call carries in its declared
+ * REFERENCE params (`lookup`, `master_detail`, `user`, `tree`: an inline
+ * param's own `type`, or the bound field's), each with the object it names
+ * (`referenceTargetOf`: an inline param's `reference`, the bound field's, or a
+ * `user` param's `sys_user`; a `tree` with none names the action's own
+ * object). A param declaring `checkAsCaller: false` is left out: the author's
+ * exemption. So is a value that names nothing (absent, `null`, `''`). A
+ * value that is not an id is refused `400`, and a param whose field or target
+ * cannot be resolved declines `503` ({@link actionParamUnverifiableError}).
+ *
+ * ⛔ Not the picker's `lookupFilters`: a filter narrows what a person is
+ * offered; this is what the door accepts from any caller (REST, MCP, a
+ * client that never drew the picker).
+ */
+export async function actionParamCallerReads(
+    action: any,
+    obj: any,
+    objectName: string,
+    params: Record<string, unknown>,
+    objectOf: (name: string) => Promise<any>,
+    ownerKey?: string,
+): Promise<ActionParamCallerRead[]> {
+    const out: ActionParamCallerRead[] = [];
+    // An object-less declaration is reachable under any object's name, so the
+    // routed object is the caller's choice: it names no field and no tree.
+    const routedOwns = !isObjectLessActionDeclaration(action, obj, ownerKey);
+    for (const p of (Array.isArray(action?.params) ? action.params : [])) {
+        if (!p || typeof p !== 'object' || p.checkAsCaller === false) continue;
+        const fieldRef: unknown = p.field;
+        const name: unknown = p.name ?? fieldRef;
+        if (typeof name !== 'string' || name === '') continue;
+        const value = params[name];
+        if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) continue;
+        let field: any;
+        let ownerName: string | undefined = routedOwns && !isObjectLessActionKey(objectName) ? objectName : undefined;
+        if (typeof fieldRef === 'string' && fieldRef !== '') {
+            const override: unknown = p.objectOverride;
+            const named = typeof override === 'string' && override !== '' ? override : undefined;
+            if (named !== undefined) ownerName = named;
+            // [#40212 L2 S5] The routed schema stands in for the named object only
+            // when the declaration owns that route; an object-less one routed under
+            // the object it names still reads that object's own schema.
+            const owner = named !== undefined && !(named === objectName && routedOwns)
+                ? await objectOf(named)
+                : routedOwns ? obj : undefined;
+            field = owner?.fields?.[fieldRef];
+            // [#40212 L2 S1] A field the door cannot resolve leaves the param's
+            // type unknown, and an unknown type is not "not a reference":
+            // declined, as ADR-0110 D3 declines an unanswerable declaration.
+            if (p.type === undefined && (!field || typeof field !== 'object')) throw actionParamUnverifiableError(name);
+        }
+        const type: unknown = p.type ?? field?.type;
+        if (typeof type !== 'string' || !REFERENCE_VALUE_TYPES.has(type)) continue;
+        // [#40212 L2 M1] Every element must be an id: a shape the read cannot
+        // take (an object, a boolean, a nested list) is refused, never dropped
+        // and handed to the body unread.
+        const ids = (Array.isArray(value) ? value : [value]).map((v) => {
+            if ((typeof v === 'string' && v !== '') || (typeof v === 'number' && Number.isFinite(v))) return String(v);
+            const message = `The param \`${name}\` names a record, so it must carry the record's id.`;
+            throw validationFailure(message, [{ field: name, code: 'invalid_type', message }]);
+        });
+        const reference: unknown = p.reference ?? field?.reference;
+        let target: string | undefined;
+        try {
+            target = referenceTargetOf({ type, ...(typeof reference === 'string' && reference !== '' ? { reference } : {}) });
+        } catch {
+            target = undefined;
+        }
+        // A bare `tree` names its owner's own object.
+        if (!target && type === 'tree') target = ownerName;
+        if (!target) throw actionParamUnverifiableError(name);
+        out.push({ param: name, object: target, ids: [...new Set(ids)] });
+    }
+    return out;
+}
+
+/**
+ * [#40212 L2 S1] The door could not tell which object a param's ids name (its
+ * field or its target did not resolve): `503`, refusing rather than running
+ * the action with the ids unread.
+ */
+function actionParamUnverifiableError(param: string): Error & { status: number; code: string } {
+    const error = new Error(
+        `Cannot verify the records the param \`${param}\` names: the object they belong to could not be resolved. ` +
+        'Refusing rather than running the action with them unread.',
+    ) as Error & { status: number; code: string; actionParamUnverifiable: true };
+    error.status = 503;
+    error.code = standardErrorCodeForHttpStatus(503);
+    error.actionParamUnverifiable = true;
+    return error;
+}
+
+/** Is `error` the {@link actionParamCallerReads} 503 decline? */
+export function isActionParamUnverifiableError(error: unknown): error is Error & { status: number; code: string } {
+    return error instanceof Error && (error as { actionParamUnverifiable?: unknown }).actionParamUnverifiable === true;
+}
+
+/**
+ * [#40212, ruling 7879706667] Read every id the call's reference params carry
+ * IN THE CALLER'S OWN SCOPE, with the selection's read
+ * ({@link loadActionSelectionRecords}: the door's caller-scope `get`, a few at
+ * a time). One id the read does not deliver denies the call: a hidden row and
+ * an id naming nothing are one answer, as at the per-record door.
+ */
+export async function loadActionParamCallerReads(
+    reads: readonly ActionParamCallerRead[],
+    readRecord: (object: string, recordId: string) => Promise<unknown>,
+): Promise<ActionParamReadLoad> {
+    for (const read of reads) {
+        const load = await loadActionSelectionRecords(read.object, read.ids, (id) => readRecord(read.object, id));
+        if (load.selectionLoadDenied) {
+            return { paramReadDenied: true, param: read.param, object: read.object, undelivered: load.undelivered };
+        }
+    }
+    return { paramReadDenied: false };
+}
+
+/**
+ * The params' verdict, consumed: a reference param naming a record the
+ * caller's scope did not deliver is refused with the per-record door's own
+ * `404 RECORD_NOT_FOUND`, before anything runs. `undefined` (nothing was
+ * read) refuses nothing.
+ */
+export function refuseUndeliveredActionParams(
+    load: ActionParamReadLoad | undefined,
+    caller?: UserMessageCaller | null,
+): void {
+    if (!load?.paramReadDenied) return;
+    const error = recordNotFoundError(load.object ?? '', load.undelivered ?? '', caller) as Error & { param?: string };
+    error.param = load.param;
+    throw error;
+}
+
+/**
  * [#15079] The prior/next value pair a successful declarative update hands back
  * when the action declares `undoable: true` — the anchor that key never had.
  *
@@ -5166,6 +5429,20 @@ function writeAnswerFeedback(written: unknown): Pick<DeclarativeUpdateResult, 'w
 }
 
 /**
+ * A value an action's `patch` declares, as one run writes it: objects, arrays
+ * and dates are copied, and every other value (a primitive, a function or an
+ * instance of a class in an action written in code) is taken as it is.
+ */
+function ownCopy(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(ownCopy);
+    if (value instanceof Date) return new Date(value.getTime());
+    if (typeof value !== 'object' || value === null) return value;
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, ownCopy(member)]));
+}
+
+/**
  * [#15079] The write bag of a declarative update: `{ ...patch, ...params }`.
  *
  * Contract point 4, and the precedence is the whole content of it — the static
@@ -5179,11 +5456,14 @@ function writeAnswerFeedback(written: unknown): Pick<DeclarativeUpdateResult, 'w
  * action is merged: not `bodyExtra` (refused beside `operation`), not
  * `recordIdField`, not the route's own `objectName`/`recordId` stamps — those
  * are handler plumbing, and a declarative update has no handler.
+ *
+ * Each run writes its own copy of the action's `patch`, the objects and lists
+ * in it included.
  */
 export function declarativeUpdateWrite(action: any, params: Record<string, unknown> | undefined): Record<string, unknown> {
     const patch = action?.patch;
     const base: Record<string, unknown> =
-        patch && typeof patch === 'object' && !Array.isArray(patch) ? { ...patch } : {};
+        patch && typeof patch === 'object' && !Array.isArray(patch) ? ownCopy({ ...patch }) as Record<string, unknown> : {};
     return { ...base, ...(params && typeof params === 'object' ? params : {}) };
 }
 
@@ -6492,8 +6772,20 @@ function readHandlerListing(ql: any, options?: { packageId: string }): HandlerLi
     return { entries, ownerOf, coordinateOf, refused };
 }
 
-/** The one protocol verb {@link collectHandlerOwnerCandidates} reads: the merged listing `GET /api/v1/meta/TYPE` serves. */
-type HandlerOwnerListingRead = Partial<Pick<MetadataProtocol, 'getMetaItems'>>;
+/** The one protocol verb {@link readMergedItems} reads: the merged listing `GET /api/v1/meta/TYPE` serves. */
+type MergedListRead = {
+    getMetaItems?(request: { type: string }, options?: { diagnostics?: boolean }): ReturnType<MetadataProtocol['getMetaItems']>;
+};
+
+/**
+ * [#45509] A merged listing read only for what its items declare: their names,
+ * packages and actions. The protocol then leaves out each item's
+ * `_diagnostics`, a verdict over the whole document that no gate here reads
+ * and that was most of what these listings cost. The items, their hiding and
+ * their redaction are the served listing's; a protocol that does not know the
+ * option answers the full one.
+ */
+const DECLARATIONS_ONLY = { diagnostics: false } as const;
 
 /**
  * Every declaration that could own an entry under `entryObjectKey`, as
@@ -6522,7 +6814,7 @@ async function collectHandlerOwnerCandidates(
     args: { ql: any; entryObjectKey: string; routedObjectName: string; routedObject?: any; envId?: string },
 ): Promise<{ rows: HandlerOwnerCandidate[]; planeError?: unknown }> {
     const { ql, entryObjectKey, routedObjectName, routedObject, envId } = args;
-    const protocol = await deps.resolveService(requestContext, 'protocol', envId) as HandlerOwnerListingRead | undefined;
+    const protocol = await deps.resolveService(requestContext, 'protocol', envId) as MergedListRead | undefined;
     const meta = await deps.resolveService(requestContext, 'metadata', envId);
     let planeError: unknown;
     const fromPlane = async (read: () => Promise<any[] | undefined>): Promise<any[]> => {
@@ -6533,13 +6825,7 @@ async function collectHandlerOwnerCandidates(
             return [];
         }
     };
-    const mergedListing = async (type: 'object' | 'action'): Promise<any[] | undefined> => {
-        if (!protocol || typeof protocol.getMetaItems !== 'function') return undefined;
-        const answer: unknown = await protocol.getMetaItems({ type });
-        if (Array.isArray(answer)) return answer;
-        const items = (answer as { items?: unknown } | null | undefined)?.items;
-        return Array.isArray(items) ? items : [];
-    };
+    const mergedListing = (type: 'object' | 'action') => readMergedItems(protocol, type, DECLARATIONS_ONLY) as Promise<any[] | undefined>;
     const registryListing = (type: 'object' | 'action'): any[] => {
         const registry: any = ql?.registry;
         if (type === 'object') return typeof registry?.getAllObjects === 'function' ? (registry.getAllObjects() ?? []) : [];
@@ -7198,7 +7484,9 @@ function packageScopedRegistryOf(ql: any): PackageScopedRegistry | undefined {
  * A resolved package holder's item is read back through the protocol's
  * execution face with that package as the qualifier, so a disabled package's
  * item is withheld here exactly as the by-name read withholds it (#25308);
- * the environment's own item through the same read, unqualified.
+ * the environment's own item through the same read, unqualified. That address
+ * names no object, so of a package's several actions of the name the one on
+ * the route's key is taken ({@link packageActionOnRoute}).
  */
 async function resolveRouteActionByPackage(deps: ActionExecutionDeps,
     requestContext: HttpProtocolContext,
@@ -7229,7 +7517,8 @@ async function resolveRouteActionByPackage(deps: ActionExecutionDeps,
         if (refusal) return { action: undefined, obj, refusal };
         return { action: undefined, obj, degraded: true, reason: err?.message ?? String(err) };
     }
-    const item: any = (envelope as { item?: unknown } | null | undefined)?.item;
+    const answered: any = (envelope as { item?: unknown } | null | undefined)?.item;
+    const item: any = resolution.holder.kind === 'package' ? packageActionOnRoute(ql, objectName, actionName, packageId, answered) : answered;
     const owner = item && typeof item === 'object' ? standaloneActionOwnerKey(item) : undefined;
     const declared = item !== null && typeof item === 'object' && item.name === actionName
         && (owner === objectName || isObjectLessActionKey(owner));
@@ -7291,8 +7580,8 @@ async function bareRouteHolderRefusal(deps: ActionExecutionDeps,
     }
     let decls: ActionDeclarationRow[];
     try {
-        const objects = merged ? await readMergedItems(protocol, 'object') : undefined;
-        const actions = merged ? await readMergedItems(protocol, 'action') : undefined;
+        const objects = merged ? await readMergedItems(protocol, 'object', DECLARATIONS_ONLY) : undefined;
+        const actions = merged ? await readMergedItems(protocol, 'action', DECLARATIONS_ONLY) : undefined;
         decls = await collectActionDeclarations(deps, meta, objects, actions);
     } catch (err: any) {
         // [contract review G3] A merged listing whose engine registers no
@@ -7449,7 +7738,7 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
                 // apart: the bare read refuses a name two packages hold on
                 // ANY object key, and this route is one object's.
                 return routeOwnerOfRefusedRead(refusal, {
-                    obj, actionName, ownsRoute, objectName,
+                    ql, obj, actionName, ownsRoute, objectName,
                     readAt: (packageId) => byName.call(protocol, { type: 'action', name: actionName, packageId }),
                     // [#32751] …and when no holder owns it, the environment's own.
                     readEnvironment: () => environmentOwnerOfUnheldRoute({ ql, objectName, actionName, obj }),
@@ -7468,10 +7757,12 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
         if (census !== undefined) return census;
         const item: any = (envelope as { item?: unknown } | null | undefined)?.item;
         // [ADR-0150 D4] The bare read names no object, so of the name's
-        // package-less actions — one per owner key — it answers one: the
-        // route's is the one on its own key, bound first, then object-less.
-        const onRoute = packagelessActionOnRouteBeside(ql, objectName, actionName, item);
-        if (onRoute !== undefined) return { action: onRoute, obj };
+        // package-less actions — one per owner key — it answers one, and of
+        // one package's actions of the name too: the route's is the one on
+        // its own key, bound first, then object-less.
+        const onRoute = packagelessActionOnRouteBeside(ql, objectName, actionName, item)
+            ?? packageActionOnRoute(ql, objectName, actionName, undefined, item);
+        if (onRoute !== item) return { action: onRoute, obj };
         const declared = item !== null && typeof item === 'object' && item.name === actionName && ownsRoute(item);
         return { action: declared ? item : undefined, obj };
     }
@@ -7480,7 +7771,11 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
         const fromRegistry: any = ql?.registry?.getItem?.('action', actionName);
         const onRoute = packagelessActionOnRouteBeside(ql, objectName, actionName, fromRegistry);
         if (onRoute !== undefined) return { action: onRoute, obj };
-        if (fromRegistry && ownsRoute(fromRegistry)) return { action: fromRegistry, obj };
+        const resolved = pairedActionOfRoute(ql, objectName, actionName, fromRegistry);
+        if (resolved !== undefined) return { ...resolved, obj };
+        // [ADR-0150 D4] An action of a disabled package that ships the name on
+        // two keys declares no route: it may be the other one's.
+        if (fromRegistry && ownsRoute(fromRegistry) && !ofDisabledPairedPackage(ql, actionName, fromRegistry)) return { action: fromRegistry, obj };
     } catch {
         /* registry without an item lookup → fall through to the metadata service */
     }
@@ -7504,9 +7799,15 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
         // [#4127 batch 4] `loadDiagnosed` is on IMetadataService now, so this
         // reads the contract instead of guessing at it.
         const meta = await deps.resolveService(requestContext, 'metadata', envId);
+        // [ADR-0150 D4] A stored body names no package, so where a disabled
+        // package ships the name on two keys it may be a customization of
+        // either: it declares no route. That refuses the environment's own
+        // action of the name too, on any object, where the registry does not
+        // hold it; one that the registry holds was answered above.
+        const declaresRoute = (action: any): boolean => ownsRoute(action) && !disabledPackageShipsOnTwoKeys(ql, actionName);
         if (meta && typeof meta.loadDiagnosed === 'function') {
             const diag: any = await meta.loadDiagnosed('action', actionName);
-            if (diag?.data && ownsRoute(diag.data)) return { action: diag.data, obj };
+            if (diag?.data && declaresRoute(diag.data)) return { action: diag.data, obj };
             if (diag?.degraded) {
                 degraded = true;
                 reason = Array.isArray(diag.errors) && diag.errors.length > 0
@@ -7515,7 +7816,7 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
             }
         } else {
             const fromMeta: any = await meta?.load?.('action', actionName);
-            if (fromMeta && ownsRoute(fromMeta)) return { action: fromMeta, obj };
+            if (fromMeta && declaresRoute(fromMeta)) return { action: fromMeta, obj };
         }
     } catch (err: any) {
         // `resolveService` swallows its own resolution failures, so reaching
@@ -7533,9 +7834,10 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
  * refuses a name two packages hold on any object key: A's `notify` on X beside
  * B's `notify` on Y. The route can see the object. Each package candidate is
  * read at its own address (`?package=`, which the disabled-package face
- * withholds as the bare read does) and the route takes the one declaration
- * that owns it, the object's own first and then an object-less one, the order
- * the router reaches a handler in. `bareRouteHolderRefusal` has already found
+ * withholds as the bare read does; of its several actions of the name the one
+ * on this route's key, {@link packageActionOnRoute}) and the route takes the
+ * one declaration that owns it, the object's own first and then an object-less
+ * one, the order the router reaches a handler in. `bareRouteHolderRefusal` has already found
  * fewer than two holders on this route's key, so the call is not ambiguous.
  *
  * The refusal stands when a candidate is not a package (the platform's or the
@@ -7554,6 +7856,7 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
 async function routeOwnerOfRefusedRead(
     refusal: PackageScopedRefusal,
     args: {
+        ql: any;
         obj: any;
         actionName: string;
         objectName: string;
@@ -7563,7 +7866,7 @@ async function routeOwnerOfRefusedRead(
         readEnvironment: () => Promise<RouteActionDeclaration>;
     },
 ): Promise<RouteActionDeclaration> {
-    const { obj, actionName, objectName, ownsRoute, readAt, readEnvironment } = args;
+    const { ql, obj, actionName, objectName, ownsRoute, readAt, readEnvironment } = args;
     if (refusal.candidates.length < 2 || refusal.candidates.some((c) => c.kind !== 'package')) {
         return { action: undefined, obj, refusal };
     }
@@ -7592,8 +7895,8 @@ async function routeOwnerOfRefusedRead(
             }
             return { action: undefined, obj, degraded: true, reason: err?.message ?? String(err) };
         }
-        const item: any = (envelope as { item?: unknown } | null | undefined)?.item;
-        if (item !== null && typeof item === 'object' && item.name === actionName && ownsRoute(item)) owners.push(item);
+        const item: any = packageActionOnRoute(ql, objectName, actionName, candidate.packageId, (envelope as { item?: unknown } | null | undefined)?.item);
+        if (item !== undefined && item !== null && typeof item === 'object' && item.name === actionName && ownsRoute(item)) owners.push(item);
     }
     const bound = owners.filter((item) => !isObjectLessActionKey(standaloneActionOwnerKey(item)) && standaloneActionOwnerKey(item) === objectName);
     const rung = bound.length > 0 ? bound : owners.filter((item) => isObjectLessActionKey(standaloneActionOwnerKey(item)));
@@ -7695,6 +7998,84 @@ function packagelessActionOnRouteBeside(ql: any, objectName: string, actionName:
     if (rung.length !== 1) return undefined;
     const ownerKey = (item: any) => (isObjectLessActionKey(standaloneActionOwnerKey(item)) ? GLOBAL_ACTION_OBJECT_KEY : standaloneActionOwnerKey(item));
     return ownerKey(rung[0]) === ownerKey(answered) ? undefined : rung[0];
+}
+
+/**
+ * [ADR-0150 D4] The action package `packageId` (omitted: the answered item's
+ * own) serves on the route of `objectName`, when a read that names no object
+ * answered `answered` for it. A package may ship the name on two objects, or
+ * on an object and on none, and such a read answers one of them. The route's
+ * is the one on its own key: bound to the routed object first, else
+ * object-less, the order the router reaches a handler in, so the declaration
+ * the route judges and the handler it runs are one item's.
+ *
+ * `answered` stands when it is no package's action, when the package ships the
+ * name on one key, when it is the one on the route's key already, and when the
+ * package has none there (the arm that asked then finds that `answered` does
+ * not own the route). Otherwise the answer is the package's action on that key
+ * as the registry serves it, a customization over it included; `undefined`
+ * when that one cannot be told or is withheld: no declaration, never the
+ * other action's.
+ */
+function packageActionOnRoute(ql: any, objectName: string, actionName: string, packageId: string | undefined, answered: any): any {
+    if (answered === null || typeof answered !== 'object' || answered.name !== actionName) return answered;
+    const holder = packageId ?? (packagedItem(answered) ? answered._packageId as string : undefined);
+    const registry = packageScopedRegistryOf(ql);
+    const own: any[] = (holder !== undefined && (registry as any)?.getPackageOwnActions?.(actionName, holder)) || [];
+    if (own.length < 2) return answered;
+    const keyOf = (item: any): string => {
+        const key = standaloneActionOwnerKey(item);
+        return isObjectLessActionKey(key) ? GLOBAL_ACTION_OBJECT_KEY : key;
+    };
+    const routeKey = [objectName, GLOBAL_ACTION_OBJECT_KEY].find((key) => own.some((item) => keyOf(item) === key));
+    if (routeKey === undefined || routeKey === keyOf(answered)) return answered;
+    const resolution = resolveActionByPackage<any>(registry!, { objectName: routeKey, actionName, callerPackageId: holder });
+    if (resolution.status !== 'resolved' || resolution.holder.kind !== 'package' || resolution.holder.packageId !== holder) return undefined;
+    return (registry as any).isActionWithheldByDisabledPackage?.(resolution.item) === true ? undefined : resolution.item;
+}
+
+/**
+ * [ADR-0150 D4] A host with no protocol reads the route's declaration from the
+ * registry, whose by-name read sees no object. When a package ships the name on
+ * more than one key, that read may answer another of its actions, or another
+ * holder's, so the route's is resolved on its own key by the one rule
+ * ({@link resolveActionByPackage}): the action it finds, or its refusal naming
+ * the holders. The rule leaves a disabled package out, so when the by-name read
+ * `answered` such a package's action, the route's is another holder's or none.
+ * `undefined`, so the by-name read answers as before, when no package ships the
+ * name on two keys, and when nothing is on the route's key.
+ */
+function pairedActionOfRoute(ql: any, objectName: string, actionName: string, answered: any): Pick<RouteActionDeclaration, 'action' | 'refusal'> | undefined {
+    const registry = packageScopedRegistryOf(ql);
+    const paired = registry !== undefined && (ofDisabledPairedPackage(ql, actionName, answered)
+        || registry.packageScopedHoldersOf('action', actionName).some((packageId) => shipsOnTwoKeys(registry, actionName, packageId)));
+    if (!paired) return undefined;
+    const resolution = resolveActionByPackage<any>(registry!, { objectName, actionName });
+    if (resolution.status === 'not-found') return undefined;
+    return resolution.status === 'refused' ? { action: undefined, refusal: resolution } : { action: resolution.item };
+}
+
+/** Whether `packageId` itself ships the action name on more than one key. */
+function shipsOnTwoKeys(registry: any, actionName: string, packageId: string): boolean {
+    return (registry?.getPackageOwnActions?.(actionName, packageId) ?? []).length > 1;
+}
+
+/**
+ * Whether `action`, as the registry answers it, is of a disabled package that
+ * ships the name on more than one key: its own action, or a customization of
+ * one of them, which the registry holds with that package's id.
+ */
+function ofDisabledPairedPackage(ql: any, actionName: string, action: any): boolean {
+    const registry: any = packageScopedRegistryOf(ql);
+    return packagedItem(action) && registry?.isPackageDisabled?.(action._packageId) === true
+        && shipsOnTwoKeys(registry, actionName, action._packageId);
+}
+
+/** Whether any disabled package ships the action name on more than one key. */
+function disabledPackageShipsOnTwoKeys(ql: any, actionName: string): boolean {
+    const registry: any = packageScopedRegistryOf(ql);
+    return (registry?.packageScopedHoldersOf('action', actionName, undefined, { includeDisabledPackages: true }) ?? [])
+        .some((packageId: string) => registry.isPackageDisabled?.(packageId) === true && shipsOnTwoKeys(registry, actionName, packageId));
 }
 
 async function readRouteHolders(
@@ -7821,7 +8202,9 @@ function platformItemOnBoundRung(reading: Extract<RouteHolderReading, { degraded
  *  3. exactly one served package on the route's first rung, and no platform
  *     item there: that package's own declaration, read at its exact address
  *     (`packageId`, the protocol's execution face, which the disabled-package
- *     face governs as the bare read's does) and served with no package, so the
+ *     face governs as the bare read's does; of its several actions of the name
+ *     the one on the route's key, {@link packageActionOnRoute}, else no
+ *     declaration) and served with no package, so the
  *     dispatch is unqualified, as the bare call's always was. A disabled
  *     co-holder, and the environment's or the platform's item on another
  *     object, do not change it. A refusal of that address leaves the bare
@@ -7839,7 +8222,7 @@ async function routeHolderCensus(
         readAt: (packageId: string) => Promise<unknown>;
     },
 ): Promise<RouteActionDeclaration | undefined> {
-    const { obj, actionName, ownsRoute, readAt } = args;
+    const { ql, objectName, obj, actionName, ownsRoute, readAt } = args;
     // [review 6879733874 M1] The composition is judged on the listing alone,
     // before the store is read: a name with no package holder, or with
     // nothing package-less and nothing disabled beside its packages — the
@@ -7857,14 +8240,17 @@ async function routeHolderCensus(
     const platform = platformItemOnBoundRung(reading);
     if (platform !== undefined) return { action: platform, obj };
     if (rung.served.length !== 1 || rung.platform.length > 0) return undefined;
+    const packageId: string = rung.served[0]._packageId;
     let envelope: unknown;
     try {
-        envelope = await readAt(rung.served[0]._packageId);
+        envelope = await readAt(packageId);
     } catch (err: any) {
         if (refusalOf(err) !== undefined) return undefined;
         return { action: undefined, obj, degraded: true, reason: err?.message ?? String(err) };
     }
-    const item: any = (envelope as { item?: unknown } | null | undefined)?.item;
+    const answered: any = (envelope as { item?: unknown } | null | undefined)?.item;
+    const item: any = packageActionOnRoute(ql, objectName, actionName, packageId, answered);
+    if (item === undefined && answered !== undefined) return { action: undefined, obj };
     return item !== null && typeof item === 'object' && item.name === actionName && ownsRoute(item)
         ? { action: item, obj }
         : undefined;
@@ -7904,13 +8290,17 @@ async function environmentItemAtOwnAddress(
  * protocol in the slot, or one without the list verb), and the caller answers
  * from the metadata service exactly as before; a throw travels to the caller,
  * ⛔ never a fallback to the un-merged read.
+ *
+ * [#45509] `options`: {@link DECLARATIONS_ONLY}, for a reader that judges the
+ * listed declarations and serves none of the listing.
  */
 export async function readMergedItems(
-    protocol: Pick<MetadataProtocol, 'getMetaItems'> | undefined | null,
+    protocol: MergedListRead | undefined | null,
     type: 'skill' | 'object' | 'action' | 'dataset' | 'ai_context',
+    options?: { diagnostics: false },
 ): Promise<unknown[] | undefined> {
     if (!protocol || typeof protocol.getMetaItems !== 'function') return undefined;
-    const answer = await protocol.getMetaItems({ type });
+    const answer = await (options === undefined ? protocol.getMetaItems({ type }) : protocol.getMetaItems({ type }, options));
     // The declared `GetMetaItemsResponse` is `{ type, items }`, and the two
     // other `getMetaItems` consumers in this package read `res.items` the same
     // way. The bare-array arm matches what `packages/mcp` accepts for the stdio
@@ -7954,8 +8344,8 @@ export async function resolveAddressedRouteActionDeclaration(deps: ActionExecuti
     }
     try {
         const protocol = await deps.resolveService(requestContext, 'protocol', envId);
-        const objects = await readMergedItems(protocol, 'object');
-        const actions = await readMergedItems(protocol, 'action');
+        const objects = await readMergedItems(protocol, 'object', DECLARATIONS_ONLY);
+        const actions = await readMergedItems(protocol, 'action', DECLARATIONS_ONLY);
         const meta = objects !== undefined && actions !== undefined
             ? undefined
             : await deps.resolveService(requestContext, 'metadata', envId);

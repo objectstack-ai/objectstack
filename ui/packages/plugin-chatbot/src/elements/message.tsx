@@ -48,7 +48,7 @@ export const Message = ({ className, from, ...props }: MessageProps) => (
   <div
     className={cn(
       "group flex w-full max-w-[95%] flex-col gap-2",
-      from === "user" ? "is-user ml-auto justify-end" : "is-assistant",
+      from === "user" ? "is-user ms-auto justify-end" : "is-assistant",
       className
     )}
     {...props}
@@ -68,7 +68,7 @@ export const MessageContent = ({
       // A diagram is drawn to the column's width, so an answer that carries
       // one takes the full width instead of shrinking to its text.
       "has-[[data-answer-diagram]]:w-full",
-      "group-[.is-user]:ml-auto group-[.is-user]:rounded-lg group-[.is-user]:bg-secondary group-[.is-user]:px-4 group-[.is-user]:py-3 group-[.is-user]:text-foreground",
+      "group-[.is-user]:ms-auto group-[.is-user]:rounded-lg group-[.is-user]:bg-secondary group-[.is-user]:px-4 group-[.is-user]:py-3 group-[.is-user]:text-foreground",
       "group-[.is-assistant]:text-foreground",
       className
     )}
@@ -324,7 +324,13 @@ export const MessageBranchPage = ({
   );
 };
 
-export type MessageResponseProps = ComponentProps<typeof Streamdown>;
+export type MessageResponseProps = ComponentProps<typeof Streamdown> & {
+  /**
+   * Leave a finished answer unfolded however tall it is, until the reader
+   * folds it (objectstack#44703). Each new stream starts it unfolded again.
+   */
+  defaultExpanded?: boolean;
+};
 
 /*
  * objectui#13032 — an assistant answer read in a narrow chat panel (the
@@ -337,7 +343,8 @@ export type MessageResponseProps = ComponentProps<typeof Streamdown>;
  *   labelled, clearly visible button whenever the columns overflow the width.
  * - A finished answer taller than ANSWER_FOLD_VIEWPORTS heights of its scroll
  *   container is folded, with a control to show the full text and to fold it
- *   again. A streaming answer (`isAnimating`) is never folded.
+ *   again. A streaming answer (`isAnimating`) is never folded, and one with
+ *   `defaultExpanded` is folded only by the reader.
  */
 
 /** An answer taller than this many heights of its scroll container folds. */
@@ -371,8 +378,8 @@ const ANSWER_COMPONENTS: NonNullable<MessageResponseProps["components"]> = {
   th: ({ className, node: _node, ...props }) => (
     <th
       className={cn(
-        "whitespace-nowrap bg-muted px-3 py-1.5 text-left font-semibold text-[13px]",
-        "first:sticky first:left-0 first:z-[1] first:border-r first:border-border",
+        "whitespace-nowrap bg-muted px-3 py-1.5 text-start font-semibold text-[13px]",
+        "first:sticky first:start-0 first:z-[1] first:border-e first:border-border",
         className
       )}
       data-streamdown="table-header-cell"
@@ -383,7 +390,7 @@ const ANSWER_COMPONENTS: NonNullable<MessageResponseProps["components"]> = {
     <td
       className={cn(
         "px-3 py-1.5 text-[13px]",
-        "first:sticky first:left-0 first:z-[1] first:border-r first:border-border first:bg-background",
+        "first:sticky first:start-0 first:z-[1] first:border-e first:border-border first:bg-background",
         className
       )}
       data-streamdown="table-cell"
@@ -420,6 +427,7 @@ const MessageResponseImpl = ({
   className,
   components,
   translations,
+  defaultExpanded = false,
   isAnimating,
   linkSafety,
   plugins,
@@ -460,8 +468,14 @@ const MessageResponseImpl = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [tooTall, setTooTall] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  // What the reader chose with the toggle; `undefined` until they use it.
+  const [chosen, setChosen] = useState<boolean | undefined>(undefined);
+  const expanded = chosen ?? defaultExpanded;
   const streaming = Boolean(isAnimating);
+  // A fold chosen before more text streamed in would hide that text.
+  if (streaming && defaultExpanded && chosen === false) {
+    setChosen(undefined);
+  }
   const folded = tooTall && !expanded && !streaming;
 
   useEffect(() => {
@@ -509,7 +523,7 @@ const MessageResponseImpl = ({
   }, [props.children, streaming, expandTableLabel]);
 
   const toggle = () => {
-    setExpanded((value) => !value);
+    setChosen(!expanded);
     if (expanded) {
       rootRef.current?.scrollIntoView?.({ block: "nearest" });
     }
@@ -574,7 +588,8 @@ export const MessageResponse = memo(
   MessageResponseImpl,
   (prevProps, nextProps) =>
     prevProps.children === nextProps.children &&
-    prevProps.isAnimating === nextProps.isAnimating
+    prevProps.isAnimating === nextProps.isAnimating &&
+    prevProps.defaultExpanded === nextProps.defaultExpanded
 );
 
 MessageResponse.displayName = "MessageResponse";
@@ -677,7 +692,7 @@ export function MessageAttachments({
   return (
     <div
       className={cn(
-        "ml-auto flex w-fit flex-wrap items-start gap-2",
+        "ms-auto flex w-fit flex-wrap items-start gap-2",
         className
       )}
       {...props}

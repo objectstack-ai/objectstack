@@ -18,6 +18,9 @@
  * is stored. The trigger is an edit of the bound object observed through the
  * editor's own edit channel ({@link boundObjectEdited}); loading a draft does
  * not go through it.
+ *
+ * A page block's own object follows the same rule
+ * (`inspectors/blockObjectRebind.tsx`).
  */
 
 import { declaredBoundObjectPath, objectNameAt } from './formBoundObject.js';
@@ -128,39 +131,63 @@ function valueAt(node: unknown, path: string[]): unknown {
 }
 
 /**
- * The field a list entry names: the entry itself when it is a name, else the
- * `field` of an object entry (a page's `columns` may hold `ListColumnSchema`
- * objects). `undefined` when the entry names none.
+ * The field a list entry names: the entry itself when it is a name (a legacy
+ * string sort's direction word is not part of it), else the `field` of an
+ * object entry (a page's `columns` may hold `ListColumnSchema` objects).
+ * `undefined` when the entry names none.
  */
 function entryFieldName(entry: unknown): string | undefined {
-  if (typeof entry === 'string') return entry;
+  if (typeof entry === 'string') return entry.trim().split(/\s+/)[0];
   const field = entry && typeof entry === 'object' ? (entry as { field?: unknown }).field : undefined;
   return typeof field === 'string' && field ? field : undefined;
 }
 
 /**
+ * The entries of `list` whose field the catalog has, each kept as stored; one
+ * that names no field is kept too. A filter's any-of group (`{ or: [rule, …] }`)
+ * is narrowed rule by rule and goes when none is left.
+ */
+function keptEntries(list: readonly unknown[], catalog: ReadonlySet<string>, onDrop?: (field: string) => void): unknown[] {
+  return list.flatMap((entry) => {
+    const group = entry && typeof entry === 'object' ? (entry as { or?: unknown }).or : undefined;
+    if (Array.isArray(group)) {
+      const rules = keptEntries(group, catalog, onDrop);
+      if (rules.length === group.length) return [entry];
+      return rules.length === 0 ? [] : [{ ...(entry as object), or: rules }];
+    }
+    const name = entryFieldName(entry);
+    if (name === undefined || catalog.has(name)) return [entry];
+    if (name) onDrop?.(name);
+    return [];
+  });
+}
+
+/**
  * The draft with every field-picker value the bound object's catalog lacks
  * cleared: a single value removed, a list narrowed to the entries whose field
- * the catalog has (removed when none is left). An entry is kept as stored; one
- * that names no field is kept too. The same object back when nothing changed.
+ * the catalog has ({@link keptEntries}; removed when none is left). The same
+ * object back when nothing changed. `onDrop` hears each field cleared (a blank
+ * list row, which names nothing, goes unreported).
  */
 export function clearFieldsMissingFrom(
   draft: Record<string, unknown>,
   rows: readonly FieldPickerRow[],
   catalog: ReadonlySet<string>,
+  onDrop?: (field: string) => void,
 ): Record<string, unknown> {
   let next = draft;
   for (const row of rows) {
     const value = valueAt(next, row.path);
     if (typeof value === 'string' && value && !row.multi) {
-      if (!catalog.has(value)) next = withoutAt(next, row.path);
+      if (!catalog.has(value)) {
+        onDrop?.(value);
+        next = withoutAt(next, row.path);
+      }
     } else if (row.multi && (Array.isArray(value) || (typeof value === 'string' && value))) {
       const list: unknown[] = Array.isArray(value) ? value : value.split(',').map((s) => s.trim()).filter(Boolean);
-      const kept = list.filter((entry) => {
-        const name = entryFieldName(entry);
-        return name === undefined || catalog.has(name);
-      });
-      if (kept.length === list.length) continue;
+      const kept = keptEntries(list, catalog, onDrop);
+      // An entry is the stored one unless a rule inside it went.
+      if (kept.length === list.length && kept.every((entry, i) => entry === list[i])) continue;
       next = kept.length === 0 ? withoutAt(next, row.path) : withAt(next, row.path, kept);
     }
   }

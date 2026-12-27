@@ -572,7 +572,8 @@ describe('5. MasterDetailForm — the path that made this user-visible', () => {
     clickHostSave();
 
     await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    // Confirmed by the form's own line (objectstack#44210).
+    await waitFor(() => expect(screen.getByTestId('created-record-line')).toBeInTheDocument());
     expect(toastError).not.toHaveBeenCalled();
   });
 });

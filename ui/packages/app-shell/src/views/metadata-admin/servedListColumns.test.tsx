@@ -97,9 +97,16 @@ describe('servedListColumns / withExtraColumns', () => {
 
   it('appends only the extra columns the base does not already show', () => {
     const base = [{ key: 'name', label: 'Name' }];
-    const merged = withExtraColumns(base, [{ key: 'name', label: 'dup' }, { key: '_packageId', label: 'Package' }]);
+    const merged = withExtraColumns(base, [{ key: 'name', label: 'dup' }, { key: '_packageId', label: 'Package' }], 'name');
     expect(merged.map((c) => c.key)).toEqual(['name', '_packageId']);
-    expect(withExtraColumns(base, undefined)).toBe(base);
+    expect(withExtraColumns(base, undefined, 'name')).toBe(base);
+  });
+
+  it('leads with the extra column that is the row identity (objectstack#39767)', () => {
+    const base = [{ key: 'object', label: 'Object' }];
+    const extra = [{ key: '_packageId', label: 'Package' }, { key: 'name', label: 'Name' }];
+    expect(withExtraColumns(base, extra, 'name').map((c) => c.key)).toEqual(['name', 'object', '_packageId']);
+    expect(withExtraColumns(base, extra, 'extend').map((c) => c.key)).toEqual(['object', '_packageId', 'name']);
   });
 });
 
@@ -119,11 +126,11 @@ describe('a type badge shows the value by name', () => {
     return render(<>{col.render!(value, { [field]: value })}</>).container;
   };
 
-  it('zh-CN: report, action and flow types read in Chinese, the raw value on the tooltip', () => {
+  it('zh-CN: report, action and flow types read in Chinese, the raw value nowhere', () => {
     readerLocale = 'zh-CN';
     expect(cell('report', 'summary').textContent).toBe('汇总');
     expect(cell('report', 'matrix').textContent).toBe('矩阵');
-    expect(cell('report', 'summary').querySelector('[title]')?.getAttribute('title')).toBe('summary');
+    expect(cell('report', 'summary').querySelector('[title]')).toBeNull();
     expect(cell('action', 'script').textContent).toBe('脚本');
     expect(cell('flow', 'record_change').textContent).toBe('记录变更');
   });

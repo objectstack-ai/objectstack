@@ -28,7 +28,7 @@
 
 1. **Sync-in is a second way in, beside federation, not a replacement for it.** A remote table or API collection becomes an ordinary object whose rows were **copied** by a pull. Every platform surface (permissions, RLS, reports, datasets, flows, MCP, AI) reads it as it reads any object. Federation stays the answer when a copy would be wrong ([D10](#d10--the-three-way-rule-and-the-partner-stance)).
 2. **Two source keys, one binding home.** `mapping.connectorSource` (a `rest` / `openapi` connector) stays; a sibling `mapping.datasourceSource { object, watermark: { field, start }, full? }` makes a federated object a pull source, a warehouse table included, when its `columnMap` maps a source key onto `id`; exactly one source per mapping. Both read paths cut windows `lo <= field < hi` on canon-aligned bounds. A bounded window ends at or below a value the source has already shown the run, and only the run's last window is open above. A built-in driver reads each window whole with no cap, paged by that key. A floored plugin driver reads each window through the engine's external-driver floor and halves one that comes back over the cap. That costs more round trips, needs both bounds pushed down, and lifts nothing in ruling `6487532394`. Snowflake and BigQuery drivers move from the engine child to plugin packages outside this repository, per ruling `6731568115` (a departure from the epic's row) ([D1](#d1--pull-sources-a-sibling-datasourcesource-beside-connectorsource)).
-3. **A pull reads every page.** A declared `paging { style, param, nextPath }` on the connector source; aligned windows on the datasource source; a position is **committed** only at a window's end, at the canon-step floor of the smaller of the largest watermark value written and the window's high-water value, and the next pull starts there ([D2](#d2--paging-every-page-is-read-the-watermark-advances-only-when-committed)).
+3. **A pull reads every page.** A declared `paging { style, param, nextPath }` on the connector source; aligned windows on the datasource source; a position is **committed** only at a window's end, at the canon-step floor of the smaller of the largest watermark value written and the window's high-water value, and the next pull starts there, or a stated stretch below it where the mapping sets one (the 2026-12-24 note under D2) ([D2](#d2--paging-every-page-is-read-the-watermark-advances-only-when-committed)).
 4. **A source delete is marked, never applied.** `deletePolicy: 'mark' | 'ignore'`, default `mark`, stamping `_sync_deleted_at` ([D3](#d3--deletes-mark-or-ignore-never-a-physical-delete)).
 5. **`managedBy: 'synced'`** marks the object: read-only to members at every mechanism ADR-0103 guards a bucket with, six platform columns under the reserved `_sync_` prefix (five until the 2026-12-22 note under D4), no person owner, and an authored `sharingModel` like any custom object (ADR-0090 D1). A mapping that carries a source must target a `synced` object ([D4](#d4--provenance-the-synced-bucket-and-the-_sync_-columns)).
 6. **Write-back is a declared action** that calls the source; the next pull brings the change home. No bidirectional sync, no merge, no overlay ([D5](#d5--write-back-only-through-declared-actions)).
@@ -290,7 +290,8 @@ widths, the page size and the number of bounded windows are that child's tuning.
   row's update would be lost. (a) keeps a refused row retried: a refused row above every written row is read again by
   the next run, and one below stays in the refused count (`degraded`) until a full pull. A row that becomes visible at
   the source later with a value **below** the high-water value (a long transaction, clock skew) is the late-writes
-  open point. It is the same class as a late write, not a new hole.
+  open point. It is the same class as a late write, not a new hole. The 2026-12-24 note at the end of this decision
+  answers that open point with an optional re-read stretch.
 - **Why a window is bounded only below a shown value (12).** Under invariant 2, a write that comes after the pull
   has read value V carries a value at or above V. A window `lo <= field < hi` with `hi <= V` therefore gains no row
   after V was shown, and it is complete once read. Rows written above `hi` fall in a later window or in the last,
@@ -379,6 +380,138 @@ newest-first loss the `watermark` describe warns about.
 *Departure from the card's default:* "the watermark is committed per batch" becomes "per window" on the datasource
 source, and "once, at the end" on the connector source. Committing per page would pass rows on later pages, whether
 the pages come in key order or in an order the platform cannot see.
+
+> **Amendment note (2026-12-24, #44619) — a re-read stretch: a mapping may have each incremental pull start a stated
+> stretch below the committed position, and the committed position never moves back.** Ruled by the maintainer on
+> 2026-12-24, on a decision card in the epic's project thread, as #44619 records it. Asked
+> 「外部同步要不要加一个「每次多回读一小段」的可选设置?」, the maintainer answered 「加,排在本专题后面做」, and the option read
+> 「作者可设每次多读最近几分钟,补上漏掉的改动;多读不会重复。要补一条架构决定,另立一张卡。」
+> This note is that decision. The key names are proposed spellings, the `domain:spec` seat's like every key name
+> in this record.
+>
+> **The gap it narrows.** An incremental pull reads on from the committed position and asks for nothing below it
+> again. A row that takes its watermark value below that position and becomes visible only after the read (a long
+> transaction, a source clock that runs behind) is then never pulled, and no run fails. What the record has today
+> covers a change made while a run reads, and not this one:
+>
+> - a connector source's date or date-time position is never committed past the moment the read began, and its
+>   number or text position has no clock to compare with, so it is the highest value written
+>   (`packages/services/service-automation/src/connector-read-position.ts#positionToCommit`);
+> - a datasource source's commit is capped at a value the source had already shown (invariant 9).
+>
+> **The setting.** Two optional keys on `watermark`, in both source blocks. A mapping states at most one of them,
+> the one the type of its position takes:
+>
+> | Key | The position is | The value | An incremental read starts at |
+> |:--|:--|:--|:--|
+> | `rereadSeconds` | a `datetime` or a `date` | a positive whole number of seconds | the committed position less that many seconds, floored to the field's canon step |
+> | `rereadAmount` | a number | a positive whole number, in the watermark field's own units | the committed position less that amount |
+>
+> ```ts
+> watermark: { field: 'updated_at', start: '2020-01-01', rereadSeconds: 600 }  // datasource source: ten minutes
+> watermark: { field: 'modified', param: 'since', rereadSeconds: 600 }         // connector source: the same
+> watermark: { field: 'change_seq', start: 0, rereadAmount: 500 }              // a number: 500 of its own units
+> ```
+>
+> Each choice, and why:
+>
+> - **On `watermark`, in both source blocks.** *Why:* the key moves the starting point that block defines, and both
+>   pulls resume from a committed position and have the gap
+>   (`packages/services/service-automation/src/connector-read-position.ts#startingPosition`,
+>   `packages/services/service-automation/src/datasource-pull.ts#pullDatasourceSource`). A connector source with
+>   no `watermark` reads the full set on every run, and has no block to state the key in.
+> - **The type of the position** is the type of `watermark.field` on the source object for a datasource source
+>   (invariant 1), and for a connector source the type of the target field the watermark is copied onto. *Why:*
+>   those are the types the two pulls read a position by today.
+> - **Seconds, where the position is a date or a date-time.** *Why:* the author knows the delay as elapsed time,
+>   the standing duration rule puts a duration's unit in the key's name
+>   (`packages/spec/scripts/check-duration-unit-keys.ts`), and seconds is a unit the closed duration vocabulary
+>   already has (`packages/spec/src/shared/duration.zod.ts#DurationSeconds`). On a `date` the floor makes it whole
+>   days: `rereadSeconds: 600` starts one day lower.
+> - **A plain amount, where the position is a number.** *Why:* the pull reads such a position as a bare number and
+>   cannot tell whether it counts seconds, milliseconds or a sequence. The author can: 600 on an epoch in seconds,
+>   600000 on one in milliseconds, a count of values on a sequence. Seconds taken off an epoch in milliseconds
+>   would re-read a thousandth of what the author asked for, and nothing would say so.
+> - **Two keys, not one.** *Why:* one number that means seconds on one field type and the field's own units on
+>   another keeps its unit in prose alone, which is the shape the duration rule refuses.
+> - **A text position cannot have one.** Only a connector source can hold a text position: invariant 1 gives a
+>   datasource source none. *Why:* the pull sends such a position back as the text it stored, and compares it as
+>   the store orders text, so there is nothing to subtract from. The author copies the watermark onto a
+>   date-time, date or number field of the target instead, or pulls the full set.
+> - **Optional, and off.** Neither key has a schema default, and a mapping that states neither starts each read at
+>   the committed position, as before this note. *Why:* the ruling's own terms, and a stretch costs reads and
+>   writes on every run (below).
+>
+> **What is refused.** `packages/spec/src/data/sourced-mapping.ts#sourcedMappingFindings` judges the setting, so
+> the build and the save doors refuse the same mistakes in the same words:
+>
+> - both keys on one `watermark`;
+> - `rereadSeconds` on a number position, or `rereadAmount` on a date or date-time one;
+> - either key on a text position;
+> - either key beside `full: true`. Every run of such a mapping reads from `watermark.start`, so the key would move
+>   nothing (ADR-0078).
+>
+> A door that cannot see the object the type is read from says so and saves, as it does for every object it cannot
+> see. The pull judges the same rules before it reads, and refuses the run. *Why:* a pull that left the stretch out
+> would look healthy and miss the very rows the author set it for.
+>
+> **Only the start of a read moves. The committed position never moves back.**
+>
+> - **A run stores no position below the one it resumed from.** What a run commits is decided as before: invariants
+>   8 and 9, and a connector source's one commit after its last page. A run that wrote no row above the position it
+>   resumed from leaves it where it was. *Why it needs saying:* today the position a run resumed from and the start
+>   of its read are one value, and both pulls use that value as the floor of the commit. A connector pull commits
+>   only above it (`packages/services/service-automation/src/connector-read-position.ts#positionToCommit`), and
+>   the windowed read never commits below it
+>   (`packages/services/service-automation/src/datasource-window-read.ts#readSourceInWindows`). With a stretch
+>   they are two values, and the floor is the position resumed from.
+> - **A datasource source** starts at the committed position less the stretch, and never below `watermark.start`.
+>   *Why:* `start` is the lowest value a pull reads, and D3's mark is judged by it. The start is a whole number of
+>   canon steps, so invariant 3 holds. A commit that would fall below the position resumed from is not stored, so a
+>   run stopped inside the stretch keeps the earlier position, and the next run reads the stretch again.
+> - **A connector source** sends the committed position less the stretch as `watermark.param`, spelled as the
+>   position is. *Why:* the source filters by that parameter, as it does today.
+> - **With no position to resume from** (a first pull, or a position kept for another source, field or target) a
+>   run starts where it starts today, and the stretch moves nothing.
+>
+> Every place in this record that says an incremental pull starts at the committed position, or reads nothing below
+> it, is read so where a mapping sets a stretch.
+>
+> **A record read twice keeps one copy.** A row the stretch reads again is matched by `upsertKey` and updates its
+> one copy; it never adds a second row. D4 already requires `upsert` with an `upsertKey` of every sourced mapping,
+> and "Ties are read again" above already rests on it. **It is still an update, and that is what the setting
+> costs.** Every run reads the rows of the stretch from the source again and updates each copy again, changed or
+> not: the pull stamps `_sync_pulled_at` and `_sync_run_id` on every row it writes, and the write runs the target's
+> hooks and automation as every write of a pull does. So a stretch is set as long as the delay it covers, and no
+> longer.
+>
+> **The run record says where the read began.** `watermark_from`
+> (`packages/services/service-automation/src/sys-sync-run.object.ts#SysSyncRun`, labelled "Read From") holds the
+> value the read started at: the committed position less the stretch. The position the run resumed from is the
+> `watermark_committed` of the latest committed run before it. *Why no new column:* the column already means where
+> the pull started reading, no pull resumes from it, and the lowest value a run asked for is what a person looking
+> for a missed row needs.
+>
+> **A full pull is still the repair for anything older.** A row that becomes visible further below the committed
+> position than the stretch reaches is missed as before, and no run fails. A full pull finds it: `full: true` on a
+> datasource source, or a run with `watermark` taken out of a connector source.
+>
+> **Where the code stands.** On `main` at `9f0cd25d` neither key exists, and the strict `watermark` blocks refuse
+> each as unrecognised (`packages/spec/src/data/mapping.zod.ts#MappingSchema`). The keys, both readers, the guide
+> and the pins land after this note, in one PR under #44619, so each key is live when it lands (ADR-0078).
+>
+> *Considered and not taken:*
+>
+> - **Seconds for every position.** Wrong by a factor of 1,000 on an epoch in milliseconds, and without meaning on
+>   a sequence.
+> - **A settle time**, the open point's own suggestion: a last window that trails the present. A number position
+>   has no present to trail, and every new row would wait for the few that arrive late.
+> - **Reading a text position that looks like a timestamp as one.** The pull reads a position by the type of its
+>   field, never by how a value looks. The author says it is a date-time by copying it onto a date-time field.
+> - **A second column on the run record** for the position resumed from. The run before already holds it.
+>
+> **This answers the open point "late writes"**, which this note removes from the open points left to the engine
+> child: a mapping may re-read a stated stretch, and no window trails the present.
 
 ### D3 — Deletes: mark or ignore, never a physical delete
 
@@ -950,8 +1083,6 @@ already parses. The runtime job door proves the bridge against a stored pull job
 - who may run the purge of a mapping's rows in one organization, and how it removes the rows that belong to no
   mapping (D4, with its 2026-12-22 note);
 - a compound window (the watermark, then a second field) for a value that holds more rows than the cap (D2);
-- rows that reach the source with a watermark below a position already committed (late writes): whether a window
-  trails the present by a declared settle time (D2);
 - `sys_sync_run` retention against the read position it holds: the latest committed run of a mapping must survive
   the sweep (D7);
 - a composite `upsertKey` written as `_sync_external_id` text: the encoding, and an order that stays stable (D4);

@@ -13,7 +13,11 @@
  *   (4) a pair with no access adjustment draws no census block and asks
  *       for no acknowledgement;
  *   (5) a census that cannot be read says so, never "nothing changes";
- *   (6) reading writes nothing.
+ *   (6) reading writes nothing;
+ *   (7) objectstack#44017 — every name is said as the served lists say it in
+ *       the reader's language, not the census's declared label; the zh
+ *       dialog says 禁用 throughout; Delete says the adjustments cannot be
+ *       restored, with no word on exporting.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -26,15 +30,24 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 
+/** objectstack#44017 — the served lists the census names are said from, per type; a function refuses. */
+const served = vi.hoisted(() => ({ lists: {} as Record<string, unknown[] | (() => never)> }));
+const metadataStore = vi.hoisted(() => ({
+  ensureType: async (type: string) => {
+    const list = served.lists[type];
+    if (typeof list === 'function') list();
+    return (list as unknown[] | undefined) ?? [];
+  },
+}));
 vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/react')>()),
   useAdapter: () => null,
-  useMetadata: () => ({ ensureType: async () => [] }),
+  useMetadata: () => metadataStore,
 }));
 
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { DeletePackageDialog, DisablePackageDialog } from './packageActions';
-import { censusNeedsAcknowledgement, describeCensusAdjustment, type PackageAccessCensus } from './packageAccessCensus';
+import { censusNeedsAcknowledgement, describeCensusAdjustment, relabelCensus, type PackageAccessCensus } from './packageAccessCensus';
 
 // The zh catalogue loads on demand; read here so the Chinese wording case reads it.
 await loadStudioCatalogue('zh');
@@ -84,6 +97,7 @@ function respond(body: unknown, status = 200) {
 }
 
 beforeEach(() => {
+  served.lists = {};
   calls = [];
   censusAnswer = { status: 200, body: { success: true, data: S46 } };
   vi.stubGlobal(
@@ -188,7 +202,7 @@ describe('Delete confirmation — the adjustments it removes and the references 
     expect(within(dialog).getByTestId('pkg-census-holds')).toHaveTextContent(
       '"Showcase" has 4 access adjustment(s), 0 default visibility adjustment(s) and 2 custom field(s) here.',
     );
-    expect(within(dialog).getByTestId('pkg-census-after')).toHaveTextContent('Deleted adjustments do not come back unless you exported the package first.');
+    expect(within(dialog).getByTestId('pkg-census-after')).toHaveTextContent('Deleted adjustments cannot be restored.');
 
     fireEvent.click(within(dialog).getByTestId('pkg-detail-delete-mode-structure'));
     fireEvent.change(within(dialog).getByTestId('pkg-detail-delete-name-input'), { target: { value: 'crm-custom' } });
@@ -216,5 +230,87 @@ describe('the census readers', () => {
     expect(describeCensusAdjustment(S46.adjustments[0]!, 'zh-CN')).toBe('CRM Sales User：Account · 导出关闭（应用默认：允许）');
     expect(describeCensusAdjustment(S46.adjustments[1]!, 'zh-CN')).toBe('岗位「Finance Approver」不带权限集「CRM Sales User」');
     expect(describeCensusAdjustment(VISIBILITY, 'zh-CN')).toBe('Opportunity：只有负责人能看 → 应用默认 所有人能看（更宽）');
+  });
+});
+
+/** The served lists, translated for the reader (here: names the census does not declare). */
+const SERVED = {
+  object: [
+    { name: 'crm_account', label: '客户', fields: { region: { name: 'region', label: '区域' } } },
+    { name: 'crm_opportunity', label: '商机' },
+  ],
+  permission: [{ name: 'crm_sales_user', label: 'CRM 销售用户', _packageId: 'com.example.crm' }],
+  position: [
+    { name: 'crm_finance_approver', label: '财务审批人' },
+    { name: 'crm_sales_rep', label: '销售代表' },
+  ],
+};
+
+describe('[#44017] the names are the served lists\' names, and the zh words agree', () => {
+  it('relabelCensus names objects, fields, sets and positions as the served lists do', () => {
+    const fieldCell = {
+      direction: 'tightening' as const, type: 'permission_extension' as const, name: 'crm_sales_user', label: 'CRM Sales User',
+      cell: 'fields.crm_account.region.editable', object: 'crm_account', objectLabel: 'Account', value: false, appValue: true,
+    };
+    const census = relabelCensus(
+      { ...S46, adjustments: [...S46.adjustments, VISIBILITY, fieldCell], references: S30_REFERENCES },
+      { objects: SERVED.object, permissions: SERVED.permission, positions: SERVED.position },
+    );
+    expect(census.adjustments.map((a) => describeCensusAdjustment(a, 'zh-CN'))).toEqual([
+      'CRM 销售用户：客户 · 导出关闭（应用默认：允许）',
+      '岗位「财务审批人」不带权限集「CRM 销售用户」',
+      expect.stringContaining('销售代表'),
+      expect.any(String),
+      '商机：只有负责人能看 → 应用默认 所有人能看（更宽）',
+      expect.stringContaining('CRM 销售用户：客户.区域'),
+    ]);
+    expect(census.references.map((r) => [r.positionLabel, r.setLabel])).toEqual([
+      ['销售代表', 'Showcase Contributor'],
+      ['大客户经理', 'Showcase Contributor'],
+    ]);
+  });
+
+  it('a name the served lists do not hold keeps the census label', () => {
+    const census = relabelCensus(S46, {});
+    expect(census.adjustments.map((a) => a.label)).toEqual(S46.adjustments.map((a) => a.label));
+    expect(census.adjustments[0]!.objectLabel).toBe('Account');
+  });
+
+  it('the Disable dialog lists the served names', async () => {
+    served.lists = SERVED;
+    const { dialog } = openDisable();
+    const block = await within(dialog).findByTestId('pkg-census-adjustments');
+    expect(within(block).getAllByTestId('pkg-census-tightening').map((i) => i.textContent)).toEqual([
+      'CRM 销售用户: 客户 · export off (app default: allowed)',
+      'Position "财务审批人" leaves out permission set "CRM 销售用户"',
+    ]);
+  });
+
+  it('a served list that cannot be read leaves the census labels, and the census still shows', async () => {
+    served.lists = {
+      ...SERVED,
+      position: () => {
+        throw new Error('position list refused');
+      },
+    };
+    const { dialog } = openDisable();
+    const block = await within(dialog).findByTestId('pkg-census-adjustments');
+    expect(within(block).getAllByTestId('pkg-census-tightening').map((i) => i.textContent)).toEqual([
+      'CRM 销售用户: 客户 · export off (app default: allowed)',
+      'Position "Finance Approver" leaves out permission set "CRM 销售用户"',
+    ]);
+  });
+
+  it('the zh disable wording says 禁用, as the dialog\'s title and button do; Delete names no export', async () => {
+    const { t } = await import('./i18n.js');
+    const K = 'engine.packages.detail.census';
+    for (const key of ['failedDisable', 'alreadyDisabled', 'alreadyDisabledDelete', 'headlineDisable']) {
+      const words = t(`${K}.${key}`, 'zh-CN');
+      expect(words, key).toContain('禁用');
+      expect(words, key).not.toContain('停用');
+    }
+    expect(t('engine.packages.detail.disable', 'zh-CN')).toBe('禁用');
+    expect(t(`${K}.afterDelete`, 'zh-CN')).toBe('删除后，这些调整无法恢复。');
+    expect(t(`${K}.afterDelete`, 'zh-CN')).not.toContain('导出');
   });
 });

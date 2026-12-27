@@ -24,6 +24,10 @@ import type { ReactNode } from 'react';
 import { Button } from '@object-ui/components';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { ArrowLeft, ExternalLink, Inbox as InboxIcon } from 'lucide-react';
+import { useMetadata } from '@object-ui/react';
+import { useEmbeddedRecordObjects } from '../../console/appObjectScope.js';
+import { RouteObjectReadFailed } from '../../console/RouteObjectReadFailed.js';
+import { SkeletonDetail } from '../../skeletons/SkeletonDetail.js';
 import { RecordDetailView } from '../RecordDetailView.js';
 import { timeAgo } from '../../utils/relativeTime.js';
 
@@ -66,7 +70,7 @@ export function InboxDetailHeader({ meta, title, body, onOpenFull, openFullLabel
         {children}
         {onOpenFull && (
           <Button size="sm" variant="outline" onClick={onOpenFull} data-testid="inbox-detail-open-full">
-            <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+            <ExternalLink className="me-1.5 h-3.5 w-3.5" aria-hidden />
             {openFullLabel ?? t('inboxPage.openFullRecord', { defaultValue: 'Open full record' })}
           </Button>
         )}
@@ -80,27 +84,40 @@ export interface InboxEmbeddedRecordProps {
   objectName: string;
   recordId: string;
   dataSource: unknown;
-  objects: unknown[];
 }
 
-/** One record, drawn whole by the record view in its embedded form. */
-export function InboxEmbeddedRecord({ objectName, recordId, dataSource, objects }: InboxEmbeddedRecordProps) {
+/**
+ * One record, drawn whole by the record view in its embedded form, with the
+ * objects it needs read by name (objectstack#42692): the page around it reads
+ * none, and the record may be any app's. The pane mounts no record form, so the
+ * record is edited in place and offers no Edit (objectstack#43890); the form
+ * opens from its full page.
+ */
+export function InboxEmbeddedRecord({ objectName, recordId, dataSource }: InboxEmbeddedRecordProps) {
+  const { invalidate } = useMetadata();
+  const { objects, ready, failedNames, failedAnswer } = useEmbeddedRecordObjects(objectName);
   return (
     <div className="min-w-0" data-testid="inbox-detail-record" data-object={objectName} data-record-id={recordId}>
-      <RecordDetailView
-        objectNameOverride={objectName}
-        recordIdOverride={recordId}
-        embedded
-        dataSource={dataSource}
-        objects={objects as any[]}
-        onEdit={noEdit}
-      />
+      {failedNames.length > 0 ? (
+        <RouteObjectReadFailed
+          answer={failedAnswer}
+          onRetry={() => {
+            for (const name of failedNames) invalidate('object', name);
+          }}
+        />
+      ) : !ready ? (
+        <SkeletonDetail />
+      ) : (
+        <RecordDetailView
+          objectNameOverride={objectName}
+          recordIdOverride={recordId}
+          embedded
+          dataSource={dataSource}
+          objects={objects}
+        />
+      )}
     </div>
   );
-}
-
-function noEdit(): void {
-  /* the embedded record edits inline; a full form opens from its full page */
 }
 
 /** The pane with nothing selected, or a list with nothing in it. */

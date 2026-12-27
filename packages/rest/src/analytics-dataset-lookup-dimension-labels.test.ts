@@ -13,6 +13,9 @@
  *   (an autonumber `order_number`, no `name`/`title`/`label` field, and a
  *   null text field declared ahead of it): the label read takes the target's
  *   declared `nameField` before the name/title/label/first-text convention.
+ * - **C — a lookup to an object titled by a formula** (a contact's first and
+ *   last name, no `name`/`title`/`label` field): the formula has no column to
+ *   group by, so the label read takes the title off the records.
  *
  * Driven end to end: a real `ObjectQL` engine over SQLite, the analytics
  * service `AnalyticsServicePlugin` registers (its real `fetchRecordLabels`
@@ -81,6 +84,26 @@ const OBJECTS = [
       margin: { name: 'margin', type: 'number' },
     },
   },
+  {
+    // C's target: a formula title. The injected `queue` text column comes first
+    // in its field map too, and is null on every row.
+    name: 'ld_contact', label: 'Contact', nameField: 'full_name',
+    fields: {
+      first_name: { name: 'first_name', type: 'text' },
+      last_name: { name: 'last_name', type: 'text' },
+      full_name: {
+        name: 'full_name', type: 'formula', returnType: 'text',
+        expression: "(record.first_name == null ? '' : record.first_name + ' ') + (record.last_name == null ? '' : record.last_name)",
+      },
+    },
+  },
+  {
+    name: 'ld_visit', label: 'Visit',
+    fields: {
+      contact: { name: 'contact', type: 'lookup', reference: 'ld_contact' },
+      minutes: { name: 'minutes', type: 'number' },
+    },
+  },
 ];
 
 const SEED: Record<string, Record<string, unknown>[]> = {
@@ -108,6 +131,20 @@ const SEED: Record<string, Record<string, unknown>[]> = {
     { id: 'pl_1', cb_order: 'ord_1', margin: 1.5 },
     { id: 'pl_2', cb_order: 'ord_2', margin: 2.5 },
     { id: 'pl_3', cb_order: 'ord_2', margin: 1 },
+  ],
+  ld_contact: [
+    // Ids sort opposite to the full names.
+    { id: 'con_1', first_name: 'Zoe', last_name: 'Young' },
+    { id: 'con_2', first_name: null, last_name: 'Lee' },
+    // Nothing to compose a title from: the record's title is blank.
+    { id: 'con_3', first_name: null, last_name: null },
+  ],
+  ld_visit: [
+    { id: 'vi_1', contact: 'con_1', minutes: 10 },
+    { id: 'vi_2', contact: 'con_2', minutes: 20 },
+    { id: 'vi_3', contact: 'con_2', minutes: 5 },
+    { id: 'vi_4', contact: 'con_3', minutes: 1 },
+    { id: 'vi_5', contact: 'con_gone', minutes: 2 },
   ],
 };
 
@@ -143,7 +180,14 @@ const PLAN_METRICS = {
   ],
   measures: [{ name: 'plan_margin', label: 'Margin', aggregate: 'sum', field: 'margin' }],
 };
-const SAVED = [ORDER_METRICS, PLAN_METRICS];
+const VISIT_METRICS = {
+  name: 'ld_visit_metrics',
+  label: 'Visit metrics',
+  object: 'ld_visit',
+  dimensions: [{ name: 'contact', label: 'Contact', field: 'contact', type: 'lookup' }],
+  measures: [{ name: 'visit_minutes', label: 'Minutes', aggregate: 'sum', field: 'minutes' }],
+};
+const SAVED = [ORDER_METRICS, PLAN_METRICS, VISIT_METRICS];
 
 const CALLER = { userId: 'u_admin', tenantId: 't1' } as ExecutionContext;
 
@@ -301,6 +345,36 @@ describe('B — a lookup to an object titled by its nameField serves that field'
       { order: 'SO-2026-0001', plan_margin: 1.5 },
       { order: 'SO-2026-0002', plan_margin: 3.5 },
     ]));
+  });
+});
+
+describe('C — a lookup to an object titled by a formula serves the title', () => {
+  it('labels `contact` with the full name on every face; a blank title and a missing record keep the id', async () => {
+    const rows = await served(VISIT_METRICS.name, { dimensions: ['contact'], measures: ['visit_minutes'] });
+    expect(byKey(rows)).toEqual(byKey([
+      { contact: 'Zoe Young', visit_minutes: 10 },
+      { contact: 'Lee', visit_minutes: 25 },
+      { contact: 'con_3', visit_minutes: 1 },
+      { contact: 'con_gone', visit_minutes: 2 },
+    ]));
+  });
+
+  it('sorts by the title it renders, and takes the window over that order', async () => {
+    const first = await served(VISIT_METRICS.name, {
+      dimensions: ['contact'], measures: ['visit_minutes'], order: { contact: 'asc' }, limit: 3,
+    });
+    // By stored id the window would be con_1 (Zoe Young), con_2 (Lee), con_3.
+    expect(first.map((r) => r.contact)).toEqual(['con_3', 'con_gone', 'Lee']);
+  });
+
+  it('reads the titles of all the groups at once, not one read per group', async () => {
+    const find = vi.spyOn(engine, 'find');
+    try {
+      await faces.direct(VISIT_METRICS.name, { dimensions: ['contact'], measures: ['visit_minutes'], order: { contact: 'asc' } });
+      expect(find.mock.calls.filter(([object]) => object === 'ld_contact')).toHaveLength(1);
+    } finally {
+      find.mockRestore();
+    }
   });
 });
 

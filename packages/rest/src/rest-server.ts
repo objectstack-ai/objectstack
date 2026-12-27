@@ -9,6 +9,7 @@ import {
     // be RESOLVED leaves the caller's permissions equally undetermined, so it
     // takes the same loud answer rather than the quiet 403 it used to wear.
     AuthzStoreUnavailableError,
+    isAuthzStoreUnavailableError,
     // [ruling record 6227928430, letter A] The ONE request-to-ExecutionContext
     // composition `computeExecCtx` calls, and the shape of the tenancy wiring
     // it hands over: [#13906 / #16013] the composition classifies the
@@ -35,6 +36,7 @@ import {
     judgeEnvironmentMembership, type EnvironmentMembershipRefusal,
     // [#42072] The locales a host's read advisor answers the layered read in.
     userTextLocalesOf,
+    importUnitName, readImportOrganizationUnits,
     // `isAudienceBindingSuggestionStatus` and `unknownAudienceBindingSuggestionStatusMessage`,
     // the suggested-binding `?status=` vocabulary (#7678), moved with `registerSecurityEndpoints`'
     // body to `security-routes.ts` (#23050 slice 6).
@@ -139,7 +141,8 @@ import {
     RouteGenerationConfigSchema,
 } from '@objectstack/spec/api';
 import { z } from 'zod';
-import { DataProtocol, MetadataProtocol } from '@objectstack/spec/api';
+import { type CreateDataResponse, DataProtocol, MetadataProtocol } from '@objectstack/spec/api';
+import type { ErrorCode } from '@objectstack/spec/api';
 // [#20061 / #20062 / #20139] The DECLARED request schemas the three
 // query-reading doors parse their numeric parameters through — see
 // `readDeclaredQueryNumber` below — all moved with their doors: the change log's
@@ -147,7 +150,7 @@ import { DataProtocol, MetadataProtocol } from '@objectstack/spec/api';
 // to `meta-item-history-routes.ts` (#23050 slice 13d), and `ListImportJobsRequestSchema`
 // to `data-action-routes.ts` (#23050 slice 1).
 // [#23183] The app item read's package-id key, spelled once in the spec — see
-// `fetchCurrentMetaDocument`, whose doors stay by-name.
+// `fetchCurrentMetaDocument`, whose doors read the `?package=` holder (#44063).
 import { isAppPackageIdKey } from '@objectstack/spec/api';
 // [commit 2a29caa53] Declared request shapes for the meta-read doors below — imported so
 // each door's request literal is compiled against the spec contract instead of
@@ -304,11 +307,17 @@ export type RestProtocol = DataProtocol & MetadataProtocol & {
      * `assertRecordVersion`), equally optional: the cross-object batch asks it
      * for each operation that carries `expectedVersion`, before the first one
      * runs; a protocol without it refuses such a batch `501` rather than write
-     * it unguarded. Being a read, it is not atomic with the batch's writes as
-     * the single-record doors' check is: concurrent batches holding one
-     * version are not serialised.
+     * it unguarded. It takes no lock itself: the batch locks the rows before it
+     * asks ([#43202], `batch-version-lock.ts`).
      */
     assertRecordVersion?(request: { object: string; id: string; expectedVersion?: string; context?: unknown }): Promise<void>;
+    /**
+     * Several records of one object with one insert, each answered as
+     * `createData` answers it (metadata-protocol's `createRowsData`), equally
+     * optional: the cross-object batch asks it for the lines of a document
+     * (`batch-create-runs.ts`); without it, each is created by itself.
+     */
+    createRowsData?(request: { object: string; records: unknown[]; context?: unknown; onBatchHookRefusal?: () => void }): Promise<Array<Pick<CreateDataResponse, 'record' | 'droppedFields' | 'warnings' | 'notice'> & { id: unknown }>>;
 };
 
 // [#23050 slice 10] `TransportScopedMetaRequest`, the meta doors' request envelope, moved to
@@ -418,6 +427,7 @@ import {
 } from './meta-record-currency-backfill-route.js';
 // [ADR-0158 U7 R1, Open item 12] The unit code backfill door, its twin — see its header.
 import { registerMetaUnitCodeBackfillRoute, type MetaUnitCodeBackfillRouteHost } from './meta-unit-code-backfill-route.js';
+import { registerMetaLooseCountsRoute, type MetaLooseCountsRouteHost } from './meta-loose-counts-route.js';
 import { loadExcelJs, type Worksheet } from './xlsx-module.js';
 // [#18386] `?template=true` on the export door: the import template's column
 // rule, request reading and workbook. See the module header.
@@ -425,10 +435,14 @@ import {
     buildImportTemplateWorkbook,
     describeTemplateColumns,
     resolveTemplateProjection,
+    templateCodeColumns,
     templateColumns,
     templateText,
+    type BuildTemplateOptions,
+    type TemplateColumn,
     type TemplateProjectionSource,
 } from './import-template.js';
+import { describeMappingTemplate, resolveTemplateMapping, type TemplateObject } from './import-template-mapping.js';
 // `enrichOpenApiWithEndpoints` (#5040 E6), `buildBuiltinPaths` (#5588) and
 // `selectServedEndpoints` (#5224), read only by the OpenAPI document's handler, moved with
 // `registerOpenApiEndpoints`' body to `discovery-routes.ts` (#23050 slice 7).
@@ -437,7 +451,9 @@ import {
     type EndpointMatchAuthority,
 } from './served-endpoints.js';
 
+import { isImportJobUnfinished, isUndoRunning, lastUndo, pendingUndoIds, undoFailures, unrecordedRows } from './import-job-lifetime.js';
 import { logError, logWarn } from './log.js';
+import { rethrowUnjudgedCallerFault } from './exec-ctx-fault.js';
 // [commit 8664a2c99] The ADR-0112 error/fault-classification prologue — how a thrown thing
 // becomes an HTTP answer — was module-level code sitting ahead of this class for
 // historical reasons and now lives in its own module. A move, not a redesign:
@@ -458,13 +474,15 @@ import {
     // `registerOpenApiEndpoints`' body to `discovery-routes.ts` (#23050 slice 7).
     sendDeclaredFault,
     sendFieldVisibilityFault,
-    // `handleRouteError`, read only by the object state-machine read's and the published read's
-    // catches, moved with those doors to `meta-object-state-routes.ts` and
-    // `meta-item-history-routes.ts` (#23050 slice 13e).
+    // Read here by the `/meta` umbrella's own catch.
+    handleRouteError,
     // `thrownAnswerIsBareNotFound`: the item read's catch moved to `meta-item-read-routes.ts`
     // (#23050 slice 13b) and the diff door's to `meta-item-history-routes.ts` (#23050
     // slice 13d); the event doors' refusal here still reads it (#24210).
     thrownAnswerIsBareNotFound,
+    // [#44063] `fetchCurrentMetaDocument` reads this: a `?package=`-named holder
+    // that holds no item of the name re-reads the current document by name.
+    thrownAnswerIsNotHeldByQualifier,
     // `logUnexpectedRouteError` and `applyDroppedFieldsHeader`, read only by the CRUD doors' catches
     // and their two write answers, moved with `registerCrudEndpoints`' body to `crud-routes.ts`
     // (#23050 slice 12); the header is now also set by the batch, createMany, updateMany, clone
@@ -560,6 +578,11 @@ function deniedConjunctName(
         }
     }
     return undefined;
+}
+
+/** What an export refusal of a related column's object adds to its sentence: the column it stops. */
+function columnCannotBeExported(column: string | undefined): string {
+    return column === undefined ? '' : `, so the column ${JSON.stringify(column)} cannot be exported`;
 }
 
 /**
@@ -732,6 +755,7 @@ export const DATA_EXPORT_PARAMS: readonly string[] = [
     'fields',
     'locale',
     'template',
+    'mappingName',
 ];
 
 /**
@@ -1035,13 +1059,15 @@ export function parseUndoLog(raw: any): { created: string[]; updated: Array<{ id
 }
 
 /** True when a job can still be undone: it wrote data (undo log present with
- *  entries), hasn't already been reverted, and finished in a terminal state. */
+ *  entries), hasn't already been reverted, and its worker is done. [#44861] An
+ *  interrupted or aborted (`failed`) job is; a `cancelled` one is only once
+ *  `completed_at` is set, because its worker writes on until it notices.
+ *  [#45260] A job whose undo is running is not, until that undo ends. */
 export function importJobUndoable(row: any): boolean {
     if (row?.reverted_at) return false;
-    const status = String(row?.status ?? '');
-    if (status !== 'succeeded' && status !== 'cancelled') return false;
+    if (isImportJobUnfinished(row) || isUndoRunning(row)) return false;
     const log = parseUndoLog(row?.undo_log);
-    return !!log && (log.created.length > 0 || log.updated.length > 0);
+    return !!log && (log.created.length > 0 || log.updated.length > 0 || pendingUndoIds(row?.undo_log).length > 0);
 }
 
 /**
@@ -1139,12 +1165,43 @@ function canonicalIsoStamp(value: unknown): string {
     return String(value ?? '');
 }
 
+/** [#45260] The last undo of a job as the progress and history DTOs report it: how far it got. */
+function importUndoProgress(row: any): Record<string, any> | undefined {
+    const undo = lastUndo(row);
+    if (!undo) return undefined;
+    const { state, startedAt, total, processed, deleted, restored } = undo;
+    return { state, startedAt, total, processed, deleted, restored, failed: undoFailures(row.undo_log).length };
+}
+
+/** What the undo route answers while an undo of the job runs, read off the job row. */
+export function importUndoStillRunning(row: any): Record<string, any> {
+    const { deleted, restored, failed } = importUndoProgress(row)!;
+    return {
+        success: false, running: true, jobId: String(row.id), object: String(row.object_name ?? ''),
+        deleted, restored, failed, failures: undoFailures(row.undo_log),
+    };
+}
+
+/** [#44963] The `documents` and `lines` a finished job counted; `{}` where its mapping brings rows only. */
+function importedDocumentCounts(stored: unknown): Record<string, unknown> {
+    let counts: any = stored;
+    if (typeof stored === 'string') { try { counts = JSON.parse(stored); } catch { return {}; } }
+    return counts?.documents && counts?.lines ? { documents: counts.documents, lines: counts.lines } : {};
+}
+
 /** Map a persisted `sys_import_job` row to the ImportJobProgress DTO. */
 export function importJobToProgress(row: any): Record<string, any> {
     const total = Number(row?.total_rows ?? 0);
     const processed = Number(row?.processed_rows ?? 0);
+    const undo = importUndoProgress(row);
+    const unrecorded = undo ? unrecordedRows(row.undo_log) : undefined;
     return {
         undoable: importJobUndoable(row),
+        ...(undo ? { undo: {
+            ...undo,
+            // What a caller that did not wait for the undo reads once it has ended.
+            ...(undo.state === 'running' ? {} : { failures: undoFailures(row.undo_log), ...(unrecorded ? { unrecorded } : {}) }),
+        } } : {}),
         ...(row?.reverted_at ? { revertedAt: canonicalIsoStamp(row.reverted_at) } : {}),
         jobId: String(row?.id ?? ''),
         object: String(row?.object_name ?? ''),
@@ -1157,8 +1214,11 @@ export function importJobToProgress(row: any): Record<string, any> {
         updated: Number(row?.updated_count ?? 0),
         skipped: Number(row?.skipped_count ?? 0),
         errors: Number(row?.error_count ?? 0),
+        ...importedDocumentCounts(row?.document_counts),
         percentComplete: total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : (processed > 0 ? 100 : 0),
         ...(row?.error ? { error: String(row.error) } : {}),
+        // A `code` is why a job failed: one left on a job that then ended well is not served.
+        ...(row?.error_code && row.status === 'failed' ? { code: String(row.error_code) } : {}),
         ...(row?.started_at ? { startedAt: canonicalIsoStamp(row.started_at) } : {}),
         ...(row?.completed_at ? { completedAt: canonicalIsoStamp(row.completed_at) } : {}),
         createdAt: canonicalIsoStamp(row?.created_at),
@@ -1174,6 +1234,7 @@ export function importJobToSummary(row: any): Record<string, any> {
         created: p.created, updated: p.updated, skipped: p.skipped, errors: p.errors,
         createdAt: p.createdAt,
         undoable: p.undoable,
+        ...(p.undo ? { undo: importUndoProgress(row) } : {}),
         ...(p.completedAt ? { completedAt: p.completedAt } : {}),
         ...(p.revertedAt ? { revertedAt: p.revertedAt } : {}),
     };
@@ -2861,14 +2922,7 @@ export class RestServer {
     ): Promise<boolean> {
         const objectName = req?.params?.object;
         if (!objectName) return false;
-        // [#24031] The ONE object this gate judges, read by name — never the
-        // whole object list, whose decoration diagnosed every object on every
-        // request. A protocol with no by-name read is asked the list.
-        const obj = await this.loadObjectItem(p, environmentId, objectName);
-        // [#3770] Unknown object → no declared exposure policy to enforce here;
-        // the data path's registry gate 404s it. See the doc comment above.
-        if (!obj) return false;
-        const denial = apiAccessDenialFromEnable(obj.enable, objectName, operation, opts);
+        const denial = await this.apiAccessDenial(p, environmentId, objectName, operation, opts);
         if (denial) {
             res.status(denial.status).json(denial.body);
             return true;
@@ -2894,6 +2948,23 @@ export class RestServer {
         return false;
     }
 
+    /** The exposure answer of {@link enforceApiAccess} for one object: its refusal, or `null` when the object exposes the operation. */
+    private async apiAccessDenial(
+        p: RestProtocol,
+        environmentId: string | undefined,
+        objectName: string,
+        operation: string,
+        opts?: ApiAccessOpts,
+    ): Promise<{ status: number; body: Record<string, unknown> } | null> {
+        // [#24031] The ONE object this gate judges, read by name — never the
+        // whole object list, whose decoration diagnosed every object on every
+        // request. A protocol with no by-name read is asked the list.
+        const obj = await this.loadObjectItem(p, environmentId, objectName);
+        // [#3770] Unknown object → no declared exposure policy to enforce here;
+        // the data path's registry gate 404s it. See `enforceApiAccess`.
+        return obj ? apiAccessDenialFromEnable(obj.enable, objectName, operation, opts) : null;
+    }
+
     /**
      * [#3939] Enforce the configured batch-size cap on a bulk write route.
      * Returns `true` when a response was sent (the caller must return).
@@ -2910,7 +2981,7 @@ export class RestServer {
      * own result), which turns a 10k-id body into 10k sequential engine
      * round-trips inside one request instead of one statement.
      *
-     * The cap is `RestServerConfig.batch.maxBatchSize` (1..1000, default 200),
+     * The cap is `RestServerConfig.batch.maxBatchSize` (1..1000, default 501),
      * so it lives here and the schemas carry shape only: one place decides it,
      * and it is the place that holds the constructed config.
      *
@@ -2926,7 +2997,7 @@ export class RestServer {
      * (`api.enableProjectScoping`, `api.projectResolution`), and the dev plugin
      * (`packages/plugins/plugin-dev/src/dev-plugin.ts`) calls
      * `createRestApiPlugin()` with no config at all. ⇒ A CLI-started
-     * deployment always gets the schema default of 200, and no flag, config
+     * deployment always gets the schema default of 501, and no flag, config
      * file or CLI option moves it.
      *
      * This is the recorded posture, not a gap awaiting a fix, and it is written
@@ -2983,21 +3054,60 @@ export class RestServer {
         objectName: string,
         context: any,
     ): Promise<boolean> {
-        const security = await this.resolveSecurityService(environmentId, req);
-        if (!security || typeof security.canExport !== 'function') return false;
-        let allowed: boolean;
-        try {
-            allowed = await security.canExport(objectName, context);
-        } catch {
-            allowed = false; // access-narrowing answer → a throw is a denial
+        if (await this.mayExportObject(req, environmentId, objectName, context)) return false;
+        this.refuseExport(res, objectName);
+        return true;
+    }
+
+    /**
+     * How a direct export of `objectName` is refused, or `null`: by the
+     * object's own API settings first, then by the caller's permission, as the
+     * export door asks them of its `:object`. Asked of each object the related
+     * columns read (`judgeRelatedExport`, `./export-related-columns.ts`); the
+     * answer sends that refusal with the column named in it.
+     */
+    private async exportDenial(
+        req: any,
+        p: RestProtocol,
+        environmentId: string | undefined,
+        objectName: string,
+        context: any,
+    ): Promise<((res: any, column: string) => void) | null> {
+        const closed = await this.apiAccessDenial(p, environmentId, objectName, 'export');
+        if (closed) {
+            return (res, column) => {
+                const body = { ...closed.body, error: `${String(closed.body.error)}${columnCannotBeExported(column)}`, column };
+                res.status(closed.status).json(body);
+            };
         }
-        if (allowed) return false;
+        if (await this.mayExportObject(req, environmentId, objectName, context)) return null;
+        return (res, column) => this.refuseExport(res, objectName, column);
+    }
+
+    /** The export question of {@link enforceExportPermission} for one object, with its fail stance. */
+    private async mayExportObject(
+        req: any,
+        environmentId: string | undefined,
+        objectName: string,
+        context: any,
+    ): Promise<boolean> {
+        const security = await this.resolveSecurityService(environmentId, req);
+        if (!security || typeof security.canExport !== 'function') return true;
+        try {
+            return await security.canExport(objectName, context);
+        } catch {
+            return false; // access-narrowing answer → a throw is a denial
+        }
+    }
+
+    /** The one refusal of the export axis. `column` is the related column that reads `objectName`, if one does. */
+    private refuseExport(res: any, objectName: string, column?: string): void {
         res.status(403).json({
             code: 'EXPORT_NOT_PERMITTED',
-            error: `Export is not permitted on object '${objectName}' for this user`,
+            error: `Export is not permitted on object '${objectName}' for this user${columnCannotBeExported(column)}`,
             object: objectName,
+            ...(column === undefined ? {} : { column }),
         });
-        return true;
     }
 
     /**
@@ -3151,10 +3261,11 @@ export class RestServer {
      *    SYSTEM subject — both of which would answer 200. The swallow fails
      *    CLOSED; ⛔ it is not a permission-adjacent fail-open.
      *  - ⭐ This `.catch` is the SECOND net, not the first. {@link computeExecCtx}
-     *    wraps its whole body in `try { … } catch { return undefined; }`, so a
-     *    production resolve RESOLVES with `undefined` on a fault instead of
-     *    rejecting — this `.catch` has nothing to catch on that path, and the
-     *    fault-to-anonymous conversion happens one level down.
+     *    wraps its whole body in a `try` whose catch RESOLVES with `undefined` on
+     *    a fault instead of rejecting — this `.catch` has nothing to catch on
+     *    that path, and the fault-to-anonymous conversion happens one level
+     *    down. The two exceptions, re-raised by both nets, are the ones
+     *    `rethrowUnjudgedCallerFault` names (`./exec-ctx-fault.ts`).
      *  - What the swallow costs is DIAGNOSABILITY, not permission: a faulting
      *    resolver, an unwired resolver and a genuinely anonymous caller are ONE
      *    answer, byte-identical on the wire.
@@ -3165,7 +3276,19 @@ export class RestServer {
      */
     resolvePackageRouteExecutionContext(req: any): Promise<any | undefined> {
         const environmentId = req?.params?.environmentId ?? undefined;
-        return this.resolveExecCtx(environmentId, req).catch(rethrowAuthzStoreUnavailable);
+        return this.resolveExecCtx(environmentId, req).catch(rethrowUnjudgedCallerFault);
+    }
+
+    /**
+     * The package answer of a package route's request (`createPackageAnswer`,
+     * `./meta-item-read-gate.ts`), over the sources this server's `/meta` reads
+     * hand the same function: what this caller is served of a package, which is
+     * what the publish route compares a manifest saved back with.
+     */
+    async resolvePackageRouteAnswer(req: any): Promise<ReturnType<typeof metaReadGate.createPackageAnswer>> {
+        const environmentId = req?.params?.environmentId ?? undefined;
+        const p = await this.resolveProtocol(environmentId, req);
+        return metaReadGate.createPackageAnswer(this.metaItemReadGateSources(environmentId, req, p));
     }
 
     /**
@@ -3779,7 +3902,10 @@ export class RestServer {
                 this.apiKeyLifecycleRefusals.set(req, err);
                 return undefined;
             }
-            return rethrowAuthzStoreUnavailable(err);
+            // A fault that declares a 5xx of its own (an environment that is
+            // still starting declares 503) is re-raised the same way: nobody
+            // judged this caller, so "not signed in" is not the answer.
+            return rethrowUnjudgedCallerFault(err);
         }
     }
 
@@ -3872,11 +3998,25 @@ export class RestServer {
         p: RestProtocol,
         withItemWriteVerdict = false,
     ): MetaItemReadGateSources {
+        const audience = this.metaReadAudienceSources(environmentId, req, withItemWriteVerdict);
         return {
-            ...this.metaReadAudienceSources(environmentId, req, withItemWriteVerdict),
+            ...audience,
             ...this.metaListSource(p, environmentId),
             serviceProbe: (caller) => this.serviceProbeFor((caller as any)?.__kernel),
             navPruneLogged: this.navPruneLogged,
+            // [#42700] The dataset arm: the REQUEST's environment's analytics
+            // service, the one its dataset query door answers from.
+            navDatasetReads: {
+                protocol: p,
+                ...(environmentId ? { environmentId } : {}),
+                resolveAnalyticsService: async () => (
+                    this.analyticsServiceProvider?.(await this.resolveRequestEnvironmentId(environmentId, req))
+                ),
+                resolveSecurityService: audience.resolveSecurityService,
+                resolveDataEngine: async () => (
+                    this.objectQLProvider?.(await this.resolveRequestEnvironmentId(environmentId, req))
+                ),
+            },
             isItemOfDisabledPackage: async ({ type, name, packageId, member }) => {
                 if (typeof p.getMetaItem !== 'function') return false;
                 // [#30218] The REQUEST's environment's engine, through the
@@ -3961,6 +4101,9 @@ export class RestServer {
             // [#30126 row 12] A refusal's `errors.*` override, as the import
             // runner's messages resolve theirs.
             resolveMessageTranslator: () => this.resolveMessageTranslator(environmentId, req),
+            // [#45429] The language a refusal is worded in, on every door built
+            // from these sources: an anonymous reader's caller carries none.
+            requestLocale: (i18n) => this.extractLocale(req, i18n),
         };
     }
 
@@ -4021,16 +4164,44 @@ export class RestServer {
     private async fetchCurrentMetaDocument(
         req: any,
         p: RestProtocol,
+        packageId?: string,
     ): Promise<any | undefined> {
         if (isAppPackageIdKey(RestServer.metaTypeSingular(req.params.type), req.params.name)) return undefined;
-        const currentRequest: GetMetaItemRequest = {
+        // [#44063] The `?package=` selector the history and diff doors thread
+        // through from their own callers (`historyPackageSelector`): the
+        // CURRENT document these event doors judge is read from the NAMED
+        // holder, as the versions read already is (ADR-0150 D3/D4). Without it
+        // a name two packages hold answers 409 here — before the versions read
+        // that does take the package is reached — even though `?package=` was
+        // named. Absent (no selector, or none passed), the read is by name
+        // alone exactly as before, so two unnamed holders still refuse 409.
+        const byName: GetMetaItemRequest = {
             type: req.params.type,
             name: req.params.name,
         };
-        const envelope = await p.getMetaItem(currentRequest) as Record<string, any>;
+        const currentRequest: GetMetaItemRequest = {
+            ...byName,
+            ...(packageId !== undefined ? { packageId } : {}),
+        };
+        // [#44063] When `?package=X` names a holder that holds no item of the
+        // name while ANOTHER holder does, the precise read refuses `409
+        // not-held-by-qualifier`. The name IS held, so read again by name alone
+        // and carry on with what THAT answers — its own refusals (the ambiguous
+        // two-holder one included) included — which is exactly how `main` judged
+        // this door before the current read took the selector: by name first,
+        // finding the other holder's document. Every other refusal is rethrown.
+        let readRequest: GetMetaItemRequest = currentRequest;
+        let envelope: Record<string, any>;
+        try {
+            envelope = await p.getMetaItem(currentRequest) as Record<string, any>;
+        } catch (error: any) {
+            if (packageId === undefined || !thrownAnswerIsNotHeldByQualifier(error)) throw error;
+            readRequest = byName;
+            envelope = await p.getMetaItem(byName) as Record<string, any>;
+        }
         const current = envelope?.item ?? undefined;
         if (current !== undefined || typeof (p as any).getMetaItemLayered !== 'function') return current;
-        const layered = await (p as any).getMetaItemLayered(currentRequest);
+        const layered = await (p as any).getMetaItemLayered(readRequest);
         if (layered?.effective != null) {
             throw Object.assign(new Error('Metadata item not found or access denied.'), {
                 code: 'RESOURCE_NOT_FOUND',
@@ -4061,13 +4232,14 @@ export class RestServer {
         environmentId: string | undefined,
         req: any,
         p: RestProtocol,
+        packageId?: string,
     ): Promise<((res: any) => void) | undefined> {
         const metaType = RestServer.metaTypeSingular(req.params.type);
         const policy: MetaReadGatePolicy = { arms: 'per-caller', app: 'gate' };
         if (!RestServer.gatesPerCaller(metaType)) return undefined;
         let current: any;
         try {
-            current = await this.fetchCurrentMetaDocument(req, p);
+            current = await this.fetchCurrentMetaDocument(req, p, packageId);
         } catch (error: any) {
             if (thrownAnswerIsBareNotFound(error)) return sendMetaItemAbsent;
             throw error;
@@ -4362,14 +4534,21 @@ export class RestServer {
      * the contract question this docblock once refused to answer on its own
      * (#14882 left it to #15711, which ruled it).
      *
-     * [#20320] `metaTranslateOptions` in `./meta-item-read-gate.ts`, which the
-     * runtime dispatcher's list translation spreads too.
+     * [#43800] All of that is for an item whose own package declares `i18n`.
+     * An item whose package declares none gets the request's locale alone:
+     * nobody said which language it is authored in, so no fallback may stand
+     * in front of its authored text. Hence the packaged base and the item.
+     *
+     * [#20320] `metaItemTranslateOptions` in `./meta-item-read-gate.ts`, which
+     * the runtime dispatcher's list translation spreads too.
      */
     private static translateOptionsFor(
         i18n: any,
         locale: string,
-    ): { locale: string; fallbackChain?: string[]; defaultLocale?: string } {
-        return metaReadGate.metaTranslateOptions(i18n, locale);
+        packagedBase: unknown,
+        item: unknown,
+    ): { locale?: string; fallbackChain?: string[]; defaultLocale?: string } {
+        return metaReadGate.metaItemTranslateOptions(i18n, locale, packagedBase, item);
     }
 
     /**
@@ -5571,7 +5750,19 @@ export class RestServer {
                         // the `isScoped ? req.params.environmentId : undefined`
                         // each `/data` handler derives.
                         const environmentId = req?.params?.environmentId;
-                        const context = await this.resolveExecCtx(environmentId, req).catch(rethrowAuthzStoreUnavailable);
+                        let context: any;
+                        try {
+                            context = await this.resolveExecCtx(environmentId, req).catch(rethrowUnjudgedCallerFault);
+                        } catch (err) {
+                            // The permission-store outage carries a registered
+                            // code, so the host's error handler already answers
+                            // it as the 503 it is. A declared 5xx without one
+                            // would leave there as a 500, so it is answered
+                            // here, through the exit the `/meta` handlers use.
+                            if (isAuthzStoreUnavailableError(err)) throw err;
+                            handleRouteError(res, err);
+                            return;
+                        }
                         // [#3963] `audience: 'public'` is a DECLARED capability, so it
                         // must not depend on a deployment flipping its whole data plane
                         // open. An anonymous read of the
@@ -5783,6 +5974,19 @@ export class RestServer {
         // `MetaRouteScope` (`meta-collection-routes.ts`) for what each binding is
         // and why all four stay in this head.
         const scope: MetaRouteScope = { metadata, metaPath, isScoped, registerPerItemRoute };
+
+        // [#42690] The loose-item counts (`GET {metaPath}/_loose-counts`), in
+        // `meta-loose-counts-route.ts`, behind the maintenance switch. Registered HERE, above
+        // the group that ends in `GET {metaPath}/:type`, which would capture the segment. The
+        // literal is built inside this method for the reason the one below gives.
+        const looseCountsHost: MetaLooseCountsRouteHost = {
+            routeManager: this.routeManager,
+            resolveProtocol: (...a) => this.resolveProtocol(...a),
+            resolveExecCtx: (...a) => this.resolveExecCtx(...a),
+            metaListAnswerSources: (...a) => this.metaListAnswerSources(...a),
+            metaTypeSingular: (...a) => RestServer.metaTypeSingular(...a),
+        };
+        registerMetaLooseCountsRoute.call(looseCountsHost, scope);
 
         // [#23050 slice 13a] The type list, the whole-store maintenance family and
         // the per-type list (`GET {metaPath}`, `/types`, `/diagnostics`, `/_drafts`,
@@ -6103,16 +6307,20 @@ export class RestServer {
         // literal hands it every member it reads — the list IS its dependency
         // on this class (see `DataActionRouteHost` for why each entry is shaped
         // the way it is).
+        const readObjectQLProvider = () => this.objectQLProvider;
         const host: DataActionRouteHost = {
             config: this.config,
             routeManager: this.routeManager,
             cancelledImportJobs: this.cancelledImportJobs,
+            get objectQLProvider() { return readObjectQLProvider(); },
+            resolveRequestEnvironmentId: (...a) => this.resolveRequestEnvironmentId(...a),
             resolveProtocol: (...a) => this.resolveProtocol(...a),
             resolveExecCtx: (...a) => this.resolveExecCtx(...a),
             enforceAuth: (...a) => this.enforceAuth(...a),
             enforceApiAccess: (...a) => this.enforceApiAccess(...a),
             enforceImportTemplateGates: (...a) => this.enforceImportTemplateGates(...a),
             enforceExportPermission: (...a) => this.enforceExportPermission(...a),
+            exportDenial: (...a) => this.exportDenial(...a),
             translateMetaItem: (...a) => this.translateMetaItem(...a),
             resolveMessageTranslator: (...a) => this.resolveMessageTranslator(...a),
             resolveSecurityService: (...a) => this.resolveSecurityService(...a),
@@ -6155,7 +6363,8 @@ export class RestServer {
      * [#18386] `GET {basePath}/data/:object/export?template=true` — the IMPORT
      * template: an xlsx workbook with a header row of the columns an import can
      * write, one example row, dropdowns for the closed value domains, and an
-     * instructions sheet. No data is read.
+     * instructions sheet. No record of the object is read; a unit column asks
+     * whether this caller's import reads the organization's units.
      *
      * It runs behind the IMPORT door's gates, not the export's
      * ({@link enforceImportTemplateGates}, [#20896] ruling A) — the object's
@@ -6172,6 +6381,10 @@ export class RestServer {
      * and a note on the instructions sheet then state. A security service that
      * is present but answers neither fails the request rather than answering an
      * unnarrowed header.
+     *
+     * [#44963] With `?mappingName=` the columns are those a file for that
+     * mapping has ({@link describeMappingTemplate}). Where the mapping brings
+     * lines, the object of the lines passes the same gates first.
      */
     private async answerImportTemplate(
         req: any,
@@ -6188,7 +6401,61 @@ export class RestServer {
         } else if (Array.isArray(q.fields)) {
             explicitFields = q.fields.filter((s: any) => typeof s === 'string' && s.length > 0);
         }
+        const i18n = await this.resolveI18nService(environmentId, req).catch(() => undefined);
+        const locale = this.extractLocale(req, i18n);
+        const describe = (name: string, choose?: (schema: any) => string[]) =>
+            this.describeTemplateObject(req, p, environmentId, name, context, locale, choose ?? explicitFields);
 
+        let columns: TemplateColumn[];
+        let options: BuildTemplateOptions;
+        let label: string;
+        if (q.mappingName === undefined) {
+            const described = await describe(objectName);
+            ({ columns, label } = described);
+            options = { projection: described.projection };
+        } else {
+            const named = await resolveTemplateMapping(p as any, q.mappingName, objectName);
+            if (!named.ok) return void sendEnvelopeError(res, named.status, named.code as ErrorCode, named.error);
+            const lines = named.artifact.children?.[0]?.targetObject;
+            if (lines && await this.enforceImportTemplateGates(Object.create(req, { params: { value: { ...req.params, object: lines } } }), res, p, environmentId, lines, context)) return;
+            const described = await describeMappingTemplate(named.artifact, describe, locale);
+            if (!described.ok) return void sendEnvelopeError(res, described.status, described.code as ErrorCode, described.error);
+            ({ columns, options } = described);
+            const translated: any = await this.translateMetaItem(req, 'mapping', environmentId, named.artifact);
+            label = translated?.label || named.artifact.name;
+        }
+        const workbook = await buildImportTemplateWorkbook(columns, { ...options, locale });
+        const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
+
+        const timezone = typeof context?.timezone === 'string' && context.timezone ? String(context.timezone) : undefined;
+        res.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.header('Content-Disposition', exportContentDisposition(
+            `${objectName}-template`, `${label}-${templateText(locale).filenameSuffix}`, 'xlsx', timezone,
+        ));
+        res.header('X-Export-Format', 'xlsx');
+        res.header('X-Export-Template', 'true');
+        res.header('X-Export-Template-Projection', options.projection ?? 'none');
+        res.header('Cache-Control', 'no-store');
+        res.write(bytes);
+        res.end();
+    }
+
+    /**
+     * One object as a template describes it to this caller: see
+     * {@link answerImportTemplate}. `columnsOf` is an explicit `?fields=` list,
+     * honoured as asked, or chooses the fields of a mapping, narrowed to those
+     * the caller may write.
+     */
+    private async describeTemplateObject(
+        req: any,
+        p: RestProtocol,
+        environmentId: string | undefined,
+        objectName: string,
+        context: any,
+        locale: string | undefined,
+        columnsOf: string[] | ((schema: any) => string[]) | undefined,
+    ): Promise<TemplateObject> {
+        const explicitFields = Array.isArray(columnsOf) ? columnsOf : undefined;
         // The object as the export reads it (registry first, `getObjectSchema`
         // as the last resort), localized to the request — but NOT best-effort:
         // a template without the schema has no columns to offer.
@@ -6225,7 +6492,9 @@ export class RestServer {
             if (answer.source !== 'none') permitted = answer.permitted;
             projection = answer.source;
         }
-        const fields = templateColumns(schema, { explicitFields, permitted });
+        const fields = typeof columnsOf === 'function'
+            ? columnsOf(schema).filter((f) => !permitted || permitted.has(f))
+            : templateColumns(schema, { explicitFields, permitted });
 
         // A reference column names the object it points at by that object's
         // label, when it can be read; otherwise by its name.
@@ -6247,24 +6516,18 @@ export class RestServer {
             referenceLabels.set(target, label);
         }
 
-        const i18n = await this.resolveI18nService(environmentId, req).catch(() => undefined);
-        const locale = this.extractLocale(req, i18n);
-        const columns = describeTemplateColumns(schema, fields, { locale, referenceLabels });
-        const workbook = await buildImportTemplateWorkbook(columns, { locale, projection });
-        const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
-
-        const timezone = typeof context?.timezone === 'string' && context.timezone ? String(context.timezone) : undefined;
-        const objectLabel = typeof schema.label === 'string' && schema.label.length > 0 ? schema.label : objectName;
-        res.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.header('Content-Disposition', exportContentDisposition(
-            `${objectName}-template`, `${objectLabel}-${templateText(locale).filenameSuffix}`, 'xlsx', timezone,
-        ));
-        res.header('X-Export-Format', 'xlsx');
-        res.header('X-Export-Template', 'true');
-        res.header('X-Export-Template-Projection', projection);
-        res.header('Cache-Control', 'no-store');
-        res.write(bytes);
-        res.end();
+        // [#44370] The sheet offers a unit's name only where this caller's import
+        // reads names, and as that import reads it: by the same translator, in
+        // the execution context's locale.
+        const codeColumns = templateCodeColumns(schema);
+        const readsUnitNames = fields.some((f) => codeColumns.get(f)?.kind === 'unit')
+            && await readImportOrganizationUnits(p, { context, environmentId }).catch(() => undefined) !== undefined;
+        const translate = readsUnitNames
+            ? await this.resolveMessageTranslator(environmentId, req).catch(() => undefined)
+            : undefined;
+        const unitName = readsUnitNames ? (code: string) => importUnitName(code, context?.locale, translate) : undefined;
+        const label = typeof schema.label === 'string' && schema.label.length > 0 ? schema.label : objectName;
+        return { schema, label, projection, columns: describeTemplateColumns(schema, fields, { locale, referenceLabels, unitName }) };
     }
 
     /**

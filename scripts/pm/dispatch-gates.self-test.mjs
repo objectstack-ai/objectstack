@@ -303,6 +303,8 @@ import {
   SPEC_EXPORT_ORIGINS_PIN_ROOTS,
   packageTestSubsetFile,
   changesServedKeySet,
+  changesServedRow,
+  declaredLiteralSpan,
   servedKeySetPinGaps,
   declaredKeySet,
   declaredChainLinks,
@@ -356,6 +358,7 @@ import {
   TIER_FLOOR,
   CHANGE_KIND_ROWS,
 } from './dispatch-gates.data.mjs';
+import { TOMBSTONE_SET_DECLARATIONS, tombstonedMembers } from './dispatch-gates.tombstone-sets.mjs';
 
 /**
  * The battery. `tier` is `'full'` (both tiers, the default) or `'fast'`; it returns
@@ -5451,7 +5454,7 @@ export function selfTest({ tier = 'full' } = {}) {
   const RM_KERNEL = ['export class ObjectKernel {', '  use(plugin) {}', '  start() {}', '}', ''].join('\n');
   const rmSrc = `${rmCoreDir}/src/kernel-fixture.ts`;
   t(`the README reader finds the gate's population on the live tree (${rmReach.docs.size} documents, ${rmReach.claimed.size} reached packages)`,
-    rmReach.docs.size > 100 && rmReach.claimed.size > 50 && rmCoreDir !== '' && rmReach.watched.get(rmCoreDir)?.has('ObjectKernel') && rmReach.watched.get(rmCoreDir)?.has('use'));
+    rmReach.docs.size > 50 && rmReach.claimed.size > 50 && rmCoreDir !== '' && rmReach.watched.get(rmCoreDir)?.has('ObjectKernel') && rmReach.watched.get(rmCoreDir)?.has('use'));
   t('MEMBER: renaming a claimed class is a hit', takesAReadmeClaim(rmSrc, rmIo(RM_KERNEL, RM_KERNEL.replace('class ObjectKernel', 'class Kernel'))));
   t('MEMBER: removing a claimed method is a hit', takesAReadmeClaim(rmSrc, rmIo(RM_KERNEL, RM_KERNEL.replace('  use(plugin) {}\n', ''))));
   t('MEMBER: deleting a file that declared a claimed name is a hit', takesAReadmeClaim(rmSrc, rmIo(RM_KERNEL, null)));
@@ -5527,7 +5530,7 @@ export function selfTest({ tier = 'full' } = {}) {
     /* rmTruth stays null and the cases below fail loudly */
   }
   t(`the gate's own reader ran over the live tree (exit ${rmProbe.status}${rmProbe.status === EXIT_PREREQUISITE_NOT_MET ? ': install the workspace first' : ''})`,
-    rmProbe.status === 0 && rmTruth !== null && rmTruth.docs.length > 100);
+    rmProbe.status === 0 && rmTruth !== null && rmTruth.docs.length > 50);
   const rmDocDiff = (rmTruth?.docs ?? []).filter((d) => !rmReach.docs.has(d)).concat([...rmReach.docs].filter((d) => !(rmTruth?.docs ?? []).includes(d)));
   t(`the net reads exactly the gate's documents (differing: ${rmDocDiff.slice(0, 5).join(', ') || 'none'})`, rmTruth !== null && rmDocDiff.length === 0);
   const rmPairs = Object.entries(rmTruth?.claims ?? {}).flatMap(([pkg, names]) => [...new Set(names)].map((n) => [pkg, n]));
@@ -6500,6 +6503,61 @@ export function selfTest({ tier = 'full' } = {}) {
     liveSet('PageComponentSchema').length > 5 && JSON.stringify(liveSet('PageComponentSchema')) === JSON.stringify(liveComponentColumns)
       && componentCount === liveSet('PageComponentSchema').length
       && liveSet('DashboardWidgetSchema').length > 5 && JSON.stringify(liveSet('DashboardWidgetSchema')) === JSON.stringify(quoted(ROWS_PIN, 'LIVE_WIDGET_COLUMNS')));
+  // The TOMBSTONE sets the same test holds: a key retired in place moves no key set, so a second reader asks
+  // (`dispatch-gates.tombstone-sets.mjs`). Driven on the live declarations, one edit at a time.
+  const TS_DASH = 'packages/spec/src/ui/dashboard.zod.ts';
+  const TS_CHART = 'packages/spec/src/ui/chart.zod.ts';
+  const TS_VIEW = 'packages/spec/src/ui/view.zod.ts';
+  const TS_PROTECTION = 'packages/spec/src/shared/protection.zod.ts';
+  const TS_OVERRIDE = 'packages/spec/src/kernel/override-declaration.zod.ts';
+  const tsLive = Object.fromEntries([...new Set(TOMBSTONE_SET_DECLARATIONS.map((d) => d.path))].map((p) => [p, readFileSync(nodePath.join(ROOT, p), 'utf8')]));
+  const tsRead = (declares) => tombstonedMembers(tsLive[TOMBSTONE_SET_DECLARATIONS.find((d) => d.declares === declares).path], TOMBSTONE_SET_DECLARATIONS.find((d) => d.declares === declares), declaredLiteralSpan);
+  const TS_EDITS = [
+    ['a dashboard key retired in place', TS_DASH, /^  gap: z\.number\(\)/m, "  gap: retiredKey('gone') ?? z.number()", true],
+    ['a widget key retired in place', TS_DASH, /^  requiresObject: /m, "  requiresObject: retiredKey('gone') ?? ", true],
+    ['a key retired in place inside an inline nested object', TS_DASH, /^    allowCustomRange: /m, "    allowCustomRange: retiredKey('gone') ?? ", true],
+    ['a chart config key retired in place', TS_CHART, /^  height: /m, "  height: retiredKey('gone') ?? ", true],
+    ['an empty-state key retired in place, served from view.zod.ts', TS_VIEW, /^  icon: (?=z\.string\(\)\.optional\(\)\n    \.describe\('Icon name drawn above the heading)/m, "  icon: retiredKey('gone') ?? ", true],
+    ['an empty-state LINK key retired in place, declared by a function', TS_VIEW, /^  label: (?=I18nLabelSchema\n    \.describe\('Text of the link)/m, "  label: retiredKey('gone') ?? ", true],
+    ['a protection key retired in place', TS_PROTECTION, /^(\s+)docsUrl: /m, "$1docsUrl: retiredKey('gone') ?? ", true],
+    ['an override key retired in place', TS_OVERRIDE, /^  package: /m, "  package: retiredKey('gone') ?? ", true],
+    ['a list-view key retired in place in the same file, which no dashboard payload serves', TS_VIEW, /^  searchableFields: /m, "  searchableFields: retiredKey('gone') ?? ", false],
+    ['a tombstone restored to a live key', TS_DASH, /^  refreshInterval: retiredKey\(/m, '  refreshInterval: z.string(', true],
+    ['the guidance inside a tombstone reworded', TS_DASH, /was renamed to `refreshIntervalSeconds`/, 'is now `refreshIntervalSeconds`', false],
+    ['a comment that spells a retired member', TS_DASH, /^  gap: z\.number\(\)/m, "  // colour: retiredKey('gone')\n  gap: z.number()", false],
+    ['a chart AXIS key retired in place, which no dashboard payload serves', TS_CHART, /^    field: z\.string\(\)\.describe\('Data field key'\)/m, "    field: retiredKey('gone')", false],
+  ];
+  for (const [edit, path, from, to, owed] of TS_EDITS) {
+    const io = { readHead: () => tsLive[path].replace(from, to), readBase: () => tsLive[path] };
+    t(`${owed ? '⭐ ' : 'CONTROL: '}tombstones: ${edit} ${owed ? 'derives the row pin' : 'derives nothing'}`,
+      io.readHead() !== tsLive[path] && changesServedRow(path, io) === owed);
+  }
+  t('⭐ …and the key-set reader alone derives nothing for a key retired in place: the ablation this reader exists for',
+    !changesServedKeySet(TS_DASH, PIN['served-row-key-set'], { readHead: () => tsLive[TS_DASH].replace(TS_EDITS[1][2], TS_EDITS[1][3]), readBase: () => tsLive[TS_DASH] }));
+  t('tombstones: a file created or deleted, or a declaration out of the reader\'s reach, reads wide; an unchanged one and a file no row reads derive nothing', [
+    changesServedRow(TS_CHART, { readHead: () => null, readBase: () => tsLive[TS_CHART] }),
+    changesServedRow(TS_CHART, { readHead: () => tsLive[TS_CHART].replace('export const ChartInteractionSchema =', 'export const ChartInteractionShape ='), readBase: () => tsLive[TS_CHART] }),
+    changesServedRow(TS_CHART, { readHead: () => tsLive[TS_CHART], readBase: () => tsLive[TS_CHART] }),
+    changesServedRow(KS_NO_ROW_PATH, { readHead: () => "a: retiredKey('x')", readBase: () => '' }),
+  ].join() === 'true,true,false,false');
+  t('⭐ LIVE census: every tombstone row is found where it says, and the component row reads the pin\'s RETIRED_COMPONENT_COLUMNS',
+    TOMBSTONE_SET_DECLARATIONS.every((d) => tsRead(d.declares) !== null)
+      && quoted(ROWS_PIN, 'RETIRED_COMPONENT_COLUMNS').length > 0 && tsRead('PageComponentSchema').join() === quoted(ROWS_PIN, 'RETIRED_COMPONENT_COLUMNS').join());
+  const tsInFile = (p) => [...maskCommentsAndLiterals(tsLive[p]).matchAll(/:\s*retiredKey\s*\(/g)].length;
+  const tsInRows = (p) => TOMBSTONE_SET_DECLARATIONS.filter((d) => d.path === p).flatMap((d) => tsRead(d.declares)).length;
+  const TS_WHOLE = [TS_DASH, TS_CHART, TS_PROTECTION, TS_OVERRIDE, 'packages/spec/src/kernel/metadata-protection.zod.ts'];
+  t(`⭐ LIVE census: the rows read every tombstone declared in the files dashboard serves whole (${TS_WHOLE.map((p) => `${nodePath.basename(p)} ${tsInFile(p)}`).join(', ')}): one more, in a shape no row names, owes a row`,
+    tsInFile(TS_DASH) > 0 && TS_WHOLE.every((p) => tsInRows(p) === tsInFile(p)));
+  // The other direction: a shape served from ANY file owes a row the day a `dashboard` row names it. The leaves carry no
+  // object key of their own, but for the chart axis and series, which the widget's chart config retires whole.
+  const tsNamed = new Set(TOMBSTONE_SET_DECLARATIONS.filter((d) => d.declares !== 'PageComponentSchema').flatMap((d) => {
+    const masked = maskCommentsAndLiterals(tsLive[d.path]);
+    const span = declaredLiteralSpan(masked, d);
+    return [...masked.slice(span.open, span.close).matchAll(/\b\w+(?:Schema|Fields)\b/g)].map((m) => m[0]);
+  }));
+  const tsUnrowed = [...tsNamed].filter((name) => !TOMBSTONE_SET_DECLARATIONS.some((d) => d.declares === name)).sort();
+  t(`⭐ LIVE census: every schema a dashboard row names is a row itself or a named leaf (${tsUnrowed.join(', ')})`,
+    tsUnrowed.join() === 'ChartAxisSchema,ChartSeriesSchema,ChartTypeSchema,I18nLabelSchema,MetadataLockSchema,MetadataLockSourceSchema,MetadataProvenanceSchema,SnakeCaseIdentifierSchema,WidgetActionTypeSchema,WidgetColorVariantSchema');
   const CENSUS_PIN = maskComments(readFileSync(nodePath.join(ROOT, 'ui/packages/plugin-dashboard/src/__tests__/dashboard-widget-options-census.test.ts'), 'utf8'));
   t('⭐ LIVE: the ui census still enumerates DashboardWidgetOptionsSchema\'s shape whole, and the reader sees a non-empty set',
     /Object\.keys\(DashboardWidgetOptionsSchema\.shape\)/.test(CENSUS_PIN) && liveSet('DashboardWidgetOptionsSchema').length > 0);
@@ -6608,7 +6666,7 @@ export function selfTest({ tier = 'full' } = {}) {
     'chart-type-routing-value-set': /const SPEC_FAMILIES: string\[\] = enumOptions\(ChartTypeSchema\)[\s\S]*for \(const family of SPEC_FAMILIES\) expect\(routedForm\(family\), family\)\.not\.toBe\('advanced-chart-unknown-type'\)/,
     'field-type-inline-edit-value-set': /const specTypes: string\[\] = enumOptions\(FieldType\)[\s\S]*expect\(undecided\)\.toEqual\(\[\]\)/,
     'notification-surfaces-value-set': /enumOptions\(NotificationTypeSchema\)[\s\S]*expect\(\[\.\.\.spec\]\.sort\(\)\)\.toEqual\(Object\.keys\(NOTIFICATION_PRESENTATIONS\)\.sort\(\)\)/,
-    'chart-type-widget-picker-value-set': /const specTypes: string\[\] = enumOptions\(ChartTypeSchema\)[\s\S]*expect\(\(await addMenuTypes\(\)\)\.sort\(\)\)\.toEqual\(\[\.\.\.specTypes\]\.sort\(\)\)/,
+    'chart-type-widget-picker-value-set': /const specTypes: string\[\] = enumOptions\(ChartTypeSchema\)[\s\S]*const offeredTypes = specTypes\.filter\([\s\S]*expect\(\(await addMenuTypes\(\)\)\.sort\(\)\)\.toEqual\(\[\.\.\.offeredTypes\]\.sort\(\)\)/,
     'notification-hook-value-set': /specNames\.filter\(\(name\) => !implemented\.has\(name\)\)[\s\S]*assertParity\(enumOptions\(NotificationTypeSchema\)[\s\S]*assertParity\(enumOptions\(NotificationPositionSchema\)/,
   'script-body-key-set': /HookBodySchema\.options\.map\(\(shape\) => \[shape\.shape\.language\.value, Object\.keys\(shape\.shape\)\.sort\(\)\]\)[\s\S]*expect\(\[\.\.\.BODY_KEYS_BY_LANGUAGE\.keys\(\)\]\.sort\(\)\)\.toEqual\(\[\.\.\.specKeys\.keys\(\)\]\.sort\(\)\)/,
   'end-message-key-set': /Object\.keys\(\(EndConfigSchema as unknown as \{ shape: Record<string, unknown> \}\)\.shape\)/,
@@ -9660,7 +9718,7 @@ export function selfTest({ tier = 'full' } = {}) {
   }
   const censusRows = liveMarkerCensus.map((r) => `${r.file}:${r.line} ${r.key}`).sort();
   t(
-    `the live tree carries the eleven declarations measured for this census, and no others (${censusRows.join(' · ') || 'none'})`,
+    `the live tree carries the twelve declarations measured for this census, and no others (${censusRows.join(' · ') || 'none'})`,
     censusRows.join(' · ') === [
       // Seventh row, added with the declaration it names: `checklist-status.yml`
       // is paths-filtered (its `pull_request:` trigger is filtered to itself) and
@@ -9682,6 +9740,9 @@ export function selfTest({ tier = 'full' } = {}) {
       // is paths-filtered (its own file and the three ui scripts it loads) and
       // runs a generator's select and merge, so it discovers no `check:` family.
       '.github/workflows/ui-test-timings-refresh.yml:64 no-check-families',
+      // Twelfth row, added with the declaration it names: `wip-branch-reaper.yml` is
+      // paths-filtered (its own file and its script) and only calls the API.
+      '.github/workflows/wip-branch-reaper.yml:35 no-check-families',
       // Eighth row, added with the declaration it names (#20278): the checker's
       // bare diff-scoped run declares the two step-`env:` values it does not need.
       'scripts/check-issue-citations.mjs:204 local-env',
@@ -9697,7 +9758,8 @@ export function selfTest({ tier = 'full' } = {}) {
       // 753 -> 755 (the FieldSchema key-set row): the data import and its re-export each gained FIELD_SCHEMA_KEY_DECLARATIONS.
       // 755 -> 757 (the served key-set rows): that name became SERVED_KEY_SET_DECLARATIONS and SERVED_KEY_SET_PINS, in both.
       // 757 -> 759 (the spec export-origins row): the data import and its re-export each gained SPEC_EXPORT_ORIGINS_PIN_ROOTS.
-      'scripts/pm/dispatch-gates.mjs:760 inherited-population',
+      // 760 -> 762 (the tombstone sets): the sibling module's import and its comment.
+      'scripts/pm/dispatch-gates.mjs:762 inherited-population',
       // Ninth row, added with the declaration it names: the recogniser's mailbox
       // doorbell battery pins the seven key templates verbatim in the pm-dispatch
       // references' project-forms.md, a population claim on a governed file, so
@@ -9709,7 +9771,7 @@ export function selfTest({ tier = 'full' } = {}) {
   const censusCut = liveMarkerCensus.filter((r) => !r.whole).map((r) => `${r.file}:${r.line} ${r.key}`);
   t(
     `every live reason on those markers ENDS on its own marker line (cut: ${censusCut.join(', ') || 'none'})`,
-    censusCut.length === 0 && liveMarkerCensus.length === 11,
+    censusCut.length === 0 && liveMarkerCensus.length === 12,
   );
   t(
     'and every one of them carries a non-empty reason — whole is not the same claim as present, and both are owed',
@@ -12611,6 +12673,11 @@ export function selfTest({ tier = 'full' } = {}) {
   const noneLine = changedLineLines(null).join('\n');
   t('an explicit path list is NOT MEASURED, said out loud, never a silent under', noneLine.includes('NOT MEASURED') && !noneLine.includes('under.') && noneLine.includes('--pr'), noneLine);
   t('the threshold is read from the gate — no second copy here — and it is the ruled 3000', HUMAN_MERGE_LINE_THRESHOLD === 3000 && changedLineLines({ additions: 3001, deletions: 0 }).join('\n').includes('OVER'));
+  const namedBase = { ref: 'origin/trunk', mergeBase: 'abcdef0123456789' };
+  t('⭐ a run that named its base carries that ref and its merge base on the changed-lines line, under and over the threshold alike',
+    [1, HUMAN_MERGE_LINE_THRESHOLD + 1].every((additions) => changedLineLines({ additions, deletions: 0 }, namedBase)[0].includes("measured against --base 'origin/trunk' (merge base abcdef012)")),
+    changedLineLines({ additions: 1, deletions: 0 }, namedBase)[0]);
+  t('CONTROL: a run that named none says nothing of a base flag', ![overLine, atLine, noneLine].some((line) => line.includes(BASE_FLAG)));
   t('a text buffer counts its lines, an unterminated last line included', lineCountOf(Buffer.from('a\nb\n')) === 2 && lineCountOf(Buffer.from('a\nb')) === 2 && lineCountOf(Buffer.alloc(0)) === 0);
   t('a buffer with a NUL in its first 8000 bytes is binary: null, which the caller counts as zero lines', lineCountOf(Buffer.from([0x61, 0, 0x62])) === null);
   // #30718: the size count is RENAME-AWARE, as GitHub's additions + deletions
@@ -14737,9 +14804,12 @@ export function selfTest({ tier = 'full' } = {}) {
   // Ruling record 7146156389: the queue-path row decides per CARD. A path outside
   // `temporal_live` gets the full-battery sentence; a driver-sql path gets the queue build.
   const QUEUE_PATH_NOTE = 'and your paths hit `filter.temporal_live`';
-  const temporalLedger = ledgerRow('Temporal Conformance');
+  // The outside path is its own card: `temporal_live` holds all of packages/runtime/src.
+  const temporalOutsideCard = 'packages/services/service-i18n/src/i18n-route-ledger.ts';
+  const temporalLedger = jobFilteredSteps(liveWorkflows, [temporalOutsideCard]).rows
+    .find((r) => r.job.startsWith('Temporal Conformance')) ?? null;
   t(
-    "LIVE: a route-ledger.ts change schedules 'Temporal Conformance', outside temporal_live, so its row reads full-battery-only and SAYS so",
+    "LIVE: an i18n-route-ledger.ts change schedules 'Temporal Conformance', outside temporal_live, so its row reads full-battery-only and SAYS so",
     temporalLedger?.queueOutput === 'filter.temporal_live' && temporalLedger?.fullBatteryOnly === true
       && jobFilteredNotMeasuredLine(temporalLedger).includes(NOT_ON_PR) && plainRowLine(temporalLedger).includes(NOT_ON_PR),
   );
@@ -15408,11 +15478,27 @@ export function selfTest({ tier = 'full' } = {}) {
       `${BASE_FLAG} beside explicit paths is refused by argv — paths carry no diff, so the flag is never dropped silently`,
       basePathsRun.status === 2 && (basePathsRun.stderr ?? '').includes(`${BASE_FLAG} names the ref the change set is derived against`),
     );
+    // The ref reaches STDOUT through the real CLI. On a tree with nothing to derive the same no-diff refusal
+    // answers; the plain `--tier` run below is the unnamed control.
+    const noDiff = (run) => run.status === 2 && (run.stderr ?? '').includes(NO_DIFF_REFUSAL);
+    const namedTierRun = runCli(['--tier', BASE_FLAG, DEFAULT_BASE_REF]);
+    t(
+      `⭐ --tier with ${BASE_FLAG} names the ref on stdout — or the exit-2 no-diff refusal`,
+      noDiff(namedTierRun) || (namedTierRun.status === 0 && (namedTierRun.stdout ?? '').includes(`measured against ${BASE_FLAG} '${DEFAULT_BASE_REF}' (merge base `)),
+      { status: namedTierRun.status, out: (namedTierRun.stdout ?? '').slice(0, 300) },
+    );
+    // `--ran` renders through `derive`, a whole-tree derivation: its wiring is read off the source, not bought with one.
+    const engineText = readFileSync(fileURLToPath(ENGINE_URL), 'utf8');
+    t(
+      `⭐ …and ${RAN_FLAG} is handed the same named base: the CLI passes it to derive, and derive to the verdict lines`,
+      engineText.includes('mode, runRecord, size, base });') && engineText.includes('jobFilteredJobs: jobFiltered.rows.length,\n    }, base)) console.log(line);'),
+    );
     const tierDerivedRun = runCli(['--tier']);
     t(
       '--tier with no paths derives the change set and prints the MEASURED changed-lines line beside the tier verdict'
         + ' — or the exit-2 no-diff refusal on a tree that has nothing to derive',
       (tierDerivedRun.status === 0 && (tierDerivedRun.stdout ?? '').includes('Changed lines — ')
+        && !(tierDerivedRun.stdout ?? '').includes(BASE_FLAG)
         && !(tierDerivedRun.stdout ?? '').includes('NOT MEASURED') && (tierDerivedRun.stderr ?? '').includes('changed lines:'))
         || (tierDerivedRun.status === 2 && (tierDerivedRun.stderr ?? '').includes(NO_DIFF_REFUSAL)),
       { status: tierDerivedRun.status, out: (tierDerivedRun.stdout ?? '').slice(0, 300), err: (tierDerivedRun.stderr ?? '').slice(0, 300) },
@@ -15794,6 +15880,40 @@ export function selfTest({ tier = 'full' } = {}) {
       );
     }
 
+    // ── A kill code beside another code for the same command ────────────────
+    // A kill displaces a held verdict in either line order; 3 and 99 stay ahead
+    // of a kill; and the warning states the code the classes above it used.
+    const codesFor = (...codes) => runReconciliation({
+      derived: ['pnpm check:a'],
+      record: parseRunRecord(codes.map((code) => `pnpm check:a${sep}exit ${code}`).join('\n')),
+    });
+    const settledOn = (recon) => runReconciliationLines(recon).filter((l) => l.includes('TWO different exit codes')).map((l) => /Read as (\d+)/.exec(l)?.[1]).join(',');
+    const placeOf = (recon) => (recon.unrun.length ? 'unrun' : recon.notMeasured.length ? 'not-measured' : 'ran');
+    for (const [codes, place, settled] of [
+      [[0, 124], 'unrun', '124'],
+      [[124, 0], 'unrun', '124'],
+      [[1, 143], 'unrun', '143'],
+      [[3, 124], 'not-measured', '3'],
+      [[124, 3], 'not-measured', '3'],
+      [[0, 124, 3], 'not-measured', '3,3'],
+    ]) {
+      const got = codesFor(...codes);
+      t(
+        `⭐ one command recorded ${codes.join(' then ')} reads ${place}, and every warning says it settled on ${settled.split(',')[0]}`,
+        placeOf(got) === place && settledOn(got) === settled && got.ok === (place !== 'unrun'),
+        { place: placeOf(got), settled: settledOn(got), ok: got.ok },
+      );
+    }
+    const retriedThenKilled = runReconciliation({
+      derived: ['pnpm check:a'],
+      record: parseRunRecord([`pnpm check:a${sep}exit 0`, `pnpm check:a${sep}exit 124`, `${marker} pnpm check:a${sep}the cap ended the second run`].join('\n')),
+    });
+    t(
+      '…and with a stated reason beside them, the displaced verdict lands NOT-MEASURED from the kill claim, as a lone kill does',
+      retriedThenKilled.notMeasured[0]?.source === RUN_RECORD_NOT_MEASURED_KILL_SOURCE && retriedThenKilled.ok,
+    );
+    t('CONTROL: two verdicts still keep the first and read as run', placeOf(codesFor(0, 1)) === 'ran' && settledOn(codesFor(0, 1)) === '0' && settledOn(codesFor(1, 0)) === '1');
+
     // ── A KILL is not a verdict (#18074) ────────────────────────────────────
     // ⭐ The four readings on the card are four readings of ONE instrument: the
     // same command, the same derivation, and ONLY the record's spelling differs
@@ -16035,6 +16155,17 @@ export function selfTest({ tier = 'full' } = {}) {
     t(
       'and the green verdict is the same line in the same place, still naming the derived total and the two counts',
       greenLines[greenLines.length - 1].startsWith('✓ dispatch-gates --ran: 3 derived famil(ies) accounted for — 3 run, 0 NOT-MEASURED'),
+    );
+    const NAMED_BASE = { ref: 'origin/trunk', mergeBase: 'abcdef0123456789' };
+    t(
+      '⭐ a run that named its base carries that ref and its merge base on BOTH verdict lines',
+      [full, short].every((recon) => runReconciliationLines(recon, {}, NAMED_BASE).at(-1).includes("derived famil(ies) against --base 'origin/trunk' (merge base abcdef012) ")),
+      runReconciliationLines(full, {}, NAMED_BASE).at(-1),
+    );
+    t(
+      'CONTROL: …every other line is the unnamed run\'s, byte for byte, and an unnamed run names no base',
+      runReconciliationLines(full, {}, NAMED_BASE).slice(0, -1).join('\n') === greenLines.slice(0, -1).join('\n')
+        && !greenText.includes(BASE_FLAG) && !redLines.join('\n').includes(BASE_FLAG),
     );
     t('the rendering discloses what this number does NOT cover', greenText.includes('always-runs tail'));
 
@@ -16394,6 +16525,13 @@ export function selfTest({ tier = 'full' } = {}) {
       const missing = runCli([RAN_FLAG, nodePath.join(ranTmp, 'no-such-record.list'), ranCard]);
       t('an unreadable record REFUSES rather than reconciling against nothing (#4690)', missing.status === 2 && (missing.stdout ?? '').trim() === '');
       t('and the refusal names the file it could not read', (missing.stderr ?? '').includes('no-such-record.list'));
+      const baseMissing = runCli([RAN_FLAG, completePath, BASE_FLAG, 'refs/remotes/origin/no-such-base-ref']);
+      t(
+        `⭐ ${RAN_FLAG} derives against ${BASE_FLAG}: an unresolvable ref exits 2 naming the ref passed, with no verdict on stdout`,
+        baseMissing.status === 2 && (baseMissing.stdout ?? '').trim() === ''
+          && (baseMissing.stderr ?? '').includes("base ref 'refs/remotes/origin/no-such-base-ref' does not resolve"),
+        { status: baseMissing.status, out: (baseMissing.stdout ?? '').slice(0, 200), err: (baseMissing.stderr ?? '').slice(0, 300) },
+      );
       const valueless = runCli([RAN_FLAG]);
       t('a valueless run record refuses, and its message does not name the OTHER flag', valueless.status === 2 && !(valueless.stderr ?? '').includes('as an owner and a name'));
     } finally {

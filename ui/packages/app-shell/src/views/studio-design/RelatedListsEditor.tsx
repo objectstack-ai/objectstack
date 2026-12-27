@@ -40,8 +40,12 @@
  *    leaves it out. An entry's object form and a built-in name survive every
  *    write.
  *  - Removing the last entry removes the key.
+ *  - The lists below, and the add picker's, stand in the record page's order:
+ *    the lists a field group places first, then the others, each part in
+ *    registration order (objectstack#44045).
  *  - A preview draws what the record page will use, through the record page's
- *    own derivation: the body tables, and the tabs in order.
+ *    own derivation and its own tab synthesis: the body tables, and the tabs
+ *    in order.
  */
 
 import React from 'react';
@@ -52,6 +56,7 @@ import {
   deriveRelatedLists,
   type DerivedRelatedList,
 } from '../../utils/deriveRelatedLists.js';
+import { placedListsFirst, recordPageTabItems, recordTabId } from '../recordTabsConfigModel.js';
 import { moveArray } from '../metadata-admin/inspectors/_shared.js';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
 import { OrderedRowList } from './OrderedRowList.js';
@@ -68,6 +73,13 @@ import {
   useRelatedListCatalog,
 } from './relatedListVocabulary.js';
 
+/** The built-in tab each fixed tab value of the record page's strip draws. */
+const BUILTIN_TAB_OF_VALUE: Readonly<Record<string, RecordPageBuiltinTab>> = {
+  attachments: 'sys_attachment',
+  approvals: 'sys_approval_request',
+  timeline: 'sys_activity',
+};
+
 function Badges({ named, locale }: { named: readonly DerivedRelatedList[]; locale?: SupportedLocale }) {
   const hidden = named.length > 0 && named.every((r) => r.isHidden);
   const primary = !hidden && named.length > 0 && named.every((r) => r.isPrimary);
@@ -77,12 +89,12 @@ function Badges({ named, locale }: { named: readonly DerivedRelatedList[]; local
   return (
     <>
       {(hidden || primary) && (
-        <span className="ml-1 rounded bg-muted px-1 text-[10px] text-muted-foreground">
+        <span className="ms-1 [unicode-bidi:isolate] rounded bg-muted px-1 text-[10px] text-muted-foreground">
           {hidden ? t('engine.studio.settings.relatedListsHidden', locale) : t('engine.studio.settings.relatedListsPrimary', locale)}
         </span>
       )}
       {fromPackage !== undefined && (
-        <span className="ml-1 rounded bg-muted px-1 text-[10px] text-muted-foreground" data-testid="related-lists-from-package">
+        <span className="ms-1 [unicode-bidi:isolate] rounded bg-muted px-1 text-[10px] text-muted-foreground" data-testid="related-lists-from-package">
           {tFormat('engine.studio.settings.relatedListsFromPackage', locale, { package: fromPackage })}
         </span>
       )}
@@ -91,7 +103,7 @@ function Badges({ named, locale }: { named: readonly DerivedRelatedList[]; local
 }
 
 function Tag({ children }: { children: React.ReactNode }) {
-  return <span className="ml-1 rounded bg-muted px-1 text-[10px] text-muted-foreground">{children}</span>;
+  return <span className="ms-1 [unicode-bidi:isolate] rounded bg-muted px-1 text-[10px] text-muted-foreground">{children}</span>;
 }
 
 /** A row's label; none for an entry that names no relationship (its spelling is all it has). */
@@ -150,7 +162,7 @@ function EntryDetailsEditor({
           renderRow={(col) => (
             <span className={choices && !known.has(col) ? 'text-destructive' : undefined}>
               {labelOf(col)}
-              <span className="ml-1 font-mono text-[10px] text-muted-foreground">{col}</span>
+              <span className="ms-1 [unicode-bidi:isolate] font-mono text-[10px] text-muted-foreground">{col}</span>
             </span>
           )}
           onMove={(from, to) => write({ columns: moveArray(columns, from, to) })}
@@ -234,7 +246,30 @@ export function RelatedListsEditor({
 
   const named = (entry: string) => relationshipsNamedBy(entry, relationships);
   const builtinLabel = (tab: RecordPageBuiltinTab) => t(builtinTabLabelKey(tab), locale);
-  const tail = relationships.filter((r) => !listedNames.some((entry) => named(entry).includes(r)));
+
+  // What the record page will draw: its own derivation, over what a write keeps
+  // (with the served object's package, so a list another package brings shows
+  // as it will, objectstack#35901).
+  const servedPackage = catalog.find((o) => (o as { name?: unknown }).name === name)?._packageId;
+  const drawn = { ...draft, name, relatedLists: listed, ...(servedPackage !== undefined ? { _packageId: servedPackage } : {}) };
+  const preview = deriveRelatedLists(drawn, catalog as never[]);
+  const body = preview.filter((r) => r.isPrimary);
+  // The tab strip after the overview: the page's own tabs over the same lists.
+  // A list drawn inside a field tab has no tab of its own there, so none here.
+  const tabs = recordPageTabItems(drawn, preview, { approvals: true }).flatMap(({ value }) => {
+    const builtin = BUILTIN_TAB_OF_VALUE[value];
+    if (builtin) return [builtinLabel(builtin)];
+    const list = preview.find((r) => value === `related:${recordTabId(r)}`);
+    return list ? [relationshipLabel(list)] : [];
+  });
+
+  // The lists no entry names, in the order the record page gives them: the
+  // ones a field group places come first (objectstack#44045).
+  const placed = new Set(body.map(recordTabId));
+  const tail = placedListsFirst(
+    relationships.filter((r) => !listedNames.some((entry) => named(entry).includes(r))),
+    (r) => placed.has(recordTabId(r)),
+  );
   const addOptions = [
     ...(rows.includes(RELATED_LISTS_REMAINDER)
       ? []
@@ -247,51 +282,6 @@ export function RelatedListsEditor({
       return { value: entry, label: `${relationshipLabel(r)} (${entry})` };
     }),
   ];
-
-  // What the record page will draw: its own derivation, over what a write keeps
-  // (with the served object's package, so a list another package brings shows
-  // as it will, objectstack#35901).
-  const servedPackage = catalog.find((o) => (o as { name?: unknown }).name === name)?._packageId;
-  const preview = deriveRelatedLists(
-    { ...draft, name, relatedLists: listed, ...(servedPackage !== undefined ? { _packageId: servedPackage } : {}) },
-    catalog as never[],
-  );
-  const body = preview.filter((r) => r.isPrimary);
-  const side = preview.filter((r) => !r.isPrimary);
-  // The tab strip after the overview: the listed tabs in order, then
-  // approvals and the activity stream when they are not listed. Attachments
-  // show only when listed and the object enables files.
-  const tabs: string[] = [];
-  const placedSide = new Set<DerivedRelatedList>();
-  // Where the unlisted side lists go (objectstack#35901: before a trailing run
-  // of listed approvals / stream tabs, as the record page arranges them).
-  let unlistedAt = 0;
-  // objectstack#41411 — at `'*'`, every side list no entry names, in the
-  // derived order; an unlisted attachments tab then shows after the listed
-  // tabs, as with nothing listed.
-  let remainderAt = -1;
-  for (const entry of listedNames) {
-    if (isRelatedListsRemainder(entry)) {
-      remainderAt = tabs.length;
-      continue;
-    }
-    if (isRecordPageBuiltinTab(entry)) {
-      if (entry !== 'sys_attachment' || filesOn) tabs.push(builtinLabel(entry));
-      if (entry !== 'sys_approval_request' && entry !== 'sys_activity') unlistedAt = tabs.length;
-      continue;
-    }
-    for (const r of side) {
-      if (placedSide.has(r) || !named(entry).some((n) => n.childObject === r.childObject && n.referenceField === r.referenceField)) continue;
-      placedSide.add(r);
-      tabs.push(relationshipLabel(r));
-    }
-    unlistedAt = tabs.length;
-  }
-  tabs.splice(remainderAt !== -1 ? remainderAt : unlistedAt, 0, ...side.filter((r) => !placedSide.has(r)).map(relationshipLabel));
-  if ((listedNames.length === 0 || hasRemainder) && filesOn && !listedNames.includes('sys_attachment')) tabs.push(builtinLabel('sys_attachment'));
-  for (const tab of ['sys_approval_request', 'sys_activity'] as const) {
-    if (!listedNames.includes(tab)) tabs.push(builtinLabel(tab));
-  }
 
   const editingEntry = editing !== null && rows.includes(editing) && !unmatched.includes(editing) && !isRecordPageBuiltinTab(editing)
     && !isRelatedListsRemainder(editing)
@@ -315,8 +305,8 @@ export function RelatedListsEditor({
               <span className="flex min-w-0 items-center gap-1">
                 <span className="min-w-0 flex-1 truncate">
                   {t('engine.studio.settings.relatedListsRemainder', locale)}
-                  <span className="ml-1 font-mono text-3xs text-muted-foreground">{entry}</span>
-                  <span className="ml-1 text-3xs text-muted-foreground">{t('engine.studio.settings.relatedListsRemainderHint', locale)}</span>
+                  <span className="ms-1 [unicode-bidi:isolate] font-mono text-3xs text-muted-foreground">{entry}</span>
+                  <span className="ms-1 [unicode-bidi:isolate] text-3xs text-muted-foreground">{t('engine.studio.settings.relatedListsRemainderHint', locale)}</span>
                 </span>
               </span>
             );
@@ -325,7 +315,7 @@ export function RelatedListsEditor({
             return (
               <span>
                 {builtinLabel(entry)}
-                <span className="ml-1 font-mono text-[10px] text-muted-foreground">{entry}</span>
+                <span className="ms-1 [unicode-bidi:isolate] font-mono text-[10px] text-muted-foreground">{entry}</span>
                 <Tag>{t('engine.studio.settings.relatedListsBuiltin', locale)}</Tag>
               </span>
             );
@@ -336,7 +326,7 @@ export function RelatedListsEditor({
             <span className="flex min-w-0 items-center gap-1">
               <span className={'min-w-0 flex-1 truncate' + (isUnmatched ? ' text-destructive' : '')}>
                 {own.label || entryLabel(entry, named(entry))}
-                <span className={isUnmatched ? 'font-mono text-[10px]' : 'ml-1 font-mono text-[10px] text-muted-foreground'}>{entry}</span>
+                <span className={isUnmatched ? 'font-mono text-[10px]' : 'ms-1 [unicode-bidi:isolate] font-mono text-[10px] text-muted-foreground'}>{entry}</span>
                 <Badges named={named(entry)} locale={locale} />
                 {own.columns && own.columns.length > 0 && (
                   <Tag>{tFormat('engine.studio.settings.relatedListsColumnCount', locale, { count: String(own.columns.length) })}</Tag>
@@ -413,7 +403,7 @@ export function RelatedListsEditor({
                 >
                   <span className="min-w-0 flex-1 truncate">
                     {relationshipLabel(r)}
-                    <span className="ml-1 font-mono text-[10px]">{entry}</span>
+                    <span className="ms-1 [unicode-bidi:isolate] font-mono text-[10px]">{entry}</span>
                     <Badges named={[r]} locale={locale} />
                   </span>
                 </li>

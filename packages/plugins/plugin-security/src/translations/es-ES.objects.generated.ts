@@ -25,8 +25,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "UUID de la asignación."
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and the permission set assigned to them (computed on read)"
+        label: "Título",
+        help: "Título del registro: el usuario y el conjunto de permisos que tiene asignado (calculado al leer)"
       },
       user_id: {
         label: "Usuario",
@@ -41,8 +41,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "La organización a la que pertenece esta asignación."
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "Aplicación del conjunto de permisos",
+        help: "La aplicación de la que procede el conjunto de permisos. Una concesión la indica para elegir entre aplicaciones que proporcionan un conjunto con el mismo nombre; en los demás casos la rellena la plataforma. Vacío cuando el conjunto se creó aquí, o cuando más de una aplicación proporciona un conjunto con ese nombre y la concesión no indica ninguna."
       },
       granted_by: {
         label: "Concedido por",
@@ -81,7 +81,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The grant is active from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts grants nothing. Leave Valid From empty for a grant that starts at once."
+        message: "«Válido hasta» debe ser posterior a «Válido desde». La concesión está activa desde «Válido desde» hasta «Válido hasta», sin incluirlo, así que un intervalo que termina cuando empieza, o antes, no concede nada. Deje «Válido desde» vacío para una concesión que empieza de inmediato."
       }
     }
   },
@@ -95,8 +95,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "UUID de la asignación usuario-puesto."
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the user and the position they hold (computed on read)"
+        label: "Título",
+        help: "Título del registro: el usuario y el puesto que ocupa (calculado al leer)"
       },
       user_id: {
         label: "Usuario",
@@ -108,7 +108,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "Unidad de negocio",
-        help: "Ancla de UN a nivel de asignación: dónde se aplica esta asignación de puesto. Ancla de profundidad para readScope/writeScope, límite de administración delegada y hecho de auditoría. Nulo = sin anclar (heredado/todo el inquilino); los administradores delegados DEBEN anclar las asignaciones dentro de su subárbol. Una unidad de negocio que todavía ancla una asignación no se puede eliminar hasta que la asignación se mueva a otra unidad o se elimine."
+        help: "Ancla de UN a nivel de asignación: dónde se aplica esta asignación de puesto. Ancla de profundidad para readScope/writeScope, límite de administración delegada y hecho de auditoría. Nulo = sin unidad: la profundidad se aplica en las unidades de negocio a las que pertenece la persona; los administradores delegados DEBEN anclar las asignaciones dentro de su subárbol. Una unidad de negocio que todavía ancla una asignación no se puede eliminar hasta que la asignación se mueva a otra unidad o se elimine."
       },
       organization_id: {
         label: "Organización",
@@ -151,7 +151,65 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       reserved_identity_position: {
-        message: "'position' cannot spell a framework-reserved built-in identity name (platform_admin, org_owner, org_admin, org_member, org_external). These names are built-in identities: the platform projects them into current_user.positions from their own sources of truth, and a row spelling one is not an assignment of that identity. Choose a different name."
+        message: "'position' no puede usar el nombre de una identidad integrada reservada por el framework (platform_admin, org_owner, org_admin, org_member, org_external). Estos nombres son identidades integradas: la plataforma las proyecta en current_user.positions desde sus propias fuentes de referencia, y una fila que lleve uno de ellos no asigna esa identidad. Elija otro nombre."
+      }
+    }
+  },
+  sys_audience_binding_suggestion: {
+    label: "Sugerencia de vinculación de audiencia",
+    pluralLabel: "Sugerencias de vinculación de audiencia",
+    description: "La sugerencia de un paquete de conceder uno de sus conjuntos de permisos a toda persona que inicie sesión, y la decisión tomada.",
+    fields: {
+      id: {
+        label: "ID de la sugerencia",
+        help: "UUID de esta sugerencia."
+      },
+      package_id: {
+        label: "Paquete",
+        help: "Paquete que incluye el conjunto de permisos sugerido."
+      },
+      permission_set_name: {
+        label: "Conjunto de permisos",
+        help: "Nombre del conjunto de permisos sugerido (se busca en el catálogo de seguridad al confirmar)."
+      },
+      permission_set_package: {
+        label: "Aplicación del conjunto de permisos",
+        help: "Aplicación de la que procede el conjunto de permisos sugerido. Lo rellena la plataforma."
+      },
+      anchor: {
+        label: "Ancla de audiencia",
+        help: "Puesto de ancla de audiencia al que el paquete sugiere vincular el conjunto.",
+        options: {
+          everyone: "Todos",
+          guest: "Invitado"
+        }
+      },
+      status: {
+        label: "Estado",
+        help: "Pendiente = a la espera de una decisión; Confirmada = el puesto «Todos» contiene el conjunto (aceptado, o ya presente en la configuración base); Descartada = rechazada o revocada.",
+        options: {
+          pending: "Pendiente",
+          confirmed: "Confirmada",
+          dismissed: "Descartada"
+        }
+      },
+      deployment_decision: {
+        label: "Decisión para la implementación",
+        help: "Verdadero cuando alguien con manage_metadata aceptó o descartó la sugerencia para toda la implementación. Solo una fila aceptada con esta marca amplía el puesto «Todos»; una fila resuelta sin ella la detectó el sistema, o la decidió un administrador del inquilino antes de que la aceptación valiera para toda la implementación, y se vuelve a abrir salvo que la configuración base ya incluya el conjunto."
+      },
+      resolved_by: {
+        label: "Resuelta por",
+        help: "Quién aceptó o descartó la sugerencia. Vacío en una fila confirmada significa que el conjunto ya estaba en el puesto «Todos» (la configuración base de la implementación), no que se aceptara desde el aviso."
+      },
+      resolved_at: {
+        label: "Resuelta el",
+        help: "Cuándo dejó de estar pendiente la sugerencia."
+      },
+      created_at: {
+        label: "Creado el"
+      },
+      updated_at: {
+        label: "Actualizado el"
       }
     }
   }

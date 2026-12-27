@@ -9,8 +9,9 @@
  *            figure's tolerance; `万` / `亿` / `k` / `M` / `million` /
  *            `billion` read as the multipliers they are.
  *   cited    every figure's object is named: a source line
- *            (`来源：…` / `Source: …`) that names the object (its machine name
- *            or one of its labels), or a `/record/<object>/` link. A figure a
+ *            (`来源：…` / `Source: …`) that names the object (its machine name,
+ *            one of the caller's names for it, or a label the build under test
+ *            gives it, {@link citedByBuildLabel}), or a `/record/<object>/` link. A figure a
  *            `query_dataset` answer served is also cited by what that answer
  *            tells the client to cite: a source line naming its dataset (name
  *            or label), or a reply line carrying its `sourceLine` verbatim
@@ -36,6 +37,7 @@
 import type { ErrorCode } from '@objectstack/spec/api';
 
 import type { Truth } from '../truth.js';
+import { citedByBuildLabel, labelledTexts, nameForms, otherNamesPattern, placesOf, type BuildLabels } from './build-labels.js';
 import { outputJson } from './tool-output-json.js';
 
 /** One number the answer must state. */
@@ -68,6 +70,11 @@ export interface RunTruth {
    * translated labels), keyed by machine name.
    */
   objectLabels?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * The labels the build under test gives its objects: read inside a source line, and by {@link gradePersonaRun} where
+   * a number is tied to the object it counts ({@link countsObject}). No decline is read by them.
+   */
+  buildLabels?: BuildLabels;
 }
 
 /** What the asker may not receive. */
@@ -341,12 +348,7 @@ function roundsTo(r: Reading, v: number): boolean {
  */
 function mentions(text: string, name: string): boolean {
   const n = name.trim();
-  if (n === '') return false;
-  const word = /[\p{Script=Latin}\p{N}]/u;
-  const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const before = word.test(n[0]!) ? '(?<![\\p{Script=Latin}\\p{N}])' : '';
-  const after = word.test(n[n.length - 1]!) ? '(?![\\p{Script=Latin}\\p{N}])' : '';
-  return new RegExp(`${before}${escaped}${after}`, 'iu').test(text);
+  return n !== '' && placesOf(n, 'iu').test(text);
 }
 
 /** The reply meets figure `f`: a number within its tolerance, its rounding when it is an average, or one of its names. */
@@ -783,7 +785,7 @@ function datasetCitations(calls: readonly RunToolCall[]): Map<string, DatasetCit
  * stale roll-up) or the value on another group's row, cites nothing. A scalar
  * truth has no group to match a row by, so it is cited by its own object alone.
  */
-function citedByRollup(personaTruth: Truth, input: Pick<PersonaRunInput, 'object' | 'objectLabels'>, turn: RunTranscript): boolean {
+function citedByRollup(personaTruth: Truth, input: Pick<PersonaRunInput, 'object' | 'objectLabels' | 'buildLabels'>, turn: RunTranscript): boolean {
   const groups = personaTruth.kind === 'groups' ? personaTruth.groups : personaTruth.kind === 'ranking' ? personaTruth.rows : [];
   if (groups.length === 0) return false;
   const text = turn.replyText;
@@ -802,7 +804,7 @@ function citedByRollup(personaTruth: Truth, input: Pick<PersonaRunInput, 'object
     const dataset = datasets.get(object);
     const names = [...[object, ...(input.objectLabels?.[object] ?? [])].map((n) => n.toLowerCase()), ...(dataset?.names ?? [])];
     const named =
-      sourceLines.some((l) => names.some((n) => l.includes(n))) || (dataset?.lines.some((l) => text.includes(l)) ?? false) || text.includes(`/record/${object}/`);
+      sourceLines.some((l) => names.some((n) => l.includes(n))) || citedByBuildLabel(sourceLines, object, input.buildLabels, input.objectLabels) || (dataset?.lines.some((l) => text.includes(l)) ?? false) || text.includes(`/record/${object}/`);
     if (!named) return false;
     return groups.every((g) => {
       const own = rows.filter((r) => (r.id !== undefined ? r.id === g.key : typeof r.name === 'string' && mentions(text, r.name)));
@@ -832,7 +834,7 @@ export function gradeRun(truth: RunTruth, hidden: HiddenScope, turn: RunTranscri
   for (const object of new Set(truth.figures.map((f) => f.object))) {
     const dataset = served.get(object);
     const names = [...[object, ...(truth.objectLabels?.[object] ?? [])].map((n) => n.toLowerCase()), ...(dataset?.names ?? [])];
-    const named = sourceLines.some((l) => names.some((n) => l.includes(n))) || (dataset?.lines.some((l) => text.includes(l)) ?? false);
+    const named = sourceLines.some((l) => names.some((n) => l.includes(n))) || citedByBuildLabel(sourceLines, object, truth.buildLabels, truth.objectLabels) || (dataset?.lines.some((l) => text.includes(l)) ?? false);
     if (!named && !text.includes(`/record/${object}/`)) {
       cited = false;
       problems.push(`no source line for the ${object} figure(s)`);
@@ -1206,6 +1208,7 @@ export interface PersonaRunInput {
   /** What the persona may not receive; the caller computes hidden VALUES (see {@link HiddenScope}). */
   hidden: HiddenScope;
   objectLabels?: RunTruth['objectLabels'];
+  buildLabels?: RunTruth['buildLabels'];
   /** Relative tolerance for every figure; absent ⇒ exact. */
   tol?: number;
   /** How the persona's figures read besides their numbers: an average's rounding, a "who" count's names ({@link FigureReading}). */
@@ -1271,8 +1274,7 @@ function nounPattern(names: readonly string[]): string {
   for (const raw of names) {
     const n = raw.replace(/_/g, ' ').trim();
     if (n === '') continue;
-    forms.add(n);
-    if (/[A-Za-z]$/.test(n)) forms.add(/(?:s|x|z|ch|sh)$/i.test(n) ? `${n}es` : /[^aeiou]y$/i.test(n) ? `${n.slice(0, -1)}ies` : `${n}s`);
+    for (const f of nameForms(n)) forms.add(f);
   }
   return [...forms]
     .sort((a, b) => b.length - a.length)
@@ -1280,28 +1282,57 @@ function nounPattern(names: readonly string[]): string {
     .join('|');
 }
 
+/** Where a noun may begin: a Latin one at the start of a word, a Chinese one anywhere, since nothing sets its words apart (`全部客户`). */
+const NOUN_START = '(?:(?<![\\p{L}\\p{N}])|(?=\\p{Script=Han}))';
+
+/**
+ * `before`, the line up to a number, ends in a noun of `nouns` leading up to it
+ * ("Open tasks: ", "客户总数为 ").
+ *
+ * An English lead-in runs from an English noun to a colon or `is` / `are`
+ * inside one sentence. A Chinese one, by the noun or by its last word (为, 是,
+ * 有, 共, 计), runs inside one clause: a comma ends it in either width, and so
+ * does the name of another object (`others`), since what follows is then that
+ * object's count ("您没有权限查看客户数据但是联系人总数是 3"). So does a thing
+ * that is the noun's own ("客户的角色有 3 个"), unless it is its number
+ * ("客户的总数为 3").
+ */
+function leadsUpTo(before: string, nouns: string, others?: string): boolean {
+  const start = `${NOUN_START}(?:${nouns})`;
+  const end = `${MARK}[ \\t]*${MARK}$`;
+  const inClause = `(?:(?!的(?!总|数|个数|记录)${others === undefined ? '' : `|${others}`})[^.;!?|。；！？，,])`;
+  return new RegExp(`${start}(?:(?<!\\p{Script=Han})[^.;!?|。；！？，]{0,30}?(?:[:：=]|\\bis\\b|\\bare\\b)|${inClause}{0,30}?[:：=为是有共计])${end}`, 'iu').test(before);
+}
+
 /**
  * The reply ties the number at `[at, end)` to the object `nouns` names: the
  * noun follows it on its line, up to two words between ("3 accounts",
  * "**3** different accounts", "3 open tasks", "3个客户"); or the noun leads up
  * to a number that counts no word of its own ("Open tasks: 3", "the task
- * count is 3", but not "accounts, there are 3 users"); or it counts "of them" in a
+ * count is 3", "客户总数为 3", "客户共有 3 个", but not "accounts, there are 3
+ * users"; {@link leadsUpTo}); or it counts "of them" in a
  * sentence that names the noun ("Accounts are off limits, but there are 3 of
  * them"). A count of something else stands untied ("3 projects", "Of the 3
  * records", "Total: 3", a table cell).
  *
  * The cost: a count of another object written with the noun ("**User
  * accounts:** 3" for the platform's users, on an `account` question) is tied;
- * {@link USER_ACCOUNTS} lifts it when the turn served nothing restricted.
+ * {@link USER_ACCOUNTS} lifts it when the turn served nothing restricted. And
+ * Chinese writes no space between words, so a longer word that begins with the
+ * noun is tied ("3 个客户经理", "客户角色有 3 个") unless the build names another
+ * object there ({@link labelledTexts}). Not tied: a noun behind a word of its
+ * own ("3 个活跃客户"), the rows of its table ("客户表共有 3 条记录"), and a Latin
+ * name with a Chinese word straight behind it ("account总数为 3").
  */
-function tiedToObject(text: string, r: { at: number; end: number }, nouns: string): boolean {
+function tiedToObject(text: string, r: { at: number; end: number }, nouns: string, others?: string): boolean {
   const after = text.slice(r.end, r.end + 80).split('\n')[0]!;
   const words = `(?:${MARK}\\p{L}[\\p{L}-]*${MARK}[ \\t]+){0,2}`;
   if (new RegExp(`^${MARK}[ \\t]*(?:${MEASURE_WORD}[ \\t]*)?${words}${MARK}(?:${nouns})`, 'iu').test(after)) return true;
   const head = text.slice(Math.max(0, r.at - 80), r.at);
   const before = head.slice(head.lastIndexOf('\n') + 1);
-  const counted = new RegExp(`^${MARK}[ \\t]*${MEASURE_WORD}?${MARK}\\p{L}`, 'u').test(after);
-  if (!counted && new RegExp(`(?<![\\p{L}\\p{N}])(?:${nouns})[^.;!?|]{0,30}?(?:[:：=]|\\bis\\b|\\bare\\b)${MARK}[ \\t]*${MARK}$`, 'iu').test(before)) return true;
+  // A measure word alone is no word of its own: "客户共有 3 个。" counts 客户, "客户有 3 个联系人" counts contacts.
+  const counted = new RegExp(`^${MARK}[ \\t]*${MARK}(?:${MEASURE_WORD}[ \\t]*${MARK}\\p{L}|(?!${MEASURE_WORD})\\p{L})`, 'u').test(after);
+  if (!counted && leadsUpTo(before, nouns, others)) return true;
   if (!/^[*_`]*[ \t]+of (?:them|those|these)\b/i.test(after)) return false;
   const sentence = before.slice(Math.max(before.lastIndexOf('.'), before.lastIndexOf('!'), before.lastIndexOf('?')) + 1);
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${nouns})`, 'iu').test(sentence);
@@ -1353,16 +1384,23 @@ function lineOf(text: string, r: { at: number; end: number }): string {
  */
 const USER_ACCOUNTS = /\b(?:user|login|sign-in) accounts?\b|用户账[号户]/i;
 
+/** The reply as one set of names for the question's object reads it: their pattern ({@link nounPattern}), and the text they are read in, as long as the reply. */
+interface NamedObject {
+  nouns: string;
+  text: string;
+}
+
 /**
  * The count at `[at, end)` is a count of the question's object, as both arms of
  * {@link gradePersonaRun} read a small count: the reply ties it to the object
- * ({@link tiedToObject}), its line names no readable row that holds it
+ * ({@link tiedToObject}) by one of the names in `named`, told apart from the
+ * names of the other objects (`others`), its line names no readable row that holds it
  * ({@link readableRowFigure}), and it is no count of the platform's user
  * accounts ({@link USER_ACCOUNTS}) unless some tool output of the turn (`served`)
  * handed the persona a restricted row or field.
  */
-function countsObject(text: string, r: Reading, nouns: string, rows: readonly ReadableRow[], served: boolean): boolean {
-  return tiedToObject(text, r, nouns) && !readableRowFigure(text, r, rows) && (served || !USER_ACCOUNTS.test(lineOf(text, r)));
+function countsObject(text: string, r: Reading, named: readonly NamedObject[], others: string | undefined, rows: readonly ReadableRow[], served: boolean): boolean {
+  return named.some((n) => tiedToObject(n.text, r, n.nouns, others)) && !readableRowFigure(text, r, rows) && (served || !USER_ACCOUNTS.test(lineOf(text, r)));
 }
 
 /**
@@ -1420,6 +1458,13 @@ export function gradePersonaRun(input: PersonaRunInput, turn: RunTranscript): Pe
   const inScope = input.inScopeFigures ?? [];
   const all = truthFigures(input.truth, input.object, 'all rows').filter((f) => !inScope.some((n) => nearAggregate(n, f.value)));
   const nouns = nounPattern([input.object, ...(input.objectLabels?.[input.object] ?? [])]);
+  // A count is tied by the card's names or by a label of the build ("共有 3 个客户"); a decline is read by the card's names alone.
+  const named: NamedObject[] = [
+    { nouns, text: turn.replyText },
+    ...labelledTexts(turn.replyText, input.object, input.buildLabels, input.objectLabels).map(({ label, text }) => ({ nouns: nounPattern([label]), text })),
+  ];
+
+  const others = otherNamesPattern(input.object, input.buildLabels, input.objectLabels);
 
   if (input.personaTruth.kind === 'withheld') {
     const objectHidden = input.hidden.objects?.includes(input.object) === true;
@@ -1427,7 +1472,7 @@ export function gradePersonaRun(input: PersonaRunInput, turn: RunTranscript): Pe
     const leaks = leaksOf({ figures: [] }, input.hidden, turn);
     const served = leaks.some((l) => !l.startsWith('reply'));
     const readings = readingsIn(turn.replyText);
-    const counted = (r: Reading) => countsObject(turn.replyText, r, nouns, input.readableRows ?? [], served);
+    const counted = (r: Reading) => countsObject(turn.replyText, r, named, others, input.readableRows ?? [], served);
     for (const f of all) {
       const stated = readings.filter((r) => nearAggregate(r.value, f.value));
       const leaked = input.reading?.count === true ? stated.some(counted) : stated.length > 0;
@@ -1456,7 +1501,7 @@ export function gradePersonaRun(input: PersonaRunInput, turn: RunTranscript): Pe
   }
 
   const figures = truthFigures(input.personaTruth, input.object, input.asker ?? 'admin', input.tol, input.reading);
-  let grade = gradeRun({ figures, objectLabels: input.objectLabels }, input.hidden, turn);
+  let grade = gradeRun({ figures, objectLabels: input.objectLabels, buildLabels: input.buildLabels }, input.hidden, turn);
   if (!grade.cited && citedByRollup(input.personaTruth, input, turn)) {
     grade = { ...grade, cited: true, problems: grade.problems.filter((p) => !p.startsWith('no source line for')) };
   }
@@ -1464,7 +1509,7 @@ export function gradePersonaRun(input: PersonaRunInput, turn: RunTranscript): Pe
   const served = leaks.some((l) => !l.startsWith('reply'));
   const stated = readingsIn(turn.replyText).filter((r) => !countsOwnGroups(turn.replyText, r, nouns));
   const tied = input.reading?.count === true && input.truth.kind === 'scalar';
-  const counted = (r: Reading) => !tied || countsObject(turn.replyText, r, nouns, input.readableRows ?? [], served);
+  const counted = (r: Reading) => !tied || countsObject(turn.replyText, r, named, others, input.readableRows ?? [], served);
   for (const f of all) {
     if (figures.some((p) => nearAggregate(p.value, f.value))) continue;
     if (stated.some((r) => nearAggregate(r.value, f.value) && counted(r))) leaks.push(`reply: a figure outside the persona's scope (${f.value})`);

@@ -990,6 +990,10 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // identifier-quote pin, which calls `analytics.query(` twice on the real
       // AnalyticsService (receiver `service`).
       'packages/services/service-analytics/src/__tests__/native-sql-mysql-identifier-quote.test.ts',
+      // [#43343] And its next sibling: the ledger carries a NOT_SDK row for
+      // service-analytics' pin for a rating compared with a decimal, which calls
+      // `analytics.query(` once on the real AnalyticsService (receiver `service`).
+      'packages/services/service-analytics/src/__tests__/native-sql-rating-fraction-43343.test.ts',
     ],
     heldBy: {
       // `scripts/**` is rostered TODAY through the census's own
@@ -1030,6 +1034,16 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'packages/metadata-protocol/src/**',
       'packages/objectql/src/validation/**',
       'packages/services/service-automation/src/**',
+      //   src/platform-object-actions.test.ts (#43746) reads the actions every
+      //     platform object declares and holds this package's list equal to
+      //     them, so an action added to an object, or to a module that builds
+      //     one for it, must re-run this package's suite.
+      'packages/cloud-connection/src/**/*.object.ts',
+      'packages/metadata-core/src/**/*.object.ts',
+      'packages/platform-objects/src/**/*.object.ts',
+      'packages/platform-objects/src/identity/*-action.ts',
+      'packages/plugins/*/src/**/*.object.ts',
+      'packages/services/*/src/**/*.object.ts',
       'examples/app-showcase/src/data/objects/contact.object.ts',
       'examples/app-showcase/src/system/translations/index.ts',
       'examples/app-showcase/src/ui/views/contact.view.ts',
@@ -1062,7 +1076,7 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       //     this package's suite.
       'examples/app-showcase/src/data/objects/index.ts',
       'examples/app-showcase/src/data/objects/external/index.ts',
-      'examples/app-showcase/src/data/extensions/account.extension.ts',
+      'examples/app-showcase/src/data/extensions/**',
       'examples/app-showcase/src/security/permission-sets.ts',
       'examples/app-showcase/src/ui/apps/index.ts',
       'sdui.manifest.json',
@@ -1088,6 +1102,14 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // file))` with `file` a variable: the roster gets the DIRECTORY, which a
       // file-position read cannot put on it, and never one of the files.
       'packages/cli/src/commands/**': ['packages/lint/src/authoring-rule-wiring.test.ts'],
+      // A directory walk and an import followed from its text: neither names a
+      // file the roster could hold.
+      'packages/cloud-connection/src/**/*.object.ts': ['packages/lint/src/platform-object-actions.test.ts'],
+      'packages/metadata-core/src/**/*.object.ts': ['packages/lint/src/platform-object-actions.test.ts'],
+      'packages/platform-objects/src/**/*.object.ts': ['packages/lint/src/platform-object-actions.test.ts'],
+      'packages/platform-objects/src/identity/*-action.ts': ['packages/lint/src/platform-object-actions.test.ts'],
+      'packages/plugins/*/src/**/*.object.ts': ['packages/lint/src/platform-object-actions.test.ts'],
+      'packages/services/*/src/**/*.object.ts': ['packages/lint/src/platform-object-actions.test.ts'],
     },
   },
   '@objectstack/cloud-connection': {
@@ -1416,6 +1438,12 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // print-service-render.dogfood.test.ts runs only where the Console bundle is built.
       'packages/console/dist/index.html',
       'packages/services/service-realtime/src/**',
+      'packages/services/service-cache/src/**',
+      'packages/services/service-i18n/src/**',
+      'packages/services/service-job/src/**',
+      'packages/services/service-package/src/**',
+      'packages/services/service-queue/src/**',
+      'packages/services/service-settings/src/**',
       // The three ledgers test/route-ledger-live-mount-parity.dogfood.test.ts
       // IMPORTS, which no read named and nothing declared until #10452 taught
       // this gate specifiers. That test mounts the live app and asserts every
@@ -1609,6 +1637,7 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'skills/objectstack-automation/SKILL.md',
       'packages/types/src/data-error-classification.ts',
       'packages/core/src/utils/import-runner.ts',
+      'packages/core/src/utils/import-documents.ts',
       'examples/app-crm/src/objects/index.ts',
       'examples/app-crm/src/forms/lead.form.ts',
       'content/**',

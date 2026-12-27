@@ -55,12 +55,23 @@
  * `DROP INDEX IF EXISTS` nor `CREATE INDEX IF NOT EXISTS`, so there every drop
  * is guarded by a catalog read, the verdict is a read-back, and the builder is
  * handed the dialect so it can emit MySQL's own statement.
+ *
+ * MariaDB has no functional key parts at any version, so nothing can be replaced
+ * there: {@link ensureMariaDbEmptyKeyGuard} adds a second unique key beside the
+ * declared one instead (#43181).
  */
 
 import { isUniqueViolationError, operatorFacingErrorText } from '@objectstack/types';
 
 import { driverCanRunSql, resolveDriverClientName, resolveDriverExec } from './driver-exec.js';
-import { SEAM_NO_ANSWER_DETAIL, catalogFamilyOf, isResultSet, normalizeRows } from './read-probe.js';
+import {
+    SEAM_NO_ANSWER_DETAIL,
+    catalogFamilyOf,
+    isResultSet,
+    normalizeRows,
+    readColumnPresence,
+    readIndexPresence,
+} from './read-probe.js';
 
 /**
  * Raw-SQL seam. The surface is resolved by `./driver-exec.ts`: `execute()`
@@ -557,12 +568,25 @@ async function readPostgresIndexDefinition(
 }
 
 /**
+ * [#43198] Apply `respell` to a statement outside its string literals. A literal
+ * is part of the key it stands in, so its letters and spaces are kept as they
+ * are; `respell` sees `'<number>'` in its place. `undefined` when the quotes do
+ * not pair up.
+ */
+function respellOutsideLiterals(text: string, respell: (masked: string) => string): string | undefined {
+    const literals: string[] = [];
+    const masked = text.replace(/'(?:[^']|'')*'/g, (literal) => `'${literals.push(literal) - 1}'`);
+    if (masked.replace(/'\d+'/g, '').includes("'")) return undefined;
+    return respell(masked).replace(/'(\d+)'/g, (_masked, at: string) => literals[Number(at)]!);
+}
+
+/**
  * [#42845] One spelling for the two texts of a PostgreSQL index definition: the
  * `CREATE [UNIQUE] INDEX` a caller builds, and what `pg_get_indexdef` prints for
  * the index it built. PostgreSQL adds casts (`''::character varying`), wraps the
  * predicate in parentheses, and names the schema and the access method; those
- * are removed here, nothing else is. The table is not compared: the caller reads
- * the index off the table it asked about.
+ * are removed here, nothing else is, and nothing inside a string literal. The
+ * table is not compared: the caller reads the index off the table it asked about.
  *
  * `undefined` for a text this does not recognise, and for any access method but
  * btree, which is the only one these migrations build. ⛔ Never widen it to make
@@ -572,18 +596,20 @@ async function readPostgresIndexDefinition(
 export function comparablePostgresIndexKey(sql: string): string | undefined {
     const parsed = /^\s*CREATE (UNIQUE )?INDEX .*? ON .*?(?: USING (\w+))? ?(\(.*)$/s.exec(sql);
     if (!parsed || (parsed[2] ?? 'btree') !== 'btree') return undefined;
-    const key = parsed[3]!
-        .replace(/"/g, '')
-        // A cast. PostgreSQL prints type names in lowercase and keywords in
-        // uppercase, so `''::character varying IS NULL` loses only the type.
-        .replace(/::[a-z_]+(?: [a-z_]+)*(?:\(\d+(?:, ?\d+)*\))?/g, '')
-        // `(state)::text` leaves `(state)`: one bare name in its own parentheses,
-        // where no function name precedes them.
-        .replace(/(^|[\s(,])\((\w+)\)(?=[ =)])/g, '$1$2')
-        .replace(/ WHERE \((.*)\)$/s, ' WHERE $1')
-        .replace(/\s+/g, ' ')
-        .trim();
-    return `${parsed[1] ? 'unique ' : ''}${key}`;
+    const key = respellOutsideLiterals(parsed[3]!, (masked) =>
+        masked
+            .replace(/"/g, '')
+            // A cast. PostgreSQL prints type names in lowercase and keywords in
+            // uppercase, so `''::character varying IS NULL` loses only the type.
+            .replace(/::[a-z_]+(?: [a-z_]+)*(?:\(\d+(?:, ?\d+)*\))?/g, '')
+            // `(state)::text` leaves `(state)`: one bare name in its own parentheses,
+            // where no function name precedes them.
+            .replace(/(^|[\s(,])\((\w+)\)(?=[ =)])/g, '$1$2')
+            .replace(/ WHERE \((.*)\)$/s, ' WHERE $1')
+            .replace(/\s+/g, ' ')
+            .trim(),
+    );
+    return key === undefined ? undefined : `${parsed[1] ? 'unique ' : ''}${key}`;
 }
 
 /** What {@link readIndexStanding} found under an index name. */
@@ -977,22 +1003,43 @@ export function reportRetiredShadowColumn(
     );
 }
 
+/** What `SELECT VERSION()` answers, or `''` when it cannot be read. */
+async function readMysqlVersion(exec: IndexExec): Promise<string> {
+    try {
+        const row = normalizeRows(await exec('SELECT VERSION() AS version'))[0];
+        return String(row?.version ?? row?.VERSION ?? '');
+    } catch {
+        return '';
+    }
+}
+
+/** MariaDB before 10.3 has no `INVISIBLE` column. A version that cannot be parsed is taken as newer. */
+function isMariaDbWithoutInvisibleColumns(version: string): boolean {
+    const parsed = /(\d+)\.(\d+)\.\d+-mariadb/i.exec(version);
+    return parsed !== null && Number(parsed[1]) * 100 + Number(parsed[2]) < 1003;
+}
+
 /**
  * [#43078] Why this MySQL-family server cannot build an index over a functional
  * key part, or `undefined` when nothing says it cannot. Read from the version:
  * MariaDB has no functional key parts at any version, MySQL has them since
  * 8.0.13. A version that cannot be read or parsed is no obstacle: the build is
  * tried, and the server's own refusal answers.
+ *
+ * [#43198] TiDB answers as an old MySQL (`8.0.11-TiDB-v7.5.0`) and is named for
+ * what it is. By its documentation it takes only listed functions in an
+ * expression index, and the digest's `SHA2` and `UNHEX` are not among them,
+ * unless its `allow-expression-index` setting is on. Not run on a TiDB.
  */
 export async function readFunctionalKeyObstacle(exec: IndexExec): Promise<string | undefined> {
-    let version: string;
-    try {
-        const row = normalizeRows(await exec('SELECT VERSION() AS version'))[0];
-        version = String(row?.version ?? row?.VERSION ?? '');
-    } catch {
-        return undefined;
+    const version = await readMysqlVersion(exec);
+    if (/mariadb/i.test(version)) {
+        const invisible = isMariaDbWithoutInvisibleColumns(version) ? ', and no INVISIBLE columns before 10.3' : '';
+        return `the server is MariaDB (${version}), which has no functional key parts${invisible}`;
     }
-    if (/mariadb/i.test(version)) return `the server is MariaDB (${version}), which has no functional key parts`;
+    if (/tidb/i.test(version)) {
+        return `the server is TiDB (${version}), which does not allow this index's functions in an index by default`;
+    }
     const parsed = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
     if (!parsed) return undefined;
     const [major, minor, patch] = parsed.slice(1).map(Number) as [number, number, number];
@@ -1006,18 +1053,22 @@ export async function readFunctionalKeyObstacle(exec: IndexExec): Promise<string
  * expression lower-cased, without spaces after commas, and its string literals
  * as `_utf8mb4\'…\'`. `undefined` for a statement that keys anything else.
  *
- * ⛔ Equal must mean the same key. What is dropped is letter case, spaces, the
- * charset introducer and the backslash before a quote; the only literal these
- * statements carry is `''`. A server that spells it another way compares
- * unequal, and then only pays for the probe.
+ * ⛔ Equal must mean the same key. What is dropped is the backslash before a
+ * quote and, outside string literals, letter case, spaces and the charset
+ * introducer. A literal that itself holds a backslash or an escaped quote is not
+ * read (`undefined`). A server that spells it another way compares unequal, and
+ * then only pays for the probe.
  */
 function comparableMysqlIndexKey(text: string): string | undefined {
     const key = /^(?:CREATE UNIQUE INDEX `[^`]+` ON `[^`]+`|UNIQUE) (\(\(.*\)\))$/s.exec(text)?.[1];
-    return key
-        ?.replace(/\\'/g, "'")
-        .replace(/_\w+(?=')/g, '')
-        .replace(/\s+/g, '')
-        .toLowerCase();
+    const unescaped = key?.replace(/\\'/g, "'");
+    if (unescaped === undefined || unescaped.includes('\\')) return undefined;
+    return respellOutsideLiterals(unescaped, (masked) =>
+        masked
+            .replace(/_\w+(?=')/g, '')
+            .replace(/\s+/g, '')
+            .toLowerCase(),
+    );
 }
 
 /**
@@ -1120,4 +1171,113 @@ async function probeThenReplaceIndexMysql(
     const retired =
         current.shape?.soleColumn !== undefined ? await retireMysqlShadowColumn(exec, table, current.shape.soleColumn) : undefined;
     return retired ? { status: 'created', retiredShadowColumn: retired } : { status: 'created' };
+}
+
+/**
+ * [#43181] A second unique key for the rows whose nullable key column is empty,
+ * on MariaDB, where the declared key cannot be tightened in place.
+ *
+ * The declared key stays: MariaDB keys its columns directly, so it goes on
+ * enforcing every row that has a value in {@link emptyColumn}. It was measured
+ * (10.11.14) that replacing it with the folded key makes `os migrate plan`
+ * report a destructive `recreate_index` on the declared name, so the guard has
+ * a name of its own.
+ */
+export interface MariaDbEmptyKeyGuard {
+    table: string;
+    /** The guard's own name, at most 58 characters: its carrier column is this plus `__hash`. */
+    indexName: string;
+    /** The nullable key column. The guard covers the rows where it `IS NULL`. */
+    emptyColumn: string;
+    /** The rest of the declared key, in key order. */
+    keyColumns: readonly string[];
+}
+
+/** An index as `os migrate plan` describes it. */
+export interface RuntimeIndexForm {
+    index: string;
+    keyParts: string[];
+    rowScope: string | null;
+}
+
+/** The guard's row subset. */
+export function mariaDbEmptyKeyGuardRowScope(guard: MariaDbEmptyKeyGuard): string {
+    return `${guard.emptyColumn} IS NULL`;
+}
+
+/**
+ * The guard's one `ALTER TABLE`, in the shape of the package-less guards'
+ * MariaDB form (`activation-ledger-packageless-index.ts`): an INVISIBLE
+ * generated column holding the driver's hash-shadow digest on the covered rows
+ * and NULL on the others, which a UNIQUE key exempts, and the key over it. The
+ * carrier's name and expression are what `driver-sql` reads as a partial unique
+ * (`parseHashShadowRowScope`), so the drift differ leaves both alone.
+ */
+export function buildMariaDbEmptyKeyGuardSql(guard: MariaDbEmptyKeyGuard): string {
+    const digest = `UNHEX(SHA2(CONCAT(${guard.keyColumns.map(quoteMysqlIdentifier).join(', 0x1f, ')}), 256))`;
+    const carrier = quoteMysqlIdentifier(guard.indexName + HASH_SHADOW_SUFFIX);
+    return (
+        `ALTER TABLE ${quoteMysqlIdentifier(guard.table)} ADD COLUMN ${carrier} VARBINARY(32) ` +
+        `GENERATED ALWAYS AS (CASE WHEN ${quoteMysqlIdentifier(guard.emptyColumn)} IS NULL THEN ${digest} END) ` +
+        `VIRTUAL INVISIBLE, ADD UNIQUE KEY ${quoteMysqlIdentifier(guard.indexName)} (${carrier})`
+    );
+}
+
+/** The key alone, over a carrier column that stands without it (a key dropped by hand). */
+export function buildMariaDbEmptyKeyGuardKeySql(guard: MariaDbEmptyKeyGuard): string {
+    return (
+        `ALTER TABLE ${quoteMysqlIdentifier(guard.table)} ADD UNIQUE KEY ${quoteMysqlIdentifier(guard.indexName)} ` +
+        `(${quoteMysqlIdentifier(guard.indexName + HASH_SHADOW_SUFFIX)})`
+    );
+}
+
+/** Is this seam a MariaDB that can hold the guard (10.3 or later)? An unreadable version is not. */
+export async function takesMariaDbEmptyKeyGuard(exec: IndexExec, client?: string): Promise<boolean> {
+    if (catalogFamilyOf(client) !== 'mysql') return false;
+    const version = await readMysqlVersion(exec);
+    return /mariadb/i.test(version) && !isMariaDbWithoutInvisibleColumns(version);
+}
+
+/**
+ * Build the guard where it does not stand. Never throws, never drops anything
+ * and never touches a row.
+ *
+ * The catalog is read before any DDL and colliding rows are counted before the
+ * build, because the driver logs every statement the server refuses at `error`.
+ * `duplicateSql` is the owning migration's own listing, so the count, the report
+ * and `os migrate duplicates` name the same rows. A build refused because
+ * another process built the guard in between reads as `'created'`.
+ */
+export async function ensureMariaDbEmptyKeyGuard(
+    exec: IndexExec,
+    guard: MariaDbEmptyKeyGuard,
+    { client, duplicateSql }: { client?: string; duplicateSql: string },
+): Promise<{ status: PartialIndexStatus; detail?: string; duplicates?: string }> {
+    const stands = async () =>
+        (await readIndexPresence(exec, { table: guard.table, index: guard.indexName, client })) === 'present';
+    if (await stands()) return { status: 'created' };
+
+    const blocking = await countDuplicateKeys(exec, duplicateSql);
+    if (blocking !== undefined && blocking.keys > 0) {
+        return {
+            status: 'conflict',
+            detail: 'the colliding rows were read before the build, so the build was not attempted',
+            duplicates: describeDuplicateKeys(blocking),
+        };
+    }
+
+    const carrier = await readColumnPresence(exec, {
+        table: guard.table,
+        column: guard.indexName + HASH_SHADOW_SUFFIX,
+        client,
+    });
+    try {
+        await exec(carrier === 'present' ? buildMariaDbEmptyKeyGuardKeySql(guard) : buildMariaDbEmptyKeyGuardSql(guard));
+        return { status: 'created' };
+    } catch (err: unknown) {
+        if (await stands()) return { status: 'created' };
+        const status = classifyIndexFailure(err);
+        const duplicates = status === 'conflict' ? describeDuplicateKeys(await countDuplicateKeys(exec, duplicateSql)) : '';
+        return { status, detail: operatorFacingErrorText(err), duplicates };
+    }
 }

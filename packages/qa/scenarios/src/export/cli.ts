@@ -14,8 +14,10 @@
  *                        where a `generic` card is refused (`libraryOf`)
  *   --work DIR           read the projects here, not at each record's `evidenceDir`
  *                        (both directories are redacted to `$WORK` in the output)
- *   --no-screenshots     export without screenshots (no app is booted); an app
- *                        whose previous export had screenshots is kept as it was
+ *   --no-screenshots     boot no app and start no browser: nothing is newly
+ *                        exported (the screens a person uses are checked in
+ *                        that browser), and an app whose previous export had
+ *                        screenshots is kept as it was
  *
  * A runs directory with no scenario record, over an index that lists apps,
  * exits non-zero and touches nothing (a wrong `--runs`, never "every app gone").
@@ -43,6 +45,7 @@ import type { Recording } from '../runner/driver.js';
 import { bootDev } from '../runner/project.js';
 import { asksForCheck, mainCheck, type CheckCliDeps } from './check-cli.js';
 import { exportGallery, type ExportSummary } from './exporter.js';
+import { screensText } from './screen-checks.js';
 import { captureScreenshots, playwrightBrowser, type CaptureScreenshots } from './screenshots.js';
 
 export interface ExportCliArgs {
@@ -80,7 +83,7 @@ export function parseExportArgs(argv: readonly string[]): ExportCliArgs {
 /** The summary, one line per app, as the CLI prints it. */
 export function renderSummary(s: ExportSummary): string[] {
   const lines: string[] = [];
-  for (const e of s.exported) lines.push(`exported ${e.id} · ${e.screenshots.length} screenshot(s)${e.skippedShots.map((k) => ` · no ${k.kind}: ${k.reason}`).join('')}`);
+  for (const e of s.exported) lines.push(`exported ${e.id} · ${e.screenshots.length} screenshot(s) · ${screensText(e.screens)}${e.skippedShots.map((k) => ` · no ${k.kind}: ${k.reason}`).join('')}`);
   for (const r of s.refused) lines.push(`refused  ${r.id} · ${r.reasons.join(' · ')}`);
   for (const r of s.removed) lines.push(`removed  ${r.id} · ${r.why}`);
   for (const k of s.kept) lines.push(`kept     ${k.id} · ${k.why}`);

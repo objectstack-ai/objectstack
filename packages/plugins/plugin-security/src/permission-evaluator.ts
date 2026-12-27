@@ -359,6 +359,50 @@ export class PermissionEvaluator {
 
 
   /**
+   * [ADR-0148 D2] Does `allowDeleteOwn` itself let the holder of
+   * `permissionSets` delete a record of the object they OWN?
+   *
+   * Apart from {@link checkObjectPermission} on purpose. That method answers
+   * whether the caller may delete the object's records, and for a holder of
+   * this key alone the answer stays `false`: the key says nothing until the
+   * record and its owner are known. Its one reader is the by-id delete
+   * (`own-delete-admission.ts`), which reads the stored owner before it admits
+   * anything on this answer.
+   *
+   * Read from the key alone, never from the `allowDelete` or Modify All that
+   * imply it in the spec fold: a caller holding one of those is admitted by it,
+   * for every record, and none of this rule's own terms may reach them. Read
+   * from an object's own entry alone, never from `'*'`: the parse refuses the
+   * key there, so one a stored set carries grants nothing. Bounded by the read
+   * the object grants, as edit and delete are.
+   */
+  grantsOwnDelete(
+    objectName: string,
+    permissionSets: PermissionSet[],
+    opts: { isPrivate?: boolean } = {},
+  ): boolean {
+    if (objectName === '*') return false;
+    return permissionSets.some((ps) => ps.objects?.[objectName]?.allowDeleteOwn === true)
+      && this.checkObjectPermission('find', objectName, permissionSets, opts);
+  }
+
+  /**
+   * [ADR-0090 Addendum] Do `permissionSets` state the grant of `operation`, a
+   * write, on the object? Unlike {@link checkObjectPermission} it does not ask
+   * for the read an edit or a delete also needs: that half may come from a set
+   * the caller holds elsewhere. Modify All states every write it implies.
+   */
+  statesWriteGrant(
+    operation: 'update' | 'delete' | 'transfer' | 'purge',
+    objectName: string,
+    permissionSets: PermissionSet[],
+    opts: { isPrivate?: boolean } = {},
+  ): boolean {
+    const merged = mergeResolvedObjectPermissions(objectName, permissionSets, opts.isPrivate ?? false);
+    return merged !== undefined && objectPermissionGrants({ ...merged, allowRead: true }, OPERATION_TO_PERMISSION[operation]!);
+  }
+
+  /**
    * [#40216] Does a set the caller holds grant `transfer` on its own
    * (`allowTransfer`), apart from the transfer `modifyAllRecords` implies?
    * Asked where a Modify All holder writes a row record access alone admitted

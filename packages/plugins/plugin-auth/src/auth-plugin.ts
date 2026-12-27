@@ -14,6 +14,7 @@ import {
   AUTHZ_STORE_UNAVAILABLE_MESSAGE,
   AUTHZ_STORE_UNAVAILABLE_STATUS,
   publicOriginService,
+  runAfterBoot,
   type RequestAuthService,
 } from '@objectstack/core';
 import { registerAuthBaseUrl } from './auth-public-origin.js';
@@ -112,6 +113,7 @@ import {
   refreshAllMappingMatches,
   registerIdpGroupMappingMatchTrigger,
 } from './idp-group-mapping-match.js';
+import { nameProjectedPermissionSets } from './scim-group-projection.js';
 import { registerServiceAccountOwnerLeavesTrigger } from './service-account-owner-leaves.js';
 import { runOneTimeServiceAccountTimedBanHeal } from './service-account-timed-ban-heal.js';
 import { runOneTimeDisabledOwnerSweep } from './service-account-disabled-owner-sweep.js';
@@ -732,12 +734,11 @@ export class AuthPlugin implements Plugin {
    * `start()` registers `kernel:ready` hooks that reach
    * {@link ensureAuthSettingsBound} → {@link bindAuthSettings}, which resolves
    * the `settings` service and reads `getNamespace('auth')`.
-   * `SettingsServicePlugin` binds its data engine from ITS `kernel:ready`
-   * hook, registered in ITS `start()`, so the plugin that starts first
-   * registers the earlier hook and the earlier hook runs first. Start order is
-   * the topological order over these declarations (`resolvePluginOrder`, used
-   * for BOTH phases in `ObjectKernel.bootstrap`), so declaring the edge is
-   * what puts the bind ahead of the read.
+   * `SettingsServicePlugin` lets reads through to its data engine from ITS
+   * `start()`, ahead of every hook (writes open in its `kernel:ready` hook).
+   * Start order is the topological order over these declarations
+   * (`resolvePluginOrder`, used for BOTH phases in `ObjectKernel.bootstrap`),
+   * so declaring the edge is what puts the bind ahead of the read.
    *
    * Without it the order was WRONG on the shipped composition, not merely
    * incidental: `os serve` does `kernel.use(new AuthPlugin(...))` before the
@@ -1492,8 +1493,9 @@ export class AuthPlugin implements Plugin {
     // is not a bare host name may still hold one; it is not rewritten, and it
     // names no domain to the account rule or SCIM adoption. Said once per
     // boot, per provider, naming the entry and the fix
-    // (`sso-stored-domain-entries.ts`). Reads only; never throws into boot.
-    ctx.hook('kernel:ready', async () => {
+    // (`sso-stored-domain-entries.ts`). Reads only, so it waits for the boot to
+    // end instead of the other way round.
+    runAfterBoot(ctx, 'auth: SSO provider domain report', async () => {
       let ql: IDataEngine | undefined;
       try { ql = ctx.getService<IDataEngine>('objectql'); } catch { ql = undefined; }
       if (!ql) {
@@ -1540,8 +1542,8 @@ export class AuthPlugin implements Plugin {
     // API-key lifecycle policy — ONCE, in an internal settings record, so the anchor
     // survives restarts and every node reads the same instant (⛔ never the
     // process start). On `kernel:bootstrapped`, strictly after every
-    // `kernel:ready` handler, because the settings engine binds from one of
-    // them and a write inside that window is refused
+    // `kernel:ready` handler, because settings writes open in one of them and a
+    // write before that is refused
     // (`SETTINGS_ENGINE_NOT_BOUND`). Registered independently of
     // `registerRoutes`: the policy is judged wherever keys are admitted.
     ctx.hook('kernel:bootstrapped', async () => {
@@ -2188,14 +2190,14 @@ export class AuthPlugin implements Plugin {
       let backfillDecided = false;
       // [#22257] Armed by this pass's own `kernel:ready` hook below; every
       // trigger before it is a no-op. The pass's policy is a SETTING, and the
-      // settings data engine binds in `SettingsServicePlugin`'s `kernel:ready`
-      // hook. The `optionalDependencies` edge orders that hook ahead of this
-      // plugin's hooks, and orders nothing else: an event fired during Phase 2
-      // reaches this pass before the bind. `app:seeded` is one —
-      // `AppPlugin.start()` emits it when its inline seed lands, after this
-      // plugin started — and on a seeded boot it bound the `auth` namespace
-      // from the manifest defaults (the `Pre-bind READ` warning), so the
-      // one-time pass could decide under a policy the deployment never chose.
+      // settings data engine used to bind in `SettingsServicePlugin`'s
+      // `kernel:ready` hook, so an event fired during Phase 2 reached this pass
+      // before the bind. `app:seeded` is one — `AppPlugin.start()` emits it when
+      // its inline seed lands, after this plugin started — and on a seeded boot
+      // it bound the `auth` namespace from the manifest defaults (the `Pre-bind
+      // READ` warning), so the one-time pass could decide under a policy the
+      // deployment never chose. Reads now reach the engine from that plugin's `start()`,
+      // which the `optionalDependencies` edge puts ahead of this one's.
       // A pre-ready trigger loses nothing: the `kernel:ready` pass is still
       // ahead, and it scans every row such a trigger was about.
       let backfillArmed = false;
@@ -2563,6 +2565,18 @@ export class AuthPlugin implements Plugin {
               + 'saved before match_status existed may read empty, and one whose group moved below the engine may '
               + 'read stale (it never changes a grant). Each heals on the next write to a group or mapping of its '
               + 'connection, or at the next boot once the cause is fixed.',
+            e instanceof Error ? e : undefined,
+          );
+        }
+        // A SCIM projection record names the permission set it stands for. One
+        // written before #43518 holds its group mapping's id, renamed here.
+        try {
+          await nameProjectedPermissionSets(engine);
+        } catch (e) {
+          ctx.logger.error(
+            '[auth] naming the permission set in SCIM projection records that still hold a group mapping id FAILED at '
+              + 'boot, so those records show the id (it never changes a grant). Each heals on the next push of its '
+              + 'group, or at the next boot once the cause is fixed.',
             e instanceof Error ? e : undefined,
           );
         }
@@ -4171,6 +4185,7 @@ export class AuthPlugin implements Plugin {
       },
       getMetadata: () => optional<CalendarFeedMetadata>('metadata'),
       getSettings: () => optional<CalendarFeedSettings>('settings'),
+      getI18n: () => optional<unknown>('i18n'),
       // [ADR-0043, URL clause as amended] The link is built under the
       // deployment's ONE public origin, read per request from the kernel's
       // resolver: a configured, non-loopback `baseUrl` is a registrant there
@@ -6327,7 +6342,6 @@ export class AuthPlugin implements Plugin {
             {
               getApi: () => manager.getApi(),
               getAuthContext: () => manager.getAuthContext(),
-              getDataEngine: () => manager.getDataEngine(),
               handleVendorRequest: handleWithTransportOf(c),
             },
             basePath,

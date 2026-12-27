@@ -5,10 +5,12 @@
  *
  * An app author writes a public form's `sharing.publicLink` as `/forms/<slug>`,
  * and the Console serves that form at `/_console/f/<slug>`. The console static
- * plugin now answers the authored path with a 302 to the page, but only when
- * the anonymous form door (`GET /api/v1/forms/:slug`, `@objectstack/rest`)
- * serves the slug to the same request. Every other request keeps the answer it
- * got before: the transport's unmatched-request 404.
+ * plugin answers the authored path with a 302 to the page. It asks the
+ * anonymous form door (`GET /api/v1/forms/:slug`, `@objectstack/rest`) first,
+ * for its `429`, which is passed on. A slug the door does not serve goes to the
+ * page too, which tells the visitor so in their language, unless the rest of
+ * the chain serves the path. Every other request keeps the answer it got
+ * without the plugin: the transport's unmatched-request 404.
  *
  * These run the REAL plugin on a REAL Hono app (the `HonoHttpServer` production
  * resolves as `http.server`, with its not-found seam installed), with a stub
@@ -67,6 +69,8 @@ async function mount(opts: {
   console: boolean;
   dist?: string;
   door?: (slug: string) => DoorAnswer;
+  /** Mounts the app's own routes, after the console plugin. */
+  own?: (app: any) => void;
 }): Promise<App> {
   const server = new HonoHttpServer(0);
   server.installNotFoundSeam();
@@ -99,6 +103,7 @@ async function mount(opts: {
     await plugin.start({ getServiceAsync: async () => server, logger: { warn: () => {} } });
   }
   const app = server.getRawApp();
+  opts.own?.(app);
   return {
     request: async (p: string, init?: RequestInit) => app.request(`${ORIGIN}${p}`, init),
     doorCalls,
@@ -258,37 +263,52 @@ describe('GET /forms/:slug — the request\'s query string travels to the page',
     expect((await app.request(`/forms/${OPEN}?a=1#frag`)).headers.get('location')).toBe(`/_console/f/${OPEN}?a=1`);
   });
 
-  it('a slug the door does not serve keeps the same 404 with a query, byte for byte', async () => {
-    const { answer, before } = await withAndWithout('/forms/unknown-slug?prefill_source=website');
-    expect(before.status).toBe(404);
-    expect(answer).toEqual(before);
+  it('a slug the door does not serve carries it too', async () => {
+    const app = await mount({ console: true });
+    const res = await app.request('/forms/unknown-slug?prefill_source=website');
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/_console/f/unknown-slug?prefill_source=website');
+  });
+});
+
+describe('GET /forms/:slug — a slug the door does not serve goes to the page that says so', () => {
+  for (const [label, doorAnswer] of [
+    ['the door answers not-found', 'not-found'],
+    ['the door answers 500', 'fail'],
+    ['the door throws', 'throw'],
+  ] as const) {
+    it(`${label}: the redirect a served slug gets, not the JSON 404`, async () => {
+      const { answer, before, doorCalls } = await withAndWithout(`/forms/${OPEN}`, undefined, () => doorAnswer);
+      // Without the plugin the visitor's whole page is this body.
+      expect(before.status).toBe(404);
+      expect(JSON.parse(before.body)).toEqual({
+        success: false,
+        error: { code: 'ENDPOINT_NOT_FOUND', message: 'Not found' },
+      });
+      expect(answer).toEqual({ status: 302, body: '', location: `/_console/f/${OPEN}` });
+      expect(doorCalls.map((d) => d.slug)).toEqual([OPEN]);
+    });
+  }
+
+  it('HEAD redirects too', async () => {
+    const app = await mount({ console: true });
+    const res = await app.request('/forms/unknown-slug', { method: 'HEAD' });
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/_console/f/unknown-slug');
+  });
+
+  it('an app that serves the path itself keeps it', async () => {
+    const app = await mount({
+      console: true,
+      own: (raw) => raw.get('/forms/price-list', (c: any) => c.text('the app\'s own page')),
+    });
+    const res = await app.request('/forms/price-list');
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('the app\'s own page');
   });
 });
 
 describe('GET /forms/:slug — every other request keeps the answer it got before', () => {
-  it('a slug the door does not serve: the same 404, byte for byte', async () => {
-    const { answer, before, doorCalls } = await withAndWithout('/forms/unknown-slug');
-    expect(before.status).toBe(404);
-    expect(JSON.parse(before.body)).toEqual({
-      success: false,
-      error: { code: 'ENDPOINT_NOT_FOUND', message: 'Not found' },
-    });
-    expect(answer).toEqual(before);
-    expect(doorCalls.map((d) => d.slug)).toEqual(['unknown-slug']);
-  });
-
-  it('a door that answers 500: the same 404, not a redirect', async () => {
-    const { answer, before } = await withAndWithout(`/forms/${OPEN}`, undefined, () => 'fail');
-    expect(before.status).toBe(404);
-    expect(answer).toEqual(before);
-  });
-
-  it('a door that throws: the same 404, not a redirect', async () => {
-    const { answer, before } = await withAndWithout(`/forms/${OPEN}`, undefined, () => 'throw');
-    expect(before.status).toBe(404);
-    expect(answer).toEqual(before);
-  });
-
   for (const [label, p, init] of [
     ['a POST to an open slug (still 404, not 405)', `/forms/${OPEN}`, { method: 'POST' }],
     ['a trailing slash', `/forms/${OPEN}/`, undefined],

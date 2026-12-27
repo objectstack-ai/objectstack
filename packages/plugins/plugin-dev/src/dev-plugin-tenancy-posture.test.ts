@@ -177,24 +177,15 @@ describe('#5262 — DevPlugin loads the multi-org runtime from OS_TENANCY_POSTUR
     expect(run.attemptedOrganizationsLoad).toBe(true);
   });
 
-  it('`group` requests the runtime too — gating on the legacy boolean let it skip', async () => {
-    // Worth its own case: `OS_TENANCY_POSTURE=group` has NO legacy-boolean
-    // spelling at all, so under the bug a group deployment could never load the
-    // package by any configuration — it silently degraded to unwalled
-    // single-org, the exact ADR-0049 class the D5 guard exists to close.
-    const run = await initUnder({ posture: 'group' });
-    expect(run.attemptedOrganizationsLoad).toBe(true);
-  });
-
   it('names the POSTURE that was requested, not one knob’s spelling of it', async () => {
     // The old text asserted `OS_MULTI_ORG_ENABLED=true` at an operator who may
     // well have set only `OS_TENANCY_POSTURE` — sending them to check a
     // variable they never set. A diagnostic that misreports the operator's own
     // configuration costs every later investigation a lap (cf. cloud#1020's
     // banner).
-    const run = await initUnder({ posture: 'group' });
+    const run = await initUnder({ posture: 'isolated' });
     const warning = run.lines.find((l) => l.includes('@objectstack/organizations'));
-    expect(warning).toContain("posture 'group'");
+    expect(warning).toContain("posture 'isolated'");
     expect(warning).not.toContain('OS_MULTI_ORG_ENABLED=true');
   });
 

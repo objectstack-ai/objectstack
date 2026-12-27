@@ -250,6 +250,20 @@ describe.each(DOORS)('[#43144] a returned request closed by $door', ({ before, c
     expect(await memoOf(memo)).toMatchObject({ approval_status: 'approved', legal_status: 'approved', amount: 900 });
   });
 
+  it.each([['rejected'], ['recalled']])('puts the values back where the newer approval was %s, and leaves its status', async (status) => {
+    const { memo, old } = await sentBack();
+    await before(old);
+    const newer = await submit(memo, 900);
+    if (status === 'recalled') await svc.recall(newer.id, { actorId: 'owner' }, as('owner'));
+    else await svc.decide(newer.id, { decision: 'reject', actorId: 'ann', comment: 'read' }, as('ann'));
+    expect(await memoOf(memo)).toMatchObject({ approval_status: status, amount: 500 });
+
+    await close(old);
+
+    expect(await requestOf(old.id)).toMatchObject({ status: 'recalled' });
+    expect(await memoOf(memo)).toMatchObject({ approval_status: status, amount: 100 });
+  });
+
   it('puts the record back where no newer approval opened', async () => {
     const { memo, old } = await sentBack();
     await before(old);

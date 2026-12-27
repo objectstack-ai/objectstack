@@ -54,7 +54,7 @@ definition as code.
    `defineObjectExtension`, relabelling the owner's fields through
    `fieldPatches` (redeclared in `fields`, a field is taken over and cut off
    from the owner's upgrades). An installed package's object is extended from
-   its paired `.custom` package, each added field and validation rule ending in `__c`; a kernel object (scope `system`/`cloud`: `sys_user`) is not, `400` at `extend` on save, publish, restore and pair install: look it up from your object ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
+   its paired `.custom` package, added fields and validation rules ending in `__c`; a kernel object (scope `system`/`cloud`) is not at runtime, `400`, except `sys_user`/`sys_organization` from one package: look it up from your object ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
 
 ## Where to go
 
@@ -69,7 +69,7 @@ definition as code.
 | Record hooks: the sandboxed `body`, `ctx.api`, refusals, transactions | [data-hooks.md](./references/data-hooks.md) |
 | Permission sets, RLS, field permissions, `secret`, tenancy, ownership queues | [Security](./rules/security.md) |
 | Retention, append-only and audit objects, the save notice | [Lifecycle](./rules/lifecycle.md) |
-| Seed and demo data: `defineSeed()`, import modes, `externalId`, relationship references, CEL values | [seeds.md](./references/seeds.md) |
+| Seed/demo data: `defineSeed()` modes, `externalId`, references, CEL; import mappings (`defineMapping`) | [seeds.md](./references/seeds.md) |
 | External databases, federated objects | [Datasources](./rules/datasources.md) |
 
 ## Conditional Field Rules
@@ -127,8 +127,8 @@ TypeScript; **objectstack-formula**).
 - A yes/no flag is `{ type: 'boolean', defaultValue: false }`. `required` on
   it refuses only `null`, so it never means "must be checked": that is a
   `validations[]` rule.
-- A dynamic default (`defaultValue: 'current_user'`) resolves when
-  the record is SAVED with the field empty, not as a pre-filled form.
+- A dynamic default (`defaultValue: 'current_user'`) fills a field
+  SAVED empty on create.
 
 More: [Field Types](./rules/field-types.md#choosing-a-type).
 
@@ -156,8 +156,8 @@ uniqueness is a unique index with its scope
 
 ### Access depth (scope-depth) — the ERP "see my unit / my unit and below" axis
 
-On a `private` object a permission-set grant may carry `readScope` /
-`writeScope`: `own` (default) · `own_and_reports` · `unit` · `unit_and_below` ·
-`org`. The middle three need the paid
-`@objectstack/security-enterprise` plugin, **fail closed to `own`** without
-it, and need `requires: ['hierarchy-security']` on the stack.
+Set grants take `readScope` (`private` reads), `writeScope` (`private`,
+`public_read` writes; `public_read_write` deletes): `own` (default),
+`own_and_reports`, `unit`, `unit_and_below`, `org`. The middle three need
+paid `@objectstack/security-enterprise` (or **fail closed to `own`**)
+and stack `requires: ['hierarchy-security']`: [Security](./rules/security.md).

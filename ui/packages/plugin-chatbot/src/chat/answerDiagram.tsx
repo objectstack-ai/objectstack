@@ -342,7 +342,7 @@ export function AnswerDiagram({ code, isIncomplete }: CustomRendererProps) {
         data-answer-diagram-error=""
       >
         <p>{failedLabel}</p>
-        <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap font-mono">
+        <pre dir="ltr" className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap font-mono">
           <code>{code}</code>
         </pre>
       </div>
@@ -414,7 +414,7 @@ export function AnswerDiagram({ code, isIncomplete }: CustomRendererProps) {
           </div>
           <Dialog onOpenChange={setOpen} open={open}>
             <DialogContent className="max-h-[90vh] w-[95vw] max-w-[95vw] overflow-auto sm:max-w-[95vw]">
-              <div className="flex items-center justify-between gap-2 pr-8">
+              <div className="flex items-center justify-between gap-2 pe-8">
                 <DialogTitle className="font-medium text-sm">{name}</DialogTitle>
                 <div className="flex items-center gap-1">
                   {directionToggle(true)}

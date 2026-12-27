@@ -229,7 +229,13 @@ user runs, so a key added later is covered without being listed. What the
 sweep leaves: the session token (`auth-session-token`, which the auth client
 manages itself), the session-user pointer
 (`auth-session-user-id`), the theme (`vite-ui-theme`) and the sign-in page
-language (`objectui-locale`, `objectui-locale-seed`). It also leaves the list
+language (`objectui-locale`, `objectui-locale-seed`). It leaves the tab's two
+notes for a round trip through the identity provider, which comes back signed
+out: that the sign-out left through the provider's logout
+(`objectui:auth:signed-out-via-provider`: a time, the sign-in page's path and
+`returnTo`), and that the Console has already asked the provider for its
+sign-in form after it refused an account
+(`objectstack.directSignIn.promptLogin`: `1`). It also leaves the list
 layout this browser keeps for its reader, so the same person signing back in
 finds their lists as they left them: column widths, row height and tab order
 (`list-layout:…`, written by `@object-ui/app-shell`) and the grid's own column

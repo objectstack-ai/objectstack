@@ -1,27 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-// [#25467 E0] Part of the module preamble of `protocol.ts`, moved here verbatim: the ETag
-// hash, the two version-token error classes, and the canonical version and audit instants.
+// [#25467 E0] Part of the module preamble of `protocol.ts`, moved here verbatim: the two
+// version-token error classes, and the canonical version and audit instants. (The ETag hash that
+// came with them is gone: the cached item read uses `representationEtag`, #43686.)
 //
 // A MOVE, not a redesign: every declaration below is byte-identical to the text that stood
 // above `ObjectStackProtocolImplementation`; only the imports and the export list at the foot
 // are new. `protocol.ts` re-exports what it exported. One docblock has changed since the move,
 // `ConcurrentUpdateError`'s: on a row the caller does not read (see `assertVersionOf`), and on the
 // compare being atomic (#42745).
-
-/**
- * Simple hash function for ETag generation (browser-compatible)
- * Uses a basic hash algorithm instead of crypto.createHash
- */
-function simpleHash(str: string): string {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-        const char = str.charCodeAt(i);
-        hash = ((hash << 5) - hash) + char;
-        hash = hash & hash; // Convert to 32bit integer
-    }
-    return Math.abs(hash).toString(16);
-}
 
 /**
  * Thrown by `updateData` / `deleteData` when the caller supplies an
@@ -313,4 +300,4 @@ function isoFromValidDate(value: unknown): unknown {
 }
 
 // Shared with `protocol.ts` and the sibling preamble modules; module-private before the move.
-export { compareAuditInstants, isoFromValidDate, simpleHash };
+export { compareAuditInstants, isoFromValidDate };

@@ -30,6 +30,7 @@ export {
   OpsPosition,
   FieldOpsDelegatePosition,
   ClientLiaisonPosition,
+  PeopleAdminPosition,
   ClientPortalUserPosition,
   allPositions,
 } from './positions.js';
@@ -44,6 +45,8 @@ export {
   GuestPortalPermissionSet,
   FieldOpsDelegatePermissionSet,
   ClientLiaisonPermissionSet,
+  EmployeeNumberLockPermissionSet,
+  PeopleAdminPermissionSet,
   allPermissionSets,
 } from './permission-sets.js';
 

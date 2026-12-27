@@ -24,7 +24,7 @@ import { launcherTileColorClasses } from '../../home/launcherTile';
 import '@object-ui/components';
 import { ComponentRegistry } from '@object-ui/core';
 import { I18nProvider } from '@object-ui/i18n';
-import { SchemaRenderer, SchemaRendererContext } from '@object-ui/react';
+import { PreviewModeProvider, SchemaRenderer, SchemaRendererContext } from '@object-ui/react';
 import type { ChecklistBlockItem, DeclaredNode } from '@object-ui/types';
 import '../productBlocks';
 import { avatarStackCounts, firstLetterOf, tileGridColumnClasses, usageBarPercent } from '../productBlocks';
@@ -174,8 +174,8 @@ describe('stat with a quiet binding keeps its label and hint (objectstack#41762)
     expect(screen.getByText('Seats')).toBeInTheDocument();
     expect(screen.getByText('this month')).toBeInTheDocument();
     expect(screen.getByTestId('stat-value')).toContainElement(face);
-    expect(face.getAttribute('title')).toContain('503');
-    expect(face.querySelector('.sr-only')?.textContent).toContain('503');
+    expect(face.getAttribute('title')).toContain('can’t be reached right now');
+    expect(face.querySelector('.sr-only')?.textContent).toContain('can’t be reached right now');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -435,7 +435,6 @@ describe('tile-grid columns, letter fallback and empty slot', () => {
     renderBlock({ type: 'tile-grid', dataSource: BINDING, properties: { items: '${data.members}', empty: 'No apps yet' } });
     const panel = await screen.findByTestId('tile-grid-datasource-error');
     expect(panel.getAttribute('role')).toBe('alert');
-    expect(panel.textContent).toContain('items resolved to an object');
     expect(screen.queryByTestId('tile-grid-empty')).toBeNull();
   });
 });
@@ -476,7 +475,8 @@ describe('avatar-stack', () => {
 
   it('draws the binding\'s error face when items resolves to something other than a list', async () => {
     renderBlock({ type: 'avatar-stack', dataSource: BINDING, properties: { items: '${data.team.count}' } });
-    expect((await screen.findByTestId('avatar-stack-datasource-error')).textContent).toContain('items resolved to a number');
+    await screen.findByTestId('avatar-stack-datasource-error');
+    expect(screen.queryByTestId('avatar-stack-block')).toBeNull();
   });
 
   it('computes the drawn avatars and the count', () => {
@@ -523,5 +523,56 @@ describe('hero avatar', () => {
     expect(firstLetterOf('42 Ltd')).toBe('4');
     expect(firstLetterOf('张三科技')).toBe('张');
     expect(firstLetterOf('—')).toBe('?');
+  });
+});
+
+describe('a list block whose bound value is not a list (objectstack#45445)', () => {
+  const CASES = [
+    {
+      type: 'tile-grid',
+      properties: { items: '${data.members}' },
+      line: 'tile-grid: items resolved to an object, not a list of tiles.',
+    },
+    {
+      type: 'row-table',
+      properties: { rows: '${data.members}', columns: [{ path: 'name', label: 'Name' }] },
+      line: 'row-table: rows resolved to an object, not a list of rows.',
+    },
+    {
+      type: 'avatar-stack',
+      properties: { items: '${data.team.count}' },
+      line: 'avatar-stack: items resolved to a number, not a list of avatars.',
+    },
+  ];
+
+  async function drawPanel({ type, properties }: (typeof CASES)[number], designing: boolean) {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const apiFetch = vi.fn(async () => new Response(JSON.stringify(HOME), { status: 200 }));
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh-CN', detectBrowserLanguage: false }}>
+        <MemoryRouter>
+          <SchemaRendererContext.Provider value={{ dataSource: null, apiFetch }}>
+            <PreviewModeProvider value={designing}>
+              <SchemaRenderer schema={{ type, dataSource: BINDING, properties } as unknown as DeclaredNode} />
+            </PreviewModeProvider>
+          </SchemaRendererContext.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    const panel = await screen.findByTestId(`${type}-datasource-error`);
+    const warned = warn.mock.calls.map((call) => String(call[0]));
+    warn.mockRestore();
+    return { text: panel.textContent, warned };
+  }
+
+  it.each(CASES)('$type tells the person in the page\'s language, and the console carries the line', async (block) => {
+    const { text, warned } = await drawPanel(block, false);
+    expect(text).toBe('无法读取此组件的 API 数据源');
+    expect(warned.filter((said) => said.includes(block.line))).toHaveLength(1);
+  });
+
+  it.each(CASES)('$type draws the line after the sentence on a design surface', async (block) => {
+    const { text } = await drawPanel(block, true);
+    expect(text).toBe(`无法读取此组件的 API 数据源${block.line}`);
   });
 });

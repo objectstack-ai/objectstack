@@ -36,6 +36,18 @@
  *   multi-value field is stored as `null` by the write door; a row stored
  *   before that rule can still hold `[]`.) A structured-JSON field's `[]` is
  *   a legitimate document, not an emptied set, and is NOT empty here.
+ * - {@link isEmptyForRequired} also calls an `address` value empty when no part
+ *   of it is filled: `{}`, or an object whose every value {@link isMissing}
+ *   calls missing. Every part of the address contract is optional, so such a
+ *   value is well formed and says nothing. Any filled part makes the address
+ *   present, and so does an undeclared key that holds a value: that key is the
+ *   value-shape check's to refuse. Of the structured types only `address` is
+ *   read this way; an empty object in a `json` field is a document.
+ * - {@link missingRequiredParts}: the parts an `address` field's
+ *   `requiredParts` lists that the value leaves missing. It answers only for an
+ *   address with a filled part, since one with none is empty and
+ *   {@link isEmptyForRequired} decides whether the field may be. So an optional
+ *   address may stay empty, and one that is started must be finished.
  *
  * ⛔ What a door does with "missing" is the door's: the engine skips a
  * runtime-owned `autonumber`, the form door judges only the entries the visitor
@@ -55,10 +67,32 @@ export function isMissing(v: unknown): boolean {
 
 /**
  * Whether a value leaves a `required` field empty — {@link isMissing}, plus an
- * empty list on a field whose declared value is a set. Judged against the
+ * empty list on a field whose declared value is a set, plus an address with no
+ * filled part on an `address` field. Judged against the
  * field's DECLARATION (`type`, `multiple`), never against the value's shape.
  */
 export function isEmptyForRequired(def: ValueShapeFieldDef, value: unknown): boolean {
   if (isMissing(value)) return true;
+  if (def.type === 'address') return isAddressWithNoFilledPart(value);
   return isMultiValueField(def) && Array.isArray(value) && value.length === 0;
+}
+
+/**
+ * The parts `def.requiredParts` lists that `value` leaves missing, in the
+ * order they are listed. Empty for a field that lists none, for an address with
+ * no filled part ({@link isEmptyForRequired}'s question) and for a value that
+ * is no address at all (the value-shape check's).
+ */
+export function missingRequiredParts(
+  def: Pick<ValueShapeFieldDef, 'type'> & { requiredParts?: readonly string[] },
+  value: unknown,
+): string[] {
+  if (def.type !== 'address' || !def.requiredParts?.length) return [];
+  if (typeof value !== 'object' || value === null || Array.isArray(value) || isAddressWithNoFilledPart(value)) return [];
+  return def.requiredParts.filter((part) => isMissing((value as Record<string, unknown>)[part]));
+}
+
+function isAddressWithNoFilledPart(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    && Object.values(value).every(isMissing);
 }

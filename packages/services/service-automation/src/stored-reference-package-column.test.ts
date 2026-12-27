@@ -631,6 +631,54 @@ describe('R10 — the boot re-key copies in-retention bare keys to the scoped ke
         ]);
     });
 
+    // Every window a trigger fires leaves a bare row beside its scoped one, so
+    // a later boot meets hundreds of them: its reads follow the pages.
+    it('a later boot over 600 windows already copied reads by page, never by row; a missing copy is still written', async () => {
+        const engine = await boot();
+        const windows = Array.from({ length: 600 }, (_, i) => new Date(at.getTime() - (i + 1) * 3600_000).toISOString());
+        const claims = windows.flatMap((w) => [key(ONE_HOLDER, w), `schedule:${A}:${ONE_HOLDER}:${w}`]);
+        const missing = `schedule:${A}:${ONE_HOLDER}:${windows[300]}`;
+        await engine.insert(
+            'sys_flow_dispatch',
+            claims.filter((id) => id !== missing).map((id) => ({ id, dispatched_at: inside, created_at: inside, outcome: 'succeeded', settled_at: inside })),
+            { context: SYSTEM_CTX },
+        );
+        const find = vi.spyOn(engine, 'find');
+        const insert = vi.spyOn(engine, 'insert');
+
+        const first = await rekeyFlowDispatchesByPackage(engine, flowHolder, at);
+
+        expect(first.present).toEqual([{ flow: ONE_HOLDER, rows: 599, packageId: A }]);
+        expect(first.rekeyed).toEqual([{ flow: ONE_HOLDER, rows: 1, packageId: A }]);
+        expect(insert).toHaveBeenCalledTimes(1);
+        expect(insert.mock.calls[0][1]).toMatchObject({ id: missing, outcome: 'succeeded' });
+
+        find.mockClear();
+        insert.mockClear();
+        const again = await rekeyFlowDispatchesByPackage(engine, flowHolder, at);
+
+        expect(again.present).toEqual([{ flow: ONE_HOLDER, rows: 600, packageId: A }]);
+        expect(insert).not.toHaveBeenCalled();
+        // 1200 rows are 3 pages of 500: a read each, and at most one more each for the copies.
+        expect(find.mock.calls.length).toBeLessThanOrEqual(6);
+    });
+
+    it('a claim that takes the scoped key after the page was read is present, not a failure', async () => {
+        const engine = await boot();
+        await engine.insert('sys_flow_dispatch', { id: key(ONE_HOLDER), dispatched_at: inside, created_at: inside }, { context: SYSTEM_CTX });
+        const scoped = `schedule:${A}:${ONE_HOLDER}:${W}`;
+        const real = engine.insert.bind(engine);
+        vi.spyOn(engine, 'insert').mockImplementationOnce(async (object, data, options) => {
+            await real(object, { id: scoped, dispatched_at: at.toISOString(), created_at: at.toISOString() }, options);
+            return real(object, data, options);
+        });
+
+        const report = await rekeyFlowDispatchesByPackage(engine, flowHolder, at);
+
+        expect(report.rekeyed).toEqual([]);
+        expect(report.present).toEqual([{ flow: ONE_HOLDER, rows: 1, packageId: A }]);
+    });
+
     it('a scoped key a claim took first is the copy: reported present, never overwritten', async () => {
         const engine = await boot();
         await seed(engine);

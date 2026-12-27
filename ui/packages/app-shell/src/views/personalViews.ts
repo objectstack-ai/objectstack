@@ -39,7 +39,8 @@ import type { DataSource, ListColumn } from '@object-ui/types';
 import { foldFilterGroupToSpecRules, type FilterFoldRefusal } from './viewFilterFold.js';
 import { buildViewConfigSaveBody } from './objectViewTabs.js';
 import { columnsWithSummaries, type DraftColumnSummaries } from './columnSummaryWrite.js';
-import type { ListSortRule, ListUrlState } from './userFilterUrlState.js';
+import { foldToolbarConditions, withoutUserFilterDefaults, type ListToolbarFilters } from './listToolbarFilterFold.js';
+import { acceptsFilterRule, type ListSortRule, type ListUrlFieldGate, type ListUrlState } from './userFilterUrlState.js';
 import { layKanbanDraft, type KanbanDraft, type ListViewPreference } from './listDraftStore.js';
 
 /** The object a personal view is a row of. */
@@ -133,7 +134,8 @@ export function personalViewEntry(view: PersonalView): Record<string, any> {
  *   reads `null`: an any-of group beside other conditions), or an element is
  *   not a flat rule naming a field;
  * - a condition names a field `acceptField` refuses (one the object no longer
- *   declares, or the reader cannot read). The list state the panel writes is
+ *   declares, or the reader cannot read), as its own or as the second field it
+ *   compares with. The list state the panel writes is
  *   read back through that same gate, which would drop the row, and the view
  *   would then select more records than it declares.
  *
@@ -142,7 +144,7 @@ export function personalViewEntry(view: PersonalView): Record<string, any> {
  */
 export function personalViewPanelFilters(
   config: Record<string, unknown> | undefined,
-  acceptField: (field: string) => boolean,
+  acceptField: ListUrlFieldGate,
 ): FilterBuilderRowGroup | undefined {
   const stored = config?.filter;
   if (!Array.isArray(stored) || stored.length === 0) return undefined;
@@ -150,7 +152,8 @@ export function personalViewPanelFilters(
   if (!shown || shown.rules.length === 0) return undefined;
   const conditions: FilterBuilderRowGroup['conditions'] = [];
   for (const [i, rule] of shown.rules.entries()) {
-    if (!isRecord(rule) || typeof rule.field !== 'string' || !rule.field || !acceptField(rule.field)) return undefined;
+    if (!isRecord(rule) || typeof rule.field !== 'string' || !rule.field) return undefined;
+    if (!acceptsFilterRule({ field: rule.field, value: rule.value }, acceptField)) return undefined;
     conditions.push({
       id: `view-${i}`,
       field: rule.field,
@@ -164,7 +167,16 @@ export function personalViewPanelFilters(
 /** What the list on screen holds beyond its view's own body. */
 export interface PersonalViewListState {
   /** The toolbar state the address carries (`uf_*`); an absent part is the view's own. */
-  url: Pick<ListUrlState, 'filters' | 'sort' | 'grouping'>;
+  url: Pick<ListUrlState, 'filters' | 'sort'> & {
+    /** `null` is a grouping the reader removed (objectstack#43728), which the address cannot carry. */
+    grouping?: ListUrlState['grouping'] | null;
+  };
+  /**
+   * objectstack#43728 — the toolbar's quick filters as the list reports them
+   * (the chips, the "In a queue" toggle), kept as conditions of the saved
+   * view. Absent: the toolbar is as the view declares it.
+   */
+  toolbarFilters?: ListToolbarFilters;
   /** The list's draft with the reader's layout (`listDraftPreference`), if any. */
   preference?: ListViewPreference;
   /**
@@ -211,8 +223,12 @@ function columnName(column: unknown): string | undefined {
  *   nested group) refuses the save instead of storing another record set.
  *   When the panel holds the view's own conditions (`state.panelFilters`),
  *   the panel alone is the filter: the reader may have edited or removed one.
+ *   The toolbar's quick filters follow as conditions of their own
+ *   (`foldToolbarConditions`, objectstack#43728), so the saved view's Filter
+ *   panel shows them; chips that differ from the ones the view turns on also
+ *   take those authored defaults out of the saved view's chips.
  * - **sort** and **grouping**: the ones the address carries; absent there,
- *   the view's own.
+ *   the view's own. A grouping the reader removed stays removed.
  * - **columns**: the view's and the ones the reader added, in the reader's
  *   dragged order, without the columns they hid (so `hiddenFields` and
  *   `fieldOrder` are applied, not carried), with the footer calculations the
@@ -221,7 +237,7 @@ function columnName(column: unknown): string | undefined {
  * The body is narrowed to the keys spec's closed `ListViewSchema` declares and
  * bound to this object (`config.data.object`) by `buildViewConfigSaveBody`,
  * the shape the view config panel saves, so it is the body the server
- * validates. The search term and the chips are a session's, and not stored.
+ * validates. The search term is a session's, and not stored.
  */
 export function buildPersonalViewConfig(
   objectName: string,
@@ -258,6 +274,13 @@ export function layListStateOverView(
     if (!folded.ok) return { ok: false, reason: folded.reason };
     filter = state.panelFilters ? folded.rules : [...own, ...folded.rules];
   }
+  if (state.toolbarFilters) {
+    const chips = foldToolbarConditions(state.toolbarFilters.conditions);
+    if (!chips) return { ok: false, reason: 'nested_group' };
+    // A chip that repeats a condition already there adds no second row of it.
+    const held = new Set(filter.map((element) => JSON.stringify(element)));
+    filter = [...filter, ...chips.filter((element) => !held.has(JSON.stringify(element)))];
+  }
 
   const pref = state.preference;
   const hidden = new Set<string>(pref?.hiddenFields ?? (Array.isArray(view.hiddenFields) ? view.hiddenFields : []));
@@ -293,12 +316,13 @@ export function layListStateOverView(
     id: view.id,
     filter: filter.length > 0 ? filter : undefined,
     sort,
-    grouping: state.url.grouping ?? view.grouping,
+    grouping: state.url.grouping === null ? undefined : state.url.grouping ?? view.grouping,
     columns,
     hiddenFields: undefined,
     fieldOrder: undefined,
     rowHeight: pref?.rowHeight ?? view.rowHeight,
   };
+  if (state.toolbarFilters?.chipsChanged) draft.userFilters = withoutUserFilterDefaults(view.userFilters);
   const display = state.display;
   if (display && 'rowColor' in display) draft.rowColor = display.rowColor ?? undefined;
   if (display?.viewType && display.viewType !== view.type) {
@@ -334,11 +358,33 @@ async function doorRefusal(res: Response): Promise<Error> {
   return new Error(message ?? `HTTP ${res.status}`);
 }
 
+/** Every list on screen, told of a view written from outside its own hook. */
+const storedViewListeners = new Set<(id: string, config: Record<string, unknown>) => void>();
+
+/**
+ * Changes the stored body of the reader's view `id`, whichever page is open
+ * by then (objectstack#45521): the row is read again as it is stored now, and
+ * the lists on screen hear of the write. Answers `false` when the row is gone.
+ */
+export async function changeStoredPersonalView(
+  dataSource: DataSource,
+  id: string,
+  change: (config: Record<string, unknown>) => Record<string, unknown>,
+): Promise<boolean> {
+  const row: unknown = await dataSource.findOne(PERSONAL_VIEW_OBJECT, id);
+  const stored = isRecord(row) ? jsonRecord(row.config) : undefined;
+  if (!stored) return false;
+  const config = change(stored);
+  await dataSource.update(PERSONAL_VIEW_OBJECT, id, { config });
+  for (const hear of storedViewListeners) hear(id, config);
+  return true;
+}
+
 /**
  * The reader's own views of `objectName`, and the three writes on them.
  *
- * Read once per object and reader, and again after each of these writes
- * (nothing else writes the reader's rows from this page). Nothing is read without a signed-in reader, or when
+ * Read once per object and reader, and again after each of these writes and
+ * {@link changeStoredPersonalView} (nothing else writes the reader's rows). Nothing is read without a signed-in reader, or when
  * the reader's loaded permissions refuse `read` on the object; a read the
  * server refuses reads as `refused`, never as an error on screen.
  */
@@ -416,6 +462,14 @@ export function usePersonalViews({
     },
     [scopeKey],
   );
+  useEffect(() => {
+    const hear = (id: string, config: Record<string, unknown>) =>
+      settle((views) => views.map((v) => (v.id === id ? { ...v, config } : v)));
+    storedViewListeners.add(hear);
+    return () => {
+      storedViewListeners.delete(hear);
+    };
+  }, [settle]);
 
   /** Save a new view; resolves its row id. */
   const save = useCallback(
@@ -517,6 +571,10 @@ export function buildInPlaceViewConfig(
   const listState: PersonalViewListState = 'url' in state ? state : { url: {}, preference: state.preference };
   const built = buildPersonalViewConfig(objectName, draft, listState);
   if (!built.ok) return built;
+  // A board's block that the view leaves beside another type: a stored view
+  // names the lane field and the card fields in it or has none (objectstack#45521).
+  const board = picks.type !== 'kanban' && isRecord(built.config.kanban) ? built.config.kanban : undefined;
+  if (board && !(board.groupByField && Array.isArray(board.columns))) delete built.config.kanban;
   const mirrorKey = IN_PLACE_COLUMN_MIRRORS[picks.type];
   if (mirrorKey) {
     const block = isRecord(built.config[picks.type]) ? (built.config[picks.type] as Record<string, unknown>) : {};

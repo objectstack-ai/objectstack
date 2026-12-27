@@ -143,7 +143,7 @@ const PATH = 'items[0].items[0].endDate';
 
 /** The axis header cells the gantt branch emits, in order. */
 const axisOf = (container: HTMLElement): string[] =>
-  Array.from(container.querySelectorAll('.border-r.text-xs.font-medium.text-center')).map(
+  Array.from(container.querySelectorAll('.border-e.text-xs.font-medium.text-center')).map(
     (n) => n.textContent ?? '',
   );
 

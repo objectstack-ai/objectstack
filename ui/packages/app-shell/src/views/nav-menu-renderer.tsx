@@ -216,7 +216,7 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
     return matchAppBySegment(list, appName ?? currentAppName ?? null);
   }, [apps, appName, currentAppName]);
 
-  const evalVis = useNavVisibility(activeApp);
+  const { evaluate: evalVis, entryData } = useNavVisibility(activeApp);
 
   // The runtime-capability gate for `requiresObject` entries. objectui#12980 —
   // it reads the objects the app's entries require, never the whole registry:
@@ -312,8 +312,8 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
   const basePath = activeApp ? `/apps/${appAddressSegment(apps, activeApp)}` : '';
 
   const templateContext: NavTemplateContext = useMemo(
-    () => ({ currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null }),
-    [user?.id, activeOrganization?.id],
+    () => ({ currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null, entryData }),
+    [user?.id, activeOrganization?.id, entryData],
   );
 
   const activeId = useMemo(
@@ -363,7 +363,7 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
             <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
               {label(item)}
             </div>
-            <ul className="ml-2 grid gap-0.5 border-l pl-2">{children}</ul>
+            <ul className="ms-2 grid gap-0.5 border-s ps-2">{children}</ul>
           </li>
         );
       }
@@ -374,7 +374,7 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
       const text = label(item);
       const badge =
         item.badge !== undefined && item.badge !== null && item.badge !== '' ? (
-          <Badge variant={(item.badgeVariant as any) ?? 'secondary'} className="ml-auto shrink-0">
+          <Badge variant={(item.badgeVariant as any) ?? 'secondary'} className="ms-auto shrink-0">
             {item.badge}
           </Badge>
         ) : null;

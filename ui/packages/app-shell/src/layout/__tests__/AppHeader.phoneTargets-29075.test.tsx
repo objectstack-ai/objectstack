@@ -300,6 +300,6 @@ describe('the bar\'s menus and the controls other modules draw (objectstack#2907
 
   it('the inbox bell and the page header\'s Refresh', () => {
     expect(source('InboxPopover.tsx')).toContain(`h-8 w-8 ${PHONE_TARGET} relative shrink-0`);
-    expect(source('PageHeader.tsx')).toMatch(new RegExp(`className="h-8 w-8 ${PHONE_TARGET} shrink-0"\\s*onClick=\\{refresh\\.onRefresh\\}`));
+    expect(source('PageHeader.tsx')).toMatch(new RegExp(`className=\\{cn\\('h-8 w-8 ${PHONE_TARGET} shrink-0', className\\)\\}\\s*onClick=\\{refresh\\.onRefresh\\}`));
   });
 });

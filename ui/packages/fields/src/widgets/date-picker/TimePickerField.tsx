@@ -206,8 +206,8 @@ export function TimePickerField({
   return (
     <div className="space-y-1" data-slot="time-picker">
       <div className="relative">
-        {textBox(cn(PHONE_TOUCH_HEIGHT, 'pr-12 sm:pr-9', domProps.className))}
-        <div className="absolute inset-y-0 right-1 flex items-center">
+        {textBox(cn(PHONE_TOUCH_HEIGHT, 'pe-12 sm:pe-9', domProps.className))}
+        <div className="absolute inset-y-0 end-1 flex items-center">
           <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
               <Button

@@ -125,6 +125,10 @@
  * webhook — has no switch at any address: the bare, the exact and the
  * namespace address all answer `409` naming every holder, nothing written
  * ({@link wholeWebhookNameRefusal}, #33263).
+ *
+ * A webhook that names no trigger event is refused `422 INVALID_METADATA` when
+ * switched ON, at each of the three addresses, by the rule its save is refused
+ * by (`catalog-activation-webhook.ts`); switching it off always works.
  */
 
 import { AUDIENCE_ANCHOR_POSITIONS, GUEST_POSITION } from '@objectstack/spec/identity';
@@ -165,6 +169,7 @@ import {
     refusePlatformAgentActivation,
     type DeclaredAgentAddress,
 } from './catalog-activation-agent.js';
+import { refuseTriggerlessWebhookActivation, type DeclaredWebhookAddress } from './catalog-activation-webhook.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
 import { catalogNotImplemented, requestLocaleOf } from './own-door-bridge.js';
@@ -236,6 +241,13 @@ function declaredSharingRuleReaderOf(service: unknown): DeclaredSharingRuleReade
     return typeof candidate?.declaredRuleNamed === 'function' ? (candidate as DeclaredSharingRuleReader) : undefined;
 }
 
+/** One declaration of a webhook, as the declared-webhook reader answers it. */
+interface DeclaredWebhookSlot {
+    /** The declaration, whole: a switch ON judges it (`catalog-activation-webhook.ts`). */
+    webhook: { name: string };
+    packageId?: string;
+}
+
 /**
  * [ADR-0131 D2/D6 regime C] The declaration a `webhook` row addresses, as the
  * declared-webhook reader (`declaredWebhooks`, plugin-webhooks) reads it:
@@ -244,9 +256,9 @@ function declaredSharingRuleReaderOf(service: unknown): DeclaredSharingRuleReade
  * own (`active`) and is never addressed here.
  */
 interface DeclaredWebhookReader {
-    declaredWebhookNamed(name: string): Promise<{ webhook: { name: string }; packageId?: string } | null>;
+    declaredWebhookNamed(name: string): Promise<DeclaredWebhookSlot | null>;
     /** Every declaration, one per `(package, name)` slot (#31699): read by the qualified door. */
-    list?(): Promise<Array<{ webhook: { name: string }; packageId?: string }>>;
+    list?(): Promise<DeclaredWebhookSlot[]>;
     /**
      * Every holder of a name, a DISABLED package's included (#31699 round 2).
      * The declaration reads above answer the served set; `adoptPackageless`
@@ -296,7 +308,7 @@ async function resolveQualifiedWebhook(
     namespace: string,
     name: string,
 ): Promise<
-    | { readonly entry: { name: string; packageId: string }; readonly holders: number }
+    | { readonly entry: DeclaredWebhookAddress & { packageId: string }; readonly holders: number }
     | { readonly refusal: PackageScopedRefusal }
     | { readonly missing: string }
 > {
@@ -305,8 +317,11 @@ async function resolveQualifiedWebhook(
         : [];
     if (owners.length === 0) return { missing: `no installed package declares the namespace '${namespace}'` };
     const slots = (await reader.list!()).filter((d) => d.webhook.name === name);
-    const holding = slots.flatMap((d) => (d.packageId !== undefined && owners.includes(d.packageId) ? [d.packageId] : []));
-    if (holding.length === 1) return { entry: { name, packageId: holding[0] }, holders: slots.length };
+    const held = slots.flatMap((d) => (d.packageId !== undefined && owners.includes(d.packageId)
+        ? [{ name, packageId: d.packageId, webhook: d.webhook }]
+        : []));
+    if (held.length === 1) return { entry: held[0], holders: slots.length };
+    const holding = held.map((d) => d.packageId);
     if (holding.length === 0 && slots.length === 0) {
         const refusal = await wholeWebhookNameRefusal(reader, name);
         return refusal ? { refusal } : { missing: `nothing declares it in namespace '${namespace}'` };
@@ -341,12 +356,13 @@ async function resolveExactWebhook(
     packageId: string,
     name: string,
 ): Promise<
-    | { readonly entry: { name: string; packageId: string }; readonly holders: number }
+    | { readonly entry: DeclaredWebhookAddress & { packageId: string }; readonly holders: number }
     | { readonly refusal: PackageScopedRefusal }
     | { readonly missing: string }
 > {
     const slots = (await reader.list!()).filter((d) => d.webhook.name === name);
-    if (slots.some((d) => d.packageId === packageId)) return { entry: { name, packageId }, holders: slots.length };
+    const exact = slots.find((d) => d.packageId === packageId);
+    if (exact) return { entry: { name, packageId, webhook: exact.webhook }, holders: slots.length };
     if (slots.length === 0) {
         const refusal = await wholeWebhookNameRefusal(reader, name);
         return refusal ? { refusal } : { missing: 'no enabled package declares the name' };
@@ -476,6 +492,27 @@ export function refusedNameAnswer(deps: DomainHandlerDeps, refusal: PackageScope
         handled: true,
         response: deps.error(refusal.message, 409, { code: 'RESOURCE_CONFLICT', candidates: refusal.candidates }),
     };
+}
+
+/**
+ * [#42847] {@link refusedNameAnswer} for a type this door addresses by its name
+ * alone (its closed query set is empty, {@link catalogActivationQueryParams}).
+ * The resolver's "address it by its package" named an address the door refuses
+ * with a `400`, so the sentence names the two ways that do free the name.
+ */
+function refusedDeclarationAnswer(
+    deps: DomainHandlerDeps,
+    type: keyof typeof DECLARATION_LOOKUPS,
+    refusal: PackageScopedRefusal,
+): HttpDispatcherResult {
+    if (catalogActivationQueryParams(type).length > 0) return refusedNameAnswer(deps, refusal);
+    return refusedNameAnswer(deps, {
+        ...refusal,
+        message: packageScopedRefusalMessage(
+            refusal,
+            'this switch takes a name alone, so rename one of them, or disable a package that declares it',
+        ),
+    });
 }
 
 /**
@@ -790,6 +827,9 @@ async function planPermissionSetLedgerWrite(
     return { adoptPackageless, bindStale, rebindRowId };
 }
 
+/** The definition a request resolved to; `webhook` carries a declared webhook's own declaration. */
+type ActivationEntry = { name: string; packageId?: string; webhook?: unknown };
+
 /**
  * The declaration-backed types — declarations a plugin or the engine owns, not
  * catalog entries — each with how its declaration is looked up and how it is
@@ -806,7 +846,7 @@ const DECLARATION_LOOKUPS: Readonly<Record<'sharing_rule' | 'webhook' | 'queue' 
         name: string,
         ql: unknown,
         packageId?: string,
-    ): Promise<{ name: string; packageId?: string } | null> | undefined;
+    ): Promise<ActivationEntry | null> | undefined;
 }>> = {
     sharing_rule: {
         service: 'sharingRules',
@@ -824,7 +864,7 @@ const DECLARATION_LOOKUPS: Readonly<Record<'sharing_rule' | 'webhook' | 'queue' 
             const reader = declaredWebhookReaderOf(service);
             return reader
                 ? reader.declaredWebhookNamed(name).then((d) => (d
-                    ? { name: d.webhook.name, ...(d.packageId !== undefined ? { packageId: d.packageId } : {}) }
+                    ? { name: d.webhook.name, webhook: d.webhook, ...(d.packageId !== undefined ? { packageId: d.packageId } : {}) }
                     : null))
                 : undefined;
         },
@@ -900,7 +940,9 @@ function ledgerUnregistered(ql: any): boolean {
  *     or a reader that cannot answer ⇒ 503 (an outage is not a verdict);
  *     unknown ⇒ 404; a permission set the rule refuses, or a `?package=` that
  *     does not hold it ⇒ 409 naming every candidate
- *     ({@link resolvePermissionSetAddress}).
+ *     ({@link resolvePermissionSetAddress}). Then, for `enabled: true`, a
+ *     webhook that names no trigger ⇒ 422 `INVALID_METADATA`, as its save
+ *     (`catalog-activation-webhook.ts`).
  *  5. **The durable write**, through the engine. A packaged item's row names
  *     its package; an environment-authored item's row names none.
  */
@@ -999,7 +1041,7 @@ export async function handleCatalogActivationWrite(
     if (!ql) {
         return { handled: true, response: deps.error('Data engine not available', 503) };
     }
-    let entry: { name: string; packageId?: string } | undefined;
+    let entry: ActivationEntry | undefined;
     if (namespace !== undefined || exactWebhookPackage !== undefined) {
         const reader = declaredWebhookReaderOf(await deps.resolveService(context, 'declaredWebhooks'));
         if (!reader || typeof reader.list !== 'function') {
@@ -1049,7 +1091,7 @@ export async function handleCatalogActivationWrite(
     } else if (isDeclarationType(type)) {
         const declaration = DECLARATION_LOOKUPS[type];
         const service = declaration.service ? await deps.resolveService(context, declaration.service) : undefined;
-        let pending: Promise<{ name: string; packageId?: string } | null> | undefined;
+        let pending: Promise<ActivationEntry | null> | undefined;
         try {
             pending = declaration.lookup(service, name, ql, exactAgentPackage);
         } catch (err) {
@@ -1071,7 +1113,7 @@ export async function handleCatalogActivationWrite(
             entry = (await pending) ?? undefined;
         } catch (err: any) {
             const refusal = packageScopedRefusalOf(err);
-            if (refusal) return refusedNameAnswer(deps, refusal);
+            if (refusal) return refusedDeclarationAnswer(deps, type, refusal);
             return {
                 handled: true,
                 response: deps.error(
@@ -1149,6 +1191,14 @@ export async function handleCatalogActivationWrite(
                 404,
             ),
         };
+    }
+
+    // ── 4b. a webhook that names no trigger ─────────────────────────────────
+    // [ADR-0078] Switched on it would never fire, so the switch refuses it as
+    // the save door does; switching it off is always answered.
+    if (type === 'webhook' && enabled) {
+        const refusal = refuseTriggerlessWebhookActivation(deps, ql, { ...entry, webhook: entry.webhook });
+        if (refusal) return refusal;
     }
 
     // ── 5. the durable write ────────────────────────────────────────────────

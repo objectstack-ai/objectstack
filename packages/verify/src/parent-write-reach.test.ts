@@ -14,6 +14,11 @@
 //     judged by read on its master, beside the same detail without the key;
 //     and its negative control, a gate that admits a write without asking the
 //     read, whose creates under an unreadable master are reported contradicted;
+//   • the OWNER-RULE pair: a detail that declares `ownerMayEdit` has its
+//     owner's own edit judged by read on its master and every other write by
+//     edit; and its negative control, a door that admits every edit, reported
+//     contradicted for a persona that neither owns the record nor edits the
+//     master, and for an owner who cannot read the master;
 //   • a run on a stack booted without `parentWriteReachSecurity` reports the
 //     verifier personas not run, with the reason, and counts them.
 //
@@ -76,11 +81,14 @@ const rep = {
     // Modify All on the detail: every contact that names no account is its to write.
     pwr_contact: { allowCreate: true, allowRead: true, allowEdit: true, allowDelete: true, modifyAllRecords: true },
     pwr_note: { allowCreate: true, allowRead: true, allowEdit: true, allowDelete: true },
+    pwr_task: { allowCreate: true, allowRead: true, allowEdit: true, allowDelete: true },
   },
 };
 
 /** ADR-0055 §3 as amended: whoever reads the master writes the detail, under the detail's own permissions. */
 const BY_MASTER_READ = { controlledByParent: { writeRequiresMasterRead: true } };
+/** ADR-0055 §3 as amended: the owner of a detail record edits it with read on the master; no other write moves. */
+const OWNER_MAY_EDIT = { controlledByParent: { ownerMayEdit: true } };
 
 const source = {
   manifest: { id: 'com.example.parent-write-reach', namespace: 'pwr', version: '0.0.1', type: 'app', name: 'Parent Write Reach Fixture' },
@@ -140,6 +148,30 @@ const source = {
       sharingModel: 'controlled_by_parent',
       sharing: BY_MASTER_READ,
       fields: { quote: { type: 'master_detail', required: false, label: 'Quote', reference: 'pwr_quote' }, title: { type: 'text', label: 'Title' } },
+    },
+    {
+      // `pwr_quote` with `ownerMayEdit`: the pair differ in nothing else.
+      name: 'pwr_task',
+      label: 'Task',
+      sharingModel: 'controlled_by_parent',
+      sharing: OWNER_MAY_EDIT,
+      fields: { account: { type: 'master_detail', required: true, label: 'Account', reference: 'pwr_account' }, title: { type: 'text', label: 'Title' } },
+    },
+    {
+      // Under a master that declares `ownerMayEdit`: a write here asks edit at every hop, whoever owns the task.
+      name: 'pwr_task_line',
+      label: 'Task line',
+      sharingModel: 'controlled_by_parent',
+      fields: { task: { type: 'master_detail', required: true, label: 'Task', reference: 'pwr_task' }, title: { type: 'text', label: 'Title' } },
+    },
+    {
+      // The key on an object whose records carry no owner: it names nobody.
+      name: 'pwr_slip',
+      label: 'Slip',
+      sharingModel: 'controlled_by_parent',
+      ownership: 'org',
+      sharing: OWNER_MAY_EDIT,
+      fields: { account: { type: 'master_detail', required: true, label: 'Account', reference: 'pwr_account' }, title: { type: 'text', label: 'Title' } },
     },
   ],
   permissions: [manager, rep],
@@ -221,7 +253,7 @@ describe('deriveParentWriteReachCases — what the family reads from the metadat
       'pwr_bad', 'pwr_badge_line', 'pwr_contact', 'pwr_contract',
       ...deep.map((d) => d.name).sort(),
       'pwr_loop_a', 'pwr_loop_b', 'pwr_no_master', 'pwr_note', 'pwr_note_line', 'pwr_outside', 'pwr_quote', 'pwr_quote_line',
-      'pwr_quote_memo', 'pwr_two_masters',
+      'pwr_quote_memo', 'pwr_slip', 'pwr_task', 'pwr_task_line', 'pwr_two_masters',
     ].sort());
     expect(byObject.get('pwr_contract')).toEqual({ object: 'pwr_contract', hops: [{ object: 'pwr_contract', field: 'account', master: 'pwr_account' }] });
     // [ADR-0055 §1 as amended] An optional master is read through the spec's own resolver, and marked.
@@ -252,6 +284,37 @@ describe('deriveParentWriteReachCases — what the family reads from the metadat
         .map((o) => (o.name === 'pwr_note' ? { ...o, sharing: { controlledByParent: { writeRequiresMasterRead: false } } } : o)),
     });
     expect(spelledOff).toEqual({ object: 'pwr_note', hops: [{ object: 'pwr_note', field: 'account', master: 'pwr_account' }] });
+    // `ownerMayEdit` likewise, and a detail below such a master names it, since the owner's edit of it is by read.
+    expect(byObject.get('pwr_task')).toEqual({
+      object: 'pwr_task',
+      hops: [{ object: 'pwr_task', field: 'account', master: 'pwr_account' }],
+      ownerMayEdit: true,
+    });
+    expect(byObject.get('pwr_task_line')).toEqual({
+      object: 'pwr_task_line',
+      hops: [
+        { object: 'pwr_task_line', field: 'task', master: 'pwr_task' },
+        { object: 'pwr_task', field: 'account', master: 'pwr_account' },
+      ],
+      ownerMayEditMasters: ['pwr_task'],
+    });
+    // Both keys declared together: the parse refuses the object, so it is named with that reason, never judged by either rule.
+    const both = (sharing: object) => deriveParentWriteReachCases({
+      objects: source.objects
+        .filter((o) => o.name === 'pwr_account' || o.name === 'pwr_task')
+        .map((o) => (o.name === 'pwr_task' ? { ...o, sharing: { controlledByParent: sharing } } : o)),
+    })[0]!;
+    const refused = both({ ownerMayEdit: true, writeRequiresMasterRead: true });
+    expect(refused.excluded).toMatch(/^the object does not parse under the spec's ObjectSchema \(sharing\.controlledByParent\.ownerMayEdit: /);
+    expect(refused).not.toHaveProperty('ownerMayEdit');
+    expect(refused).not.toHaveProperty('writeRequiresMasterRead');
+    // One of them spelled `false` beside the other is that other alone.
+    expect(both({ ownerMayEdit: true, writeRequiresMasterRead: false })).toEqual(byObject.get('pwr_task'));
+    expect(both({ ownerMayEdit: false, writeRequiresMasterRead: true })).toEqual({
+      object: 'pwr_task',
+      hops: [{ object: 'pwr_task', field: 'account', master: 'pwr_account' }],
+      writeRequiresMasterRead: true,
+    });
     // Named instead of probed.
     // [#23100] ADR-0055 §1 is the parse's rule now: two required masters and a
     // master derived through a required lookup are refused by `ObjectSchema`
@@ -364,9 +427,9 @@ describe('runParentWriteReachProofs — the fixture app, booted with parentWrite
     }
     // The rep reads its own account, and there the same grants admit every write.
     expect(shape(report, 'pwr_note', 'position:pwr_rep', 'own')).toEqual(ALL_ALLOWED);
-    // The persona writes the details that declare the key, and no other.
+    // The persona writes the details that declare the key, the one that declares `ownerMayEdit`, and no other.
     expect(report.results.filter((r) => r.reaches.some((x) => x.persona === 'master-unreadable')).map((r) => r.object)).toEqual([
-      'pwr_note', 'pwr_quote_memo',
+      'pwr_note', 'pwr_quote_memo', 'pwr_task',
     ]);
   });
 
@@ -388,6 +451,59 @@ describe('runParentWriteReachProofs — the fixture app, booted with parentWrite
     expect(none.probes.map((p) => `${p.verb}${p.detailOwner ? `/${p.detailOwner}` : ''} ${p.expected} ${p.outcome}`)).toEqual([
       'edit/own allowed held', 'delete/own allowed held', 'create allowed held',
     ]);
+  });
+
+  it("judges an ownerMayEdit detail's own-record edit by READ on its master, and every other write by edit", () => {
+    // [ADR-0055 §3 as amended, ruling 6398566164] `pwr_task` is `pwr_quote` plus the key.
+    expect(resultFor(report, 'pwr_task'), formatParentWriteReachReport(report)).toMatchObject({ status: 'proven', ownerMayEdit: true });
+    expect(resultFor(report, 'pwr_quote')).not.toHaveProperty('ownerMayEdit');
+    for (const masters of ['other', 'own'] as const) {
+      // Reads every account, edits none: only the edit of the record it owns is admitted, and it is not a delete.
+      expect(shape(report, 'pwr_task', 'detail-only', masters)).toEqual([
+        'edit/other refused held', 'delete/other refused held', 'edit/own allowed held', 'delete/own refused held', 'create refused held',
+      ]);
+      const reach = reachOf(report, 'pwr_task', 'detail-only', masters);
+      expect(reach).toMatchObject({ masterRead: 'readable', masterEdit: 'not-editable' });
+      expect(reach.probes.find((p) => p.verb === 'edit' && p.detailOwner === 'own')!.answer).toMatchObject({ kind: 'written' });
+      // An editor of the master writes as it always did.
+      expect(shape(report, 'pwr_task', 'master-all-records', masters)).toEqual(ALL_ALLOWED);
+      expect(shape(report, 'pwr_task', 'master-all-records-no-delete', masters)).toEqual(NO_DELETE);
+    }
+    expect(formatParentWriteReachReport(report)).toContain('✓ pwr_task (pwr_task.account → pwr_account) [ownerMayEdit: ');
+  });
+
+  it("probes an ownerMayEdit detail's own-record edit under a master the owner cannot read, and it is refused", () => {
+    // That edit alone: every other write there needs edit on the master, and an unreadable master stays outside
+    // the family's reach. No read grant on the account, and a grant whose row scope leaves it out.
+    for (const reach of [
+      ...(['other', 'own'] as const).map((masters) => reachOf(report, 'pwr_task', 'master-unreadable', masters)),
+      reachOf(report, 'pwr_task', 'position:pwr_rep', 'other'),
+    ]) {
+      expect(reach).toMatchObject({ masterRead: 'unreadable', grants: { edit: true, delete: true, create: true } });
+      expect(reach).not.toHaveProperty('masterEdit');
+      expect(reach.probes).toHaveLength(1);
+      expect(reach.probes[0]).toMatchObject({ verb: 'edit', detailOwner: 'own', expected: 'refused', outcome: 'held', answer: { status: 404, code: 'RECORD_NOT_FOUND' } });
+    }
+    expect(shape(report, 'pwr_task', 'position:pwr_rep', 'own')).toEqual(ALL_ALLOWED);
+  });
+
+  it('does not carry ownerMayEdit down a chain, nor to an object whose records have no owner', () => {
+    // The detail-only persona owns the task of its own chain, so its empty update of the task is admitted on
+    // read; a line under it still needs edit on the account, and is refused.
+    expect(resultFor(report, 'pwr_task_line').status, formatParentWriteReachReport(report)).toBe('proven');
+    for (const masters of ['other', 'own'] as const) {
+      expect(shape(report, 'pwr_task_line', 'detail-only', masters)).toEqual(ALL_REFUSED);
+      expect(shape(report, 'pwr_task_line', 'master-all-records', masters)).toEqual(ALL_ALLOWED);
+    }
+    // The update that settled it: the task's where another principal owns it, the account's where the persona does.
+    expect(reachOf(report, 'pwr_task_line', 'detail-only', 'other')).toMatchObject({ masterEdit: 'not-editable', masterAnswer: { object: 'pwr_task' } });
+    expect(reachOf(report, 'pwr_task_line', 'detail-only', 'own')).toMatchObject({ masterEdit: 'not-editable', masterAnswer: { object: 'pwr_account' } });
+
+    const slip = resultFor(report, 'pwr_slip');
+    expect(slip.status, formatParentWriteReachReport(report)).toBe('proven');
+    expect(slip).not.toHaveProperty('ownerMayEdit');
+    expect(slip.reaches.some((x) => x.persona === 'master-unreadable')).toBe(false);
+    expect(shape(report, 'pwr_slip', 'detail-only', 'other')).toEqual(['edit/other refused held', 'delete/other refused held', 'create refused held']);
   });
 
   it("reads hotcrm's contract shape: the manager writes another's contract through the account, never deletes it; the rep's object gate stands", () => {
@@ -466,16 +582,16 @@ describe('runParentWriteReachProofs — the fixture app, booted with parentWrite
 
   it('counts every reach and write, and every object is proven', () => {
     expect(report.summary).toEqual({
-      objects: 7,
-      probed: 7,
-      proven: 7,
+      objects: 10,
+      probed: 10,
+      proven: 10,
       contradicted: 0,
       failed: 0,
       inconclusive: 0,
       excluded: 0,
       notDerivable: 0,
       personas: { run: 6, notRun: 0 },
-      // The four objects without `writeRequiresMasterRead`: 4 objects × 5 personas × 2 master chains, the rep's four chains another
+      // Four objects that declare neither key: 4 objects × 5 personas × 2 master chains, the rep's four chains another
       // principal owns outside its reach (36 probed, two edits, two deletes and
       // a create each), plus pwr_contact's 5 null-master reaches: 7 records read
       // and written (one each for the three verifier personas, two each for the
@@ -485,9 +601,14 @@ describe('runParentWriteReachProofs — the fixture app, booted with parentWrite
       // (12 reaches, 24 records); `pwr_quote_memo` the same, plus 6 null-master
       // reaches: one record each for the four verifier personas, who read
       // their own, none for the manager or the rep, granted no memo, and 6 creates.
-      reaches: { probed: 80, unreadable: 5, unmeasured: 0 },
-      probes: { edit: 149, delete: 149, create: 80 },
-      held: 378,
+      // `pwr_task`, with `ownerMayEdit`: 6 personas × 2 chains; under the 3
+      // unread ones the owner's edit alone (12 reaches, 21 edits, 18 deletes,
+      // 9 creates). `pwr_task_line`: 10 chains, the manager's two (granted no
+      // task) and the rep's one unread. `pwr_slip`: 10 chains, the rep's one
+      // unread, one record each, since its records have no owner.
+      reaches: { probed: 108, unreadable: 9, unmeasured: 0 },
+      probes: { edit: 193, delete: 190, create: 105 },
+      held: 488,
       contradictions: 0,
       unattributed: 0,
       faults: 0,
@@ -506,6 +627,8 @@ describe('runParentWriteReachProofs — the fixture app, booted with parentWrite
  * refuse an edit with that envelope naming ANOTHER object, and a delete with
  * the app's own code. `pwc_open` declares `writeRequiresMasterRead`, and the
  * run's write gate is broken for it alone: it admits every write, unasked.
+ * `pwc_owned` declares `ownerMayEdit`, and the run admits every EDIT of it,
+ * whoever owns the record and whatever the persona reads.
  */
 const deny = (code: string, status: number, details?: { operation: string; object: string }) => async () => {
   throw Object.assign(new Error(`refused by the app (${code})`), { code, status, ...(details ? { details } : {}) });
@@ -538,6 +661,13 @@ const controlSource = {
       label: 'Open',
       sharingModel: 'controlled_by_parent',
       sharing: BY_MASTER_READ,
+      fields: { account: { type: 'master_detail', required: true, label: 'Account', reference: 'pwc_account' }, title: { type: 'text', label: 'Title' } },
+    },
+    {
+      name: 'pwc_owned',
+      label: 'Owned',
+      sharingModel: 'controlled_by_parent',
+      sharing: OWNER_MAY_EDIT,
       fields: { account: { type: 'master_detail', required: true, label: 'Account', reference: 'pwc_account' }, title: { type: 'text', label: 'Title' } },
     },
   ],
@@ -580,6 +710,7 @@ const controlSource = {
 describe('runParentWriteReachProofs — NEGATIVE and ATTRIBUTION controls', () => {
   let stack: VerifyStack;
   let unasked = 0;
+  let unaskedEdits = 0;
   let report: ParentWriteReachReport;
   const app = defineStack(controlSource as never) as unknown as typeof controlSource;
 
@@ -594,10 +725,22 @@ describe('runParentWriteReachProofs — NEGATIVE and ATTRIBUTION controls', () =
     const gated = security as unknown as { assertControlledByParentWrite: Gate };
     const gate = gated.assertControlledByParentWrite.bind(security);
     gated.assertControlledByParentWrite = async (permissionSets, object, operation, opCtx, context) => {
-      if (object !== 'pwc_open') return gate(permissionSets, object, operation, opCtx, context);
-      unasked++;
+      const ownedEdit = object === 'pwc_owned' && operation === 'update';
+      if (object !== 'pwc_open' && !ownedEdit) return gate(permissionSets, object, operation, opCtx, context);
+      if (ownedEdit) unaskedEdits++;
+      else unasked++;
       opCtx.context = { ...opCtx.context, isSystem: true };
     };
+    // A record under an unread master is hidden from its owner too, and the
+    // write path asks that before the gate. For `pwc_owned` that question is
+    // answered as the system, so the owner's edit reaches the broken gate.
+    type PreImage = (opCtx: { object: string; operation: string; context?: object }, id: unknown) => Promise<unknown>;
+    const imaged = security as unknown as { getCallerPreImage: PreImage };
+    const preImage = imaged.getCallerPreImage.bind(security);
+    imaged.getCallerPreImage = (opCtx, id) =>
+      opCtx.object === 'pwc_owned' && opCtx.operation === 'update'
+        ? preImage({ ...opCtx, context: { ...opCtx.context, isSystem: true } }, id)
+        : preImage(opCtx, id);
     stack = await bootStack(app as never, { security });
     report = await runParentWriteReachProofs(stack, app);
   }, BOOT_TIMEOUT + RUN_TIMEOUT);
@@ -622,6 +765,24 @@ describe('runParentWriteReachProofs — NEGATIVE and ATTRIBUTION controls', () =
       expect(reach.probes.find((p) => p.verb === 'create')!.detail).toMatch(/cannot read its master pwc_account \(.*\), and the create was admitted$/);
       // A persona that reads the master is right to be admitted: the hole is the unread master's alone.
       expect(shape(report, 'pwc_open', 'detail-only', masters)).toEqual(ALL_ALLOWED);
+    }
+  });
+
+  it('NEGATIVE CONTROL: with ownerMayEdit, an edit admitted for a non-owner who cannot edit the master, or for an owner who cannot read it, is reported contradicted', () => {
+    // The control ran: the broken gate was reached.
+    expect(unaskedEdits).toBeGreaterThan(0);
+    expect(resultFor(report, 'pwc_owned').status, formatParentWriteReachReport(report)).toBe('contradicted');
+    for (const masters of ['other', 'own'] as const) {
+      // Reads the master, edits it not: its own record's edit is right, another's is the hole.
+      expect(shape(report, 'pwc_owned', 'detail-only', masters)).toEqual([
+        'edit/other refused contradicted', 'delete/other refused held', 'edit/own allowed held', 'delete/own refused held', 'create refused held',
+      ]);
+      expect(reachOf(report, 'pwc_owned', 'detail-only', masters).probes[0]!.detail).toMatch(/was refused an edit of its master pwc_account, and the edit was admitted$/);
+      // Owns the record, reads no account.
+      expect(shape(report, 'pwc_owned', 'master-unreadable', masters)).toEqual(['edit/own refused contradicted']);
+      expect(reachOf(report, 'pwc_owned', 'master-unreadable', masters).probes[0]!.detail).toMatch(/cannot read its master pwc_account \(.*\), and the edit was admitted$/);
+      // An editor of the master is right to be admitted.
+      expect(shape(report, 'pwc_owned', 'master-all-records', masters)).toEqual(ALL_ALLOWED);
     }
   });
 
@@ -652,8 +813,8 @@ describe('runParentWriteReachProofs — NEGATIVE and ATTRIBUTION controls', () =
       ]);
       for (const p of reach.probes) expect(p.detail).toMatch(/was refused an edit of its master pwc_frozen, and the (edit|delete|create) was admitted$/);
     }
-    // The three negative controls, and nothing else, are the run's hard failures.
-    expect(report.summary).toMatchObject({ contradicted: 3, failed: 0, hardFailures: 3 });
+    // The four negative controls, and nothing else, are the run's hard failures.
+    expect(report.summary).toMatchObject({ contradicted: 4, failed: 0, hardFailures: 4 });
   });
 
   it("ATTRIBUTION CONTROL: an app's own refusal is never read as the platform's, held or contradicted", () => {
@@ -683,9 +844,9 @@ describe('runParentWriteReachProofs — NEGATIVE and ATTRIBUTION controls', () =
 describe('runParentWriteReachProofs — a stack booted without parentWriteReachSecurity', () => {
   let stack: VerifyStack;
   let report: ParentWriteReachReport;
-  // The single-level objects without `writeRequiresMasterRead`, so every probe this stack answers is one the
+  // The single-level objects without `writeRequiresMasterRead` or `ownerMayEdit`, so every probe this stack answers is one the
   // engine agrees with, and no detail calls for the fourth verifier persona.
-  const left = new Set(['pwr_quote_line', 'pwr_note', 'pwr_note_line', 'pwr_quote_memo']);
+  const left = new Set(['pwr_quote_line', 'pwr_note', 'pwr_note_line', 'pwr_quote_memo', 'pwr_task', 'pwr_task_line', 'pwr_slip']);
   const singleLevel = {
     ...source,
     objects: source.objects.filter((o) => !left.has(o.name)),

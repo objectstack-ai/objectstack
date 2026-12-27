@@ -18,7 +18,7 @@
 // The suite drives the real engine over a real-shaped driver, the showcase's
 // shape trimmed to what the computation needs.
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ObjectQL } from './engine.js';
 import { ReadonlyFieldRejectedError } from './readonly-strict-errors.js';
 
@@ -273,5 +273,64 @@ describe('a stored field\'s declared expression is computed on write (#24619)', 
       expect(line('line_draft')).toMatchObject({ quantity: 3, amount: 30 });
       expect(line('line_draft_2')).toMatchObject({ quantity: 2, amount: 14 });
     });
+  });
+});
+
+// #45533: an insert computes its stored expressions once before the
+// `beforeInsert` hooks, so a hook is handed them, and again after. The first
+// computation used to log its fault, although the row stores the second's.
+describe('what an insert whose hook fills an input logs (#45533)', () => {
+  let engine: ObjectQL;
+  let faults: () => string[];
+
+  beforeEach(async () => {
+    engine = new ObjectQL();
+    engine.registerDriver(makeDriver().driver, true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: 'pcase',
+      fields: {
+        subject: { type: 'text' },
+        region: { type: 'text' },
+        by_region: { type: 'text', expression: { dialect: 'cel', source: '"R:" + record.region' } },
+      },
+    } as any);
+    engine.registerHook('beforeInsert', async (ctx: any) => {
+      const data = ctx.input.data;
+      if (data.subject === 'refused') throw new Error('refused by the hook');
+      if (data.subject !== 'bare') data.region = 'eu';
+    }, { object: 'pcase' });
+    const warn = vi.spyOn((engine as any).logger, 'warn');
+    faults = () => warn.mock.calls
+      .filter((call) => String(call[0]).includes('could not be evaluated, so it reads null'))
+      .map((call: any[]) => `${call[1].field}: ${String(call[1].error).split('\n', 1)[0]}`);
+  });
+
+  it('no fault for one row, a batch or a partial batch', async () => {
+    const one: any = await engine.insert('pcase', { subject: 'one' });
+    const batch: any = await engine.insert('pcase', [{ subject: 'b1' }, { subject: 'b2' }]);
+    const partial: any = await engine.insertMany('pcase', [{ subject: 'p1' }]);
+    expect([one, ...batch, partial[0].record].map((r) => r.by_region)).toEqual(['R:eu', 'R:eu', 'R:eu', 'R:eu']);
+    expect(faults()).toEqual([]);
+  });
+
+  it('an input still missing after the hooks is reported, once, after creates that were right', async () => {
+    await engine.insert('pcase', { subject: 'one' });
+    await engine.insert('pcase', { subject: 'bare' });
+    await engine.insert('pcase', [{ subject: 'bare' }, { subject: 'bare' }]);
+    expect(faults()).toEqual(['by_region: No such key: region']);
+  });
+
+  it('a batch whose rows all miss the input reports once', async () => {
+    await engine.insert('pcase', [{ subject: 'bare' }, { subject: 'bare' }]);
+    expect(faults()).toEqual(['by_region: No such key: region']);
+  });
+
+  it('a create the hook refuses stores nothing and reports only the refusal', async () => {
+    await expect(engine.insert('pcase', { subject: 'refused' })).rejects.toThrow('refused by the hook');
+    expect(faults()).toEqual([]);
+    // The field's one report is still there for a row that is stored.
+    await engine.insert('pcase', { subject: 'bare' });
+    expect(faults()).toEqual(['by_region: No such key: region']);
   });
 });

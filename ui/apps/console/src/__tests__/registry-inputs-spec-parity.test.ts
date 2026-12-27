@@ -3344,7 +3344,7 @@ const MEMBER_PINS: Record<string, MemberPin> = {
   },
   'object-metric.compareTo': {
     file: 'packages/plugin-dashboard/src/__tests__/ObjectMetricWidget.compareTo.test.tsx',
-    pins: 'The `{ kind, dimension? }` member set under objectstack#5011\'s converged shape: `kind` alone chooses BOTH the comparison window and the trend label, pinned on a QUARTER-scoped filter so the two admitted values disagree about each (`previousYear` = the same quarter one year back and "vs last year"; `previousPeriod` = the quarter before and "vs last quarter") — a year-scoped fixture would have let a `previousYear` that fell through to the other branch pass. `dimension` is CARRIED but inert on this inline path (it addresses a dataset time dimension the executor resolves), asserted by the query\'s filter keys being unchanged by it. An absent `compareTo` runs a single pass and paints no trend, which is the control that keeps the other rows from reading as a coincidence. Pre-existing file (objectui#3337), promoted here after being read end to end; objectui#8071 slice 8 added the row that mounts `type: \'object-metric\'` through `SchemaRenderer`, so the claim that the block\'s gate forwards this key untouched is asserted rather than assumed.',
+    pins: 'The `{ kind, dimension? }` member set under objectstack#5011\'s converged shape: `kind` alone chooses BOTH the comparison window and the trend label, pinned on a QUARTER-scoped filter so the two admitted values disagree about each (`previousYear` = the same quarter one year back and "vs previous year"; `previousPeriod` = the quarter before and "vs previous quarter") — a year-scoped fixture would have let a `previousYear` that fell through to the other branch pass. `dimension` is CARRIED but inert on this inline path (it addresses a dataset time dimension the executor resolves), asserted by the query\'s filter keys being unchanged by it. An absent `compareTo` runs a single pass and paints no trend, which is the control that keeps the other rows from reading as a coincidence. Pre-existing file (objectui#3337), promoted here after being read end to end; objectui#8071 slice 8 added the row that mounts `type: \'object-metric\'` through `SchemaRenderer`, so the claim that the block\'s gate forwards this key untouched is asserted rather than assumed.',
   },
   'object-metric.dataSource': {
     file: 'packages/plugin-dashboard/src/ObjectMetric.elementDataSource.test.tsx',
@@ -3425,6 +3425,10 @@ const MEMBER_PINS: Record<string, MemberPin> = {
   'object-tree.filter': {
     file: 'packages/plugin-tree/src/__tests__/objectTreeInputs-11168.test.tsx',
     pins: 'Members are `{ field, operator, value }` rules: a rule narrows the inline records drawn, `operator` is read (`not_equals` draws the complement of `equals`), a record whose parent the filter removed is drawn as a ROOT rather than dropped (the description says so), and on the object query the rule reaches `$filter` with its members unchanged — against a control with no `filter`, where the query carries no `$filter` and every inline row is drawn. Context-token resolution is shared machinery and is pinned where it lives, not here (objectui#11168 slice 3).',
+  },
+  'object-tree.sort': {
+    file: 'packages/plugin-tree/src/__tests__/objectTreeInputs-11168.test.tsx',
+    pins: 'Members are `{ field, order }` entries: `field` orders the records under one parent, `order` is read (`asc` draws the reverse of `desc`), a second entry settles the first one\'s ties, and a child stays under its parent. On the object query the entries reach `$orderby`, against a control with no `sort`, where the query carries no `$orderby` (objectstack#43597).',
   },
   'object-tree.navigation': {
     file: 'packages/plugin-tree/src/__tests__/objectTreeInputs-11168.test.tsx',
@@ -3627,6 +3631,10 @@ const MEMBER_PINS: Record<string, MemberPin> = {
   'record:line_items.sort': {
     file: 'packages/plugin-form/src/__tests__/lineItemsDeclaredInputs-11536.test.tsx',
     pins: 'Members are `{ field, order }` objects, authored in the node\'s `properties` bag and asserted at the query: they reach `$orderby` in AUTHORED order; a member with no `field` is dropped while its siblings survive, an `order` other than `desc` reads ascending, and a list with no usable member sends no `$orderby` at all. The registration declares `of: \'object\'`, the contract\'s single member kind (objectui#11536).',
+  },
+  'record:line_items.title': {
+    file: 'packages/plugin-form/src/LineItemsPanel.titleLocaleMap-44946.test.tsx',
+    pins: 'The I18nLabel object arm on the panel\'s heading: through the real `SchemaRenderer` and this block\'s registration, in the `{ type, properties }` form. A `properties.title` map paints its `zh-CN` entry under `zh` and its `en` entry under `en`, the map listing `en` FIRST so an `en` or first-entry fallback fails the `zh` row; a plain string is drawn as written, and with no title the heading is the localized default. `LineItemsPanel` resolves it with `pickLocalized` against the UI language. The manifest half is `i18nLabelInputsManifest-10993.test.ts` in this directory (objectstack#44946).',
   },
   'record:path.stages': {
     file: 'packages/plugin-detail/src/renderers/__tests__/recordPathStagesMembers-8071.test.tsx',

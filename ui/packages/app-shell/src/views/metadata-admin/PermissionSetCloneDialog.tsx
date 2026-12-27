@@ -53,7 +53,7 @@ import {
 } from './permission-set-holder.js';
 import { PermissionSetHolderPick } from './PermissionSetHolderPick.js';
 import { useWritablePackageIds } from './studioListSource.js';
-import { fetchListedPackageManifests } from '../studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from '../studio-design/packageSummaryRead.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 
 /**
@@ -66,7 +66,7 @@ function useRestrictedPackageTypes(enabled: boolean): ReadonlyMap<string, readon
   React.useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    fetchListedPackageManifests().then(
+    fetchListedPackageSummaries().then(
       (manifests) => {
         if (cancelled) return;
         const restricted = new Map<string, readonly string[]>();
@@ -262,7 +262,7 @@ export function PermissionSetCloneDialog({ source, sourcePackage, locale, onClos
               {t('engine.cancel')}
             </Button>
             <Button type="submit" disabled={!ready || busy}>
-              {busy && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
+              {busy && <Loader2 className="h-4 w-4 me-1 animate-spin" />}
               {t('perm.clone.confirm')}
             </Button>
           </DialogFooter>

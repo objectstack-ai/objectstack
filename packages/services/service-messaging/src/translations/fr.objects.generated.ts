@@ -141,6 +141,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Utilisateur destinataire",
         help: "L’utilisateur destinataire de la livraison. Vide quand le destinataire est une adresse e-mail ou un numéro de téléphone qu’aucun utilisateur ne possède."
       },
+      recipient_address: {
+        label: "Adresse du destinataire",
+        help: "L’adresse e-mail ou le numéro de téléphone auquel la livraison est envoyée. Vide quand le destinataire est un utilisateur (calculé à la lecture)."
+      },
       channel: {
         label: "Canal"
       },
@@ -174,7 +178,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Réclamé par",
-        help: "Identifiant du nœud pendant in_flight"
+        help: "Identifiant du nœud pendant l’état « en cours d’envoi »"
       },
       claimed_at: {
         label: "Réclamé le (ms)"
@@ -187,6 +191,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Erreur"
+      },
+      record_change_chain: {
+        label: "Chaîne de modifications d’enregistrement",
+        help: "Nombre d’exécutions de flux déclenchées par une modification d’enregistrement qui ont mené à cette livraison, et les plus récentes d’entre elles. Vide s’il n’y en a eu aucune."
       },
       created_at: {
         label: "Créé le"
@@ -431,6 +439,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Erreur",
         help: "Pourquoi cette ligne n’est pas un appel livré : la dernière erreur de transport, ou — sur une ligne à 0 tentative — pourquoi la livraison n’a jamais pu être préparée."
+      },
+      record_change_chain: {
+        label: "Chaîne de modifications d’enregistrement",
+        help: "Nombre d’exécutions de flux déclenchées par une modification d’enregistrement qui ont mené à cette livraison, et les plus récentes d’entre elles. Vide s’il n’y en a eu aucune."
       },
       created_at: {
         label: "Créé le"

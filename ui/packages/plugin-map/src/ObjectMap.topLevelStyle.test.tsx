@@ -76,7 +76,7 @@ afterEach(() => {
 
 async function renderMap(schema: any) {
   render(<ObjectMap schema={schema} />);
-  await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
 }
 
 /** The warnings this file cares about, one string per call. */

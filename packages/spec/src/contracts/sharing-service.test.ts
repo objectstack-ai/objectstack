@@ -43,10 +43,11 @@ describe('Sharing Service Contract — recipient vocabularies, each under its ow
       'group',
       'position',
       'unit_and_subordinates',
+      'business_unit',
     ];
     // @ts-expect-error `role` never was a persistable recipient_type value
     const notARowRecipient: RecordShareRecipientType = 'role';
-    expect(rowRecipients).toHaveLength(4);
+    expect(rowRecipients).toHaveLength(5);
     expect(notARowRecipient).toBe('role');
   });
 
@@ -316,7 +317,7 @@ describe('HierarchyScopeContext tenancy authority — organizationId is authorit
     // Anti-vacuity 1: the enumeration found the real members, so a rename or a
     // deletion cannot quietly empty the assertions. `tenantId` being listed IS
     // the "not removed" pin — its retirement is a separate, deliberate change.
-    expect([...ctx.keys()]).toEqual(['userId', 'organizationId', 'posture', 'tenantId']);
+    expect([...ctx.keys()]).toEqual(['userId', 'organizationId', 'posture', 'tenantId', 'depthLegs']);
 
     expect(ctx.get('organizationId')).toContain('AUTHORITATIVE');
     expect(ctx.get('organizationId')).toContain('platform/unscoped');
@@ -335,13 +336,21 @@ describe('HierarchyScopeContext tenancy authority — organizationId is authorit
     expect(ctx.get('tenantId')).toContain('@deprecated');
     expect(ctx.get('tenantId')).toContain('Not the authority for hierarchy scoping');
 
+    // [ADR-0090 Addendum] A resolver author reads where the depth applies here:
+    // what no legs mean, which units still count, what the leg that names no
+    // unit answers, and the cache they enter.
+    expect(ctx.get('depthLegs')).toContain('**Absent**');
+    expect(ctx.get('depthLegs')).toContain('LIVE anchor');
+    expect(ctx.get('depthLegs')).toContain('everyone below them on the manager chain');
+    expect(ctx.get('depthLegs')).toContain('part of the key');
+
     // Anti-vacuity 2: the search DISCRIMINATES. `userId` is the honest negative
     // — it is identity, not tenancy, and calling it authoritative would itself
     // be drift.
     expect(ctx.get('userId')).not.toContain('AUTHORITATIVE');
 
     const resolver = memberDocs('IHierarchyScopeResolver');
-    expect([...resolver.keys()]).toEqual(['resolveOwnerIds']);
+    expect([...resolver.keys()]).toEqual(['appliesDepthLegs', 'resolveOwnerIds']);
     // A `null` organization is "no org", never "every org".
     expect(resolver.get('resolveOwnerIds')).toContain('Fail CLOSED');
     expect(resolver.get('resolveOwnerIds')).toContain('never widen');

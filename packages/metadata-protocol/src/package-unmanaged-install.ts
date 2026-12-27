@@ -118,7 +118,9 @@ import type { ImportUnmanagedPackageResponse } from '@objectstack/spec/api';
 import { METADATA_ITEM_NAME_PATTERN, PLURAL_TO_SINGULAR, applyProtection } from '@objectstack/spec/shared';
 import { ASSEMBLED_VIEW_ITEMS_KEY, expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec/ui';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
+import { isPullOnlyJob } from '@objectstack/spec/system';
 import { resolveTenancyPosture } from '@objectstack/types';
+import { itemDiscriminator } from '@objectstack/metadata-core';
 import { deriveViewContainerObject } from '@objectstack/metadata/view-container';
 import {
     METADATA_ITEM_NAME_STORAGE_LIMIT,
@@ -452,6 +454,19 @@ export function planUnmanagedImport(
                     reason: `${value.length} '${type}' item(s); the metadata-type registry declares '${type}' `
                         + 'runtime-uncreatable, so no environment row can hold one',
                 });
+            }
+            // [ADR-0153 D11] A job row can hold the `pull` run form alone: the
+            // save door refuses the rest (`runtimeJobRefusal`), after the base exists.
+            if (type === 'job' && Array.isArray(value)) {
+                const code = value.filter((job) => !isPullOnlyJob(job))
+                    .map((job) => `'${String((job as { name?: unknown } | null)?.name)}'`);
+                if (code.length > 0) {
+                    findings.push({
+                        key,
+                        reason: `job(s) ${code.join(', ')} run code (\`body\` or \`handler\`), which runs only from a package; `
+                            + 'an environment row can hold a job whose only run form is `pull`',
+                    });
+                }
             }
             continue;
         }
@@ -937,9 +952,19 @@ export function unmanagedTranslationItemName(namespace: string, locale: string):
  * bundles that declare a locale merged in declaration order. Each item is the
  * locale's groups as the bundle declares them, plus `name` and `locale`: the
  * `translation` metadata type's item shape, which takes the same groups as a
- * bundle entry. Problems are reported, never skipped.
+ * bundle entry. Problems are reported, never skipped: a bundle that is not a
+ * map of locales, a locale whose data is not an object, and an item name the
+ * save door's grammar refuses (no item is answered for those).
+ *
+ * [#43949] Exported because a package body's translations are written back as
+ * items by two doors — this unmanaged install and the install of a paired
+ * customization package (`@objectstack/cloud-connection`) — and both name them
+ * alike. A bundle carries no item name, so the name is the locale's: a second
+ * install of the same body saves over the same items, and two items of one
+ * language, exported as two bundles in the order the server merges them, are
+ * merged back into one item that serves every text both served.
  */
-function translationItems(
+export function packageTranslationItems(
     value: unknown,
     namespace: string,
     problems: string[],
@@ -963,9 +988,13 @@ function translationItems(
             byLocale.set(locale, prior ? mergeTranslationData(prior, data) : data);
         }
     });
-    return [...byLocale].map(([locale, data]) => {
+    return [...byLocale].flatMap(([locale, data]) => {
         const name = unmanagedTranslationItemName(namespace, locale);
-        return { name, locale, body: { ...data, name, locale } };
+        if (!METADATA_ITEM_NAME_PATTERN.test(name)) {
+            problems.push(`\`translations\` locale '${locale}' names the item ${JSON.stringify(name)}, which is not a legal metadata item name`);
+            return [];
+        }
+        return [{ name, locale, body: { ...data, name, locale } }];
     });
 }
 
@@ -975,7 +1004,7 @@ function translationItems(
  * items the `translations` bundles convert into — validated, and sorted into
  * write order. Refuses a collection that is not an array, an item that is not
  * an object or has no name, a name the save door's grammar refuses, and two
- * items claiming one name.
+ * items claiming one name (for an email template, one name in one language).
  */
 function enumerateItems(
     manifest: Record<string, unknown>,
@@ -985,11 +1014,7 @@ function enumerateItems(
     const items: Array<UnmanagedImportItem & { rank: [number, number, number] }> = [];
     const problems: string[] = [];
     if (unmanagedInstallValueCarries(manifest.translations)) {
-        translationItems(manifest.translations, namespace, problems).forEach(({ name, body }, index) => {
-            if (!METADATA_ITEM_NAME_PATTERN.test(name)) {
-                problems.push(`\`translations\` locale '${String(body.locale)}' names the item ${JSON.stringify(name)}, which is not a legal metadata item name`);
-                return;
-            }
+        packageTranslationItems(manifest.translations, namespace, problems).forEach(({ name, body }, index) => {
             items.push({
                 type: TRANSLATION_TYPE,
                 name,
@@ -1038,7 +1063,11 @@ function enumerateItems(
     });
     const seen = new Map<string, string>();
     for (const item of items) {
-        const slot = `${item.type}/${item.name}`;
+        // One slot per name, or per member of it for a type whose identity is a
+        // pair: a package's email template in two languages is two items
+        // ({@link itemDiscriminator}), each saved into its own row.
+        const member = itemDiscriminator(item.type, item.body);
+        const slot = `${item.type}/${item.name}${member === undefined ? '' : ` (${member})`}`;
         const first = seen.get(slot);
         if (first !== undefined) problems.push(`two items claim ${slot} (\`${first}\` and \`${item.key}\`)`);
         else seen.set(slot, item.key);

@@ -26,6 +26,7 @@ import {
 import { Plus, Search, Loader2, Mail } from 'lucide-react';
 import { useAuth } from '@object-ui/auth';
 import type { AuthInvitation, AuthOrganization } from '@object-ui/auth';
+import { formatDate } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CreateWorkspaceDialog } from './CreateWorkspaceDialog.js';
@@ -281,20 +282,20 @@ export function OrganizationsPage() {
 
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('organizations.searchPlaceholder', {
               defaultValue: 'Search for an organization',
             })}
-            className="pl-9"
+            className="ps-9"
             data-testid="organizations-search"
           />
         </div>
         {canCreateOrg && (
           <Button onClick={() => setIsCreateOpen(true)} data-testid="organizations-new">
-            <Plus className="mr-2 h-4 w-4" />
+            <Plus className="me-2 h-4 w-4" />
             {t('organizations.new', { defaultValue: 'New organization' })}
           </Button>
         )}
@@ -314,11 +315,12 @@ export function OrganizationsPage() {
               defaultValue: 'You have been invited to join these organizations.',
             })}
           </p>
-          <ul className="mt-3 space-y-2">
+          {/* `@container`: a row too narrow for one line puts its button under the text and lets the text wrap. */}
+          <ul className="mt-3 space-y-2 @container">
             {pendingInvitations.map((inv) => (
               <li
                 key={inv.id}
-                className="flex items-center gap-3 rounded-lg border bg-card p-4"
+                className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-4 @md:flex-nowrap"
                 data-testid={`pending-invitation-${inv.id}`}
               >
                 <Avatar className="h-10 w-10 rounded-md shrink-0">
@@ -330,13 +332,17 @@ export function OrganizationsPage() {
                   <div className="truncate font-medium">
                     {inv.organizationName ?? inv.organizationId}
                   </div>
-                  <div className="truncate text-xs text-muted-foreground">
+                  <div
+                    className="break-words text-xs text-muted-foreground @md:truncate"
+                    data-testid={`pending-invitation-details-${inv.id}`}
+                  >
                     {resolveOrgRoleLabel(inv.role, t)}
                     {inv.expiresAt && (
                       <>
                         {' · '}
                         {t('organization.invitations.expiresAt', { defaultValue: 'Expires' })}{' '}
-                        {new Date(inv.expiresAt).toLocaleDateString(displayLocale)}
+                        {/* No workspace is chosen yet, so this is the browser's day, as on the accept page. */}
+                        {formatDate(inv.expiresAt, undefined, { locale: displayLocale, alwaysShowYear: true })}
                       </>
                     )}
                   </div>
@@ -344,7 +350,7 @@ export function OrganizationsPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="shrink-0"
+                  className="shrink-0 basis-full @md:basis-auto"
                   onClick={() => navigate(`/accept-invitation/${encodeURIComponent(inv.id)}`)}
                   data-testid={`pending-invitation-open-${inv.id}`}
                 >
@@ -368,7 +374,7 @@ export function OrganizationsPage() {
           </EmptyDescription>
           {canCreateOrg && (
             <Button className="mt-6" onClick={() => setIsCreateOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
+              <Plus className="me-2 h-4 w-4" />
               {t('organizations.new', { defaultValue: 'New organization' })}
             </Button>
           )}
@@ -398,7 +404,7 @@ export function OrganizationsPage() {
                   type="button"
                   onClick={() => handleSelect(org)}
                   disabled={isSwitching}
-                  className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   data-testid={`organization-card-${org.slug}`}
                 >
                   <Avatar className="h-10 w-10 rounded-md shrink-0">

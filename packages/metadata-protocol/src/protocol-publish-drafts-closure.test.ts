@@ -1082,3 +1082,114 @@ describe('a batch object edit that newly leaves a stored dataset\'s record-mode 
         expect(res).toMatchObject({ success: true, outcome: 'published', publishedCount: 1 });
     });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// `flow-decider-write-ungranted`: the step after an approval runs as the
+// approver, and an approver named by position holds the sets the position
+// names. The host states the served positions on a FLOW write and on a
+// PERMISSION-SET write, with the package's live flows as the second one's
+// subjects; the batch's own position drafts are folded in. An advisory: every
+// publish below succeeds.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const purchase = () => ({
+    name: 'shyx_purchase', label: 'Purchase', sharingModel: 'public_read_write',
+    fields: { title: { type: 'text', label: 'Title' }, status: { type: 'text', label: 'Status' } },
+});
+const financeSet = (allowEdit: boolean) => ({
+    name: 'shyx_finance_set', label: 'Finance', objects: { shyx_purchase: { allowRead: true, allowEdit } },
+});
+const financePosition = () => ({ name: 'shyx_finance', label: 'Finance lead', permissionSets: ['shyx_finance_set'] });
+const purchaseApproval = (over: Record<string, unknown> = {}) => ({
+    name: 'shyx_purchase_approval', label: 'Purchase approval', version: 1, status: 'active', type: 'autolaunched', variables: [],
+    nodes: [
+        { id: 'start', type: 'start', label: 'Created', config: { objectName: 'shyx_purchase', triggerType: 'record-after-create' } },
+        { id: 'ask', type: 'approval', label: 'Finance approval', config: { approvers: [{ type: 'position', value: 'shyx_finance' }] } },
+        { id: 'done', type: 'update_record', label: 'Set approved', config: { objectName: 'shyx_purchase', filter: { id: 'x' }, fields: { status: 'approved' } } },
+        { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [
+        { id: 'e1', source: 'start', target: 'ask' },
+        { id: 'e2', source: 'ask', target: 'done', label: 'approve' },
+        { id: 'e3', source: 'ask', target: 'end', label: 'reject' },
+        { id: 'e4', source: 'done', target: 'end' },
+    ],
+    ...over,
+});
+
+describe('an approval whose approver may not write the record is advised at both doors', () => {
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
+    });
+    afterEach(() => {
+        warn.mockRestore();
+        delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
+    });
+
+    const RULE = 'flow-decider-write-ungranted';
+    const publish = async (protocol: ObjectStackProtocolImplementation, ...drafts: Array<[string, { name: string }]>) => {
+        for (const [type, item] of drafts) await stageDraft(protocol, type, item);
+        const res = await protocol.publishPackageDrafts({ packageId: PKG });
+        expect(res.failed, JSON.stringify(res.failed)).toEqual([]);
+        expect(res).toMatchObject({ success: true, publishedCount: drafts.length });
+        return res;
+    };
+    const advisoryOf = (res: any, name: string) =>
+        (res.published.find((p: any) => p.name === name)?.advisories ?? []).filter((a: any) => a.rule === RULE);
+
+    it('a flow in the same batch as its position and set: named by the position the batch publishes', async () => {
+        const protocol = new ObjectStackProtocolImplementation(makeStubEngine().engine);
+        const res = await publish(protocol,
+            ['object', purchase()], ['flow', purchaseApproval()], ['permission', financeSet(false)], ['position', financePosition()]);
+        const [advisory, ...rest] = advisoryOf(res, 'shyx_purchase_approval');
+        expect(rest).toEqual([]);
+        expect(advisory).toMatchObject({ severity: 'warning', path: 'flows[0].nodes[2]' });
+        expect(advisory.message).toContain('position "shyx_finance"');
+        // The batch redrafts the flow, so its own write answers for it.
+        expect(advisoryOf(res, 'shyx_finance_set')).toEqual([]);
+    });
+
+    it('a flow saved against live positions and sets, and silent once it runs as the system', async () => {
+        const protocol = new ObjectStackProtocolImplementation(makeStubEngine().engine);
+        await publish(protocol, ['object', purchase()], ['permission', financeSet(false)], ['position', financePosition()]);
+        expect(advisoryOf(await publish(protocol, ['flow', purchaseApproval()]), 'shyx_purchase_approval')).toHaveLength(1);
+        const elevated = await publish(protocol, ['flow', purchaseApproval({ runAs: 'system' })]);
+        expect(advisoryOf(elevated, 'shyx_purchase_approval')).toEqual([]);
+    });
+
+    it('a permission set that takes the right away: named by the live flow, and only once', async () => {
+        const protocol = new ObjectStackProtocolImplementation(makeStubEngine().engine);
+        const live = await publish(protocol,
+            ['object', purchase()], ['permission', financeSet(true)], ['position', financePosition()], ['flow', purchaseApproval()]);
+        expect(advisoryOf(live, 'shyx_purchase_approval')).toEqual([]);
+
+        const taken = await publish(protocol, ['permission', financeSet(false)]);
+        expect(advisoryOf(taken, 'shyx_finance_set')).toEqual([
+            expect.objectContaining({ severity: 'warning', path: 'flows.shyx_purchase_approval.nodes[2]' }),
+        ]);
+
+        const relabelledSet = { ...financeSet(false), label: 'Finance team' };
+        const relabelled = await publish(protocol, ['permission', relabelledSet]);
+        expect(advisoryOf(relabelled, 'shyx_finance_set')).toEqual([]);
+    });
+
+    it.each([['by position', { type: 'position', value: 'shyx_finance' }], ['as the manager', { type: 'manager' }]])(
+        'the same when no other set allows the write either, for an approver named %s', async (_name, approver) => {
+            const protocol = new ObjectStackProtocolImplementation(makeStubEngine().engine);
+            const asking = { name: 'shyx_member_set', label: 'Member', objects: { shyx_purchase: { allowRead: true, allowCreate: true } } };
+            const flow = purchaseApproval();
+            (flow.nodes[1] as { config: unknown }).config = { approvers: [approver] };
+            const live = await publish(protocol, ['object', purchase()], ['permission', asking], ['permission', financeSet(true)],
+                ['position', financePosition()], ['flow', flow]);
+            expect(advisoryOf(live, 'shyx_purchase_approval')).toEqual([]);
+
+            const taken = await publish(protocol, ['permission', financeSet(false)]);
+            expect(advisoryOf(taken, 'shyx_finance_set')).toEqual([
+                expect.objectContaining({ severity: 'warning', path: 'flows.shyx_purchase_approval.nodes[2]' }),
+            ]);
+            const relabelledSet = { ...financeSet(false), label: 'Finance team' };
+            expect(advisoryOf(await publish(protocol, ['permission', relabelledSet]), 'shyx_finance_set')).toEqual([]);
+        });
+});

@@ -244,13 +244,14 @@ export async function collectBatchPendingDeclarations(
     // a collection: without them a sibling's formula or hop into a field the
     // batch's own extension adds read as unknown and rolled the batch back.
     const pending: { [K in keyof RuntimePendingDeclarations]-?: unknown[] } = {
-        objects: [], permissions: [], books: [], datasets: [], flows: [], objectExtensions: [], apps: [], actions: [], skills: [],
+        objects: [], permissions: [], books: [], datasets: [], flows: [], objectExtensions: [], apps: [], actions: [], skills: [], positions: [],
     };
     let any = false;
     // [#32666] A flow draft is read to subtract it from the live flows an
     // OBJECT write of this batch carries (`objectWriteFlowSubjects`), and for
     // a TOOL write of the batch (below). A batch with neither an object nor a
-    // tool draft pays no flow-draft read and is folded exactly as before.
+    // tool draft pays no flow-draft read and is folded exactly as before. A
+    // PERMISSION-SET write carries live flows too, so its batch reads them as well.
     const batchHasObjectDraft = drafts.some((d) => canonicalMetaType(d.type) === 'object');
     // [#38649] An app draft is read only to join the served apps a TRANSLATION
     // write of this batch is judged against; nothing else reads `pending.apps`.
@@ -267,6 +268,11 @@ export async function collectBatchPendingDeclarations(
     // against it (`agentSkills`). A batch with no agent draft pays no
     // skill-draft read.
     const batchHasAgentDraft = drafts.some((d) => canonicalMetaType(d.type) === 'agent');
+    // A position draft is read only for a FLOW or a PERMISSION-SET write of
+    // this batch: an approval naming a position the same batch publishes is
+    // judged against the sets it gives (`servedPositions`).
+    const batchHasPermissionDraft = drafts.some((d) => canonicalMetaType(d.type) === 'permission');
+    const batchReadsPositions = batchHasPermissionDraft || drafts.some((d) => canonicalMetaType(d.type) === 'flow');
     for (const d of drafts) {
         // The canonical fold, same boundary the promote applies: a stored
         // manifest-plural spelling must route to the same collection its
@@ -275,7 +281,8 @@ export async function collectBatchPendingDeclarations(
         const singular = canonicalMetaType(d.type);
         const key = (CLOSURE_CONTEXT_KEY_BY_TYPE as Record<string, keyof RuntimePendingDeclarations>)[singular];
         if (!key) continue;
-        if (key === 'flows' && !batchHasObjectDraft && !batchHasToolDraft) continue;
+        if (key === 'flows' && !batchHasObjectDraft && !batchHasToolDraft && !batchHasPermissionDraft) continue;
+        if (key === 'positions' && !batchReadsPositions) continue;
         if (key === 'actions' && !batchHasToolDraft) continue;
         if (key === 'apps' && !batchHasTranslationDraft) continue;
         if (key === 'skills' && !batchHasAgentDraft) continue;

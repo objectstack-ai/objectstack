@@ -1,0 +1,223 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * How a sharing-rule pass confirms the grants it wrote.
+ *
+ * ## The invariant
+ *
+ * A pass reads the rule, its recipients and the records it matches, and writes
+ * the grants they imply one by one. A pass that wrote grants reads the rule,
+ * its people and its records AGAIN, and withdraws what the rule no longer
+ * gives. So a grant stands when the pass settles only if a reading made after
+ * the grant was written still gives it. A pass that wrote no grant has nothing
+ * to confirm and reads nothing twice.
+ *
+ * ## The runs
+ *
+ *  1. The first run is the pass itself.
+ *  2. When at least one grant landed, the same pass runs again with everything
+ *     read afresh, the rule included. A rule that is gone, switched off or no
+ *     longer served where the pass works gives nothing, so the pass's scope
+ *     (the rule, one record of it, or one user of it) is withdrawn. This run
+ *     also writes a grant the rule owes by then.
+ *  3. When the second run wrote grants too, a last run only withdraws and
+ *     lowers: it writes no grant and raises no level, so nothing is left to
+ *     confirm after it. The runs therefore always end, however busy the
+ *     object, and always end on a reading made after the last grant.
+ *
+ * A pass that failed midway after some grants landed is confirmed the same
+ * way, and then fails with the error it failed with.
+ *
+ * ## After the commit, outside the transaction
+ *
+ * A grant takes effect when the transaction it was written in commits, so a
+ * reading that confirms it is made after that commit, and outside the
+ * transaction, where it reads the committed state rather than the transaction's
+ * own. So with a unit of work open the runs after the first wait for its commit
+ * and run outside every transaction
+ * (`ObjectQL.runAwaitedAfterOpenUnitsCommit`), awaited by the unit's owner; a
+ * rollback takes the grants with it and drops them. With none open they run in
+ * place, and the pass answers when they are done.
+ *
+ * The one exception is the engine's own (`runAwaitedAfterOpenUnitsCommit` in
+ * objectql's `unit-detach.ts`): a transaction opened on the driver directly,
+ * whose end the engine is never told of, and one the engine opened whose
+ * handle was passed on from another async context. Neither gives a commit to
+ * wait for here, so the later runs run where they are, before it commits.
+ *
+ * Every read of a rule pass is an ordinary engine read, and a datasource has
+ * one connection for its reads and its writes, so a reading outside the
+ * transaction sees what is committed.
+ *
+ * ## A read that failed is not an answer
+ *
+ * In the runs after the first every read must succeed. One that fails
+ * withdraws nothing and confirms nothing, and a write that fails there ends
+ * the run as well. Either way the pass rejects with
+ * {@link RulePassUnconfirmedError} where its caller can still hear it, and it
+ * is logged at `error`, naming the rule and the remedy, because grants then
+ * stand that no reading has confirmed. After a commit nobody else hears it, so
+ * the service is told as well, and leaves the rule owed a whole pass
+ * (`rule-pass-progress.ts`).
+ */
+
+import type { SharingRuleRow } from '@objectstack/spec/contracts';
+import { reportError } from './after-commit-repeat.js';
+import type { OptionalSharingLogger } from './logger-shapes.js';
+
+/** One run of a pass. */
+export interface RulePassRun {
+  /** The first run: the rule as the caller resolved it, reads as the caller asked. Every later run reads all of it afresh. */
+  readonly first: boolean;
+  /** The last run: withdraw and lower only, write no grant. */
+  readonly withdrawOnly: boolean;
+  /** Grants this run wrote, counted as each one lands, so a run that fails midway still answers it. */
+  landed: number;
+  /** What the pass has already said in the log, shared by its runs: a later run does not repeat the first one's lines. */
+  readonly said: Set<string>;
+}
+
+/** What {@link runRulePass} needs of the engine. */
+export interface RulePassEngine {
+  runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>): Promise<void>;
+}
+
+/** Where and by whom a rule is evaluated: the route covers the organizations its caller administers. */
+const EVALUATE_ROUTE =
+  '(POST /api/v1/sharing/rules/:idOrName/evaluate), as a platform operator or as a sharing administrator of each ' +
+  'organization it is served in';
+
+/**
+ * What an administrator does when a pass could not confirm its grants. It holds
+ * for every rule: one declared in code cannot be saved, and a restart does not
+ * read its records again (`declared-rule-backfill.ts`).
+ */
+export const RULE_PASS_REMEDY = `evaluate the rule again ${EVALUATE_ROUTE}`;
+
+/** {@link RULE_PASS_REMEDY} for a message about several rules. */
+export const RULE_PASSES_REMEDY = `evaluate each of those rules again ${EVALUATE_ROUTE}`;
+
+/**
+ * A pass wrote grants of `rule`, and a later run of it, which confirms them,
+ * failed. The remedy stands before the cause: the evaluate route cuts a long
+ * message at its end, and a cause has any length.
+ */
+export class RulePassUnconfirmedError extends Error {
+  /** The rule's name. */
+  readonly rule: string;
+  /** What the later run failed with: a read or a write of it. */
+  readonly cause: unknown;
+  constructor(rule: Pick<SharingRuleRow, 'id' | 'name'>, cause: unknown) {
+    const name = String(rule.name ?? rule.id);
+    super(
+      `[sharing-rule] the grants of sharing rule '${name}' may not match the rule: a pass wrote grants and could not ` +
+        `confirm them. Remedy: ${RULE_PASS_REMEDY}. Cause: ${messageOf(cause)}`,
+    );
+    this.name = 'RulePassUnconfirmedError';
+    this.rule = name;
+    this.cause = cause;
+  }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** The counts a pass answers with. */
+interface PassCounts {
+  grantsCreated: number;
+  grantsUpdated: number;
+  grantsRevoked: number;
+  changedDuringPass?: number;
+}
+
+/**
+ * The answer of a pass whose later runs ran in place: what stands now. The
+ * second run read everything afresh, so what it matched and expanded is the
+ * answer's. Withdrawals add up, and a grant withdrawn by a later run is not
+ * also reported as created.
+ */
+function standingAnswer<T extends PassCounts>(first: T, later: readonly T[]): T {
+  const second = later[0];
+  if (!second) return first;
+  const withdrawnLater = later.reduce((sum, run) => sum + run.grantsRevoked, 0);
+  const created = later.reduce((sum, run) => sum + run.grantsCreated, first.grantsCreated);
+  return {
+    ...second,
+    grantsCreated: Math.max(0, created - withdrawnLater),
+    grantsUpdated: later.reduce((sum, run) => sum + run.grantsUpdated, first.grantsUpdated),
+    grantsRevoked: first.grantsRevoked + withdrawnLater,
+    ...(first.changedDuringPass === undefined
+      ? {}
+      : { changedDuringPass: later.reduce((sum, run) => sum + (run.changedDuringPass ?? 0), first.changedDuringPass) }),
+  };
+}
+
+/**
+ * Run one pass of `rule` and confirm what it wrote (the module header).
+ *
+ * `run` is the pass: called once with `first` set, and again, reading
+ * everything afresh, while grants land. It answers `null` when the pass does
+ * not apply, which writes nothing. `endsUnconfirmed` names the errors that end
+ * a pass on purpose (a server shutting down): they pass through as they are,
+ * and the next boot's own pass confirms what they left. `seams.unconfirmed`
+ * hears of every run that was ended so, and of every later run that failed.
+ */
+export async function runRulePass<T extends PassCounts>(
+  seams: { engine: RulePassEngine; logger?: OptionalSharingLogger; unconfirmed?: () => Promise<void> },
+  rule: Pick<SharingRuleRow, 'id' | 'name' | 'object_name'>,
+  run: (run: RulePassRun) => Promise<T | null>,
+  endsUnconfirmed: (error: unknown) => boolean = () => false,
+): Promise<T | null> {
+  const first: RulePassRun = { first: true, withdrawOnly: false, landed: 0, said: new Set() };
+  let answer: T | null = null;
+  let failure: { error: unknown } | undefined;
+  try {
+    answer = await run(first);
+  } catch (error) {
+    if (endsUnconfirmed(error)) {
+      await seams.unconfirmed?.();
+      throw error;
+    }
+    failure = { error };
+  }
+  if (first.landed === 0) {
+    if (failure) throw failure.error;
+    return answer;
+  }
+
+  const later: T[] = [];
+  let unconfirmed: { error: unknown } | undefined;
+  const confirm = async (): Promise<void> => {
+    try {
+      for (const withdrawOnly of [false, true]) {
+        const next: RulePassRun = { first: false, withdrawOnly, landed: 0, said: first.said };
+        const pass = await run(next);
+        if (pass) later.push(pass);
+        if (next.landed === 0) return;
+      }
+    } catch (error) {
+      await seams.unconfirmed?.();
+      if (endsUnconfirmed(error)) {
+        unconfirmed = { error };
+        return;
+      }
+      const refusal = new RulePassUnconfirmedError(rule, error);
+      reportError(seams.logger, refusal.message, {
+        rule: refusal.rule,
+        object: rule.object_name,
+        error: messageOf(error),
+      });
+      unconfirmed = { error: refusal };
+    }
+  };
+  if (typeof seams.engine.runAwaitedAfterOpenUnitsCommit === 'function') {
+    await seams.engine.runAwaitedAfterOpenUnitsCommit(confirm);
+  } else {
+    await confirm();
+  }
+  // With a unit of work open nothing has run yet, and the first run's answer stands.
+  if (failure) throw failure.error;
+  if (unconfirmed) throw unconfirmed.error;
+  return answer && standingAnswer(answer, later);
+}

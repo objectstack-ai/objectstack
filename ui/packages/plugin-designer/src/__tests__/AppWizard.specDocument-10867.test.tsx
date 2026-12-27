@@ -40,6 +40,7 @@ let routeParams: Record<string, string> = {};
 vi.mock('react-router-dom', () => ({
   useParams: () => routeParams,
   useNavigate: () => vi.fn(),
+  useSearchParams: () => [new URLSearchParams()],
 }));
 
 const OBJECTS = [{ name: 'account', label: 'Account', pluralLabel: 'Accounts', icon: 'Building' }];

@@ -83,6 +83,29 @@ describe('the cells that differ from the app\'s set are the row', () => {
     ]);
   });
 
+  it('an object bit or a system function is stored only as the opposite of the app\'s value (Setup\'s change log reads the value before from this)', () => {
+    // Every bit and function of the app's set turned the other way, one edit each.
+    const stored: unknown[] = [];
+    for (const [object, entry] of Object.entries(APP.objects)) {
+      for (const cell of ['allowCreate', 'allowDelete', 'allowExport', 'allowTransfer'] as const) {
+        const appValue = (entry as Record<string, unknown>)[cell] === true;
+        const same = asEdited();
+        same.objects[object][cell] = appValue;
+        expect(derive(same)).toMatchObject({ ok: true, derivation: { empty: true, cells: {} } });
+        const edited = asEdited();
+        edited.objects[object][cell] = !appValue;
+        const out = derive(edited);
+        expect(out.ok && out.derivation.cells).toEqual({ objects: { [object]: { [cell]: !appValue } } });
+        stored.push(cell);
+      }
+    }
+    expect(stored).toHaveLength(8);
+    const functions = asEdited();
+    functions.systemPermissions = ['crm_forecast', 'crm_export'];
+    const out = derive(functions);
+    expect(out.ok && out.derivation.cells).toEqual({ systemPermissions: { add: ['crm_export'], remove: ['crm_import'] } });
+  });
+
   it('systemPermissions: the edited list normalises to add and remove; order and repeats are no difference', () => {
     const edited = asEdited();
     edited.systemPermissions = ['crm_import', 'crm_import', 'crm_reports'];

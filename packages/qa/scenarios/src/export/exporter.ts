@@ -21,8 +21,15 @@
  *      `data:` of its own and a `manifest:` literal the unmanaged install mode
  *      can be written into, the build carries no code `plugins`, and it
  *      declares every object the card seeds;
- *   5. its transcript joins with the recording ({@link buildTranscript});
- *   6. its screenshots were taken, unless the caller turned them off.
+ *   5. the screens a person uses pass on the build that is about to ship
+ *     (`score/scenario-screens.ts`): no offered action asks for raw JSON,
+ *     every menu entry has its target, and every text a user reads is
+ *     Chinese, whatever language the run was asked for. Judged here, not read
+ *     from the record: a record written before the checks holds no verdict;
+ *   6. its transcript joins with the recording ({@link buildTranscript});
+ *   7. its screenshots were taken and the browser checks made beside them
+ *     passed (`screen-checks.ts`). A check that did not run is not a pass, so
+ *     without the browser (`screenshots: false`) no app is newly exported.
  *
  * Output (`--out`), per exported app, written whole into a staging directory
  * and then swapped in, so a re-export first deletes the old directory and
@@ -49,9 +56,10 @@
  * directory holds no scenario record while the index lists apps (a wrong
  * `--runs`, never "every app gone").
  *
- * An export without screenshots (`screenshots: false`) never replaces an app
- * whose previous export had them: the old directory and entry are kept, and
- * the summary says so (`kept`). It still removes an app that no longer passes.
+ * An export without screenshots (`screenshots: false`) exports no app. One
+ * whose previous export had them is kept as it was, directory and entry, and
+ * the summary says so (`kept`), unless it no longer passes: then it is still
+ * removed.
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -62,12 +70,15 @@ import { scenarioNamespace } from '../schema.js';
 import type { Recording } from '../runner/driver.js';
 import { modeDir } from '../runner/orchestrate.js';
 import { readArtifact } from '../runner/project.js';
+import { scoreScreens, screenFailures } from '../score/scenario-screens.js';
+import type { CheckResult } from '../score/scenario-score.js';
 import { authorCostText, renderScorecard, type CardScorecard } from '../runner/scorecard.js';
 import { APP_LAYOUT } from './contract.js';
 import { GALLERY_GUARD, type GalleryGuard } from './generic.js';
 import { parseIndex, serializeIndex, type GalleryApp, type GalleryIndex } from './manifest.js';
 import { judgeRecord, type PassJudgement } from './pass.js';
 import { readRunRecords, redactWorkDir, unpublishedRunRefusal, type RecordFile, type ScenarioRunRecord } from './record.js';
+import { browserFailures } from './screen-checks.js';
 import type { CaptureScreenshots, PlannedShot, SkippedShot } from './screenshots.js';
 import { projectFrameworkVersion, readAuthoredSource } from './source.js';
 import { SAMPLE_DATA_FILE, trialPackageSource } from './trial-package.js';
@@ -99,12 +110,12 @@ export interface ExportOptions {
   workDir?: string;
   /** Decides which cards may be exported. Default {@link GALLERY_GUARD}: origin `generic`, tier `starter` or `delivery`. */
   guard?: GalleryGuard;
-  /** Take screenshots with this; `false` exports without them. */
+  /** Take the screenshots and check the screens with this; `false`: no browser, so only an app already exported with screenshots is kept. */
   screenshots: CaptureScreenshots | false;
 }
 
 export interface ExportSummary {
-  exported: Array<{ id: string; screenshots: PlannedShot[]; skippedShots: SkippedShot[] }>;
+  exported: Array<{ id: string; screenshots: PlannedShot[]; skippedShots: SkippedShot[]; screens: CheckResult[] }>;
   refused: Array<{ id: string; reasons: string[] }>;
   /** Apps the previous index listed that this export deleted. */
   removed: Array<{ id: string; why: string }>;
@@ -142,7 +153,7 @@ export function driverText(driver: ScenarioRunRecord['env']['driver']): string {
   return named(driver);
 }
 
-function appReadme(scenario: LoadedScenario, record: ScenarioRunRecord, entry: GalleryApp, judgement: PassJudgement, scorecard: CardScorecard, shots: PlannedShot[], skipped: SkippedShot[], omitted: readonly string[]): string {
+function appReadme(scenario: LoadedScenario, record: ScenarioRunRecord, entry: GalleryApp, judgement: PassJudgement, scorecard: CardScorecard, shots: PlannedShot[], skipped: SkippedShot[], screens: readonly CheckResult[], omitted: readonly string[]): string {
   const c = scenario.card;
   const lines = [
     `# ${c.title.en}`,
@@ -166,6 +177,8 @@ function appReadme(scenario: LoadedScenario, record: ScenarioRunRecord, entry: G
     '## What passed',
     '',
     ...judgement.halves.map((h) => `- \`${h.id}\`: ${h.verdict}`),
+    `- the screens a person uses, checked in the build and in a browser: ${screens.filter((c) => c.pass).length} checks passed`,
+    ...screens.filter((c) => c.notMeasured !== undefined).map((c) => `- not measured: ${c.notMeasured}`),
     '',
     renderScorecard(scorecard),
     '',
@@ -245,9 +258,10 @@ export async function exportGallery(opts: ExportOptions): Promise<ExportSummary>
     const staging = join(appsDir, `.staging-${id}`);
     rmSync(staging, { recursive: true, force: true });
     try {
-      const done = await exportOne(id, rf, cards.get(id), staging, guard, turns, opts);
       const old = previousById.get(id);
-      if (opts.screenshots === false && old && old.screenshots.length > 0 && existsSync(join(appsDir, id))) {
+      const keeps = opts.screenshots === false && old !== undefined && old.screenshots.length > 0 && existsSync(join(appsDir, id));
+      const done = await exportOne(id, rf, cards.get(id), staging, guard, turns, opts, keeps);
+      if (keeps) {
         // It still passes, but this export has no screenshots: the old directory and entry stand, shots and all.
         rmSync(staging, { recursive: true, force: true });
         entries.push(old);
@@ -257,7 +271,7 @@ export async function exportGallery(opts: ExportOptions): Promise<ExportSummary>
       rmSync(join(appsDir, id), { recursive: true, force: true });
       renameSync(staging, join(appsDir, id));
       entries.push(done.entry);
-      summary.exported.push({ id, screenshots: done.shots, skippedShots: done.skipped });
+      summary.exported.push({ id, screenshots: done.shots, skippedShots: done.skipped, screens: done.screens });
     } catch (e) {
       rmSync(staging, { recursive: true, force: true });
       summary.refused.push({ id, reasons: e instanceof Refused ? e.reasons : [e instanceof Error ? e.message : String(e)] });
@@ -291,7 +305,8 @@ async function exportOne(
   guard: GalleryGuard,
   turns: ReturnType<typeof mergeRecordings>,
   opts: ExportOptions,
-): Promise<{ entry: GalleryApp; shots: PlannedShot[]; skipped: SkippedShot[] }> {
+  keepsOld: boolean,
+): Promise<{ entry: GalleryApp; shots: PlannedShot[]; skipped: SkippedShot[]; screens: CheckResult[] }> {
   if (!scenario) throw new Refused([`no loaded card \`${id}\` (removed, renamed, or refused by the loader)`]);
   const verdict = guard(scenario);
   if (!verdict.eligible) throw new Refused(verdict.reasons);
@@ -307,6 +322,9 @@ async function exportOne(
   if (!existsSync(projectDir)) throw new Refused([`the run's scratch project is gone: ${projectDir}`]);
   const artifact = readArtifact(projectDir);
   if (artifact === undefined) throw new Refused([`${projectDir} holds no dist/objectstack.json`]);
+  const built = scoreScreens(artifact, { chinese: true });
+  const unfit = screenFailures(built);
+  if (unfit.length > 0) throw new Refused(['the screens a person uses did not pass on the build', ...unfit]);
   const authored = readAuthoredSource(projectDir);
   // The trial package's listing text, facet and sample data: added to the exported copy only, after scoring.
   const builtObjects = new Set(((artifact as { objects?: Array<{ name?: unknown }> }).objects ?? []).map((o) => o?.name).filter((n): n is string => typeof n === 'string'));
@@ -318,10 +336,17 @@ async function exportOne(
 
   let shots: PlannedShot[] = [];
   let skipped: SkippedShot[] = [];
+  const screens = [...built.actions, ...built.menu, ...built.chinese];
   if (opts.screenshots) {
     const taken = await opts.screenshots({ scenario, projectDir, artifact, dir: staging });
     shots = taken.shots;
     skipped = taken.skipped;
+    if (taken.screens === undefined) throw new Refused(['the screens a person uses were not checked in a browser, and a check that did not run is not a pass', ...skipped.map((s) => `no ${s.kind}: ${s.reason}`)]);
+    const failed = browserFailures(taken.screens);
+    if (failed.length > 0) throw new Refused(['the screens a person uses did not pass in the browser', ...failed]);
+    screens.push(...taken.screens);
+  } else if (!keepsOld) {
+    throw new Refused(['the screens a person uses were not checked in a browser (an export without screenshots starts none), and a check that did not run is not a pass']);
   }
 
   const scorecard = redact(record.scorecard as unknown as CardScorecard);
@@ -349,7 +374,7 @@ async function exportOne(
     [APP_LAYOUT.scorecardMd, `${renderScorecard(scorecard)}\n`],
     [APP_LAYOUT.transcriptJson, json(transcript)],
     [APP_LAYOUT.transcriptMd, renderTranscript(transcript, card.title.en)],
-    [APP_LAYOUT.readme, redact(appReadme(scenario, record, entry, judgement, scorecard, shots, skipped, source.omitted))],
+    [APP_LAYOUT.readme, redact(appReadme(scenario, record, entry, judgement, scorecard, shots, skipped, screens, source.omitted))],
   ]);
-  return { entry, shots, skipped };
+  return { entry, shots, skipped, screens };
 }

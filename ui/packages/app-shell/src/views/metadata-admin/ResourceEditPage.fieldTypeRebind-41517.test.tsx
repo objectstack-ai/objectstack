@@ -150,7 +150,9 @@ async function openListbox(name: RegExp) {
 
 /** Pick an object in the form's `Object` picker: an edit by the author. */
 async function rebindTo(label: string) {
-  const listbox = await openListbox(/^Object/);
+  // The object row is the searchable list (objectstack#44757): its trigger opens on a click.
+  fireEvent.click(await screen.findByRole('combobox', { name: /^Object/ }, { timeout: 8000 }));
+  const listbox = await screen.findByRole('listbox', {}, { timeout: 8000 });
   fireEvent.click(within(listbox).getByText(label));
 }
 

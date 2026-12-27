@@ -58,7 +58,10 @@ import {
     deriveNamespaceFromPackageId,
     manifestIdRefusal,
 } from '@objectstack/spec/kernel';
-import { flowReferencesOf, planNamespaceRename } from './package-namespace-rename.js';
+import { sharedObjectOfCopiedJob } from './protocol-shared-sync-notice.js';
+import { besideOriginal, copiedAppNaming, heldPublicFormSlugs, withoutHeldPublicLinks, type DuplicatePackageNote } from './package-duplicate-notes.js';
+import type { FormReadHost } from './protocol-form-reads.js';
+import { flowReferencesOf, permissionSetReferencesOf, planNamespaceRename } from './package-namespace-rename.js';
 import {
     BatchRowHealError,
     canJudgeBatchObjects,
@@ -83,6 +86,7 @@ import {
 import { zodIssuesToMetadataIssues } from './protocol-metadata-issues.js';
 import {
     bundleMemberDiscriminator,
+    commitPlanKey,
     memberOption,
     mutationEventMember,
     resolveBundleMemberSelector,
@@ -100,16 +104,33 @@ import {
 } from './protocol-client-failures.js';
 import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import type { RollbackMetaItemRequest } from './protocol-door-requests.js';
-import { historySlotOf, refusePackageSelectorOutsideSlottedTypes } from './protocol-history-slots.js';
-import { packagelessHolderRefusal } from './protocol-save.js';
+import { historySlotOf, refusePackageSelectorOutsideSlottedTypes, refuseRollbackBesideOwnItemHolders } from './protocol-history-slots.js';
+import { disabledRowAddressRefusal, everyHolderDisabled, packagelessHolderRefusal } from './protocol-save.js';
+import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { heldNameCreateRefusal, heldNameDeleteRefusal } from './protocol-held-name.js';
 import type { ImportUnmanagedPackageAnswer, InstallPackageStoredRowHook, StoredPackageRow } from './protocol-package-install.js';
-import { refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
+import { EXTENSION_WRITER_RECORDED_TYPES, deletedExtensionRollbackRefusal, refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
 import { claimUnmanagedImportBase } from './unmanaged-import-base-claim.js';
+import { asOneAuditBatch, ImportedObjectStorage, readImportedObjects } from './unmanaged-import-saves.js';
 import { objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
 import { permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
 import { positionAdjustmentChanges, positionAdjustmentDoorRefusalError } from './protocol-position-adjustment-judge.js';
+import { historyRowAttribution } from '@objectstack/metadata';
+import {
+    commitRevertConfirmationRequired,
+    compareCommitWithLive,
+    refuseRowCreatedSinceComparison,
+    REVERT_COMMIT_SOURCE,
+    withWrittenVersions,
+    type ChangedSinceItem,
+    type RevertCommitChangedSince,
+    type RevertCommitChoice,
+    type RollbackReplacedLaterEdits,
+} from './protocol-commit-changed-since.js';
+// [ADR-0067 D3] Declared beside the rule, and named here for the facade's own signatures (`protocol.ts`).
+export type { RevertCommitChangedSince, RevertCommitChoice, RollbackReplacedLaterEdits } from './protocol-commit-changed-since.js';
 
 /**
  * [#30319] The grant keys of a stored permission set's `objects` map: what a
@@ -176,6 +197,28 @@ export function editedViewsNotPutBack(
     return [...new Set(failed.filter((f) => singularPlanType(f) === 'view' && edited.has(f.name)).map((f) => f.name))];
 }
 
+/** The namespace declaration's ceiling (`ManifestSchema.shape.namespace`); the parse after the derivation holds it. */
+const NAMESPACE_MAX_LENGTH = 20;
+const COPY_NAMESPACE_SUFFIX = '_copy';
+
+/**
+ * [#44947] The namespace a duplicate takes by default when the one derived
+ * from its id is the source's own: the source's namespace with `_copy`, held
+ * to the namespace's 20 characters. The source part is cut the way
+ * `deriveNamespaceFromPackageId` cuts a long segment — at the end of a word, so
+ * the prefix of every copied object name does not read as a typo — and inside
+ * a word only when no whole word fits (`customer_success_hub` →
+ * `customer_copy`, `abcdefghijklmnopqrst` → `abcdefghijklmno_copy`).
+ */
+export function copyNamespaceOf(sourceNamespace: string): string {
+    const room = NAMESPACE_MAX_LENGTH - COPY_NAMESPACE_SUFFIX.length;
+    if (sourceNamespace.length <= room) return `${sourceNamespace}${COPY_NAMESPACE_SUFFIX}`;
+    const cut = sourceNamespace.slice(0, room);
+    const words = sourceNamespace[room] === '_' ? cut : cut.replace(/_+[^_]*$/, '');
+    const base = (words.length > 0 ? words : cut).replace(/_+$/, '');
+    return `${base}${COPY_NAMESPACE_SUFFIX}`;
+}
+
 export class ProtocolPackageCommitsFacet {
     /** The body of `ObjectStackProtocolImplementation#revertStoredPackage`; the method's docblock there is its contract. */
     static async revertStoredPackage(host: Pick<ProtocolHost, 'discardDraftInItsScope' | 'ensureOverlayIndex' | 'findEnvironmentRows' | 'getOverlayRepo' | 'refuseOrganizationScopedWrite' | 'rethrowUnlessMetadataStoreUnprovisioned'>, request: {
@@ -226,7 +269,7 @@ export class ProtocolPackageCommitsFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#duplicatePackage`; the method's docblock there is its contract. */
-    static async duplicatePackage(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureObjectStorage' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'installPackage' | 'isArtifactBacked' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'refuseOrganizationScopedWrite' | 'resolveFlowCanonicalizer' | 'restoreArtifactRegistryView' | 'saveMetaItem'>, request: {
+    static async duplicatePackage(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'convertStoredItem' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'installPackage' | 'isArtifactBacked' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'refuseOrganizationScopedWrite' | 'resolveFlowCanonicalizer' | 'restoreArtifactRegistryView' | 'runMutationProjector' | 'saveMetaItem'>, request: {
             sourcePackageId: string;
             targetPackageId: string;
             targetName?: string;
@@ -239,6 +282,7 @@ export class ProtocolPackageCommitsFacet {
             targetPackageId: string;
             copied: Array<{ type: string; name: string }>;
             failed: Array<{ type: string; name: string; error: string }>;
+            notes?: DuplicatePackageNote[];
         }> {
         // [ADR-0131 D6] FIRST: an organization-scoped duplicate is refused.
         host.refuseOrganizationScopedWrite(
@@ -324,7 +368,17 @@ export class ProtocolPackageCommitsFacet {
         const sourceNs: string =
             (srcPkg?.manifest?.namespace as string) ?? (deriveNamespaceFromPackageId(request.sourcePackageId) ?? '');
         const explicitNs = request.targetNamespace;
-        const targetNs: string | null = explicitNs ?? deriveNamespaceFromPackageId(request.targetPackageId);
+        // [#44947] ⭐ A DERIVED DEFAULT IS THE COPY'S OWN, NEVER THE SOURCE'S.
+        // The derivation holds a namespace to 20 characters, so for a long
+        // source the `-copy` both duplicate dialogs append falls past the cut
+        // and the copy derived the source's own namespace — which the install
+        // then refused (`422 NAMESPACE_CONFLICT`) on the id the dialog
+        // prefilled. Only the DERIVED branch is redirected: an explicit
+        // `targetNamespace` still wins as written, and a redirected namespace
+        // that another package really holds is still refused by the install.
+        const derivedNs = explicitNs == null ? deriveNamespaceFromPackageId(request.targetPackageId) : null;
+        const targetNs: string | null = explicitNs
+            ?? (derivedNs !== null && derivedNs === sourceNs ? copyNamespaceOf(sourceNs) : derivedNs);
         // `?? ''` because the declaration is `.optional()`: an ABSENT value
         // passes it, and a derivation that produced nothing must not.
         const declaredTargetNs = ManifestSchema.shape.namespace.safeParse(targetNs ?? '');
@@ -493,6 +547,11 @@ export class ProtocolPackageCommitsFacet {
 
         const copied: Array<{ type: string; name: string }> = [];
         const failed: Array<{ type: string; name: string; error: string }> = [];
+        // [#43598] What the copy changes in an item, and the name its app takes.
+        const notes: DuplicatePackageNote[] = [];
+        // [ADR-0153 D3] Asked after the loop, when the mapping each copied job pulls is live.
+        const switchedOffJobs: Array<{ note: DuplicatePackageNote; original: { name: string; body: unknown }; body: unknown }> = [];
+        const nameApp = copiedAppNaming({ rows, targetName: request.targetName, copyName: rename.copyName });
         // [#32369] The object rows this copy wrote, judged as one unit once the
         // loop is done (see the settle below the loop).
         const writtenObjects: Array<WrittenBatchRow & { source: { type: string; name: string } }> = [];
@@ -513,6 +572,15 @@ export class ProtocolPackageCommitsFacet {
             planFlowSources.set(rename.copyName(String(r.type), r.name), r.name);
         }
         const copyPlanFlowNames = [...planFlowSources.keys()];
+        // [#44489] The same plan for the permission sets this copy renames:
+        // a copied position, allowlist or book audience names the planned
+        // set, so it is taken back too when that set is not written.
+        const planSetSources = new Map<string, string>();
+        for (const r of rows) {
+            if ((PLURAL_TO_SINGULAR[String(r?.type)] ?? String(r?.type)) !== 'permission' || typeof r?.name !== 'string') continue;
+            const copyName = rename.copyName(String(r.type), r.name);
+            if (copyName !== r.name) planSetSources.set(copyName, r.name);
+        }
         // The planned flows a copied body calls through a `subflow` / `map`
         // step, at any depth of its regions (the publish gate's walk, over the
         // spec's region table), other than itself.
@@ -550,7 +618,7 @@ export class ProtocolPackageCommitsFacet {
         // `action:button` whose `actionType` is `'flow'`, at any depth
         // (`flowReferencesOf`, the rename's own site answer). A flow's own
         // name is never its callee.
-        type PlannedCall = { flow: string; via: 'step' | 'target' | 'site'; at: string };
+        type PlannedCall = { flow: string; via: 'step' | 'target' | 'site' | 'set'; at: string };
         const plannedCallsOf = (singular: string, body: unknown, ownName: string): PlannedCall[] => {
             const calls = new Map<string, PlannedCall>();
             if (singular === 'flow') {
@@ -564,12 +632,52 @@ export class ProtocolPackageCommitsFacet {
             }
             return [...calls.values()];
         };
+        // [#44489] The planned sets a renamed item names, read off the SOURCE
+        // body, so a name the rename did not write is never one of them.
+        const plannedSetsOf = (rawType: string, sourceBody: unknown): PlannedCall[] => permissionSetReferencesOf(rawType, sourceBody)
+            .map((ref) => ({ ...ref, copy: rename.copyName('permission', ref.set) }))
+            .filter((ref) => planSetSources.get(ref.copy) === ref.set)
+            .map((ref) => ({ flow: ref.copy, via: 'set', at: ref.at }));
         // The copied items that name a planned flow, with how to take each back.
         const writtenCallers: Array<{
             name: string; source: { type: string; name: string }; calls: readonly PlannedCall[]; undo: () => Promise<void>;
         }> = [];
 
-        for (const row of rows) {
+        // [#44031] The pages go in last, the other rows in stored order. The
+        // page save refuses a block on an object the target does not hold, and
+        // a page can be stored before an object it shows; the unmanaged import
+        // and the move into a package write their objects first too. No other
+        // row waits on a page. A page whose object the copy could not write is
+        // then judged without it, and is in `failed[]` with the save's reason.
+        const isPageRow = (row: any): boolean => (PLURAL_TO_SINGULAR[String(row?.type)] ?? String(row?.type)) === 'page';
+        // [#44817] The save refuses a row naming an item the target does not hold
+        // yet: a list view, dataset, action, flow or permission set on an object,
+        // a report or dashboard on a dataset. The stored order need not hold the
+        // named item first, and no order by type does it either (an object's own
+        // list view may chart a dataset, which is over an object). So a row
+        // refused as INVALID_METADATA is in `failed[]` and also goes back to the
+        // end of its queue: it is tried again if anything was copied since, and
+        // otherwise stays in `failed[]` with its last refusal. A growing array's
+        // iterator reaches what is pushed onto it.
+        const otherRows = rows.filter((r) => !isPageRow(r));
+        const pageRows = rows.filter(isPageRow);
+        const writeOrder = function* (): Generator<any> {
+            yield* otherRows;
+            yield* pageRows;
+        };
+        // The first try's order, which `failed[]` is answered in whenever a row is given up.
+        const firstTry = new Map([...writeOrder()].map((r, i) => [`${r?.type}/${r?.name}`, i]));
+        const firstTryOf = (f: { type: string; name: string }): number => firstTry.get(`${f.type}/${f.name}`) ?? 0;
+        /** Each refused row's `failed[]` entry, and how many items were copied by then. */
+        const lastRefusal = new Map<unknown, { entry: (typeof failed)[number]; copiedByThen: number }>();
+        /** The save's own message behind a `failed[]` entry, logged once the row is given up. */
+        const saveFailures = new Map<(typeof failed)[number], unknown>();
+        for (const row of writeOrder()) {
+            const refused = lastRefusal.get(row);
+            if (refused) {
+                if (refused.copiedByThen === copied.length) continue;
+                failed.splice(failed.indexOf(refused.entry), 1);
+            }
             const refusal = row?.type === 'object' ? rename.objectRefusal(row.name) : undefined;
             if (refusal !== undefined) {
                 failed.push({ type: row.type, name: row.name, error: refusal });
@@ -645,6 +753,12 @@ export class ProtocolPackageCommitsFacet {
             // The stored seam yields no item of this row (ADR-0160 D7: a stored
             // action row of the retired type): the copy carries nothing for it.
             if (item === undefined) continue;
+            // [#43598, #43631, #43947] A form without its public link, a webhook or
+            // a flow that starts by itself switched off. Off the SOURCE body, before
+            // the rename: the rename follows an object's name into any text, so a
+            // link spelled with it would be noted as an address the source form does
+            // not hold.
+            const changed = besideOriginal({ type: row.type, name: newName, body: item });
             // [#39358] A seed is data: its records are copied as stored, and
             // only its `object` and `dependsOn` follow the copied objects
             // (`rewriteSeed`), as the unmanaged import copies one. The
@@ -654,12 +768,12 @@ export class ProtocolPackageCommitsFacet {
             // stamped on the copy (#39341): `SeedSchema` refuses one.
             const outcome: { item: unknown } | { refusal: string } = singular === 'seed'
                 ? { item: rename.rewriteSeed(item) }
-                : rename.rewrite(row.type, row.name, item);
+                : rename.rewrite(row.type, row.name, changed?.body ?? item);
             if ('refusal' in outcome) {
                 failed.push({ type: row.type, name: row.name, error: outcome.refusal });
                 continue;
             }
-            const rewritten: any = outcome.item;
+            const rewritten: any = nameApp(row.type, newName, outcome.item);
             if (rewritten && typeof rewritten === 'object' && !Array.isArray(rewritten)) {
                 // [ADR-0086 D3] A permission set that declares its SOURCE
                 // package as its owner is copied declaring the target, the
@@ -681,7 +795,10 @@ export class ProtocolPackageCommitsFacet {
                 // flow calling it, an action running it — is withdrawn by the
                 // close below if that flow is not written, so its address is
                 // read for the same undo.
-                const calls = plannedCallsOf(singular, rewritten, newName);
+                const calls = [
+                    ...plannedCallsOf(singular, rewritten, newName),
+                    ...(newName === row.name ? [] : plannedSetsOf(rawType, item)),
+                ];
                 const before = (judging && isBatchObjectType(singular)) || calls.length > 0
                     ? await readActiveBatchRow(host, { type: singular, name: newName, packageId: request.targetPackageId })
                     : null;
@@ -729,11 +846,34 @@ export class ProtocolPackageCommitsFacet {
                     };
                     writtenCallers.push({
                         name: newName, source: { type: row.type, name: row.name }, calls,
-                        undo: () => undoBatchRowWrite(host, address, {
-                            ...(request.actor ? { actor: request.actor } : {}),
-                            source: 'protocol.duplicatePackage',
-                            message: `undo the copy of ${row.type}/${row.name}: a flow it ${singular === 'flow' ? 'calls' : 'names'} was not copied`,
-                        }),
+                        undo: async () => {
+                            let healError: BatchRowHealError | undefined;
+                            try {
+                                await undoBatchRowWrite(host, address, {
+                                    ...(request.actor ? { actor: request.actor } : {}),
+                                    source: 'protocol.duplicatePackage',
+                                    message: `undo the copy of ${row.type}/${row.name}: ${calls.every((c) => c.via === 'set') ? 'a permission set' : 'a flow'} it ${singular === 'flow' ? 'calls' : 'names'} was not copied`,
+                                });
+                            } catch (e) {
+                                if (!(e instanceof BatchRowHealError)) throw e;
+                                healError = e;
+                            }
+                            // [#44489] The save ran the mutation projector and the signal for this
+                            // address, and an undo rolls neither back: on an environment kernel the
+                            // security catalog serves a position or a set from the projector's echo
+                            // alone, and would go on resolving the copy. Told as a revert tells them.
+                            if (singular !== 'position' && singular !== 'permission') {
+                                if (healError) throw healError;
+                                return;
+                            }
+                            const event = {
+                                type: singular, name: newName, state: address.prevVersion === null ? 'deleted' as const : 'active' as const, organizationId: null,
+                            };
+                            const projection = await host.runMutationProjector({ ...event, ...projectorEventPackage(singular, request.targetPackageId) });
+                            host.emitMetadataMutation({ ...event, ...mutationEventPackage(request.targetPackageId) });
+                            if (healError) throw healError;
+                            if (projection && !projection.success) throw new BatchRowHealError(new Error(projection.error ?? 'the projector failed'));
+                        },
                     });
                 }
                 // [#32369] Read back BEFORE the row is answered copied: a read
@@ -758,6 +898,10 @@ export class ProtocolPackageCommitsFacet {
                     });
                 }
                 copied.push({ type: row.type, name: newName });
+                if (changed) notes.push(changed.note);
+                if (changed?.note.code === 'job_switched_off') {
+                    switchedOffJobs.push({ note: changed.note, original: { name: row.name, body: item }, body: rewritten });
+                }
             } catch (e: any) {
                 // [#8333 · P10] `failed[].error` is copy-response DATA.
                 // Measured on `origin/main` by failing the `sys_metadata`
@@ -777,15 +921,26 @@ export class ProtocolPackageCommitsFacet {
                 // are deliberately untouched: they interpolate authored
                 // schema-validation text, not driver text, and #8333 records
                 // them as examined-and-left.
-                failed.push({
+                const entry = {
                     type: row.type, name: row.name,
                     error: clientFacingFailureText(e, 'copy failed'),
-                });
-                console.warn(
-                    `[protocol.duplicatePackage] copy failed for ${row.type}/${row.name} → `
-                    + `'${request.targetPackageId}': ${e?.message ?? e}`,
-                );
+                };
+                failed.push(entry);
+                saveFailures.set(entry, e?.message ?? e);
+                // [#44817] What it names may still be on its way in.
+                if (e?.code === 'INVALID_METADATA') {
+                    lastRefusal.set(row, { entry, copiedByThen: copied.length });
+                    (isPageRow(row) ? pageRows : otherRows).push(row);
+                }
             }
+        }
+        failed.sort((a, b) => firstTryOf(a) - firstTryOf(b));
+        for (const entry of failed) {
+            if (!saveFailures.has(entry)) continue;
+            console.warn(
+                `[protocol.duplicatePackage] copy failed for ${entry.type}/${entry.name} → `
+                + `'${request.targetPackageId}': ${saveFailures.get(entry)}`,
+            );
         }
         // [#38595] The flow plan, settled. The publish gate passed every
         // copied caller on the plan's word, but this copy is best-effort: a
@@ -805,23 +960,33 @@ export class ProtocolPackageCommitsFacet {
         // flow that exists nowhere, and answered 404 "flow not found" at run
         // time. Only a withdrawn FLOW makes its own callers go; a withdrawn
         // action names no flow anyone calls.
+        //
+        // [#44489] The permission sets the copy renames, settled the same way:
+        // an item that names a set this copy did not write is taken back, or
+        // it would hand out whatever set another owner holds under that name.
+        // A withdrawn set (its allowlist named one) makes its own namers go.
         {
-            const writtenFlows = new Set(copied
-                .filter((c) => (PLURAL_TO_SINGULAR[c.type] ?? c.type) === 'flow')
-                .map((c) => c.name));
+            // A flow and a set may share a name, so each is kept under its type.
+            const keyOf = (type: string, name: string) => `${type}/${name}`;
+            const calledKey = (c: PlannedCall) => keyOf(c.via === 'set' ? 'permission' : 'flow', c.flow);
+            const written = new Set(copied.map((c) => keyOf(PLURAL_TO_SINGULAR[c.type] ?? c.type, c.name)));
             const notWritten = new Map<string, string>();
-            for (const [copyName, sourceName] of planFlowSources) {
-                if (!writtenFlows.has(copyName)) notWritten.set(copyName, `the copy of flow '${sourceName}' is in failed[]`);
+            for (const [type, noun, plan] of [['flow', 'flow', planFlowSources], ['permission', 'permission set', planSetSources]] as const) {
+                for (const [copyName, sourceName] of plan) {
+                    if (!written.has(keyOf(type, copyName))) notWritten.set(keyOf(type, copyName), `the copy of ${noun} '${sourceName}' is in failed[]`);
+                }
             }
             let live = writtenCallers;
             for (;;) {
-                const withdrawn = live.filter((w) => w.calls.some((c) => notWritten.has(c.flow)));
+                const withdrawn = live.filter((w) => w.calls.some((c) => notWritten.has(calledKey(c))));
                 if (withdrawn.length === 0) break;
                 live = live.filter((w) => !withdrawn.includes(w));
                 for (const w of withdrawn) {
-                    const call = w.calls.find((c) => notWritten.has(c.flow))!;
+                    const call = w.calls.find((c) => notWritten.has(calledKey(c)))!;
                     const callee = call.flow;
-                    const isFlow = (PLURAL_TO_SINGULAR[w.source.type] ?? w.source.type) === 'flow';
+                    const sourceType = PLURAL_TO_SINGULAR[w.source.type] ?? w.source.type;
+                    const isFlow = sourceType === 'flow';
+                    const calledNoun = call.via === 'set' ? 'permission set' : 'flow';
                     const at = copied.findIndex((c) => c.name === w.name && c.type === w.source.type);
                     if (at !== -1) copied.splice(at, 1);
                     // Taken back here, so the object settle below never judges or undoes it again.
@@ -831,10 +996,12 @@ export class ProtocolPackageCommitsFacet {
                         ? `calls flow '${callee}' through a subflow or map step`
                         : call.via === 'target'
                             ? `runs flow '${callee}' through its flow action \`${call.at}\``
-                            : `names flow '${callee}' at its flow reference \`${call.at}\``;
+                            : call.via === 'set'
+                                ? `names permission set '${callee}' at \`${call.at}\``
+                                : `names flow '${callee}' at its flow reference \`${call.at}\``;
                     const reason = `the copy '${w.name}' ${names}, but this `
-                        + `duplicate did not write '${callee}' (${notWritten.get(callee)}), so the copy was withdrawn with it; `
-                        + 'fix that flow, then copy again.';
+                        + `duplicate did not write '${callee}' (${notWritten.get(calledKey(call))}), so the copy was withdrawn with it; `
+                        + `fix that ${calledNoun}, then copy again.`;
                     let undoError: unknown;
                     try {
                         await w.undo();
@@ -850,7 +1017,7 @@ export class ProtocolPackageCommitsFacet {
                                 ? `${reason} The copy '${w.name}' was taken back, but the registry could not be put back `
                                     + `(${clientFacingFailureText(undoError.healError, 'heal failed')}) and may serve it until the server restarts.`
                                 : `${reason} The copy '${w.name}' could not be taken back `
-                                    + `(${clientFacingFailureText(undoError, 'undo failed')}): it is stored although it ${isFlow ? 'calls' : 'names'} a flow that was not copied; `
+                                    + `(${clientFacingFailureText(undoError, 'undo failed')}): it is stored although it ${isFlow ? 'calls' : 'names'} a ${calledNoun} that was not copied; `
                                     + 'delete it, then copy the corrected source again.',
                     });
                     console.warn(
@@ -858,7 +1025,8 @@ export class ProtocolPackageCommitsFacet {
                         + `'${request.targetPackageId}' ${isFlow ? 'calls' : 'names'} '${callee}', which was not copied, and `
                         + `${undoOutcomeForLog(undoError)}`,
                     );
-                    if (isFlow) notWritten.set(w.name, `the copy of flow '${w.source.name}' was withdrawn`);
+                    if (isFlow) notWritten.set(keyOf('flow', w.name), `the copy of flow '${w.source.name}' was withdrawn`);
+                    if (sourceType === 'permission') notWritten.set(keyOf('permission', w.name), `the copy of permission set '${w.source.name}' was withdrawn`);
                 }
             }
         }
@@ -894,6 +1062,18 @@ export class ProtocolPackageCommitsFacet {
                 + `${out.refusal.message}`,
             );
         }
+        // A copy taken back above is in `failed[]`, and nothing is noted of it.
+        const standing = notes.filter((note) => copied.some((c) => c.type === note.type && c.name === note.name));
+        // [ADR-0153 D3] A copied job that writes its original's records is said
+        // so: switched on, the two run into one object.
+        for (const { note, original, body } of switchedOffJobs) {
+            const sharedObject = sharedObjectOfCopiedJob(
+                host.engine,
+                { packageId: request.sourcePackageId, ...original },
+                { packageId: request.targetPackageId, name: note.name, body },
+            );
+            if (sharedObject) note.sharedObject = sharedObject;
+        }
         return {
             success: failed.length === 0 && copied.length > 0,
             copiedCount: copied.length,
@@ -901,11 +1081,12 @@ export class ProtocolPackageCommitsFacet {
             targetPackageId: request.targetPackageId,
             copied,
             failed,
+            ...(standing.length > 0 ? { notes: standing } : {}),
         };
     }
 
     /** The body of `ObjectStackProtocolImplementation#importUnmanagedPackage`; the method's docblock there is its contract. */
-    static async importUnmanagedPackage(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureObjectStorage' | 'findEnvironmentRow' | 'installPackage' | 'isRuntimeCreateAllowed' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'refuseOrganizationScopedWrite' | 'resolveFlowCanonicalizer' | 'rollBackUnmanagedImport' | 'saveMetaItem' | 'unmanagedImportCollisions'>, request: ImportUnmanagedPackageRequest & { actor?: string; seedData?: boolean },): Promise<ImportUnmanagedPackageAnswer> {
+    static async importUnmanagedPackage(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureObjectStorage' | 'findEnvironmentRows' | 'installPackage' | 'isRuntimeCreateAllowed' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'refuseOrganizationScopedWrite' | 'resolveFlowCanonicalizer' | 'rollBackUnmanagedImport' | 'saveMetaItem' | 'unmanagedImportCollisions'> & FormReadHost, request: ImportUnmanagedPackageRequest & { actor?: string; seedData?: boolean },): Promise<ImportUnmanagedPackageAnswer> {
         const rawSourceId = (request as { manifest?: { id?: unknown } } | undefined)?.manifest?.id;
         const sourceLabel = typeof rawSourceId === 'string' && rawSourceId !== '' ? rawSourceId : '(unnamed)';
         // 1. FIRST, as on every package write verb.
@@ -987,7 +1168,7 @@ export class ProtocolPackageCommitsFacet {
         //    the duplicate's own engine — after the conversion, as the duplicate
         //    rewrites — every refusal it meets raised before the base exists.
         const canonicalizeFlow = plan.items.some((i) => i.type === 'flow') ? host.resolveFlowCanonicalizer() : undefined;
-        const prepared: Array<{ type: string; name: string; item: unknown }> = [];
+        let prepared: Array<{ type: string; name: string; item: unknown }> = [];
         const unconvertible: string[] = [];
         const unrenamable: UnmanagedImportRenameRefusal[] = [];
         for (const planned of plan.items) {
@@ -1056,6 +1237,16 @@ export class ProtocolPackageCommitsFacet {
             ), { code: 'RESOURCE_CONFLICT', status: 409, details: { collisions } });
         }
 
+        // 9. [#43630, ADR-0159 ruled question 3] A public address is one form's:
+        //    a copied form whose address another form holds, or an earlier form
+        //    of this package, is written without its link and named in `notes`,
+        //    never refused whole. Judged on the occupancy before the first save
+        //    (`package-duplicate-notes.ts`), so a refusal of any other cause
+        //    still rolls the copy back.
+        const addressed = await withoutHeldPublicLinks(prepared, () => heldPublicFormSlugs(host));
+        prepared = addressed.items;
+        const { notes } = addressed;
+
         // [#40347] The base, claimed for this copy alone: the id is judged
         // again at the write, in the same turn as the claim, because the checks
         // above awaited — a concurrent copy of the same package may have
@@ -1086,30 +1277,36 @@ export class ProtocolPackageCommitsFacet {
             const copyPlanFlowNames = prepared
                 .filter((p) => (PLURAL_TO_SINGULAR[p.type] ?? p.type) === 'flow')
                 .map((p) => p.name);
-            for (const item of prepared) {
-                try {
-                    await host.saveMetaItem({
-                        type: item.type,
-                        name: item.name,
-                        item: item.item,
-                        mode: 'publish',
-                        packageId: targetPackageId,
-                        // Server-stated, as on every face: no body reaches this field.
-                        writeFace: 'package-unmanaged-import',
-                        // [#30319] No `inheritedGrantObjects`, deliberately: the
-                        // package is the request's body, not a stored row, so its
-                        // permission sets are new writes and every grant is judged.
-                        ...((PLURAL_TO_SINGULAR[item.type] ?? item.type) === 'flow' ? { copyPlanFlowNames } : {}),
-                        ...(actor ? { actor } : {}),
-                    });
-                    copied.push({ type: item.type, name: item.name });
-                } catch (e: any) {
-                    throw await host.rollBackUnmanagedImport(e, {
-                        sourcePackageId, targetPackageId, failed: item, copiedCount: copied.length, actor,
-                        ownsBase: claim.ownsBase,
-                    });
+            // [#45379] The items are saved as one batch of audit rows, and each
+            // object's table is asked for once (`unmanaged-import-saves.ts`).
+            const storage = new ImportedObjectStorage(host.engine);
+            await asOneAuditBatch(host.engine, async () => {
+                for (const item of prepared) {
+                    try {
+                        const saved = await host.saveMetaItem({
+                            type: item.type,
+                            name: item.name,
+                            item: item.item,
+                            mode: 'publish',
+                            packageId: targetPackageId,
+                            // Server-stated, as on every face: no body reaches this field.
+                            writeFace: 'package-unmanaged-import',
+                            // [#30319] No `inheritedGrantObjects`, deliberately: the
+                            // package is the request's body, not a stored row, so its
+                            // permission sets are new writes and every grant is judged.
+                            ...((PLURAL_TO_SINGULAR[item.type] ?? item.type) === 'flow' ? { copyPlanFlowNames } : {}),
+                            ...(actor ? { actor } : {}),
+                        });
+                        copied.push({ type: item.type, name: item.name });
+                        if (isBatchObjectType(PLURAL_TO_SINGULAR[item.type] ?? item.type)) storage.recordSave(item.name, saved?.advisories);
+                    } catch (e: any) {
+                        throw await host.rollBackUnmanagedImport(e, {
+                            sourcePackageId, targetPackageId, failed: item, copiedCount: copied.length, actor,
+                            ownsBase: claim.ownsBase,
+                        });
+                    }
                 }
-            }
+            });
 
             // [#32369, ADR-0144 D2 and D6] The copied objects as ONE unit, once all
             // of them are in: a row whose pair the registry refuses — at its
@@ -1122,11 +1319,17 @@ export class ProtocolPackageCommitsFacet {
             // pass are registered again in package order, so a row the write-through
             // refused only because its sibling was not in yet is served.
             const objectRows: BatchObjectRow[] = [];
-            for (const item of canJudgeBatchObjects(host) ? prepared : []) {
-                const type = PLURAL_TO_SINGULAR[item.type] ?? item.type;
-                if (!isBatchObjectType(type)) continue;
-                const stored = await readActiveBatchRow(host, { type, name: item.name, packageId: targetPackageId });
-                objectRows.push({ type, name: item.name, body: stored?.body ?? item.item, packageId: targetPackageId });
+            const objects = canJudgeBatchObjects(host)
+                ? prepared
+                    .map((item) => ({ ...item, type: PLURAL_TO_SINGULAR[item.type] ?? item.type }))
+                    .filter((item) => isBatchObjectType(item.type))
+                : [];
+            const stored = objects.length > 0 ? await readImportedObjects(host, targetPackageId) : undefined;
+            for (const { type, name, item } of objects) {
+                const body = stored?.bodyOf(type, name);
+                // Another writer removed the row since: its table may be gone too.
+                if (body === undefined) storage.forget(name);
+                objectRows.push({ type, name, body: body ?? item, packageId: targetPackageId });
             }
             const verdict = judgeBatchObjectRegistrations(host, objectRows);
             const [refusedAt, refusal] = [...verdict.refused][0] ?? [];
@@ -1142,7 +1345,7 @@ export class ProtocolPackageCommitsFacet {
                 });
             }
             await registerAdmittedBatchRows(host, objectRows, verdict.order);
-            await syncAdmittedBatchStorage(host, objectRows, verdict.order);
+            await syncAdmittedBatchStorage(host, objectRows, verdict.order.filter((i) => !storage.isCurrent(objectRows[i]!.name)));
 
             return {
                 sourcePackageId,
@@ -1156,6 +1359,8 @@ export class ProtocolPackageCommitsFacet {
                 // Planned before the base existed; every item was written, so every
                 // lock listed was dropped from a copy that now exists.
                 strippedLocks: plan.strippedLocks,
+                // Every form named was written, without the link it names.
+                ...(notes.length > 0 ? { notes } : {}),
                 ...(baseInstance !== undefined ? { baseInstance } : {}),
             };
         } finally {
@@ -1180,7 +1385,7 @@ export class ProtocolPackageCommitsFacet {
              * canonical `'en-US'`), as the stored revert plan records it; absent
              * for a type with no members.
              */
-            items: Array<{ type: string; name: string; member?: string; existedBefore: boolean; prevVersion: number | null }>;
+            items: Array<{ type: string; name: string; member?: string; existedBefore: boolean; prevVersion: number | null; writtenVersion?: number | null }>;
             createdAt?: string;
         }>> {
         try {
@@ -1297,7 +1502,7 @@ export class ProtocolPackageCommitsFacet {
 
     /**
      * The body of `ObjectStackProtocolImplementation#revertCommit`; the
-     * method's docblock there is its contract, and two of its rules are
+     * method's docblock there is its contract, and three of its rules are
      * stated here, where they run:
      *
      * - **The walk order** ({@link revertWalkOrder}): the plan's items newest
@@ -1309,9 +1514,27 @@ export class ProtocolPackageCommitsFacet {
      *   item is taken back only once every `view` row the commit edited stands
      *   again. While one is in `failed[]`, the form goes into `failed[]` too,
      *   nothing written, and stays as published; the commit's other items,
-     *   of every other type, are still reverted.
+     *   of every other type, are still reverted. A `view` row the caller kept
+     *   (below) is such a row.
+     * - **The question** (ADR-0067 D3, amendment of 2026-12-24): the revert
+     *   compares every item with the version the commit wrote before it
+     *   writes anything (`protocol-commit-changed-since.ts` holds the rule).
+     *   An item edited, deleted or created again since, or one the commit
+     *   records no written version for, refuses the whole revert `409
+     *   COMMIT_REVERT_CONFIRMATION_REQUIRED` with nothing written, naming
+     *   each such item, unless the request carries `laterEdits`: `'keep'`
+     *   leaves those items as they are and reverts the rest (`kept[]`),
+     *   `'replace'` reverts them too (`replaced[]`). A
+     *   `findingSet` that is not the set standing now is refused the same
+     *   way. When every item is kept, nothing is written, no revert commit is
+     *   recorded and `success` is true. Each write is pinned to the row
+     *   version that was compared: a save that lands in between is reported
+     *   in `failed[]` (`METADATA_CONFLICT`) and is not overwritten. An item
+     *   whose restore is refused by a judge that no other item of the commit
+     *   can lift is not asked about: `'keep'` keeps it (`kept[]`), otherwise its
+     *   refusal is in `failed[]`. The items of one revert are still not one transaction.
      */
-    static async revertCommit(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
+    static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'permissionSetNameCollisionRefusal' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
             commitId: string;
             /**
              * The package the commit must belong to (ADR-0067): a commit of any
@@ -1320,7 +1543,7 @@ export class ProtocolPackageCommitsFacet {
              */
             packageId?: string;
             actor?: string;
-        }): Promise<{
+        } & RevertCommitChoice): Promise<{
             success: boolean;
             revertedCount: number;
             failedCount: number;
@@ -1328,7 +1551,7 @@ export class ProtocolPackageCommitsFacet {
             failed: Array<{ type: string; name: string; error: string; code?: string }>;
             revertCommitId?: string;
             advisories?: RuntimeAuthoringIssue[];
-        }> {
+        } & RevertCommitChangedSince> {
         // [ADR-0131 D6] FIRST: an organization-scoped revert is refused.
         host.refuseOrganizationScopedWrite(
             `Commit '${request.commitId}'`, request,
@@ -1339,6 +1562,41 @@ export class ProtocolPackageCommitsFacet {
         // item's rows are read, removed and restored under it below.
         const commitPackageId: string = row.package_id;
         const items = host.parseCommitItems(row.items);
+        // [ADR-0067 D3] Every item is compared with what stands now BEFORE
+        // the first write (`protocol-commit-changed-since.ts`). One changed
+        // since, or one the commit cannot be compared for, refuses the whole
+        // revert until the caller chooses; so does a choice that names a set
+        // of findings other than the one standing now.
+        // …except an item whose restore is refused whatever else this revert
+        // does ({@link standingRestoreRefusal}): no question, `keep` keeps it, otherwise its refusal is
+        // in `failed[]`. Any other refusal of a restore stays a finding: an
+        // earlier item of the walk can lift it.
+        const restoreWrite = (it: CommitPlanItem) => host.restoreWriteFor(
+            PLURAL_TO_SINGULAR[it.type] ?? it.type, it.name, commitPackageId,
+            host.isArtifactBacked(it.type, it.name), 'protocol.revertCommit', request.actor,
+        );
+        /** The restore's refusal of the row it writes (the named base, the type gate): one text for the comparison and the walk. */
+        const restoreTargetRefusal = (it: CommitPlanItem): Error | null => {
+            const target = { type: PLURAL_TO_SINGULAR[it.type] ?? it.type, name: it.name, packageId: commitPackageId };
+            return host.namedBaseOverlayWriteRefusal({ ...target, ...memberOption(it.member) }, 'rollback')
+                ?? organizationCustomizationTypeRefusal(host.engine, target, 'rollback');
+        };
+        // The refusals of a restore that no other item of this commit can lift, each asked of the judge
+        // the restore itself asks: the row it writes, a name another package defines now, a name people hold.
+        const standingRestoreRefusal = async (it: CommitPlanItem, body: unknown): Promise<Error | null | undefined> => {
+            const singular = PLURAL_TO_SINGULAR[it.type] ?? it.type;
+            return restoreTargetRefusal(it)
+                ?? await host.permissionSetNameCollisionRefusal(singular, it.name, commitPackageId, 'restore', body)
+                ?? await heldNameCreateRefusal(host, singular, it.name, commitPackageId, request.actor);
+        };
+        const compared = await compareCommitWithLive(host, row, items, standingRestoreRefusal);
+        const staleFindingSet = request.findingSet !== undefined && request.findingSet !== compared.findingSet;
+        if (compared.findings.length > 0 && (request.laterEdits === undefined || staleFindingSet)) {
+            throw commitRevertConfirmationRequired(request.commitId, compared, staleFindingSet);
+        }
+        // The items changed since that the caller kept or had reverted: named on the answer, omitted when empty.
+        const kept: ChangedSinceItem[] = [];
+        const replaced: ChangedSinceItem[] = [];
         // #4556 — threaded into repo.put/delete → `recorded_by`; NULL when the
         // revert carries no human actor.
         const actor = request.actor ?? null;
@@ -1365,20 +1623,47 @@ export class ProtocolPackageCommitsFacet {
         // a new object) are removed before the thing they reference; every
         // `form` item after the `view` rows the commit edited (ADR-0159 D5).
         for (const it of revertWalkOrder(items)) {
+            // [ADR-0067 D3] What the comparison found for this item, and the
+            // live version it was compared at: each write below is pinned to it.
+            const planKey = commitPlanKey(it);
+            // An item the question left out is asked about again here, by the
+            // same judge: a refusal kept from before the walk is never thrown.
+            // Refused still, that is its outcome in `failed[]`; refused no
+            // longer, it is the finding it was. `keep` keeps it unasked: what is kept needs no restore.
+            const leftOut = compared.leftOut.get(planKey);
+            const refusedNow: unknown = leftOut && request.laterEdits !== 'keep' && await standingRestoreRefusal(it, leftOut.body).catch((error: unknown) => error);
+            const changedSince = compared.changed.get(planKey) ?? (leftOut && !refusedNow ? leftOut.change : undefined);
+            const changedItem = (): ChangedSinceItem => ({
+                type: it.type, name: it.name, ...(it.member !== undefined ? { member: it.member } : {}), change: changedSince!,
+            });
+            if (changedSince !== undefined && request.laterEdits === 'keep') { kept.push(changedItem()); continue; }
+            // Only such an item reaches the walk with no choice made: nothing is written, and the caller is told to ask.
+            if (changedSince !== undefined && request.laterEdits === undefined) {
+                failed.push({
+                    type: it.type, name: it.name,
+                    error: `Commit item '${it.type}/${it.name}' was changed since the commit and was not reverted: its restore, refused when `
+                        + 'the revert compared the items, is refused no longer. Nothing was written for it. Send the request again: the revert then asks.',
+                });
+                continue;
+            }
             // [ADR-0159 D5, ADR-0067 D3] A `form` item is taken back only once
             // every `view` row the commit edited stands again: one that could
-            // not be put back keeps the form as published, reported here with
-            // nothing written for it.
-            const notPutBack = singularPlanType(it) === 'form' ? editedViewsNotPutBack(items, failed) : [];
+            // not be put back, or that the caller kept, keeps the form as
+            // published, reported here with nothing written for it.
+            const notPutBack = singularPlanType(it) === 'form' ? editedViewsNotPutBack(items, [...failed, ...kept]) : [];
             if (notPutBack.length > 0) {
+                const keptView = notPutBack.some((n) => kept.some((k) => singularPlanType(k) === 'view' && k.name === n));
                 failed.push({
                     type: it.type,
                     name: it.name,
                     error: `Commit item '${it.type}/${it.name}' was not reverted: the view row${notPutBack.length > 1 ? 's' : ''} `
-                        + `${notPutBack.map((n) => `'${n}'`).join(', ')} this commit also edited could not be put back, and a `
+                        + `${notPutBack.map((n) => `'${n}'`).join(', ')} this commit also edited `
+                        + `${keptView ? (notPutBack.length > 1 ? 'were not put back' : 'was not put back') : 'could not be put back'}, and a `
                         + 'form is taken back only once every view row its commit edited stands again. Nothing was written '
-                        + 'for it, so the form stays as published. The entry for each such row here says why it was '
-                        + 'not put back.',
+                        + 'for it, so the form stays as published. '
+                        + (keptView
+                            ? 'Each such row is named in `kept` or `failed` here, with why it was not put back.'
+                            : 'The entry for each such row here says why it was not put back.'),
                 });
                 continue;
             }
@@ -1587,7 +1872,16 @@ export class ProtocolPackageCommitsFacet {
                 // beside a row bound to its read-only base addressed whichever
                 // row the driver returned first — the base row, refused below
                 // or restored in the pair's name.
+                // [ADR-0067 D3] A row the comparison could not read is this
+                // item's failure, as its read here always was; so is a
+                // restore refused at this item's turn (above).
+                if (compared.unread.has(planKey)) throw compared.unread.get(planKey);
+                if (refusedNow) throw refusedNow;
+                const pinned = compared.pins.get(planKey) ?? null;
                 const current = await repo.get(ref, { state: 'active', packageId: commitPackageId, ...memberOption(member) });
+                // …and a row that stands where the comparison read none was
+                // created in between: refused, nothing written for it.
+                refuseRowCreatedSinceComparison(ref, pinned, current);
                 if (!it.existedBefore) {
                     // [ADR-0168 D3.1] Removing an object extension's row takes its
                     // default visibility with it, and only the Setup door moves
@@ -1615,6 +1909,18 @@ export class ProtocolPackageCommitsFacet {
                     if (current && singularPlanType(it) === 'position_extension' && positionAdjustmentChanges(undefined, current.body)) {
                         const refusal = positionAdjustmentDoorRefusalError('revert', it.name, commitPackageId);
                         failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
+                        continue;
+                    }
+                    // …and a position or permission set people still hold is not
+                    // removed, as the delete door refuses it (`protocol-held-name.ts`).
+                    const heldName = current ? await heldNameDeleteRefusal(host, {
+                        singularType: singularPlanType(it), name: it.name, packageId: commitPackageId,
+                        stillShipped: host.isArtifactBacked(it.type, it.name)
+                            && !isOwnPackageItemRow(host.engine, it.type, it.name, { package_id: commitPackageId, metadata: current.body }),
+                        ...(request.actor ? { actor: request.actor } : {}),
+                    }) : undefined;
+                    if (heldName) {
+                        failed.push({ type: it.type, name: it.name, error: heldName.message, code: heldName.code });
                         continue;
                     }
                     // Created by this commit → soft-remove (metadata only; table stays).
@@ -1666,19 +1972,24 @@ export class ProtocolPackageCommitsFacet {
                     const removedVersion = current ? await replacedVersion() : null;
                     if (current) {
                         await repo.delete(ref, {
-                            parentVersion: current.hash,
+                            // [ADR-0067 D3] The version that was compared: a save in between is refused by the
+                            // store's lock (`METADATA_CONFLICT`). A row the comparison did not read was refused above.
+                            parentVersion: pinned ?? current.hash,
                             actor,
-                            source: 'protocol.revertCommit',
+                            source: REVERT_COMMIT_SOURCE,
                             intent,
                             state: 'active',
                             packageId: commitPackageId,
                             ...memberOption(member),
                         });
                         rowWritten = 'its row was removed from sys_metadata';
+                        if (changedSince !== undefined) replaced.push(changedItem());
                     }
                     revertPlan.push({
                         type: it.type, name: it.name, existedBefore: current !== null, prevVersion: removedVersion,
                         ...(member !== undefined ? { member } : {}),
+                        // The revert left no row.
+                        writtenVersion: null,
                     });
                     // [#6621] The registry must stop serving what the revert
                     // just removed — the #4521 rule on the DELETE side of it.
@@ -1831,10 +2142,7 @@ export class ProtocolPackageCommitsFacet {
                     // version that declares no override — the base row's body a
                     // plan recorded before #29414 names as the pair's pre-commit
                     // version — is refused into `failed[]`, nothing written.
-                    const { intent, deriveRestoredBody } = host.restoreWriteFor(
-                        PLURAL_TO_SINGULAR[it.type] ?? it.type, it.name, commitPackageId,
-                        host.isArtifactBacked(it.type, it.name), 'protocol.revertCommit', request.actor,
-                    );
+                    const { intent, deriveRestoredBody } = restoreWrite(it);
                     // [#6621 / #4636] The ownership key the write-through needs,
                     // read from the ROW rather than from the request — the sibling
                     // revert caller {@link rollbackMetaItem} reads it exactly this
@@ -1873,27 +2181,21 @@ export class ProtocolPackageCommitsFacet {
                     // into `failed[]` with nothing written. The commit's other
                     // items still revert. The soft-remove limb above stays open:
                     // removing a row bound to the base writes nothing.
-                    const namedBase = host.namedBaseOverlayWriteRefusal(
-                        { type: PLURAL_TO_SINGULAR[it.type] ?? it.type, name: it.name, packageId: restorePackageId, ...memberOption(member) },
-                        'rollback',
-                    );
-                    if (namedBase) throw namedBase;
                     // [#40333] …and the type gate, as {@link rollbackMetaItem}
                     // asks it: into `failed[]`, nothing written, the commit's
                     // other items still revert.
-                    const wrongType = organizationCustomizationTypeRefusal(
-                        host.engine,
-                        { type: PLURAL_TO_SINGULAR[it.type] ?? it.type, name: it.name, packageId: restorePackageId },
-                        'rollback',
-                    );
-                    if (wrongType) throw wrongType;
+                    const targetRefusal = restoreTargetRefusal(it);
+                    if (targetRefusal) throw targetRefusal;
                     // [#33564] The version this restore replaces, or none when
                     // the row was deleted since and the restore writes it
                     // again: reverting the revert then removes it.
                     const restoreReplaces = current ? await replacedVersion() : null;
                     const restored = await repo.restoreVersion(ref, restoreToVersion, {
                         actor,
-                        source: 'protocol.revertCommit',
+                        source: REVERT_COMMIT_SOURCE,
+                        // [ADR-0067 D3] The version that was compared (`null`: no row stood): a save in
+                        // between is refused by the store's lock (`METADATA_CONFLICT`), never overwritten.
+                        expectedActiveHash: pinned,
                         // [#29414] The row restored is the committing package's.
                         packageId: commitPackageId,
                         message: `revert commit ${request.commitId}`,
@@ -1918,10 +2220,17 @@ export class ProtocolPackageCommitsFacet {
                         refusePlatformRecord: true,
                     });
                     rowWritten = `its row was restored to the body of version ${restoreToVersion}`;
-                    revertPlan.push({
+                    if (changedSince !== undefined) replaced.push(changedItem());
+                    const planned: CommitPlanItem = {
                         type: it.type, name: it.name, existedBefore: current !== null, prevVersion: restoreReplaces,
                         ...(member !== undefined ? { member } : {}),
-                    });
+                    };
+                    revertPlan.push(planned);
+                    // [ADR-0067 D3] The version the restore left the row at, read back: what a revert of
+                    // this revert compares with. Recorded only while the row still is the version the restore
+                    // answered: a save in between is no version this revert wrote, and with none it asks.
+                    const [readBack] = await withWrittenVersions(host, commitPackageId, [planned], { versions: new Map([[planKey, restored.version]]) });
+                    if (typeof readBack?.writtenVersion === 'number') planned.writtenVersion = readBack.writtenVersion;
                     // [#6621] #4521 — a revert is a live write like any other: the
                     // restored body must be the one the runtime dispatches on
                     // immediately, not after someone lists the type.
@@ -2070,7 +2379,8 @@ export class ProtocolPackageCommitsFacet {
 
         // Record the revert as its own commit (append-only history),
         // environment-wide like the commit it reverts (ADR-0131 D6/D7).
-        const revertCommit = await host.recordPackageCommit({
+        // [ADR-0067 D3] A revert that kept items and changed no row wrote nothing: it records no commit.
+        const revertCommit = kept.length > 0 && revertPlan.length === 0 ? null : await host.recordPackageCommit({
             packageId: row.package_id,
             operation: 'revert',
             message: `Revert: ${row.message ?? request.commitId}`,
@@ -2097,11 +2407,14 @@ export class ProtocolPackageCommitsFacet {
         }
 
         return {
-            success: failed.length === 0 && reverted.length > 0,
+            // [ADR-0067 D3] A revert that kept every item changed since, with nothing else to revert, did what was asked.
+            success: failed.length === 0 && (reverted.length > 0 || kept.length > 0),
             revertedCount: reverted.length,
             failedCount: failed.length,
             reverted,
             failed,
+            ...(kept.length > 0 ? { kept } : {}),
+            ...(replaced.length > 0 ? { replaced } : {}),
             ...(revertCommit ? { revertCommitId: revertCommit.commitId } : {}),
             // Omitted, never `[]`, when there is nothing to report: a clean
             // revert's answer bytes are unchanged.
@@ -2109,7 +2422,15 @@ export class ProtocolPackageCommitsFacet {
         };
     }
 
-    /** The body of `ObjectStackProtocolImplementation#rollbackToPackageCommit`; the method's docblock there is its contract. */
+    /**
+     * The body of `ObjectStackProtocolImplementation#rollbackToPackageCommit`;
+     * the method's docblock there is its contract. One rule is stated here,
+     * where it runs (ADR-0067 D3, amendment of 2026-12-24): a rollback takes
+     * later edits back. Each step reverts with `laterEdits: 'replace'`, which
+     * this method states itself, and `replaced[]` names every item whose later
+     * edit a step replaced, with the step's commit; omitted when none. An item
+     * saved without a commit, and in no commit newer than the target, is not reached.
+     */
     static async rollbackToPackageCommit(host: Pick<ProtocolHost, 'listCommits' | 'readRevertableCommit' | 'refuseOrganizationScopedWrite' | 'revertCommit'>, request: {
             commitId: string;
             /**
@@ -2124,7 +2445,7 @@ export class ProtocolPackageCommitsFacet {
             revertedCommits: string[];
             failed: Array<{ commitId: string; error: string }>;
             advisories?: RuntimeAuthoringIssue[];
-        }> {
+        } & RollbackReplacedLaterEdits> {
         // [ADR-0131 D6] FIRST: an organization-scoped rollback is refused.
         host.refuseOrganizationScopedWrite(
             `Commit '${request.commitId}'`, request,
@@ -2154,14 +2475,18 @@ export class ProtocolPackageCommitsFacet {
         // refused storage sync), in step order: dropped here, a fill a step
         // could not finish would be told to nobody.
         const advisories: RuntimeAuthoringIssue[] = [];
+        // [ADR-0067 D3] Each step reverts with `replace`, stated here and by no caller; the answer names what it replaced.
+        const replaced: Array<ChangedSinceItem & { commitId: string }> = [];
         for (const c of toRevert) {
             try {
                 const step = await host.revertCommit({
                     commitId: c.id,
+                    laterEdits: 'replace',
                     ...(request.actor ? { actor: request.actor } : {}),
                 });
                 revertedCommits.push(c.id);
                 if (step.advisories) advisories.push(...step.advisories);
+                for (const item of step.replaced ?? []) replaced.push({ commitId: c.id, ...item });
                 // An item the step refused is returned, never thrown; its
                 // `error` is already client-facing (P11).
                 for (const item of step.failed) {
@@ -2192,7 +2517,7 @@ export class ProtocolPackageCommitsFacet {
             }
         }
         // Omitted, never `[]`, when no step had anything to report.
-        return { success: failed.length === 0, revertedCommits, failed, ...(advisories.length > 0 ? { advisories } : {}) };
+        return { success: failed.length === 0, revertedCommits, failed, ...(replaced.length > 0 ? { replaced } : {}), ...(advisories.length > 0 ? { advisories } : {}) };
     }
 
     /** The body of `ObjectStackProtocolImplementation#rollbackMetaItem`; the method's docblock there is its contract. */
@@ -2212,7 +2537,7 @@ export class ProtocolPackageCommitsFacet {
     }
 
     /** [#28355] The body of {@link rollbackMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async rollbackMetaItemUnaudited(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'declinesStoredRow' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findServedOverlayRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'metadataConflictRefusal' | 'namedBaseOverlayWriteRefusal' | 'packagelessAddress' | 'packagelessOverlayWriteRefusal' | 'packagelessReadAddress' | 'readItemActiveRows' | 'receiptVersion' | 'recordMetadataAudit' | 'recordOptimisticConflictAudit' | 'refuseOrganizationScopedWrite' | 'resolveOverlayPackageBinding' | 'restoreWriteFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'uninstalledNamedBaseRefusal'>, request: RollbackMetaItemRequest): Promise<{
+    static async rollbackMetaItemUnaudited(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'declinesStoredRow' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findServedOverlayRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'metadataConflictRefusal' | 'namedBaseOverlayWriteRefusal' | 'packagelessAddress' | 'packagelessOverlayWriteRefusal' | 'packagelessReadAddress' | 'readItemActiveRows' | 'receiptVersion' | 'recordMetadataAudit' | 'recordOptimisticConflictAudit' | 'refuseOrganizationScopedWrite' | 'registryAllowsOverlay' | 'resolveOverlayPackageBinding' | 'restoreWriteFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'uninstalledNamedBaseRefusal'>, request: RollbackMetaItemRequest): Promise<{
             success: boolean;
             version: string;
             seq: number;
@@ -2307,7 +2632,7 @@ export class ProtocolPackageCommitsFacet {
             err.status = 403;
             throw err;
         }
-        // [ADR-0150 D3/D4, #32905] For a type stored per `(package, name)`,
+        // [ADR-0150 D3/D4, #32905] For a type this door addresses by package,
         // the row slot this rollback writes ({@link historySlotOf}): a name
         // two holders' rows hold is refused naming both when no package is
         // named, before anything is read or written; `?package=` names the
@@ -2330,6 +2655,12 @@ export class ProtocolPackageCommitsFacet {
             source: 'protocol.rollbackMetaItem',
         });
         if (_rollbackLockErr) throw _rollbackLockErr;
+        // [#42948] Named bare, two holders the row slots above do not show:
+        // the package that ships the name in code, beside another package's
+        // own row. After the lock, as the save and the publish ask it.
+        if (request.packageId === undefined) {
+            await refuseRollbackBesideOwnItemHolders(host, singularType, request.name, member);
+        }
         await host.ensureOverlayIndex();
         // [ADR-0131 D6] The environment's lineage: an organization-scoped
         // request was refused above.
@@ -2393,6 +2724,16 @@ export class ProtocolPackageCommitsFacet {
             rollbackPackageId = served !== undefined
                 ? ((served.row as { package_id?: string | null } | null)?.package_id ?? null)
                 : await host.resolveOverlayPackageBinding(singularType, request.name, member);
+            // [#44182, ADR-0150 D3] A disabled package's row is never the
+            // address while exactly one enabled package has a row of the name:
+            // that row is, as the save naming no package takes it. The row the
+            // store returned first decided it.
+            const disabled = (id: string): boolean => host.engine.registry?.isPackageDisabled?.(id) === true;
+            if (rollbackPackageId !== null && singularType !== 'package' && disabled(rollbackPackageId)) {
+                const { candidates } = await host.packagelessAddress(singularType, request.name, member, 'active');
+                const enabled = candidates.filter((id) => !disabled(id));
+                if (enabled.length === 1) rollbackPackageId = enabled[0] ?? null;
+            }
         }
         // [ADR-0146 D11, D1] A rollback writes the row its binding names, so
         // a rollback of a packaged item's package-less row (an overlay type's
@@ -2446,6 +2787,8 @@ export class ProtocolPackageCommitsFacet {
         // save of the item is refused: it is asked the judgment's first state
         // ({@link disabledHoldersOnlyRefusal}, the `?package=` remedy, which
         // the rollback naming that package reaches).
+        let recordedPackageId: string | null = null;
+        let hiddenRowRefusal: ReturnType<typeof disabledRowAddressRefusal>;
         if (request.packageId === undefined) {
             const active = await host.packagelessAddress(singularType, request.name, member, 'active');
             const holderRefusal = packagelessHolderRefusal(
@@ -2457,6 +2800,55 @@ export class ProtocolPackageCommitsFacet {
                 'disabled-holders',
             );
             if (holderRefusal) throw holderRefusal;
+            // [#44182, ADR-0150 D3] …and, of every type, never into a row a
+            // disable hides, the save's own judgment
+            // ({@link disabledRowAddressRefusal}). Thrown below, once the
+            // version and its body have passed every other check: a rollback
+            // refused for another reason (no such version, a body refused, an
+            // item sealed) keeps that answer, since neither enabling nor
+            // naming the package would let it through.
+            hiddenRowRefusal = disabledRowAddressRefusal(
+                host, 'rollback', request.type, singularType, request.name, rollbackPackageId, active,
+            )
+                // [#43855] …nor into one hidden with its disabled holders, or
+                // a new one no read would show
+                // ({@link hiddenWithDisabledHoldersRefusal}).
+                ?? hiddenWithDisabledHoldersRefusal(host, 'rollback', request.type, singularType, request.name, {
+                    target: rollbackPackageId, candidates: active.candidates, unbound: rollbackPackageId === null,
+                });
+            // [#43600, ADR-0070 D1] No row of the name is stored: the item was
+            // deleted, so no row says whose it is, but the version records the
+            // package it was written for. It goes back there, as the rollback
+            // naming that package restores it, while the package can take it:
+            // installed, enabled, writable and open to the type. Any other
+            // version is restored into no package, as before.
+            if (rollbackPackageId === null && active.candidates.length === 0 && !active.unbound) {
+                const version = await host.engine.findOne('sys_metadata_history', {
+                    where: { type: singularType, name: request.name, version: request.toVersion },
+                    context: { isSystem: true },
+                }) as Record<string, unknown> | null;
+                const recorded = version && version.metadata != null ? historyRowAttribution(version) : undefined;
+                const target = { type: singularType, name: request.name, packageId: recorded };
+                // [#43919] An extension is always a package's item: there is
+                // no restore into no package to fall back to, so its recorded
+                // package is the binding, or the rollback is refused saying
+                // why that package cannot take it.
+                if (recorded && EXTENSION_WRITER_RECORDED_TYPES.has(singularType)) {
+                    const refused = deletedExtensionRollbackRefusal(host, singularType, request.name, request.toVersion, recorded);
+                    if (refused) throw refused;
+                    rollbackPackageId = recorded;
+                } else if (recorded && host.isWritablePackage(recorded)
+                    && !host.uninstalledNamedBaseRefusal(target, { verb: 'rollback' })
+                    && !organizationCustomizationTypeRefusal(host.engine, target, 'rollback')
+                    && host.engine.registry?.isPackageDisabled?.(recorded) !== true
+                    // [#43855] …and no package whose row is hidden with the
+                    // name's disabled holders: the customization pair of one
+                    // is never disabled itself, and the restore there would
+                    // store a row no read shows. Refused below instead.
+                    && !(hiddenRowRefusal && everyHolderDisabled(host, singularType, request.name, [recorded]))) {
+                    recordedPackageId = recorded;
+                }
+            }
         }
         // [ADR-0146 D2] A rollback of the base's paired `.custom` row is the
         // pair's declared override, as its save is: it edits no managed item,
@@ -2471,7 +2863,7 @@ export class ProtocolPackageCommitsFacet {
             singularType, request.name, rollbackPackageId, artifactBacked, 'protocol.rollbackMetaItem', request.actor,
         );
         try {
-            const result = await repo.restoreVersion(ref, request.toVersion, {
+            const restoreInto = (packageId: string | null, derive: typeof deriveRestoredBody) => repo.restoreVersion(ref, request.toVersion, {
                 // #4556 — NULL, not 'system', for an actor-less rollback.
                 actor: request.actor ?? null,
                 source: 'protocol.rollbackMetaItem',
@@ -2484,12 +2876,21 @@ export class ProtocolPackageCommitsFacet {
                 // credential move keeps the write-only channel's current
                 // credential and stores none. See {@link restoredBodyWriter}.
                 // [ADR-0146 D2] …and, for the pair's row, the override write gate.
-                deriveRestoredBody,
+                deriveRestoredBody: async (historyBody) => {
+                    const body = await derive(historyBody);
+                    // [#44182] An edit of a shipped item whose type takes no
+                    // overlay is left to the store, which refuses it as sealed.
+                    const sealed = intent === 'override-artifact' && !host.registryAllowsOverlay(singularType);
+                    // [#43855] The package the version records takes the
+                    // restore only where its row is no hidden one (above).
+                    if (hiddenRowRefusal && !sealed && (packageId === null || packageId !== recordedPackageId)) throw hiddenRowRefusal;
+                    return body;
+                },
                 // [#22877] The member whose lineage `toVersion` is taken from.
                 ...memberOption(member),
                 // [#29848, #29414] The row the binding above names, and no other
                 // package's row of the name: its parent hash, and the write.
-                packageId: rollbackPackageId,
+                packageId,
                 // [#32905] …and only a version of that row's slot: named by
                 // the request, or, named bare, the name's one remaining slot
                 // ({@link historySlotOf}'s sole owner), so a version recorded
@@ -2506,6 +2907,36 @@ export class ProtocolPackageCommitsFacet {
                 // as the metadata service's `rollback` refuses it, nothing written.
                 refusePlatformRecord: true,
             });
+            // [#43600] Into the recorded package first. No answer moves but the
+            // package: the body passes what a restore into no package asks,
+            // then what one into that package asks, and a body only the second
+            // refuses (the package dropped a dependency since) is restored
+            // into no package, as before.
+            let result: Awaited<ReturnType<typeof restoreInto>> | undefined;
+            let refusedByRecorded: unknown;
+            if (recordedPackageId !== null) {
+                const own = host.restoreWriteFor(
+                    singularType, request.name, recordedPackageId, artifactBacked, 'protocol.rollbackMetaItem', request.actor,
+                );
+                try {
+                    result = await restoreInto(recordedPackageId, async (historyBody) => {
+                        await deriveRestoredBody(historyBody);
+                        return own.deriveRestoredBody(historyBody);
+                    });
+                    rollbackPackageId = recordedPackageId;
+                } catch (error) {
+                    if (error instanceof ConflictError || !declaresClientRefusal(error)) throw error;
+                    refusedByRecorded = error;
+                }
+            }
+            result ??= await restoreInto(rollbackPackageId, deriveRestoredBody);
+            if (refusedByRecorded !== undefined) {
+                console.warn(
+                    `[protocol.rollbackMetaItem] ${request.type}/${request.name} version ${request.toVersion} was written for package `
+                    + `'${recordedPackageId}', which refuses it now, so it is restored into no package: `
+                    + `${(refusedByRecorded as Error).message}`,
+                );
+            }
             // #4521 — a rollback is a live write like any other: the restored
             // body must be the one the runtime dispatches on immediately, not
             // after someone lists the type.

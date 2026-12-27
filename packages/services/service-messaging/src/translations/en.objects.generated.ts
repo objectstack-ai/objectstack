@@ -141,6 +141,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Recipient User",
         help: "The user the delivery is for. Empty when the recipient is an email address or phone number no user holds."
       },
+      recipient_address: {
+        label: "Recipient Address",
+        help: "The email address or phone number the delivery is sent to. Empty when the recipient is a user (computed on read)."
+      },
       channel: {
         label: "Channel"
       },
@@ -187,6 +191,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Error"
+      },
+      record_change_chain: {
+        label: "Record Change Chain",
+        help: "How many record-change flow runs led to this delivery, and the newest of them. Empty when no such run did."
       },
       created_at: {
         label: "Created At"
@@ -431,6 +439,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Error",
         help: "Why this row is not a delivered callout: the last transport error, or — on a row with 0 attempts — why the delivery could never be prepared."
+      },
+      record_change_chain: {
+        label: "Record Change Chain",
+        help: "How many record-change flow runs led to this delivery, and the newest of them. Empty when no such run did."
       },
       created_at: {
         label: "Created At"

@@ -35,16 +35,19 @@ import { describe, it, expect } from 'vitest';
 
 import {
   formatDisplayNumber as fromCore,
+  keepCurrencySymbolOrder as orderFromCore,
   shouldGroupDisplayNumber as groupFromCore,
   type DisplayNumberFormatOptions as OptionsFromCore,
 } from '@object-ui/core';
 import {
   formatDisplayNumber as fromModule,
+  keepCurrencySymbolOrder as orderFromModule,
   shouldGroupDisplayNumber as groupFromModule,
   type DisplayNumberFormatOptions as OptionsFromModule,
 } from '../utils/number-display';
 import {
   formatDisplayNumber as fromEntry,
+  keepCurrencySymbolOrder as orderFromEntry,
   shouldGroupDisplayNumber as groupFromEntry,
   type DisplayNumberFormatOptions as OptionsFromEntry,
 } from '../index';
@@ -58,6 +61,8 @@ describe('the moved number-display symbols are re-exported, not re-implemented (
     expect(fromEntry).toBe(fromCore);
     expect(groupFromModule).toBe(groupFromCore);
     expect(groupFromEntry).toBe(groupFromCore);
+    expect(orderFromModule).toBe(orderFromCore);
+    expect(orderFromEntry).toBe(orderFromCore);
   });
 
   it('the option type is the same type, not a structural twin', () => {

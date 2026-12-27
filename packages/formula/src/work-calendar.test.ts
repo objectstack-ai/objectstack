@@ -161,6 +161,32 @@ describe('working calendar — a transition day counts elapsed time (ADR-0157 D1
   });
 });
 
+describe('working calendar — a midnight the clock skips (#43000)', () => {
+  // Each clock goes from 00:00 to 01:00 at `starts`, the first instant of `day`.
+  it.each([
+    ['Africa/Cairo', '2026-04-23', '2026-04-24', '2026-04-23T22:00:00Z'],
+    ['Asia/Beirut', '2026-03-28', '2026-03-29', '2026-03-28T22:00:00Z'],
+    ['America/Santiago', '2026-09-05', '2026-09-06', '2026-09-06T04:00:00Z'],
+  ])('%s: the evening of %s stays its own, and %s begins at its first instant', (timezone, eve, day, starts) => {
+    const cal = buildWorkCalendar({ code: 'night', timezone, maintained_from: '2026-01-01', maintained_through: '2026-12-31' }, [
+      { date: eve, kind: 'on', periods: '20:00-24:00' },
+      { date: day, kind: 'on', periods: '00:00-08:00' },
+    ]);
+    const start = Date.parse(starts);
+    const HOUR = 3_600_000;
+    // The last half hour of the evening is worked: it is not the next day's.
+    const lateShift = buildWorkCalendar({ code: 'late', timezone, maintained_from: '2026-01-01', maintained_through: '2026-12-31' }, [
+      { date: eve, kind: 'on', periods: '20:00-24:00' },
+    ]);
+    expect(isWorkingTime(lateShift, start - HOUR / 2)).toBe(true);
+    expect(isWorkingTime(lateShift, start)).toBe(false);
+    // Four real hours of evening, then seven of the night whose first hour the clock skips.
+    expect(addWorkingHours(lateShift, start - 4 * HOUR, 4)).toBe(start);
+    expect(addWorkingHours(cal, start - 4 * HOUR, 4 + 7)).toBe(start + 7 * HOUR);
+    expect(isWorkingTime(cal, start + 7 * HOUR)).toBe(false);
+  });
+});
+
 describe('working calendar — a built calendar cannot be changed by a reader', () => {
   it('is frozen down to its periods, so one cached calendar answers every caller alike', () => {
     expect(Object.isFrozen(cn)).toBe(true);

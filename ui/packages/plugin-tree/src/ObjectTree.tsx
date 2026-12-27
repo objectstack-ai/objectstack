@@ -41,7 +41,7 @@ import React, { useEffect, useMemo, useState } from 'react';
  * the warning is MORE load-bearing now that the published name is importable,
  * not less.
  */
-import type { DataSource, ObjectTreeSchema, TreeViewConfig } from '@object-ui/types';
+import type { DataSource, ObjectTreeSchema, QueryParams, TreeViewConfig } from '@object-ui/types';
 import {
   useNavigationOverlay,
   useSafeFieldLabel,
@@ -56,6 +56,7 @@ import {
   DataErrorState,
   NavigationOverlay,
   RefreshIndicator,
+  WithheldFieldsNotice,
   cn,
   legacyRecordDrawerWidthKey,
   recordOverlayWidthStorageKey,
@@ -83,6 +84,14 @@ import {
   applyNonGridRowCeiling,
   nonGridRowCeilingQuery,
   isDeadlineSettled,
+  readWithheldFieldNames,
+  refersToWithheldField,
+  withoutWithheldFilterFields,
+  withoutWithheldSort,
+  convertSortToQueryParams,
+  withheldNamesLeftOut,
+  declaresQuantityUnit,
+  withObjectUnitCode,
   type NonGridCeilingResult,
 } from '@object-ui/core';
 import { ChevronRight, ChevronDown } from 'lucide-react';
@@ -116,6 +125,9 @@ const TREE_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // contract declares no empty-text key, so nothing authored overrides them.
   'common.loading': 'Loading…',
   'common.noData': 'No data',
+  // The row chevron's accessible name.
+  'common.expand': 'Expand',
+  'common.collapse': 'Collapse',
   // The load-failure title, borrowed from the list's own failure panel: a
   // tree is a list layout (`ListView` mounts it for a `tree` view), and a
   // failed read here is the same "Couldn't load records" a reader sees on the
@@ -376,6 +388,12 @@ function detectParentField(objectSchema: any, objectName?: string): string | und
   return firstSelfRef;
 }
 
+/** The `$orderby` of one read, or no key at all when the node orders nothing. */
+function orderByOf(sort: ObjectTreeSchema['sort']): Pick<QueryParams, '$orderby'> {
+  const $orderby = convertSortToQueryParams(sort);
+  return $orderby ? { $orderby } : {};
+}
+
 /** Resolve a record's id (records may use `id` or `_id`). */
 function recordId(record: any): string | undefined {
   const id = record?.id ?? record?._id;
@@ -396,8 +414,9 @@ function parentIdOf(record: any, parentField?: string): string | undefined {
 }
 
 /**
- * Build a nested forest from flat records. Records whose parent is missing
- * (or points outside the result set) become roots, so nothing is dropped.
+ * Build a nested forest from flat records. Every record that has an id is in
+ * it exactly once: one whose parent is missing (or points outside the result
+ * set) becomes a root, and so does one member of each stored parent loop.
  */
 function buildForest(records: any[], parentField?: string): TreeNode[] {
   const byId = new Map<string, TreeNode>();
@@ -410,12 +429,17 @@ function buildForest(records: any[], parentField?: string): TreeNode[] {
     order.push(id);
   }
 
+  const parentOf = (node: TreeNode): TreeNode | undefined => {
+    const pid = parentIdOf(node.record, parentField);
+    return pid != null ? byId.get(pid) : undefined;
+  };
+  const loopRoots = findLoopRoots(order.map((id) => byId.get(id)!), parentOf);
+
   const roots: TreeNode[] = [];
   for (const id of order) {
     const node = byId.get(id)!;
-    const pid = parentIdOf(node.record, parentField);
-    const parent = pid != null ? byId.get(pid) : undefined;
-    if (parent && parent !== node) {
+    const parent = loopRoots.has(node) ? undefined : parentOf(node);
+    if (parent) {
       parent.children.push(node);
     } else {
       roots.push(node);
@@ -431,6 +455,37 @@ function buildForest(records: any[], parentField?: string): TreeNode[] {
   };
   assignDepth(roots, 0);
   return roots;
+}
+
+/**
+ * The record each stored parent loop is drawn from (A under B while B is under
+ * A; a record under itself is the loop of one).
+ *
+ * No root leads to a loop, so its members, and everything below them, would
+ * otherwise be drawn nowhere while the footer still counts them. The member
+ * that comes first in `nodes` stands as the root: the others nest under it, in
+ * the order their pointers give, and whatever hangs below any of them keeps
+ * its parent. Each node is walked over once.
+ */
+function findLoopRoots(nodes: TreeNode[], parentOf: (node: TreeNode) => TreeNode | undefined): Set<TreeNode> {
+  const position = new Map(nodes.map((node, index) => [node, index]));
+  const walkedFrom = new Map<TreeNode, TreeNode>();
+  const loopRoots = new Set<TreeNode>();
+  for (const start of nodes) {
+    let node: TreeNode | undefined = start;
+    while (node && !walkedFrom.has(node)) {
+      walkedFrom.set(node, start);
+      node = parentOf(node);
+    }
+    // Only a walk that came back onto its own path has found a new loop.
+    if (!node || walkedFrom.get(node) !== start) continue;
+    let first = node;
+    for (let member = parentOf(node)!; member !== node; member = parentOf(member)!) {
+      if (position.get(member)! < position.get(first)!) first = member;
+    }
+    loopRoots.add(first);
+  }
+  return loopRoots;
 }
 
 /** Flatten the forest into the rows currently visible given expansion state. */
@@ -562,6 +617,11 @@ interface CellFormatContext {
   translateOptions: TranslateOptions;
   /** The host's `isDeadlineSettled` verdict for this cell's row (objectui#11815). */
   deadlineSettled?: boolean;
+  /**
+   * The cell's row. A quantity reads its unit's code off it, and a unit its
+   * organization, which says whose unit it is (ADR-0158).
+   */
+  row?: Record<string, unknown>;
 }
 
 /**
@@ -619,7 +679,18 @@ function renderTreeCell(value: unknown, ctx: CellFormatContext, empty = ''): Rea
     label: ctx.columnLabel,
     ...(options ? { options } : {}),
   };
-  return <Face value={value} field={field} deadlineSettled={ctx.deadlineSettled} />;
+  const drawsUnit = declaresQuantityUnit(field);
+  const face = (
+    <Face
+      value={value}
+      field={field}
+      deadlineSettled={ctx.deadlineSettled}
+      {...(drawsUnit ? { dependentValues: ctx.row } : {})}
+    />
+  );
+  // On a phone the columns are narrow and a unit's name in Chinese would break
+  // after every character; the tree scrolls sideways instead.
+  return drawsUnit ? <span className="whitespace-nowrap">{face}</span> : face;
 }
 
 /**
@@ -787,6 +858,13 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
     dataSource,
   );
 
+  // objectstack#44330 — the fields a DISABLED package withholds from this
+  // object (`readWithheldFieldNames`, the marker the standalone views read).
+  // Memoised on the settled schema so its identity is stable across renders
+  // and the record fetch re-runs only on a real schema change (AGENTS.md §5 #10).
+  const withheld = useMemo(() => readWithheldFieldNames(objectSchema), [objectSchema]);
+  const withheldKey = useMemo(() => [...withheld].join('\u0000'), [withheld]);
+
   /**
    * The record-fetch effect below used to key on `dataConfig` itself — the
    * whole memoised object identity. `useMemo` carries no semantic guarantee:
@@ -834,6 +912,13 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
   // re-query.
   const filterScope = useFilterScope();
   const queryFilter = useResolvedFilter(schema.filter, filterScope);
+
+  // objectstack#43597 — the node's own `sort`, lowered to `$orderby` on both
+  // query paths below. The forest keeps the order the rows arrive in, so
+  // siblings are drawn in this order at every level. The effect keys on the
+  // VALUE (this string), so a host that rebuilds an equal array does not
+  // re-query.
+  const sortKey = JSON.stringify(schema.sort);
 
   // objectui#10778 — the data-invalidation bus (`notifyDataChanged` from
   // `@object-ui/react`), read the objectui#10623 way: the nonce moves when a
@@ -925,7 +1010,14 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
           // discriminated union — same narrowing the pre-refactor
           // `dataConfig.object` read carried.
           const result = await dataSource.find(dataObjectName as string, {
-            $filter: queryFilter,
+            // objectstack#44330 — a withheld field named only in the filter is
+            // left out of the read, so the data door does not 400 the whole
+            // tree while the package that adds the field is off; the notice
+            // says so, so no wider set is drawn in silence.
+            $filter: withoutWithheldFilterFields(queryFilter, withheld),
+            // Same rule for a sort entry: the data door answers a sort on a
+            // withheld field with `400 INVALID_SORT`.
+            ...orderByOf(withoutWithheldSort(schema.sort, withheld)),
             // The platform ceiling (objectui#7210, ruling a′). A tree still
             // fetches the whole FILTERED set — a hierarchy assembled from a
             // page loses every child whose parent fell outside it, which is
@@ -984,8 +1076,8 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
           // defect, and `ValueDataSource` honours both over its own array, so
           // they are honoured here.
           //
-          // TWO keys, not the twins' three: this component reads `schema.sort`
-          // on NO provider, so there is no `$orderby` to lower on either arm.
+          // The twins' three keys: `sort` is lowered onto `$orderby` here as on
+          // the `object` arm (objectstack#43597).
           //
           // ⚠️ `ObjectCalendar`'s shape, not `ObjectGantt`'s. The gantt resolves
           // ONE `effectiveDataSource` for every provider, so its repair was to
@@ -1011,6 +1103,7 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
           const inlineSource = new ValueDataSource<any>({ items: (dataItems as any[]) ?? [] });
           const result = await inlineSource.find('', {
             $filter: queryFilter,
+            ...orderByOf(schema.sort),
             // The same platform ceiling the `object` arm sends, on the same
             // probe-row convention (objectui#7210, ruling a′). This is the view
             // the ceiling's VALUE was measured on — ~5.2 DOM elements per
@@ -1048,12 +1141,29 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [dataProvider, dataObjectName, dataItems, dataSource, queryFilter, objectSchema, schemaSettled, (rest as any).data, perms, invalidationNonce]);
+  }, [dataProvider, dataObjectName, dataItems, dataSource, queryFilter, sortKey, withheldKey, objectSchema, schemaSettled, (rest as any).data, perms, invalidationNonce]);
 
   const config = useMemo(() => getTreeConfig(schema), [schema]);
   const parentField = useMemo(
     () => config.parentField ?? detectParentField(objectSchema, schema.objectName),
     [config.parentField, objectSchema, schema.objectName],
+  );
+
+  // objectstack#44330 — the parent pointer is the relationship the tree is
+  // BUILT AROUND: a withheld parent field has no hierarchy to draw, so the
+  // notice sentence stands in for the tree, like a related list whose
+  // relationship field is withheld.
+  const parentFieldWithheld = refersToWithheldField(parentField, withheld);
+  // The withheld names this tree's own read leaves out — its filter, its sort
+  // (dropped on the `object` arm alone), and the display columns and label it
+  // would otherwise paint as blank.
+  const withheldLeftOut = useMemo(
+    () => withheldNamesLeftOut(withheld, {
+      filter: queryFilter,
+      sort: dataProvider === 'object' ? schema.sort : undefined,
+      refs: [config.labelField, ...config.fields],
+    }),
+    [withheld, queryFilter, dataProvider, schema.sort, config.labelField, config.fields],
   );
 
   /**
@@ -1136,12 +1246,15 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
    * cannot be labelled from the schema and then formatted without it.
    */
   const cellContext = (field: string, row?: Record<string, unknown>): CellFormatContext => ({
-    fieldDef: objectSchema?.fields?.[field],
+    // A unit code field when a quantity of this object points at it, so the
+    // unit reads by its name (`withObjectUnitCode`).
+    fieldDef: withObjectUnitCode(objectSchema?.fields?.[field], field, objectSchema?.fields),
     fieldName: field,
     columnLabel: fieldLabel(field),
     objectName: headerObjectName,
     translateOptions: i18n.translateOptions,
     deadlineSettled: isDeadlineSettled(objectSchema?.fields?.[field], row, { scope: predicateScope, fields: objectSchema?.fields }),
+    row,
   });
 
   const navigation = useNavigationOverlay({
@@ -1174,6 +1287,13 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
   // the bottom of this file. Must stay above the conditional returns below —
   // rules-of-hooks.
   const { t } = useTreeTranslation();
+
+  // objectstack#44330 — the parent pointer is withheld by a disabled package,
+  // so there is no hierarchy to draw: say in the user's own words that the
+  // field belongs to a switched-off package, never a raw read error.
+  if (parentFieldWithheld && parentField) {
+    return <WithheldFieldsNotice fields={[parentField.split('.')[0]]} className={className} />;
+  }
 
   // The load-failure panel: a translated title and the error's own message,
   // drawn by the component named for a failure (`role="alert"`), never an
@@ -1300,6 +1420,9 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
 
   const treeView = (
     <div className={cn('w-full overflow-auto', className)} data-testid="object-tree">
+      {/* objectstack#44330 — withheld names this tree left out of its read
+          (filter clauses, and display columns it would paint blank). */}
+      <WithheldFieldsNotice fields={withheldLeftOut} />
       {/* objectui#10816 — the re-read bar, over the rows it is re-reading.
           `sticky`, not the component's default `absolute`, because this div
           is itself the scroll container (`ListView` hands it `h-full`): an
@@ -1317,10 +1440,10 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
       />
       <table className="w-full border-collapse text-sm">
         <thead>
-          <tr className="border-b text-left text-muted-foreground">
+          <tr className="border-b text-left rtl:text-right text-muted-foreground">
             <th className="px-3 py-2 font-medium">{fieldLabel(config.labelField)}</th>
             {config.fields
-              .filter((f) => f !== config.labelField)
+              .filter((f) => f !== config.labelField && !refersToWithheldField(f, withheld))
               .map((f) => (
                 <th key={f} className="px-3 py-2 font-medium">
                   {fieldLabel(f)}
@@ -1345,12 +1468,12 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
                 <td className="px-3 py-2">
                   <div
                     className="flex items-center gap-1"
-                    style={{ paddingLeft: `${node.depth * 20}px` }}
+                    style={{ paddingInlineStart: `${node.depth * 20}px` }}
                   >
                     {hasChildren ? (
                       <button
                         type="button"
-                        aria-label={isOpen ? 'Collapse' : 'Expand'}
+                        aria-label={isOpen ? t('common.collapse') : t('common.expand')}
                         className="flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1360,7 +1483,7 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
                         {isOpen ? (
                           <ChevronDown className="h-4 w-4" />
                         ) : (
-                          <ChevronRight className="h-4 w-4" />
+                          <ChevronRight className="h-4 w-4 rtl:rotate-180" />
                         )}
                       </button>
                     ) : (
@@ -1372,7 +1495,7 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
                   </div>
                 </td>
                 {config.fields
-                  .filter((f) => f !== config.labelField)
+                  .filter((f) => f !== config.labelField && !refersToWithheldField(f, withheld))
                   .map((f) => (
                     <td key={f} className="px-3 py-2 text-muted-foreground">
                       {renderTreeCell(node.record[f], cellContext(f, node.record))}

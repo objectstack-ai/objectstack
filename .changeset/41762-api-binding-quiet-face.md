@@ -17,4 +17,4 @@ A console `stat` with a quiet binding keeps its label and hint and draws only it
 
 For renderer authors: a registration may declare `drawsQuietFace: true` (`RegistryComponentMeta`, `@object-ui/core`). `SchemaRenderer` then draws that block in a quiet binding's loading, refused and failed states instead of the dash, unevaluated, in the node's own frame (its scoped class and `responsiveStyles`, aria props, `data-obj-*`, `data-testid` and error boundary), and hands it `elementApiPending: { state, message, face }`, where `face` is the dash to draw in place of its bound figure; the prop's type is `ElementApiPending`, exported from `@object-ui/react`. The panel face is unchanged for every block.
 
-A navigation entry's `dataSource` takes the same binding by reference and draws no face for it, so `face` changes nothing there.
+A navigation entry's `dataSource` takes the same binding without `face`: an entry is hidden until its read answers and draws no face, so the key is refused there.

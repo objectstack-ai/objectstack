@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { randomUUID } from 'node:crypto';
 import type { Logger } from '@objectstack/spec/contracts';
 // [#10101] The SHARED platform-row organization resolver — the cloud#1395
 // ruling ("A platform row's organization is the SUBJECT record's organization;
@@ -10,8 +11,21 @@ import type { Logger } from '@objectstack/spec/contracts';
 // be a third answer to a question the codebase already answered two ways.
 import { createRecordOrganizationResolver, type RecordOrganizationResolver } from '@objectstack/metadata-core';
 import { keysetWalk } from '@objectstack/types';
-import { isTerminalRunStatus } from './engine.js';
+import { TERMINAL_RUN_STATUSES, isTerminalRunStatus } from './engine.js';
+import { servedOrganizationsWhere, servesOrganization, type ServedOrganizations } from '@objectstack/core';
+import { runOrganizationOf } from './run-organization-scope.js';
 import { runOriginOf } from './runtime-identity.js';
+import { bindCalledRunMarks, type CalledRunMarks } from './called-run-mark.js';
+import {
+  holdsConsumedSuspension,
+  parkRowIfAbsent,
+  sameTerminalRecord,
+  takeConsumedRow,
+  type ConsumedSuspensionTakeOutcome,
+  type ParksSuspensionIfAbsent,
+  type SuspensionParkOutcome,
+  type TakesConsumedSuspension,
+} from './suspension-park-if-absent.js';
 import type {
   ConsumedSuspensionDropNotice,
   RunRecord,
@@ -43,6 +57,10 @@ const TABLE = 'sys_automation_run';
 /** Prefix for terminal run-history row ids, keeping them disjoint from live
  *  suspended runs (which use the raw `runId`). */
 const HISTORY_PREFIX = 'run_';
+/** Prefix for the ids of the marks of called runs going on (./called-run-mark.ts), disjoint from both kinds above. */
+const ADVANCE_MARK_ID_PREFIX = 'adv_';
+/** `correlation` of such a mark: this, then the id of the run it marks. */
+const ADVANCE_MARK_CORRELATION_PREFIX = 'advancing:';
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
 /**
@@ -93,6 +111,10 @@ export const DEFAULT_MAX_TERMINAL_RUNS_PER_FLOW = 100;
 /** [#20725] Rows per page of {@link ObjectStoreSuspendedRunStore.listByFlow}'s
  *  seek walk. A page size, ⛔ not a cap: the walk reads every page. */
 const LIST_BY_FLOW_PAGE_SIZE = 500;
+
+/** [#43126] How many ids one statement of {@link ObjectStoreSuspendedRunStore.loadMany}
+ *  names. A chunk size, ⛔ not a cap: every id is asked for. */
+const LOAD_MANY_CHUNK_SIZE = 500;
 
 /** Max deletes one write-time overflow prune may issue — bounds the write
  *  amplification a single `recordTerminal` can incur on a legacy oversized
@@ -151,6 +173,14 @@ function jsonClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+/**
+ * Only a paused row is a suspended run: the table's other rows (history, the
+ * marks of ./called-run-mark.ts) carry ids of their own.
+ */
+function isSuspendedRow(row: any): boolean {
+  return (row.status ?? 'paused') === 'paused';
+}
+
 /** Parse a JSON column that may already be an object (some drivers auto-parse). */
 function parseJson<T>(raw: unknown, fallback: T): T {
   if (raw == null || raw === '') return fallback;
@@ -170,7 +200,7 @@ function parseJson<T>(raw: unknown, fallback: T): T {
  * so a unit test can share one instance across two engine instances to simulate
  * a process restart (suspend on engine A, resume on engine B).
  */
-export class InMemorySuspendedRunStore implements SuspendedRunStore {
+export class InMemorySuspendedRunStore implements SuspendedRunStore, ParksSuspensionIfAbsent, TakesConsumedSuspension {
   private readonly runs = new Map<string, SuspendedRun>();
   private readonly history = new Map<string, RunRecord>();
   /** [#25235] The configured per-flow cap (`0` = disabled); public for {@link SuspendedRunStore.maxTerminalRunsPerFlow}. */
@@ -179,6 +209,21 @@ export class InMemorySuspendedRunStore implements SuspendedRunStore {
   constructor(options?: { maxTerminalRunsPerFlow?: number }) {
     this.maxTerminalRunsPerFlow =
       options?.maxTerminalRunsPerFlow ?? DEFAULT_MAX_TERMINAL_RUNS_PER_FLOW;
+    const marks = new Map<string, string>();
+    bindCalledRunMarks(this, {
+      take: async (run) => {
+        const id = randomUUID();
+        marks.set(id, run.runId);
+        return id;
+      },
+      drop: async (id) => {
+        marks.delete(id);
+      },
+      clear: async (runId) => {
+        for (const [id, marked] of marks) if (marked === runId) marks.delete(id);
+      },
+      read: async (runId) => ({ parked: this.runs.has(runId), advancing: [...marks.values()].includes(runId) }),
+    });
   }
 
   async save(run: SuspendedRun): Promise<void> {
@@ -188,6 +233,10 @@ export class InMemorySuspendedRunStore implements SuspendedRunStore {
   async load(runId: string): Promise<SuspendedRun | null> {
     const run = this.runs.get(runId);
     return run ? jsonClone(run) : null;
+  }
+
+  async loadMany(runIds: readonly string[]): Promise<SuspendedRun[]> {
+    return runIds.flatMap((runId) => this.runs.get(runId) ?? []).map(jsonClone);
   }
 
   async delete(runId: string): Promise<void> {
@@ -213,6 +262,28 @@ export class InMemorySuspendedRunStore implements SuspendedRunStore {
     return 'claimed';
   }
 
+  /**
+   * {@link ParksSuspensionIfAbsent}. The test and the write sit between the
+   * same two `await` points, as in {@link claimSuspension}, so two engines
+   * sharing this instance get one `'parked'` between them.
+   */
+  async parkIfAbsent(run: SuspendedRun): Promise<SuspensionParkOutcome> {
+    if (this.runs.has(run.runId)) return 'present';
+    this.runs.set(run.runId, jsonClone(run));
+    return 'parked';
+  }
+
+  /** {@link TakesConsumedSuspension}. One turn of the thread, as {@link parkIfAbsent} is. */
+  async takeConsumed(run: SuspendedRun, from: RunRecord): Promise<ConsumedSuspensionTakeOutcome> {
+    if (this.runs.has(run.runId)) return 'present';
+    const record = this.history.get(from.runId);
+    if (!record || !holdsConsumedSuspension(record) || !sameTerminalRecord(record, from)) return 'superseded';
+    const { consumedSuspension: _taken, consumedSuspensionDropped: _notice, ...rest } = record;
+    this.history.set(from.runId, rest);
+    this.runs.set(run.runId, jsonClone(run));
+    return 'parked';
+  }
+
   async list(): Promise<SuspendedRun[]> {
     return [...this.runs.values()].map(jsonClone);
   }
@@ -231,9 +302,17 @@ export class InMemorySuspendedRunStore implements SuspendedRunStore {
     }
   }
 
-  async listHistory(flowName: string, limit: number): Promise<RunRecord[]> {
+  async listPausedWithin(flowName: string, limit: number, organizations: ServedOrganizations): Promise<SuspendedRun[]> {
+    return [...this.runs.values()]
+      .filter((r) => r.flowName === flowName && servesOrganization(organizations, runOrganizationOf(this as SuspendedRunStore, r)))
+      .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''))
+      .slice(0, limit)
+      .map(jsonClone);
+  }
+
+  async listHistory(flowName: string, limit: number, organizations?: ServedOrganizations): Promise<RunRecord[]> {
     return [...this.history.values()]
-      .filter((r) => r.flowName === flowName)
+      .filter((r) => r.flowName === flowName && (organizations === undefined || servesOrganization(organizations, r.organizationId)))
       .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''))
       .slice(0, limit)
       .map(jsonClone);
@@ -272,6 +351,15 @@ export interface SuspendedRunStoreEngine {
    * when no unit is open.
    */
   runOutsideOpenUnits?<T>(body: () => T): T;
+  /**
+   * Run `body` in one transaction of the default datasource, or in the one
+   * already open, with the context its calls are made under: `ObjectQL`'s
+   * member of that name. What {@link ObjectStoreSuspendedRunStore.takeConsumed}
+   * makes its two writes in. Optional: without it, and over a driver that
+   * cannot roll back, the order of those writes is what holds
+   * (./suspension-park-if-absent.ts).
+   */
+  transaction?<T>(body: (context: any) => Promise<T>, baseContext?: any): Promise<T>;
 }
 
 interface MinimalLogger {
@@ -300,7 +388,7 @@ export interface ObjectStoreSuspendedRunStoreOptions {
  * infrastructure rows, not tenant data subject to RLS (the tenant is captured
  * in `organization_id` for scoping/observability).
  */
-export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
+export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSuspensionIfAbsent, TakesConsumedSuspension {
   /** [#25235] The configured per-flow cap (`0` = disabled); public for {@link SuspendedRunStore.maxTerminalRunsPerFlow}. */
   readonly maxTerminalRunsPerFlow: number;
   /**
@@ -336,6 +424,60 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
     this.maxTerminalRunsPerFlow =
       options?.maxTerminalRunsPerFlow ?? DEFAULT_MAX_TERMINAL_RUNS_PER_FLOW;
     this.recordOrgResolver = createRecordOrganizationResolver(engine);
+    // Without a delete() a mark could never be removed, so none is kept.
+    if (typeof engine.delete === 'function') bindCalledRunMarks(this, this.calledRunMarks());
+  }
+
+  /** The marks of called runs going on, kept beside the pauses: ./called-run-mark.ts is their contract. */
+  private calledRunMarks(): CalledRunMarks {
+    return {
+      take: async (run) => {
+        const now = new Date().toISOString();
+        const paused = this.serialize(run);
+        const id = `${ADVANCE_MARK_ID_PREFIX}${randomUUID()}`;
+        await this.engine.insert(
+          TABLE,
+          {
+            id,
+            organization_id: paused.organization_id,
+            flow_name: run.flowName,
+            ...(run.flowPackage ? { flow_package: run.flowPackage } : {}),
+            flow_version: run.flowVersion ?? null,
+            node_id: run.nodeId,
+            node_type: run.nodeType ?? null,
+            status: 'running',
+            correlation: ADVANCE_MARK_CORRELATION_PREFIX + run.runId,
+            started_at: run.startedAt,
+            created_at: now,
+            updated_at: now,
+          },
+          { context: SYSTEM_CTX },
+        );
+        return id;
+      },
+      drop: async (id) => {
+        await this.engine.delete!(TABLE, { where: { id }, context: SYSTEM_CTX });
+      },
+      clear: async (runId) => {
+        const correlation = ADVANCE_MARK_CORRELATION_PREFIX + runId;
+        const rows = await this.engine.find(TABLE, { where: { correlation }, context: SYSTEM_CTX });
+        for (const row of Array.isArray(rows) ? rows : []) {
+          if (row?.correlation !== correlation) continue;
+          await this.engine.delete!(TABLE, { where: { id: row.id }, context: SYSTEM_CTX });
+        }
+      },
+      read: async (runId) => {
+        const correlation = ADVANCE_MARK_CORRELATION_PREFIX + runId;
+        const rows = await this.engine.find(TABLE, {
+          where: { $or: [{ id: runId }, { correlation }] }, context: SYSTEM_CTX,
+        });
+        const found = Array.isArray(rows) ? rows : [];
+        return {
+          parked: found.some((row) => row?.id === runId),
+          advancing: found.some((row) => row?.correlation === correlation),
+        };
+      },
+    };
   }
 
   async save(run: SuspendedRun): Promise<void> {
@@ -377,7 +519,19 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       where: { id: runId }, limit: 1, context: SYSTEM_CTX,
     });
     const row = Array.isArray(rows) ? rows[0] : null;
-    return row ? this.deserialize(row) : null;
+    return row && isSuspendedRow(row) ? this.deserialize(row) : null;
+  }
+
+  async loadMany(runIds: readonly string[]): Promise<SuspendedRun[]> {
+    const runs: SuspendedRun[] = [];
+    for (let at = 0; at < runIds.length; at += LOAD_MANY_CHUNK_SIZE) {
+      const ids = runIds.slice(at, at + LOAD_MANY_CHUNK_SIZE);
+      const rows = await this.engine.find(TABLE, {
+        where: { id: { $in: ids } }, limit: ids.length, context: SYSTEM_CTX,
+      });
+      for (const row of Array.isArray(rows) ? rows : []) if (isSuspendedRow(row)) runs.push(this.deserialize(row));
+    }
+    return runs;
   }
 
   async delete(runId: string): Promise<void> {
@@ -540,6 +694,28 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
     return affected > 0 ? 'claimed' : 'lost';
   }
 
+  /** {@link ParksSuspensionIfAbsent}: ./suspension-park-if-absent.ts is its contract and its body. */
+  parkIfAbsent(run: SuspendedRun): Promise<SuspensionParkOutcome> {
+    return parkRowIfAbsent(this.engine, run.runId, this.serialize(run));
+  }
+
+  /** {@link TakesConsumedSuspension}: ./suspension-park-if-absent.ts is its contract and its body. */
+  takeConsumed(run: SuspendedRun, from: RunRecord): Promise<ConsumedSuspensionTakeOutcome> {
+    return takeConsumedRow(this.engine, {
+      runId: run.runId,
+      pause: this.serialize(run),
+      historyId: HISTORY_PREFIX + run.runId,
+      cleared: serializeConsumedSuspension(undefined),
+      isRead: (row) => isTerminalRunStatus(row.status) && sameTerminalRecord(this.deserializeTerminal(row, row.status), from),
+      onUncounted: (observed) => this.logger?.warn?.(
+        `[automation] ObjectStoreSuspendedRunStore: the data engine's multi-row update resolved ${observed}, not an ` +
+          `affected-row count, so a restore cannot take the consumed suspension off the run's history row — for the ` +
+          `life of this process a restored run keeps it until its next terminal write, and a restore issued before ` +
+          `that write lands can put the same pause back again.`,
+      ),
+    });
+  }
+
   /**
    * [#15832] Ask, ONCE per store instance, whether this engine's counted
    * multi-delete route resolves a count — before anything is claimed on it.
@@ -678,6 +854,15 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
     return runs;
   }
 
+  /** The newest paused rows of one flow that `organizations` hold, as one bounded query. */
+  async listPausedWithin(flowName: string, limit: number, organizations: ServedOrganizations): Promise<SuspendedRun[]> {
+    const rows = await this.engine.find(TABLE, {
+      where: { flow_name: flowName, status: 'paused', ...servedOrganizationsWhere(organizations) },
+      orderBy: [{ field: 'started_at', order: 'desc' }], limit, context: SYSTEM_CTX,
+    });
+    return (Array.isArray(rows) ? rows : []).map((r) => this.deserialize(r));
+  }
+
   /**
    * Persist a TERMINAL run as durable history — whichever member of the one
    * terminal vocabulary the run reached ({@link isTerminalStatus}); ⛔ not
@@ -697,11 +882,12 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
    * that verb's inputs rather than local detail, so ⛔ do not change one
    * without reading it:
    *
-   *  - the four consumed-suspension columns are ALWAYS written, `null`
-   *    included — a restored run that later finishes must CLEAR what it
-   *    carried, which is also why an absent snapshot never means the run never
-   *    had one (`sys-automation-run.object.ts` states that direction at
-   *    `variables_json`);
+   *  - the consumed-suspension columns are ALWAYS written, `null` included. A
+   *    restore clears them itself ({@link takeConsumed}), with the same empty
+   *    set, but a run can also end without one, and a row may hold what an
+   *    earlier version left. An absent snapshot therefore never means that the
+   *    run never had one (`sys-automation-run.object.ts` states that direction
+   *    at `variables_json`);
    *  - `node_id` carries the PAUSE node on a stranded row, because the
    *    snapshot's node is rebuilt from that one column;
    *  - an over-budget snapshot is recorded as a drop notice rather than
@@ -803,11 +989,12 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       // downstream node threw, in the columns that already exist for exactly
       // this state and were simply never written on terminal rows.
       //
-      // ALWAYS all four keys, `null` when there is no snapshot: this is an
-      // UPSERT, and a restored run that later finishes must CLEAR what it
-      // carried. Omitting the keys would leave a stale snapshot behind on the
-      // updated row, which an operator could restore a second time — the run
-      // would go back to a pause it has already left.
+      // ALWAYS every key, `null` when there is no snapshot: this is an UPSERT,
+      // and a later terminal record must CLEAR what an earlier one left. A
+      // restore takes the snapshot off the row it restores from
+      // (`takeConsumed`), but not over an engine that cannot count, nor did an
+      // earlier version. Omitting the keys would leave a stale snapshot there,
+      // and the run would go back to a pause it has already left.
       //
       // `node_type` rides along because the resume authority gate (#3801) keys
       // on it: a suspension restored without it is one a `resumeAuthority`
@@ -824,7 +1011,13 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       where: { id }, limit: 1, context: SYSTEM_CTX,
     });
     if (Array.isArray(existing) && existing[0]) {
-      await this.engine.update(TABLE, { ...row, updated_at: now }, { where: { id }, context: SYSTEM_CTX });
+      // A run about no organization's record, started without one, resolves
+      // none here, and its row was given one when it was inserted. That one
+      // stays: a store that requires it refuses the whole update otherwise,
+      // and the row would go on telling the run's earlier end.
+      const { organization_id, ...rest } = row;
+      const patch = { ...rest, ...(organization_id != null ? { organization_id } : {}), updated_at: now };
+      await this.engine.update(TABLE, patch, { where: { id }, context: SYSTEM_CTX });
     } else {
       await this.engine.insert(TABLE, { ...row, created_at: now, updated_at: now }, { context: SYSTEM_CTX });
       // Write-time retention (#2585): keep only the newest N terminal rows per
@@ -939,12 +1132,17 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
   }
 
   /** Newest terminal run-history rows for one flow — all four
-   *  {@link TERMINAL_RUN_STATUSES} members. */
-  async listHistory(flowName: string, limit: number): Promise<RunRecord[]> {
+   *  {@link TERMINAL_RUN_STATUSES} members. With `organizations`, only the
+   *  rows those hold, and then the window is the query's
+   *  own: newest first, exactly `limit` of them where that many exist. */
+  async listHistory(flowName: string, limit: number, organizations?: ServedOrganizations): Promise<RunRecord[]> {
     // Fetch the flow's rows and filter terminal in memory — avoids depending on
     // IN-clause support in the driver's `where`. Paused rows are excluded.
-    const rows = await this.engine.find(TABLE, {
+    const rows = await this.engine.find(TABLE, organizations === undefined ? {
       where: { flow_name: flowName }, limit: Math.max(limit * 4, 200), context: SYSTEM_CTX,
+    } : {
+      where: { flow_name: flowName, status: { $in: [...TERMINAL_RUN_STATUSES] }, ...servedOrganizationsWhere(organizations) },
+      orderBy: [{ field: 'started_at', order: 'desc' }], limit, context: SYSTEM_CTX,
     });
     // [#15223] The filter used to spell `'completed' || 'failed'` inline — a
     // SECOND copy of the vocabulary, and the one that would have silently
@@ -1026,8 +1224,14 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
     };
   }
 
-  /** Flatten a run into a `sys_automation_run` row (state columns JSON-encoded). */
-  private serialize(run: SuspendedRun): Record<string, unknown> {
+  /**
+   * The organization a paused run's row is stamped with; {@link serialize}
+   * writes this very answer. A run read off a row that names one answers the
+   * row's ({@link SuspendedRun.organizationId}); its terminal row is stamped by
+   * {@link writeTerminal} from the same inputs, in the same precedence.
+   */
+  organizationOf(run: Pick<SuspendedRun, 'context' | 'organizationId'>): string | null {
+    if (run.organizationId) return run.organizationId;
     const ctx = (run.context ?? {}) as Record<string, unknown>;
     // [cloud#1395] `tenantId` is the ONLY spelling — it is the field
     // `AutomationContext` declares for the triggering identity's organization,
@@ -1064,7 +1268,13 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
     // subject — fabricating an acting organization stays vetoed, Option C),
     // and an engine double with no `getSchema` all resolve `null` here and
     // keep the acting context's answer.
-    const org = this.recordOrgResolver.organizationOf(String(ctx.object ?? ''), ctx.record) ?? ctx.tenantId ?? null;
+    return this.recordOrgResolver.organizationOf(String(ctx.object ?? ''), ctx.record)
+      ?? (ctx.tenantId as string | undefined) ?? null;
+  }
+
+  /** Flatten a run into a `sys_automation_run` row (state columns JSON-encoded). */
+  private serialize(run: SuspendedRun): Record<string, unknown> {
+    const ctx = (run.context ?? {}) as Record<string, unknown>;
     // #7533 — the same three trigger columns the terminal path writes. A paused
     // row is a `sys_automation_run` row too, and leaving them null here would
     // make "which runs did this record provoke?" answer for finished runs while
@@ -1074,7 +1284,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
     const rawRecordId = (ctx.record as Record<string, unknown> | undefined)?.id;
     return {
       id: run.runId,
-      organization_id: org,
+      organization_id: this.organizationOf(run),
       flow_name: run.flowName,
       // [ADR-0150 D8 row R8, #31696] The flow's package, beside its name.
       ...(run.flowPackage ? { flow_package: run.flowPackage } : {}),
@@ -1099,7 +1309,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
             : null,
       // [ADR-0138] The run's origin, read off its context as its log entry reads it.
       trigger_origin: runOriginOf(run.context) ?? null,
-      variables_json: JSON.stringify(run.variables ?? {}),
+      variables_json: storedVariables(run),
       steps_json: JSON.stringify(run.steps ?? []),
       context_json: JSON.stringify(run.context ?? {}),
       screen_json: run.screen ? JSON.stringify(run.screen) : null,
@@ -1123,16 +1333,32 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       flowChecksum: readFlowChecksum(row),
       nodeId: String(row.node_id ?? ''),
       nodeType: row.node_type ?? undefined,
-      variables: parseJson<Record<string, unknown>>(row.variables_json, {}),
+      ...readStoredVariables(row),
       steps: parseJson<SuspendedRun['steps']>(row.steps_json, []),
       context: parseJson<SuspendedRun['context']>(row.context_json, {}),
       startedAt,
       startTime: typeof row.start_time === 'number' ? row.start_time : (Date.parse(startedAt) || Date.now()),
       ...readActiveMs(row),
+      // The organization the row is filed under; a row that names none answers off the run ({@link organizationOf}).
+      ...(row.organization_id ? { organizationId: String(row.organization_id) } : {}),
       correlation: row.correlation ?? undefined,
       screen: parseJson<SuspendedRun['screen']>(row.screen_json, undefined as any),
     };
   }
+}
+
+/** The key `variables_json` keeps a pause's {@link SuspendedRun.handedOver} under, beside the run's variables. */
+const HANDED_OVER_KEY = '$handedOver';
+
+/** `variables_json` of `run`: its variables, and the result kept with its pause. */
+function storedVariables(run: SuspendedRun): string {
+  return JSON.stringify(run.handedOver ? { ...run.variables, [HANDED_OVER_KEY]: run.handedOver } : run.variables ?? {});
+}
+
+/** What {@link storedVariables} wrote, taken apart again: the result is never one of the run's variables. */
+function readStoredVariables(row: any): Pick<SuspendedRun, 'variables' | 'handedOver'> {
+  const { [HANDED_OVER_KEY]: handedOver, ...variables } = parseJson<Record<string, unknown>>(row.variables_json, {});
+  return handedOver ? { variables, handedOver: handedOver as SuspendedRun['handedOver'] } : { variables };
 }
 
 /**
@@ -1161,7 +1387,7 @@ function serializeConsumedSuspension(
     active_ms: null,
   };
   if (!run) return empty;
-  const variables_json = JSON.stringify(run.variables ?? {});
+  const variables_json = storedVariables(run);
   const context_json = JSON.stringify(run.context ?? {});
   const screen_json = run.screen ? JSON.stringify(run.screen) : null;
   const bytes = variables_json.length + context_json.length + (screen_json?.length ?? 0);
@@ -1291,7 +1517,7 @@ function deserializeConsumedSuspension(row: any): SuspendedRun | undefined {
     flowChecksum: readFlowChecksum(row),
     nodeId: String(row.node_id ?? ''),
     nodeType: row.node_type ?? undefined,
-    variables: parseJson<Record<string, unknown>>(row.variables_json, {}),
+    ...readStoredVariables(row),
     steps: parseJson<SuspendedRun['steps']>(row.steps_json, []),
     context: parseJson<SuspendedRun['context']>(row.context_json, {}),
     startedAt,

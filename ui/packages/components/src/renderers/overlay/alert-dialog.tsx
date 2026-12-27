@@ -21,17 +21,22 @@ import {
   buttonVariants
 } from '../../ui';
 import { renderChildren, renderTriggerSlot } from '../../lib/utils';
+import { RecordHeaderBarContext } from '../layout/record-header-bar-context';
+import { triggerReturnFocus } from './trigger-return-focus';
 
 ComponentRegistry.register('alert-dialog', 
   ({ schema, className, ...props }: { schema: AlertDialogSchema; className?: string; [key: string]: unknown }) => (
     <AlertDialog defaultOpen={schema.defaultOpen} {...props}>
       {renderTriggerSlot(AlertDialogTrigger, schema.trigger)}
-      <AlertDialogContent className={className}>
+      <AlertDialogContent {...triggerReturnFocus} className={className}>
         <AlertDialogHeader>
           {schema.title && <AlertDialogTitle>{schema.title}</AlertDialogTitle>}
           {schema.description && <AlertDialogDescription>{schema.description}</AlertDialogDescription>}
         </AlertDialogHeader>
-        {renderChildren(schema.content)}
+        {/* Over the record, not in its bar: a page header here draws its own row (objectstack#43736). */}
+        <RecordHeaderBarContext.Provider value={null}>
+          {renderChildren(schema.content)}
+        </RecordHeaderBarContext.Provider>
         <AlertDialogFooter>
           {schema.cancelText && <AlertDialogCancel>{schema.cancelText}</AlertDialogCancel>}
           {/*

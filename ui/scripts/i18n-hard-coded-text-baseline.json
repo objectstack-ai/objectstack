@@ -1,0 +1,428 @@
+{
+ "apps/console/src/components/MetadataHmrReloader.tsx": {
+  "Metadata changed (${}) — reloading…": 1
+ },
+ "apps/console/src/pages/developer/IntegrationsPage.tsx": {
+  "failed to load objects": 1
+ },
+ "apps/console/src/pages/developer/hooks/useApiDiscovery.ts": {
+  "Failed to discover APIs": 1
+ },
+ "packages/app-shell/src/chrome/toast-helpers.ts": {
+  "Action undone": 1,
+  "Could not undo": 1
+ },
+ "packages/app-shell/src/console/ai/AppAskPage.tsx": {
+  "Model": 1
+ },
+ "packages/app-shell/src/console/blocks/productBlocks.tsx": {
+  "avatar-stack: items resolved to ${}, not a list of avatars.": 1,
+  "tile-grid: items resolved to ${}, not a list of tiles.": 1
+ },
+ "packages/app-shell/src/layout/ContextSelectors.tsx": {
+  "Select ${}…": 1
+ },
+ "packages/app-shell/src/views/RecordDetailView.tsx": {
+  "Delete failed": 1
+ },
+ "packages/app-shell/src/views/ReportView.tsx": {
+  "Report Viewer": 1
+ },
+ "packages/app-shell/src/views/metadata-admin/ResourceEditPage.tsx": {
+  "View docs": 1
+ },
+ "packages/app-shell/src/views/metadata-admin/ResourceRouter.tsx": {
+  ") or a nav-metadata": 1,
+  "Missing metadata type": 1,
+  "The path": 1,
+  "This page expects a": 1,
+  "Unknown sub-path": 1,
+  "isn't recognized. Valid forms are": 1,
+  "query param (e.g.": 1
+ },
+ "packages/app-shell/src/views/metadata-admin/previews/AddWidgetPicker.tsx": {
+  "Add widget": 1
+ },
+ "packages/app-shell/src/views/metadata-admin/previews/JobPreview.tsx": {
+  "Cron": 1
+ },
+ "packages/app-shell/src/views/metadata-admin/previews/OutlineStrip.tsx": {
+  "Add": 3
+ },
+ "packages/app-shell/src/views/studio-design/StudioGridAddField.tsx": {
+  "Add field": 1
+ },
+ "packages/auth/src/ForgotPasswordForm.tsx": {
+  "Enter your email address and we'll send you a link to reset your password": 1,
+  "Reset your password": 1
+ },
+ "packages/auth/src/LoginForm.tsx": {
+  "Enter your email and password to continue": 1,
+  "Sign in to your account": 1
+ },
+ "packages/auth/src/PreviewBanner.tsx": {
+  "You are in preview mode.": 1
+ },
+ "packages/auth/src/RegisterForm.tsx": {
+  "Create an account": 1,
+  "Enter your information to get started": 1
+ },
+ "packages/auth/src/TurnstileWidget.tsx": {
+  "Retry": 1,
+  "The security check did not complete. Please try it again.": 1
+ },
+ "packages/components/src/custom/combobox.tsx": {
+  "No option found.": 1,
+  "Search...": 1,
+  "Select option...": 1
+ },
+ "packages/components/src/custom/date-picker.tsx": {
+  "Pick a date": 1
+ },
+ "packages/components/src/custom/view-states.tsx": {
+  "Loading…": 1,
+  "No data": 1,
+  "Something went wrong": 1
+ },
+ "packages/components/src/renderers/basic/icon.tsx": {
+  "Unresolved icon": 1,
+  "Unresolved icon: ${}": 1,
+  "Unresolved icon: `name` is no longer the icon key, rename it to `icon` (${})": 1
+ },
+ "packages/components/src/renderers/basic/metadata-viewer.tsx": {
+  "detail: technical": 1
+ },
+ "packages/components/src/renderers/complex/data-table.tsx": {
+  "Add field": 2,
+  "Edit field": 2
+ },
+ "packages/components/src/renderers/feedback/empty.tsx": {
+  "No data": 1
+ },
+ "packages/components/src/renderers/feedback/sonner.tsx": {
+  "Show Toast": 1
+ },
+ "packages/components/src/renderers/feedback/toast.tsx": {
+  "Show Toast": 1
+ },
+ "packages/components/src/renderers/form/command.tsx": {
+  "No results found.": 1,
+  "Type a command or search...": 1
+ },
+ "packages/components/src/renderers/form/date-picker.tsx": {
+  "Pick a date": 1
+ },
+ "packages/components/src/renderers/form/form.tsx": {
+  ". Use { name: … }, or an object-bound form with sections.": 1,
+  "A secret is never rendered in a plain text box.": 1,
+  "Not rendered — spec form-view vocabulary ({ field: … }) in a standalone form:": 1,
+  "Register the field widgets (`registerAllFields()` from `@object-ui/fields`).": 1,
+  "This field was not rendered: its widget `${}` is not registered.": 1
+ },
+ "packages/components/src/renderers/layout/page.tsx": {
+  "HTML page failed to compile (": 1,
+  "Not drawn: the '${}' template does not place ${}": 1,
+  "Not drawn: this page's template is not registered": 1
+ },
+ "packages/components/src/renderers/placeholders.tsx": {
+  "Component Placeholder": 1,
+  "Properties:": 1
+ },
+ "packages/components/src/ui/breadcrumb.tsx": {
+  "More": 1
+ },
+ "packages/components/src/ui/carousel.tsx": {
+  "Next slide": 1,
+  "Previous slide": 1
+ },
+ "packages/components/src/ui/command.tsx": {
+  "Command Palette": 1
+ },
+ "packages/components/src/ui/pagination.tsx": {
+  "More pages": 1,
+  "Next": 1,
+  "Previous": 1
+ },
+ "packages/components/src/ui/sidebar.tsx": {
+  "Toggle Sidebar": 2
+ },
+ "packages/fields/src/widgets/BooleanField.tsx": {
+  "Checkbox": 1
+ },
+ "packages/fields/src/widgets/MasterDetailField.tsx": {
+  "Add": 1,
+  "No related records": 2,
+  "Record": 1
+ },
+ "packages/layout/src/AppSchemaRenderer.tsx": {
+  "App": 1,
+  "Area": 1,
+  "Search navigation…": 1
+ },
+ "packages/layout/src/NavigationRenderer.tsx": {
+  "Pin ${}": 2,
+  "Unpin ${}": 2
+ },
+ "packages/layout/src/SidebarNav.tsx": {
+  "Application": 1,
+  "Search…": 1
+ },
+ "packages/plugin-chatbot/src/ChatbotEnhanced.tsx": {
+  "Shift+": 1,
+  "Type your message...": 1
+ },
+ "packages/plugin-chatbot/src/FloatingChatbot.tsx": {
+  "Chat": 1
+ },
+ "packages/plugin-chatbot/src/FloatingChatbotPanel.tsx": {
+  "Chat": 1,
+  "Exit fullscreen": 1,
+  "Fullscreen": 1
+ },
+ "packages/plugin-chatbot/src/elements/conversation.tsx": {
+  "No messages yet": 1,
+  "Start a conversation to see messages here": 1
+ },
+ "packages/plugin-chatbot/src/elements/loader.tsx": {
+  "Loader": 1
+ },
+ "packages/plugin-chatbot/src/elements/message.tsx": {
+  "Remove": 2
+ },
+ "packages/plugin-chatbot/src/elements/prompt-input.tsx": {
+  "Add photos or files": 1,
+  "Attachment": 1,
+  "Image": 1,
+  "Remove": 1,
+  "What would you like to know?": 1,
+  "attachment preview": 1
+ },
+ "packages/plugin-chatbot/src/elements/reasoning.tsx": {
+  "Thinking...": 1,
+  "Thought for": 1,
+  "Thought for a few seconds": 1
+ },
+ "packages/plugin-chatbot/src/elements/sources.tsx": {
+  "Used": 1
+ },
+ "packages/plugin-chatbot/src/elements/tool.tsx": {
+  "Error": 1,
+  "Parameters": 1,
+  "Result": 1
+ },
+ "packages/plugin-chatbot/src/index.tsx": {
+  "No messages yet. Start a conversation!": 1,
+  "Type your message...": 1
+ },
+ "packages/plugin-dashboard/src/DashboardGridLayout.tsx": {
+  "Cancel": 1,
+  "Dashboard": 1,
+  "Edit Layout": 1,
+  "Reset": 1,
+  "Save Layout": 1
+ },
+ "packages/plugin-dashboard/src/DashboardWithConfig.tsx": {
+  "Settings": 1
+ },
+ "packages/plugin-designer/src/AppCreationWizard.tsx": {
+  "Favicon": 2,
+  "Logo": 1
+ },
+ "packages/plugin-designer/src/BrandingEditor.tsx": {
+  "Favicon": 2,
+  "Logo": 3
+ },
+ "packages/plugin-designer/src/DashboardEditor.tsx": {
+  "Color Variant": 1,
+  "Title": 1,
+  "Type": 1,
+  "Untitled": 1,
+  "Widget ${}": 1
+ },
+ "packages/plugin-designer/src/DataModelDesigner.tsx": {
+  "Add Entity": 1,
+  "Add Field": 1,
+  "Add Relationship": 1,
+  "Add Relationship (coming soon)": 1,
+  "Add field to ${}": 1,
+  "Auto Layout": 2,
+  "Click to edit field name": 1,
+  "Data Model Designer": 1,
+  "Delete ${}": 1,
+  "Double-click to edit label": 1,
+  "Minimap": 1,
+  "No entities in the model. Click &apos;Add Entity&apos; to create your first entity.": 1,
+  "Properties": 2,
+  "Reset Zoom": 1,
+  "Unique": 1,
+  "Zoom In": 1,
+  "Zoom Out": 1,
+  "on delete:": 1
+ },
+ "packages/plugin-designer/src/MetadataFieldsPage.tsx": {
+  "Carried through unchanged (${})": 1,
+  "Loading fields…": 1,
+  "These fields are stored with a type this designer cannot author, so it shows them rather than editing them. They are saved back exactly as stored — editing any other field on this object leaves them untouched. Use metadata-admin to change them.": 1
+ },
+ "packages/plugin-designer/src/MetadataObjectsPage.tsx": {
+  "Loading objects…": 1
+ },
+ "packages/plugin-designer/src/PageDesigner.tsx": {
+  "Collapse palette": 2,
+  "Collapse panel": 2,
+  "Component Tree": 1,
+  "Components": 1,
+  "Delete ${}": 1,
+  "Delete selected": 1,
+  "Expand palette": 2,
+  "Expand panel": 2,
+  "No components added yet. Click a component in the palette to add it to the canvas.": 1,
+  "Position:": 1,
+  "Preview": 1,
+  "Properties": 1,
+  "Properties – ${}": 1,
+  "Size:": 1,
+  "Toggle minimap": 1,
+  "Type:": 1
+ },
+ "packages/plugin-designer/src/ProcessDesigner.tsx": {
+  "Add End Event": 1,
+  "Add Gateway": 1,
+  "Add Start Event": 1,
+  "Add User Task": 1,
+  "Auto layout": 1,
+  "Connect": 1,
+  "Connect nodes": 1,
+  "End": 1,
+  "Gateway": 1,
+  "Hide properties": 1,
+  "Hide property panel": 1,
+  "Input port": 1,
+  "Layout": 1,
+  "No nodes in the process. Use the toolbar buttons to add start events, tasks, gateways, and end events.": 1,
+  "Output port": 1,
+  "Port": 2,
+  "Properties": 1,
+  "Properties: ${}": 1,
+  "Reset zoom": 1,
+  "Show properties": 1,
+  "Show property panel": 1,
+  "Start": 1,
+  "Task": 1,
+  "Zoom in": 1,
+  "Zoom out": 1
+ },
+ "packages/plugin-designer/src/components/ConfirmDialog.tsx": {
+  "Cancel": 1,
+  "Delete": 1
+ },
+ "packages/plugin-designer/src/components/HistoryPanel.tsx": {
+  "History": 1
+ },
+ "packages/plugin-designer/src/components/PropertyEditor.tsx": {
+  "Properties": 1,
+  "Select an element to edit its properties": 1,
+  "Yes": 1
+ },
+ "packages/plugin-designer/src/pages/DashboardDesignPage.tsx": {
+  "&quot; not found": 1,
+  "Dashboard &quot;": 1,
+  "Dashboard saved": 1,
+  "Dashboard schema exported": 1,
+  "Dashboard schema imported": 1,
+  "Edit Dashboard:": 1
+ },
+ "packages/plugin-detail/src/renderers/record-details.tsx": {
+  "record:details — bind a record to preview": 1
+ },
+ "packages/plugin-detail/src/renderers/record-path.tsx": {
+  "record:path — no stages configured": 1,
+  "record:path — no stages configured, and field \"${}\" has no picklist options to derive them from": 1
+ },
+ "packages/plugin-detail/src/renderers/record-quick-actions.tsx": {
+  "Action ${}": 1,
+  "record:quick_actions — ${} refused at index ${} (see console)": 1,
+  "record:quick_actions — no actions configured": 1
+ },
+ "packages/plugin-detail/src/renderers/record-related-list.tsx": {
+  "No host on this page offers an executor for them.": 1,
+  "This list has no parent record in scope, so nothing can run its actions: bind the parent with `parentDataSource`, or place the list on a record page.": 1,
+  "record:related_list — actions not drawn: ${}.": 1,
+  "record:related_list — missing objectName": 1
+ },
+ "packages/plugin-form/src/EmbeddableForm.tsx": {
+  "Do not fill this field": 1
+ },
+ "packages/plugin-form/src/FormAnalytics.tsx": {
+  "Avg. Completion Time": 1,
+  "Daily Submissions": 1,
+  "Field Completion Rates": 1,
+  "Fill Rate": 1,
+  "Form Analytics": 1,
+  "Form ID:": 1,
+  "Percentage of users who completed each field": 1,
+  "Total Submissions": 1
+ },
+ "packages/plugin-gantt/src/ObjectGantt.tsx": {
+  "Gantt configuration required. Please specify startDateField, endDateField, and titleField in the view's gantt block.": 1,
+  "Invalid gantt configuration — the `gantt` block does not match the spec, so the chart is not drawn. Fix:": 1
+ },
+ "packages/plugin-grid/src/InlineEditing.tsx": {
+  "Click to edit": 1,
+  "Edit value: ${}": 1,
+  "Save failed": 1
+ },
+ "packages/plugin-grid/src/VirtualGrid.tsx": {
+  "Showing": 1,
+  "rows (virtual scrolling enabled)": 1
+ },
+ "packages/plugin-kanban/src/CardTemplates.tsx": {
+  "Add Card": 1,
+  "Add card to ${}": 1,
+  "Custom": 1
+ },
+ "packages/plugin-kanban/src/InlineQuickAdd.tsx": {
+  "Cancel": 1,
+  "Enter ${}...": 2,
+  "Save": 1
+ },
+ "packages/plugin-map/src/ObjectMap.tsx": {
+  "Map configuration required — declare": 1
+ },
+ "packages/plugin-view/src/FilterUI.tsx": {
+  "Apply": 1,
+  "Clear": 1,
+  "Clear filters": 1,
+  "Enabled": 1,
+  "Filter by ${}": 1,
+  "Filters": 3,
+  "Refine the data with advanced filters.": 1
+ },
+ "packages/plugin-view/src/ObjectView.tsx": {
+  "SchemaRenderer not available. Install @object-ui/react to render": 1
+ },
+ "packages/plugin-view/src/SharedViewLink.tsx": {
+  "Enter password...": 1,
+  "Expires after (optional)": 1,
+  "Expires in": 1,
+  "Generate Link": 1,
+  "Generate a public link to share this view. Recipients can view data without logging in.": 1,
+  "Password protected": 1,
+  "Password protection (optional)": 1,
+  "Share": 1,
+  "Share View": 1
+ },
+ "packages/plugin-view/src/SortUI.tsx": {
+  "Ascending": 1,
+  "Descending": 1,
+  "Select field": 1
+ },
+ "packages/plugin-view/src/ViewTabBar.tsx": {
+  "Reset": 1,
+  "Save as View": 1,
+  "Unsaved changes": 1
+ },
+ "packages/react/src/schemaRendererNotices.tsx": {
+  "Error code:": 1
+ }
+}

@@ -33,7 +33,7 @@ import { createSafeTranslation, useDisplayLocale } from "@object-ui/i18n"
 import { EyeOff, FoldHorizontal, MessageSquare, MoreHorizontal, Paperclip, Plus, Sigma, UnfoldHorizontal } from "lucide-react"
 import { useKanbanRecordsSettled } from './KanbanRecordsSettled'
 import { useKanbanColumnSummary, sumLaneField } from './KanbanColumnSummary'
-import { laneFigureOf } from './KanbanLaneStatistic'
+import { laneFigureOf, laneUnitOfCards } from './KanbanLaneStatistic'
 import { cardFooterCountsOf, useKanbanCardDisplay } from './KanbanCardDisplay'
 import { laneCount, useKanbanLanePaging } from './KanbanLanePaging'
 import { readCollapsedLanes, useKanbanLaneMenu, writeCollapsedLanes } from './KanbanLaneMenu'
@@ -58,6 +58,10 @@ const useKanbanT = createSafeTranslation(
     // The heading of the swimlane that holds cards with no value in the
     // swimlane field, unless its grouping level names one (objectui#12899); the bucket key stays `UNCATEGORIZED_LANE`.
     'kanban.uncategorized': 'Uncategorized',
+    // The badge of a lane over its `limit`, and the board's accessible names.
+    'kanban.laneFull': 'Full',
+    'kanban.boardLabel': 'Kanban board',
+    'kanban.swimlaneBoardLabel': 'Kanban board with swimlanes',
     // The accessible names of a lane's card list and of a swimlane cell's card
     // list (objectui#12838): one sentence each, with the column (and lane)
     // label interpolated, so the words around the label are translated too.
@@ -187,7 +191,7 @@ const SWIMLANE_SCROLL_ROW_ATTR = 'data-swimlane-scroll-row'
  * ITS maximum, the header row CLAMPED, and every column title stopped tracking
  * its column — permanently, until the user scrolled back.
  *
- * ⚠️ `pl-36 sm:pl-44` must stay AFTER `px-2`, and both must stay in this one
+ * ⚠️ `ps-36 sm:ps-44` must stay AFTER `px-2`, and both must stay in this one
  * string. Tailwind emits `pl-*` after `px-*`, so the indent wins the left side
  * and `px-2`'s only live effect is the 8px on the RIGHT — measured, both rows
  * read `padding-left: 176px` at `sm`. Splitting them across two class lists is
@@ -205,7 +209,7 @@ const SWIMLANE_SCROLL_ROW_ATTR = 'data-swimlane-scroll-row'
  * the 1px title/cell baseline objectui#7303 and objectui#8448 already record.
  * Reported on objectui#8797 rather than compensated for with a magic offset.
  */
-const SWIMLANE_AXIS_X_PADDING = 'px-2 pl-36 sm:pl-44'
+const SWIMLANE_AXIS_X_PADDING = 'px-2 ps-36 sm:ps-44'
 
 // `KanbanCard` / `KanbanColumn` have ONE authority in this package: `./types`
 // (objectui#6172 / #6155). This file used to redeclare both, and the copies had
@@ -493,7 +497,7 @@ function SortableCard({ card, onCardClick, conditionalFormatting, objectFields }
     >
       {/* A card that is no control draws no pointer, no hover lift and no
           title hover (`group` drives the title's `group-hover:text-primary`). */}
-      <Card className={cn("mb-2 border-border border-l-4 border-l-primary/40 bg-card/60 transition-all duration-300 touch-manipulation", control && "group hover:border-primary/40 hover:shadow-lg hover:shadow-primary/10", movable ? "cursor-grab active:cursor-grabbing" : opens && "cursor-pointer")} style={cardStyles}>
+      <Card className={cn("mb-2 border-border border-s-4 border-s-primary/40 bg-card/60 transition-all duration-300 touch-manipulation", control && "group hover:border-primary/40 hover:shadow-lg hover:shadow-primary/10", movable ? "cursor-grab active:cursor-grabbing" : opens && "cursor-pointer")} style={cardStyles}>
         {card.coverImage && (
           <div className="w-full h-32 overflow-hidden rounded-t-lg">
             <img
@@ -642,7 +646,7 @@ function QuickAddForm({ columnId, onAdd }: { columnId: string; onAdd: (columnId:
           setTimeout(() => inputRef.current?.focus(), 0)
         }}
       >
-        <Plus className="h-4 w-4 mr-1" />
+        <Plus className="h-4 w-4 me-1" />
         {t('kanban.addCard')}
       </Button>
     )
@@ -980,6 +984,12 @@ function LaneCountPending() {
  * total is the grouped lane read's `SUM` over every record of the lane
  * (`KanbanColumnSummary.figures`). Until that read answers, or where it cannot
  * (no door, a refusal, a partial answer), the total is the page's, marked `+`.
+ *
+ * objectstack#44733 — over a measure whose unit each record names
+ * (`KanbanColumnSummary.unitOf`), a lane of one unit totals in that unit and a
+ * lane of more than one shows no total (ADR-0144 D6, ADR-0158 U7 R1). A whole
+ * lane the read found mixed stays without one, also where the page's cards
+ * share a unit.
  */
 function LaneTotal({
   laneId,
@@ -1003,6 +1013,11 @@ function LaneTotal({
   const wholeTotal = typeof whole === 'number' ? whole : null
   const total = wholeTotal ?? sumLaneField(cards, summary.field)
   if (total === null) return null
+  const wholeUnit = laneId !== undefined ? summary.units?.[laneId] : undefined
+  const unit = wholeTotal === null && wholeUnit !== null && summary.unitOf
+    ? laneUnitOfCards(cards, summary.field, summary.unitOf)
+    : wholeUnit
+  if (unit === null) return null
   const marked = wholeTotal === null && (countsAreWindowed || (summary.figures !== undefined && laneId !== undefined))
   return (
     <span
@@ -1012,7 +1027,7 @@ function LaneTotal({
     >
       <Sigma aria-hidden="true" className="h-3 w-3 shrink-0" />
       <span className="sr-only">{`${summary.label} `}</span>
-      {summary.renderTotal(total)}
+      {summary.renderTotal(total, unit)}
       {marked ? '+' : null}
     </span>
   )
@@ -1040,7 +1055,7 @@ function LaneTotal({
  * swimlane, the one the flat board draws. No read groups by the swimlane
  * field, so no cell draws one of its own.
  * Renders nothing without the statistic, or while the figure is pending or
- * unknowable.
+ * unknowable, or over a lane of more than one unit (see `LaneTotal`).
  */
 function LaneFootStatistic({
   laneId,
@@ -1062,6 +1077,10 @@ function LaneFootStatistic({
       ? summary.figures === null ? null : laneFigureOf(summary.figures, laneId, type, count.count > 0)
       : type === 'sum' ? sumLaneField(cards, summary.field) : null
   if (value === null) return null
+  const unit = summary.figures !== undefined
+    ? summary.units?.[laneId]
+    : summary.unitOf && laneUnitOfCards(cards, summary.field, summary.unitOf)
+  if (unit === null) return null
   const name = isCount ? summary.typeLabel : `${summary.typeLabel} · ${summary.label}`
   return (
     <div
@@ -1070,7 +1089,7 @@ function LaneFootStatistic({
     >
       <span className="truncate" title={name}>{name}</span>
       <span className="shrink-0 font-medium text-foreground/85">
-        {summary.renderTotal(value)}
+        {summary.renderTotal(value, unit)}
         {isCount && count.atLeast ? '+' : null}
       </span>
     </div>
@@ -1135,14 +1154,14 @@ function LaneHeaderActions({
           {onToggleCollapse && (
             <DropdownMenuItem onSelect={() => onToggleCollapse()} data-kanban-lane-menu-collapse="">
               {collapsed
-                ? <UnfoldHorizontal className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
-                : <FoldHorizontal className="mr-2 h-3.5 w-3.5" aria-hidden="true" />}
+                ? <UnfoldHorizontal className="me-2 h-3.5 w-3.5" aria-hidden="true" />
+                : <FoldHorizontal className="me-2 h-3.5 w-3.5" aria-hidden="true" />}
               {collapsed ? t('kanban.laneMenu.expand') : t('kanban.laneMenu.collapse')}
             </DropdownMenuItem>
           )}
           {hide && (
             <DropdownMenuItem onSelect={() => hide(laneId)} data-kanban-lane-menu-hide="" className="items-start">
-              <EyeOff className="mr-2 mt-0.5 h-3.5 w-3.5" aria-hidden="true" />
+              <EyeOff className="me-2 mt-0.5 h-3.5 w-3.5" aria-hidden="true" />
               {/* objectstack#36370 — the view's lanes pick lanes, not records
                   (#28211): a hidden lane's cards show under Uncategorized,
                   and the item says so. */}
@@ -1173,7 +1192,7 @@ function LaneCreateRow({ column }: { column: KanbanColumn }) {
       type="button"
       onClick={() => create(laneId)}
       aria-label={t('kanban.laneMenu.createIn', { column: column.title })}
-      className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-start text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       data-kanban-lane-create-row=""
     >
       <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1355,7 +1374,7 @@ function KanbanColumnView({
             </span>
             {isLimitExceeded && (
               <Badge variant="destructive" className="text-xs h-[20px] px-1.5">
-                Full
+                {t('kanban.laneFull')}
               </Badge>
             )}
             {/* A total over cards that have not arrived is the same false `0`. */}
@@ -1911,7 +1930,8 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
     const handle = () => {
       const colWidth = el.clientWidth
       if (colWidth <= 0) return
-      const idx = Math.round(el.scrollLeft / colWidth)
+      // Right to left, `scrollLeft` counts down from 0.
+      const idx = Math.round(Math.abs(el.scrollLeft) / colWidth)
       setActiveColumnIndex(Math.max(0, Math.min(boardColumns.length - 1, idx)))
     }
     handle()
@@ -2173,7 +2193,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
            become a second horizontal scroller competing with the ONE axis
            objectui#8448 settled on the header row and the lane rows. Pinned by
            `__tests__/swimlaneVerticalScroll-8449.test.tsx`. */
-        <div className={cn("flex flex-col gap-2 px-4 sm:px-6 pb-3 sm:pb-4 min-w-0 overflow-x-hidden overflow-y-auto", className)} role="region" aria-label="Kanban board with swimlanes">
+        <div className={cn("flex flex-col gap-2 px-4 sm:px-6 pb-3 sm:pb-4 min-w-0 overflow-x-hidden overflow-y-auto", className)} role="region" aria-label={t('kanban.swimlaneBoardLabel')}>
           {/* Column headers.
               This is a SECOND header implementation, parallel to the per-column
               `<h3 id={`kanban-col-${column.id}`}>` that `KanbanColumnView`
@@ -2207,7 +2227,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
 
               The horizontal padding is shared with the lane content rows
               below, as the single `SWIMLANE_AXIS_X_PADDING` constant both class
-              lists interpolate — the `pl-36 sm:pl-44` half is what lines the
+              lists interpolate — the `ps-36 sm:ps-44` half is what lines the
               titles up with their columns, and the `px-2` half is what keeps
               the two rows' scroll RANGES equal (objectui#8797). It must move on
               both rows or neither, which is now a property of the source rather
@@ -2265,12 +2285,12 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
                   {/* objectstack#30431 — the count, and the total, wait for the
                       records like the flat header's do (`LaneCountPending`). */}
                   {!collapsed && (
-                    <span className="ml-2 text-xs text-muted-foreground">
+                    <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">
                       {recordsSettled ? `(${countText(swimlaneColumnCount(laneCounts, col, countsAreWindowed))})` : <LaneCountPending />}
                     </span>
                   )}
                   {!collapsed && recordsSettled && (
-                    <LaneTotal laneId={String(col.id)} cards={col.cards} countsAreWindowed={countsAreWindowed} className="ml-2" />
+                    <LaneTotal laneId={String(col.id)} cards={col.cards} countsAreWindowed={countsAreWindowed} className="ms-2" />
                   )}
                 </div>
               )
@@ -2289,11 +2309,11 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
               <div key={lane} className="border rounded-lg bg-muted/10">
                 {/* Lane header */}
                 <button type="button"
-                  className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-muted/30 transition-colors"
+                  className="w-full flex items-center gap-2 px-3 py-2 text-start hover:bg-muted/30 transition-colors"
                   onClick={() => toggleLane(lane)}
                   aria-expanded={!isCollapsed}
                 >
-                  <span className={cn("transition-transform text-xs", isCollapsed ? "" : "rotate-90")}>▶</span>
+                  <span className={cn("transition-transform text-xs", isCollapsed ? "rtl:rotate-180" : "rotate-90")}>▶</span>
                   {swimlaneCaption && (
                     <span className="text-xs text-muted-foreground group-label-caption">{swimlaneCaption}</span>
                   )}
@@ -2390,7 +2410,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
         </div>
       ) : (
         /* Standard flat layout */
-        <div ref={flatScrollRef} className={cn("flex gap-3 sm:gap-4 overflow-x-auto snap-x snap-mandatory px-4 sm:px-6 py-3 sm:py-4 [-webkit-overflow-scrolling:touch] min-w-0 min-h-0 h-full", className)} role="region" aria-label="Kanban board">
+        <div ref={flatScrollRef} className={cn("flex gap-3 sm:gap-4 overflow-x-auto snap-x snap-mandatory px-4 sm:px-6 py-3 sm:py-4 [-webkit-overflow-scrolling:touch] min-w-0 min-h-0 h-full", className)} role="region" aria-label={t('kanban.boardLabel')}>
           {boardColumns.map((column) => (
             <KanbanColumnView
               key={column.id}

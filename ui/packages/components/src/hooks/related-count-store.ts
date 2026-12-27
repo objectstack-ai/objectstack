@@ -378,6 +378,36 @@ async function fetchCount(
   }
 }
 
+/** Whether a read of this list is out: a number on screen is about to be its answer. */
+function isReading(
+  objectName: string,
+  relField: string | undefined,
+  parentId: string | undefined,
+  filter?: CountScopeFilter,
+): boolean {
+  return inflight.has(key(objectName, relField, parentId, filter));
+}
+
+/**
+ * objectstack#45464 — count a list again after a write nobody can name (the
+ * assistant's). The number held stays until the answer lands, and a failed
+ * read leaves it. With a read of the list already out (the record page's
+ * answer, handed in by `seed`) nothing is asked: that one lands.
+ */
+async function recount(
+  probe: ProbeFn,
+  objectName: string,
+  relField: string | undefined,
+  parentId: string | undefined,
+  filter?: CountScopeFilter,
+  fields?: FieldContainerLike,
+): Promise<void> {
+  if (isReading(objectName, relField, parentId, filter)) return;
+  const entry = startRead(probe, objectName, relField, parentId, filter, fields, 1, false);
+  inflight.set(key(objectName, relField, parentId, filter), entry);
+  await entry.read.catch(() => undefined);
+}
+
 /**
  * objectui#13010 — the rail card's read: the first `limit` rows of the
  * unfiltered related list and its total. Takes the rows a badge's read holds
@@ -608,6 +638,9 @@ export const RelatedCountStore = {
   get: getCount,
   set: setCount,
   fetch: fetchCount,
+  // objectstack#45464 — a number on screen, asked again.
+  recount,
+  isReading,
   // objectui#13010 — the rail card's half of the shared read (file header).
   fetchRows,
   // objectstack#27627 — the record page payload's half (`seed`, `takeRows`).

@@ -22,7 +22,11 @@
  *     stored with it;
  *   - the header says WHEN the rows were read, because the answer's prose is
  *     from ask time and the table is not, and carries the filtered list link
- *     the chat already opens (`ListLinkContext`, `/list/OBJECT?uf__filter=…`).
+ *     the chat already opens (`ListLinkContext`, `/list/OBJECT?uf__filter=…`);
+ *   - that link counts the records only when the list it opens shows them all:
+ *     the table names the view to open (`ChatTable.view`), and the count is the
+ *     one this viewer's own read answered, never the one from ask time
+ *     (objectstack#43426).
  */
 import * as React from 'react';
 import { ClockIcon, ExternalLinkIcon } from 'lucide-react';
@@ -73,34 +77,67 @@ function useBoxWidth(ref: React.RefObject<HTMLElement | null>): number {
   return width;
 }
 
-/** What the last read of a table's own object answered. */
+/**
+ * What the last read of a table's own object answered. `query` says which rows
+ * were asked for: equal for a re-read of one page, different for another page.
+ */
 export type ChatTableRead =
-  | { ok: true; at: Date; total?: number }
+  | { ok: true; at: Date; query: string; total?: number }
   | { ok: false; at: Date; message: string };
+
+/** Which rows a read asks for: its filter, order and page, not the fields it asks of each. */
+function rowsAsked(params: QueryParams | undefined): string {
+  return JSON.stringify([params?.$filter, params?.$orderby, params?.$search, params?.$top, params?.$skip]);
+}
+
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /**
  * The viewer's data source, with every read of `object` reported. Every call
  * goes to the viewer's own adapter unchanged: this observes the reads the grid
  * makes, it never answers one itself.
+ *
+ * The grid reads the object's definition before its rows and stops at one it
+ * cannot have, which is what the server gives a viewer without access. So that
+ * failure is reported as a refused read. A definition that loads is no read of
+ * the records and reports nothing.
+ *
+ * As the grid, which draws only its latest load, a read passed by a later one
+ * is not reported.
  */
 export function reportingDataSource(
   source: DataSource,
   object: string,
   report: (read: ChatTableRead) => void,
 ): DataSource {
+  let latest = 0;
   return new Proxy(source, {
     get(target, prop) {
       if (prop === 'find') {
         return async (resource: string, params?: QueryParams) => {
+          const turn = resource === object ? ++latest : 0;
           try {
             const result = await target.find(resource, params);
-            if (resource === object) {
-              report({ ok: true, at: new Date(), ...(typeof result?.total === 'number' ? { total: result.total } : {}) });
+            if (resource === object && turn === latest) {
+              report({ ok: true, at: new Date(), query: rowsAsked(params), ...(typeof result?.total === 'number' ? { total: result.total } : {}) });
             }
             return result;
           } catch (err) {
-            if (resource === object) {
-              report({ ok: false, at: new Date(), message: err instanceof Error ? err.message : String(err) });
+            if (resource === object && turn === latest) {
+              report({ ok: false, at: new Date(), message: messageOf(err) });
+            }
+            throw err;
+          }
+        };
+      }
+      if (prop === 'getObjectSchema' && typeof target.getObjectSchema === 'function') {
+        return async (...args: Parameters<DataSource['getObjectSchema']>) => {
+          try {
+            return await target.getObjectSchema(...args);
+          } catch (err) {
+            if (args[0] === object) {
+              latest += 1;
+              report({ ok: false, at: new Date(), message: messageOf(err) });
             }
             throw err;
           }
@@ -181,13 +218,28 @@ export function AnswerTable({ table }: { table: ChatTable }) {
   const viewerSource = useResolvedDataSource<DataSource>();
   const openList = React.useContext(ListLinkContext);
   const [read, setRead] = React.useState<ChatTableRead | null>(null);
-  const dataSource = useReportingDataSource(viewerSource, table.object, setRead);
+  const rowsRef = React.useRef<HTMLDivElement>(null);
+  const drawnQuery = React.useRef<string | null>(null);
+  const onRead = (next: ChatTableRead) => {
+    setRead(next);
+    if (!next.ok) return;
+    // Another page starts at its first row. A re-read of the same rows leaves
+    // the reader where they are.
+    if (drawnQuery.current !== null && drawnQuery.current !== next.query && rowsRef.current) {
+      rowsRef.current.scrollTop = 0;
+    }
+    drawnQuery.current = next.query;
+  };
+  const dataSource = useReportingDataSource(viewerSource, table.object, onRead);
   const schema = useTableGridSchema(table);
 
   const boxRef = React.useRef<HTMLDivElement>(null);
   const cards = tableDrawsCards(useBoxWidth(boxRef));
 
-  const count = read?.ok && typeof read.total === 'number' ? read.total : table.total;
+  // Counted only for a list that shows them all: one opened on the view the
+  // table names, and as many as this viewer's own read found. `table.total` is
+  // from ask time and may be another person's.
+  const count = table.view && read?.ok ? read.total : undefined;
   const state = !dataSource ? 'no-source' : !read ? 'loading' : read.ok ? 'read' : 'refused';
 
   return (
@@ -222,16 +274,20 @@ export function AnswerTable({ table }: { table: ChatTable }) {
             className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
             data-testid="chat-table-open-list"
             onClick={() =>
-              openList({ objectName: table.object, ...(table.filter ? { filter: table.filter } : {}) })
+              openList({
+                objectName: table.object,
+                ...(table.view ? { view: table.view } : {}),
+                ...(table.filter ? { filter: table.filter } : {}),
+              })
             }
           >
-            {t('list.viewAllCount', { count })}
+            {count === undefined ? t('list.viewAll') : t('list.viewAllCount', { count })}
             <ExternalLinkIcon aria-hidden className="size-3.5" />
           </button>
         ) : null}
       </div>
       {dataSource ? (
-        <div className="max-h-[480px] overflow-auto">
+        <div ref={rowsRef} className="max-h-[480px] overflow-auto" data-testid="chat-table-rows">
           {/* objectstack#41200 — the layout follows the table's own box, and a
               card keeps every column the answer asked for: the columns are
               the card's fields, none cut. */}

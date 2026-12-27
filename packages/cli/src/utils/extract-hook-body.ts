@@ -310,8 +310,17 @@ function hookContextMemberRx(member: string, { exemptCalls = false }: { exemptCa
   );
 }
 
-const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFace }> = [
-  { rx: /\bimport\s*[\(\*\{]/, reason: 'dynamic `import()` and ES imports are not allowed in hook/action bodies — declare a Connector recipe instead' },
+/**
+ * What a refusal is about. A bundled `handler` function (`./bundle-handlers.ts`)
+ * is refused for the same things, found in its syntax tree instead of its text,
+ * and reads the same reason by this id ({@link sandboxRefusalReason}).
+ */
+export type SandboxRefusalId =
+  | 'import' | 'require' | 'fetch' | 'process' | 'globalThis' | 'eval' | 'new Function'
+  | 'sudo' | 'create' | 'dispatch.scope' | 'submitted' | 'ql' | 'transaction';
+
+const FORBIDDEN_PATTERNS: Array<{ id: SandboxRefusalId; rx: RegExp; reason: string; face?: LoweringFace }> = [
+  { id: 'import', rx: /\bimport\s*[\(\*\{]/, reason: 'dynamic `import()` and ES imports are not allowed in hook/action bodies — declare a Connector recipe instead' },
   // Both spellings, one reason (#10678). A TypeScript config is loaded through
   // `bundle-require` -> esbuild, whose ESM interop shim rewrites a CommonJS
   // `require('node:os')` into `__require("node:os")` BEFORE `String(fn)` ever
@@ -321,12 +330,12 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   // typed and cannot act on. Accept behaviour is unchanged either way (the body
   // was already refused); what changes is that the reason now names what was
   // written. `\b(?:__)?` cannot widen to `myrequire(` — no word boundary there.
-  { rx: /\b(?:__)?require\s*\(/, reason: '`require()` is not allowed in hook/action bodies (esbuild rewrites it to `__require()` when the config is TypeScript; both spellings are refused)' },
-  { rx: /\bfetch\s*\(/, reason: '`fetch()` is not allowed in hook/action bodies — declare a Connector recipe instead' },
-  { rx: /\bprocess\s*\./, reason: '`process` access is not allowed in hook/action bodies' },
-  { rx: /\bglobalThis\s*\./, reason: '`globalThis` access is not allowed in hook/action bodies' },
-  { rx: /\beval\s*\(/, reason: '`eval()` is not allowed in hook/action bodies' },
-  { rx: /\bnew\s+Function\s*\(/, reason: '`new Function()` is not allowed in hook/action bodies' },
+  { id: 'require', rx: /\b(?:__)?require\s*\(/, reason: '`require()` is not allowed in hook/action bodies (esbuild rewrites it to `__require()` when the config is TypeScript; both spellings are refused)' },
+  { id: 'fetch', rx: /\bfetch\s*\(/, reason: '`fetch()` is not allowed in hook/action bodies — declare a Connector recipe instead' },
+  { id: 'process', rx: /\bprocess\s*\./, reason: '`process` access is not allowed in hook/action bodies' },
+  { id: 'globalThis', rx: /\bglobalThis\s*\./, reason: '`globalThis` access is not allowed in hook/action bodies' },
+  { id: 'eval', rx: /\beval\s*\(/, reason: '`eval()` is not allowed in hook/action bodies' },
+  { id: 'new Function', rx: /\bnew\s+Function\s*\(/, reason: '`new Function()` is not allowed in hook/action bodies' },
   // [#14010] `sudo()` exists on the HOST `ScopedContext` and is NOT marshalled
   // into the VM, so lowering a handler that calls it turns working in-process
   // code into a `TypeError` that only production sees. Refusing here is what
@@ -348,6 +357,7 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   // that turns this into a hard failure — correctly, since a body needing
   // elevation genuinely cannot be one).
   {
+    id: 'sudo',
     rx: /\.\s*sudo\s*\(/,
     reason:
       '`sudo()` is not reachable from a sandboxed body — the VM\'s `ctx.api` carries only `object()` '
@@ -360,9 +370,8 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   // `ObjectRepository` aliases `create(data)` to `insert(data)`, the spec
   // contract `IScopedObjectRepository` declares `insert` and NOT `create`
   // (packages/spec/src/contracts/scoped-context.ts — `create` is listed there
-  // as measured and deliberately excluded), and the VM installs exactly
-  // `insert / update / updateById / delete / updateMany / deleteMany / upsert` as the
-  // `ctx.api.object()` write leaves (`installCtx`,
+  // as measured and deliberately excluded), and the VM installs no `create`
+  // among the `ctx.api.object()` write leaves (`installCtx`,
   // runtime/src/sandbox/quickjs-runner.ts). So a lowered body's `.create()` is
   // `TypeError: not a function` on its FIRST run, and under a hook's default
   // `onError: 'abort'` that aborts the triggering write with a message naming
@@ -389,11 +398,11 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   // and nothing else: `myObject.create(` still matches, because `\b` requires a
   // word boundary before `Object`.
   {
+    id: 'create',
     rx: /(?<!\bObject\s*)\.\s*create\s*\(/,
     reason:
-      '`create()` is not reachable from a sandboxed body — the VM\'s `ctx.api.object()` installs '
-      + '`insert` / `update` / `updateById` / `delete` / `updateMany` / `deleteMany` / `upsert` and no '
-      + '`create` leaf, so '
+      '`create()` is not reachable from a sandboxed body — on the VM\'s `ctx.api.object()` a body writes with '
+      + '`insert` / `update` / `updateById` / `updateEach` / `delete`, and there is no `create` leaf, so '
       + 'the call is a TypeError at run time (and under a hook\'s default `onError: \'abort\'` that aborts '
       + 'the triggering write). Spell the same payload `.insert({ ... })`, which is the member the sandbox '
       + 'actually has and the only insert verb the spec contract declares; `Object.create()` is unaffected. '
@@ -433,6 +442,7 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   // pattern as `var { dispatch: { scope } } = ctx;` ahead of the body, and this
   // scan reads the rebound source.
   {
+    id: 'dispatch.scope',
     rx: DISPATCH_SCOPE_RX,
     reason:
       '`ctx.dispatch.scope` is not reachable from a sandboxed body — the VM\'s `ctx.dispatch` carries '
@@ -463,6 +473,7 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   // (`async ({ input, submitted }) => …`) is caught through the rebind, as
   // above.
   {
+    id: 'submitted',
     rx: SUBMITTED_RX,
     reason:
       '`ctx.submitted` is not reachable from a sandboxed body — the VM\'s `ctx` is assembled key by key '
@@ -491,6 +502,7 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   // transaction handle — that a copy into the VM heap cannot carry, the
   // `.sudo(` shape one level up: real in-process, absent from the body.
   {
+    id: 'ql',
     rx: hookContextMemberRx('ql'),
     face: 'hook',
     reason:
@@ -501,6 +513,7 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
       + 'this handler bundled so it runs in-process, where `ctx.ql` exists',
   },
   {
+    id: 'transaction',
     rx: hookContextMemberRx('transaction', { exemptCalls: true }),
     face: 'hook',
     reason:
@@ -510,6 +523,17 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
       + 'this handler bundled so it runs in-process, where `ctx.transaction` exists',
   },
 ];
+
+/**
+ * The reason of one refusal, for a function that has no in-process form to fall
+ * back to: the remedy "leave this handler bundled" is left out, and off a hook
+ * what a hook's `onError` makes of the failure.
+ */
+export function sandboxRefusalReason(id: SandboxRefusalId, face: 'hook' | 'action' | 'job' = 'hook'): string {
+  const reason = (FORBIDDEN_PATTERNS.find((p) => p.id === id)?.reason ?? id)
+    .replace(/(?:, or|\. Alternatively) leave this handler bundled[\s\S]*$/, '');
+  return face === 'hook' ? reason : reason.replace(/ \(and under a hook's default[^)]*\)/, '');
+}
 
 /**
  * [#38690] The step from a receiver to its member as the publish rule
@@ -585,7 +609,14 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
   // inside either name, and both are sandbox `api.write` leaves. `updateById`
   // likewise, for the same reason: the id-first single-record write the spec
   // contract declares, installed behind `api.write`.
-  { rx: /\.object\s*\([^)]+\)\s*\.\s*(?:insert|updateById|updateMany|update|upsert|deleteMany|delete|patch|remove|create)\b/, cap: 'api.write' },
+  { rx: /\.object\s*\([^)]+\)\s*\.\s*(?:insert|updateById|updateEach|updateMany|update|upsert|deleteMany|delete|patch|remove|create)\b/, cap: 'api.write' },
+  // A read that holds its records (`lockRows: true` in the query of `find` /
+  // `findOne`) makes other writers wait, so the sandbox asks for `api.write`
+  // beside `api.read`. The option may be built apart from the call, so the
+  // name alone counts, anywhere in the body but spelled `false`. That includes a
+  // string: reading quoted keys and missing one would lower a body the sandbox
+  // refuses, and the extra grant opens nothing the body does not call.
+  { rx: /\blockRows\b(?!['"]?\s*:\s*false\b)/, cap: 'api.write' },
   // [#38653] `ctx.api.transaction(fn)`, the body's one transaction route: the
   // sandbox installs it on `ctx.api` and gates it behind `api.transaction`
   // (`installTxLeaf`, quickjs-runner.ts), so a handler that calls it and is
@@ -653,7 +684,7 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
 const OBJECT_READ_LEAVES = 'find|findOne|count|aggregate|get|list';
 
 /** The write leaves the `api.write` pattern above names, as one alternation. */
-const OBJECT_WRITE_LEAVES = 'insert|updateById|updateMany|update|upsert|deleteMany|delete|patch|remove|create';
+const OBJECT_WRITE_LEAVES = 'insert|updateById|updateEach|updateMany|update|upsert|deleteMany|delete|patch|remove|create';
 
 /** The index of the `)` closing the `(` at `open`, or -1. Counts nesting; strings are not special. */
 function closingParen(source: string, open: number): number {

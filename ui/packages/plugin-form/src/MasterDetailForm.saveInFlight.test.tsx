@@ -190,7 +190,7 @@ async function save(calls: () => number) {
 }
 
 /** The child operations of the batch sent on save number `n` (0-based). */
-const childOps = (batch: any, n: number): Op[] => (batch.mock.calls[n][0] as Op[]).slice(1);
+const childOps = (batch: any, n: number): Op[] => (batch.mock.calls[n][0] as Op[]).filter((op) => op.object === 'po_line');
 
 /** No line of the grid takes input: every cell is disabled, and there is no add or remove. */
 function expectGridInert(lines: number) {
@@ -226,8 +226,8 @@ describe('the Save guard holds until the batch settles, not for 1.5 s', () => {
     expect(batch).toHaveBeenCalledTimes(1);
 
     // The one record exists once, under its echoed id: nothing left to send.
-    await save(() => batch.mock.calls.length);
-    expect(childOps(batch, 1)).toEqual([]);
+    await save(() => onSuccess.mock.calls.length);
+    expect(batch).toHaveBeenCalledTimes(1);
   });
 
   it('a failed batch re-arms Save, the refusal shows, and the retry sends the same batch', async () => {
@@ -383,13 +383,13 @@ describe('the lines take no input while the save is in flight, so the created li
     await waitFor(() => expect(screen.getByTestId('line-items-add')).toBeTruthy()); // Add is back
     expect(qtyInputs()[1].disabled).toBe(false);
 
-    await save(() => batch.mock.calls.length);
-    expect(childOps(batch, 1)).toEqual([]);
+    await save(() => onSuccess.mock.calls.length);
+    expect(batch).toHaveBeenCalledTimes(1);
 
     // Both lines are records now: an edit is an update by the echoed id.
     await change(qtyInputs()[1], '8');
     await save(() => batch.mock.calls.length);
-    expect(childOps(batch, 2)).toEqual([
+    expect(childOps(batch, 1)).toEqual([
       { object: 'po_line', action: 'update', id: 'new2', data: { qty: 8 } },
     ]);
   });
@@ -413,12 +413,12 @@ describe('the lines take no input while the save is in flight, so the created li
     await waitFor(() => expect(saveButton().disabled).toBe(false));
     await waitFor(() => expect(screen.getByTestId('line-items-add')).toBeTruthy());
 
-    await save(() => batch.mock.calls.length);
-    expect(childOps(batch, 1)).toEqual([]);
+    await save(() => onSuccess.mock.calls.length);
+    expect(batch).toHaveBeenCalledTimes(1);
 
     await change(qtyInputs()[1], '8');
     await save(() => batch.mock.calls.length);
-    expect(childOps(batch, 2)).toEqual([
+    expect(childOps(batch, 1)).toEqual([
       { object: 'po_line', action: 'update', id: 'new2', data: { qty: 8 } },
     ]);
   });

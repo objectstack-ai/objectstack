@@ -10,7 +10,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { createAuthenticatedFetch, TokenStorage } from '@object-ui/auth';
 import { AdapterCtx } from '@object-ui/react';
 import { useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import { installSettleSignalGlobal, withSettleSignal } from '../observability/settleSignal.js';
@@ -18,8 +18,8 @@ import { emitWriteWarning, type TranslateFn } from './writeWarningToast.js';
 import { emitSaveAdvisories } from './saveAdvisoryToast.js';
 import { emitMetadataReadWarning } from './metadataReadWarningToast.js';
 import type { ConnectionState } from '@object-ui/types';
-import { BootConnectionCtx, type BootConnection } from './bootConnection.js';
-import { readBootDiscovery } from './bootDiscovery.js';
+import { BootConnectionCtx, type BootConnection, type BootFailure } from './bootConnection.js';
+import { BootDiscoveryError, readBootDiscovery } from './bootDiscovery.js';
 
 export { useAdapter } from '@object-ui/react';
 
@@ -45,7 +45,7 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
   const [adapter, setAdapter] = useState<ObjectStackAdapter | null>(externalAdapter ?? null);
   // objectstack#40028 — where the first connection stands while it is out, and
   // the attempt number a retry bumps to run `init()` again with a new adapter.
-  const [connecting, setConnecting] = useState<{ state: ConnectionState; error: string | null } | null>(null);
+  const [connecting, setConnecting] = useState<{ state: ConnectionState; error: BootFailure | null } | null>(null);
   const [connectAttempt, setConnectAttempt] = useState(0);
   const retryConnect = useCallback(() => setConnectAttempt((n) => n + 1), []);
   // The warning listener is registered ONCE (the adapter outlives a language
@@ -72,6 +72,7 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
     let unsubscribeWriteWarning: (() => void) | undefined;
     let unsubscribeSaveAdvisory: (() => void) | undefined;
     let unsubscribeMetadataReadWarning: (() => void) | undefined;
+    const readWarningToasts: Array<string | number> = [];
 
     // Expose window.__objectui.{pendingRequests,idle,whenIdle} so an automated
     // (AI) browser driver has one "is the app settled?" predicate (ADR-0054 C5).
@@ -125,7 +126,8 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
         // deployment stays quiet. `t` rides the same ref as the two channels
         // above, and for the same reason.
         unsubscribeMetadataReadWarning = a.onMetadataReadWarning((ev) => {
-          emitMetadataReadWarning(ev, tRef.current as TranslateFn, toast);
+          const id = emitMetadataReadWarning(ev, tRef.current as TranslateFn, toast);
+          if (id !== undefined) readWarningToasts.push(id);
         });
 
         await readBootDiscovery({
@@ -144,7 +146,11 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
       } catch (err) {
         if (!abandoned.signal.aborted) {
           console.error('[Console] Failed to initialize:', err);
-          setConnecting({ state: 'error', error: err instanceof Error ? err.message : String(err) });
+          setConnecting({
+            state: 'error',
+            // Anything past the discovery read failed on what the server answered.
+            error: err instanceof BootDiscoveryError ? err.failure : { kind: 'unreadable' },
+          });
         }
       }
     }
@@ -155,8 +161,29 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
       unsubscribeWriteWarning?.();
       unsubscribeSaveAdvisory?.();
       unsubscribeMetadataReadWarning?.();
+      // The warning is about the page this provider served. When the session
+      // ends, the same 401 that raised it takes the visitor to the login page,
+      // where it would cover the sign-in card.
+      for (const id of readWarningToasts) toast.dismiss(id);
     };
   }, [externalAdapter, connectAttempt]);
+
+  // objectstack#43826 — the session is the browser's, not this tab's. When
+  // another tab signs out or signs somebody else in, this tab still draws the
+  // first person's page, but the rows held for a returned-to list were theirs
+  // and must not be shown to whoever comes back to it.
+  useEffect(() => {
+    if (!adapter) return;
+    let token = TokenStorage.get();
+    const onStorage = () => {
+      const current = TokenStorage.get();
+      if (current === token) return;
+      token = current;
+      adapter.heldListReads?.clear();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [adapter]);
 
   const bootConnection = useMemo<BootConnection | null>(
     () => {

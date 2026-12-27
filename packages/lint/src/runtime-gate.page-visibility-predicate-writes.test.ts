@@ -144,6 +144,8 @@ describe('#24491 — the page door gives the build\'s visibility-predicate verdi
       'validateReferenceIntegrity',
       'validateComponentProps',
       'validateComponentTypes',
+      // #45095: the node keys of a nested component (warnings only).
+      'validateNestedComponentNodes',
       'validatePrintPageBlocks',
       // #28663 — the page's `variables` declarations.
       'validatePageVariables',

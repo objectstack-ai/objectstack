@@ -59,13 +59,17 @@
  * (any type whose readers consult `(package, name)`, not only a bundled one,
  * and any type whose one-holder rule has narrowed to the namespace, such as
  * `action`: `judgesPackageLessRows`, #32407)
- * whose name two or more packages hold: the row is the customization of one
- * holder and cannot say which (ADR-0150 D4), so each holder's exact read
- * refuses it and the list scoped to a holder leaves it out
+ * whose name two or more packages ship in code, or, where none ships it, two
+ * or more packages hold as stored rows. A disabled package counts. The row is
+ * the customization of one of them and cannot say which (ADR-0150 D4), so
+ * each one's exact read refuses it and the list scoped to one leaves it out
  * (`packageLessRowOwners`, `@objectstack/metadata-protocol`; epic ruling
- * 6761802819 on #31699). Where one holder ships the item, the fix is saving
- * the customization into that holder's pair declaring it and deleting the
- * row; otherwise no door binds it to one package today.
+ * 6761802819 on #31699). With exactly one shipper the row is that shipper's
+ * customization whatever other packages store (ADR-0146 D8), and is not
+ * listed. Where these packages ship the item, the fix is saving the
+ * customization into the pair of the one it is for, declaring it, and
+ * deleting the row; where none ships it, no door binds it to one package
+ * today.
  *
  * ## A database this release has not booted yet
  *

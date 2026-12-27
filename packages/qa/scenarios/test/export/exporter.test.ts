@@ -33,6 +33,7 @@ import type { LoadedScenario } from '../../src/loader.js';
 import type { HttpAnswer } from '../../src/runner/app.js';
 import type { ScenarioOrigin, ScenarioTier } from '../../src/schema.js';
 import { CARD_ID, loadAllCards, loadCrm, runCrm, tempDir, writeRecord, type FixtureRun } from './fixture.js';
+import { noShots, SCREENS_PASS } from './screens-double.js';
 
 /**
  * A guard that lets every card through, so the export path is exercised on the
@@ -74,7 +75,7 @@ async function setup(run?: FixtureRun) {
     cards: [fx.scenario],
     recordings: [fx.recording],
     guard: ELIGIBLE_DOUBLE,
-    screenshots: false,
+    screenshots: noShots,
     ...over,
   });
   return { fx, runs, out, opts };
@@ -752,7 +753,7 @@ describe('exportGallery — screenshots', () => {
       seen.push(input.projectDir);
       mkdirSync(join(input.dir, 'screenshots'), { recursive: true });
       writeFileSync(join(input.dir, 'screenshots', 'list.png'), 'png');
-      return { shots: [{ kind: 'list', file: 'screenshots/list.png', path: '/_console/apps/democrm_crm/democrm_account', object: 'democrm_account' }], skipped: [{ kind: 'dashboard', reason: 'the build declares no dashboard' }] };
+      return { shots: [{ kind: 'list', file: 'screenshots/list.png', path: '/_console/apps/democrm_crm/democrm_account', object: 'democrm_account' }], skipped: [{ kind: 'dashboard', reason: 'the build declares no dashboard' }], screens: SCREENS_PASS };
     };
     const s = await exportGallery(opts({ screenshots: shoot }));
     expect(seen).toEqual([scratchProjectDir(fx.work, fx.scenario.card)]);
@@ -768,7 +769,7 @@ describe('exportGallery — screenshots', () => {
     const shoot: CaptureScreenshots = async (input) => {
       mkdirSync(join(input.dir, 'screenshots'), { recursive: true });
       writeFileSync(join(input.dir, 'screenshots', 'list.png'), 'png');
-      return { shots: [{ kind: 'list', file: 'screenshots/list.png', path: '/_console/apps/democrm_crm/democrm_account', object: 'democrm_account' }], skipped: [] };
+      return { shots: [{ kind: 'list', file: 'screenshots/list.png', path: '/_console/apps/democrm_crm/democrm_account', object: 'democrm_account' }], skipped: [], screens: SCREENS_PASS };
     };
     await exportGallery(opts({ screenshots: shoot }));
     const before = tree(out);

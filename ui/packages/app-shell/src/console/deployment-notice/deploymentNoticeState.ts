@@ -32,11 +32,15 @@
  */
 
 import { bearerAuthHeaders } from '../../utils/authToken.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../../views/metadata-admin/metadataClientFactory.js';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/**
+ * The console's one authenticated fetch: the stored bearer token beside the
+ * session cookie. The read waits there for a system that is still starting
+ * (objectstack#44401); the hide, a write, is sent once.
+ */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 export type DeploymentFindingId =

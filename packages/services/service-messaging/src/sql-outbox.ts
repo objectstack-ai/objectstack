@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { randomUUID } from 'node:crypto';
+import { currentRecordChangeChain, readRecordChangeChain, type RecordChangeChain } from '@objectstack/core';
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import type {
     AckResult,
@@ -16,6 +17,7 @@ import type {
 } from './outbox.js';
 import { hashPartition } from './backoff.js';
 import { toEpochMs } from './audit-timestamp.js';
+import { claimPerRecordChangeChain, type ChainedCandidate } from './delivery-record-change-chain.js';
 import { earliestDueAt } from './next-due.js';
 import {
     DISPATCHER_SYSTEM_CONTEXT,
@@ -57,6 +59,7 @@ interface DeliveryRow {
     last_attempted_at?: number | null;
     error?: string | null;
     digest_key?: string | null;
+    record_change_chain?: RecordChangeChain | string | null; // json column, as `payload`
     // Builtin audit columns (native TIMESTAMP on Postgres/MySQL): WRITTEN as
     // `Date`s. Read-back form is dialect-dependent (epoch-ms on SQLite, a
     // `Date`/ISO string on Postgres); `toRecord` normalises via `toEpochMs`.
@@ -132,6 +135,7 @@ export class SqlNotificationOutbox implements INotificationOutbox {
             // rows whose next_attempt_at is in the future.
             next_attempt_at: input.notBefore ?? null,
             digest_key: input.digestKey ?? null,
+            record_change_chain: currentRecordChangeChain() ?? null,
             created_at: now,
             updated_at: now,
         };
@@ -215,20 +219,20 @@ export class SqlNotificationOutbox implements INotificationOutbox {
                 ...partitionFilter,
                 $or: [{ next_attempt_at: null }, { next_attempt_at: { $lte: now } }],
             },
-            fields: ['id'],
+            fields: ['id', 'record_change_chain'],
             limit: opts.limit,
         }, { context: DISPATCHER_SYSTEM_CONTEXT });
         if (!candidates.length) return [];
         const ids = (candidates as Array<{ id: string }>).map((c) => c.id);
 
         // 3. Atomic claim — WHERE status='pending' rejects rows another worker took.
-        await this.engine.update(
+        await claimPerRecordChangeChain(candidates as ChainedCandidate[], (chained) => this.engine.update(
             this.objectName,
             { status: 'in_flight', claimed_by: opts.nodeId, claimed_at: now },
             // Environment-wide by design: the dispatcher drains every
             // organization's queue. Warrant in `outbox-dispatcher-scope.ts`.
-            { ...dispatcherSweepOptions({ id: { $in: ids }, status: 'pending' }), context: DISPATCHER_SYSTEM_CONTEXT },
-        );
+            { ...dispatcherSweepOptions({ id: { $in: chained }, status: 'pending' }), context: DISPATCHER_SYSTEM_CONTEXT },
+        ));
 
         // 4. Read back only the rows we own, with the credential as stored.
         return this.readBackClaimed(ids, opts.nodeId);
@@ -250,20 +254,20 @@ export class SqlNotificationOutbox implements INotificationOutbox {
                 ...partitionFilter,
                 $or: [{ next_attempt_at: null }, { next_attempt_at: { $lte: now } }],
             },
-            fields: ['id'],
+            fields: ['id', 'record_change_chain'],
             limit: 10000,
         }, { context: DISPATCHER_SYSTEM_CONTEXT });
         if (!candidates.length) return [];
         const ids = (candidates as Array<{ id: string }>).map((c) => c.id);
 
         // 3. Atomic claim.
-        await this.engine.update(
+        await claimPerRecordChangeChain(candidates as ChainedCandidate[], (chained) => this.engine.update(
             this.objectName,
             { status: 'in_flight', claimed_by: opts.nodeId, claimed_at: now },
             // Environment-wide by design: the dispatcher drains every
             // organization's queue. Warrant in `outbox-dispatcher-scope.ts`.
-            { ...dispatcherSweepOptions({ id: { $in: ids }, status: 'pending' }), context: DISPATCHER_SYSTEM_CONTEXT },
-        );
+            { ...dispatcherSweepOptions({ id: { $in: chained }, status: 'pending' }), context: DISPATCHER_SYSTEM_CONTEXT },
+        ));
 
         // 4. Read back the rows we own — same credential as claim().
         return this.readBackClaimed(ids, opts.nodeId);
@@ -501,6 +505,7 @@ export class SqlNotificationOutbox implements INotificationOutbox {
             lastAttemptedAt: r.last_attempted_at ?? undefined,
             error: r.error ?? undefined,
             digestKey: r.digest_key ?? undefined,
+            recordChangeChain: readRecordChangeChain(r.record_change_chain),
             createdAt: toEpochMs(r.created_at),
             updatedAt: toEpochMs(r.updated_at),
         };

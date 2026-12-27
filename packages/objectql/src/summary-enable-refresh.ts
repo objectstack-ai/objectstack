@@ -118,7 +118,7 @@ export function summaryDescriptorsExtendedBy(
 }
 
 /** A stored roll-up value equals a recomputed one (a driver may hand a number back as a numeric string). */
-function sameSummaryValue(stored: unknown, computed: unknown): boolean {
+export function sameSummaryValue(stored: unknown, computed: unknown): boolean {
   if (stored === computed) return true;
   if (stored == null || computed == null) return stored == null && computed == null;
   const a = Number(stored);

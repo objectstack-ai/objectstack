@@ -230,7 +230,7 @@ describe('ObjectKanban record-detail drawer heading (objectui#3459)', () => {
     renderKanbanIn('zh', { objectName: 'contacts' });
     await openDrawer();
 
-    expect(screen.getByRole('dialog')).toHaveAccessibleName('Contacts详情');
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Contacts 详情');
     // The whole point of the issue: no English leaks into a zh drawer.
     expect(screen.queryByText('Contacts Detail')).toBeNull();
   });

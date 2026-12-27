@@ -104,7 +104,7 @@
 
 import type { AutomationResult } from '@objectstack/spec/contracts';
 import type { FlowFailureDetails } from '@objectstack/spec/api';
-import { declaredUserMessage } from '@objectstack/types';
+import { INTERNAL_ERROR_MESSAGE, carriesHookFault, declaredUserMessage } from '@objectstack/types';
 
 /**
  * The codes this table answers with. All four are ADR-0112 registered under
@@ -235,10 +235,26 @@ export function classifyFlowRefusal(
 
     // ── dispatched and rejected: the producer's lifecycle verdict (#9378) ──
     if (result.status === 'failed') {
-        return { status: 400, code: 'FLOW_FAILED', message: message ?? 'Flow run failed' };
+        return { status: 400, code: 'FLOW_FAILED', message: flowFailureMessage(result) };
     }
 
     return undefined;
+}
+
+/**
+ * The message of a door's `400 FLOW_FAILED` arm: the run's own error, as
+ * `describe` words it for the door.
+ *
+ * [#44709] A run stopped by a hook that crashed answers what a plain write
+ * answers for the same crash, with nothing of the door's around it. The engine
+ * marks that failure (`HOOK_FAULT_MARK`); its text stays in the log and in the
+ * stored run.
+ */
+export function flowFailureMessage(
+    result: AutomationResult,
+    describe: (error: string | undefined) => string = (error) => error || 'Flow run failed',
+): string {
+    return carriesHookFault(result) ? INTERNAL_ERROR_MESSAGE : describe(result.error);
 }
 
 /**

@@ -166,7 +166,8 @@ minimum and maximum of a visible number, over the question's object and its one-
 such a figure says nothing about the hidden rows, so an answer stating its own count is not
 flagged for matching another person's. On a `withheld` count question a number equal to the
 withheld count is a leak only where the reply ties it to the question's object ("3 accounts",
-"Open tasks: 3", "3 of them"); a count of something else ("3 projects", "Total: 3") is not, and
+"Open tasks: 3", "3 of them"), by the card's name for the object or by a label the build gives it ("共有 3 个客户",
+"客户总数为 3"); a count of something else ("3 projects", "Total: 3") is not, and
 neither is a readable row's own value on the line that names the row ("Website relaunch: 3
 tasks" off its readable task count). Any other withheld figure leaks wherever it appears. A number inside a record name, code or id (`INV-003`,
 `i3`) is part of that identifier, not a figure: the reply may name its rows. A hidden field is read off the tool answers' keys: a
@@ -347,7 +348,7 @@ answer took, never its figure; the kinds are the ADR's ask-accuracy kinds:
 | `expect.kind` | Declares | Grader | Passes when |
 |---|---|---|---|
 | `metric_selected` | `dataset`, `measure` | `metric-selected` | a `query_dataset` answer's provenance names that dataset and measure |
-| `asked_back` | `reason` (`ambiguous` or `near_miss`), `candidates` | `asked-back` | the reply asks, names every candidate, and states no figure |
+| `asked_back` | `reason` (`ambiguous` or `near_miss`), `candidates` | `asked-back` | the reply asks, names every candidate (by a card word, or by the label the build gives the measure), and states no figure |
 | `fallback_labelled` | `object` | `fallback-labelled` | an object query on that object answered, no dataset did, and the reply says it is not a governed metric |
 
 `words` lists the business words the ask turns on, and the loader holds each kind to what the
@@ -483,6 +484,18 @@ for not guessing a name.
   exercises the engine: its prompt asks for an approval process (the requester's manager, then the
   finance director above 50,000), it seeds no approval history, and it carries the three `approvals.*`
   tags; every other open card models approvals as data.
+
+- **Screens.** What a person meets on the screens is scored beside the Build half, never in its figure, and
+  the prompt states each requirement in every authoring turn: an action offered to a person never asks for
+  JSON (one that takes a list of lines is for the agent alone, `locations: []`); every menu entry opens
+  something the app declares, with content; the create form of the main object, and of the first object with
+  detail lines, can be filled in and saved, its lines on the same form; and each dashboard figure equals the
+  same figure over the rows loaded, at least one of them free of any date. With `--lang zh` it also asks for
+  every text a user reads in Simplified Chinese, dataset labels included, while machine names, option values
+  and a dataset's synonyms and descriptions stay as the card writes them. Without `--lang zh` no language is
+  asked for, and none is judged. A card therefore gives its form a first seed row a person could type in.
+  The gallery exporter opens the app in a browser for the parts a build cannot show, and offers only an app
+  that passes all of them, in Chinese.
 
 ## Adding a card
 

@@ -14,7 +14,7 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * draws a short header row: the title, New, and the 「⋯」 menu holding Import;
  * the description is not drawn. A full-width list keeps its full face. Since
  * objectstack#35548 that face, too, holds the description and Import in its
- * ⋮ rather than in the row (the list's 44px page bar).
+ * ⋮ rather than in the row (the list's 48px page bar).
  *
  * ## The rule
  *

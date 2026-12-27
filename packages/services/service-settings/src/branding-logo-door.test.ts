@@ -25,6 +25,7 @@ import {
   type SavedBrandingLogo,
 } from './branding-logo-door.js';
 import { brandingLogoDoorOptions, offerBrandingLogo } from './branding-logo-mount.js';
+import * as packageRoot from './index.js';
 import { SettingsService } from './settings-service.js';
 import { brandingSettingsManifest } from './manifests/branding.manifest.js';
 
@@ -335,6 +336,28 @@ describe('the logo door serves a stored file only when the person who saved the 
       reader: () => reader,
     });
     expect(await service.publicAddress(STORED, 'https://acme.test')).toBeNull();
+  });
+});
+
+describe('a host mounts the door once per environment, from the package root', () => {
+  it('each mount serves the logo saved on the kernel it was given, needing only that kernel\'s services', async () => {
+    const kernel = async (fileId: string, bytes: Uint8Array) => {
+      const settings = new SettingsService({ env: {} });
+      settings.registerManifest(brandingSettingsManifest);
+      await settings.set('branding', 'logo_url', `/api/v1/storage/files/${fileId}`, { userId: 'u_admin' });
+      const reader = readerOver({ [fileId]: image('image/png', bytes) });
+      // `getService` alone: a host may hand over a kernel with no logger of its own.
+      const getService = <T>(name: string): T => {
+        if (name === STANDALONE_IMAGE_SERVICE_NAME) return reader as T;
+        throw new Error(`no ${name}`);
+      };
+      return mountDoor(packageRoot.brandingLogoDoorOptions({ getService }, settings));
+    };
+    const other = Uint8Array.from([...PNG_BYTES, 2]);
+    const [acme, globex] = [await kernel('f_acme', PNG_BYTES), await kernel('f_globex', other)];
+    const [a, g] = await Promise.all([acme(), globex()]);
+    expect([a._status, a._body]).toEqual([200, PNG_BYTES]);
+    expect([g._status, g._body]).toEqual([200, other]);
   });
 });
 

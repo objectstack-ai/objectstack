@@ -752,6 +752,7 @@ describe('[#22161] one-line verdicts — action-name-undefined', () => {
       '`record:alert`',
       '`page:header`',
       '`record:related_list`',
+      '`row-table`',
       '`actionDef.actionName`',
       '`runAction`',
       'no built-in action names',

@@ -71,6 +71,8 @@ const createMemoryEngine = () => {
         if ('$lt' in v) return actual < v.$lt;
         if ('$lte' in v) return actual <= v.$lte;
       }
+      // An absent column reads as NULL, as it does in SQL.
+      if (v === null) return actual === null || actual === undefined;
       return eq(actual, v);
     });
   let seq = 0;

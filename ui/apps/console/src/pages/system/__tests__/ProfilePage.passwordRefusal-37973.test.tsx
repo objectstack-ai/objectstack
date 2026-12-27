@@ -21,7 +21,8 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const { ADAPTER, translate, auth } = vi.hoisted(() => ({
+const { ADAPTER, translate, auth, consoleLanguage } = vi.hoisted(() => ({
+  consoleLanguage: { tag: 'en' },
   ADAPTER: { findOne: async () => ({ id: 'usr_1' }), update: async () => ({}) },
   translate: vi.fn((key: string, options?: Record<string, unknown>) =>
     String(options?.defaultValue ?? key).replace(/\{\{(\w+)\}\}/g, (_hole, name: string) =>
@@ -30,7 +31,7 @@ const { ADAPTER, translate, auth } = vi.hoisted(() => ({
   ),
   auth: {
     hasPassword: true,
-    changePassword: async (_current: string, _next: string): Promise<void> => {},
+    changePassword: async (_current: string, _next: string, _options?: { revokeOtherSessions?: boolean }): Promise<void> => {},
     setInitialPassword: async (_next: string): Promise<void> => {},
     // The public auth config the password length rule reads (objectstack#40443).
     servedConfig: {} as Record<string, unknown>,
@@ -51,7 +52,8 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
       user: { id: 'usr_1', name: 'Ada', email: 'ada@example.com' },
       updateUser: async () => {},
       isLoading: false,
-      changePassword: (current: string, next: string) => auth.changePassword(current, next),
+      changePassword: (current: string, next: string, options?: { revokeOtherSessions?: boolean }) =>
+        auth.changePassword(current, next, options),
       setInitialPassword: (next: string) => auth.setInitialPassword(next),
       hasLocalPassword: async () => auth.hasPassword,
     }),
@@ -65,7 +67,7 @@ vi.mock('@object-ui/fields', async (importOriginal) => ({
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useObjectTranslation: () => ({ t: translate, language: 'en', offerableLanguages: ['en'] }),
+  useObjectTranslation: () => ({ t: translate, language: consoleLanguage.tag, offerableLanguages: ['en'] }),
 }));
 
 vi.mock('@object-ui/react', async (importOriginal) => ({
@@ -99,6 +101,7 @@ afterEach(() => {
   auth.changePassword = async () => {};
   auth.setInitialPassword = async () => {};
   auth.servedConfig = {};
+  consoleLanguage.tag = 'en';
 });
 
 async function submit(kind: 'change' | 'set'): Promise<HTMLElement> {
@@ -145,6 +148,27 @@ describe('profile password card — RESOURCE_CONFLICT draws the password-door se
     await submit('set');
     expect(await screen.findByText('Set password failed with status 500')).toBeInTheDocument();
     expect(screen.queryByText(LOCALIZED)).not.toBeInTheDocument();
+  });
+});
+
+// The change-password request states the browser's language, not the console's
+// (`createAuthClient`), so the console's own sentence wins where it has one and
+// the server's `userMessage` covers the codes it does not map.
+describe('profile password card — a refusal in a console that is not in English', () => {
+  const WRONG = 'The password you entered is incorrect. Check it and try again.';
+  it.each([
+    ['ja', 'INVALID_PASSWORD', 'server sentence', WRONG],
+    ['ja', 'RESOURCE_CONFLICT', 'server sentence', LOCALIZED],
+    ['ja', 'PASSWORD_REUSE', 'server sentence', 'server sentence'],
+    ['ja', 'PASSWORD_REUSE', undefined, 'server text'],
+    // English reads as before, whatever language the browser asked in.
+    ['en', 'INVALID_PASSWORD', 'server sentence', 'server text'],
+    ['en', 'PASSWORD_REUSE', 'server sentence', 'server text'],
+  ])('%s console, %s, userMessage %s', async (language, code, userMessage, shown) => {
+    consoleLanguage.tag = language;
+    auth.changePassword = async () => { throw Object.assign(refusal('server text', code), { userMessage }); };
+    await submit('change');
+    expect(await screen.findByText(shown)).toBeInTheDocument();
   });
 });
 
@@ -233,5 +257,48 @@ describe('profile password card — a default password is refused by its cause (
     fireEvent.change(document.getElementById('confirm-password')!, { target: { value: 'a'.repeat(12) } });
     fireEvent.click(button);
     expect(await screen.findByText(shown)).toBeInTheDocument();
+  });
+});
+
+describe('profile password card — a change ends the other sessions unless the person keeps them', () => {
+  const OTHERS = { name: 'Sign out other devices' };
+
+  async function fill() {
+    const button = await screen.findByRole('button', { name: 'Change password' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'old-password-1' } });
+    fireEvent.change(document.getElementById('new-password')!, { target: { value: 'new-password-1' } });
+    fireEvent.change(document.getElementById('confirm-password')!, { target: { value: 'new-password-1' } });
+    return button;
+  }
+
+  it('the box is ticked to start with, and the change ends them', async () => {
+    const changePassword = vi.fn(async () => {});
+    auth.changePassword = changePassword;
+    render(<ProfilePage />);
+    const button = await fill();
+    expect(screen.getByRole('checkbox', OTHERS)).toBeChecked();
+    fireEvent.click(button);
+    expect(await screen.findByText('Password changed.')).toBeInTheDocument();
+    expect(changePassword).toHaveBeenCalledWith('old-password-1', 'new-password-1', { revokeOtherSessions: true });
+  });
+
+  it('clearing the box keeps them, for that change only', async () => {
+    const changePassword = vi.fn(async () => {});
+    auth.changePassword = changePassword;
+    render(<ProfilePage />);
+    const button = await fill();
+    fireEvent.click(screen.getByRole('checkbox', OTHERS));
+    fireEvent.click(button);
+    expect(await screen.findByText('Password changed.')).toBeInTheDocument();
+    expect(changePassword).toHaveBeenCalledWith('old-password-1', 'new-password-1', { revokeOtherSessions: false });
+    expect(screen.getByRole('checkbox', OTHERS)).toBeChecked();
+  });
+
+  it('setting a first password offers no such choice', async () => {
+    auth.hasPassword = false;
+    render(<ProfilePage />);
+    await screen.findByRole('button', { name: 'Set password' });
+    expect(screen.queryByRole('checkbox', OTHERS)).not.toBeInTheDocument();
   });
 });

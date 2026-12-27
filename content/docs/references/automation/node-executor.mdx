@@ -163,7 +163,7 @@ Payload for resuming a paused wait node
 | **webhookPayload** | `Record<string, any>` | optional | Webhook request payload (when eventType is webhook) |
 | **resumedBy** | `string` | optional | User ID or system identifier that triggered resume |
 | **resumedAt** | `string` | ✅ | ISO 8601 timestamp of the resume event |
-| **variables** | `Record<string, any>` | optional | Variables to merge into flow context upon resume |
+| **variables** | `Record<string, any>` | optional | Variables the paused step asked for. A wait step asks for none, and a resume that sends it any is refused: data that comes with the event goes in the resume's output, kept under the step id |
 
 
 ---

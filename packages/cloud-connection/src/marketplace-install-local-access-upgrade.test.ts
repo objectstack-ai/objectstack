@@ -339,7 +339,7 @@ describe('[ADR-0126 §6 wall 3] install-local refuses an upgrade that would un-m
                 expect(new LocalManifestSource(dir).read(VENDOR).entry?.accessUpgradeConfirmation).toBeUndefined();
             });
 
-            for (const posture of ['isolated', 'group'] as const) {
+            for (const posture of ['isolated'] as const) {
                 it(`${posture}: the operator is refused 409 with the finding`, async () => {
                     const { install, register } = await mountWithV1(t.state(), { posture, caller: 'operator' });
                     const res = await install(makeC({ manifest: vendorBody('2.0.0', t.upgrade) }));
@@ -975,8 +975,10 @@ describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-pack
         return mounted;
     };
     const consequences = `That uninstall is refused, naming what blocks it, while a customization package of '${MEMBER}' `
-        + '(or of the app it belongs to) is installed or another package extends its objects: a customization package must '
-        + `be deleted first, and the customizations made in it are lost. The uninstall also withdraws '${MEMBER}' from the `
+        + 'is installed, another package extends its objects, or an active validation rule of another package reads a field it '
+        + 'adds. A customization package must be deleted first, and the customizations made in it are lost. If the package that '
+        + `extends the objects belongs to the install of '${VENDOR}', uninstall that whole install first, and install it again `
+        + `afterwards. The uninstall also withdraws '${MEMBER}' from the `
         + `running runtime and revokes the grants that name its permission sets; '${MEMBER}' is served again once the install `
         + `that still holds it is upgraded or the runtime restarts, and those grants must be made again. ${tail}`;
 

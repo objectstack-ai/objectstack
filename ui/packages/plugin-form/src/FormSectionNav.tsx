@@ -80,7 +80,7 @@ function scrollParentOf(el: HTMLElement | null): HTMLElement | null {
  * The heading's `scroll-margin-top` and the scroller's `scroll-padding-top`
  * are kept, as `scrollIntoView` keeps them.
  */
-function scrollToHeading(heading: HTMLElement) {
+export function scrollToHeading(heading: HTMLElement) {
   const scroller = scrollParentOf(heading);
   const margin = parseFloat(getComputedStyle(heading).scrollMarginTop) || 0;
   const headingTop = heading.getBoundingClientRect().top;

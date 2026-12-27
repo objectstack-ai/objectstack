@@ -123,6 +123,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _validations: {
+      active_webhook_has_trigger: {
+        message: "Elija al menos un desencadenante. Un webhook activo sin desencadenantes nunca envía nada. Para conservarlo sin desencadenantes, desactive «Activo»."
+      }
+    },
     _relatedLists: {
       "sys_http_delivery.webhook_id": {
         label: "Entregas recientes"

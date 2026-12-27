@@ -48,6 +48,7 @@
 
 import { useLayoutEffect, useState } from 'react';
 import { getAuthEndpointUrl } from '@objectstack/spec/api';
+import { isInAppPath } from '@object-ui/auth';
 import { withConsoleBaseRootRelative } from '../../utils/consoleBase';
 
 /** The auth API base this Console talks to: the same formula `App.tsx` hands `AuthProvider`. */
@@ -159,7 +160,7 @@ export const HANDOFF_VERIFIED_PARAM = 'handoff';
  * one gives none.
  */
 export function verificationCallbackURL(redirect: string | null): string | undefined {
-  if (!redirect || !redirect.startsWith('/') || redirect.startsWith('//')) return undefined;
+  if (!isInAppPath(redirect)) return undefined;
   if (handoffNavigationTarget(redirect) !== null) {
     return withConsoleBaseRootRelative(`/verify-email?${HANDOFF_VERIFIED_PARAM}=verified`);
   }

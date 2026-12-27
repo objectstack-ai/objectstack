@@ -99,6 +99,20 @@ async function insertRefused(pairRules: unknown[], record: Record<string, unknow
 
 afterEach(() => { vi.restoreAllMocks(); });
 
+describe('#44447 — the organization customization package is the customer\'s layer too', () => {
+  it('its same-named rule does not replace the package\'s rule; its suffixed rule runs beside it', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const registry = new SchemaRegistry({ multiTenant: false });
+    registry.logLevel = 'silent';
+    registry.registerObject(ownerBody() as never, BASE, undefined, 'own');
+    registry.registerObjectExtension(
+      pairRow([packageRule({ active: false }), packageRule({ name: 'added__c' })]) as never,
+      'com.objectstack.organization-customization',
+    );
+    expect(servedRules(registry)).toEqual([{ name: 'credit_cap', condition: CAP }, { name: 'added__c', condition: CAP }]);
+  });
+});
+
 describe('#39661 — a stored pair rule under a package rule\'s name does not change the condition the object enforces', () => {
   it('`active: false` on a same-named pair rule does not switch the package rule off', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});

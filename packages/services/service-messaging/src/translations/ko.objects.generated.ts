@@ -141,6 +141,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "수신 사용자",
         help: "이 전송의 대상 사용자입니다. 수신자가 어떤 사용자에게도 속하지 않는 이메일 주소나 전화번호이면 비어 있습니다."
       },
+      recipient_address: {
+        label: "수신 주소",
+        help: "전송이 보내지는 이메일 주소 또는 전화번호입니다. 수신자가 사용자이면 비어 있습니다(읽을 때 계산)."
+      },
       channel: {
         label: "채널"
       },
@@ -174,7 +178,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "클레임한 노드",
-        help: "in_flight 동안의 노드 ID"
+        help: "'전송 중' 상태 동안의 노드 ID"
       },
       claimed_at: {
         label: "클레임 일시(ms)"
@@ -187,6 +191,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "오류"
+      },
+      record_change_chain: {
+        label: "레코드 변경 체인",
+        help: "레코드 변경으로 시작된 플로 실행이 몇 번 이어져 이 전송에 이르렀는지와 그중 가장 최근의 플로입니다. 그런 실행이 없으면 비어 있습니다."
       },
       created_at: {
         label: "생성 일시"
@@ -431,6 +439,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "오류",
         help: "이 행이 전송 완료된 호출이 아닌 이유입니다. 마지막 전송 오류이거나, 시도 횟수가 0인 행이라면 전송을 준비하지 못한 이유입니다."
+      },
+      record_change_chain: {
+        label: "레코드 변경 체인",
+        help: "레코드 변경으로 시작된 플로 실행이 몇 번 이어져 이 전송에 이르렀는지와 그중 가장 최근의 플로입니다. 그런 실행이 없으면 비어 있습니다."
       },
       created_at: {
         label: "생성 일시"

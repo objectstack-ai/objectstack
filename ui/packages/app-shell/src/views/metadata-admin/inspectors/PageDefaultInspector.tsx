@@ -18,6 +18,11 @@
  * the form's type-conditional `visibleWhen` sections surface the right fields per
  * page type, and server-only fields are grafted via {@link mergeServerFields}
  * so a newer server stays editable even when the bundled spec lags.
+ *
+ * The form's pickers draw the page's source object: its fields (columns, sort,
+ * filters) and its actions (toolbar buttons) reach them through the widget
+ * context ({@link usePageWidgetContext}). Without one every picker reads "no
+ * object bound", whatever `interfaceConfig.source` names.
  */
 
 import * as React from 'react';
@@ -27,6 +32,70 @@ import { getPageSchema, getPageForm, PAGE_FIELDS_OWNED_ELSEWHERE } from '../page
 import { mergeServerFields } from '../mergeServerFields.js';
 import type { MetadataDefaultInspectorProps } from '../default-inspector-registry.js';
 import { t } from '../i18n.js';
+import { useObjectFields } from '../previews/useObjectFields.js';
+import { useObjectCatalog } from './ObjectPicker.js';
+import { useMetadataClient } from '../useMetadata.js';
+import { boundObjectNameOf } from '../boundObjectRebind.js';
+import { conditionScopeForMetadataType } from '../conditionScope.js';
+import { failed, loaded, mapLoaded, usePickerLoad, type LoadState } from '../loadState.js';
+import type { ObjectActionOption, ObjectFieldOption, WidgetContext } from '../widgets.js';
+
+/** The declared actions of a served object, as the toolbar-button picker offers them. */
+function declaredActionOptions(obj: Record<string, unknown> | null): ObjectActionOption[] {
+  if (!Array.isArray(obj?.actions)) return [];
+  return (obj.actions as Array<Record<string, unknown> | null>).flatMap((a) =>
+    typeof a?.name === 'string' && a.name
+      ? [{ name: a.name, ...(typeof a.label === 'string' ? { label: a.label } : {}) }]
+      : [],
+  );
+}
+
+/**
+ * The catalogs of the object the page reads from, for the form's pickers.
+ *
+ * Fields come from `useObjectFields`, as in `ViewVariantInspector`. The actions
+ * are read off the same draft-overlaid document; the client shares the one
+ * request in flight. A document that could not be read fails BOTH catalogs, so
+ * neither picker blames a missing source object.
+ *
+ * The object list feeds the Source picker, so changing the source is one pick
+ * and not a lookup per typed letter.
+ */
+function usePageWidgetContext(objectName: string | undefined): WidgetContext {
+  const { fields, loading, error } = useObjectFields(objectName);
+  const client = useMetadataClient();
+  const actionsState = usePickerLoad<ObjectActionOption[]>(
+    React.useMemo(
+      () =>
+        objectName
+          ? async () =>
+              declaredActionOptions(
+                await client.withPreviewDrafts(true).get<Record<string, unknown>>('object', objectName),
+              )
+          : null,
+      [client, objectName],
+    ),
+  );
+  const objects = useObjectCatalog();
+  return React.useMemo<WidgetContext>(() => {
+    let objectFields: LoadState<ObjectFieldOption[]>;
+    if (error) objectFields = failed(error);
+    else if (loading) objectFields = { status: 'loading' };
+    else objectFields = loaded(fields);
+    return {
+      conditionScope: conditionScopeForMetadataType('page'),
+      objectFields,
+      objectActions: error ? failed(error) : actionsState,
+      objectNames: mapLoaded(objects, (list) => list.map((o) => o.name).sort()),
+      ...(objects.status === 'loaded'
+        ? {
+            objectLabels: new Map(objects.data.flatMap((o) => (o.label ? [[o.name, o.label] as const] : []))),
+            objectSystemNames: new Set(objects.data.flatMap((o) => (o.isSystem ? [o.name] : []))),
+          }
+        : {}),
+    };
+  }, [fields, loading, error, actionsState, objects]);
+}
 
 export function PageDefaultInspector({
   draft,
@@ -50,6 +119,8 @@ export function PageDefaultInspector({
     [serverSchema, locale],
   );
 
+  const widgetContext = usePageWidgetContext(boundObjectNameOf(draft, form));
+
   if (!schema) {
     return (
       <p className="px-1 py-2 text-xs text-muted-foreground">
@@ -65,6 +136,7 @@ export function PageDefaultInspector({
       value={draft}
       hiddenFields={[...PAGE_FIELDS_OWNED_ELSEWHERE]}
       readOnly={readOnly}
+      widgetContext={widgetContext}
       issues={issues}
       revealIssues={revealIssues}
       onInlineIssueFieldsChange={onInlineIssueFieldsChange}

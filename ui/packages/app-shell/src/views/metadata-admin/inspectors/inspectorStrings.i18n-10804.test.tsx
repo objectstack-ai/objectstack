@@ -35,18 +35,22 @@
  * the en row through `tFormat(key, 'en-US', …)` rather than pin its wording
  * (the objectui#10832 review, carried by objectui#10835).
  *
- * ── Left literal on purpose (the objectui#10678 / objectui#10651 ruling) ─────
- * A new widget's default `New TYPE` title is stored author data: it keeps
- * writing the English `WIDGET_TYPE_META[].label` under zh (a control that holds
- * on the base and the head), and the stored `type` does not move. Tokens,
- * author row labels and the code spans inside a message read the same in every
- * locale.
+ * ── A new widget's stored title (objectstack#44760) ──────────────────────────
+ * The default title is written in the author's display language. The stored
+ * `type` does not move. Tokens, author row labels and the code spans inside a
+ * message read the same in every locale.
  */
 
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
+// The inspectors reach these through dynamic imports; their first load is paid
+// at collection and never inside a case's clock.
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 // The `engine.inspector.flowNode.*` rows live in `@object-ui/i18n`'s `studio`
 // namespace (#25922 slice S2), whose `zh` catalogue is fetched on demand.
 // Resident before any case, so `zhRow` reads the zh row, never the en fallback
@@ -81,7 +85,7 @@ import { FlowNodeInspector } from './FlowNodeInspector';
 import { DashboardDefaultInspector } from './DashboardDefaultInspector';
 import { fieldsForNodeType, localizeFlowFields } from './flow-node-config';
 import { FlowPreview } from '../previews/FlowPreview';
-import { WIDGET_TYPE_META } from '../previews/widget-types';
+import { WIDGET_TYPE_META, widgetTypeChoices } from '../previews/widget-types';
 
 afterEach(() => {
   cleanup();
@@ -385,10 +389,10 @@ describe('the Problems panel — expression messages (objectui#10804)', () => {
 
 /**
  * Stored `type` → the catalogue row its picker entry displays — read off the
- * one widget registry (objectstack#26745), which derives the offered set from
- * the spec, so this suite covers every type the picker offers.
+ * one widget registry (objectstack#26745), so this suite covers every type the
+ * picker offers.
  */
-const WIDGET_TYPE_KEYS: ReadonlyArray<[string, string]> = Object.values(WIDGET_TYPE_META).map((m) => [m.id, m.labelKey]);
+const WIDGET_TYPE_KEYS: ReadonlyArray<[string, string]> = widgetTypeChoices().map((m) => [m.id, m.labelKey]);
 const CATEGORIES = ['kpi', 'chart', 'data'] as const;
 
 /** Mount the dashboard inspector with no widgets and open its add-widget picker. */
@@ -485,16 +489,16 @@ describe('AddWidgetPicker — its words (objectui#10804, objectui#10805)', () =>
   });
 });
 
-describe('AddWidgetPicker — the stored default title stays English (objectui#10804 control)', () => {
-  for (const lang of ['zh', 'en'] as const) {
-    it(`${lang}: picking a bar chart writes type bar and the title New bar chart`, async () => {
+describe('AddWidgetPicker — the stored default title is in the author’s language (objectstack#44760)', () => {
+  for (const [lang, title] of [['zh', '新柱状图'], ['en', 'New bar chart']] as const) {
+    it(`${lang}: picking a bar chart writes type bar and the title ${title}`, async () => {
       const onPatch = vi.fn();
       const picker = await openWidgetPicker(lang, onPatch);
       const entry = Array.from(picker.querySelectorAll('button')).find((b) => b.querySelector('code')?.textContent === 'bar');
       expect(entry, 'the bar entry').toBeTruthy();
       fireEvent.click(entry!);
       const patch = onPatch.mock.calls.at(-1)?.[0] as { widgets?: Array<Record<string, unknown>> } | undefined;
-      expect(patch?.widgets?.[0]).toMatchObject({ type: 'bar', title: 'New bar chart' });
+      expect(patch?.widgets?.[0]).toMatchObject({ type: 'bar', title });
     });
   }
 });

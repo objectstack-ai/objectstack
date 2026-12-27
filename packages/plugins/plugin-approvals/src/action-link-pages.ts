@@ -53,6 +53,17 @@ function shell(title: string, body: string): string {
 }
 
 /**
+ * A person as these pages may show them: by name, and by nothing else. The
+ * bearer has no session, so an internal user id, or the e-mail address the
+ * service's name resolver answers for an account that carries no name, is told
+ * nobody here. `undefined` when there is no name to show.
+ */
+function personName(name: string | null | undefined): string | undefined {
+  const text = (name ?? '').trim();
+  return text && !/^\S+@\S+$/.test(text) ? text : undefined;
+}
+
+/**
  * The request summary both pages show.
  *
  * [#23594] The record is named by its id, never by its title. A subject title
@@ -75,7 +86,7 @@ function summaryRows(req: ApprovalRequestRow): string {
     ['Step · 步骤', req.step_label || req.current_step || '—'],
     ['Record · 记录', req.record_id],
     ['Object · 对象', req.object_label || req.object_name],
-    ['Requester · 申请人', req.submitter_name || req.submitter_id || '—'],
+    ['Requester · 申请人', personName(req.submitter_name) || '—'],
   ];
   return rows.map(([k, v]) => `<div class="row"><span class="k">${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
 }
@@ -89,17 +100,27 @@ function summaryRows(req: ApprovalRequestRow): string {
 export const REJECT_REASON_REQUIRED_COPY = 'Enter a reason to reject this request. · 驳回需填写驳回理由。';
 
 /**
+ * What the confirm page calls an approver it has no name for. As in the
+ * approvals door's own sentences about a person it cannot name, it says who is
+ * meant and never an id or an address.
+ */
+export const UNNAMED_APPROVER_COPY = 'The approver this link was sent to · 收到此链接的审批人';
+
+/**
  * GET page: summary + a POST form. Rendering only — no mutation.
  *
  * A reject form carries a required `comment` field, the reason the decision
  * records (`redeemActionToken`); an approve form carries none and keeps its
  * one button. `refusal: 'reason_required'` is the same page answered again
  * after a reject form came back with a blank reason.
+ *
+ * `approverName` is the display name of the approver the link binds
+ * (`confirmPageApproverName`), never the slot address itself.
  */
 export function renderConfirmPage(input: {
   request: ApprovalRequestRow;
   action: Extract<ApprovalActionKind, 'approve' | 'reject'>;
-  approverId: string;
+  approverName: string | undefined;
   token: string;
   actPath: string;
   refusal?: 'reason_required';
@@ -123,7 +144,7 @@ export function renderConfirmPage(input: {
   return shell(`${verb} — Approval`, `
     <h1>${approving ? '✅ Approve this request?' : '⛔ Reject this request?'}</h1>
     <p class="sub">${approving ? '确认通过该审批请求？' : '确认驳回该审批请求？'}
-      Acting as · 操作身份：<b>${esc(input.approverId)}</b></p>
+      Acting as · 操作身份：<b>${esc(personName(input.approverName) ?? UNNAMED_APPROVER_COPY)}</b></p>
     ${summaryRows(input.request)}
     ${form}
     <p class="foot">This link is single-use and expires automatically. · 此链接一次有效，过期自动失效。</p>`);
@@ -137,6 +158,8 @@ const RESULT_COPY: Record<string, { cls: string; title: string; body: string }> 
   consumed:     { cls: 'warn', title: 'Already used · 链接已使用', body: 'This link was already used once. · 该链接已被使用过。' },
   not_pending:  { cls: 'warn', title: 'Already decided · 请求已处理', body: 'This request is no longer pending. · 该请求已不在待审批状态。' },
   not_approver: { cls: 'warn', title: 'No longer your approval · 已不在你名下', body: 'This approval was handed to someone else. · 该审批已转由他人处理。' },
+  outputs_required: { cls: 'warn', title: 'More information needed · 需要补充信息', body: 'Approving this step needs information this page cannot collect. Nothing was recorded. Open the Approvals Inbox to fill it in and approve. · 通过该步骤需要填写更多信息，此页面无法填写，审批结果未记录。请到审批中心填写后通过。' },
+  refused:      { cls: 'warn', title: 'Not recorded · 未记录', body: 'This decision could not be recorded from this link, and the request has not changed. Open the Approvals Inbox to decide it. · 无法通过此链接记录审批结果，请求未发生变化。请到审批中心处理。' },
 };
 
 /** The Console's approvals inbox route, relative to the Console's mount. */

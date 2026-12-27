@@ -400,6 +400,47 @@ describe('[ADR-0168 D2] the check lists the access adjustments the upgrade meets
     expect(c.findingSet).not.toBe(a.findingSet);
   });
 
+  it('a cell on a field added to the app\'s object is judged against the object as it is served; one the incoming version drops keeps its finding', async () => {
+    const fields = { amount: { type: 'number' }, stage: { type: 'text' }, code: { type: 'text' }, note: { type: 'text' } };
+    const before = vendorBody('1.0.0', V1, { fields });
+    const added = {
+      ...pair, positionExtensions: [], objectExtensions: [{ extend: 'u2_deal', fields: { region__c: { type: 'text' }, stage__c: { type: 'text' } } }],
+      permissionExtensions: [{
+        extend: V1.set, package: VENDOR,
+        fields: {
+          'u2_deal.region__c': { readable: false }, 'u2_deal.stage__c': { editable: false }, 'u2_deal.created_by': { readable: false },
+          'u2_deal.code': { readable: false }, 'u2_deal.note': { readable: false },
+        },
+      }],
+    };
+    const check = await boot({ installed: before, pair: added });
+    // An upgrade that leaves the deal alone changes none of them.
+    const same = await check.check({ packageId: VENDOR, manifest: vendorBody('1.0.1', V1, { fields }) });
+    expect(same.outcome).toBe('clean');
+    expect((same as { adjustments?: AccessAdjustmentFinding[] }).adjustments?.map((f) => [f.class, f.cell, f.unchanged])).toEqual(
+      expect.arrayContaining([
+        ['in_force_narrower_than_app', 'fields.u2_deal.region__c.readable', true],
+        ['in_force_narrower_than_app', 'fields.u2_deal.stage__c.editable', true],
+        ['in_force_narrower_than_app', 'fields.u2_deal.created_by.readable', true],
+      ]),
+    );
+    // One that renames `code` and drops `note`: those two alone are gone, and the renamed one is asked.
+    const { code: _code, note: _note, ...kept } = fields;
+    const result = await check.check({
+      packageId: VENDOR, manifest: vendorBody('2.0.0', V1, { fields: { ...kept, reference: { type: 'text', renamedFrom: ['code'] } } }),
+    });
+    expect(result.outcome).toBe('findings');
+    if (result.outcome !== 'findings') return;
+    expect(result.adjustments?.filter((f) => f.class.startsWith('orphan')).map((f) => [f.class, f.cell, f.renamedTo ?? null])).toEqual([
+      ['orphan_tightening_lost', 'fields.u2_deal.code.readable', 'u2_deal.reference'],
+      ['orphan_harmless', 'fields.u2_deal.note.readable', null],
+    ]);
+    expect(result.adjustments?.filter((f) => f.class === 'in_force_narrower_than_app').map((f) => f.cell).sort()).toEqual([
+      'fields.u2_deal.created_by.readable', 'fields.u2_deal.region__c.readable', 'fields.u2_deal.stage__c.editable',
+    ]);
+    expect(result.findings.adjustments.map((f) => f.cell)).toEqual(['fields.u2_deal.code.readable']);
+  });
+
   it('a registry read that throws stops the check — an unread adjustment is never "nothing to acknowledge"', async () => {
     const check = await boot({ installed: v1, pair });
     const registry = (engines[engines.length - 1] as any).registry;
@@ -446,6 +487,29 @@ describe('[ADR-0168 D2] a multi-package artifact: the check reads every member\'
     expect(result.findings.adjustments.map(shape)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'u2h_note', 'sharingModel']]);
     expect(result.findings.adjustments[0]).toMatchObject({ value: 'public_read_write', appValue: 'private', appValueBefore: 'public_read' });
     expect(result.findingSet).toBe(accessUpgradeDedupKey(result.findings));
+  });
+
+  it('a field another member of the artifact adds to the app\'s object is judged as the incoming member declares it', async () => {
+    const extending = (fields: Record<string, unknown>) => ({ ...memberBody('1.0.0', 'public_read'), objectExtensions: [{ extend: 'u2_deal', fields }] });
+    const artifact = (version: string, member: Record<string, unknown>) => ({
+      ...vendorBody(version, V1), packages: [{ manifest: { ...vendorBody(version, V1), sharingRules: [] } }, { manifest: member }],
+    });
+    const check = await boot({
+      pair: {
+        id: `${VENDOR}.custom`, name: `${VENDOR}.custom`, version: '0.1.0', type: 'app', namespace: 'u2_custom', dependencies: { [VENDOR]: '^1' },
+        permissionExtensions: [{ extend: V1.set, package: VENDOR, fields: { 'u2_deal.score': { readable: false }, 'u2_deal.grade': { readable: false } } }],
+      },
+    });
+    const both = extending({ score: { type: 'text' }, grade: { type: 'text' } });
+    (engines[engines.length - 1] as any).registerApp(both);
+    const result = await check.check({
+      packageId: VENDOR, manifest: artifact('2.0.0', extending({ score: { type: 'text' } })), previousManifest: artifact('1.0.0', both),
+    });
+    expect(result.outcome).toBe('clean');
+    expect((result as { adjustments?: AccessAdjustmentFinding[] }).adjustments?.map((f) => [f.class, f.cell, f.unchanged ?? null])).toEqual([
+      ['in_force_narrower_than_app', 'fields.u2_deal.score.readable', true],
+      ['orphan_harmless', 'fields.u2_deal.grade.readable', null],
+    ]);
   });
 
   it('CONTROL: the member\'s app value unchanged — listed, never asked; the answer is clean', async () => {

@@ -5,16 +5,19 @@
 ## `GET /api/v1/packages/summary` — the package list, slim (#42129)
 
 The full list (`GET /api/v1/packages`) carries every installed package's
-whole manifest: 605 KB on a hosted tenant. The console's app → Studio
-entries and a shared list view's "save to this view" offer read five
-members of each row: the package id, its name, scope and namespace, and the
-server's `writable` verdict. This read answers exactly those, so a page
-load that only needs to know whether to draw an entry downloads a few KB.
+whole manifest: 605 KB on a hosted tenant, over 4 MB on one with a large
+app. The console's app → Studio entries, the Studio surface, its lists and
+item pages, and the Setup pages that name a package read seven members of
+each row: the package id, its name, scope, namespace and version, the
+server's `writable` verdict, and the types a package that restricts them
+takes (`admittedTypes`). This read answers exactly those, so a page that
+needs no manifest whole downloads a few KB.
 
 ## The rows
 
 Each row is the full list's row PROJECTED: the same nesting (`manifest`
-beside the door's computed `writable`), with only the members above kept.
+beside the door's computed `writable` and `admittedTypes`), with only the
+members above kept.
 A reader of the full list reads a summary row with the same code, and the
 full list stays the one place every other member is read. Every package
 the full list carries is here, the kernel packages (scope `system` /
@@ -62,13 +65,13 @@ const result = ListPackageSummariesResponseSchema.parse(data);
 
 ## ListPackageSummariesResponse
 
-Answer of `GET /api/v1/packages/summary`: the installed-package list slimmed to what an entry gate reads. Served with `Cache-Control: private, no-cache` and a weak `ETag` hashed from this answer; a matching `If-None-Match` is answered `304` with no body.
+Answer of `GET /api/v1/packages/summary`: the installed-package list slimmed to what a page that needs no whole manifest reads. Served with `Cache-Control: private, no-cache` and a weak `ETag` hashed from this answer; a matching `If-None-Match` is answered `304` with no body.
 
 ### Properties
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **packages** | `{ manifest: object; writable: boolean }[]` | ✅ | Every installed package the full list `GET /api/v1/packages` carries, in its order, each projected onto its id, name, scope, namespace and writable verdict. Kernel packages included. |
+| **packages** | `{ manifest: object; writable: boolean; admittedTypes?: Enum<'object' \| 'object_extension' \| 'field' \| 'hook' \| 'seed' \| 'mapping' \| …>[] }[]` | ✅ | Every installed package the full list `GET /api/v1/packages` carries, in its order, each projected onto its id, name, scope, namespace and version, the writable verdict, and the types it takes where it restricts them. Kernel packages included. |
 
 ### Nested Shape: `ListPackageSummariesResponse.packages[number]`
 
@@ -76,8 +79,9 @@ One installed package, projected onto the members the summary read keeps.
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **manifest** | `{ id: string; name?: string; scope?: string; namespace?: string }` | ✅ | The manifest members of one package the summary read keeps. |
+| **manifest** | `{ id: string; name?: string; scope?: string; namespace?: string; … }` | ✅ | The manifest members of one package the summary read keeps. |
 | **writable** | `boolean` | ✅ | The server's writability verdict for the package: the value the full list serves on the same row, from the predicate the write doors enforce. |
+| **admittedTypes** | `Enum<'object' \| 'object_extension' \| 'field' \| 'hook' \| 'seed' \| 'mapping' \| …>[]` | optional | The metadata types this package takes, the value the full list serves on the same row: present only on a package that restricts them (the organization customization package). Absent, the package restricts no type. |
 
 
 ---
@@ -90,8 +94,9 @@ One installed package, projected onto the members the summary read keeps.
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **manifest** | `{ id: string; name?: string; scope?: string; namespace?: string }` | ✅ | The manifest members of one package the summary read keeps. |
+| **manifest** | `{ id: string; name?: string; scope?: string; namespace?: string; … }` | ✅ | The manifest members of one package the summary read keeps. |
 | **writable** | `boolean` | ✅ | The server's writability verdict for the package: the value the full list serves on the same row, from the predicate the write doors enforce. |
+| **admittedTypes** | `Enum<'object' \| 'object_extension' \| 'field' \| 'hook' \| 'seed' \| 'mapping' \| 'picklist' \| 'picklist_extension' \| 'view' \| 'form' \| 'page' \| 'dashboard' \| 'app' \| 'action' \| 'report' \| 'dataset' \| 'flow' \| 'job' \| 'datasource' \| 'external_catalog' \| 'translation' \| 'api' \| 'email_template' \| 'doc' \| 'book' \| 'permission' \| 'position' \| 'position_extension' \| 'permission_extension' \| 'capability' \| 'sharing_rule' \| 'queue' \| 'assignment_rule' \| 'agent' \| 'tool' \| 'skill' \| 'ai_context' \| 'knowledge_source'>[]` | optional | The metadata types this package takes, the value the full list serves on the same row: present only on a package that restricts them (the organization customization package). Absent, the package restricts no type. |
 
 ### Nested Shape: `PackageSummary.manifest`
 
@@ -101,6 +106,7 @@ One installed package, projected onto the members the summary read keeps.
 | **name** | `string` | optional | The package's declared human name, as its manifest carries it. Absent when the manifest declares none (a reader shows the id). |
 | **scope** | `string` | optional | The manifest's `scope`, as stored. `system` and `cloud` mark a kernel package. Absent on a row stored without one. |
 | **namespace** | `string` | optional | The manifest's declared object-name namespace. Absent when the manifest declares none (a reader derives it from the id, as the kernel does). |
+| **version** | `string` | optional | The version the package's manifest declares, as stored: what a customization of a read-only package records as the version it was made on. Absent when the manifest carries none. |
 
 
 ---
@@ -117,6 +123,7 @@ The manifest members of one package the summary read keeps.
 | **name** | `string` | optional | The package's declared human name, as its manifest carries it. Absent when the manifest declares none (a reader shows the id). |
 | **scope** | `string` | optional | The manifest's `scope`, as stored. `system` and `cloud` mark a kernel package. Absent on a row stored without one. |
 | **namespace** | `string` | optional | The manifest's declared object-name namespace. Absent when the manifest declares none (a reader derives it from the id, as the kernel does). |
+| **version** | `string` | optional | The version the package's manifest declares, as stored: what a customization of a read-only package records as the version it was made on. Absent when the manifest carries none. |
 
 
 ---

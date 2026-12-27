@@ -18,8 +18,8 @@
 //    a `single` deployment can rename its one organization (#25347);
 //  - one door per field on the record header: no `record_page` action that
 //    targets `organization/update` carries a `slug` param;
-//  - the header order: the rename takes an inline slot and leave folds into
-//    the overflow (the ordering model is described in
+//  - the header order: the rename takes an inline slot, before leave, which
+//    is declared for the `⋯` menu (the ordering model is described in
 //    `sys-organization-invite-action.test.ts`);
 //  - every door this object declares is better-auth's: no action targets the
 //    cloud orchestrator, whose route no package in this repository serves;
@@ -122,11 +122,10 @@ describe('sys_organization: one door per field on the record header', () => {
     }
   });
 
-  it('the rename takes an inline header slot and leave_organization folds into the overflow', () => {
+  it('the rename takes an inline header slot, ahead of leave_organization', () => {
     const order = headerOrder();
     expect(order).toEqual(['invite_user', 'set_active_organization', 'rename_organization', 'leave_organization']);
     expect(order.indexOf('rename_organization')).toBeLessThan(MAX_VISIBLE);
-    expect(order.indexOf('leave_organization')).toBeGreaterThanOrEqual(MAX_VISIBLE);
   });
 });
 

@@ -6,7 +6,7 @@ description: Declare closedStates on an object so a paid invoice or an approved 
 
 A paid invoice, an approved order or a posted journal entry is finished: nobody
 should edit it, delete it, or change its lines. An object says when its records
-reach that point with **`closedStates`** (ADR-0162). The platform then refuses
+reach that point with **`closedStates`**. The platform then refuses
 every caller's change to such a record and to its `master_detail` lines, at
 every door, whatever grants the caller holds. The app's own elevated automation
 is the way to reopen or move a closed document on.
@@ -185,8 +185,13 @@ answers with, so a client that handles one handles both. The sentence a person
 reads arrives as the error's `userMessage`, in the caller's language. It names
 the record by its object's label and by the title the caller would be served
 under its own field permissions, never by an id, an API name or the state's
-value. A line write names the master by its object's label alone, and a write
-that matched many rows uses the label form.
+value. For a write to the record or to one of its lines, it says that the record
+cannot be changed or deleted in its current status. For a delete that would also
+remove a closed document, it says that a related record is locked by its current
+status ([below](#cascade)). Neither calls a record closed: an order locked once
+it is confirmed is not a closed order to the person reading. A line write names
+the master by its object's label alone, and a write that matched many rows uses
+the label form.
 
 The refusal carries nothing that says which lock refused. A page that wants to
 word the reason before the save asks the [lock read](#lock-read), which answers
@@ -395,8 +400,6 @@ system context's delete is not bound.
 
 ## See also
 
-- Decision record: **ADR-0162** (closed states, the one lock read, and the
-  approvals on a declaring object).
 - Approvals on a declaring object: [Approvals guide](/docs/automation/approvals#closed-states).
 - The lock read: [Data API, Record locks](/docs/api/data-api#record-locks).
 - What a system context changes everywhere: [System context](/docs/permissions/system-context).

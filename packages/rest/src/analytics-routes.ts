@@ -60,6 +60,8 @@ import {
     resolveThrownHttpError,
     sendError,
     sendOk,
+    applyRetryAfter,
+    notReadyFieldsOf,
 } from '@objectstack/types';
 import { PackageScopedNameRefusedError } from '@objectstack/core';
 import type { ApiError, DatasetQueryBatchEntry, GetMetaItemRequest } from '@objectstack/spec/api';
@@ -157,9 +159,11 @@ export function registerAnalyticsEndpoints(this: AnalyticsRouteHost, basePath: s
                 // body moved (`res.json(result)`, no status call); a refusal
                 // with the status and body the shared judgment chose.
                 if (answer.status === 200) return res.json(answer.body);
+                applyRetryAfter(res, answer.body);
                 return res.status(answer.status).json(answer.body);
             } catch (error: any) {
                 const answer = datasetQueryFaultAnswer(error);
+                applyRetryAfter(res, answer.body);
                 res.status(answer.status).json(answer.body);
             }
         },
@@ -241,6 +245,7 @@ export function registerAnalyticsEndpoints(this: AnalyticsRouteHost, basePath: s
                 sendOk(res, { results });
             } catch (error: any) {
                 const answer = datasetQueryFaultAnswer(error);
+                applyRetryAfter(res, answer.body);
                 res.status(answer.status).json(answer.body);
             }
         },
@@ -433,6 +438,7 @@ function datasetQueryRefusalError(answer: DatasetQueryAnswer): ApiError {
         ...(declaredCode !== undefined ? { declaredCode } : {}),
         ...(isRecord(refusal.details) ? { details: refusal.details } : {}),
         ...(typeof refusal.userMessage === 'string' ? { userMessage: refusal.userMessage } : {}),
+        ...notReadyFieldsOf(refusal),
     };
 }
 

@@ -36,7 +36,10 @@ import type { PrincipalSessionMinter, PrintSession } from './principal-session.j
  *     One exception keeps an engine recoverable without a restart: an engine
  *     that failed its last probe, with everything else composed, is probed
  *     once more AFTER step 4 — so even that probe never starts a browser
- *     before every other refusal has had its say.
+ *     before every other refusal has had its say. An engine nobody has contacted yet,
+ *     on a host that composed the plugin with `probeAtStart: false`, reads
+ *     `unprobed` and prints: the render's own open is its first contact, so a
+ *     first print opens one browser and not two.
  *  3. **The page.** The request names the page it expects. Where two installed
  *     apps each ship a page of that name, it is the page of the request's own
  *     app ({@link requestedPage}). It must exist
@@ -113,19 +116,23 @@ export interface PrintedRecordPdf {
  * The print engine's state.
  *
  *  - `ready` — a placement is configured, the engine answered its probe, and
- *    every service a print needs is registered.
+ *    every service a print needs is registered. The first contact is the
+ *    start-up probe, or the first print where the host skips that probe.
+ *  - `unprobed` — the host skips the start-up probe, and no print has opened
+ *    the engine yet: everything a print needs is configured and registered,
+ *    and whether the browser answers is not known. A print is not refused.
  *  - `unconfigured` — no placement is configured. Printing is off.
  *  - `misconfigured` — a placement is configured but cannot be used as given.
  *  - `unavailable` — configured, but the engine did not answer its probe, a
  *    render could not open the browser, or a service a print needs is missing.
  */
 export interface PrintEngineStatus {
-  state: 'ready' | 'unconfigured' | 'misconfigured' | 'unavailable';
+  state: 'ready' | 'unprobed' | 'unconfigured' | 'misconfigured' | 'unavailable';
   /** Where the engine runs, when one is configured. */
   placement: PrintPlacement | null;
-  /** The Chromium version the last probe read. */
+  /** The Chromium version the last probe read. Absent when the engine was first reached by a print, which reads none. */
   version?: string;
-  /** Why the engine is not `ready`, with the remedy. Absent when `ready`. */
+  /** Why the engine is not `ready`, with the remedy where there is one. Absent when `ready`. */
   reason?: string;
 }
 
@@ -151,6 +158,12 @@ export interface PrintServiceDeps {
   placement: PrintPlacementResolution;
   /** The engine for the configured placement; `null` exactly when none is configured. */
   driver: ChromiumDriver | null;
+  /**
+   * Whether the composition probes the engine at start. `false`: an engine
+   * nobody has contacted reads `unprobed`, and the first print opens it.
+   * Absent: `true`.
+   */
+  probeAtStart?: boolean;
   getEngine(): PrintEngine | undefined;
   getMinter(): PrincipalSessionMinter | undefined;
   /**
@@ -362,8 +375,8 @@ function defaultPrintFilename(
   return base ? `${base}.pdf` : `${req.page}-${req.recordId}.pdf`;
 }
 
-/** What the engine's last probe answered. */
-type ProbeResult = { ok: true; version: string } | { ok: false; reason: string };
+/** What the engine's last contact answered: a probe, or a render that settled it. */
+type ProbeResult = { ok: true; version?: string } | { ok: false; reason: string };
 
 export class PrintService implements IPrintService, IPrintDoorService {
   private lastProbe: ProbeResult | undefined;
@@ -437,6 +450,15 @@ export class PrintService implements IPrintService, IPrintDoorService {
     }
     const where = placement.resolved.placement;
     if (!this.lastProbe) {
+      if (this.deps.probeAtStart === false) {
+        const absent = this.missingService();
+        if (absent) return { state: 'unavailable', placement: where, reason: absent };
+        return {
+          state: 'unprobed',
+          placement: where,
+          reason: 'The print engine has not been contacted yet: this host skips the start-up probe, and the first print opens it.',
+        };
+      }
       return { state: 'unavailable', placement: where, reason: 'The print engine has not been probed yet.' };
     }
     if (!this.lastProbe.ok) {
@@ -444,8 +466,9 @@ export class PrintService implements IPrintService, IPrintDoorService {
     }
     const version = this.lastProbe.version;
     const missing = this.missingService();
-    if (missing) return { state: 'unavailable', placement: where, version, reason: missing };
-    return { state: 'ready', placement: where, version };
+    const read = version === undefined ? {} : { version };
+    if (missing) return { state: 'unavailable', placement: where, ...read, reason: missing };
+    return { state: 'ready', placement: where, ...read };
   }
 
   /** The first service a print needs that is not registered, as a reason; `undefined` when all are. */
@@ -469,7 +492,7 @@ export class PrintService implements IPrintService, IPrintDoorService {
     // launched or connected before every other refusal has had its say.
     const status = this.status();
     const reprobe = status.state === 'unavailable' && this.lastProbe?.ok === false && !this.missingService();
-    if (status.state !== 'ready' && !reprobe) {
+    if (status.state !== 'ready' && status.state !== 'unprobed' && !reprobe) {
       printRefusal('SERVICE_UNAVAILABLE', 503, `Records cannot be printed to a PDF: ${status.reason}`);
     }
     const driver = this.deps.driver!;
@@ -501,6 +524,8 @@ export class PrintService implements IPrintService, IPrintDoorService {
     const session: PrintSession = await minter.mint(context, PRINT_SESSION_TTL_SECONDS);
     try {
       const pdf = await driver.renderPdf({ url, cookie: session.cookie, ...locale, timeoutMs: PRINT_RENDER_TIMEOUT_MS });
+      // An engine first reached by this print has answered.
+      this.lastProbe ??= { ok: true };
       return { pdf, size: pdf.byteLength, filename, contentType: PDF_MIME_TYPE };
     } catch (err) {
       // The browser could not be opened: the engine has gone away since it

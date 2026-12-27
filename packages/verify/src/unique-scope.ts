@@ -83,7 +83,9 @@ import {
 } from '@objectstack/spec/data';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { declaredCollection } from './artifact-collections.js';
-import { deriveCrudCases, fillRelationalRefs, fixtureBody, vary, type CrudCase } from './derive.js';
+import {
+  USER_OBJECT, createdIdsFor, deriveCrudCases, fillRelationalRefs, fixtureBody, requiredWhenNote, uniqueFields, unitCodeFields, vary, type CrudCase,
+} from './derive.js';
 import type { VerifyStack } from './harness.js';
 
 /** A scope a declaration can state (`UniqueScopeSchema`, minus `false`). */
@@ -111,6 +113,21 @@ const VARIABLE_TYPES = new Set([
   'text', 'textarea', 'string', 'markdown', 'html', 'richtext', 'code', 'email', 'url', 'phone',
   'number', 'currency', 'percent', 'date', 'datetime',
 ]);
+
+/**
+ * The fresh values one door takes in one organization: the first holder's, of
+ * an insert and of an update, and that of the record the update changes. A
+ * closed value space with fewer for a field's doors cannot be probed. The
+ * across leg, and a twin, take one more each; a space that runs out there
+ * leaves that probe not run, with the same reason.
+ */
+const FRESH_VALUES_PER_DOOR = 3;
+
+const tooSmall = (space: string, why = ''): string =>
+  `a ${space} value space is too small or too closed to give every probe a fresh value${why}`;
+
+const tooFewCodes = (codes: readonly string[]): string =>
+  tooSmall('unit code', `: ${codes.length} standard code(s) satisfy this field's declared unitDimension`);
 
 /** One field the app declares unique, and what the family can read from its declaration. */
 export interface UniqueScopeCase {
@@ -141,28 +158,34 @@ export interface UniqueScopeCase {
 interface ValueSource {
   /** The CRUD derivation's sample for the field's type, varied per probe. */
   base?: string | number;
+  /** For a unit code field: the closed list a fresh value is one of, instead of `base` varied. */
+  codes?: readonly string[];
   /** For a reference field: the object a fresh value is a new record of. */
   target?: string;
   reason?: string;
 }
 
-function valueSource(type: string, field: string, def: any, objectName: string, crud: CrudCase | undefined): ValueSource {
+function valueSource(type: string, field: string, objectDef: any, crud: CrudCase | undefined, doors: number): ValueSource {
+  const def = objectDef.fields[field];
   if (REFERENCE_VALUE_TYPES.has(type)) {
     if (isMultiValueField({ type, multiple: def?.multiple === true })) {
       return { reason: 'a multi-valued reference: its value is a list, not one value two records can share' };
     }
     const ref = crud?.relationalRefs?.find((r) => r.field === field);
-    return ref
+    return ref && ref.target !== USER_OBJECT
       ? { target: ref.target }
       : { reason: 'its target is not an object this app declares, so no record to reference can be built from its metadata' };
   }
   const synthAs = RUNTIME_OWNED_FIELD_TYPES.has(type) ? 'text' : type;
   if (!VARIABLE_TYPES.has(synthAs)) {
-    return { reason: `a ${type} value space is too small or too closed to give every probe a fresh value` };
+    return { reason: tooSmall(type) };
   }
+  // A unit code by the whole object: a quantity's pointer makes one of a plain text field.
+  const codes = type === 'text' ? unitCodeFields(objectDef.fields).get(field)?.codes : undefined;
+  if (codes) return codes.length < FRESH_VALUES_PER_DOOR * doors ? { reason: tooFewCodes(codes) } : { codes };
   // The CRUD derivation's own sample, asked of a one-field object: it skips a
   // readonly, system or runtime-issued field, and an autonumber stores text.
-  const probe = { objects: [{ name: objectName, fields: { [field]: { ...def, type: synthAs, readonly: false, system: false, required: false } } }] };
+  const probe = { objects: [{ name: objectDef.name, fields: { [field]: { ...def, type: synthAs, readonly: false, system: false, required: false } } }] };
   const sample = deriveCrudCases(probe)[0]?.body?.[field];
   return typeof sample === 'string' || typeof sample === 'number'
     ? { base: sample }
@@ -217,7 +240,7 @@ export function deriveUniqueScopeCases(config: any): UniqueScopeCase[] {
       if (typeof obj.tenancy?.tenantField === 'string' && obj.tenancy.tenantField !== 'organization_id') {
         c.acrossExcluded = `the object names its own tenant column (${obj.tenancy.tenantField}), and the family addresses an organization by organization_id`;
       }
-      const source = DERIVED_TYPES.has(type) ? undefined : valueSource(type, field, def, obj.name, crud.get(obj.name));
+      const source = DERIVED_TYPES.has(type) ? undefined : valueSource(type, field, obj, crud.get(obj.name), c.doors.length);
       if (!source) {
         c.excluded = `a ${type} value is derived on read, not stored, so no second record can hold it`;
       } else if (source.reason) {
@@ -365,11 +388,16 @@ interface Writer {
   door: UniqueScopeDoor;
   /** The organization a system writer names on the row; a REST writer's is its session's. */
   stamp?: string;
+  /** The records its fixtures may reference, by object: from the start, the user it signs in as, or whose organization it writes into. */
+  ids: Map<string, string>;
   insert(object: string, row: Record<string, unknown>): Promise<UniqueScopeAnswer & { id?: string }>;
   update(object: string, id: string, patch: Record<string, unknown>): Promise<UniqueScopeAnswer>;
 }
 
-async function readRest(res: Response): Promise<UniqueScopeAnswer & { id?: string }> {
+/** What a refused insert says about a field its object requires only in one state. */
+type RefusalNote = (object: string, refusal: unknown) => string | undefined;
+
+async function readRest(res: Response, note?: (refusal: unknown) => string | undefined): Promise<UniqueScopeAnswer & { id?: string }> {
   const status = res.status;
   const text = await res.text();
   let body: any;
@@ -391,11 +419,11 @@ async function readRest(res: Response): Promise<UniqueScopeAnswer & { id?: strin
     code: body.code,
     ...(typeof body.object === 'string' ? { object: body.object } : {}),
     ...(typeof body.field === 'string' ? { field: body.field } : {}),
-    detail: clip(body.error ?? text),
+    detail: note?.(body) ?? clip(body.error ?? text),
   };
 }
 
-async function readSystem(run: () => Promise<unknown>): Promise<UniqueScopeAnswer & { id?: string }> {
+async function readSystem(run: () => Promise<unknown>, note?: (refusal: unknown) => string | undefined): Promise<UniqueScopeAnswer & { id?: string }> {
   try {
     const row = (await run()) as { id?: unknown } | undefined;
     return { kind: 'written', ...(row?.id != null ? { id: String(row.id) } : {}) };
@@ -408,15 +436,15 @@ async function readSystem(run: () => Promise<unknown>): Promise<UniqueScopeAnswe
       ...(typeof err.status === 'number' ? { status: err.status } : {}),
       ...(typeof err.object === 'string' ? { object: err.object } : {}),
       ...(typeof err.field === 'string' ? { field: err.field } : {}),
-      detail: clip(err.message),
+      detail: note?.(err) ?? clip(err.message),
     };
   }
 }
 
-function restWriter(stack: VerifyStack, token: string, label: string): Writer {
-  const call = async (method: string, path: string, body: unknown) => {
+function restWriter(stack: VerifyStack, token: string, label: string, ids: Map<string, string>, note: RefusalNote): Writer {
+  const call = async (method: string, path: string, body: unknown, read?: (refusal: unknown) => string | undefined) => {
     try {
-      return await readRest(await stack.apiAs(token, method, path, body));
+      return await readRest(await stack.apiAs(token, method, path, body), read);
     } catch (e) {
       return { kind: 'faulted' as const, detail: clip((e as Error)?.message ?? e) };
     }
@@ -424,19 +452,29 @@ function restWriter(stack: VerifyStack, token: string, label: string): Writer {
   return {
     label,
     door: 'rest',
-    insert: (object, row) => call('POST', `/data/${object}`, row),
+    ids,
+    insert: (object, row) => call('POST', `/data/${object}`, row, (refusal) => note(object, refusal)),
     update: (object, id, patch) => call('PATCH', `/data/${object}/${id}`, patch),
   };
 }
 
-function systemWriter(stack: VerifyStack, label: string, stamp: string | undefined, organizationColumn: (object: string) => boolean): Writer {
+function systemWriter(
+  stack: VerifyStack,
+  label: string,
+  stamp: string | undefined,
+  organizationColumn: (object: string) => boolean,
+  ids: Map<string, string>,
+  note: RefusalNote,
+): Writer {
   const stamped = (object: string, row: Record<string, unknown>) =>
     stamp && organizationColumn(object) ? { ...row, organization_id: stamp } : row;
   return {
     label,
     door: 'system',
     ...(stamp ? { stamp } : {}),
-    insert: (object, row) => readSystem(() => stack.hooks.run(object, 'insert', stamped(object, row), { system: true })),
+    ids,
+    insert: (object, row) =>
+      readSystem(() => stack.hooks.run(object, 'insert', stamped(object, row), { system: true }), (refusal) => note(object, refusal)),
     update: (object, id, patch) => readSystem(() => stack.hooks.run(object, 'update', { ...patch, id }, { system: true })),
   };
 }
@@ -582,10 +620,14 @@ export async function runUniqueScopeProofs(
   }
   const walled = posture !== undefined && postureEnforcesWall(posture);
   const writers = new Map<string, Writer>();
+  const note: RefusalNote = (object, refusal) => requiredWhenNote(objectDefs.get(object), refusal);
+  // Both doors of a leg reference one user: the member of its organization the
+  // REST door writes as.
+  const idsAs = (memberToken: string) => createdIdsFor(stack, memberToken);
   let acrossNotRun: string | undefined;
   if (!walled) {
-    writers.set('rest:a', restWriter(stack, token, 'REST as the signed-in caller'));
-    writers.set('system:a', systemWriter(stack, 'system', undefined, organizationColumn));
+    writers.set('rest:a', restWriter(stack, token, 'REST as the signed-in caller', await idsAs(token), note));
+    writers.set('system:a', systemWriter(stack, 'system', undefined, organizationColumn, await idsAs(token), note));
     acrossNotRun =
       `this boot's tenancy posture is '${posture ?? 'unknown'}': no organization wall, one organization, so there ` +
       'is no second organization to write into (boot org-scoped, `os verify --multi-tenant`, to run it)';
@@ -596,20 +638,31 @@ export async function runUniqueScopeProofs(
       a = own ? { token, organization: own } : await provisionOrganization(stack, 'a');
       const b = await provisionOrganization(stack, 'b');
       if (b.organization === a.organization) throw new Error('the second organization is the first one');
-      writers.set('rest:b', restWriter(stack, b.token, `REST as a member of ${b.organization}`));
-      writers.set('system:b', systemWriter(stack, `system into ${b.organization}`, b.organization, organizationColumn));
+      writers.set('rest:b', restWriter(stack, b.token, `REST as a member of ${b.organization}`, await idsAs(b.token), note));
+      writers.set('system:b', systemWriter(stack, `system into ${b.organization}`, b.organization, organizationColumn, await idsAs(b.token), note));
     } catch (e) {
       acrossNotRun = `the second organization could not be provisioned: ${clip((e as Error)?.message ?? e)}`;
     }
     const first = a ?? { token, organization: own };
-    writers.set('rest:a', restWriter(stack, first.token, `REST as a member of ${first.organization ?? 'no organization'}`));
-    writers.set('system:a', systemWriter(stack, `system into ${first.organization ?? 'no organization'}`, first.organization, organizationColumn));
+    writers.set('rest:a', restWriter(stack, first.token, `REST as a member of ${first.organization ?? 'no organization'}`, await idsAs(first.token), note));
+    writers.set(
+      'system:a',
+      systemWriter(stack, `system into ${first.organization ?? 'no organization'}`, first.organization, organizationColumn, await idsAs(first.token), note),
+    );
   }
 
   // ── Fixtures, per writer: base records for required relations, made once ──
   const bases = new Map<string, Map<string, { id?: string; reason?: string }>>();
-  const createdIds = new Map<string, Map<string, string>>();
   let variant = 0;
+
+  /**
+   * A code of the closed list no record of `object` holds yet. The list is too
+   * short to count through, as `vary` does an open space.
+   */
+  const freeCode = async (object: string, field: string, codes: readonly string[]): Promise<string | undefined> => {
+    const held = new Set((await stack.rows(object)).map((r) => r[field]));
+    return codes.find((code) => !held.has(code));
+  };
 
   async function create(
     w: Writer,
@@ -624,27 +677,28 @@ export async function runUniqueScopeProofs(
       const dep = await base(w, ref.target);
       if (!dep.id) return { reason: `required relation ${ref.field} → ${ref.target}: ${dep.reason}` };
     }
-    const ids = createdIds.get(w.label) ?? new Map<string, string>();
-    createdIds.set(w.label, ids);
-    const { body, missing } = fillRelationalRefs(c, ids);
+    const { body, missing } = fillRelationalRefs(c, w.ids);
     if (missing) return { reason: missing };
-    const answer = await w.insert(object, { ...fixtureBody(body, objectDefs.get(object), n, FIXTURE_TAG), ...overrides });
+    const fixture = fixtureBody(body, objectDefs.get(object), n, FIXTURE_TAG);
+    const unique = uniqueFields(objectDefs.get(object));
+    for (const [name, { codes }] of unitCodeFields(objectDefs.get(object).fields)) {
+      if (!unique.has(name) || !(name in fixture) || name in overrides) continue;
+      fixture[name] = (await freeCode(object, name, codes)) ?? fixture[name];
+    }
+    const answer = await w.insert(object, { ...fixture, ...overrides });
     if (answer.kind !== 'written') return { answer, reason: `${w.label}: create ${object} ${answer.kind} (${answer.code ?? answer.status ?? ''}): ${answer.detail ?? ''}` };
     return answer.id ? { id: answer.id, answer } : { answer, reason: `${w.label}: create ${object} returned no id` };
   }
 
   async function base(w: Writer, object: string): Promise<{ id?: string; reason?: string }> {
-    const mine = bases.get(w.label) ?? new Map<string, { id?: string; reason?: string }>();
+    const mine =
+      bases.get(w.label) ?? new Map<string, { id?: string; reason?: string }>([...w.ids].map(([known, id]) => [known, { id }]));
     bases.set(w.label, mine);
     const known = mine.get(object);
     if (known) return known;
     mine.set(object, { reason: `base ${object} record is being created` });
     const made = await create(w, object, {});
-    if (made.id) {
-      const ids = createdIds.get(w.label) ?? new Map<string, string>();
-      ids.set(object, made.id);
-      createdIds.set(w.label, ids);
-    }
+    if (made.id) w.ids.set(object, made.id);
     mine.set(object, made);
     return made;
   }
@@ -677,11 +731,15 @@ export async function runUniqueScopeProofs(
       results.push({ ...head, status: 'inconclusive', reason: `probed through the ${c.doors.join(' and ')} door only${why}, which this run does not ask`, probes: [] });
       continue;
     }
-    const source = valueSource(c.type, c.field, objectDefs.get(c.object)?.fields?.[c.field], c.object, crud.get(c.object));
+    const source = valueSource(c.type, c.field, objectDefs.get(c.object), crud.get(c.object), c.doors.length);
     const coveringIndexes = uniqueIndexesOver(objectDefs.get(c.object), c.field);
     // Probe values draw on the fixtures' counter, so no probe value equals a fixture's.
     const fresh = async (w: Writer): Promise<{ value?: unknown; reason?: string }> => {
       if (source.base !== undefined) return { value: vary(source.base, ++variant, FIXTURE_TAG) };
+      if (source.codes) {
+        const value = await freeCode(c.object, c.field, source.codes);
+        return value === undefined ? { reason: `${tooFewCodes(source.codes)}, and the object's records already hold every one` } : { value };
+      }
       const t = await create(w, source.target!, {});
       return t.id ? { value: t.id } : { reason: `a record to reference: ${t.reason}` };
     };

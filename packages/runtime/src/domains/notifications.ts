@@ -29,6 +29,7 @@
 
 import {
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
+    memberOrganizationsOf,
 } from '@objectstack/core';
 import { CoreServiceName } from '@objectstack/spec/system';
 import { MarkNotificationsReadRequestSchema, RegisterDeviceRequestSchema } from '@objectstack/spec/api';
@@ -248,6 +249,13 @@ export async function handleNotificationRequest(
     // methods were declared, the entry probe was the only thing standing
     // between a list-only provider and a `TypeError` on `markRead`.
 
+    // [ADR-0093 D8.1] Whose notices of an organization are listed, counted or
+    // marked read is a member of it: the caller's current memberships, as the
+    // request resolved them. Absent for a caller the rule does not bound
+    // (platform standing).
+    const memberOf = memberOrganizationsOf(context.executionContext);
+    const bounds = memberOf !== undefined ? { organizations: memberOf } : {};
+
     // GET /notifications — list the user's inbox joined with read-state.
     if (subPath === '' && m === 'GET') {
         // [#6928] Each coerced parameter is CHECKED at the point it is coerced,
@@ -258,7 +266,7 @@ export async function handleNotificationRequest(
         const read = parseReadFilter(query?.read);
         const limit = parseLimitWindow(query?.limit);
         const type = parseTypeFilter(query?.type);
-        const result = await inbox.listInbox(userId, { read, type, limit });
+        const result = await inbox.listInbox(userId, { read, type, limit, ...bounds });
         return { handled: true, response: deps.success(result) };
     }
 
@@ -281,14 +289,14 @@ export async function handleNotificationRequest(
                 fields,
             );
         }
-        const result = await inbox.markRead(userId, parsed.data.ids);
+        const result = await inbox.markRead(userId, parsed.data.ids, bounds);
         return { handled: true, response: deps.success(result) };
     }
 
     // POST /notifications/read/all — mark all of the user's inbox read.
     if (subPath === 'read/all' && m === 'POST') {
         if (typeof inbox.markAllRead !== 'function') return capabilityUnavailable(deps, context, 'notification');
-        const result = await inbox.markAllRead(userId);
+        const result = await inbox.markAllRead(userId, bounds);
         return { handled: true, response: deps.success(result) };
     }
 

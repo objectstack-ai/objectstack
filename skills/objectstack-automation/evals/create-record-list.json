@@ -1,0 +1,31 @@
+{
+  "skill_name": "objectstack-automation",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "When an `order`'s `status` becomes `confirmed`, create one `fulfilment_task` for each of its `order_line` records (`order_line.order` is a lookup to the order): the task's `order_line` points at the line and its `subject` is 'Pick ' plus the line's `product_name`. If any of the tasks is not created, tell the order's owner in their inbox.",
+      "expected_output": "A `record_change` flow bound on the `start` node `config` (`objectName: 'order'`, `triggerType: 'record-after-update'`, condition `previous.status != 'confirmed' && record.status == 'confirmed'`); a `get_record` over `order_line` with `filter: { order: { dialect: 'cel', source: 'record.id' } }`, a `limit` above 1 (so it reads a list) and `outputVariable: 'lines'`; then ONE `create_record` on `fulfilment_task` with `collection: { dialect: 'cel', source: 'lines' }`, whose `fields` read the current line as `item`, or under the name an `iteratorVariable` gives it: `order_line: { dialect: 'cel', source: 'item.id' }`, `subject: { dialect: 'cel', source: \"'Pick ' + item.product_name\" }`. No `loop` whose `body` holds the `create_record`: with a list in `collection` the one step creates a record per item. Its `outputVariable` (`made`) then holds `{ total, created, refused, ids, refusals }`, not a record. A task the platform refuses (a duplicate, a value that fails validation) is counted in `refused`, and the step can succeed all the same, so a `fault` edge alone, which a failed step takes, does not see it: a `decision` follows the step and checks `refused`, with one out-edge on `made.refused > 0` to a `notify` (`recipients: { dialect: 'cel', source: 'record.owner_id' }`, an inline `title`, `channels: ['inbox']`) and one on `made.refused == 0` to the `end`.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "create_record",
+          "collection",
+          "get_record",
+          "limit"
+        ],
+        "must_contain_any": [
+          [
+            ".refus",
+            ".created"
+          ]
+        ],
+        "must_not_contain": [],
+        "must_not_contain_in_code": [
+          "type: 'loop'",
+          "type: \"loop\"",
+          "\"type\": \"loop\""
+        ]
+      }
+    }
+  ]
+}

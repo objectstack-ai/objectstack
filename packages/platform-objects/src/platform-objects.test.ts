@@ -25,6 +25,7 @@ import {
   SysUserPreference,
   SysVerification,
 } from './identity/index.js';
+import { SysJobRun } from './audit/index.js';
 import * as identityObjects from './identity/index.js';
 // RBAC objects (SysRole/SysPermissionSet/… + defaultPermissionSets) moved to
 // @objectstack/plugin-security and the sharing objects to
@@ -664,6 +665,7 @@ describe('@objectstack/platform-objects', () => {
         sys_business_unit: SysBusinessUnit,
         sys_exchange_rate: SysExchangeRate,
         sys_invitation: SysInvitation,
+        sys_job_run: SysJobRun,
         sys_jwks: SysJwks,
         sys_oauth_application: SysOauthApplication,
         sys_organization: SysOrganization,
@@ -827,7 +829,9 @@ describe('feature-gate lowering matrix (#2874)', () => {
     // it is the one organization's only name door.
     ['SysOrganization', SysOrganization, 'rename_organization', `${ADMINS} && ${ORG}`],
     ['SysOrganization', SysOrganization, 'delete_organization', `((${MANAGED}) && ${OWNER}) && ${MULTI_ORG}`],
-    ['SysOrganization', SysOrganization, 'set_active_organization', MULTI_ORG],
+    // Not on the organization that is already active (truth table in
+    // `identity/action-state-visibility.test.ts`).
+    ['SysOrganization', SysOrganization, 'set_active_organization', `(has(record.id) && record.id != current_user.organizationId) && ${MULTI_ORG}`],
     ['SysOrganization', SysOrganization, 'leave_organization', `(${MANAGED}) && ${MULTI_ORG}`],
     ['SysUser', SysUser, 'invite_user', `((${MANAGED}) && ${INVITE}) && ${ORG}`],
     ['SysUser', SysUser, 'create_user', `(${STANDING} && ${MANAGED}) && features.admin == true`],

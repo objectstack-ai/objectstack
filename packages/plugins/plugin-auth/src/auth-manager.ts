@@ -143,6 +143,7 @@ import {
 import type { TenancyService } from './tenancy-service.js';
 import { OtpSendGuard, assertOtpCooldownSeconds } from './otp-send-guard.js';
 import { assertPasswordResetEndsSessions } from './password-reset-ends-sessions.js';
+import { warnRetiredProvidersArray } from './retired-providers-notice.js';
 import { assertIdentityLinkConfig, type IdentityLinkConfig } from './identity-link.js';
 import { assertNoHostSessionCache } from './host-session-cache-retired.js';
 import type { CounterStore } from './rate-limit-storage.js';
@@ -376,6 +377,7 @@ import type { OrganizationBoundaryJudge } from './scim-group-projection.js';
 import type { OidcAuthorizeGateAnswer, OidcAuthorizeGateRefusal } from './oauth-authorize-refusal.js';
 import { SignUpOfferResolver, type SignUpOfferOption } from './sign-up-offer.js';
 import { endOpenedAsAtDirectoryDeactivation } from './user-session-sweep-ends-opened-as.js';
+import { runInVendorEndpointScope } from './vendor-endpoint-scope.js';
 
 /**
  * Detect WebContainer (StackBlitz) environment.
@@ -784,8 +786,8 @@ export interface InvitationPlacementServiceLike {
  * [ADR-0105 D8] Normalize placement intent off an invitation draft/row.
  * Accepts better-auth's camelCase draft shape and the snake_case persisted
  * row, and a `positions` value that survived a JSON round-trip as a string.
- * Returns `null` when there is no usable intent — an invitation WITHOUT
- * placement is the ordinary case, not an error.
+ * Returns `null` when no unit is named — an invitation WITHOUT placement is
+ * the ordinary case, not an error. A unit with no position is an intent.
  */
 export function readInvitationPlacementIntent(
   row: unknown,
@@ -806,7 +808,7 @@ export function readInvitationPlacementIntent(
     ? posRaw.filter((p): p is string => typeof p === 'string' && p !== '')
     : [];
 
-  if (!businessUnitId || positions.length === 0) return null;
+  if (!businessUnitId) return null;
   return { businessUnitId, positions };
 }
 
@@ -2123,6 +2125,10 @@ export class AuthManager {
     // provider are refused here, never dropped (`identity-link.ts`).
     // `applyConfigPatch` re-runs it on the merged result.
     assertIdentityLinkConfig(config as IdentityLinkConfig);
+
+    // The retired `providers` array is named, not refused: nothing read it,
+    // so the deployment runs exactly as it did (`retired-providers-notice.ts`).
+    warnRetiredProvidersArray(config, config.logger);
 
     // WebContainer (StackBlitz) compatibility — install a synchronous
     // AsyncLocalStorage polyfill for better-auth's request-state global
@@ -5511,7 +5517,10 @@ export class AuthManager {
           const context = await this.getAuthContext();
           return {
             adapter: context.adapter,
-            deleteUserSessions: (userId: string) => context.internalAdapter.deleteUserSessions(userId),
+            // In the endpoint scope the vendor's own deactivation runs it in; no path, as this is no door of its own.
+            deleteUserSessions: (userId: string) => runInVendorEndpointScope(
+              context, undefined, () => context.internalAdapter.deleteUserSessions(userId),
+            ),
           };
         },
         reconcile: (state, context) => this.reconcileScimUserLifecycle(state, context),

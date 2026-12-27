@@ -389,7 +389,7 @@ const ListViewBlock = elementDataSourceBlock(React.forwardRef<ListViewHandle, Li
     return (
       <div className={props.className} role="status" aria-live="polite" data-testid="list-view-insufficient-permissions">
         <p className="text-sm text-muted-foreground italic">
-          Insufficient permissions to view list.
+          {t('list.notPermitted', { defaultValue: 'Insufficient permissions to view list.' })}
         </p>
       </div>
     );

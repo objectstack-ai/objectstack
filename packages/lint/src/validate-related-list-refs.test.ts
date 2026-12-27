@@ -15,6 +15,7 @@ import {
   RELATED_LIST_GROUP_NOT_BODY,
   RELATED_LIST_REF_UNKNOWN,
   RELATED_LIST_STREAM_PART,
+  relatedListGroupNotBodyStableMessage,
   relatedListRefStableMessage,
   validateRelatedListRefs,
 } from './validate-related-list-refs.js';
@@ -671,5 +672,43 @@ describe('relatedListRefStableMessage', () => {
     const other = messageOf({ objects: [{ name: 'pm_project', fields: {}, relatedLists: ['ghost_two'] }] });
     expect(relatedListRefStableMessage(ghost)).not.toBe(relatedListRefStableMessage(other));
     expect(relatedListRefStableMessage('A sentence of another rule; it has none.')).toBe('A sentence of another rule; it has none.');
+  });
+});
+
+/**
+ * [#42969] The runtime gate keys a `related-list-group-not-body` finding by its
+ * sentence up to the group's entry, so a write that changes which FKs of the
+ * named child exist or are hidden does not respell a stored group's finding.
+ */
+describe('relatedListGroupNotBodyStableMessage', () => {
+  const hidden = { type: 'lookup', reference: 'pm_project', relatedList: false };
+  const placeable = { type: 'lookup', reference: 'pm_project' };
+  const pointer = { object_name: { type: 'text' }, record_id: { type: 'text', referenceVia: 'object_name' } };
+  const messageOf = (childFields: Record<string, unknown>, entry = 'pm_task') =>
+    validateRelatedListRefs({
+      objects: [
+        { name: 'pm_project', fields: {}, fieldGroups: [{ key: 'tasks', label: 'Tasks', relatedList: entry }] },
+        { name: 'pm_task', fields: childFields },
+      ],
+    }).find((f) => f.rule === RELATED_LIST_GROUP_NOT_BODY)!.message;
+
+  it('gives one identity to the same group whatever relationships its entry names', () => {
+    const sentences = [
+      messageOf({ a_id: hidden }),
+      messageOf({ a_id: hidden, b_id: placeable }),
+      messageOf({ a_id: hidden, b_id: hidden }),
+      messageOf(pointer),
+    ];
+    expect(new Set(sentences).size).toBe(4);
+    expect(new Set(sentences.map(relatedListGroupNotBodyStableMessage)).size).toBe(1);
+    expect(relatedListGroupNotBodyStableMessage(sentences[0]!)).toContain("Object 'pm_project' fieldGroups[0].relatedList 'pm_task'");
+  });
+
+  it('keeps the entry in the identity, and leaves any other sentence as it is', () => {
+    const bare = messageOf({ a_id: hidden });
+    const dotted = messageOf({ a_id: hidden }, 'pm_task.a_id');
+    expect(relatedListGroupNotBodyStableMessage(bare)).not.toBe(relatedListGroupNotBodyStableMessage(dotted));
+    const other = "A sentence of another rule names a related list that does not exist: 'x'.";
+    expect(relatedListGroupNotBodyStableMessage(other)).toBe(other);
   });
 });

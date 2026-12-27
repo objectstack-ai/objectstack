@@ -39,6 +39,10 @@ import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act, cleanup } from '@testing-library/react';
 import { toast } from 'sonner';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), {
@@ -72,9 +76,8 @@ vi.mock('./metadata-admin/inspectors/ReportDefaultInspector', () => ({
 
 // objectstack#36716 — the editor reads where its Save would land from the
 // package list: the report's package is listed, and writable.
-vi.mock('./studio-design/packages-io', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: vi.fn(async () => new Map([['com.qa.tr', { writable: true, manifest: { id: 'com.qa.tr' } }]])),
+vi.mock('./studio-design/packageSummaryRead', () => ({
+  fetchListedPackageSummaries: vi.fn(async () => new Map([['com.qa.tr', { writable: true, manifest: { id: 'com.qa.tr' } }]])),
 }));
 
 const meta = vi.hoisted(() => ({ value: null as any }));

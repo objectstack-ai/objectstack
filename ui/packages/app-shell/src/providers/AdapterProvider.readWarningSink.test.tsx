@@ -48,6 +48,7 @@ vi.mock('sonner', () => ({
     success: vi.fn(),
     info: vi.fn(),
     message: vi.fn(),
+    dismiss: vi.fn(),
   },
 }));
 
@@ -120,7 +121,8 @@ let warnSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   captured = null;
-  vi.mocked(toast.warning).mockClear();
+  vi.mocked(toast.warning).mockReset();
+  vi.mocked(toast.dismiss).mockClear();
   warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
   serverAnswers(() =>
     jsonResponse({ success: false, error: { code: 'PERMISSION_DENIED', message: 'manage_metadata required' } }, 403),
@@ -191,5 +193,23 @@ describe('AdapterProvider — a refused metadata read reaches the toast sink (ob
 
     await adapter.listImportMappings(OBJECT);
     expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  it('a warning still on screen is taken down on unmount, so it never covers the login page', async () => {
+    // A session that ended: the read is refused 401, and the route guard then
+    // unmounts this provider and shows the login page.
+    serverAnswers(() =>
+      jsonResponse({ success: false, error: { code: 'UNAUTHENTICATED', message: 'Authentication required.' } }, 401),
+    );
+    vi.mocked(toast.warning).mockReturnValue('read-warning-1');
+    const { unmount } = await mountProvider();
+    await captured!.listImportMappings(OBJECT);
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(toast.dismiss).not.toHaveBeenCalled();
+
+    unmount();
+
+    // By id: a bare `dismiss()` would take unrelated toasts down with it.
+    expect(vi.mocked(toast.dismiss).mock.calls).toEqual([['read-warning-1']]);
   });
 });

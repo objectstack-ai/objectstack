@@ -124,6 +124,8 @@ const RETIRED_COLUMN_KEYS: Record<string, unknown> = {
   masked: true,
   chips: true,
   foreignKey: true,
+  cellValue: () => 'x',
+  sortDisabledReason: 'Not supported yet',
 };
 
 /** Every key the rich `TableColumn` interface declares. `satisfies` keeps the
@@ -154,6 +156,8 @@ const RICH_COLUMN_KEYS = [
   'masked',
   'chips',
   'foreignKey',
+  'cellValue',
+  'sortDisabledReason',
 ] as const satisfies readonly (keyof TableColumn)[];
 type _RichKeyListExhaustive = Expect<Equal<(typeof RICH_COLUMN_KEYS)[number], keyof TableColumn>>;
 
@@ -330,7 +334,7 @@ describe('the tombstone refusal reaches the author with its remediation text (ob
     expect(StaticTableColumnSchema.safeParse(LIVE_COLUMN).success).toBe(true);
     expect(TableZod.safeParse(STATIC_TABLE).success).toBe(true);
 
-    for (const key of ['headerIcon', 'fitContent', 'format', 'options', 'currency', 'wrap', 'masked', 'chips', 'foreignKey'] as const) {
+    for (const key of ['headerIcon', 'fitContent', 'format', 'options', 'currency', 'wrap', 'masked', 'chips', 'foreignKey', 'cellValue', 'sortDisabledReason'] as const) {
       const result = StaticTableColumnSchema.safeParse({
         header: 'Amount',
         accessorKey: 'amount',
@@ -389,10 +393,10 @@ describe('rich `TableColumn` — NOT narrowed by the split (ruling scope, object
   it('the rich zod column still accepts every interactive key it declares', () => {
     // `editable` included since objectui#5821: the rich ZOD mirror declares
     // it now, closing the drift the split had to leave tracked separately.
-    // `cell` excluded since objectui#7759 group E: it is a RUNTIME SLOT the
+    // `cell` excluded since objectui#7759 group E, and `cellValue` with it: a RUNTIME SLOT the
     // rich mirror DECLARES and refuses by name (the objectui#6124 shape) — a
     // function never passes the JSON validator; the TS member stays callable.
-    const { cell: _runtimeSlot, ...authorableKeys } = RETIRED_COLUMN_KEYS;
+    const { cell: _runtimeSlot, cellValue: _valueReaderSlot, ...authorableKeys } = RETIRED_COLUMN_KEYS;
     const result = TableColumnSchema.safeParse({
       header: 'Amount',
       accessorKey: 'amount',

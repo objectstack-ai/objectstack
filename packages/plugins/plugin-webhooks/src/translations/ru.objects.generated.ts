@@ -123,6 +123,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _validations: {
+      active_webhook_has_trigger: {
+        message: "Выберите хотя бы один триггер. Активный веб-хук без триггеров никогда ничего не отправляет. Чтобы сохранить его без триггеров, отключите «Активен»."
+      }
+    },
     _relatedLists: {
       "sys_http_delivery.webhook_id": {
         label: "Последние доставки"

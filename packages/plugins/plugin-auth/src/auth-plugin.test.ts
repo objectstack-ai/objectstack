@@ -119,14 +119,13 @@ describe('AuthPlugin', () => {
       authPlugin = new AuthPlugin({
         secret: 'test-secret-at-least-32-chars-long',
         baseUrl: 'http://localhost:3000',
-        providers: [
-          {
-            id: 'google',
+        socialProviders: {
+          google: {
             clientId: 'google-client-id',
             clientSecret: 'google-client-secret',
             scope: ['email', 'profile'],
           },
-        ],
+        },
       });
 
       await authPlugin.init(mockContext);

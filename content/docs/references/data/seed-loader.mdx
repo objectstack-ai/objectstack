@@ -18,7 +18,7 @@ relationship resolution, dependency ordering, and multi-pass insertion.
 
 ### Loading Flow
 ```
-1. Build object dependency graph from field metadata (lookup/master_detail)
+1. Build object dependency graph from field metadata (lookup/master_detail/user/tree)
 2. Topological sort → determine insert order (parents before children)
 3. Pass 1: Insert/upsert records, resolve references via externalId
 4. Pass 2: Fill deferred references (circular/delayed dependencies)
@@ -62,7 +62,7 @@ Object node in the seed data dependency graph
 | :--- | :--- | :--- | :--- |
 | **object** | `string` | ✅ | Object name (snake_case) |
 | **dependsOn** | `string[]` | ✅ | Objects this object depends on |
-| **references** | `{ field: string; targetObject: string; targetField?: string; fieldType: Enum<'lookup' \| 'master_detail' \| 'user'>; … }[]` | ✅ | Field-level reference details |
+| **references** | `{ field: string; targetObject: string; targetField?: string; fieldType: Enum<'lookup' \| 'master_detail' \| 'user' \| 'tree'>; … }[]` | ✅ | Field-level reference details |
 
 
 ---
@@ -77,7 +77,7 @@ Object node in the seed data dependency graph
 | :--- | :--- | :--- | :--- |
 | **object** | `string` | ✅ | Object name (snake_case) |
 | **dependsOn** | `string[]` | ✅ | Objects this object depends on |
-| **references** | `{ field: string; targetObject: string; targetField?: string; fieldType: Enum<'lookup' \| 'master_detail' \| 'user'>; … }[]` | ✅ | Field-level reference details |
+| **references** | `{ field: string; targetObject: string; targetField?: string; fieldType: Enum<'lookup' \| 'master_detail' \| 'user' \| 'tree'>; … }[]` | ✅ | Field-level reference details |
 
 ### Nested Shape: `ObjectDependencyNode.references[number]`
 
@@ -88,7 +88,7 @@ Describes how a field reference is resolved during seed loading
 | **field** | `string` | ✅ | Source field name containing the reference value |
 | **targetObject** | `string` | ✅ | Target object name (snake_case) |
 | **targetField** | `string` | optional (default: `"name"`) | Field on target object used for matching |
-| **fieldType** | `Enum<'lookup' \| 'master_detail' \| 'user'>` | ✅ | Relationship field type |
+| **fieldType** | `Enum<'lookup' \| 'master_detail' \| 'user' \| 'tree'>` | ✅ | Relationship field type |
 | **multiple** | `boolean` | optional | Field stores an array of references (multiple: true) |
 
 
@@ -105,7 +105,7 @@ Describes how a field reference is resolved during seed loading
 | **field** | `string` | ✅ | Source field name containing the reference value |
 | **targetObject** | `string` | ✅ | Target object name (snake_case) |
 | **targetField** | `string` | optional (default: `"name"`) | Field on target object used for matching |
-| **fieldType** | `Enum<'lookup' \| 'master_detail' \| 'user'>` | ✅ | Relationship field type |
+| **fieldType** | `Enum<'lookup' \| 'master_detail' \| 'user' \| 'tree'>` | ✅ | Relationship field type |
 | **multiple** | `boolean` | optional | Field stores an array of references (multiple: true) |
 
 

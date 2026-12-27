@@ -11,7 +11,7 @@ This keeps the renderer backend-agnostic: ObjectStack, REST, GraphQL, and propri
 The canonical interface lives in `@object-ui/types`:
 
 ```typescript
-import type { BatchTransactionOperation, QueryParams, QueryResult } from '@object-ui/types';
+import type { BatchTransactionOperation, BatchTransactionOptions, QueryParams, QueryResult } from '@object-ui/types';
 
 export interface DataSource<T = unknown> {
   find(resource: string, params?: QueryParams): Promise<QueryResult<T>>;
@@ -35,6 +35,7 @@ export interface DataSource<T = unknown> {
   // may emulate it — see below.
   batchTransaction?(
     operations: BatchTransactionOperation[],
+    options?: BatchTransactionOptions,
   ): Promise<{ results: any[] }>;
 
   getObjectSchema(objectName: string): Promise<unknown>;
@@ -176,11 +177,29 @@ await dataSource.find('users', {
 });
 ```
 
+`$expand` names the relations to bring as whole records. `$expandFields` says how much of each to bring, and names the object it points at:
+
+```typescript
+import type { DataSource } from '@object-ui/types';
+
+declare const dataSource: DataSource;
+
+await dataSource.find('deal', {
+  $select: ['id', 'name', 'account'],
+  $expand: ['account'],
+  $expandFields: { account: { object: 'account', fields: ['id', 'name'] } },
+});
+```
+
+The table asks this way for the related fields it draws. It works them out from the related object's definition, which it takes from the optional `peekObjectSchema(objectName)`: what `getObjectSchema` would answer, when the adapter has it in hand, without a request. An adapter without that method is asked for whole records, and one that cannot bring part of a record may ignore `$expandFields`.
+
 Data-aware plugins may also use optional methods such as `batchTransaction`, `bulkUpdate`, `bulkDelete`, `getView`, or `listViewOverrides` when an adapter supports them. Keep the required CRUD methods implemented first, then add optional capabilities as your UI needs them.
 
 ### Bulk writes: per-record results and one refresh per run
 
-`bulkUpdate` and `bulkDelete` resolve to either a plain count or a `BulkWriteResult`: the count plus one `{ id, error }` entry per record the server refused, with the server's reason. An adapter whose server reports per-row outcomes should return the `BulkWriteResult` (the `@object-ui/data-objectstack` adapter does, from the `results[].errors[]` of `updateMany` / `deleteMany`). An adapter that has only a count keeps returning the number. A caller handles both:
+`updateRecords` writes different changes to each of many records in one call: it takes `{ id, data, ifMatch? }` entries and resolves to one outcome per entry, in order. A refused record is an outcome (`ok: false`, with the server's code, its whole message as `error`, and `userMessage` as below), not a rejection, and it never stops the others; a record that moved on from its `ifMatch` has the code `CONCURRENT_UPDATE`, and `written: 'unknown'` says that nothing tells whether the record was written. The list grid saves a pasted range through it, and calls `update` once per record where an adapter does not implement it.
+
+`bulkUpdate` and `bulkDelete` resolve to either a plain count or a `BulkWriteResult`: the count plus one `{ id, error, userMessage? }` entry per record the server refused. `error` is the server's whole message; `userMessage` is set when the refusal carried words marked for the end user (`errors[].userMessage`), and a surface shows it in place of `error`. An adapter whose server reports per-row outcomes should return the `BulkWriteResult` (the `@object-ui/data-objectstack` adapter does, from the `results[].errors[]` of `updateMany` / `deleteMany`). `bulkUpdate` may also answer `versions`, the version each updated record ended at by record id; the grid's bulk Undo sends it as `ifMatch`, so a record changed since is not overwritten. An adapter that has only a count keeps returning the number. A caller handles both:
 
 ```typescript
 import type { DataSource } from '@object-ui/types';
@@ -192,11 +211,11 @@ if (typeof res === 'number') {
   console.log(`${res} updated`);
 } else if (res) {
   console.log(`${res.succeeded} updated`);
-  for (const { id, error } of res.errors) console.warn(`${id}: ${error}`);
+  for (const { id, error, userMessage } of res.errors) console.warn(`${id}: ${userMessage ?? error}`);
 }
 ```
 
-The grid's bulk actions read both shapes. A refused record shows up in the result dialog and the error CSV under its own id and reason, and **Retry** works on it, whatever the action's `batchSize`.
+The grid's bulk actions read both shapes. A refused record shows up in the result dialog and the error CSV under its own id and reason (the dialog shows `userMessage` when there is one, the CSV always keeps `error`), and **Retry** works on it, whatever the action's `batchSize`.
 
 Every `create` / `update` / `delete` normally fires one `onMutation` event, and every bound view refetches once per event. A loop that writes many rows (a bulk action on its per-row path, an undo) would refetch the list once per row. Wrap such a loop in the optional `batchMutationEvents(work)`: the events its writes fire are held and delivered when `work` settles, one per touched resource and mutation type, so bound views refresh once. The grid's bulk executor does this when the adapter has the method.
 
@@ -235,10 +254,10 @@ which uses the adapter's method when present and emulates otherwise.
 
 The `@object-ui/data-objectstack` adapter decides whether it can trust server
 atomicity **declaratively**, at connect time: it reads the
-`capabilities.transactionalBatch` flag from `GET /api/v1/discovery`
-(framework #3298). When the backend advertises `true`, the adapter treats any
+`capabilities.transactionalBatch` flag from `GET /api/v1/discovery`.
+When the backend advertises `true`, the adapter treats any
 `/batch` failure as a real error — no non-atomic client-side compensation. When
-the flag is `false` or absent (a backend predating #3298), it keeps the legacy
+the flag is `false` or absent (an older backend), it keeps the legacy
 behaviour: probe `/batch` and fall back to the non-atomic emulation on
 `404`/`405`/`501`. Atomic cross-object saves are therefore guaranteed only
 against backends that advertise the capability; older ones still save, but
@@ -306,10 +325,17 @@ provides for it:
   why. That is the binding's default face, `face: 'panel'`, and the face an
   omitted `face` draws; it is unchanged. With the default face the node is
   never drawn without its data.
+- What a failed read says under the panel's title is for the person who uses the
+  page: the `userMessage` of the error answer, word for word, or, when the
+  answer carries none, a sentence in the page's language for signed out (401),
+  no permission (403), not found (404, 410) or not reachable right now (no
+  answer, 408, 429, 5xx). Any other failure shows the title alone. The line that
+  names the endpoint and its status goes to the browser console, and a design or
+  preview surface also draws it after the sentence.
 - `face: 'quiet'` draws an inline muted dash (—) in the node's place instead,
   with no loading line and no error panel, for a small figure inside a line of
   text. The failure is not dropped: on a refused binding or a failed read the
-  dash carries the panel's title and the reason as its hover `title` and as
+  dash carries the panel's title and text as its hover `title` and as
   screen-reader text, in the page's language; while the read is in flight it
   is a polite busy status. A `stat` keeps its label and hint and draws only its
   value as the dash, so it is drawn before its data; a label or hint holding a
@@ -317,6 +343,9 @@ provides for it:
   out. A block registration opts into that with `drawsQuietFace: true` and is
   handed `elementApiPending` (typed `ElementApiPending`, from `@object-ui/react`). Either face is
   drawn before `visibleWhen` is decided, because that predicate may read `data`.
+  `face` is a page element's key: a navigation entry's `dataSource` takes the
+  same binding without it and refuses it at parse, because an entry is hidden
+  until its read answers and draws nothing in the meantime.
 - The binding is judged by the spec's own schema before anything is read. An
   absolute or protocol-relative `url`, a credential key, or a `method` other
   than `GET` is refused with the spec's message, and no request is sent.
@@ -359,13 +388,19 @@ declares a `path` into one row, a `label`, and a `format` of `text`, `date`,
 `datetime`, `enum` or `badge`. It may also declare `rowActions`: each row draws a trailing
 "⋮" menu of the actions whose `visible` predicate (CEL over the row as
 `record`) admits it, each a `url` or `api` action run through the page's action
-runner with an optional `confirmText`, after which the page's bound lists read
-again; `variant: 'danger'` (the object action's own key and value) draws the
+runner with an optional `confirmText`, or an `object_action` (`object`, `action`
+and a `recordId` path into the row) that runs an action the object declares, with
+that action's own confirmation, inputs, result dialog and permissions; after it the
+page's bound lists read again; `variant: 'danger'` (the object action's own key and value) draws the
 entry in the destructive colour and asks its `confirmText` with a destructive
 confirm button. An `api` action's `params` (`text`, `textarea` or `tags` inputs) are
 filled in a dialog `confirmText` heads and sent beside its `values` (body keys
 read from the row) and its `bodyExtra` (constant body fields), and its
-`successMessage` is what the success toast says; a column's
+`successMessage` is what the success toast says, unless its `resultMessage`
+names a path where the answer carries a sentence of its own; a column's
 `secondary` parts draw a muted second line under its value; and below `md` each
 row is a stacked card that keeps the row's menu beside its first column. `tile-grid` and `avatar-stack` take a list the same way
-(`items: '${data.apps}'`): one tile or one avatar per item.
+(`items: '${data.apps}'`): one tile or one avatar per item. When the answer
+holds something other than a list there, the person using the page reads the
+error panel's title alone, in the page's language; the line that names the key
+goes to the browser console, and a design or preview surface also draws it.

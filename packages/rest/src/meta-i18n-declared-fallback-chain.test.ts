@@ -483,9 +483,10 @@ describe('#36466 §7 — /meta negotiates the request tag against the held local
         expect(labels(await read(stack(), undefined))).toEqual(CHINESE);
     });
 
-    it('CONTROL: with no en locale held, a regional tag the table does not map (en-GB) has nothing to negotiate to and walks to the default locale', async () => {
-        expect(labels(await read(stack({ 'zh-CN': ZH_PACK }), 'en-GB'))).toEqual(CHINESE);
-        // …and a zh request still reads the zh-CN pack.
+    it('[#43803] with no en locale held, en-GB reads the English source too, not the default locale; a zh request still reads the zh-CN pack', async () => {
+        // The table does not map `en-GB`, so nothing is negotiated, and it reads
+        // `Account` all the same: English text is readable in another region.
+        expect(labels(await read(stack({ 'zh-CN': ZH_PACK }), 'en-GB'))).toEqual(ENGLISH_INLINE);
         expect(labels(await read(stack(), 'zh'))).toEqual(CHINESE);
     });
 

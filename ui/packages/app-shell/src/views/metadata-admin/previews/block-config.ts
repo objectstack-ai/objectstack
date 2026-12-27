@@ -171,9 +171,15 @@ export type BlockPropField = (
   | ({ name: string; label: string; kind: 'filter-rules' } & ObjectSource)
 ) & { at?: 'dataSource' };
 
+/** Wording of an option that takes the property away. It names no value of the
+ *  field, so it is one shared key, not a key of the field's own. */
+export const CLEARED_OPTION_LABEL = 'engine.inspector.pageBlock.option.colorVariant.default';
+
 /** Shared alignment options. The keys name the field (`align`), so reusing this
  *  const on a field called anything else turns the key-derivation pin red. */
 const ALIGN_OPTS = [
+  // Takes the written side away, so the text starts on the side its reader reads from.
+  { value: '', label: CLEARED_OPTION_LABEL },
   { value: 'left', label: 'engine.inspector.pageBlock.option.align.left' },
   { value: 'center', label: 'engine.inspector.pageBlock.option.align.center' },
   { value: 'right', label: 'engine.inspector.pageBlock.option.align.right' },

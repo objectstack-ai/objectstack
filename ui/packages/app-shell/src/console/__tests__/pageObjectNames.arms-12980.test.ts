@@ -13,6 +13,8 @@
  *   - `element:metadata_viewer`'s `object` — read by the state-machine view
  *     only (`useMetadataItem('object', object)`).
  *   - `record:line_items`'s `childObject` and `parentObject`.
+ *   - `row-table`'s `rowActions[].object`, on an `object_action` entry only
+ *     (objectstack#41401).
  *   - `parentDataSource.object` — `record:related_list`'s parent binding,
  *     read by `ParentRecordBinding`.
  *
@@ -50,6 +52,15 @@ describe('pageObjectNames collects the object arms a block renderer reads (objec
     expect(
       pageObjectNames(page([{ type: 'element:metadata_viewer', properties: { type: 'flow', name: 'f', object: 'crm_ticket' } }])),
     ).toEqual([]);
+  });
+
+  it("collects the object of a row-table's object_action row actions, and of no other entry", () => {
+    const rowActions = [
+      { name: 'open', type: 'url', target: '/x', object: 'crm_other' },
+      { name: 'copy', type: 'object_action', object: 'sys_invitation', action: 'copy_invitation_link', recordId: 'id' },
+    ];
+    expect(pageObjectNames(page([{ type: 'row-table', properties: { rows: [], columns: [], rowActions } }]))).toEqual(['sys_invitation']);
+    expect(pageObjectNames(page([{ type: 'row-table', properties: { rows: [], columns: [] } }]))).toEqual([]);
   });
 
   it("collects record:line_items' childObject and parentObject", () => {

@@ -33,9 +33,14 @@ import {
   valueSlotTemplateRefusals,
   type FlowNodeExpressionBlock,
 } from '@objectstack/spec/automation';
-import { FlowKeyValueField, type FlowKeyValueFieldProps } from './FlowKeyValueField.js';
+import { isMultiValueField } from '@objectstack/spec/browser-safe';
+import { FlowKeyValueField, type FlowKeyValueFieldProps, type ValueChoices } from './FlowKeyValueField.js';
+import { choiceOptionsOf } from './OptionValueField.js';
 import { FlowExprIssue } from './FlowExprIssue.js';
+import { expressionSource } from './expression-envelope.js';
+import { useServerHoldAt } from '../draftVerdict.js';
 import { FlowFieldHelp } from './FlowFieldHelp.js';
+import { FlowVariableNameInput, FlowVariableNameNote, isFlowVariableNameField } from './FlowVariableNameInput.js';
 import {
   isEditableValueEnvelope,
   isRecordFieldValueSlot,
@@ -87,26 +92,44 @@ const FLOW_TRIGGER_CONTEXT_SUBJECTS: ReadonlyArray<{ value: string; label?: stri
  * emit this path, so the picker holds whichever of the two drew the field.
  * Only the key cell changes; the value cell keeps the slot's own dialect.
  *
- * objectstack#27834 — `update_record` picks its keys by label (`byLabel`): the
- * key cell shows a field's label and stores its API name, for the field values
- * and for the `filter` that names the record(s) to update, whose keys are
- * fields of the same object. The other record nodes keep the suggested text box.
+ * objectstack#27834, objectstack#44784 — every record node picks these keys by
+ * label: the key cell shows a field's label and stores its API name, for the
+ * field values and for the `filter` that names the record(s) to read, update or
+ * delete, whose keys are fields of the same object. The cell and its messages
+ * say "field" there, not "key".
+ *
+ * A field value written to a choice field is picked from the field's options
+ * (`picksOptions`). The `filter` is not: its text cell also takes an operator
+ * object (`{"$in": [...]}`), which a picker has no way to write.
+ *
+ * objectstack#45137 — a `filter` offers the record's own `id` (`offersId`): an
+ * ordinary object does not declare it, so the metadata read does not serve it.
+ * A map of values to write never offers it: there, a declared `id` (an identity
+ * object's, or an external object's key) is taken only when typed in full.
  */
-const FIELD_VALUE_MAPS: ReadonlyArray<{ nodeType: string; path: readonly string[]; byLabel?: boolean }> = [
-  { nodeType: 'create_record', path: ['config', 'fields'] },
-  { nodeType: 'update_record', path: ['config', 'fields'], byLabel: true },
-  { nodeType: 'update_record', path: ['config', 'filter'], byLabel: true },
+const FIELD_VALUE_MAPS: ReadonlyArray<{
+  nodeType: string;
+  path: readonly string[];
+  picksOptions?: boolean;
+  offersId?: boolean;
+}> = [
+  { nodeType: 'create_record', path: ['config', 'fields'], picksOptions: true },
+  { nodeType: 'update_record', path: ['config', 'fields'], picksOptions: true },
+  { nodeType: 'update_record', path: ['config', 'filter'], offersId: true },
+  { nodeType: 'get_record', path: ['config', 'filter'], offersId: true },
+  { nodeType: 'delete_record', path: ['config', 'filter'], offersId: true },
 ];
 
 /**
  * The target object whose fields key the map at `path` on `node`: its
- * `config.objectName` ('' while none is chosen) and whether the keys are picked
- * by label, or `null` when `path` is not a field-keyed map.
+ * `config.objectName` ('' while none is chosen), whether a value is picked from
+ * its field's options and whether the record's `id` is offered, or `null` when
+ * `path` is not a field-keyed map.
  */
 function fieldValueMapObject(
   node: Record<string, unknown> | null | undefined,
   path: readonly string[],
-): { objectName: string; byLabel: boolean } | null {
+): { objectName: string; picksOptions: boolean; offersId: boolean } | null {
   const type = node?.type;
   if (typeof type !== 'string') return null;
   const hit = FIELD_VALUE_MAPS.find(
@@ -114,35 +137,48 @@ function fieldValueMapObject(
   );
   if (!hit) return null;
   const objectName = configOf(node).objectName;
-  return { objectName: typeof objectName === 'string' ? objectName.trim() : '', byLabel: hit.byLabel === true };
+  return {
+    objectName: typeof objectName === 'string' ? objectName.trim() : '',
+    picksOptions: hit.picksOptions === true,
+    offersId: hit.offersId === true,
+  };
 }
 
-/** A record node's field-value map: the key-value editor with the object's fields as key suggestions. */
+/** A record node's field-keyed map: the key-value editor with the object's fields to pick its keys from. */
 function FieldValueMapField({
   objectName,
-  byLabel,
+  picksOptions,
+  offersId,
   locale,
   ...kv
-}: FlowKeyValueFieldProps & { objectName: string; byLabel: boolean; locale?: string }) {
+}: FlowKeyValueFieldProps & { objectName: string; picksOptions: boolean; offersId: boolean; locale?: string }) {
   // The same field source the reference picker's `object-field` kind reads.
   const { fields } = useObjectFields(objectName || undefined);
   // The hint names the object by its label, not its machine name.
   const objectLabel = useObjectDisplayName(objectName || undefined);
-  const keyOptions = React.useMemo(
-    () =>
-      fields.map((f) => ({
-        value: f.name,
-        // The picker shows the API name beside the label itself; the text
-        // box's suggestion list carries both in the one label.
-        label: byLabel ? f.label || f.name : f.label && f.label !== f.name ? `${f.label} (${f.name})` : f.name,
-      })),
-    [fields, byLabel],
-  );
+  // In a filter `id` reads the same on every object, also on one that declares
+  // it. With no fields to list, the key is typed.
+  const idLabel = t('engine.inspector.fieldMap.recordId', locale);
+  const keyOptions = React.useMemo(() => {
+    const served = fields.map((f) => ({ value: f.name, label: f.label || f.name, typedOnly: f.name === 'id' }));
+    if (!offersId || fields.length === 0) return served;
+    return [{ value: 'id', label: idLabel }, ...served.filter((o) => o.value !== 'id')];
+  }, [fields, offersId, idLabel]);
+  const choicesOf = (key: string): ValueChoices | undefined => {
+    const field = fields.find((f) => f.name === key);
+    const options = choiceOptionsOf(field);
+    return options && field?.type ? { options, multiple: isMultiValueField({ type: field.type, multiple: field.multiple }) } : undefined;
+  };
   return (
     <FlowKeyValueField
       {...kv}
+      keyLabel={t('engine.inspector.fieldMap.field', locale)}
+      unsavedMessages={{
+        missingKey: t('engine.inspector.fieldMap.missingField', locale),
+        duplicateKey: t('engine.inspector.fieldMap.duplicateField', locale),
+      }}
+      choicesOf={picksOptions ? choicesOf : undefined}
       keyOptions={keyOptions}
-      keysByLabel={byLabel}
       keyHint={
         objectName
           ? tFormat('engine.inspector.reference.fieldsOf', locale, { object: objectLabel })
@@ -725,7 +761,18 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
       ? findUnknownRefs(value, scopeRole, scopeRoots(scopeGroups.flatMap((g) => g.refs)))
       : [];
 
+  // objectstack#43487 — the start condition's path in the body the page's
+  // served verdict judged. The condition builder shows the refusal itself; the
+  // plain input, drawn where the trigger binds no record, has it shown below.
+  const steps = context?.draft.nodes;
+  const startIndex =
+    field.id === 'condition' && context?.node?.type === 'start' && Array.isArray(steps) ? steps.indexOf(context.node) : -1;
+  const conditionVerdictPath = startIndex >= 0 ? `nodes.${startIndex}.${field.path.join('.')}` : undefined;
+  const conditionHeld = useServerHoldAt(conditionVerdictPath, conditionVerdictPath ? expressionSource(value) : '');
+  const conditionRefusals = asConditionBuilder ? [] : conditionHeld;
+
   const secretId = React.useId();
+  const variableNameId = React.useId();
   const control = (() => {
     if (valueSlot) {
       return (
@@ -757,6 +804,9 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
           // objectui#11789 — one verdict: the scope note this field renders
           // below replaces the raw editor's "Valid CEL", never sits under it.
           scopeIssue={unknownRefs.length > 0}
+          // objectstack#43487 — the start condition the publish refused: the
+          // builder shows the server's sentence in place of "Valid CEL".
+          verdictPath={conditionVerdictPath}
           // A subject reads by its field label, its CEL spelling beside it
           // (`ux-conventions.labels-over-machine-names`).
           labelSubjects
@@ -822,13 +872,15 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
           // as refused, and the declared keys no sibling field types are
           // suggested in the key cell.
           ...(field.acceptedKeys ? acceptedKeyProps(field.acceptedKeys, field.omitKeys, locale) : {}),
+          // objectstack#43647 — an assignment's keys are the variables it sets.
+          keysNameVariables: context?.node?.type === 'assignment' && field.path.join('.') === 'config.assignments',
         };
         // objectui#11788 — a record node's field-value map: its keys are fields
         // of the node's own target object, so the key cell lists them. The
         // value cell is untouched.
         const fieldMap = fieldValueMapObject(context?.node, field.path);
         if (fieldMap === null) return <FlowKeyValueField {...kv} />;
-        const map = <FieldValueMapField {...kv} objectName={fieldMap.objectName} byLabel={fieldMap.byLabel} locale={locale} />;
+        const map = <FieldValueMapField {...kv} {...fieldMap} locale={locale} />;
         // objectstack#27834 — the update's target: the record that started the flow.
         return isTriggeringRecordSite(context?.node, field.path, fieldMap.objectName, triggerScope) ? (
           <div className="space-y-2">
@@ -1103,7 +1155,31 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
         );
       case 'expression':
       case 'text':
-      default:
+      default: {
+        // objectstack#43647 — a key that names a variable takes a name, not a text.
+        if (field.kind === 'text' && isFlowVariableNameField(field.path)) {
+          const name = value != null ? String(value) : '';
+          return (
+            <div className="space-y-1">
+              <Label htmlFor={variableNameId} className="text-xs text-muted-foreground">
+                {field.label}
+                {required && <RequiredMarker />}
+              </Label>
+              <FlowVariableNameInput
+                dotted
+                id={variableNameId}
+                aria-describedby={`${variableNameId}-note`}
+                aria-required={required ? true : undefined}
+                value={name}
+                onValueChange={(v) => onCommit(v)}
+                placeholder={field.placeholder}
+                disabled={disabled}
+                className="h-8 font-mono text-xs"
+              />
+              <FlowVariableNameNote dotted id={`${variableNameId}-note`} name={name} locale={locale} />
+            </div>
+          );
+        }
         return (
           <div className="space-y-1">
             <Label className="text-xs text-muted-foreground">
@@ -1122,6 +1198,7 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
             />
           </div>
         );
+      }
     }
   })();
 
@@ -1180,11 +1257,17 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
           {field.unsetNotice}
         </p>
       )}
-      {exprIssue && (
+      {/* As on a connection: a refusal that already quotes the check is not drawn twice. */}
+      {exprIssue && !conditionHeld.some((e) => e.message.includes(exprIssue.served ?? exprIssue.message)) && (
         <p className="text-[11px] leading-snug text-destructive" role="alert">
           {exprIssue.message}
         </p>
       )}
+      {conditionRefusals.map((e, i) => (
+        <p key={i} className="text-2xs leading-snug text-destructive" role="alert" data-testid="flow-condition-server-error">
+          {e.message}
+        </p>
+      ))}
       {!exprIssue && unknownRefs.length > 0 && (
         <p className="text-[11px] leading-snug text-amber-600 dark:text-amber-400" role="note">
           {describeUnknownRefs(unknownRefs, locale)}

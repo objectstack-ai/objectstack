@@ -80,6 +80,14 @@ export async function judgeAmbiguousDraftHolders(
     return { kind: 'none' };
 }
 
+/**
+ * [#43283] Whether `packageId` counts as a holder of `(type, name)` for the
+ * draft reads, by the rule above: a disabled package does not.
+ */
+export function holdsDraft(host: Pick<ProtocolHost, 'engine'>, type: string, name: string, packageId: string): boolean {
+    return draftHoldersOf(host, type, name, [packageId]).length > 0;
+}
+
 /** The packages among `bound` that hold a draft of `(type, name)`; the module docblock has the rule. */
 function draftHoldersOf(host: Pick<ProtocolHost, 'engine'>, type: string, name: string, bound: readonly string[]): string[] {
     if (type === 'package') return [...bound];

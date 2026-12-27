@@ -382,3 +382,92 @@ describe('a waiting run says which flow body it resumes on (suspendedRunFlow)', 
         expect(await second.engine.suspendedRunFlow(runId), 'its node is gone').toBeUndefined();
     });
 });
+
+describe('[#43126] the bodies many waiting runs resume on, read together', () => {
+    const v = (n: number, holdId?: string) => taggedFlow('expense', { tag: `v${n}`, version: n, ...(holdId ? { holdId } : {}) });
+
+    /** Runs parked on v1, v1 and v2 of `expense` and on `travel`, then a new lifetime armed with v3 and an empty body cache. */
+    async function restarted(store: SuspendedRunStore) {
+        const first = engineOver(store);
+        first.engine.registerFlow('travel', taggedFlow('travel', { tag: 't1' }) as never);
+        first.engine.registerFlow('expense', v(1) as never);
+        const onV1 = [await park(first.engine, 'expense'), await park(first.engine, 'expense')];
+        first.engine.registerFlow('expense', v(2) as never);
+        const onV2 = await park(first.engine, 'expense');
+        const travel = await park(first.engine, 'travel');
+
+        const second = engineOver(store);
+        second.engine.registerFlow('expense', v(3) as never);
+        const stored = new Map([v(1), v(2)].map((body) => [hashSpec(body, 'flow'), body]));
+        const history = vi.fn<FlowHistorySource>(async (_name, checksum) => stored.get(checksum) ?? null);
+        second.engine.setFlowHistorySource(history);
+        return { engine: second.engine, history, onV1, onV2, travel };
+    }
+
+    it('each run is answered as it is alone, the runs in one store read and each version read once', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const { engine, history, onV1, onV2, travel } = await restarted(store);
+        const load = vi.spyOn(store, 'load');
+        const loadMany = vi.spyOn(store, 'loadMany');
+
+        const read = await engine.suspendedRunFlows([...onV1, onV2, travel, 'run_unknown', onV2]);
+        expect([load.mock.calls.length, loadMany.mock.calls.length]).toEqual([0, 1]);
+        expect(history.mock.calls.map(([, checksum]) => checksum).sort())
+            .toEqual([hashSpec(v(1), 'flow'), hashSpec(v(2), 'flow')].sort());
+
+        expect([...read.keys()].sort(), 'an id no run waits under has no entry').toEqual([...onV1, onV2, travel].sort());
+        for (const runId of read.keys()) {
+            expect(read.get(runId), runId).toEqual({
+                flowName: (await engine.suspensionOf(runId))?.flowName,
+                flow: await engine.suspendedRunFlow(runId),
+            });
+        }
+        expect(read.get(travel), 'its flow is not registered: it waits, and can never resume').toEqual({ flowName: 'travel', flow: undefined });
+    });
+
+    it('a version that cannot be read is told on its own runs, and the others are answered', async () => {
+        const { engine, history, onV1, onV2 } = await restarted(new InMemorySuspendedRunStore());
+        const down = new Error('history down');
+        history.mockImplementation(async (_name, checksum) => {
+            if (checksum === hashSpec(v(1), 'flow')) throw down;
+            return v(2);
+        });
+        const read = await engine.suspendedRunFlows([...onV1, onV2]);
+        for (const runId of onV1) {
+            expect(read.get(runId)).toMatchObject({ flowName: 'expense', error: { message: expect.stringContaining('history down') } });
+            await expect(engine.suspendedRunFlow(runId)).rejects.toThrow('history down');
+        }
+        expect(read.get(onV2)).toEqual({ flowName: 'expense', flow: await engine.suspendedRunFlow(onV2) });
+    });
+
+    it('a store that cannot be read rejects the whole read', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const { engine, onV2 } = await restarted(store);
+        vi.spyOn(store, 'loadMany').mockRejectedValue(new Error('store down'));
+        await expect(engine.suspendedRunFlows([onV2])).rejects.toThrow('store down');
+    });
+
+    it('a store without the batch read is asked run by run, and answers the same', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const { engine, onV1, onV2 } = await restarted(store);
+        const whole = await engine.suspendedRunFlows([...onV1, onV2]);
+        Object.defineProperty(store, 'loadMany', { value: undefined });
+        const load = vi.spyOn(store, 'load');
+        expect(await engine.suspendedRunFlows([...onV1, onV2])).toEqual(whole);
+        expect(load).toHaveBeenCalledTimes(3);
+    });
+
+    it('no ids, no read; an engine with no store answers the runs it holds', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const { engine } = await restarted(store);
+        const loadMany = vi.spyOn(store, 'loadMany');
+        expect((await engine.suspendedRunFlows([])).size).toBe(0);
+        expect(loadMany).not.toHaveBeenCalled();
+
+        const held = engineOver(undefined as never);
+        held.engine.registerFlow('expense', v(1) as never);
+        const runId = await park(held.engine, 'expense');
+        expect(await held.engine.suspendedRunFlows([runId, 'run_unknown']))
+            .toEqual(new Map([[runId, { flowName: 'expense', flow: await held.engine.getFlow('expense') }]]));
+    });
+});

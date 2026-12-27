@@ -10,9 +10,9 @@
  * An action body runs in the QuickJS sandbox with exactly the capabilities its
  * `body.capabilities` grants (`HookBodyCapability`, `@objectstack/spec/data`).
  * The sandbox installs the write leaves of `ctx.api.object(name)` —
- * `insert`, `update`, `updateById`, `delete`, `updateMany`, `deleteMany`,
- * `upsert` — behind
- * the `api.write` token (`installCtx`, `packages/runtime/src/sandbox/
+ * `insert`, `update`, `updateById`, `updateEach` and `delete`, and three names
+ * it refuses at every call ({@link SANDBOX_API_WRITE_METHODS}) — behind the
+ * `api.write` token (`installCtx`, `packages/runtime/src/sandbox/
  * quickjs-runner.ts`), and a call the body was not granted throws at the call
  * site: the action answers `403 INSUFFICIENT_PRIVILEGES` on every click that
  * reaches it, and nothing is written. Until this rule nothing at authoring time
@@ -89,6 +89,11 @@
  * reading under which the body works is that the call is never reached, and a
  * write the author wrote and never runs is no reason to publish it.
  *
+ * One finding is a `warning`: a `find` / `findOne` that holds its records
+ * (`lockRows: true`) without `api.write`. The sandbox refuses it like the
+ * others, but this rule reads the option anywhere in the body and does not
+ * trace it to the read's argument ({@link bodyHoldsRecords}).
+ *
  * ## Every gate, on action and hook bodies (#37815)
  *
  * `installCtx` gates more than the writes, and a hook body runs in the same
@@ -144,6 +149,7 @@
 
 import { collectActionBodies } from './validate-action-body-writes.js';
 import { recordsOf } from './object-graph.js';
+import { subjectCollection } from './subject-reads.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -153,11 +159,18 @@ export const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED = 'action-body-write-capabi
  * The write leaves the sandbox installs on `ctx.api.object(name)` behind
  * `api.write` — `WRITE` in `installCtx`. Pinned equal to the runner's list by
  * this rule's test.
+ *
+ * What is gated, not what works: `updateMany`, `deleteMany` and `upsert` are
+ * installed only to answer with the form that does, and a body that calls one is
+ * refused whatever it is granted (`body-unrunnable-write`,
+ * `validate-body-unrunnable-writes.ts`). They stay listed because the sandbox
+ * asks for the token first, so a body without it is told of both.
  */
 export const SANDBOX_API_WRITE_METHODS: readonly string[] = [
   'insert',
   'update',
   'updateById',
+  'updateEach',
   'delete',
   'updateMany',
   'deleteMany',
@@ -165,7 +178,7 @@ export const SANDBOX_API_WRITE_METHODS: readonly string[] = [
 ];
 
 export interface ActionBodyCapabilityFinding {
-  severity: 'error';
+  severity: 'error' | 'warning';
   rule: string;
   where: string;
   path: string;
@@ -585,12 +598,12 @@ function calledWithArgument(masked: string, receivers: readonly string[]): boole
 
 /**
  * The write methods a body calls through `ctx.api` (see the header for the
- * three shapes), in first-seen order.
+ * three shapes), in first-seen order: the gated ones, or `methods`.
  */
-export function bodyApiWriteCalls(source: string): string[] {
+export function bodyApiWriteCalls(source: string, methods: readonly string[] = SANDBOX_API_WRITE_METHODS): string[] {
   if (!/\bapi\b/.test(source)) return [];
   const masked = maskBodySource(source);
-  return objectLeafCalls(masked, memberReceivers(masked, 'api'), SANDBOX_API_WRITE_METHODS);
+  return objectLeafCalls(masked, memberReceivers(masked, 'api'), methods);
 }
 
 /** The gated calls of one token that a body makes, spelled the way a message names them. */
@@ -630,6 +643,33 @@ export function bodyGatedCalls(source: string, kind: BodyKind): GatedCalls[] {
   return [...byToken].map(([token, calls]) => ({ token, calls }));
 }
 
+/**
+ * Does a body ask a read to hold its records: a `find` / `findOne` on
+ * `ctx.api.object(…)`, and `lockRows` spelled `true` or in shorthand somewhere
+ * in the code? The sandbox asks for `api.write` on that read beside `api.read`.
+ */
+export function bodyHoldsRecords(source: string): boolean {
+  if (!/\blockRows\b/.test(source)) return false;
+  const masked = maskBodySource(source);
+  // A quoted key is blanked with the strings, so it is not found.
+  return /(?<![\w$.])lockRows\s*(?::\s*true(?![\w$])|[,}])/.test(masked)
+    && objectLeafCalls(masked, memberReceivers(masked, 'api'), ['find', 'findOne']).length > 0;
+}
+
+/** The finding of {@link bodyHoldsRecords} for a body not granted `api.write`. */
+function heldReadFinding(kind: BodyKind, name: string, path: string): ActionBodyCapabilityFinding {
+  return {
+    severity: 'warning',
+    rule: kind === 'action' ? ACTION_BODY_WRITE_CAPABILITY_UNDECLARED : HOOK_BODY_CAPABILITY_UNDECLARED,
+    where: `${kind} "${name}" › body`,
+    path,
+    message:
+      "body reads records with lockRows but its capabilities do not grant 'api.write'. A held record makes every other "
+      + `writer of it wait, ${refusalClause('api.read', kind)}`,
+    hint: `Add 'api.write' to the ${kind}'s body.capabilities, or read without lockRows.`,
+  };
+}
+
 function isRecord(v: unknown): v is AnyRec {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
@@ -651,6 +691,9 @@ export function validateActionBodyCapabilities(stack: AnyRec): ActionBodyCapabil
   const findings: ActionBodyCapabilityFinding[] = [];
   if (!stack || typeof stack !== 'object') return findings;
   for (const site of collectActionBodies(stack)) {
+    if (!site.capabilities.includes('api.write') && bodyHoldsRecords(site.source)) {
+      findings.push(heldReadFinding('action', site.name, site.path.replace(/\.source$/, '.capabilities')));
+    }
     for (const { token, calls } of bodyGatedCalls(site.source, 'action')) {
       if (site.capabilities.includes(token)) continue;
       const path = site.path.replace(/\.source$/, '.capabilities');
@@ -679,13 +722,16 @@ export function validateActionBodyCapabilities(stack: AnyRec): ActionBodyCapabil
       });
     }
   }
-  recordsOf(stack.hooks).forEach((hook, index) => {
+  recordsOf(subjectCollection(stack, 'hooks')).forEach((hook, index) => {
     const body = hook.body;
     if (!isRecord(body) || body.language !== 'js') return;
     const source = body.source;
     if (typeof source !== 'string' || source.trim() === '') return;
     const granted: readonly unknown[] = Array.isArray(body.capabilities) ? body.capabilities : [];
     const name = typeof hook.name === 'string' && hook.name ? hook.name : `#${index}`;
+    if (!granted.includes('api.write') && bodyHoldsRecords(source)) {
+      findings.push(heldReadFinding('hook', name, `hooks[${index}].body.capabilities`));
+    }
     for (const { token, calls } of bodyGatedCalls(source, 'hook')) {
       if (granted.includes(token)) continue;
       const listed = calls.join(', ');

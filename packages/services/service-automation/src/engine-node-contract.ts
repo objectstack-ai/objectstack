@@ -90,6 +90,46 @@ export interface NodeExecutor {
      *   handle the executor itself returned at suspend time.
      */
     onSuspensionReleased?(release: SuspensionRelease): Promise<void> | void;
+
+    /**
+     * Asked before a run goes on from a pause, whatever kind of pause and
+     * whichever door resumes it, where a step of this type was passed: by the
+     * run itself, by a run above it, or by a run it called, on the same record
+     * ({@link PassedStep}). Nothing is asked for any other run
+     * (`./resume-judges.ts`).
+     *
+     * The pause is not consumed yet. Answer `undefined` and the run goes on.
+     * An executor that ended the run ({@link AutomationEngine.cancelRun})
+     * answers why: the resume is refused `RUN_NOT_FOUND` with that reason, and
+     * no edge is followed. The engine takes that on the executor's word: a run
+     * it answers for and did not end stays parked, and is asked about again at
+     * its next resume. A throw refuses the resume `STORE_UNAVAILABLE`: the
+     * run stays parked, and the same resume can be made again. So does a resume
+     * while plugins may still register node types, where the run, or a run that
+     * waits for it, passed a step of a type that none has registered yet.
+     */
+    judgeResume?(resuming: ResumingRun): Promise<{ ended: string } | undefined>;
+}
+
+/** A step of a judging type ({@link NodeExecutor.judgeResume}) that was passed, and the record it was passed on. */
+export interface PassedStep {
+    type: string;
+    /** The run that passed it. */
+    runId: string;
+    object: string | null;
+    recordId: string | null;
+}
+
+/** A run about to go on from its pause, as {@link NodeExecutor.judgeResume} is asked about it. */
+export interface ResumingRun {
+    runId: string;
+    /** The node it is parked at, and its type. */
+    nodeId: string;
+    nodeType: string;
+    /** The context its next segment runs on. */
+    context: AutomationContext;
+    /** The passed steps of the asked type. Not empty. */
+    passed: readonly PassedStep[];
 }
 
 /** How a suspension ended — see {@link SuspensionRelease}. */

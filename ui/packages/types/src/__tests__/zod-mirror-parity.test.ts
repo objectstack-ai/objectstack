@@ -154,7 +154,17 @@
  *     a delta to this number; count the registry. Nothing asserts it against a written
  *     one, so this line is prose and can rot; the pin that cannot is the one
  *     comparing the two halves to each other.
- *   - **51 entries** in `KnownDrift`, **91 keys** across them — 51 / 92 until
+ *   - **51 entries** in `KnownDrift`, **94 keys** across them — 51 / 93 until
+ *     objectstack#40588 declared `DataTableSchema.isRowDeletable`, the host's
+ *     per-row Delete verdict, as a runtime slot refused by name on the mirror,
+ *     so it JOINED the same `data-display.zod.ts#DataTableSchema` entry beside
+ *     `isRowEditable`: the key total rose by one and the entry count did not
+ *     move; 51 / 92 until
+ *     objectstack#43834 declared `DataTableSchema.onColumnFilter`, a runtime
+ *     slot beside `onColumnHide`; 51 / 91 until
+ *     objectstack#43830 declared `TableColumn.cellValue`, a runtime slot beside
+ *     `cell` in the `data-display.zod.ts#TableColumnSchema` entry: the key count
+ *     moved, the entry count did not; 51 / 92 until
  *     objectstack#35827 retired `DataTableSchema.onBatchSave` with the staged
  *     edit model: its TS face is `never` now and its mirror arm refuses it as
  *     retired, so it LEFT the `data-display.zod.ts#DataTableSchema` entry: the
@@ -1008,7 +1018,7 @@ import { CloudWorkspaceTimezoneNoticeSchema } from '../zod/cloud.zod.js';
 import { McpAuthorizedAssistantsSchema } from '../zod/mcp-authorized-assistants.zod.js';
 import { AuthAuthorizedAssistantsSchema } from '../zod/auth-authorized-assistants.zod.js';
 import { SecurityEffectiveAccessSchema } from '../zod/security-effective-access.zod.js';
-import { AvatarStackBlockSchema, ChecklistBlockItemSchema, ChecklistBlockSchema, HeroBlockSchema, ProductBlockAvatarSchema, RowTableBlockSchema, RowTableColumnSchema, RowTableRowActionParamSchema, RowTableRowActionSchema, RowTableSecondaryPartSchema, StatBlockSchema, TileGridBlockAddTileSchema, TileGridBlockItemSchema, TileGridBlockSchema, UsageBarBlockSchema } from '../zod/product-blocks.zod.js';
+import { AvatarStackBlockSchema, ChecklistBlockItemSchema, ChecklistBlockSchema, HeroBlockSchema, ProductBlockAvatarSchema, RowTableBlockSchema, RowTableColumnSchema, RowTableObjectRowActionSchema, RowTableRequestRowActionSchema, RowTableRowActionParamSchema, RowTableSecondaryPartSchema, StatBlockSchema, TileGridBlockAddTileSchema, TileGridBlockItemSchema, TileGridBlockSchema, UsageBarBlockSchema } from '../zod/product-blocks.zod.js';
 import { RecordApprovalDecisionBlockSchema } from '../zod/record-approval-decision.zod.js';
 import { RecordApprovalsBlockSchema, RecordAttachmentsBlockSchema } from '../zod/record-panels.zod.js';
 import { CalendarEventSchema, CalendarViewSchema, CarouselItemSchema, CarouselSchema, ChatbotSchema, ChatbotEnhancedSchema, ChatbotFloatingSchema, ChatMessageSchema, ChatMessageSourceSchema, ChatToolInvocationSchema, DashboardComponentSchema, DashboardConfigSchema, DashboardWidgetConfigSchema, DashboardWidgetLayoutSchema, DashboardWidgetSchema, FilterBuilderSchema, FilterFieldSchema, KanbanCardSchema, KanbanColumnSchema, CardTemplateSchema, FilterGroupSchema } from '../zod/complex.zod.js';
@@ -1031,7 +1041,7 @@ import type { CloudWorkspaceTimezoneNoticeSchema as Ts_CloudWorkspaceTimezoneNot
 import type { McpAuthorizedAssistantsSchema as Ts_McpAuthorizedAssistantsSchema } from '../mcp-authorized-assistants';
 import type { AuthAuthorizedAssistantsSchema as Ts_AuthAuthorizedAssistantsSchema } from '../auth-authorized-assistants';
 import type { SecurityEffectiveAccessSchema as Ts_SecurityEffectiveAccessSchema } from '../security-effective-access';
-import type { AvatarStackBlockSchema as Ts_AvatarStackBlockSchema, ProductBlockAvatar as Ts_ProductBlockAvatar, ChecklistBlockItem as Ts_ChecklistBlockItem, ChecklistBlockSchema as Ts_ChecklistBlockSchema, HeroBlockSchema as Ts_HeroBlockSchema, RowTableBlockSchema as Ts_RowTableBlockSchema, RowTableColumn as Ts_RowTableColumn, RowTableRowAction as Ts_RowTableRowAction, RowTableRowActionParam as Ts_RowTableRowActionParam, RowTableSecondaryPart as Ts_RowTableSecondaryPart, StatBlockSchema as Ts_StatBlockSchema, TileGridBlockAddTile as Ts_TileGridBlockAddTile, TileGridBlockItem as Ts_TileGridBlockItem, TileGridBlockSchema as Ts_TileGridBlockSchema, UsageBarBlockSchema as Ts_UsageBarBlockSchema } from '../product-blocks';
+import type { AvatarStackBlockSchema as Ts_AvatarStackBlockSchema, ProductBlockAvatar as Ts_ProductBlockAvatar, ChecklistBlockItem as Ts_ChecklistBlockItem, ChecklistBlockSchema as Ts_ChecklistBlockSchema, HeroBlockSchema as Ts_HeroBlockSchema, RowTableBlockSchema as Ts_RowTableBlockSchema, RowTableColumn as Ts_RowTableColumn, RowTableObjectRowAction as Ts_RowTableObjectRowAction, RowTableRequestRowAction as Ts_RowTableRequestRowAction, RowTableRowActionParam as Ts_RowTableRowActionParam, RowTableSecondaryPart as Ts_RowTableSecondaryPart, StatBlockSchema as Ts_StatBlockSchema, TileGridBlockAddTile as Ts_TileGridBlockAddTile, TileGridBlockItem as Ts_TileGridBlockItem, TileGridBlockSchema as Ts_TileGridBlockSchema, UsageBarBlockSchema as Ts_UsageBarBlockSchema } from '../product-blocks';
 import type { RecordApprovalDecisionBlockSchema as Ts_RecordApprovalDecisionBlockSchema } from '../record-approval-decision';
 import type { RecordApprovalsBlockSchema as Ts_RecordApprovalsBlockSchema, RecordAttachmentsBlockSchema as Ts_RecordAttachmentsBlockSchema } from '../record-panels';
 import type { CalendarEvent as Ts_CalendarEvent, CalendarViewSchema as Ts_CalendarViewSchema, CarouselItem as Ts_CarouselItem, CarouselSchema as Ts_CarouselSchema, ChatbotSchema as Ts_ChatbotSchema, ChatbotEnhancedSchema as Ts_ChatbotEnhancedSchema, ChatbotFloatingSchema as Ts_ChatbotFloatingSchema, ChatMessage as Ts_ChatMessage, ChatMessageSource as Ts_ChatMessageSource, ChatToolInvocation as Ts_ChatToolInvocation, DashboardComponentSchema as Ts_DashboardComponentSchema, DashboardWidgetLayout as Ts_DashboardWidgetLayout, DashboardWidgetSchema as Ts_DashboardWidgetSchema, FilterBuilderSchema as Ts_FilterBuilderSchema, FilterField as Ts_FilterField, KanbanCard as Ts_KanbanCard, KanbanColumn as Ts_KanbanColumn, CardTemplate as Ts_CardTemplate } from '../complex';
@@ -1892,7 +1902,8 @@ const MIRRORS = {
   'product-blocks.zod.ts#AvatarStackBlockSchema': AvatarStackBlockSchema,
   'product-blocks.zod.ts#ProductBlockAvatarSchema': ProductBlockAvatarSchema,
   'product-blocks.zod.ts#RowTableColumnSchema': RowTableColumnSchema,
-  'product-blocks.zod.ts#RowTableRowActionSchema': RowTableRowActionSchema,
+  'product-blocks.zod.ts#RowTableRequestRowActionSchema': RowTableRequestRowActionSchema,
+  'product-blocks.zod.ts#RowTableObjectRowActionSchema': RowTableObjectRowActionSchema,
   'product-blocks.zod.ts#RowTableRowActionParamSchema': RowTableRowActionParamSchema,
   'product-blocks.zod.ts#RowTableSecondaryPartSchema': RowTableSecondaryPartSchema,
   'product-blocks.zod.ts#StatBlockSchema': StatBlockSchema,
@@ -2108,7 +2119,8 @@ interface Declared {
   'product-blocks.zod.ts#AvatarStackBlockSchema': Ts_AvatarStackBlockSchema;
   'product-blocks.zod.ts#ProductBlockAvatarSchema': Ts_ProductBlockAvatar;
   'product-blocks.zod.ts#RowTableColumnSchema': Ts_RowTableColumn;
-  'product-blocks.zod.ts#RowTableRowActionSchema': Ts_RowTableRowAction;
+  'product-blocks.zod.ts#RowTableRequestRowActionSchema': Ts_RowTableRequestRowAction;
+  'product-blocks.zod.ts#RowTableObjectRowActionSchema': Ts_RowTableObjectRowAction;
   'product-blocks.zod.ts#RowTableRowActionParamSchema': Ts_RowTableRowActionParam;
   'product-blocks.zod.ts#RowTableSecondaryPartSchema': Ts_RowTableSecondaryPart;
   'product-blocks.zod.ts#StatBlockSchema': Ts_StatBlockSchema;
@@ -2554,6 +2566,10 @@ interface KnownDrift {
     // shape: `data-table` reads `schema.isRowEditable` and calls it per row;
     // `ObjectGrid` supplies it from the record-grained write verdict.
     | 'isRowEditable'
+    // ADR-0148 D2 — `isRowDeletable` is a RUNTIME SLOT of the same shape:
+    // `data-table` calls it per row; `RelatedList` supplies it for a caller who
+    // may delete only the rows they own.
+    | 'isRowDeletable'
     // objectstack#28434 — `renderRowContextMenu` is a RUNTIME SLOT of the same
     // shape: `data-table` calls it with the row when its context menu opens;
     // `ObjectGrid` supplies the items.
@@ -2570,9 +2586,14 @@ interface KnownDrift {
     // objectstack#35955 — `onColumnHide` is a RUNTIME SLOT in the objectui#6124
     // shape: `data-table` calls it with the column's key when the column menu's
     // "Hide column" is picked; `ObjectGrid` forwards its host's handler.
-    | 'onColumnHide';
-  /** RUNTIME SLOT (objectui#7759 group E, the objectui#6124 shape): `data-table`, `ObjectGrid` and `VirtualGrid` call `col.cell(value, row)`. */
-  'data-display.zod.ts#TableColumnSchema': 'cell';
+    | 'onColumnHide'
+    // objectstack#43834: the same menu's "Filter by this column", the same shape.
+    | 'onColumnFilter';
+  /**
+   * RUNTIME SLOT (objectui#7759 group E, the objectui#6124 shape): `data-table`, `ObjectGrid` and `VirtualGrid` call `col.cell(value, row)`.
+   * `cellValue` is one too: `data-table` calls `col.cellValue(row)`; `ObjectGrid` supplies it.
+   */
+  'data-display.zod.ts#TableColumnSchema': 'cell' | 'cellValue';
   /**
    * RUNTIME SLOT (objectui#6124), arrived with objectui#7804's `TreeViewSchema`
    * slice — a NEW entry here, not growth on an existing one, because
@@ -4999,6 +5020,8 @@ const EXCLUSIONS: Readonly<Record<string, string>> = {
   'ai.zod.ts#NLQueryResultSchema': 'a RETIRED `z.never()` tombstone (objectstack#25921) — accepts nothing; its TS twin is `never`',
   'ai.zod.ts#NLQuerySchema': 'a RETIRED `z.never()` tombstone (objectstack#25921) — accepts nothing; its TS twin is `never`',
   'ai.zod.ts#AIComponentSchema': 'a RETIRED `z.never()` tombstone (objectstack#25921) — it was the union over the three arms; `AnyComponentSchema` lists their refusal arms instead',
+  'product-blocks.zod.ts#RowTableRowActionSchema':
+    'Discriminated union of the two registered row-action pairs (`RowTableRequestRowActionSchema`, `RowTableObjectRowActionSchema`); it declares no key of its own.',
   'product-blocks.zod.ts#ProductBlockComponentSchema':
     "a union OVER the mirrors (objectui#12197), not an object of its own — its members are checked individually above",
   // objectui#10872 — the ADR-0080 public-block arms. Each is `BaseSchema` plus a
@@ -5450,7 +5473,8 @@ const SPEC_DERIVED_PAIRS: readonly string[] = [
   'product-blocks.zod.ts#HeroBlockSchema',
   'product-blocks.zod.ts#RowTableBlockSchema',
   'product-blocks.zod.ts#RowTableColumnSchema',
-  'product-blocks.zod.ts#RowTableRowActionSchema',
+  'product-blocks.zod.ts#RowTableRequestRowActionSchema',
+  'product-blocks.zod.ts#RowTableObjectRowActionSchema',
   'product-blocks.zod.ts#RowTableRowActionParamSchema',
   'product-blocks.zod.ts#RowTableSecondaryPartSchema',
   'product-blocks.zod.ts#AvatarStackBlockSchema',
@@ -5480,7 +5504,7 @@ const ZOD_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'zod');
  * MINUEND under it had moved. Nothing failed on any of those days, because nothing
  * compared the registry to a number. objectui#7433 is that absence, not the digits.
  */
-const EXPECTED_MIRROR_PAIRS = 208;
+const EXPECTED_MIRROR_PAIRS = 209;
 
 /**
  * A ledger this file can size from its own AST. `WiderThanDeclared` joined at

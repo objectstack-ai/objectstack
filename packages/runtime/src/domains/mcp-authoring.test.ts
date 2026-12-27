@@ -30,6 +30,7 @@ import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ObjectAccess } from '@objectstack/spec/contracts';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
@@ -42,6 +43,7 @@ import {
 // The `/mcp` domain reaches the dispatcher, which loads this package lazily;
 // paid here, during collection, never inside a clocked case.
 import { MetadataManager } from '@objectstack/metadata';
+import { translateMetaList } from '@objectstack/rest';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { DEFAULT_METADATA_TYPE_REGISTRY, getMetadataCreateSeed, getMetadataTypeSchema, MetadataProtectionFields, SEMVER_2_0_0_VERSION_PATTERN } from '@objectstack/spec/kernel';
 import { z } from 'zod';
@@ -57,6 +59,7 @@ import {
   type OpenAuthoringInjection,
   type OpenAuthoringProtocol,
   type OpenAuthoringReadGateSources,
+  type OpenAuthoringWriter,
 } from './mcp-authoring.js';
 import { createInProcessAuthoringRegistry } from '../in-process-authoring.js';
 // [ADR-0161 K8, note on item 12] The platform's service, read as not enabled, for the draft save's held refusal.
@@ -284,6 +287,12 @@ const AUTHOR_READ_GATE: OpenAuthoringReadGateSources = (protocol) => ({
   listMetaItems: (type) => protocol.getMetaItems?.({ type }),
   serviceProbe: () => null,
   navPruneLogged: new Set<string>(),
+});
+
+/** The author as a reader of packages too: `studio.access` is what `GET /packages` asks. */
+const PACKAGE_READER_GATE: OpenAuthoringReadGateSources = (protocol) => ({
+  ...AUTHOR_READ_GATE(protocol),
+  resolveCaller: async () => ({ userId: 'u1', systemPermissions: [...ADMIN, 'studio.access'], mayWriteItem: true }),
 });
 
 async function call(authoring: OpenAuthoringInjection, toolName: string, input: unknown, context: any = CONTEXT) {
@@ -635,6 +644,16 @@ describe('the read tools withhold what every /meta door withholds from this huma
     expect(listed.body.items.map((i: any) => i.name)).toEqual(['crm_intro']);
   });
 
+  it('[#45077] a refused manual is worded in the language of the request, which the human\'s grants do not carry', async () => {
+    const ec = await oauthEnvelope(['metadata:write'], ADMIN);
+    const refusedIn = async (locale: string | undefined) => {
+      const { authoring } = await serve({ ...ec, locale }, { store: STORE });
+      return (await call(authoring!, 'get_metadata_item', { type: 'doc', name: 'crm_admin_runbook' })).body.error;
+    };
+    expect(await refusedIn('zh-CN')).toMatchObject({ code: 'PERMISSION_DENIED', status: 403, message: '只有拥有指定权限集的人才能阅读这份文档，您没有该权限集。' });
+    expect(await refusedIn(undefined)).toMatchObject({ code: 'PERMISSION_DENIED', status: 403, message: 'This documentation is limited to holders of a permission set you do not have' });
+  });
+
   it('a plural spelling is folded at the door: `dashboards` and `docs` are refused on the item read and left out of the list', async () => {
     const authoring = await author();
     for (const [type, name, secret] of [
@@ -760,6 +779,22 @@ describe('[#35761] list_metadata_items with contract: true answers the type\'s c
     });
     const whole = await call(authoring, 'list_metadata_items', { type: 'flow', contract: true, contractPath: '' });
     expect(whole.body.contract).toEqual({ form: 'full', path: '', schema: FLOW_SCHEMA });
+  });
+
+  it('a drilled part is answered alone: no item listing is sent, and none is read', async () => {
+    const { authoring, calls } = await withEntries();
+    calls.length = 0;
+    const drilled = await call(authoring, 'list_metadata_items', { type: 'flow', contract: true, contractPath: '/properties/name' });
+    expect(drilled.isError).toBe(false);
+    expect(drilled.body).toEqual({ type: 'flow', contract: { form: 'full', path: '/properties/name', schema: { type: 'string' } } });
+    expect(calls.map((c) => (c as [string])[0])).not.toContain('getMetaItems');
+  });
+
+  it('an answer is written without indentation', async () => {
+    const { authoring } = await withEntries();
+    const read = await authoring.registry.execute({ toolCallId: 't', toolName: 'list_metadata_items', input: { type: 'flow', contract: true } }, CONTEXT);
+    const text = read.output.value;
+    expect(text).toBe(JSON.stringify(JSON.parse(text)));
   });
 
   it('contractPath is refused without contract: true, as a non-pointer, and on a type with no schema, before any listing is read', async () => {
@@ -1826,7 +1861,7 @@ describe('list_metadata_items type package: each row names the package by its ma
 
   async function authorOn(protocol: OpenAuthoringProtocol): Promise<OpenAuthoringInjection> {
     return {
-      registry: createOpenAuthoringRegistry({ admitted: true, userId: 'u1', getProtocol: async () => protocol, readGate: AUTHOR_READ_GATE }),
+      registry: createOpenAuthoringRegistry({ admitted: true, userId: 'u1', getProtocol: async () => protocol, readGate: PACKAGE_READER_GATE }),
       principal: { userId: 'u1', scopes: ['metadata:write'] },
     };
   }
@@ -1972,23 +2007,23 @@ describe('list_metadata_items type object_extension: each row is named by its ta
 
 describe('describe_object_access answers who may do what on one object, as the admitted human', () => {
   const HUMAN = { userId: 'u1', tenantId: 'org_1', systemPermissions: [...ADMIN, 'studio.access'], mayWriteItem: true };
-  const ROWS = {
+  const ROWS: ObjectAccess = {
     object: 'account',
     registered: true,
     organizationId: 'org_1',
     permissionSets: [{
-      permissionSet: 'sales_rep', packageId: null, allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false,
+      permissionSet: 'sales_rep', label: 'Sales rep access', packageId: null, baseline: null, allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowDeleteOwn: true,
       allowExport: false, allowTransfer: false, readScope: 'own', writeScope: 'own', positions: ['sales'], holderCount: 4, directHolderCount: 0,
     }],
     positions: [{
-      position: 'sales', holderCount: 4, allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false,
+      position: 'sales', label: 'Sales', holderCount: 4, allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowDeleteOwn: true,
       allowExport: false, allowTransfer: false, readScope: 'own', writeScope: 'own', grantedBy: ['sales_rep'],
     }],
   };
   const coded = (code: string, status: number, message: string) => Object.assign(new Error(message), { code, status });
 
   /** A token granting `metadata:write` and `data:read` unless `scopes` says otherwise. */
-  function door(security: unknown, logger?: { warn: (...a: unknown[]) => void }, opts: { scopes?: string[]; surface?: 'mcp' | 'copilot'; resolveRejects?: boolean } = {}) {
+  function door(security: unknown, logger?: { warn: (...a: unknown[]) => void }, opts: { scopes?: string[]; surface?: 'mcp' | 'copilot'; resolveRejects?: boolean; userTextLocales?: string[] } = {}) {
     const { protocol, calls } = fakeProtocol();
     const readGate: OpenAuthoringReadGateSources = (p) => ({
       resolveCaller: async () => HUMAN,
@@ -2004,6 +2039,7 @@ describe('describe_object_access answers who may do what on one object, as the a
       registry: createOpenAuthoringRegistry({
         admitted: true, userId: 'u1', getProtocol: async () => protocol, readGate, ...(logger ? { logger } : {}),
         surface: opts.surface ?? 'mcp',
+        ...(opts.userTextLocales ? { writer: { userTextLocales: opts.userTextLocales } as unknown as OpenAuthoringWriter } : {}),
         ...(opts.surface === 'copilot' ? {} : { grantedScopes: opts.scopes ?? ['metadata:write', 'data:read'] }),
       }),
       principal: { userId: 'u1', scopes: ['metadata:write'] },
@@ -2021,6 +2057,37 @@ describe('describe_object_access answers who may do what on one object, as the a
     expect(asked).toEqual([['account', HUMAN]]);
     // No metadata protocol read: the answer is the security service's.
     expect(calls).toEqual([]);
+  });
+
+  it('[#43451] asks for the rows in the request\'s locale; explain is asked as before', async () => {
+    const asked: unknown[][] = [];
+    const explain = vi.fn(async (request: any) => ({ allowed: true, object: 'account', operation: request.operation, principal: { userId: 'u1', positions: [], permissionSets: [] }, layers: [] }));
+    const { authoring } = door(
+      { describeObjectAccess: async (...a: unknown[]) => { asked.push(a); return ROWS; }, explain },
+      undefined,
+      { userTextLocales: ['zh-CN', 'en-US'] },
+    );
+    const read = await call(authoring, 'describe_object_access', { object: 'account', userId: 'u1' });
+    expect(asked).toEqual([['account', { ...HUMAN, locale: 'zh-CN' }]]);
+    expect(explain.mock.calls.every((c: unknown[]) => c[1] === HUMAN)).toBe(true);
+    expect(read.body.permissionSets[0].label).toBe('Sales rep access');
+    expect(read.body.positions[0].label).toBe('Sales');
+  });
+
+  it('[#43451] an object name no object carries answers the next step, and names no other object', async () => {
+    const { authoring } = door({
+      describeObjectAccess: async (object: string) => ({ object, registered: false, organizationId: 'org_1', permissionSets: [], positions: [] }),
+    });
+    const read = await call(authoring, 'describe_object_access', { object: 'contract' });
+    expect(read.isError).toBe(false);
+    expect(read.body).toMatchObject({ object: 'contract', registered: false, permissionSets: [], positions: [], notRead: [] });
+    expect(read.body.hint).toContain('`contract`');
+    // The object list, by the tool each host has; both are named (an in-app first turn has only the first).
+    expect(read.body.hint).toContain('`list_objects`');
+    expect(read.body.hint).toContain('`list_metadata_items` with type `object`');
+    // Nothing else is quoted: the answer cannot disclose an object the caller may not read.
+    expect([...read.body.hint.matchAll(/`([^`]+)`/g)].map((m: RegExpMatchArray) => m[1]))
+      .toEqual(['contract', 'list_objects', 'list_metadata_items', 'object', 'describe_object_access']);
   });
 
   it('a security service that does not serve the read is a refusal naming it, never an empty answer', async () => {
@@ -2168,8 +2235,18 @@ describe('describe_object_access over the real security service, as enforcement 
     { name: 'studio_admin', label: 'Studio admin', objects: {}, fields: {}, systemPermissions: ['manage_metadata', 'studio.access'], tabPermissions: {} },
     { name: 'crm_sales_user', label: 'Sales', objects: { account: { allowRead: true, allowEdit: true } }, fields: {}, systemPermissions: [], tabPermissions: {} },
   ];
-  const POSITIONS = [{ name: 'sales_rep', permissionSets: ['crm_sales_user'] }];
+  const POSITIONS = [{ name: 'sales_rep', label: 'Sales rep', permissionSets: ['crm_sales_user'] }];
   const OBJECTS = [{ name: 'account', fields: {} }];
+  const PACKS: Record<string, Record<string, unknown>> = {
+    en: {},
+    'zh-CN': { permissions: { crm_sales_user: { label: '销售用户' } }, positions: { sales_rep: { label: '销售代表' } } },
+  };
+  const I18N = {
+    t: (key: string) => key,
+    getLocales: () => Object.keys(PACKS),
+    getTranslations: (locale: string) => PACKS[locale],
+    getDefaultLocale: () => 'en',
+  };
   const TABLES: Record<string, Array<Record<string, unknown>>> = {
     sys_member: [
       { user_id: 'u1', organization_id: ORG, role: 'member' },
@@ -2203,6 +2280,7 @@ describe('describe_object_access over the real security service, as enforcement 
       manifest: { register: () => {} },
       objectql: ql,
       metadata: { get: async () => null, list: async (type: string) => definitions(type) },
+      i18n: I18N,
     };
     const quiet = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
     const ctx: any = {
@@ -2250,5 +2328,32 @@ describe('describe_object_access over the real security service, as enforcement 
       expect(context.org_user_ids).toEqual(expect.arrayContaining(['u1', 'u2']));
       expect(context.accessible_org_ids).toEqual(expect.arrayContaining([ORG]));
     }
+  });
+
+  it('[#43451] names each row as the metadata route serves it to the same reader, the list Setup shows', async () => {
+    const host = await realHost();
+    for (const [locale, expected] of [['zh-CN', ['销售用户', '销售代表']], ['en', ['Sales', 'Sales rep']]] as const) {
+      const authoring = await createInProcessAuthoringRegistry(host.kernel, { executionContext: { ...SESSION_EC, tenantId: ORG, locale } });
+      const read = await inProcessCall(authoring, 'describe_object_access', { object: 'account' });
+      const served = async (type: string, items: unknown[]) => await translateMetaList(
+        { resolveI18nService: async () => I18N, resolveProtocol: async () => undefined, requestLocale: () => locale }, type, items,
+      ) as Array<{ name: string; label: string }>;
+      const shown = [
+        (await served('permission', SETS)).find((s) => s.name === 'crm_sales_user')!.label,
+        (await served('position', POSITIONS)).find((p) => p.name === 'sales_rep')!.label,
+      ];
+      expect([read.body.permissionSets[0].label, read.body.positions[0].label], locale).toEqual(shown);
+      expect(shown, locale).toEqual(expected);
+    }
+  });
+
+  it('[#43451] a guessed object name is answered with where to look it up', async () => {
+    const host = await realHost();
+    const authoring = await createInProcessAuthoringRegistry(host.kernel, { executionContext: { ...SESSION_EC, tenantId: ORG } });
+    const read = await inProcessCall(authoring, 'describe_object_access', { object: 'contract' });
+    expect(read.isError).toBe(false);
+    expect(read.body).toMatchObject({ registered: false, permissionSets: [], positions: [] });
+    expect(read.body.hint).toContain('`contract`');
+    expect(read.body.hint).not.toContain('account');
   });
 });

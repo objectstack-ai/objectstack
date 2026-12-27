@@ -502,7 +502,7 @@ async function selfTest() {
   const dropped = [
     { label: 'typecheck loses a lane from needs:', file: 'lint.yml', member: 'typecheck-consumers', from: '      - typecheck-consumers\n', to: '' },
     { label: 'lint loses a lane from needs:', file: 'lint.yml', member: 'lint-pm-dispatch-gates', from: '      - lint-pm-dispatch-gates\n', to: '' },
-    { label: 'test-gate loses its matrix from needs:', file: 'ci.yml', member: 'test', from: '    needs: [test, filter, test-plan, queue-verdict]\n', to: '    needs: [filter, test-plan, queue-verdict]\n' },
+    { label: 'test-gate loses its matrix from needs:', file: 'ci.yml', member: 'test', from: '    needs: [test, filter, test-plan]\n', to: '    needs: [filter, test-plan]\n' },
     {
       label: 'dogfood-gate loses the CLI pass from needs:',
       file: 'ci.yml',
@@ -510,7 +510,7 @@ async function selfTest() {
       from: '    needs: [dogfood, dogfood-verify, filter, queue-verdict]\n',
       to: '    needs: [dogfood, filter, queue-verdict]\n',
     },
-    { label: 'test-ui-gate loses its matrix from needs:', file: 'ci.yml', member: 'test-ui', from: '    needs: [test-ui, filter, test-ui-plan, queue-verdict]\n', to: '    needs: [filter, test-ui-plan, queue-verdict]\n' },
+    { label: 'test-ui-gate loses its matrix from needs:', file: 'ci.yml', member: 'test-ui', from: '    needs: [test-ui, filter, test-ui-plan]\n', to: '    needs: [filter, test-ui-plan]\n' },
   ];
   for (const scenario of dropped) {
     const verdict = fixture(scenario.label, scenario.file, (s) => s.replace(scenario.from, scenario.to));
@@ -532,7 +532,7 @@ async function selfTest() {
   const phantom = [
     { label: 'typecheck needs a job that was deleted', file: 'lint.yml', from: '      - typecheck-consumers\n', to: '      - typecheck-consumers\n      - typecheck-ghost\n', ghost: 'typecheck-ghost' },
     { label: 'lint needs a job that was deleted', file: 'lint.yml', from: '      - lint-pm-dispatch-gates\n', to: '      - lint-pm-dispatch-gates\n      - lint-ghost\n', ghost: 'lint-ghost' },
-    { label: 'test-gate needs a job that was deleted', file: 'ci.yml', from: '    needs: [test, filter, test-plan, queue-verdict]\n', to: '    needs: [test, filter, test-plan, queue-verdict, test-ghost]\n', ghost: 'test-ghost' },
+    { label: 'test-gate needs a job that was deleted', file: 'ci.yml', from: '    needs: [test, filter, test-plan]\n', to: '    needs: [test, filter, test-plan, test-ghost]\n', ghost: 'test-ghost' },
     {
       label: 'dogfood-gate needs a job that was deleted',
       file: 'ci.yml',
@@ -540,7 +540,7 @@ async function selfTest() {
       to: '    needs: [dogfood, dogfood-verify, filter, queue-verdict, dogfood-ghost]\n',
       ghost: 'dogfood-ghost',
     },
-    { label: 'test-ui-gate needs a job that was deleted', file: 'ci.yml', from: '    needs: [test-ui, filter, test-ui-plan, queue-verdict]\n', to: '    needs: [test-ui, filter, test-ui-plan, queue-verdict, test-ui-ghost]\n', ghost: 'test-ui-ghost' },
+    { label: 'test-ui-gate needs a job that was deleted', file: 'ci.yml', from: '    needs: [test-ui, filter, test-ui-plan]\n', to: '    needs: [test-ui, filter, test-ui-plan, test-ui-ghost]\n', ghost: 'test-ui-ghost' },
   ];
   for (const scenario of phantom) {
     const verdict = fixture(scenario.label, scenario.file, (s) => s.replace(scenario.from, scenario.to));

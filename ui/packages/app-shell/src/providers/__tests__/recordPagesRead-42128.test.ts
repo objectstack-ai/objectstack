@@ -3,7 +3,8 @@
 /**
  * objectstack#42128 — `recordPagesOf`, the order `readRecordPages` answers in:
  * the page list in hand, then a bundle in hand that holds the object, then a
- * bundle still to answer (waited for, nothing read), then the page list.
+ * bundle still to answer (waited for, nothing read), then the read of that
+ * object's pages alone (objectstack#42692), then the page list.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -78,5 +79,30 @@ describe('recordPagesOf (objectstack#42128)', () => {
     expect(recordPagesOf('crm_account', sources({ bundle: items })).pages).toBe(
       recordPagesOf('crm_account', sources({ bundle: items })).pages,
     );
+  });
+
+  it('an object outside the bundle is read by object where that read can be made, and the list is not (objectstack#42692)', () => {
+    const outside = { bundle: bundle(['crm_lead'], [LEAD_PAGE]) };
+    const pending = sources({ ...outside, readByObject: () => ({ state: 'pending' }) });
+    expect(recordPagesOf('crm_account', pending)).toEqual({ pages: [], settled: false });
+    const answered = sources({ ...outside, readByObject: () => ({ state: 'ready', value: [ACCOUNT_PAGE] }) });
+    expect(recordPagesOf('crm_account', answered)).toEqual({ pages: [ACCOUNT_PAGE], settled: true });
+    expect(pending.readList).not.toHaveBeenCalled();
+    expect(answered.readList).not.toHaveBeenCalled();
+  });
+
+  it('a by-object read that failed, or cannot be made, reads the page list (objectstack#42692)', () => {
+    for (const read of [{ state: 'failed' as const }, null]) {
+      const s = sources({ readByObject: () => read });
+      expect(recordPagesOf('crm_account', s)).toEqual({ pages: [ACCOUNT_LISTED], settled: false });
+      expect(s.readList).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('a bundle that holds the object answers before a by-object read is made (objectstack#42692)', () => {
+    const readByObject = vi.fn(() => null);
+    recordPagesOf('crm_account', sources({ bundle: bundle(['crm_account'], [ACCOUNT_PAGE]), readByObject }));
+    recordPagesOf('crm_account', sources({ bundlePending: true, readByObject }));
+    expect(readByObject).not.toHaveBeenCalled();
   });
 });

@@ -171,6 +171,7 @@ import { runAsPlatformAdministratorBan } from './service-account-stop-guard.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { endSessionsOpenedAsBy } from './user-session-sweep-ends-opened-as.js';
 import { readUserSource } from './sso-only-local-password.js';
+import { runInVendorEndpointScope } from './vendor-endpoint-scope.js';
 import {
   environmentUserAttribution,
   notifyEnvironmentUserHost,
@@ -509,8 +510,11 @@ export async function runAdminBanUser(
         ban,
       )
     : ban());
-  // Sign the banned user out everywhere, exactly as the vendor handler does.
-  await ctx.internalAdapter.deleteUserSessions(userId);
+  // Sign the banned user out everywhere, exactly as the vendor handler does, and
+  // in the endpoint scope it does it in, so each session's hooks run. No path is
+  // named: the sessions the account opened as others are the next step's, which
+  // reports a refusal instead of failing a ban that landed.
+  await runInVendorEndpointScope(ctx, undefined, () => ctx.internalAdapter.deleteUserSessions(userId));
   // ...and end what the account ran in its name; an unban restores none of it.
   const revoked = await endWhatTheBannedAccountRan(deps, actor, userId);
   await auditBan(deps, actor, userId, 'user.admin_banned', host, revoked);

@@ -62,7 +62,9 @@
  * half, which is the half a declaration change can move.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+// Pays the source's first dynamic load at collection, never inside a clocked case.
+import '@objectstack/spec/api';
+import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -221,6 +223,10 @@ describe('#12034 — the packages write verbs answer the bare row, not `{ packag
         const registry = new SchemaRegistry();
         registry.installPackage(MANIFEST as any, 'authored');
         const { client, dispatcher } = dispatcherBackedClient(registry);
+
+        // The two enables are compared key for key, each one stamping its time.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        onTestFinished(() => { vi.useRealTimers(); });
 
         const raw = await dispatcher.handlePackages('/com.acme.crm/enable', 'PATCH', undefined, {}, CONTEXT());
         const body: any = raw.response?.body;

@@ -233,6 +233,10 @@ function servicesPlugin(): Plugin {
                         if (options?.where?.id === 'u_bot') return [{ id: 'u_bot', principal_kind: 'agent' }];
                         return options?.where?.id === 'u_member' ? [{ id: 'u_member' }] : [];
                     }
+                    // Every caller is a member of an organization, as who starts a flow by name is.
+                    if (object === 'sys_member' && options?.where?.user_id) {
+                        return [{ id: 'm_1', user_id: options.where.user_id, organization_id: 'org_1', role: 'member' }];
+                    }
                     if (object === 'sys_user_permission_set') {
                         const uid = options?.where?.user_id;
                         return uid in POSTURES

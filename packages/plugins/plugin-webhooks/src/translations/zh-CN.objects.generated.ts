@@ -123,6 +123,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _validations: {
+      active_webhook_has_trigger: {
+        message: "请至少选择一个触发器。启用中的 Webhook 没有触发器就永远不会发送任何内容。若要先不选触发器，请关闭「启用」。"
+      }
+    },
     _relatedLists: {
       "sys_http_delivery.webhook_id": {
         label: "最近投递"

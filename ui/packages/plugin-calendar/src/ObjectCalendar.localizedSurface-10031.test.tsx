@@ -254,6 +254,17 @@ describe('objectui#10031 — ObjectCalendar renders no hard-coded English under 
     expect(input.placeholder).toBe('这个事件是关于什么的？');
   });
 
+  it('the quick-create dialog is titled with the object by its label in the session language (objectstack#44737)', async () => {
+    const dataSource = makeDataSource();
+    const schema = await dataSource.getObjectSchema();
+    dataSource.getObjectSchema.mockResolvedValue({ ...schema, label: '请假申请' });
+    await renderZh(<ObjectCalendar schema={CONFIGURED} dataSource={dataSource} />);
+    await waitFor(() => expect(screen.getByText('Ada out')).toBeTruthy());
+    fireEvent.click(screen.getAllByRole('gridcell')[8]);
+    const dialog = await screen.findByRole('dialog', { name: '新建请假申请' });
+    expect(textOf(dialog)).not.toContain('新建事件');
+  });
+
   it('the empty-title validation message is localized', async () => {
     const { container } = await renderZh(
       <ObjectCalendar schema={CONFIGURED} dataSource={makeDataSource()} />,

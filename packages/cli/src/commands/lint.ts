@@ -19,9 +19,12 @@ import {
 import { lintDataModel, runAuthoringRules } from '@objectstack/lint';
 import { resolveJsxGateManifest } from '../utils/sdui-manifest.js';
 import { collectAndLintDocs } from '../utils/collect-docs.js';
+import { findUnloadedMetadataFiles } from '../utils/unloaded-metadata-files.js';
 import { scoreMetadata } from '../lint/score.js';
 import { checkHookBodyLowering } from '../lint/hook-body-lowering.js';
+import { findRepeatedCode } from '../lint/repeated-code.js';
 import { lowerCallables } from '../utils/lower-callables.js';
+import { findUnboundViewContainers } from '../utils/view-container-names.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
 import { carriesPackageNamespace } from '../utils/project-namespace.js';
 import { checkDependencyRanges } from '../utils/dependency-range-check.js';
@@ -33,7 +36,7 @@ import {
 import { stackFilterJudge } from '../utils/authoring-filter-judge.js';
 import { runMetadataEval } from '../lint/metadata-eval.js';
 import { DEFAULT_METADATA_EVAL_CORPUS } from '../lint/corpus.js';
-import { judgeItemAlone, resolveItemType } from '../lint/item-lint.js';
+import { judgeItemAlone, resolveItemType, type ItemNeeds } from '../lint/item-lint.js';
 import {
   printHeader,
   printSuccess,
@@ -53,6 +56,9 @@ import {
 // ─── Types ──────────────────────────────────────────────────────────
 
 type Severity = 'error' | 'warning' | 'suggestion';
+
+/** How many blocks of repeated code the console lists. */
+const MAX_LISTED_REPEATS = 10;
 
 interface LintIssue {
   severity: Severity;
@@ -622,9 +628,9 @@ export function entryConventionIssues(stack: any): LintIssue[] {
  * `stack-collections.ts` is the ONE place this package resolves a
  * package-owned collection, and its rule is present-wins: a key the top level
  * already carries wins, because in today's additive shape that array already
- * IS the union. A stack that carries its collections comes back BY IDENTITY,
- * so every single-package project lints byte-identically to before. A second
- * fold written here could not have that property without re-deriving it, and
+ * IS the union. A stack that carries its collections keeps them, and only a view
+ * container bound through its `listViews` gets its object stated. A second
+ * fold written here would have to re-derive that rule, and
  * two folds that disagree is a worse defect than the one being removed.
  *
  * ## What this does NOT decide
@@ -822,9 +828,9 @@ export function lintConfig(config: any, opts: LintConfigOptions = {}): LintIssue
   // table reported nothing and `os lint` returned no finding of any severity
   // for a project `os build` refuses. `authoringRuleUnionStack` is the one
   // helper `compile.ts` calls for its union run — the same fold, not a second
-  // one — and it fills only the collections the top level does not carry, so
-  // a stack that still carries them comes back BY IDENTITY and every
-  // single-package project lints exactly as before.
+  // one — and it fills only the collections the top level does not carry. In a
+  // stack that still carries them it only states the object of a view container
+  // bound through its `listViews`.
   //
   // ⭐ #17069 scoped its fold to THIS CALL, as `compile.ts` scopes its own, and
   // named the two things it deliberately left reading the caller's own stack:
@@ -920,7 +926,10 @@ export function lintConfig(config: any, opts: LintConfigOptions = {}): LintIssue
 
   // ⛔ ONE mapping for both halves. A second copy of this expression is how one
   // list comes to render `info` as `suggestion` and the other does not.
-  for (const f of [...unionFindings, ...perPackageFindings]) {
+  // `findUnboundViewContainers` reads the caller's own stack, as both other
+  // doors do: the union fold would number a body's container by its place in
+  // the flattened list.
+  for (const f of [...findUnboundViewContainers(config ?? {}), ...unionFindings, ...perPackageFindings]) {
     issues.push(authoringFindingToLintIssue(f));
   }
 
@@ -1211,6 +1220,29 @@ export default class Lint extends Command {
         issues.push({ severity: d.severity, rule: d.rule, message: d.message, path: d.path });
       }
 
+      // ── Metadata files no import of the config reaches ── the same call
+      // `os validate` and `os build` make.
+      issues.push(...findUnloadedMetadataFiles(absolutePath, loaded.loadedFiles));
+
+      // ── Code that is in more than one place ── the console names the largest
+      // blocks and counts the others, `--json` has all.
+      const repeatedCode = findRepeatedCode(absolutePath, loaded.loadedFiles);
+      const listedRepeats = flags.json ? repeatedCode : repeatedCode.slice(0, MAX_LISTED_REPEATS);
+      issues.push(...listedRepeats);
+      const unlistedRepeats = repeatedCode.length - listedRepeats.length;
+
+      // ── [#13718] `handler` functions of `logic/` ── the loader bundled each
+      // into a `body`, which the rules above judged; what it refused, `os build`
+      // refuses too.
+      const { refusals, warnings: remarks } = loaded.handlerBundling;
+      issues.push(
+        ...refusals.map((r) => ({ severity: 'error' as const, rule: 'handler-not-bundled', message: r.message, path: `${r.slot}s` })),
+        ...remarks.map((r) => ({
+          severity: r.severity === 'info' ? 'suggestion' as const : r.severity,
+          rule: 'handler-bundle', message: r.message, path: `${r.slot}s`,
+        })),
+      );
+
       // ── Translation coverage ──
       // No locale is forced here: `computeI18nCoverage` falls back to the
       // stack's own `i18n` block and, failing that, to the locales its bundles
@@ -1223,7 +1255,8 @@ export default class Lint extends Command {
       // `packages[]` and keeps `i18n` at the top level, so the top level alone
       // had no key to expect and every `i18n/missing-*` went silent. The union
       // keeps `i18n` and folds the rest back in; a stack that already carries
-      // its collections comes back by identity.
+      // its collections keeps them, and only a view container bound through its
+      // `listViews` gets its object stated.
       let hiddenPlatform = 0;
       let untranslated: UntranslatedSummary = { locales: [], missing: 0 };
       if (!flags['skip-i18n']) {
@@ -1299,6 +1332,9 @@ export default class Lint extends Command {
       console.log('');
 
       const printFoldedSummaries = () => {
+        if (unlistedRepeats > 0) {
+          console.log(chalk.dim(`  repeated code: ${unlistedRepeats} smaller block(s) not listed — rerun with --json to list them`));
+        }
         const untranslatedLine = formatUntranslatedSummary(untranslated);
         if (untranslatedLine) console.log(chalk.dim(`  ${untranslatedLine}`));
         if (hiddenPlatform > 0) {
@@ -1428,8 +1464,9 @@ export default class Lint extends Command {
 
   /**
    * [#34777] `os lint --item <file> --type <type>`: one item, judged by the
-   * rule-table entries that read nothing beside it (`lint/item-lint.ts` holds
-   * the classification and says how it is measured) and by `os lint`'s
+   * rule-table entries, and the parts of entries, whose verdict on it needs
+   * nothing else (`lint/item-lint.ts` holds the classification and says how it
+   * is measured) and by `os lint`'s
    * per-entry conventions. The entries and families that need the rest of the
    * stack are NAMED, on both faces, and their findings are not reported. The
    * exit code is read as a project run's: an error fails it, a warning fails
@@ -1453,7 +1490,7 @@ export default class Lint extends Command {
       }
       const result = judgeItemAlone(item as Record<string, unknown>, resolved.type, resolved.stackKey);
       const issues: LintIssue[] = [
-        ...entryConventionIssues(result.stack),
+        ...(result.conventionsApply ? entryConventionIssues(result.stack) : []),
         ...result.findings.map(authoringFindingToLintIssue),
       ];
 
@@ -1476,6 +1513,7 @@ export default class Lint extends Command {
           failing,
           issues,
           judged: result.judged,
+          judgedParts: result.judgedParts,
           notJudged: result.notJudged,
           familiesNotRun: result.familiesNotRun,
           conversions: result.conversions,
@@ -1499,13 +1537,19 @@ export default class Lint extends Command {
         if (flags.fix && issue.fix) console.log(chalk.green(`    → fix: ${issue.fix}`));
       }
       console.log('');
-      console.log(`  Judged by ${result.judged.length} shared rule(s) and os lint's per-entry conventions.`);
+      const partCount = result.judgedParts.length > 0 ? `, ${result.judgedParts.length} part(s) of others` : '';
+      console.log(`  Judged by ${result.judged.length} shared rule(s)${partCount}${result.conventionsApply ? " and os lint's per-entry conventions" : ''}.`);
+      for (const p of result.judgedParts) console.log(chalk.dim(`    ${p.rule} · ${p.part}`));
       if (result.notJudged.length > 0 || result.familiesNotRun.length > 0) {
         console.log(chalk.bold(
           `  Not run without the rest of the stack (${result.notJudged.length + result.familiesNotRun.length}):`,
         ));
         for (const r of result.notJudged) {
-          console.log(chalk.dim(`    ${r.rule}  reads ${r.reads.join(', ')}`));
+          const needs = (n: ItemNeeds): string =>
+            n.placement ? `judges a ${result.type} where a stack holds it, in a container under ${n.reads.join(', ')}`
+            : n.otherItems ? `needs the other items in ${n.reads.join(', ')}` : `reads ${n.reads.join(', ')}`;
+          if (!r.parts) console.log(chalk.dim(`    ${r.rule}  ${needs(r)}`));
+          for (const p of r.parts ?? []) console.log(chalk.dim(`    ${r.rule} · ${p.part}  ${needs(p)}`));
         }
         for (const f of result.familiesNotRun) {
           console.log(chalk.dim(`    ${f.family}  ${f.reason}`));

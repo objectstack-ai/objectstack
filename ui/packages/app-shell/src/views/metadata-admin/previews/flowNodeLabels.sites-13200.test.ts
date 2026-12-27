@@ -189,7 +189,7 @@ const RESOLVER_SITES: ResolverSite[] = [
   {
     file: 'previews/FlowSimulatorPanel.tsx',
     what: 'a simulator step’s unguarded edge row (objectui#13242)',
-    pattern: /\(ed\.condition \?\? `→ \$\{targetName\(ed\.target\)\}`\)/,
+    pattern: /\(ed\.condition \?\? `\$\{onward\} \$\{targetName\(ed\.target\)\}`\)/,
   },
   {
     file: 'previews/flow-problems.ts',

@@ -217,6 +217,10 @@ export {
     PullJobOrganizationMissingError,
 } from './pull-job-organization.js';
 export type { PullJobOrganizationRefusal, PullJobWithoutOrganization } from './pull-job-organization.js';
+// [ADR-0153 D11] What runs a pull job saved through the metadata API. A host that
+// builds its own kernel composes it; without it the save door refuses every `job`.
+export { StoredPullJobsPlugin, storedPullJobKey } from './stored-pull-jobs.js';
+export type { StoredPullJobsPluginOptions } from './stored-pull-jobs.js';
 // The `i18n` reader both binder doors hand `bindAppArtifactHandlers`, so a
 // declared hook or action refusal is answered in the caller's language: read
 // from the kernel at refusal time. `AppPlugin.start` passes it; install-local
@@ -270,6 +274,10 @@ export type { ExternalSchemaDriftEvent } from './external-validation-plugin.js';
 // `@objectstack/datasource-admin` package and no longer ships here.
 export { createDispatcherPlugin } from './dispatcher-plugin.js';
 export type { DispatcherPluginConfig } from './dispatcher-plugin.js';
+// [ADR-0078 · ADR-0164 D4] Which agents nothing on this deployment runs — the one
+// reading the boot line and the marketplace install share.
+export { deploymentRunsAgents, describeAgentsWithoutAiService, runnableAgents } from './agents-without-ai-service.js';
+export type { AgentRunHost, NamedAgent } from './agents-without-ai-service.js';
 export { createSystemEnvironmentPlugin, SYSTEM_ENVIRONMENT_ID } from './system-environment-plugin.js';
 export type { SystemEnvironmentPluginConfig } from './system-environment-plugin.js';
 

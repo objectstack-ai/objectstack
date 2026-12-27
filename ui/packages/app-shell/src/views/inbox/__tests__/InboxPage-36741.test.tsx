@@ -11,7 +11,9 @@
  *  - the right pane embeds the record a notification is about, and the
  *    request an approval row names, through the record view;
  *  - «Unread only» keeps a row read on this visit listed;
- *  - J / K move the selection; a decided request hands it to the next one.
+ *  - J / K move the selection; a decided request hands it to the next one;
+ *  - a phone shows one row per topic, as many as its tab's badge counts, and an
+ *    item over the list, which Back closes (objectstack#42846).
  *
  * The feeds and the record view are stood in for: their reads and their pages
  * are pinned in their own suites; what the page owes is the wiring.
@@ -20,7 +22,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import type { InboxNotification } from '../../../layout/inboxGrouping';
 import type { PendingApprovalRequest } from '../../../hooks/sharedUserFeeds';
@@ -61,6 +63,13 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
   return { ...actual, useAuth: () => ({ user: { id: 'u1', email: 'u1@example.com' } }) };
 });
 
+const started = vi.hoisted(() => ({ embedded: vi.fn(), referencing: vi.fn() }));
+vi.mock('../../../console/appObjectScope', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useStartEmbeddedRecordReads: started.embedded,
+  useStartObjectsReferencing: started.referencing,
+}));
+
 vi.mock('../../RecordDetailView', () => ({
   RecordDetailView: (props: { objectNameOverride: string; recordIdOverride: string; embedded?: boolean }) => (
     <div data-testid="record-stub" data-embedded={String(!!props.embedded)}>
@@ -97,13 +106,19 @@ const request = (id: string): PendingApprovalRequest => ({
 
 function LocationProbe() {
   const location = useLocation();
-  return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
+  const navigate = useNavigate();
+  return (
+    <>
+      <output data-testid="location">{`${location.pathname}${location.search}`}</output>
+      <button type="button" data-testid="browser-back" onClick={() => navigate(-1)} />
+    </>
+  );
 }
 
-function page(path: string) {
-  const el = <InboxPage dataSource={null} objects={[]} />;
+function page(path: string, earlier: readonly string[] = []) {
+  const el = <InboxPage dataSource={null} />;
   return (
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[...earlier, path]}>
       <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
         <LocationProbe />
         <Routes>
@@ -165,6 +180,30 @@ describe('InboxPage — the full-page inbox (objectstack#36741)', () => {
     expect(screen.getByTestId('inbox-page-tab-activity')).toBeTruthy();
     fireEvent.click(screen.getByTestId('inbox-page-needs-you'));
     expect(location()).toMatch(/^\/apps\/crm\/inbox\/approvals/);
+  });
+
+  it('on the approvals tab, starts the request page’s reads beside the list, then those of the submitted record’s object', () => {
+    started.embedded.mockClear();
+    started.referencing.mockClear();
+    bellState.approvals = { requests: [], total: 0, status: 'loading' };
+    const view = render(page('/apps/crm/inbox/approvals?item=r2'));
+    expect(started.embedded).toHaveBeenLastCalledWith('sys_approval_request');
+    expect(started.referencing).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByTestId('record-stub')).toBeNull();
+    bellState.approvals = { requests: [request('r2')], total: 1, status: 'ready' };
+    view.rerender(page('/apps/crm/inbox/approvals?item=r2'));
+    expect(started.referencing).toHaveBeenLastCalledWith('contract');
+  });
+
+  it('CONTROL: another tab, or a phone with no row picked, starts none', () => {
+    started.embedded.mockClear();
+    render(page('/apps/crm/inbox/notifications'));
+    expect(started.embedded).toHaveBeenLastCalledWith(null);
+    cleanup();
+    setViewport(375);
+    render(page('/apps/crm/inbox/approvals'));
+    expect(started.embedded).toHaveBeenLastCalledWith(null);
+    expect(started.referencing).toHaveBeenLastCalledWith(null);
   });
 
   it('shows the first row on arrival without reading it', () => {
@@ -315,5 +354,67 @@ describe('InboxPage — the full-page inbox (objectstack#36741)', () => {
   it('draws no group and no hairline outside the shell', () => {
     render(page('/apps/crm/inbox'));
     expect(screen.queryByTestId('inbox-page-shell-divider')).toBeNull();
+  });
+});
+
+describe('InboxPage on a phone, where the bottom bar’s Notifications leads (objectstack#42846)', () => {
+  const HOME = '/apps/crm';
+  const digest = { type: 'digest.daily', title: 'Project digest', action_url: null };
+  const backToList = () => screen.getByRole('button', { name: 'Back to the list' });
+
+  beforeEach(() => {
+    setViewport(390);
+    bellState.current.notifications = [
+      note('n1', { action_url: '/task/record/t1' }),
+      ...Array.from({ length: 9 }, (_, i) => note(`g${i}`, digest)),
+      note('old', { is_read: true, title: 'Old news' }),
+    ];
+  });
+
+  it('lists one row per topic, its repeats counted, as many rows as the tab’s badge counts', () => {
+    render(page('/apps/crm/inbox'));
+    expect(rows().map((r) => r.getAttribute('data-item-id'))).toEqual(['n1', 'g0']);
+    expect(within(rows()[1]).getByText('×9')).toBeTruthy();
+    expect(screen.getByTestId('inbox-page-tab-count-notifications').textContent).toBe('2');
+    expect(screen.queryByTestId('inbox-page-detail')).toBeNull();
+  });
+
+  it('opens an item over the list, and the browser’s Back returns to the list', () => {
+    render(page('/apps/crm/inbox', [HOME]));
+    fireEvent.click(rows()[0]);
+    expect(location()).toBe('/apps/crm/inbox?item=n1');
+    expect(screen.queryByTestId('inbox-page-list')).toBeNull();
+    fireEvent.click(screen.getByTestId('browser-back'));
+    expect(location()).toBe('/apps/crm/inbox');
+    expect(rows()).toHaveLength(2);
+  });
+
+  it('«Back to the list» is the same way back: one more Back leaves the page', () => {
+    render(page('/apps/crm/inbox', [HOME]));
+    fireEvent.click(rows()[0]);
+    fireEvent.click(backToList());
+    expect(location()).toBe('/apps/crm/inbox');
+    fireEvent.click(screen.getByTestId('browser-back'));
+    expect(location()).toBe(HOME);
+  });
+
+  it('an address that names an item goes back to the list, not out of the page', () => {
+    render(page('/apps/crm/inbox?item=n1', [HOME]));
+    fireEvent.click(backToList());
+    expect(location()).toBe('/apps/crm/inbox');
+    expect(rows()).toHaveLength(2);
+  });
+
+  it('shows a message already read when the address names it', () => {
+    render(page('/apps/crm/inbox?item=old'));
+    expect(screen.getByRole('heading', { name: 'Old news' })).toBeTruthy();
+    expect(backToList()).toBeTruthy();
+    expect(markManyRead).not.toHaveBeenCalled();
+  });
+
+  it('shows the list when the address names an item that is gone', () => {
+    render(page('/apps/crm/inbox/approvals?item=decided-since'));
+    expect(rows()).toHaveLength(3);
+    expect(screen.queryByTestId('inbox-page-detail')).toBeNull();
   });
 });

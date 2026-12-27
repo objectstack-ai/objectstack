@@ -425,8 +425,9 @@ function lifecycleRefusalOf(
       // restored by a platform administrator only (plugin-auth
       // `api-key-restore-guard.ts` refuses its owner); a key revoked because
       // its owner's membership in the
-      // organization ended (`organization_membership_ended`, written by the
-      // host that removed them) by no one, the same guard refusing every
+      // organization ended (`organization_membership_ended`, written by
+      // plugin-auth `membership-ended-session.ts`, or by the host that removed
+      // them) by no one, the same guard refusing every
       // user-context restore of it; a key revoked because the organization's
       // directory deactivated or deleted its owner through SCIM
       // (`scim_deactivated`, written by plugin-auth's directory deactivation)

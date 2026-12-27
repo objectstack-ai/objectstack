@@ -19,8 +19,9 @@
  *     objects (`@objectstack/platform-objects/identity`), read by their
  *     `managedBy`, never by a list of names kept here, and loaded only when
  *     the stack extends an object at all;
- *   - the insert path's value rules (`validateInsertValues`,
- *     `@objectstack/objectql`), the ones the seed-record gate asks.
+ *   - the insert path's value rules and rule check (`validateInsertValues` and
+ *     `evaluateValidationRules`, `@objectstack/objectql`); the seed-record gate
+ *     asks the first too.
  */
 
 import {
@@ -28,7 +29,7 @@ import {
   type ExtensionSignUpFinding,
   type ObjectOwnerDeclaration,
 } from '@objectstack/metadata-protocol';
-import { validateInsertValues } from '@objectstack/objectql';
+import { evaluateValidationRules, validateInsertValues } from '@objectstack/objectql';
 
 import { artifactPackages } from './artifact-packages.js';
 
@@ -73,6 +74,7 @@ export async function findExtensionSignUpRefusals(
     hooks: body.hooks,
     ownerOf: (name) => owners.get(name),
     checkValues: validateInsertValues,
+    checkRules: evaluateValidationRules,
     at,
   }));
   return {

@@ -331,8 +331,8 @@ describe('DatasetWidget', () => {
     expect(panel).toHaveAttribute('role', 'status');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     // (2) title AND explanation — the placeholder was a single fragment.
-    expect(panel.textContent).toContain('No data yet');
-    expect(panel.textContent).toContain('loaded successfully');
+    expect(panel.textContent).toContain('Nothing to show');
+    expect(panel.textContent).toContain('There is nothing here at the moment.');
     // (3) it never names WHAT is empty by the dataset's internal name: this
     // source serves no definition, so there is no label to draw
     // (`WidgetEmptyState.uniformDefault.test.tsx` covers the label).
@@ -346,7 +346,7 @@ describe('DatasetWidget', () => {
     const src = makeSource(async () => ({ rows: [] }));
     render(<DatasetWidget widget={{ type: 'bar', dataset: '', dimensions: ['stage'], values: ['revenue'] }} dataSource={src} />);
     const panel = await screen.findByTestId('widget-empty-state');
-    expect(panel.textContent).toContain('No data yet');
+    expect(panel.textContent).toContain('Nothing to show');
     expect(screen.queryByTestId('widget-empty-source')).not.toBeInTheDocument();
   });
 

@@ -65,6 +65,8 @@ import { I18nProvider } from '@object-ui/i18n';
 // Module scope, not `beforeAll` — the cold transform must not be billed to
 // `hookTimeout`. See object-ui/no-dynamic-import-in-test-hook (objectui#3010).
 import '../../../renderers';
+// The renderers load it on demand inside a render; loaded here, no test's clock pays for it.
+import '@object-ui/react-runtime';
 
 function renderForm(schema: Record<string, any>, extraProps: Record<string, any> = {}) {
   const Form = ComponentRegistry.get('form')!;
@@ -138,15 +140,15 @@ describe('form renderer — a read-only long text field is read-only (objectui#3
   });
 
   it('drops the button gutter when there is no button to reserve it for', () => {
-    // `pr-10` exists to keep text clear of the expand button. With no button it
+    // `pe-10` exists to keep text clear of the expand button. With no button it
     // is dead space, and the control should look like the plain read-only
     // textarea the non-fullscreen exit renders.
     renderForm({ fields: [longText({ readonly: true })] });
-    expect(inlineTextarea().className).not.toContain('pr-10');
+    expect(inlineTextarea().className).not.toContain('pe-10');
 
     cleanup();
     renderForm({ fields: [longText()] });
-    expect(inlineTextarea().className).toContain('pr-10');
+    expect(inlineTextarea().className).toContain('pe-10');
   });
 
   it('holds when `readonly` is resolved at runtime by a readonlyWhen rule', () => {

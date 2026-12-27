@@ -146,7 +146,7 @@ async function restartWith(manifests: Array<{ id: string; version: string }>, di
         manifest: { register },
         auth: { api: { getSession: async () => ({ user: { id: caller.as === 'operator' ? INSTALLER_USER_ID : MEMBER_ID }, session: caller.as === 'operator' ? {} : { activeOrganizationId: MEMBER_ORG } }) } },
         objectql: engine,
-        metadata: { getObject: async (name: string) => objects.get(name) },
+        metadata: { getObject: async (name: string) => objects.get(name) } as Record<string, unknown>,
     };
     const routes = new Map<string, Handler>();
     const rawApp = {
@@ -173,6 +173,7 @@ async function restartWith(manifests: Array<{ id: string; version: string }>, di
         caller,
         reads,
         logger,
+        services,
         registered: () => register.mock.calls.map(([m]) => m?.id),
         list: async () => {
             reads.length = 0;
@@ -283,6 +284,23 @@ describe('GET install-local after a restart whose rehydrate refused an entry', (
             installedAt: '2026-01-01T00:00:00.000Z',
             notLoaded: { code: 'OS_PROTOCOL_INCOMPATIBLE', requiredRange: OLD_RANGE },
         });
+    });
+
+    it('says which addresses a loaded entry opens without a sign-in, as they are served now, and nothing of them for the marked one', async () => {
+        const h = await restartWith([REFUSED, LOADED], dir);
+        const api = (app: string) => ({ name: `${app}_open`, method: 'GET', path: `/api/v1/apps/${app}/open`, authRequired: false });
+        const records = [{ manifest: { id: REFUSED.id, apis: [api('old')] } }, { manifest: { id: LOADED.id, apis: [api('current')] } }];
+        (h.services.objectql as { registry: unknown }).registry = { getAllPackages: () => records };
+        const matchEndpoint = vi.fn(async ({ path }: { path: string }) =>
+            ({ endpoint: records.flatMap((r) => r.manifest.apis).find((a) => a.path === path), params: {} }));
+        (h.services.metadata as Record<string, unknown>).matchEndpoint = matchEndpoint;
+
+        const listing = await h.list();
+        expect(listing.byId.get(LOADED.id).openAddresses).toEqual([
+            { kind: 'endpoint', method: 'GET', path: '/api/v1/apps/current/open', name: 'current_open', packageId: LOADED.id },
+        ]);
+        expect(listing.byId.get(REFUSED.id)).not.toHaveProperty('openAddresses');
+        expect(matchEndpoint.mock.calls.map(([question]) => question.path)).toEqual(['/api/v1/apps/current/open']);
     });
 
     it('DELETE on the marked entry still works, and the listing then serves the loadable entry alone', async () => {

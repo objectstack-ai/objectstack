@@ -157,7 +157,7 @@ function mount(properties: Record<string, unknown>, host: Record<string, unknown
 const submitButton = () => screen.findByTestId('md-form-submit');
 const cancelButton = () => screen.findByTestId('md-form-cancel');
 
-/** Edit mode: wait for the stored parent, press Save, return the toasts. */
+/** Edit mode: wait for the stored parent, change it, press Save, return the toasts. */
 async function saveEdit(container: HTMLElement, ds: ReturnType<typeof makeDataSource>) {
   await waitFor(() => {
     const ref = container.querySelector('input[name="ref"]') as HTMLInputElement | null;
@@ -165,6 +165,9 @@ async function saveEdit(container: HTMLElement, ds: ReturnType<typeof makeDataSo
   });
   const save = (await submitButton()) as HTMLButtonElement;
   await waitFor(() => expect(save.disabled).toBe(false));
+  await act(async () => {
+    fireEvent.change(container.querySelector('input[name="ref"]') as HTMLInputElement, { target: { value: 'PO-2' } });
+  });
   await act(async () => {
     fireEvent.click(save);
   });
@@ -227,7 +230,7 @@ describe('object-master-detail-form — `title` / `submitText` / `cancelText` ar
 
     expect((await submitButton()).textContent).toBe('Save PO');
     expect((await cancelButton()).textContent).toBe('Discard');
-    expect(await saveEdit(container, ds)).toEqual(['PO已保存']);
+    expect(await saveEdit(container, ds)).toEqual(['PO 已保存']);
   });
 
   it('CONTROL: with nothing authored, the zh pack\'s defaults show (objectui#11039)', async () => {

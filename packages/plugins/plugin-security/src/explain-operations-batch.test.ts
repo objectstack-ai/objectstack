@@ -74,7 +74,12 @@ const USER_ADMIN_SET = PermissionSetSchema.parse({
 });
 const USERS_ONLY_SET = PermissionSetSchema.parse({ name: 'qa_eo_users_only', objects: {}, systemPermissions: ['manage_users'] });
 
-const SELF = { userId: MEMBER, tenantId: ORG, positions: [] as string[], permissions: [MEMBER_SET.name], principalKind: 'human' };
+// The address states where the set is held, as the request prelude's do: a
+// context that states none has its holder's grants read again per operation.
+const SELF = {
+  userId: MEMBER, tenantId: ORG, positions: [] as string[], permissions: [MEMBER_SET.name], principalKind: 'human',
+  permissionSetAddresses: [{ packageId: null, name: MEMBER_SET.name, posts: [{ position: null, unit: null }] }],
+};
 const ADMIN = { userId: 'usr_eo_admin', tenantId: ORG, positions: [] as string[], permissions: [USER_ADMIN_SET.name] };
 const BLIND_ADMIN = {
   userId: 'usr_eo_blind', tenantId: ORG, positions: [] as string[], permissions: [MEMBER_SET.name, USERS_ONLY_SET.name],

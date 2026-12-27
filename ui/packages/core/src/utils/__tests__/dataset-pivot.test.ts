@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import { pivotBucketId, pivotCellKey, pivotDimensionValue } from '../dataset-pivot.js';
+import { datasetBucketRows, pivotBucketId, pivotCellKey, pivotDimensionValue } from '../dataset-pivot.js';
 
 /**
  * The encoders' whole job is that DIFFERENT dimension-value tuples never spell
@@ -70,5 +70,58 @@ describe('pivotCellKey', () => {
     expect(pivotCellKey(pivotBucketId([null]), col)).not.toBe(
       pivotCellKey(pivotBucketId(['∅']), col),
     );
+  });
+});
+
+/** Two customers named Acme, their ids in the sidecars. */
+describe('datasetBucketRows', () => {
+  const rows = [
+    { customer: 'Acme', month: '2026-01', amount: 1 },
+    { customer: 'Acme', month: '2026-01', amount: 2 },
+    { customer: null, month: '2026-02', amount: 4 },
+  ];
+  const drillRawRows = [{ customer: 'c1' }, { customer: 'c2' }, { customer: null }];
+  const totals = [
+    { dimensions: ['customer'], rows: [{ customer: 'Acme', amount: 1 }, { customer: 'Acme', amount: 2 }, { customer: null, amount: 4 }] },
+    { dimensions: ['month'], rows: [{ month: '2026-01', amount: 3 }, { month: '2026-02', amount: 4 }] },
+    { dimensions: [], rows: [{ amount: 7 }] },
+  ];
+  const drillRawTotals = [[{ customer: 'c1' }, { customer: 'c2' }, { customer: null }], [{}, {}], [{}]];
+
+  it('takes the stored value for a dimension the sidecars list, in the rows and in the totals', () => {
+    const buckets = datasetBucketRows({ rows, drillRawRows, totals, drillRawTotals });
+    expect(buckets.rows.map((r) => r.customer)).toEqual(['c1', 'c2', null]);
+    expect(buckets.totals[0].map((r) => r.customer)).toEqual(['c1', 'c2', null]);
+    // A date bucket is in no sidecar: it keeps the value in the row.
+    expect(buckets.rows.map((r) => r.month)).toEqual(['2026-01', '2026-01', '2026-02']);
+    expect(buckets.totals[1].map((r) => r.month)).toEqual(['2026-01', '2026-02']);
+    expect(rows[0].customer).toBe('Acme');
+  });
+
+  it('keeps one bucket for rows of one stored value, however they are labelled', () => {
+    const buckets = datasetBucketRows({
+      rows: [{ stage: 'Won' }, { stage: '赢单' }],
+      drillRawRows: [{ stage: 'won' }, { stage: 'won' }],
+    });
+    expect(buckets.rows.map((r) => r.stage)).toEqual(['won', 'won']);
+  });
+
+  it('reads a null the JSON wire left out of the sidecar as stated', () => {
+    const buckets = datasetBucketRows({
+      rows: [{ customer: 'Acme' }, { amount: 4 }],
+      drillRawRows: [{ customer: 'c1' }, {}],
+    });
+    expect(buckets.rows).toEqual([{ customer: 'c1' }, { amount: 4 }]);
+  });
+
+  it.each([
+    ['no sidecar at all', { rows, totals }],
+    ['a sidecar for the rows only', { rows, drillRawRows, totals }],
+    ['a row the sidecar does not reach', { rows, drillRawRows: drillRawRows.slice(0, 1), totals, drillRawTotals }],
+    ['a total the sidecar does not reach', { rows, drillRawRows, totals, drillRawTotals: [[{ customer: 'c1' }], [{}, {}], [{}]] }],
+  ])('keeps every label of the dimension with %s, so no id is of two kinds', (_name, source) => {
+    const buckets = datasetBucketRows(source);
+    expect(buckets.rows).toEqual(rows);
+    expect(buckets.totals).toEqual(totals.map((t) => t.rows));
   });
 });

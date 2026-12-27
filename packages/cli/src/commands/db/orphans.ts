@@ -82,10 +82,11 @@ import type {
  *   record the run would delete must be in it. Any failure refuses the whole
  *   run with nothing deleted.
  * - **A delete is judged by what is gone, never by what it returned.** After
- *   each delete, every record of its cascade is read back. A delete whose roll-up
- *   recompute failed on the master it names, which does not exist, has still
- *   removed its rows (`SummaryRecomputeError` says so), and is reported as
- *   deleted with that note.
+ *   each delete, every record of its cascade is read back. The master that does
+ *   not exist has no roll-up to keep, so it fails no delete. A delete whose
+ *   roll-up recompute failed on a record that is there has still removed its
+ *   rows (`SummaryRecomputeError` says so), and is reported as deleted with
+ *   that note.
  *
  * Not previewed, and said so in the report: a `restrict` dependent outside the
  * cascade refuses the delete when it runs (reported as failed, and a cascade on
@@ -328,12 +329,9 @@ export default class DbOrphans extends Command {
         } catch (error) {
           const e = error as { code?: unknown; failures?: Array<{ parentObject?: string; parentId?: string; field?: string }> };
           if (e?.code === SUMMARY_RECOMPUTE_CODE) {
-            // The rows WERE removed; a roll-up on the master could not be recomputed.
+            // The rows WERE removed; a roll-up on a record that is there could not be recomputed.
             for (const f of e.failures ?? []) {
-              const onMissingMaster = orphan.fields.some((o) => o.master === f.parentObject && o.missingMasterId === f.parentId);
-              notes.push(onMissingMaster
-                ? `the roll-up ${f.parentObject}.${f.field} was not recomputed for ${f.parentId}, the master that does not exist`
-                : `the roll-up ${f.parentObject}.${f.field} could not be recomputed for ${f.parentId}: it may be stale`);
+              notes.push(`the roll-up ${f.parentObject}.${f.field} could not be recomputed for ${f.parentId}: it may be stale`);
             }
           } else {
             refusal = error;

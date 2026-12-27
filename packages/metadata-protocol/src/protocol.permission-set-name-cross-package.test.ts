@@ -47,7 +47,10 @@ import '@objectstack/lint';
 /** The owners these cases publish into, installed (a save naming an uninstalled package is refused first). */
 const OWNER_A = 'app.owner_a';
 const OWNER_B = 'app.owner_b';
-const INSTALLED_PACKAGES: ReadonlySet<string> = new Set([OWNER_A, OWNER_B]);
+/** An app and its paired customization package (a pair's id takes no underscore). */
+const BASE = 'com.acme.crm';
+const PAIR = `${BASE}.custom`;
+const INSTALLED_PACKAGES: ReadonlySet<string> = new Set([OWNER_A, OWNER_B, BASE, PAIR]);
 const installedPackage = (id: string) => (INSTALLED_PACKAGES.has(id) ? { manifest: { id } } : undefined);
 
 interface Row {
@@ -84,6 +87,11 @@ function matchesWhere(r: Row, where: Record<string, unknown>): boolean {
             continue;
         }
         if (v === undefined) continue;
+        const members = (v as { $in?: unknown[] } | null)?.$in;
+        if (Array.isArray(members)) {
+            if (!members.includes((r as unknown as Record<string, unknown>)[k])) return false;
+            continue;
+        }
         if ((r as unknown as Record<string, unknown>)[k] !== v) return false;
     }
     return true;
@@ -93,8 +101,8 @@ function makeStubEngine() {
     const rows = new Map<string, Row>();
     const historyRows: HistoryRow[] = [];
     const registered = new Map<string, Map<string, unknown>>();
-    /** Install claims: permission-set name → the package whose install declared it. */
-    const claims = new Map<string, string>();
+    /** Install claims: catalog name → the package whose install declared it, and as which type. */
+    const claims = new Map<string, { packageId: string; catalogType: 'permission' | 'position' }>();
     let nextId = 0;
     let commit: unknown = null;
 
@@ -204,8 +212,8 @@ function makeStubEngine() {
             // The registry's own package-held reading — the member
             // `findPackageHeldSecurityCatalogNames` (`@objectstack/objectql`)
             // answers — over this double's install claims.
-            packageHeldSecurityCatalogNames: () => Array.from(claims, ([name, packageId]) => ({
-                catalogType: 'permission', name, packageIds: [packageId],
+            packageHeldSecurityCatalogNames: () => Array.from(claims, ([name, { packageId, catalogType }]) => ({
+                catalogType, name, packageIds: [packageId],
             })),
         },
     };
@@ -215,7 +223,9 @@ function makeStubEngine() {
         historyRows,
         registered,
         /** A package's install declares `name` (a claim: no stored row, no registered item). */
-        claim: (name: string, packageId: string) => { claims.set(name, packageId); },
+        claim: (name: string, packageId: string, catalogType: 'permission' | 'position' = 'permission') => {
+            claims.set(name, { packageId, catalogType });
+        },
         serveCommit: (c: unknown) => { commit = c; },
     };
 }
@@ -604,5 +614,250 @@ describe('the restore door refuses to make a set a second holder of a name', () 
 
         expect(res.success).toBe(true);
         expect(storedSets(h)).toEqual([{ row: SET, state: 'active', binding: null }]);
+    });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 6. A position's name has one definition (ADR-0150 D7)
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('a position\'s name has one definition', () => {
+    const POSITION = 'regional_lead';
+    const position = (label = 'Regional lead') => ({ name: POSITION, label, permissionSets: ['reader'] });
+    const save = (h: Harness, packageId: string | undefined, more: Record<string, unknown> = {}) => h.protocol.saveMetaItem({
+        type: 'position', name: POSITION, item: position(), ...(packageId === undefined ? {} : { packageId }), ...more,
+    });
+    const storedPositions = (h: Harness) => Array.from(h.rows.values())
+        .filter((r) => r.type === 'position' && r.name === POSITION)
+        .map((r) => ({ state: r.state, binding: r.package_id ?? null, label: JSON.parse(r.metadata).label }));
+    /** A stored definition, as the store holds it. */
+    const seed = (h: Harness, packageId: string | null, label = 'Regional lead') => h.engine.insert('sys_metadata', {
+        type: 'position', name: POSITION, organization_id: null, package_id: packageId, state: 'active',
+        metadata: JSON.stringify(position(label)), version: 1,
+    });
+
+    it.each(['draft', 'publish'] as const)('%s save: a second package is refused, naming the holder, and nothing is stored', async (mode) => {
+        const h = makeProtocol();
+        await save(h, OWNER_B);
+
+        const { error } = await attempt(() => save(h, OWNER_A, { mode }));
+
+        expectConflict(error);
+        expect(error.message).toContain(`"${POSITION}"`);
+        expect(error.message).toContain(`package "${OWNER_A}"`);
+        expect(error.message).toContain(`package "${OWNER_B}"`);
+        expect(storedPositions(h)).toEqual([{ state: 'active', binding: OWNER_B, label: 'Regional lead' }]);
+    });
+
+    it('the plural spelling of the type is judged by the same rule', async () => {
+        const h = makeProtocol();
+        await save(h, OWNER_B);
+        const { error } = await attempt(() => save(h, OWNER_A, { type: 'positions' }));
+        expectConflict(error);
+        expect(storedPositions(h)).toHaveLength(1);
+    });
+
+    it('a package is refused a name the environment defines', async () => {
+        const h = makeProtocol();
+        await seed(h, null);
+        const { error } = await attempt(() => save(h, OWNER_A));
+        expectConflict(error);
+        expect(error.message).toContain('the environment catalog');
+        expect(storedPositions(h)).toEqual([{ state: 'active', binding: null, label: 'Regional lead' }]);
+    });
+
+    it('a name another package\'s install declares is refused, with no stored row to read', async () => {
+        const h = makeProtocol();
+        h.claim(POSITION, OWNER_B, 'position');
+        const { error } = await attempt(() => save(h, OWNER_A));
+        expectConflict(error);
+        expect(error.message).toContain(`package "${OWNER_B}"`);
+        expect(storedPositions(h)).toEqual([]);
+    });
+
+    it('both publish doors refuse a draft whose name another package defined since, and keep the draft', async () => {
+        const h = makeProtocol();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await save(h, OWNER_A, { mode: 'draft' });
+        await save(h, OWNER_B);
+
+        const { error } = await attempt(() => h.protocol.publishMetaItem({ type: 'position', name: POSITION, packageId: OWNER_A }));
+        expectConflict(error);
+        const batch = await h.protocol.publishPackageDrafts({ packageId: OWNER_A });
+        expect(batch).toMatchObject({ success: false, publishedCount: 0 });
+        expect(batch.failed.find((f: any) => f.name === POSITION)).toMatchObject({ type: 'position', code: 'NAMESPACE_CONFLICT' });
+
+        expect(storedPositions(h).map(({ state, binding }) => ({ state, binding }))).toEqual([
+            { state: 'draft', binding: OWNER_A },
+            { state: 'active', binding: OWNER_B },
+        ]);
+    });
+
+    it.each(['position', 'positions'])('the restore door (%s) refuses a version of a name another holder defines now', async (type) => {
+        const h = makeProtocol();
+        await seed(h, null);
+        await save(h, undefined);
+        await h.protocol.deleteMetaItem({ type: 'position', name: POSITION });
+        const version = h.historyRows.find((row) => row.name === POSITION && typeof row.metadata === 'string')!.version;
+        h.claim(POSITION, OWNER_B, 'position');
+
+        const { error } = await attempt(() => h.protocol.rollbackMetaItem({ type, name: POSITION, toVersion: version }));
+
+        expectConflict(error);
+        expect(error.message).toContain(`package "${OWNER_B}"`);
+        expect(storedPositions(h)).toEqual([]);
+    });
+
+    describe('a store that holds two definitions of one name', () => {
+        it('refuses an edit of either package\'s, naming the other, until one is deleted', async () => {
+            const h = makeProtocol();
+            await seed(h, OWNER_A, 'A');
+            await seed(h, OWNER_B, 'B');
+
+            for (const [writer, other] of [[OWNER_A, OWNER_B], [OWNER_B, OWNER_A]] as const) {
+                const { error } = await attempt(() => save(h, writer));
+                expectConflict(error);
+                expect(error.message).toContain(`held by package "${other}"`);
+                expect(error.message).toContain(`delete the position package "${writer}" stores`);
+                expect(error.message).toContain(`delete the position package "${other}" stores`);
+            }
+            expect(storedPositions(h).map((r) => r.label)).toEqual(['A', 'B']);
+
+            await h.protocol.deleteMetaItem({ type: 'position', name: POSITION, packageId: OWNER_B });
+            expect((await save(h, OWNER_A)).success).toBe(true);
+            expect(storedPositions(h)).toEqual([{ state: 'active', binding: OWNER_A, label: 'Regional lead' }]);
+        });
+
+        it('counts the environment\'s definition beside a package\'s as the second, and the one left is edited in place', async () => {
+            const h = makeProtocol();
+            await seed(h, null, 'environment');
+            await seed(h, OWNER_A, 'A');
+
+            for (const packageId of [OWNER_A, undefined]) {
+                const { error } = await attempt(() => save(h, packageId));
+                expectConflict(error);
+                expect(error.message).toContain('the environment catalog');
+                expect(error.message).toContain(`delete the position package "${OWNER_A}" stores`);
+            }
+            expect(storedPositions(h).map((r) => r.label)).toEqual(['environment', 'A']);
+
+            await h.protocol.deleteMetaItem({ type: 'position', name: POSITION, packageId: OWNER_A });
+            expect((await save(h, undefined)).success).toBe(true);
+            expect(storedPositions(h)).toEqual([{ state: 'active', binding: null, label: 'Regional lead' }]);
+        });
+    });
+
+    it('a publish and a restore over a position a package ships in code keep the sealed item\'s refusal', async () => {
+        const h = makeProtocol();
+        await seed(h, null);
+        await save(h, undefined);
+        await h.protocol.deleteMetaItem({ type: 'position', name: POSITION });
+        const version = h.historyRows.find((row) => row.name === POSITION && typeof row.metadata === 'string')!.version;
+        await save(h, OWNER_A, { mode: 'draft' });
+        h.claim(POSITION, OWNER_B, 'position');
+        h.engine.registry.getArtifactItem = (type: string, name: string) =>
+            (type === 'position' && name === POSITION ? { ...position(), _packageId: OWNER_B } : undefined);
+
+        for (const write of [
+            () => h.protocol.publishMetaItem({ type: 'position', name: POSITION, packageId: OWNER_A }),
+            () => h.protocol.rollbackMetaItem({ type: 'position', name: POSITION, toVersion: version }),
+        ]) {
+            const { error } = await attempt(write);
+            expect([error?.code, error?.status], error?.message).toEqual(['NOT_OVERRIDABLE', 403]);
+        }
+        expect(storedPositions(h).map(({ state }) => state)).toEqual(['draft']);
+    });
+
+    describe('a restore into the paired .custom package of the package that ships the name', () => {
+        /**
+         * The pair's own position, published twice while the name was free; the base ships the name since.
+         * `listed`: whether the registry's package-held reading lists the name, beside the shipped item.
+         */
+        async function shippedSince(h: Harness, listed: boolean): Promise<number[]> {
+            await h.protocol.saveMetaItem({ type: 'position', name: POSITION, item: position('One'), packageId: PAIR });
+            await h.protocol.saveMetaItem({ type: 'position', name: POSITION, item: position('Two'), packageId: PAIR });
+            if (listed) h.claim(POSITION, BASE, 'position');
+            h.engine.registry.getArtifactItem = (type: string, name: string) =>
+                (type === 'position' && name === POSITION ? { ...position('Shipped'), _packageId: BASE } : undefined);
+            return h.historyRows.filter((row) => row.name === POSITION).map((row) => row.version);
+        }
+
+        it.each([true, false])('a rollback of the pair\'s row is refused, naming the package that ships it (listed: %s)', async (listed) => {
+            const h = makeProtocol();
+            const [first] = await shippedSince(h, listed);
+
+            const { error } = await attempt(() => h.protocol.rollbackMetaItem({ type: 'position', name: POSITION, toVersion: first }));
+
+            expectConflict(error);
+            expect(error.message).toContain(`package "${PAIR}" cannot restore the position "${POSITION}"`);
+            expect(error.message).toContain(`held by package "${BASE}"`);
+            expect(storedPositions(h)).toEqual([{ state: 'active', binding: PAIR, label: 'Two' }]);
+        });
+
+        it.each([true, false])('a rollback of the name with the pair\'s row deleted keeps the shipped item\'s refusal (listed: %s)', async (listed) => {
+            const h = makeProtocol();
+            const [first] = await shippedSince(h, listed);
+            await h.protocol.deleteMetaItem({ type: 'position', name: POSITION, packageId: PAIR });
+
+            const { error } = await attempt(() => h.protocol.rollbackMetaItem({ type: 'position', name: POSITION, toVersion: first }));
+
+            expect([error?.code, error?.status], error?.message).toEqual(['NOT_OVERRIDABLE', 403]);
+            expect(storedPositions(h)).toEqual([]);
+        });
+
+        it.each([
+            ['stored', true, true], ['stored', true, false], ['deleted', false, true], ['deleted', false, false],
+        ] as const)('a revert of the pair\'s commit is refused with its row %s (kept: %s, listed: %s)', async (_row, kept, listed) => {
+            const h = makeProtocol();
+            const [first] = await shippedSince(h, listed);
+            if (!kept) await h.protocol.deleteMetaItem({ type: 'position', name: POSITION, packageId: PAIR });
+            h.serveCommit({
+                id: 'c_pair', package_id: PAIR, operation: 'apply', organization_id: null, item_count: 1,
+                items: JSON.stringify([{ type: 'position', name: POSITION, existedBefore: true, prevVersion: first }]),
+            });
+
+            const reverted = await h.protocol.revertCommit({ commitId: 'c_pair' });
+
+            expect(reverted.failed).toEqual([expect.objectContaining({ type: 'position', name: POSITION, code: 'NAMESPACE_CONFLICT' })]);
+            expect(storedPositions(h)).toEqual(kept ? [{ state: 'active', binding: PAIR, label: 'Two' }] : []);
+        });
+
+        it('CONTROL: while no other package ships the name, the pair\'s rollback restores its version', async () => {
+            const h = makeProtocol();
+            await h.protocol.saveMetaItem({ type: 'position', name: POSITION, item: position('One'), packageId: PAIR });
+            await h.protocol.saveMetaItem({ type: 'position', name: POSITION, item: position('Two'), packageId: PAIR });
+            const [first] = h.historyRows.map((row) => row.version);
+            expect((await h.protocol.rollbackMetaItem({ type: 'position', name: POSITION, toVersion: first })).success).toBe(true);
+            expect(storedPositions(h)).toEqual([{ state: 'active', binding: PAIR, label: 'One' }]);
+        });
+    });
+
+    it('CONTROL: the holder edits its own position, naming its package or none, and a free name saves', async () => {
+        const h = makeProtocol();
+        await save(h, OWNER_B);
+        expect((await save(h, OWNER_B)).success).toBe(true);
+        expect((await save(h, undefined)).success).toBe(true);
+        expect((await save(h, undefined, { mode: 'draft' })).success).toBe(true);
+        expect((await h.protocol.saveMetaItem({
+            type: 'position', name: 'owner_a_lead', item: { name: 'owner_a_lead', label: 'Lead' }, packageId: OWNER_A,
+        })).success).toBe(true);
+        expect(storedPositions(h).map(({ state, binding }) => ({ state, binding }))).toEqual([
+            { state: 'active', binding: OWNER_B },
+            { state: 'draft', binding: OWNER_B },
+        ]);
+    });
+
+    it('CONTROL: a permission set of the name holds no position of it', async () => {
+        const h = makeProtocol();
+        h.claim(POSITION, OWNER_B);
+        expect((await save(h, OWNER_A)).success).toBe(true);
+    });
+
+    it('a position moved into a package changes its holder, and stays one definition', async () => {
+        const h = makeProtocol();
+        await seed(h, null);
+        const moved = await h.protocol.moveIntoPackage({ targetPackageId: OWNER_A, items: [{ type: 'position', name: POSITION }] });
+        expect(moved).toMatchObject({ outcome: 'moved', refused: [] });
+        expect(storedPositions(h)).toEqual([{ state: 'active', binding: OWNER_A, label: 'Regional lead' }]);
     });
 });

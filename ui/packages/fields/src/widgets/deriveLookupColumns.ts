@@ -1,5 +1,7 @@
+import { quantityUnitReadField, type UnitBearingField } from '@object-ui/core';
 import type { LookupColumnDef } from '@object-ui/types';
 import { isSystemManagedField } from '@object-ui/types';
+import type { RecordPickerFilterColumn } from './RecordPickerDialog.js';
 
 /**
  * Field types that don't render usefully as a compact picker column (large
@@ -107,6 +109,32 @@ export function deriveLookupColumns(
   return ordered.slice(0, max).map(toCol);
 }
 
+/** The filter input each column type gets; a type not named here is not filterable. */
+const FILTER_TYPE_BY_COLUMN_TYPE: Readonly<Record<string, RecordPickerFilterColumn['type']>> = {
+  text: 'text',
+  number: 'number',
+  currency: 'number',
+  percent: 'number',
+  select: 'select',
+  status: 'select',
+  date: 'date',
+  datetime: 'date',
+  boolean: 'boolean',
+};
+
+/** The Record Picker's filter-bar columns for its typed picker columns, in their order. */
+export function deriveFilterColumns(
+  columns: ReadonlyArray<string | LookupColumnDef> | undefined,
+): RecordPickerFilterColumn[] {
+  const out: RecordPickerFilterColumn[] = [];
+  for (const column of columns ?? []) {
+    if (typeof column === 'string' || !column.type) continue;
+    if (!Object.prototype.hasOwnProperty.call(FILTER_TYPE_BY_COLUMN_TYPE, column.type)) continue;
+    out.push({ field: column.field, label: column.label, type: FILTER_TYPE_BY_COLUMN_TYPE[column.type]! });
+  }
+  return out;
+}
+
 /**
  * The most fields a lookup candidate row shows after the record's name
  * (objectstack#40008, ruling A): the first one or two that fit.
@@ -187,4 +215,21 @@ export function pickLookupRowFields(
     if (lookupRowFieldHeld(row?.[field], typeOf(field))) out.push(field);
   }
   return out;
+}
+
+/**
+ * {@link pickLookupRowFields} for the one-line option row, which says a unit
+ * once: a unit field is left out where a quantity shown beside it already names
+ * that unit, and the next candidate takes its place.
+ */
+export function pickLookupPreviewFields(
+  row: Record<string, unknown> | null | undefined,
+  candidates: readonly string[],
+  fieldOf: (field: string) => UnitBearingField | undefined,
+): string[] {
+  const typeOf = (field: string) => fieldOf(field)?.type;
+  const shown = pickLookupRowFields(row, candidates, typeOf);
+  const named = new Set(shown.map((field) => quantityUnitReadField(fieldOf(field))));
+  if (!shown.some((field) => named.has(field))) return shown;
+  return pickLookupRowFields(row, candidates.filter((field) => !named.has(field)), typeOf);
 }

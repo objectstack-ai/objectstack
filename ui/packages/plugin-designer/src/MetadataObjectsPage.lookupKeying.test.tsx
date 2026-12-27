@@ -166,6 +166,15 @@ function realClient(): MetadataClient {
   });
 }
 
+// The page's first save makes this file's first `layered()` read, and the first
+// one in a file also loads the answer schemas, the `@objectstack/spec/api`
+// graph, through `import()`. Make it once here, at module scope, so no case
+// pays for that load inside `waitFor`'s 1 s (ui/AGENTS.md 测试纪律).
+// Only a held object is read that far: a 404 answers before the schemas load.
+// `beforeEach` empties the server again.
+serverObjects = [{ name: 'preload', label: 'Preload', fields: {} }];
+await realClient().layered('object', 'preload');
+
 const shownError = (): string | null =>
   screen.queryByTestId('metadata-objects-page-error')?.textContent ?? null;
 

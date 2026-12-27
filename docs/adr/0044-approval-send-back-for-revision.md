@@ -103,6 +103,38 @@ the `sys_approval_action` select enum (dual-source, missed sync = insert
 500). Both rows land on the *round-N* request: round N's trail ends
 `… revise → resubmit`, round N+1 opens with its own `submit`.
 
+> **Note (2026-12-25, card [#42883](https://github.com/objectstack-ai/objectstack/issues/42883); built by
+> PR [#42957](https://github.com/objectstack-ai/objectstack/pull/42957), merge `f6e2b2fc3`, and PR
+> [#42978](https://github.com/objectstack-ai/objectstack/pull/42978), merge `1a183806b`) — which
+> version of the flow a waiting request is judged on, and the order of the request and its audit
+> row.** Two points on which this record is out of step with `main`. No decision changes, and the
+> text above and the "Builds on" line are left as written.
+>
+> 1. **A waiting request is judged on the flow its own run goes on in.** This record does not say
+>    which version of the flow decides once the flow was changed after a request opened. Three
+>    answers are read off the flow body the request's run resumes on: whether send-back is open
+>    (the approval node has a `revise` edge into an `approval_revise` node), the served
+>    `viewer.can_send_back`, and where a resubmit goes on
+>    (`packages/plugins/plugin-approvals/src/approval-service/approval-runs.ts#assertReviseEdge`,
+>    which asks `packages/plugins/plugin-approvals/src/approval-service/approval-runs.ts#resumedFlow`; `packages/plugins/plugin-approvals/src/approval-service/send-back-offer.ts#attachCanSendBack`).
+>    - That body is the version the run started on, for as long as that version can be found. A
+>      flow that is changed and published decides for the requests opened afterwards.
+>    - A run whose version was not recorded, or can no longer be found, goes on in the registered
+>      flow, and its request is judged on that one. The usual case is a flow loaded from code,
+>      after a restart on changed code.
+>    - When the run's flow cannot be read, send-back and the continuation of a resubmit are refused
+>      `409 INVALID_STATE` with nothing recorded, and `viewer.can_send_back` reads `false`.
+>
+>    `content/docs/automation/approvals.mdx`, under "Send-back → resubmit", states the same.
+> 2. **The request first, then its audit row.** The "Builds on" line names ADR-0042's "audit-first
+>    discipline". Since PR #42978 a send-back and a resubmit, like approve, reject, recall and
+>    reassign, write the request's new state on the row as the call read it, and the `revise` or
+>    `resubmit` row follows. Of two calls that meet on one request, the one that ends it or returns
+>    it takes effect, and the other is answered `409 INVALID_STATE` and leaves nothing behind; where
+>    the request is still pending and only its slate moved, the other call starts again from its own
+>    read and may take effect too. The escalation's marker row is still written first.
+>    [ADR-0042](./0042-approval-sla-escalation.md)'s Note of this date under its §1 has the detail.
+
 ### D4 — round numbering rides the config snapshot (`__round`), no migration
 
 `openNodeRequest` counts existing requests for (`flow_run_id`,

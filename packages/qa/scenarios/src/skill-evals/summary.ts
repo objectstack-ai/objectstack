@@ -38,6 +38,8 @@ export interface CaseScore {
   withSkillForbidden: string[];
   /** `must_contain_any` groups the with-skill arm left unmet, over its failing turns (deduplicated, each group whole). */
   withSkillUnmetAny: string[][];
+  /** `must_not_contain_in_code` tokens the with-skill arm's code carried, over its failing turns (deduplicated); absent ⇒ none. */
+  withSkillForbiddenInCode?: string[];
 }
 
 export interface BundleSummary {
@@ -135,6 +137,7 @@ export function summariseRound(
       for (const t of r.missing) if (!s.withSkillMissing.includes(t)) s.withSkillMissing.push(t);
       for (const t of r.forbidden) if (!s.withSkillForbidden.includes(t)) s.withSkillForbidden.push(t);
       for (const g of r.unmetAny ?? []) if (!s.withSkillUnmetAny.some((x) => JSON.stringify(x) === JSON.stringify(g))) s.withSkillUnmetAny.push(g);
+      for (const t of r.forbiddenInCode ?? []) if (!s.withSkillForbiddenInCode?.includes(t)) (s.withSkillForbiddenInCode ??= []).push(t);
     }
   }
   for (const j of notRun) {
@@ -232,7 +235,9 @@ export function renderSummaryMarkdown(s: RoundSummary, head: { title: string; li
     for (const c of s.cases) {
       // An unmet any-of group is named whole, after the all-of tokens, each token a code span as theirs are: (none of: `a` / `b`).
       const missed = [...c.withSkillMissing.map(code), ...c.withSkillUnmetAny.map((g) => `(none of: ${g.map(code).join(' / ')})`)];
-      out.push(row([[c.key, false], [pct(c.withSkill), false], [pct(c.noSkill), true], [missed.join(' '), false], [c.withSkillForbidden.map(code).join(' '), false]]));
+      // An in-code token is named after the whole-answer ones, with its scope: (in code: `a`).
+      const carried = [...c.withSkillForbidden.map(code), ...(c.withSkillForbiddenInCode ?? []).map((t) => `(in code: ${code(t)})`)];
+      out.push(row([[c.key, false], [pct(c.withSkill), false], [pct(c.noSkill), true], [missed.join(' '), false], [carried.join(' '), false]]));
     }
   }
   if (tr.cases.length) {

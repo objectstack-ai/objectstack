@@ -122,7 +122,7 @@ Per-locale overrides for a package listing
 
 ## PackageLocale
 
-BCP-47 locale tag
+Locale tag: a language (en, zh), a language and region (en-US, zh-CN), or one of: zh-Hans, zh-Hant
 
 **Type:** `string`
 

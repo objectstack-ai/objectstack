@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { resolveInjectedSystemColumns } from '@objectstack/spec/data';
+import { OWNING_COMPANY_FIELD_DEF, resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import { describe, it, expect } from 'vitest';
 
 import { applySystemFields } from './index.js';
@@ -46,7 +46,7 @@ const CASES: Array<[string, Record<string, unknown>]> = [
   ['sys_* namespace', { name: 'sys_thing', fields: fields() }],
   ["managedBy: 'platform'", { name: 'crm_contact', managedBy: 'platform', fields: fields() }],
   ["managedBy: 'better-auth'", { name: 'crm_contact', managedBy: 'better-auth', fields: fields() }],
-  // [ADR-0153 D4] The five `_sync_` provenance columns, on this bucket only.
+  // [ADR-0153 D4] The six `_sync_` provenance columns, on this bucket only.
   ["managedBy: 'synced'", { name: 'crm_contact', managedBy: 'synced', fields: fields() }],
   ["managedBy: 'synced' + tenancy.enabled: false", { name: 'crm_contact', managedBy: 'synced', tenancy: { enabled: false }, fields: fields() }],
   ["managedBy: 'synced' + systemFields: false", { name: 'crm_contact', managedBy: 'synced', systemFields: false, fields: fields() }],
@@ -99,6 +99,8 @@ describe('[#5378] resolveInjectedSystemColumns ↔ applySystemFields parity', ()
       expect(plan.owner, `${label}: owner`).toBe(injected.has('owner_id') || declared.has('owner_id'));
       expect(plan.owningBusinessUnit, `${label}: owningBusinessUnit`)
         .toBe(injected.has('owning_business_unit_id') || declared.has('owning_business_unit_id'));
+      expect(plan.owningCompany, `${label}: owningCompany`)
+        .toBe(injected.has('owning_company_id') || declared.has('owning_company_id'));
       expect(plan.sync, `${label}: sync`).toBe(injected.has('_sync_source') || declared.has('_sync_source'));
     }
   });
@@ -146,6 +148,7 @@ describe('[#5378] resolveInjectedSystemColumns ↔ applySystemFields parity', ()
       expect(afterFields.organization_id).toEqual(TENANT_SCOPE_FIELD_DEF);
       expect(afterFields.owner_id).toEqual(OWNER_FIELD_DEF);
       expect(afterFields.owning_business_unit_id).toEqual(OWNING_BUSINESS_UNIT_FIELD_DEF);
+      expect(afterFields.owning_company_id).toEqual(OWNING_COMPANY_FIELD_DEF);
       for (const [name, tableDef] of Object.entries(AUDIT_FIELD_DEFS)) {
         expect(afterFields[name], name).toEqual(tableDef);
       }

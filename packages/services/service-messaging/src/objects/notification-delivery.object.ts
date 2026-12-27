@@ -82,7 +82,7 @@ export const NotificationDelivery = ObjectSchema.create({
     // (`../delivery-recipient-user.integration.test.ts`).
     displayNameField: 'display_title',
     nameField: 'display_title', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
-    highlightFields: ['notification_id', 'recipient_id', 'channel', 'status', 'attempts'],
+    highlightFields: ['notification_id', 'recipient_user_id', 'recipient_address', 'channel', 'status', 'attempts'],
 
     // [#39439 item 5] What Setup → Notifications → Delivery Log opens
     // (`nav_notifications`, `@objectstack/platform-objects`): one row per send,
@@ -98,7 +98,7 @@ export const NotificationDelivery = ObjectSchema.create({
             name: 'recent',
             label: 'Recent',
             data: { provider: 'object', object: 'sys_notification_delivery' },
-            columns: ['recipient_user_id', 'recipient_id', 'channel', 'status', 'topic', 'attempts', 'error', 'created_at'],
+            columns: ['recipient_user_id', 'recipient_address', 'channel', 'status', 'topic', 'attempts', 'error', 'created_at'],
             sort: [{ field: 'created_at', order: 'desc' }],
             pagination: { pageSize: 50 },
             emptyState: { title: 'No deliveries', message: 'Nothing has been sent to anyone yet.' },
@@ -179,6 +179,15 @@ export const NotificationDelivery = ObjectSchema.create({
             required: false,
             description: 'The user the delivery is for. Empty when the recipient is an email address or phone number no user holds.',
         }),
+        // The address on the screen: `recipient_id` where it is one, empty where
+        // it is a user's id, since `recipient_user_id` then names the person
+        // beside it (objectstack#45396). Computed on read, no stored column.
+        recipient_address: Field.formula({
+            label: 'Recipient Address',
+            returnType: 'text',
+            expression: F`isBlank(record.recipient_user_id) ? record.recipient_id : null`,
+            description: 'The email address or phone number the delivery is sent to. Empty when the recipient is a user (computed on read).',
+        }),
         channel: Field.text({
             label: 'Channel',
             required: true,
@@ -234,6 +243,17 @@ export const NotificationDelivery = ObjectSchema.create({
         next_attempt_at: Field.number({ label: 'Next Attempt At (ms)' }),
         last_attempted_at: Field.number({ label: 'Last Attempted At (ms)' }),
         error: Field.textarea({ label: 'Error' }),
+
+        // The record-change chain this delivery was enqueued in, as
+        // `sys_http_delivery.record_change_chain` keeps it for an HTTP call.
+        record_change_chain: Field.json({
+            label: 'Record Change Chain',
+            required: false,
+            hidden: true,
+            description:
+                'How many record-change flow runs led to this delivery, and the newest of them. '
+                + 'Empty when no such run did.',
+        }),
 
         // Builtin audit columns: the SQL driver provisions `created_at` /
         // `updated_at` as native TIMESTAMP columns (Postgres/MySQL), so they are

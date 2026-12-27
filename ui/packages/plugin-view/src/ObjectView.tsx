@@ -44,7 +44,7 @@ import {
   DialogTitle,
   DialogDescription,
   Drawer,
-  DrawerContent,
+  FocusedDrawerContent,
   DrawerHeader,
   DrawerTitle,
   DrawerDescription,
@@ -74,9 +74,8 @@ import { useObjectTranslation, createSafeTranslation, useDisplayLocale, pickLoca
 // objectui#7928 — a named view's `label` is the protocol's `I18nLabel` (a plain
 // string or an inline locale map) since `ObjectViewSchema.listViews` became its
 // record by reference. Resolved the way `ListView` resolves its own `label`.
-import { resolveI18nLabel as resolveInlineI18nLabel, objectPermissionGrants } from '@objectstack/spec/browser-safe';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import type { ListView as SpecListView } from '@objectstack/spec/ui';
-import type { EffectiveObjectPermission } from '@objectstack/spec/security';
 import {
   buildExpandFields,
   normalizeListViewSchema,
@@ -84,11 +83,15 @@ import {
   columnIdentity,
   convertSortToQueryParams,
   recordDelete,
+  recycleBinRestoreOf,
   resolveAffordance,
   resolveFilterPlaceholders,
+  comparesDottedName,
+  lowerRelatedConditions,
   toFilterNodeSafely,
   GANTT_CONFIG_SPELLING,
   kanbanDeclaredLanes,
+  type FieldContainerLike,
   type FilterTokenScope,
   type SchemaLike,
 } from '@object-ui/core';
@@ -98,6 +101,7 @@ import { usePermissions } from '@object-ui/permissions';
 import { ViewSwitcher } from './ViewSwitcher';
 import { useStableIdentity, isStructurallyEqual } from './stableIdentity';
 import { useFormSaveFeedback } from './formSaveFeedback';
+import { useCascadeDeleteLabels } from './cascadeDeleteLabels';
 
 /**
  * The create / edit form, loaded the first time one opens (objectstack#37444).
@@ -556,6 +560,21 @@ function useResolvedFilterSegments(
   return held.resolved;
 }
 
+/**
+ * The segments with each condition on a field of a related record written as
+ * the server reads it (`lowerRelatedConditions`). A segment that has none, or
+ * that is refused, keeps its own shape.
+ */
+function lowerRelatedSegments(segments: AuthoredFilterSegments, fields: FieldContainerLike): AuthoredFilterSegments {
+  const lowered = <T,>(source: T): T => {
+    const read = toFilterNodeSafely(source);
+    if (!read.ok) return source;
+    const sent = lowerRelatedConditions(read.node, fields);
+    return sent === read.node ? source : (sent as T);
+  };
+  return { view: lowered(segments.view), table: lowered(segments.table) };
+}
+
 /** One resolution, remembered with the inputs it was computed from. */
 interface HeldFilterSegments {
   segments: AuthoredFilterSegments;
@@ -584,25 +603,6 @@ function resolveFilterSegments(segments: AuthoredFilterSegments, scope: FilterTo
  * English when no I18nProvider is mounted (standalone usage) — via the
  * key-identity probe, not a caught throw.
  */
-/**
- * The delete toast's Undo (ADR-0148 D2): the data source's restore bound to
- * the object, offered only when the caller's effective map grants
- * `allowRestoreOwnDeleted` there (the spec's `objectPermissionGrants`, read
- * as `MePermissionsProvider` reads the map) — the restore door refuses
- * anyone else. `undefined` keeps today's toast.
- */
-function recycleBinRestoreFor(
-  dataSource: { restoreRecycleBinEntry?: (resource: string, entryId: string) => Promise<unknown> } | null | undefined,
-  objectName: string | undefined,
-  effectiveObjects: Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined,
-): ((entryId: string) => Promise<unknown>) | undefined {
-  const restoreEntry = dataSource?.restoreRecycleBinEntry;
-  if (typeof restoreEntry !== 'function' || !objectName || !effectiveObjects) return undefined;
-  const perm = effectiveObjects[objectName.toLowerCase()] ?? effectiveObjects[objectName] ?? effectiveObjects['*'];
-  if (!objectPermissionGrants(perm as EffectiveObjectPermission | undefined, 'allowRestoreOwnDeleted')) return undefined;
-  return (entryId: string) => restoreEntry.call(dataSource, objectName, entryId);
-}
-
 function useCreateVerb(): string {
   // No try/catch: `useObjectTranslation` is provider-safe (optional context
   // read + react-i18next global-instance fallback) and never throws, so the
@@ -657,6 +657,8 @@ const VIEW_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'form.createTitle': 'Create {{object}}',
   'form.editTitle': 'Edit {{object}}',
   'form.viewTitle': 'View {{object}}',
+  // The grid's own key, for the wait before the grid can mount.
+  'grid.loading': 'Loading grid…',
   // objectui#10383 — the grid's row / bulk Delete. Not new keys: these are the
   // ones the console's own list delete resolves, all present in the ten packs.
   // The `objectActions.*` rows are asked for by the shared `recordDelete` core
@@ -685,6 +687,7 @@ const VIEW_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'console.objectView.bulkDeleteQuestion': 'Delete {{count}} selected records?',
   'console.objectView.bulkDeleteQuestion_one': 'Delete {{count}} selected record?',
   'console.objectView.bulkDeleteQuestion_other': 'Delete {{count}} selected records?',
+  'objectActions.deleteCascade': 'This also deletes their related records in: {{objects}}.',
   'actions.undo': 'Undo',
   'objectActions.restoredNamed': '{{label}} "{{name}}" restored',
   'objectActions.restoreSuccess': '{{label}} restored',
@@ -1424,14 +1427,43 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
   // objectui#10506 — the authored filter segments, with every placeholder
   // resolved once against the host's session scope (see
   // `useResolvedFilterSegments`). The non-grid fetch, the grid schema and the
-  // delegated `list-view` schema below all read THESE, never the raw segments.
+  // delegated `list-view` schema below all read from THESE, never the raw
+  // segments; the first two read them lowered (`authoredFilters`).
   const filterScope = useFilterScope();
-  const authoredFilters = useResolvedFilterSegments(
+  const resolvedFilters = useResolvedFilterSegments(
     {
       view: currentNamedViewConfig?.filter || activeViewQueryInputs?.filter,
       table: schema.table?.filter,
     },
     filterScope,
+  );
+  // objectstack#43834: a condition on `<lookup>.<field>` is sent as a filter
+  // under the lookup, the one form the server reads, and only the object's
+  // fields tell such a path from a dotted name of the object itself. So a view
+  // that has one waits for the read of the fields to settle before it asks for
+  // rows; a view without one is handed on as it was resolved. A failed read
+  // settles too: the filter then goes out as written and the server answers it.
+  const relatedFiltered = useMemo(() => {
+    const read = toFilterNodeSafely(resolvedFilters.view || resolvedFilters.table);
+    return read.ok && comparesDottedName(read.node);
+  }, [resolvedFilters]);
+  const awaitsFields = relatedFiltered && !objectSchemaReady;
+  const loweredFilters = useStableIdentity(useMemo(
+    () => (relatedFiltered ? lowerRelatedSegments(resolvedFilters, objectSchema?.fields as FieldContainerLike) : null),
+    [relatedFiltered, resolvedFilters, objectSchema],
+  ));
+  const authoredFilters = loweredFilters ?? resolvedFilters;
+
+  // objectstack#43597 — the filter and the sort for a node whose renderer
+  // queries for itself (`gantt`, `tree`, `timesheet`; see
+  // `VIEW_TYPES_DRAWING_FETCHED_ROWS`): the node is the only way either one
+  // reaches that query. Same precedence as the fetch below. `timesheet` declares
+  // no sort. The sort is held by structure because `ObjectGantt` keys its read
+  // on the array's identity.
+  const selfQueryFilter = authoredFilters.view || authoredFilters.table;
+  const selfQuerySort = useStableIdentity(
+    (currentNamedViewConfig?.sort as ObjectGridSchema['sort']) || activeViewQueryInputs?.sort
+      || schema.table?.sort,
   );
 
   // Current view type from named view, multi-view prop, or default
@@ -1913,18 +1945,20 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
     open: boolean;
     records: Record<string, unknown>[];
     bulk: boolean;
+    cascadeLabels: readonly string[];
   } | null>(null);
+  const withCascadeLabels = useCascadeDeleteLabels(schema.objectName, objectSchema, dataSource);
 
   const handleDelete = useCallback((record: Record<string, unknown>) => {
     if (record?.id == null) return;
-    setDeleteRequest({ open: true, records: [record], bulk: false });
-  }, []);
+    withCascadeLabels((cascadeLabels) => setDeleteRequest({ open: true, records: [record], bulk: false, cascadeLabels }));
+  }, [withCascadeLabels]);
 
   const handleBulkDelete = useCallback((records: Record<string, unknown>[]) => {
     const valid = records.filter((r) => r?.id != null);
     if (valid.length === 0) return;
-    setDeleteRequest({ open: true, records: valid, bulk: true });
-  }, []);
+    withCascadeLabels((cascadeLabels) => setDeleteRequest({ open: true, records: valid, bulk: true, cascadeLabels }));
+  }, [withCascadeLabels]);
 
   /**
    * A write THIS host made — a form save or a delete — reported to both
@@ -2549,6 +2583,8 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
         return {
           type: 'object-gantt',
           ...baseProps,
+          filter: selfQueryFilter,
+          sort: selfQuerySort,
           ...(viewOptions.gantt?.startDateField && viewOptions.gantt?.endDateField
             ? {
                 gantt: {
@@ -2597,6 +2633,8 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
         return {
           type: 'object-tree',
           ...baseProps,
+          filter: selfQueryFilter,
+          sort: selfQuerySort,
           // Single-parent pointer field; auto-detected from the object's
           // `tree`/self-reference field when not specified.
           parentField: viewOptions.tree?.parentField,
@@ -2619,6 +2657,8 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
         return {
           type: 'object-timesheet',
           ...baseProps,
+          // No `sort`: `object-timesheet` declares none.
+          filter: selfQueryFilter,
           timesheet: viewOptions.timesheet,
         };
       case 'chart': {
@@ -2672,7 +2712,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
     // `schema.table?.columns` joins the list with the read added for
     // objectui#5269: a memo that reads a key but does not depend on it keeps
     // serving the field list the author has already replaced.
-  }, [schema.objectName, schema.table?.columns, schema.table?.fields, currentNamedViewConfig, activeView, objectSchema]);
+  }, [schema.objectName, schema.table?.columns, schema.table?.fields, currentNamedViewConfig, activeView, objectSchema, selfQueryFilter, selfQuerySort]);
 
   // Build grid schema (default content renderer)
   //
@@ -2973,7 +3013,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
     if (isMobile) {
       return (
         <Drawer open={isFormOpen} onOpenChange={setIsFormOpen}>
-          <DrawerContent>
+          <FocusedDrawerContent>
             <DrawerHeader>
               <DrawerTitle>{getFormTitle()}</DrawerTitle>
               {formDescriptionText && (
@@ -2981,7 +3021,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
               )}
             </DrawerHeader>
             {form}
-          </DrawerContent>
+          </FocusedDrawerContent>
         </Drawer>
       );
     }
@@ -2991,8 +3031,8 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
           side="right"
           className={cn('flex w-full flex-col gap-0 p-0 sm:max-w-2xl', formWidthClass)}
         >
-          {/* `pr-12` keeps the title clear of the Sheet's own close button. */}
-          <SheetHeader className="p-4 pr-12">
+          {/* `pe-12` keeps the title clear of the Sheet's own close button. */}
+          <SheetHeader className="p-4 pe-12">
             <SheetTitle>{getFormTitle()}</SheetTitle>
             {formDescriptionText && (
               <SheetDescription>{formDescriptionText}</SheetDescription>
@@ -3052,8 +3092,11 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
   // delegated renderer receives real ids. The app-shell host resolves this
   // value again in its own `renderListView`; a resolved id no longer matches
   // the whole-token pattern, so that second pass changes nothing.
-  const mergedFilters = authoredFilters.view
-    || authoredFilters.table;
+  //
+  // objectstack#43834: as resolved, not as lowered. `ListView` reads the path
+  // for the condition's chip and does its own waiting and lowering.
+  const mergedFilters = resolvedFilters.view
+    || resolvedFilters.table;
 
   const mergedSort = currentNamedViewConfig?.sort
     || activeView?.sort
@@ -3296,6 +3339,19 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
     }
     // #endregion object-view HOST-COMPOSITION SURFACE (objectui#5097)
 
+    // objectstack#43834 — the grid, and every view that queries for itself,
+    // asks as soon as it mounts, so it mounts once its filter can be sent. The
+    // face is the grid's own loading face. The kinds this component fetches
+    // for hold the same way in the fetch effect.
+    if (awaitsFields && !fetchDrawsView) {
+      return (
+        <div className="p-4 sm:p-8 text-center" role="status" data-testid="object-view-awaits-fields">
+          <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-foreground"></div>
+          <p className="mt-2 text-sm text-muted-foreground">{tView('grid.loading')}</p>
+        </div>
+      );
+    }
+
     // For non-grid views, use SchemaRenderer with generated schema
     if (currentViewType !== 'grid') {
       const viewSchema = generateViewSchema(currentViewType);
@@ -3461,7 +3517,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
   const deleteLabel = (objectSchema?.label as string) || schema.objectName;
   const deleteCopy = deleteRequest
     ? recordDelete.confirmCopy(
-        { objectName: schema.objectName, t: tView, label: deleteLabel, objectDef: objectSchema },
+        { objectName: schema.objectName, t: tView, label: deleteLabel, objectDef: objectSchema, cascadeLabels: deleteRequest.cascadeLabels },
         deleteRequest.bulk
           ? { count: deleteRequest.records.length }
           : { record: deleteRequest.records[0] },
@@ -3498,7 +3554,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
                   onRefresh: announceOwnWrite,
                   // ADR-0148 — Undo only for a caller who may restore its own
                   // deletes on the object, through a data source that can.
-                  restore: recycleBinRestoreFor(dataSource, schema.objectName, perms.effectiveObjects),
+                  restore: recycleBinRestoreOf(dataSource, schema.objectName, perms.effectiveObjects),
                 },
                 bulk
                   ? { params: { records } }

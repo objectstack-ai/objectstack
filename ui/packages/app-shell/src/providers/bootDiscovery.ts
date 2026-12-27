@@ -18,13 +18,17 @@
  *   the error states the wait as it was.
  */
 
-import { getSharedDiscovery } from '@object-ui/data-objectstack';
+import { ENVIRONMENT_START_BUDGET_MS, getSharedDiscovery } from '@object-ui/data-objectstack';
+import type { BootFailure } from './bootConnection.js';
 
 /** How long one try waits for the server. */
 export const DISCOVERY_TRY_TIMEOUT_MS = 10_000;
 
-/** How long the boot keeps starting new tries. */
-export const BOOT_DISCOVERY_BUDGET_MS = 60_000;
+/**
+ * How long the boot keeps starting new tries: as long as the adapter keeps
+ * sending a read of an open page again (objectstack#43217).
+ */
+export const BOOT_DISCOVERY_BUDGET_MS = ENVIRONMENT_START_BUDGET_MS;
 
 /** The wait before each retry; the last one repeats. */
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000] as const;
@@ -32,10 +36,10 @@ const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000] as const;
 /** The boot's discovery read is over without an answer the console can use. */
 export class BootDiscoveryError extends Error {
   constructor(
-    /** What the error block says under its title. */
+    /** For the developer console. */
     message: string,
-    /** The status of the last try, or `undefined` when nothing answered it. */
-    readonly status: number | undefined,
+    /** What the error block writes, in the reader's language (`bootFailureText`). */
+    readonly failure: BootFailure,
   ) {
     super(message);
     this.name = 'BootDiscoveryError';
@@ -119,19 +123,16 @@ export async function readBootDiscovery({
     } catch (err) {
       signal.throwIfAborted();
       const status = statusOf(err);
-      // Bootstrap-critical copy, in English like the rest of the boot's error
-      // text: the language may not be loaded when it is needed.
       if (status !== undefined && status >= 400 && status < 500) {
-        throw new BootDiscoveryError(`The server refused the request (HTTP ${status}).`, status);
+        throw new BootDiscoveryError(`discovery refused: HTTP ${status}`, { kind: 'refused', status });
       }
       const waitedMs = Date.now() - startedAt;
       const delay = RETRY_DELAYS_MS[Math.min(tries, RETRY_DELAYS_MS.length - 1)];
       if (waitedMs + delay >= BOOT_DISCOVERY_BUDGET_MS) {
+        const seconds = Math.round(waitedMs / 1000);
         throw new BootDiscoveryError(
-          `Waited ${Math.round(waitedMs / 1000)} seconds, and the environment is still not answering${
-            status === undefined ? '' : ` (HTTP ${status})`
-          }.`,
-          status,
+          `discovery not answered in ${seconds} s${status === undefined ? '' : `: HTTP ${status}`}`,
+          { kind: 'notAnswering', seconds, status },
         );
       }
       onRetry?.();

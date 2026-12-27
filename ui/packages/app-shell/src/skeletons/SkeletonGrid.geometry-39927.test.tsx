@@ -17,6 +17,7 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
+import { PAGE_BAR_HEIGHT } from '@object-ui/components';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { ListView } from '@object-ui/plugin-list';
 import type { DataSource, ListViewSchema } from '@object-ui/types';
@@ -83,6 +84,8 @@ describe('SkeletonGrid and the list first load (objectstack#39927)', () => {
     const shape = container.querySelector('[data-skeleton-shape="grid"]')!;
     const above = Array.from(shape.children).slice(0, 3).map((el) => el.className.split(/\s+/).find((c) => /^h-\d+$/.test(c)));
     expect(above).toEqual(['h-11', 'h-10', 'h-10']);
+    // From 768 px up the page bar is the console's one bar height (objectstack#43758).
+    expect(shape.children[0]).toHaveClass(PAGE_BAR_HEIGHT);
     expect(shape.children[3]).toBe(tableOf(container));
   });
 });

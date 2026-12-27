@@ -720,6 +720,7 @@ describe('sharing rules target an object under record-sharing enforcement (#9237
       'showcase_field_ops_delegate -> showcase_field_ops_delegate',
       'showcase_manager -> showcase_manager',
       'showcase_ops -> showcase_ops',
+      'showcase_people_admin -> showcase_people_admin',
     ]);
   });
 

@@ -72,7 +72,7 @@ const TYPE_FIRST_SENTENCE =
   '`view.list.sharing.type` was removed in @objectstack/spec 18.3.0 (ADR-0049 enforce-or-remove) — nothing '
   + 'enforced it: a `personal` view was listed for every user who can read the object, and `collaborative` '
   + 'described every view, so the key only ever drew a badge.';
-const MIGRATE_SENTENCE = 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources;';
+const MIGRATE_SENTENCE = 'Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources;';
 
 type Issue = { code: string; path: PropertyKey[]; message: string };
 type Parse = { success: boolean; data?: unknown; error?: { issues: Issue[] } };

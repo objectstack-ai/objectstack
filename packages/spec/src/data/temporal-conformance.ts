@@ -458,6 +458,169 @@ export const TEMPORAL_CASES: readonly TemporalCase[] = [
   },
 ] as const;
 
+// ── The reference-zone axis (ADR-0053 D-D2, amended 2026-12-23) ──────────────
+
+/** One zone-axis entry: a filter run in a reference timezone, and the ids it must match. */
+export interface TemporalZoneCase {
+  /** Stable identifier, usable as a test name. */
+  name: string;
+  /** The zone the execution context carries (IANA name). */
+  timezone: string;
+  filter: FilterCondition;
+  /** The same filter in relative tokens, resolved by the seam at {@link TEMPORAL_NOW} in `timezone`. */
+  tokenFilter?: FilterCondition;
+  /** Ids of matching {@link TEMPORAL_ROWS}, ascending. */
+  expected: string[];
+  /** Why the entry is here — surfaced in failure output. */
+  note?: string;
+}
+
+/**
+ * What a bare day means in a zone other than UTC (ADR-0053 D-D1 items 11-16),
+ * over {@link TEMPORAL_ROWS}: every ordering operator on the declared
+ * `datetime`, one zone east of UTC and one west, with equality, an instant and
+ * the `date` column pinned as unmoved.
+ *
+ * ⛔ Run it only through a SEAM that reads declared types and is handed the
+ * zone (the engine, for one). A driver is not a seam and never sees a zone: it
+ * receives the anchored instant. A type-blind evaluator keeps the UTC reading
+ * (item 13). So this is no driver conformance case-set and is deliberately not
+ * named as one. The no-zone half of the axis is {@link TEMPORAL_CASES} itself,
+ * which the same seam must answer unchanged with no zone and with `UTC`.
+ *
+ * On 2026-07-28 Asia/Shanghai (+08:00) runs from 07-27T16:00Z to 07-28T16:00Z,
+ * so `e_late` (21:40Z) is already the 29th there. America/New_York (-04:00)
+ * runs from 07-28T04:00Z to 07-29T04:00Z, so `c_open` (00:00Z) is still the
+ * 27th there and `f_next` (07-29T00:00Z) is still the 28th.
+ */
+export const TEMPORAL_ZONE_AXIS: readonly TemporalZoneCase[] = [
+  // ── East of UTC ───────────────────────────────────────────────────────────
+  {
+    name: 'east: the one-day window is the zone\'s day',
+    timezone: 'Asia/Shanghai',
+    filter: { at: { $gte: '2026-07-28', $lte: '2026-07-28' } },
+    tokenFilter: { at: { $gte: '{today}', $lte: '{today}' } },
+    expected: ['c_open', 'd_mid'],
+    note: 'e_late is in under UTC. Kept here, the day was not anchored.',
+  },
+  {
+    name: 'east: $between is the same window',
+    timezone: 'Asia/Shanghai',
+    filter: { at: { $between: ['2026-07-28', '2026-07-28'] } },
+    tokenFilter: { at: { $between: ['{today}', '{today}'] } },
+    expected: ['c_open', 'd_mid'],
+  },
+  {
+    name: 'east: $gte opens where the day starts',
+    timezone: 'Asia/Shanghai',
+    filter: { at: { $gte: '2026-07-29' } },
+    tokenFilter: { at: { $gte: '{tomorrow}' } },
+    expected: ['e_late', 'f_next', 'g_eom', 'z_last'],
+  },
+  {
+    name: 'east: $gt is anchored at the same instant',
+    timezone: 'Asia/Shanghai',
+    filter: { at: { $gt: '2026-07-29' } },
+    expected: ['e_late', 'f_next', 'g_eom', 'z_last'],
+  },
+  {
+    name: 'east: $lt closes where the day starts',
+    timezone: 'Asia/Shanghai',
+    filter: { at: { $lt: '2026-07-29' } },
+    expected: ['a_epoch', 'a_old', 'b_prev', 'c_open', 'd_mid', 'h_leap'],
+  },
+  {
+    name: 'east: $lte keeps the whole of the zone\'s day and no more',
+    timezone: 'Asia/Shanghai',
+    filter: { at: { $lte: '2026-07-28' } },
+    expected: ['a_epoch', 'a_old', 'b_prev', 'c_open', 'd_mid', 'h_leap'],
+    note: 'Widened first and anchored second. Anchored first, the bound would be an instant the whole-day rule refuses to widen, and c_open and d_mid would be lost.',
+  },
+  {
+    name: 'east: a month end is the zone\'s month end',
+    timezone: 'Asia/Shanghai',
+    filter: { at: { $gte: '2026-07-29', $lte: '2026-07-31' } },
+    tokenFilter: { at: { $gte: '{tomorrow}', $lte: '{current_month_end}' } },
+    expected: ['e_late', 'f_next'],
+    note: 'g_eom (23:59:59.999Z on the 31st) is already August there.',
+  },
+  // ── West of UTC ───────────────────────────────────────────────────────────
+  {
+    name: 'west: the one-day window is the zone\'s day',
+    timezone: 'America/New_York',
+    filter: { at: { $gte: '2026-07-28', $lte: '2026-07-28' } },
+    tokenFilter: { at: { $gte: '{today}', $lte: '{today}' } },
+    expected: ['d_mid', 'e_late', 'f_next'],
+    note: 'c_open is in and f_next is out under UTC: both edges move.',
+  },
+  {
+    name: 'west: $between is the same window',
+    timezone: 'America/New_York',
+    filter: { at: { $between: ['2026-07-28', '2026-07-28'] } },
+    expected: ['d_mid', 'e_late', 'f_next'],
+  },
+  {
+    name: 'west: $gte opens where the day starts',
+    timezone: 'America/New_York',
+    filter: { at: { $gte: '2026-07-28' } },
+    expected: ['d_mid', 'e_late', 'f_next', 'g_eom', 'z_last'],
+  },
+  {
+    name: 'west: $gt is anchored at the same instant',
+    timezone: 'America/New_York',
+    filter: { at: { $gt: '2026-07-28' } },
+    expected: ['d_mid', 'e_late', 'f_next', 'g_eom', 'z_last'],
+  },
+  {
+    name: 'west: $lt closes where the day starts',
+    timezone: 'America/New_York',
+    filter: { at: { $lt: '2026-07-28' } },
+    expected: ['a_epoch', 'a_old', 'b_prev', 'c_open', 'h_leap'],
+  },
+  {
+    name: 'west: $lte keeps the whole of the zone\'s day',
+    timezone: 'America/New_York',
+    filter: { at: { $lte: '2026-07-28' } },
+    expected: ['a_epoch', 'a_old', 'b_prev', 'c_open', 'd_mid', 'e_late', 'f_next', 'h_leap'],
+  },
+  // ── What does not move ────────────────────────────────────────────────────
+  ...['Asia/Shanghai', 'America/New_York'].flatMap((timezone): TemporalZoneCase[] => [
+    {
+      name: `${timezone}: equality with a bare day stays midnight UTC`,
+      timezone,
+      filter: { at: '2026-07-28' },
+      expected: ['c_open'],
+      note: 'Item 12: a value written as a bare day is found by the same bare day.',
+    },
+    {
+      name: `${timezone}: $in of bare days stays midnight UTC`,
+      timezone,
+      filter: { at: { $in: ['2026-07-28', '2026-07-29'] } },
+      expected: ['c_open', 'f_next'],
+    },
+    {
+      name: `${timezone}: an instant is not a day`,
+      timezone,
+      filter: { at: { $gte: '2026-07-28T00:00:00.000Z', $lte: '2026-07-28T21:40:00.000Z' } },
+      expected: ['c_open', 'd_mid', 'e_late'],
+      note: 'Item 15. Writing the instant is also how a filter keeps the UTC day.',
+    },
+    {
+      name: `${timezone}: a date column has no zone`,
+      timezone,
+      filter: { on: { $gte: '2026-07-28', $lte: '2026-07-28' } },
+      expected: ['c_open', 'd_mid', 'e_late'],
+      note: 'Item 13. An instant here would be cut back to its UTC day, which east of UTC is the day before.',
+    },
+    {
+      name: `${timezone}: the last supported day still has no upper bound`,
+      timezone,
+      filter: { at: { $lte: '9999-12-31' } },
+      expected: ['a_epoch', 'a_old', 'b_prev', 'c_open', 'd_mid', 'e_late', 'f_next', 'g_eom', 'h_leap', 'z_last'],
+    },
+  ]),
+] as const;
+
 // ── `Field.time` — the third temporal type, its own axis ─────────────────────
 
 /**

@@ -17,7 +17,7 @@ import {
     itemDiscriminator,
     type InstalledManifestLookup,
 } from '@objectstack/metadata-core';
-import { storedItemPackageId } from '@objectstack/metadata/stored-item-package';
+import { boundObjectOf, storedItemPackageId } from '@objectstack/metadata/stored-item-package';
 import { isServedOverrideRowOf } from './served-override.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 
@@ -172,6 +172,9 @@ type HydrationOptions = {
  * resolved (`itemLock`) is applied before this check and is not moved by it:
  * a lock binds the NAME, at the read and at the `_lock` gate alike
  * ({@link resolveItemLock} over every package that ships the name).
+ *
+ * [ADR-0150 D4] An action that names no package takes no envelope from a
+ * package's action on another object: it is the environment's own item.
  */
 function mergeArtifactProtection(
     type: string,
@@ -185,6 +188,8 @@ function mergeArtifactProtection(
     const a = artifactItem as Record<string, unknown>;
     if (typeof a !== 'object') return item;
     if (bundleMemberOf(type, a) !== bundleMemberOf(type, item)) return item;
+    if (canonicalMetaType(type) === 'action' && storedItemPackageId(item) === undefined
+        && boundObjectOf(a) !== boundObjectOf(item)) return item;
     const out: Record<string, unknown> = { ...(item as Record<string, unknown>) };
     if (itemLock === undefined && resolveItemLock({ artifact: [a], overlay: item }).layer === 'artifact') {
         if (a._lock !== undefined) out._lock = a._lock;

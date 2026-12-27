@@ -41,6 +41,12 @@
  * is sent, the save's result list says what it still needs, and the edit
  * stays staged.
  *
+ * objectstack#43802 — on an installed app's report, a name or description, of
+ * the report or of a joined report's block,
+ * typed outside the source language is saved as that language's translation,
+ * and the text the other languages read stays as it was
+ * (`itemTextTranslation.ts`); the editor says in which language it shows.
+ *
  * Who may design a report is the dashboard's gate (epic decision 1): a
  * workspace admin holding metadata authoring, on a package Studio lists
  * (`useStudioEntryGate`).
@@ -50,17 +56,23 @@
 
 import * as React from 'react';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { authoredBuffer, extractDraftBody, formatMetadataError, type AuthoredLayers } from '@object-ui/data-objectstack';
+import { formatMetadataError } from '@object-ui/data-objectstack';
 import {
   ensureInPlaceSaveTarget,
   inPlaceSaveBody,
-  resolveInPlaceEditTarget,
   saveInPlace,
-  type InPlaceEditTarget,
   type InPlaceSaveTargetDoors,
 } from './runtime-metadata-persistence.js';
-import { inPlacePinFor, inPlacePublishAddress, publishedPinAt } from './inPlacePublishPin.js';
-import { type DraftPin, loadDraftPinSchemas } from './metadata-admin/draftVersionGuard.js';
+import { inPlacePinFor } from './inPlacePublishPin.js';
+import {
+  openItemInPlace,
+  type InPlaceItemOpening,
+  type InPlaceItemOpenOptions,
+  type InPlaceItemReader,
+  type InPlaceItemRefusal,
+  type WritableInPlaceEditTarget,
+} from './inPlaceItemOpening.js';
+import type { DraftPin } from './metadata-admin/draftVersionGuard.js';
 import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import {
   designModeChangedElsewhere,
@@ -75,105 +87,36 @@ import { studioPackagePath } from './studio-design/studioAddress.js';
 import { t as tStudio, tFormat, useMetadataLocale, type SupportedLocale } from './metadata-admin/i18n.js';
 import { servedReportTextOf, type ServedReportText } from './studio-design/servedReportText.js';
 import { reportHeldEdit } from './studio-design/metadataError.js';
+import { emitMetadataRefresh } from '../assistant/assistantBus.js';
+import { planItemTexts, stagedTextLanguage, storesTextsOnly, useItemTextNote, writeItemTexts } from './itemTextTranslation.js';
 
 /** Where a report's commit would write, as read at the selection (nothing is written to read it). */
-export type WritableReportEditTarget = Exclude<InPlaceEditTarget, { kind: 'refused' }>;
+export type WritableReportEditTarget = WritableInPlaceEditTarget;
 
 /** Why a report cannot be designed here. */
-export type ReportEditRefusal =
-  | { kind: 'refused'; reason: 'no-package'; detail?: string }
-  | { kind: 'refused'; reason: 'walled' }
-  /** `packageId`: where the draft is pending, `null` for a report that names no package. */
-  | { kind: 'refused'; reason: 'pending-draft'; packageId: string | null }
-  | { kind: 'refused'; reason: 'unserved' }
-  | { kind: 'refused'; reason: 'no-version'; base: string }
-  | { kind: 'refused'; reason: 'load-failed'; detail?: string };
+export type ReportEditRefusal = InPlaceItemRefusal;
 
 /** What opening a report for design found. */
-export type ReportEditOpening =
-  | {
-      kind: 'ready';
-      target: WritableReportEditTarget;
-      /** The report as its author wrote it: the buffer the editor opens on. */
-      body: Record<string, unknown>;
-      /** The layered read's published document, paired with the served copy for its served text. */
-      published: Record<string, unknown> | null;
-      /**
-       * objectstack#39372 — the published row at the address the commit
-       * publishes to, as read here: the pin its publish is sent with.
-       */
-      publishPin: DraftPin | null;
-    }
-  | ReportEditRefusal;
+export type ReportEditOpening = InPlaceItemOpening;
 
 /** The metadata client calls {@link openReportForEdit} makes. */
-export interface ReportEditReader {
-  getDraft(type: string, name: string, options?: { packageId?: string }): Promise<unknown>;
-  layered(type: string, name: string, options?: { packageId?: string }): Promise<unknown>;
-}
+export type ReportEditReader = InPlaceItemReader;
 
 /** What {@link openReportForEdit} is told besides the report. */
-export interface ReportEditOpenOptions {
-  doors?: Pick<InPlaceSaveTargetDoors, 'listPackages'>;
-  /** The ensure door refuses this caller on this deployment (`useCustomizeDoorWalled`). */
-  walled?: boolean;
-}
+export type ReportEditOpenOptions = InPlaceItemOpenOptions;
 
 /**
- * Open the report `name`, served from `packageId`, for design: where a save
- * would land, and the report as authored there (`authoredBuffer`, the reading
- * the Studio editors share). Reads only: the customization pair is never
- * created here. Refused where Studio's Customize would be, over a draft
- * already pending where the save would land (the served package, or a
- * customization pair the list names), when the authored document is a draft
- * this caller cannot read, and when there is nothing authored to read:
- * ⛔ never the served copy, the translated document the save must not store.
+ * Open the report `name`, served from `packageId`, for design
+ * ({@link openItemInPlace}): where a save would land, and the report as
+ * authored there.
  */
-export async function openReportForEdit(
+export function openReportForEdit(
   name: string,
   packageId: string | null,
   client: ReportEditReader,
   options: ReportEditOpenOptions = {},
 ): Promise<ReportEditOpening> {
-  const target = await resolveInPlaceEditTarget(packageId, options.doors);
-  if (target.kind === 'refused') return { kind: 'refused', reason: 'no-package', detail: target.reason };
-  if (target.kind === 'customization' && options.walled) return { kind: 'refused', reason: 'walled' };
-  const at = packageId ? { packageId } : {};
-  // A customization pair the list already names is probed for a pending
-  // draft of this report: the commit writes there.
-  const pairAt =
-    target.kind === 'customization' && target.pair && target.pair !== packageId ? { packageId: target.pair } : null;
-  try {
-    const [layers, servedDraft, pairDraft, pairLayers] = await Promise.all([
-      client.layered('report', name, at),
-      client.getDraft('report', name, at),
-      pairAt ? client.getDraft('report', name, pairAt) : Promise.resolve(null),
-      // objectstack#39372 — the published row where the commit publishes, when that is the pair.
-      pairAt ? client.layered('report', name, pairAt) : Promise.resolve(null),
-    ]);
-    const pending = extractDraftBody(servedDraft);
-    // A commit into the package the report is served from (or, naming none,
-    // where it lives) is refused over a draft pending there: refused here.
-    if (pending && target.kind !== 'customization') return { kind: 'refused', reason: 'pending-draft', packageId };
-    if (pairAt && extractDraftBody(pairDraft)) return { kind: 'refused', reason: 'pending-draft', packageId: pairAt.packageId };
-    const authored = authoredBuffer('report', layers as AuthoredLayers, pending);
-    if (authored.kind === 'unserved') return { kind: 'refused', reason: 'unserved' };
-    if (Object.keys(authored.body).length === 0) return { kind: 'refused', reason: 'load-failed' };
-    const body = authored.body as Record<string, unknown>;
-    if (target.kind === 'customization' && (await inPlaceSaveBody(body, target)) === null) {
-      return { kind: 'refused', reason: 'no-version', base: target.base };
-    }
-    const lay = layers as { effective?: unknown; code?: unknown } | null;
-    const published = (lay?.effective ?? lay?.code ?? null) as Record<string, unknown> | null;
-    // objectstack#39372 — the published row the commit's publish is pinned
-    // to, read at the address it publishes to: the served package (or none),
-    // the pair the list names, nothing yet where no pair is listed.
-    const publishAt = inPlacePublishAddress(target);
-    const publishPin = !publishAt ? ({ ifNoneMatch: '*' } as const) : publishedPinAt(await loadDraftPinSchemas(), pairAt ? pairLayers : layers);
-    return { kind: 'ready', target, body, published, publishPin };
-  } catch (err) {
-    return { kind: 'refused', reason: 'load-failed', detail: formatMetadataError(err) };
-  }
+  return openItemInPlace('report', name, packageId, client, options);
 }
 
 /** Why a report cannot be designed here, in the viewer's language. */
@@ -218,6 +161,11 @@ export interface StagedReport {
    * pin the commit's publish is sent with; absent or `null`, unpinned.
    */
   readonly publishPin?: DraftPin | null;
+  /**
+   * objectstack#43802 — the session language its names were typed in; absent,
+   * the commit stores every name as typed.
+   */
+  readonly language?: string;
 }
 
 /**
@@ -233,6 +181,7 @@ export function reportChangeKey(name: string): string {
 export type ReportEditClient = ReportEditReader & {
   save: (...args: any[]) => Promise<unknown>;
   publish: (...args: any[]) => Promise<unknown>;
+  reset: (...args: any[]) => Promise<unknown>;
 };
 
 /** What the commit says when it cannot write, in the viewer's language. */
@@ -271,13 +220,24 @@ export async function commitStagedReport(
   },
 ): Promise<DesignModeHeld | void> {
   const locale = ctx.locale ?? 'en-US';
-  const held = reportHeldEdit(staged.draft, locale);
+  // objectstack#43802 — an installed app's report keeps the names it was
+  // opened with, and those typed in another language are written beside it.
+  const plan =
+    staged.target.kind === 'customization' && staged.language
+      ? await planItemTexts({ opened: staged.authored, edited: staged.draft, language: staged.language })
+      : { body: staged.draft, translation: null };
+  const held = reportHeldEdit(plan.body, locale);
   if (held) return { held: tFormat('engine.studio.held.lineExplicit', locale, { clause: held.clause }) };
-  const body = staged.target.kind === 'customization' ? await inPlaceSaveBody(staged.draft, staged.target) : staged.draft;
+  const body = staged.target.kind === 'customization' ? await inPlaceSaveBody(plan.body, staged.target) : plan.body;
   if (!body) throw new Error(ctx.texts.noVersion(staged.target.kind === 'customization' ? staged.target.base : ''));
   let outcome: Awaited<ReturnType<typeof saveInPlace>>;
   try {
     const target = await ensureInPlaceSaveTarget(staged.target, ctx.doors);
+    if (plan.translation && target.kind === 'customization') {
+      await writeItemTexts({ type: 'report', name, ...plan.translation }, target.packageId, ctx.texts, { client: ctx.client });
+      emitMetadataRefresh();
+      if (storesTextsOnly(plan, staged.authored, target.base)) return;
+    }
     outcome = await saveInPlace('report', name, body, target, {
       metadataClient: ctx.client as any,
       dataSource: (ctx.dataSource ?? null) as any,
@@ -293,6 +253,8 @@ export async function commitStagedReport(
 
 /** One report page under the design mode. */
 export interface ReportInPageEdit {
+  /** The gate lets this principal design the report's package, the mode on or off (objectstack#42831: who the customization mark is for). */
+  authoring: boolean;
   /** Outside the mode, the header's Edit is offered: the gate lets this principal in, and the mode can be on here. */
   offered: boolean;
   /** Under the mode, the report is drawn in its editor: selected, checked, and not refused. */
@@ -305,10 +267,20 @@ export interface ReportInPageEdit {
   authored: Record<string, unknown> | null;
   /** The served text of the report's name and description, paired with what it was opened from; `null` unless editing. */
   servedText: ServedReportText | null;
+  /** objectstack#43802 — the line saying in which language a name typed here shows; `null` where it changes the name itself. */
+  languageNote: string | null;
+  /** objectstack#43802 — a name typed here outside the source language is saved as its translation. */
+  namesTranslated: boolean;
   /** A change to this report is staged. */
   dirty: boolean;
   /** Enter the mode with this report selected; `false` when the mode refuses (it says why). */
   open: () => boolean;
+  /**
+   * objectstack#42831 — the stored report was replaced outside this edit (the
+   * shipped one restored): the staged change, made over the replaced
+   * document, is dropped, and the report is opened again.
+   */
+  reopen: () => void;
   /** The report as edited, from the one it is now: several in one event build on each other. */
   update: (fn: (draft: Record<string, unknown>) => Record<string, unknown>) => void;
   /** An inspector patch, merged into the report as edited. */
@@ -347,7 +319,7 @@ export function useReportInPageEdit({
   walled?: boolean;
   onSaved?: () => Promise<unknown> | void;
 }): ReportInPageEdit {
-  const { t } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
   const locale = useMetadataLocale();
   const mode = useDesignMode();
   const gated = useStudioEntryGate(ownerPackageId ? studioPackagePath(ownerPackageId) : null) !== null;
@@ -384,10 +356,15 @@ export function useReportInPageEdit({
   const current = change.value ?? fromOpened;
   const editing = selected && item !== null && !refusal.checking && refusal.reason === null && current !== null;
 
+  const namesTranslated = editing && current?.target.kind === 'customization';
   const servedText = React.useMemo(
-    () => (editing && current ? servedReportTextOf(current.published, served as Record<string, unknown> | null) : null),
-    [editing, current?.published, served],
+    () =>
+      editing && current
+        ? servedReportTextOf(current.published, served as Record<string, unknown> | null, { routed: namesTranslated })
+        : null,
+    [editing, current?.published, served, namesTranslated],
   );
+  const languageNote = useItemTextNote({ active: namesTranslated, published: current?.published, served, locale });
 
   const texts = React.useMemo<ReportCommitTexts>(
     () => ({
@@ -425,11 +402,12 @@ export function useReportInPageEdit({
     (fn: (draft: Record<string, unknown>) => Record<string, unknown>) => {
       const base = latest.current;
       if (!base) return;
-      const next = { ...base, draft: fn(base.draft) };
+      const typedIn = stagedTextLanguage({ opened: base.authored, edited: base.draft, language: base.language }, language);
+      const next = { ...base, draft: fn(base.draft), language: typedIn };
       latest.current = next;
       stage(next, commit, { label: resultLabel });
     },
-    [stage, commit, resultLabel],
+    [stage, commit, resultLabel, language],
   );
 
   const enterOpening = mode?.enterOpening;
@@ -438,15 +416,25 @@ export function useReportInPageEdit({
     [enterOpening, name],
   );
 
+  const unstage = change.unstage;
+  const reopen = React.useCallback(() => {
+    unstage();
+    setGeneration((g) => g + 1);
+  }, [unstage]);
+
   return {
+    authoring: gated && !!client,
     offered: gated && !!client && !!mode && mode.available && !mode.active,
     editing,
     refusal: selected && item !== null ? refusal.reason : null,
     draft: editing ? current!.draft : null,
     authored: editing ? current!.authored : null,
     servedText,
+    languageNote,
+    namesTranslated,
     dirty: change.value !== undefined,
     open,
+    reopen,
     update,
     patch: React.useCallback((p: Record<string, unknown>) => update((doc) => ({ ...doc, ...p })), [update]),
   };

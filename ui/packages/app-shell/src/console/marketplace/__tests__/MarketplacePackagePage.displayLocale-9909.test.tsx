@@ -73,6 +73,8 @@ vi.mock('../../../components/SuggestedBindingsPanel', () => ({ SuggestedBindings
 
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtime-config';
 import { MarketplacePackagePage } from '../MarketplacePackagePage';
+// The page's import chain loads this one on demand; pay it at collection, not inside a case's window.
+import '@objectstack/formula/eval-permissions';
 
 beforeEach(async () => {
   resetRuntimeConfigForTesting();
@@ -98,14 +100,18 @@ afterEach(() => {
   resetRuntimeConfigForTesting();
 });
 
-async function versionsUnder(locale: string): Promise<string> {
-  render(
+function session(locale: string, timezone?: string): React.ReactElement {
+  return (
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
-      <LocalizationProvider value={{ locale }}>
+      <LocalizationProvider value={{ locale, timezone }}>
         <MarketplacePackagePage />
       </LocalizationProvider>
-    </I18nProvider>,
+    </I18nProvider>
   );
+}
+
+async function versionsUnder(locale: string): Promise<string> {
+  render(session(locale));
   // The version appears in the header too; the versions LIST row is the one
   // that carries the published date.
   const rows = await screen.findAllByText('v1.2.0');
@@ -118,12 +124,12 @@ async function versionsUnder(locale: string): Promise<string> {
 describe('marketplace version dates follow the declared session locale (objectui#9909)', () => {
   it('says the de-DE face under a de-DE session', async () => {
     const text = await versionsUnder('de-DE');
-    expect(text, `got: ${text}`).toMatch(/4\.3\.2020/);
+    expect(text, `got: ${text}`).toMatch(/4\. März 2020/);
   });
 
   it('keeps its en face under an en session', async () => {
     const text = await versionsUnder('en');
-    expect(text, `got: ${text}`).toMatch(/3\/4\/2020/);
+    expect(text, `got: ${text}`).toMatch(/Mar 4, 2020/);
   });
 
   /** ⭐ THE PIN: the runner's own locale cannot satisfy it. */
@@ -137,5 +143,22 @@ describe('marketplace version dates follow the declared session locale (objectui
     });
     expect(calls.some((c) => c.locale === 'de-DE'), `saw: ${JSON.stringify(calls).slice(0, 2000)}`).toBe(true);
     expect(calls.filter(isMachineLocale), 'these call sites formatted in the machine locale').toEqual([]);
+  });
+});
+
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('marketplace version dates in the workspace zone (objectstack#43356)', () => {
+  it('move to the workspace’s day when the zone arrives', async () => {
+    const [version] = PACKAGE.versions;
+    const before = version.published_at;
+    version.published_at = '2026-12-31T21:04:05.000Z';
+    try {
+      const view = render(session('en-US'));
+      expect(await screen.findByText('Dec 31, 2026')).toBeInTheDocument();
+      view.rerender(session('en-US', 'Asia/Shanghai'));
+      expect(screen.getByText('Jan 1, 2027')).toBeInTheDocument();
+    } finally {
+      version.published_at = before;
+    }
   });
 });

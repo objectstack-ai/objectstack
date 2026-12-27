@@ -31,6 +31,13 @@ An `object` item's icon sits on its object's `color` tile.
 > `recordId` / `params` only: filters are not evaluated with the sidebar's
 > selector state.
 
+**A record only the server can name** (its id differs per organization): an
+`object` item with `recordId: '{data}'` and its own `dataSource`, whose `path`
+selects the id itself (`{data.id}` is no template). Never a `url` item over a
+path that redirects there: each click reloads the console and the item is never
+marked. The item is hidden until the read answers an id (while pending, refused,
+failed or empty); it never opens the list instead.
+
 <!-- os:check -->
 ```typescript
 import { App } from '@objectstack/spec/ui';
@@ -51,13 +58,11 @@ export const CrmApp = App.create({
       expanded: true,
       children: [
         { id: 'nav_lead', type: 'object', objectName: 'lead', label: 'Leads', icon: 'user-plus' },
-        { id: 'nav_opportunity', type: 'object', objectName: 'opportunity', label: 'Opportunities', icon: 'target' },
-        // A named view, not the object default:
         { id: 'nav_pipeline', type: 'object', objectName: 'opportunity', viewName: 'pipeline_kanban', label: 'Sales Pipeline', icon: 'columns-3' },
-        // One-off slice (Run Modes, below):
         { id: 'nav_my_open', type: 'object', objectName: 'opportunity', filters: { owner_id: '{current_user_id}', status: 'open' }, label: 'My Open Deals', icon: 'user-check' },
+        { id: 'nav_our_company', type: 'object', objectName: 'account', recordId: '{data}', label: 'Our Company', icon: 'building-2',
+          dataSource: { provider: 'api', read: { url: '/api/v1/data/account?is_own_company=true&top=1' }, path: 'records.0.id' } },
         { id: 'nav_dash', type: 'dashboard', dashboardName: 'crm_sales_dashboard', label: 'Sales Dashboard', icon: 'chart-bar' },
-        { id: 'nav_report', type: 'report', reportName: 'crm_opportunities_by_stage', label: 'Opps by Stage', icon: 'bar-chart-3' },
         // No `reportName`: the app's report index; the console adds none:
         { id: 'nav_reports', type: 'report', label: 'Reports', icon: 'library' },
       ],
@@ -118,19 +123,16 @@ navigation pointing at objects. Escalate only on explicit signals:
   curated and reused. Values support `{current_user_id}` / `{current_org_id}`.
   Not security: the surface shows what row-level permissions
   allow.
-- **Interface page** — persona split ("sales reps see…", customer portal, "a
-  simplified screen for the business team"); capability narrowing ("users must
-  not change views", "only filter by X"); curation language (workspace /
-  workbench).
+- **Interface page** — persona split ("sales reps see…", customer portal);
+  capability narrowing ("users must not change views", "only filter by X");
+  curation language (workspace / workbench).
 
-Ambiguity resolves to **no page and no view** — data mode is a functional
-superset; a missing page costs polish, a superfluous page (or one-off view)
-is a duplicate maintained forever.
+Ambiguity resolves to **no page and no view**: a superfluous one is a duplicate
+maintained forever.
 
-> Rule: prefer the object's default view over a pinned
-> `viewName`; prefer URL `filters` over authoring a view for one-off slices;
-> prefer a named view over a page; use a page only for composition a single
-> object view cannot express. Every target appears exactly once.
+> Rule: prefer the object's default view over a pinned `viewName`, and a named
+> view over a page; a page is only for composition a single object view cannot
+> express. Every target appears exactly once.
 
 **The iron rule:** an interface page **IS the view definition**. It
 binds an object (`interfaceConfig.source`) and carries its **own** `columns` /
@@ -166,8 +168,7 @@ export const TaskWorkbenchPage = definePage({
 
 An object's New / Edit / detail is built from its `fieldGroups`, never a `form` item:
 you do **not** author its surface, overlay width or column count (bar a group's
-record-page `columns` ceiling), all derived from the client's screen. **Write the data (fields, `fieldGroups`); let the platform lay
-it out.**
+record-page `columns` ceiling), all derived from the client's screen.
 
 - **Surface.** On an object's list the record's name opens the **page**, the
   hover icon beside it the **drawer** ([Record Page](./record-page.md) §5–6). Create /
@@ -190,5 +191,4 @@ it out.**
   inheriting its members, label and presentation (restating a group's key is
   refused); (3) **enumerate** — `{ label, fields: [...] }` only for a
   named-customer requirement a group reference cannot express (a cross-group
-  combination, a wizard's steps), with the reason in a comment. An enumerated
-  section copies membership the object owns and goes stale on the next field.
+  combination, a wizard's steps), with the reason in a comment.

@@ -98,8 +98,21 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-protocol';
+import '@objectstack/metadata';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/service-datasource';
+import '@objectstack/rest';
+import '@objectstack/service-settings';
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/spec/migrations';
 import type { HostDeclaration } from '@objectstack/types/node';
-import { TENANCY_POSTURES } from '@objectstack/spec/security';
+import { REQUESTABLE_TENANCY_POSTURES } from '@objectstack/types';
 
 // The table `doctor` renders too (#12492). Read here so site 7 measures the
 // SHARING, not this command talking to itself. The spelling itself is no longer
@@ -322,28 +335,26 @@ describe('serve — the posture description an operator reads names the declarat
 
   // #12492. Site 6 pins the `isolated` PROSE, hard-coded, and that is what
   // reddens on a reword. This pins something site 6 cannot: that the bullets
-  // come from the table `os doctor` renders too — `single` and `group`
-  // included, the two entries no roster touches and nothing anywhere read
-  // before this card. Re-grow a module-local table in `serve.ts` and this goes
+  // come from the table `os doctor` renders too — `single` included, the
+  // entry no roster touches and nothing anywhere read before this card. Re-grow a module-local table in `serve.ts` and this goes
   // red on every posture at once.
-  it('site 7 — every posture bullet renders the SHARED hint table verbatim, `single` and `group` included', () => {
+  it('site 7 — every posture bullet renders the SHARED hint table verbatim, `single` included', () => {
     process.env.OS_TENANCY_POSTURE = 'not-a-posture';
     const verdict = resolveTenancyPostureOrRefusal();
     expect(verdict.ok, 'the gate accepted a value that is not a posture').toBe(false);
     if (verdict.ok) return;
     const rendered = lines(verdict.fatal);
-    for (const posture of TENANCY_POSTURES) {
+    for (const posture of REQUESTABLE_TENANCY_POSTURES) {
       const hint = TENANCY_POSTURE_FIX_HINTS[posture];
       expect(rendered).toContain(
         `      • set OS_TENANCY_POSTURE=${posture}${hint ? ` — ${hint}` : ''}`,
       );
     }
     // …and the sweep above actually swept. An empty posture vocabulary would
-    // satisfy every assertion inside the loop without reading a thing — the two
-    // entries this card is ABOUT are named explicitly for that reason.
-    expect(TENANCY_POSTURES).toContain('single');
-    expect(TENANCY_POSTURES).toContain('group');
-    expect(TENANCY_POSTURES).toContain('isolated');
+    // satisfy every assertion inside the loop without reading a thing — the
+    // entries are named explicitly for that reason.
+    expect(REQUESTABLE_TENANCY_POSTURES).toContain('single');
+    expect(REQUESTABLE_TENANCY_POSTURES).toContain('isolated');
   });
 });
 
@@ -360,14 +371,14 @@ describe('#12151 CONTROL — these pins can say no', () => {
 
   it('the shared-table comparison rejects a bullet whose hint was reworded (#12492)', () => {
     // If site 7 could not tell a reworded hint from the shared one it would be
-    // decorative. Anchored on `group`, one of the two entries that had nothing
-    // watching them before this card, and against a term that is NOT a
-    // substring of the one under test: 'closed engine' is a different claim.
-    const real = `      • set OS_TENANCY_POSTURE=group — ${TENANCY_POSTURE_FIX_HINTS.group}`;
+    // decorative. Anchored on `single`, the entry that had nothing watching it
+    // before this card, and against a term that is NOT a substring of the one
+    // under test: 'one wall' is a different claim.
+    const real = `      • set OS_TENANCY_POSTURE=single — ${TENANCY_POSTURE_FIX_HINTS.single}`;
     expect(
-      '      • set OS_TENANCY_POSTURE=group — organization wall enforced by the closed engine, one shared database',
+      '      • set OS_TENANCY_POSTURE=single — one wall between organizations',
     ).not.toBe(real);
-    expect('      • set OS_TENANCY_POSTURE=group').not.toBe(real);
+    expect('      • set OS_TENANCY_POSTURE=single').not.toBe(real);
     // …and says yes to the real thing — rendered through the real gate, not
     // restated. `expect(X).toBe(X)` here would be a vacuous truth dressed as a
     // control, which is the failure mode a control exists to rule out.

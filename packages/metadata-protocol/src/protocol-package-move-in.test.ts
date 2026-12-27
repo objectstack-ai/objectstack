@@ -177,6 +177,23 @@ describe('the move door facet (#38150)', () => {
         expect((await move(control.host, [{ type: 'flow', name: 'helper' }], true)).outcome).toBe('would_move');
     });
 
+    it('after a rollback, the projector is told when only a flow\'s draft left the target, as the delete door tells it', async () => {
+        const draftRow = (type: string) => ({ ...flowRow('f1'), id: `draft-${type}`, type, state: 'draft' });
+        for (const [type, told] of [['flow', { deletedState: 'draft' }], ['view', {}]] as const) {
+            const { host } = stubHost([{ ...flowRow('f1'), type }, draftRow(type), flowRow('f2')]);
+            host.saveMetaItem
+                .mockResolvedValueOnce({ success: true })
+                .mockResolvedValueOnce({ success: true })
+                .mockRejectedValueOnce(refusal("Flow 'f2' is invalid.", 422, 'VALIDATION_ERROR'));
+            const answer = await move(host, [{ type, name: 'f1' }, { type: 'flow', name: 'f2' }]);
+            expect(answer.outcome, type).toBe('refused');
+            const removed = host.runMutationProjector.mock.calls.map((c: any[]) => c[0])
+                .filter((event: any) => event.name === 'f1' && event.state === 'deleted');
+            // The steps are undone newest first: the draft, then the live body.
+            expect(removed.map(({ deletedState }: any) => (deletedState === undefined ? {} : { deletedState })), type).toEqual([told, {}]);
+        }
+    });
+
     it('a loose DRAFT moves as a draft: saved into the target in draft mode, never published, and answered states [draft]', async () => {
         // [#23690, ADR-0048] A loose draft moved into a package stays a draft:
         // the save door's draft mode keeps it out of the runtime. The retired
@@ -288,9 +305,16 @@ describe('move-in into the organization customization package: the type gate bef
         const answer = await moveInto(host, [{ type: 'flow', name: 'f1' }, { type: 'position', name: 'rep' }]);
         expect(answer.outcome).toBe('refused');
         expect(answer.refused.map((r) => `${r.type}/${r.name}:${r.code}`)).toEqual(['flow/f1:WRITABLE_PACKAGE_REQUIRED']);
-        expect(answer.refused[0].error).toMatch(/takes positions and permission sets only/);
+        expect(answer.refused[0].error).toMatch(/takes positions, permission sets, views and object extensions only/);
         expect(host.facade.deleteMetaItem).not.toHaveBeenCalled();
         expect(host.saveMetaItem).not.toHaveBeenCalled();
+    });
+
+    it('[#42766] a loose view moves in', async () => {
+        const { host } = orgHost([storedRow('view', { name: 'loose_users', label: 'Loose users', object: 'sys_user' })]);
+        const answer = await moveInto(host, [{ type: 'view', name: 'loose_users' }]);
+        expect(answer.outcome).toBe('moved');
+        expect(host.saveMetaItem).toHaveBeenCalledWith(expect.objectContaining({ type: 'view', name: 'loose_users', packageId: ORG }));
     });
 
     it('a loose position moves in', async () => {
@@ -538,5 +562,33 @@ describe('[#38301] a read-only, a disabled and a `.custom` target', () => {
         expect(taken.refused).toEqual([]);
         expect(taken.outcome).toBe('would_move');
         expect(refusals(await dryRun(PAIR, [{ type: 'object', name: 'deal' }]))).toEqual(['object/deal:NAMESPACE_PREFIX']);
+    });
+});
+
+/**
+ * [#44489] The set rule judges the names a package reads for itself. A
+ * permission set is read by name in the environment catalog, so a loose
+ * position, allowlist or book audience moves without the set it names.
+ */
+describe('[#44489] a permission set left behind refuses no move', () => {
+    const NAMING = [
+        storedRow('position', { name: 'desk_lead', label: 'Lead', permissionSets: ['desk_set'] }),
+        storedRow('permission', { name: 'desk_delegate', label: 'Delegate', objects: {}, adminScope: { businessUnit: 'emea', assignablePermissionSets: ['desk_set'] } }),
+        storedRow('book', { name: 'desk_manual', label: 'Manual', audience: { permissionSet: 'desk_set' }, groups: [] }),
+    ];
+    const rows = [...NAMING, storedRow('permission', { name: 'desk_set', label: 'Desk', objects: {} })];
+
+    it.each(NAMING.map((row) => [row.type, row.name]))('a loose %s that names a loose set would move', async (type, name) => {
+        const { host } = stubHost(rows);
+        const answer = await move(host, [{ type, name }], true);
+        expect(answer.outcome).toBe('would_move');
+        expect(answer.refused).toEqual([]);
+    });
+
+    it('CONTROL: a translation keyed by the loose set is judged as before', async () => {
+        const { host } = stubHost([...rows, storedRow('translation', { name: 'desk_zh', permissions: { desk_set: { label: 'Desk' } } })]);
+        const answer = await move(host, [{ type: 'translation', name: 'desk_zh' }], true);
+        expect(refusals(answer)).toEqual(['translation/desk_zh:REFERENCE_LEFT_BEHIND']);
+        expect(answer.refused[0].references).toEqual([{ type: 'permission', name: 'desk_set' }]);
     });
 });

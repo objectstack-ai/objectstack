@@ -80,7 +80,7 @@ describe('InCellOptionList rows (objectstack#40007)', () => {
       expect(row.firstElementChild?.hasAttribute('data-select-badge')).toBe(true);
       const check = row.lastElementChild as SVGElement;
       expect(check.getAttribute('data-slot')).toBe('in-cell-option-check');
-      expect(check.getAttribute('class')).toContain('ml-auto');
+      expect(check.getAttribute('class')).toContain('ms-auto');
       const selected = row.getAttribute('aria-selected') === 'true';
       expect(check.getAttribute('class')!.split(' ').includes('invisible')).toBe(!selected);
     }

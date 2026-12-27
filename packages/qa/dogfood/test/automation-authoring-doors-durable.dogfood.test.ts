@@ -113,6 +113,14 @@ async function boot(databaseFile: string): Promise<VerifyStack> {
     return bootShowcase({ automation: true, databaseFile, extraPlugins: plugins() });
 }
 
+/**
+ * The limit of the case that creates a flow through the metadata door.
+ * Vitest's default is 5000 ms; in 10 green merge-queue builds of 2026-12-22
+ * it ran for 1255 to 2632 ms.
+ * It is a ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const SLOW_CASE_LIMIT_MS = 60_000;
+
 describe('the /automation definition doors persist what they register (showcase, cold boot)', () => {
     let stack: VerifyStack;
     let token: string;
@@ -170,7 +178,7 @@ describe('the /automation definition doors persist what they register (showcase,
         const served = await metaRead(CREATED);
         expect(served.status, JSON.stringify(served.doc)).toBe(200);
         expect(served.doc.label).toBe(`Dogfood ${CREATED}`);
-    });
+    }, SLOW_CASE_LIMIT_MS);
 
     it('an update through the automation door to a /meta-stored flow reads back on the metadata door', async () => {
         const stored = await call('PUT', `/meta/flow/${META_STORED}?package=${PKG}`, definition(META_STORED, 'Stored through /meta'));

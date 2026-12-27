@@ -27,6 +27,11 @@
  * code or an emailed link (`unlinked-sign-in.ts`) keeps the links, which could
  * not be restored, while the keys, which can, are suspended.
  *
+ * The end of an organization membership (a removal, or the person leaving)
+ * ends the links made in that organization, and no other
+ * (`membership-ended-access-revocation.ts`): the person's links in their other
+ * organizations stay.
+ *
  * A password change keeps them, as it keeps the account's keys, and so does an
  * administrator's ban, while which the feed door refuses them.
  *
@@ -61,11 +66,15 @@ function rowsOf(result: unknown): Array<Record<string, unknown>> {
   return Array.isArray(records) ? (records as Array<Record<string, unknown>>) : [];
 }
 
-async function linksOf(engine: CalendarFeedRevokeStore, userId: string): Promise<string[]> {
+async function linksOf(engine: CalendarFeedRevokeStore, userId: string, organizationId: string | undefined): Promise<string[]> {
   try {
     const rows = rowsOf(await engine.find(
       CALENDAR_FEED_REVOKE_OBJECT,
-      { where: { user_id: userId }, fields: ['id'], limit: CALENDAR_FEED_PAGE },
+      {
+        where: { user_id: userId, ...(organizationId === undefined ? {} : { organization_id: organizationId }) },
+        fields: ['id'],
+        limit: CALENDAR_FEED_PAGE,
+      },
       { context: SYSTEM_CTX },
     ));
     return rows.map((row) => row.id).filter((id): id is string => typeof id === 'string' && id.length > 0);
@@ -76,7 +85,8 @@ async function linksOf(engine: CalendarFeedRevokeStore, userId: string): Promise
 }
 
 /**
- * Delete every calendar link `userId` owns, answering how many were deleted.
+ * Delete every calendar link `userId` owns, or only those made in
+ * `organizationId` when it is given, answering how many were deleted.
  * No engine, no link to end. A link is counted (`onDeleted`) once a later read
  * no longer answers it, so a link a delete hook kept is never counted. Throws
  * when a read or a delete fails, or a link survives its delete; the links
@@ -88,12 +98,13 @@ export async function endCalendarFeeds(
   userId: string,
   onDeleted: () => void = () => undefined,
   writeContext: unknown = SYSTEM_CTX,
+  organizationId?: string,
 ): Promise<number> {
   if (!engine) return 0;
   let deleted = 0;
   let pending = new Set<string>();
   for (;;) {
-    const ids = await linksOf(engine, userId);
+    const ids = await linksOf(engine, userId, organizationId);
     const survivor = ids.find((id) => pending.has(id));
     for (const id of pending) {
       if (ids.includes(id)) continue;

@@ -27,9 +27,9 @@
  * `sys_user → SYS_USER_PROFILE_EDIT_FIELDS` (name, image, locale — `locale`
  * added by the maintainer ruling of 2026-09-03).
  *
- * [ADR-0092 D2 Amendment] A field an installed code package adds to
- * `sys_user` or `sys_organization` is not the platform's column, so the guard
- * lets it through ({@link packageAddedFields}). It adds no rule about who may
+ * [ADR-0092 D2 Amendment] A field an installed code package, or an
+ * administrator in the interface (ADR-0146 D3), adds to `sys_user` or
+ * `sys_organization` is not the platform's column, so the guard lets it through ({@link packageAddedFields}). It adds no rule about who may
  * write it: `readonly`, record access and field permissions decide, as on any
  * other object.
  *
@@ -300,7 +300,7 @@ export function registerIdentityWriteGuard(engine: any, opts: IdentityWriteGuard
           `'${ctx.object}' via the data API (ADR-0092). Editable fields: ` +
           `${[...whitelist].join(', ')}` +
           // The names stay out: field permissions may hide one from this caller.
-          `${packageFields.size > 0 ? ', and the writable fields an installed package adds' : ''}. ` +
+          `${packageFields.size > 0 ? ', and the writable fields an installed package or an administrator adds' : ''}. ` +
           `For anything else, ${DEDICATED_SURFACE_HINT}.`,
       );
     }

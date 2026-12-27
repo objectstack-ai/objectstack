@@ -174,18 +174,18 @@ describe('the ordered names for the detail ‹ › (objectstack#36896)', () => {
 
   it('the package scope holds the active package and its pair, or every package unscoped', () => {
     const names = (rows: Row[]) => rows.map((r) => r.item.name);
-    expect(names(scopeListRows(ROWS, { unscoped: false, activePackage: 'crm', pairId: 'crm.custom' }))).toEqual([
+    expect(names(scopeListRows(ROWS, { type: 'flow', unscoped: false, activePackage: 'crm', pairId: 'crm.custom' }))).toEqual([
       'lead_flow',
       'account_flow',
       'case_flow',
       'flow10',
       'flow9',
     ]);
-    expect(names(scopeListRows(ROWS, { unscoped: false, activePackage: 'crm', pairId: null }))).not.toContain('case_flow');
-    expect(scopeListRows(ROWS, { unscoped: false, activePackage: null, pairId: null })).toEqual([]);
-    expect(scopeListRows(ROWS, { unscoped: true, activePackage: null, pairId: null })).toHaveLength(ROWS.length);
+    expect(names(scopeListRows(ROWS, { type: 'flow', unscoped: false, activePackage: 'crm', pairId: null }))).not.toContain('case_flow');
+    expect(scopeListRows(ROWS, { type: 'flow', unscoped: false, activePackage: null, pairId: null })).toEqual([]);
+    expect(scopeListRows(ROWS, { type: 'flow', unscoped: true, activePackage: null, pairId: null })).toHaveLength(ROWS.length);
     expect(
-      names(scopeListRows(ROWS, { unscoped: true, activePackage: null, pairId: null, listFilter: (i) => i.name !== 'beta_flow' })),
+      names(scopeListRows(ROWS, { type: 'flow', unscoped: true, activePackage: null, pairId: null, listFilter: (i) => i.name !== 'beta_flow' })),
     ).not.toContain('beta_flow');
   });
 });

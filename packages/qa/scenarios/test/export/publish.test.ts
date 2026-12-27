@@ -16,10 +16,11 @@
  * leftover processes die with it.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
+import { TemplateManifestSchema } from '@objectstack/spec/marketplace';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { runCli } from '../../src/bin.js';
@@ -332,6 +333,78 @@ describe('gallery-publish — the listing metadata', () => {
     await expect(galleryPublish({ galleryDir: gallery(), idPrefix: 'Gallery', ...dirs(), dryRun: false }, f.deps)).rejects.toThrow(/is not a package id/);
     expect(f.calls).toEqual([]);
     expect(f.reads).toEqual([]);
+  });
+});
+
+describe('gallery-publish — every listing is published with the Beta marker', () => {
+  /** `objectstack.manifest.json` as the keyed publish finds it in its working directory: the only place `os package publish` reads `maturity` from. */
+  const publishedManifest = async (source: string | undefined, over: Parameters<typeof fakes>[0] = {}) => {
+    const g = gallery();
+    const inGallery = join(g, APP.path, 'source', 'objectstack.manifest.json');
+    if (source === undefined) rmSync(inGallery);
+    else writeFileSync(inGallery, source);
+    const f = fakes(over);
+    const spawn = f.deps.spawn;
+    let seen: string | undefined;
+    f.deps.spawn = async (cmd, args, opts) => {
+      if (args[1] === 'package' && args[2] === 'publish') seen = readFileSync(join(opts.cwd, 'objectstack.manifest.json'), 'utf8');
+      return spawn(cmd, args, opts);
+    };
+    const [outcome] = await galleryPublish({ galleryDir: g, idPrefix: 'ai.objectos.gallery', ...dirs(), dryRun: false }, f.deps);
+    return { outcome: outcome!, seen, calls: f.calls, inGallery };
+  };
+
+  it('the manifest the publish reads says `maturity: beta` beside every key the export wrote; the gallery checkout is not written', async () => {
+    const source = `${JSON.stringify({ displayName: 'Fixed asset lifecycle', businessFunctions: ['finance'], solutionType: 'template', translations: { zh: { displayName: '固定资产生命周期' } } }, null, 2)}\n`;
+    const r = await publishedManifest(source);
+    expect(r.outcome.kind).toBe('published');
+    expect(JSON.parse(r.seen!)).toEqual({ ...JSON.parse(source), maturity: 'beta' });
+    expect(TemplateManifestSchema.shape.maturity.safeParse(JSON.parse(r.seen!).maturity).success).toBe(true);
+    expect(readFileSync(r.inGallery, 'utf8')).toBe(source);
+  });
+
+  it('a `stable` the source declares, or the build writes, is replaced', async () => {
+    const declared = await publishedManifest('{ "maturity": "stable" }\n');
+    expect(JSON.parse(declared.seen!).maturity).toBe('beta');
+    const built = await publishedManifest('{}\n', {
+      duringBuild: (calls) => writeFileSync(join(calls[calls.length - 1]!.cwd, 'objectstack.manifest.json'), '{ "maturity": "stable" }\n'),
+    });
+    expect(JSON.parse(built.seen!).maturity).toBe('beta');
+  });
+
+  it('a manifest the build turned into a link is replaced by a file of its own: what it pointed at is not written', async () => {
+    const target = join(temp('gallery-publish-link-'), 'target.json');
+    writeFileSync(target, '{}\n');
+    const r = await publishedManifest('{}\n', {
+      duringBuild: (calls) => {
+        const file = join(calls[calls.length - 1]!.cwd, 'objectstack.manifest.json');
+        rmSync(file);
+        symlinkSync(target, file);
+      },
+    });
+    expect(JSON.parse(r.seen!).maturity).toBe('beta');
+    expect(readFileSync(target, 'utf8')).toBe('{}\n');
+  });
+
+  for (const [label, source] of [
+    ['missing', undefined],
+    ['not JSON', '{ "displayName": '],
+    ['not a JSON object', '["beta"]\n'],
+  ] as const) {
+    it(`a manifest that is ${label} fails the app by name, and nothing runs with the key: the CLI ignores such a file, so the listing would carry no marker`, async () => {
+      const r = await publishedManifest(source);
+      expect(r.outcome).toMatchObject({ kind: 'failed', manifestId: 'ai.objectos.gallery.asset-lifecycle' });
+      expect((r.outcome as { why: string }).why).toContain('objectstack.manifest.json');
+      expect(publishCall(r.calls)).toBeUndefined();
+    });
+  }
+
+  it('the dry run names the step, between the build and the publish', async () => {
+    const [o] = await galleryPublish({ galleryDir: gallery(), idPrefix: 'ai.objectos.gallery', ...dirs(), dryRun: true }, fakes().deps);
+    const commands = (o as { commands: string[] }).commands;
+    const at = (part: string) => commands.findIndex((c) => c.includes(part));
+    expect(at('"maturity": "beta"')).toBeGreaterThan(at(`${CLI_RUN} build`));
+    expect(at('"maturity": "beta"')).toBeLessThan(at('package publish'));
   });
 });
 

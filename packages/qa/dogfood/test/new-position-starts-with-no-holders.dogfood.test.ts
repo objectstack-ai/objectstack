@@ -7,6 +7,9 @@
 // claim the server's own exemptions, and a package move-in, which carries an
 // existing definition over, keeps its holders.
 //
+// The same holds at the other end: a held position is not deleted, and an app's
+// uninstall is not judged.
+//
 // The refusal tells the number to a writer whose own read reaches every row, and
 // names the holders it reaches: the same write made in the name of an ordinary
 // member tells neither.
@@ -154,6 +157,32 @@ describe('a new position or permission set starts with no holders', { timeout: 6
     expect(published.text).toMatch(/Holders include [^"]+\./);
     expect(await served('position', name)).toBe(404);
     expect(await served('position', sibling)).toBe(404);
+  });
+
+  it('the delete of a held position is refused until the assignment is removed, whatever the request claims', async () => {
+    const name = 'heldname_kept';
+    expect((await call('PUT', at('position', name), { name, label: 'Kept' })).status).toBe(200);
+    await assign('usp_held_kept', name);
+    const refused = await call('DELETE', at('position', name), { heldNameExemption: 'uninstall' });
+    expect(refused.status, refused.text).toBe(409);
+    expect(refused.text).toMatch(/1 assignment still names it.*deactivate the position instead.*Holders include [^"]+\./);
+    expect((await call('DELETE', at('position', name, '&heldNameExemption=uninstall'))).status).toBe(400);
+    expect(await served('position', name)).toBe(200);
+    await ql.delete('sys_user_position', { where: { id: 'usp_held_kept' }, context: SYSTEM_CTX });
+    const gone = await call('DELETE', at('position', name));
+    expect(gone.status, gone.text).toBe(200);
+    expect(await served('position', name)).toBe(404);
+  });
+
+  it('uninstalling a package whose position is held is not judged', async () => {
+    const id = 'app.heldgone';
+    const name = 'heldgone_lead';
+    expect((await call('POST', '/packages', { manifest: { id, name: 'Held gone', version: '0.1.0', type: 'app', namespace: 'heldgone' } })).status).toBe(201);
+    expect((await call('PUT', `/meta/position/${name}?package=${id}`, { name, label: 'Lead' })).status).toBe(200);
+    await assign('usp_held_gone', name);
+    const removed = await call('DELETE', `/packages/${id}`);
+    expect(removed.status, removed.text).toBe(200);
+    expect(await served('position', name)).toBe(404);
   });
 
   it('a package move-in carries a held permission set over, and its grant stays', async () => {

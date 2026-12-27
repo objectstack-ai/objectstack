@@ -12,7 +12,7 @@ import type { TranslationData } from '@objectstack/spec/system';
 export const fr: TranslationData = {
   packages: {
     'com.example.starter': {
-      name: 'Application de démarrage',
+      name: 'Démarrage',
       description: 'Entreprises, contacts et articles d\'aide, avec les tâches et notes de la plateforme dans le menu.',
     },
   },
@@ -174,9 +174,9 @@ export const fr: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: 'Membres de l\'application de démarrage', description: 'Consulte, crée et modifie les entreprises, contacts et articles d\'aide.' },
+    biz_member: { label: 'Membres de Démarrage', description: 'Consulte, crée et modifie les entreprises, contacts et articles d\'aide.' },
     biz_staff: {
-      label: 'Personnel de l\'application de démarrage',
+      label: 'Personnel de Démarrage',
       description: 'Consulte et exporte les entreprises, contacts et articles d\'aide.',
     },
   },

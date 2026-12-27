@@ -285,12 +285,26 @@ export type FieldWidgetComponentProps<T = any> = {
    * auto-fill sibling fields from it (a line-item grid copying a product's
    * price). When provided, the host owns the resulting value change.
    *
+   * The first argument is the picker's option: the record's fields with the
+   * option's own `value` (the reference to store) and `label` (its title)
+   * beside them. Those two are the option's whatever fields the record has, so
+   * a host storing the pick reads `value`, and a host copying fields reads
+   * `picked.record`: the record as served, a field named `value` or `label`
+   * included. It is `null` when the pick is an authored option, which stands
+   * for no record (objectstack#43251).
+   *
    * `picked.sourceFields` is the referenced object's field map, as the widget
    * read it for its labels (`null` before it loads or when it cannot be read):
    * a host copying an amount judges its currency by its field
    * (objectstack#36249).
    */
-  onSelectRecord?: (record: Record<string, any>, picked?: { sourceFields?: Readonly<Record<string, unknown>> | null }) => void;
+  onSelectRecord?: (
+    record: Record<string, any>,
+    picked?: {
+      sourceFields?: Readonly<Record<string, unknown>> | null;
+      record?: Readonly<Record<string, unknown>> | null;
+    },
+  ) => void;
   /**
    * Write sibling fields of the record being edited: the targets a pick in a
    * lookup fills under its declared `lookupAutofill` pairs, as one patch of

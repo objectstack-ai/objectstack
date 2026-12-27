@@ -33,6 +33,7 @@ import { pathToFileURL } from 'node:url';
 import { applyArtifactForwardConversions } from '@objectstack/metadata-core';
 
 import { resolveArtifactCollections } from './artifact-collections.js';
+import { rememberBodyMapsOf } from './sandbox/body-source-map.js';
 
 /**
  * The ADR-0087 D2 forward conversion at the runtime's artifact load (#23027):
@@ -192,6 +193,7 @@ export async function loadArtifactBundle(
         return bundle;
     }
 
+    rememberBodyMapsOf(absArtifactPath);
     await mergeRuntimeModule(bundle, absArtifactPath, tag);
     return bundle;
 }

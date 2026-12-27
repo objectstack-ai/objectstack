@@ -18,7 +18,7 @@ import type { ListViewPreference } from './listDraftStore.js';
 const ObjectChart = lazy(() =>
   import('@object-ui/plugin-charts').then((m) => ({ default: m.ObjectChart })),
 );
-import { ListView, type ListEffectiveFilter, type ListToolbarTrailingState } from '@object-ui/plugin-list';
+import { ListView, type ListEffectiveFilter, type ListFieldCreation, type ListFieldEditing, type ListToolbarTrailingState } from '@object-ui/plugin-list';
 import type { ListColumn, ListViewSchema, TreeViewConfig } from '@object-ui/types';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
 import type { useAuth } from '@object-ui/auth';
@@ -27,6 +27,7 @@ import { useLocalization, type useObjectLabel, type useObjectTranslation } from 
 import { resolveManagedByEmptyState } from '../utils/managedByEmptyState.js';
 import { usePreviewDrafts } from '../preview/PreviewModeContext.js';
 import { withUnpublishedObjectReads } from '../preview/unpublishedObjectReads.js';
+import { stagedFieldsDataSource, type StagedFields } from './objectViewNewField.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import type { DataSource } from '@object-ui/types';
 import { actionRendersAt } from '@object-ui/types';
@@ -46,11 +47,13 @@ import {
 import { useViewTabsFit } from './objectViewChrome.js';
 import { ListRecordCountContext } from './objectViewTitleSwitcher.js';
 import { OpenInSidePanelButton } from './objectViewOpenAsPage.js';
+import { useExportGrantLink } from './setup/exportGrantLink.js';
 import { RowCommentDots, type RowCommentDotHandoff } from './objectViewRowCommentDot.js';
 import type { useObjectViewIdentity } from './objectViewIdentity.js';
 import type { useObjectViewRecordNavigation } from './objectViewRecordNavigation.js';
 import type { useObjectViewToolbarAffordances } from './objectViewToolbarAffordances.js';
 import type { useObjectViewListUrlState, useObjectViewUrlFilters } from './objectViewListUrlState.js';
+import type { useSavedListState } from './listToolbarFilterFold.js';
 import type { ConsoleObjectViewProps } from './ObjectView.js';
 
 /**
@@ -74,6 +77,20 @@ export function withAddedListColumns(
     const asObjects = declared.some((c) => typeof c !== 'string');
     const appended = addedFields.map((field) => (asObjects ? { field } : field));
     return { columns: [...declared, ...appended] as ListViewSchema['columns'], addedFields };
+}
+
+/**
+ * A view's `addRecord` as the object's own list hands it to `ListView`. On a
+ * phone the page floats a round 「+」 on the same create (`ObjectView`), so the
+ * top button, which the phone draws as a chip, is dropped there. The bottom
+ * button and a switched-off block go through unchanged.
+ */
+function addRecordBesideOwnCreate(
+    addRecord: ListViewSchema['addRecord'],
+    phone: boolean,
+): ListViewSchema['addRecord'] {
+    if (!phone || addRecord?.enabled !== true || addRecord.position === 'bottom') return addRecord;
+    return addRecord.position === 'both' ? { ...addRecord, position: 'bottom' } : undefined;
 }
 
 export function useObjectViewListRenderer({
@@ -112,6 +129,7 @@ export function useObjectViewListRenderer({
     viewBarTrailing,
     conditionRowEnd,
     handleListPersonalizationChange,
+    handleToolbarFiltersChange,
     urlFilters,
     initialUfSelections,
     handleUserFilterSelectionsChange,
@@ -120,6 +138,9 @@ export function useObjectViewListRenderer({
     onBulkChangeOwner,
     bulkChangeOwnerOffered,
     onEffectiveFilterChange,
+    fieldCreation,
+    fieldEditing,
+    stagedFields,
 }: {
     objectName: string | undefined;
     t: ReturnType<typeof useObjectTranslation>['t'];
@@ -178,6 +199,8 @@ export function useObjectViewListRenderer({
     conditionRowEnd: ReactNode;
     /** objectstack#28950 — what of the list differs from the view, keyed by the list identity. */
     handleListPersonalizationChange: ReturnType<typeof useObjectViewListUrlState>['handleListPersonalizationChange'];
+    /** objectstack#43728 — the toolbar's quick filters a save keeps, keyed by the list identity. */
+    handleToolbarFiltersChange: ReturnType<typeof useSavedListState>['handleToolbarFiltersChange'];
     urlFilters: ReturnType<typeof useObjectViewUrlFilters>['urlFilters'];
     initialUfSelections: ReturnType<typeof useObjectViewUrlFilters>['initialUfSelections'];
     handleUserFilterSelectionsChange: ReturnType<typeof useObjectViewUrlFilters>['handleUserFilterSelectionsChange'];
@@ -225,6 +248,12 @@ export function useObjectViewListRenderer({
      * is open: a closed column has the list build nothing for it.
      */
     onEffectiveFilterChange?: (report: ListEffectiveFilter) => void;
+    /** objectstack#45521 — creating a field from 「Add column」, for a reader who may (`./objectViewNewField.tsx`). */
+    fieldCreation?: ListFieldCreation;
+    /** objectstack#45521 — editing a column's field from its header menu, for the same reader. */
+    fieldEditing?: ListFieldEditing;
+    /** objectstack#45521 — the fields created or edited and not saved yet: a created one is an empty column, never asked of the server. */
+    stagedFields?: StagedFields;
 }) {
     // objectstack#35551 — the host hands fresh closures every render; the list
     // reads the latest through a ref, and re-renders only when one appears or goes.
@@ -266,6 +295,7 @@ export function useObjectViewListRenderer({
         rowEndStore.set(conditionRowEnd);
     });
     const hasViewBarTrailing = viewBarTrailing != null;
+    const exportGrantLink = useExportGrantLink();
     // objectui#10694 — does the active view, as AUTHORED, declare a non-empty
     // `columns`? Booleans, so the relay keys on values and not on the memo's
     // Set (AGENTS.md #10).
@@ -347,8 +377,22 @@ export function useObjectViewListRenderer({
         return wrapped;
     }, [objectDef]);
 
+    // objectstack#45521 — a field created here and not saved yet is a field
+    // only a draft has, so the list reads it the way the preview's drafts are
+    // read; an edited one is read as it will be saved. One wrapper per source and staged set, as above.
+    const stagedReadsRef = useRef<{ ds: DataSource; fields: unknown; wrapped: DataSource } | null>(null);
+    const stagedReads = useCallback((ds: DataSource): DataSource => {
+        if (!stagedFields) return ds;
+        const held = stagedReadsRef.current;
+        if (held && held.ds === ds && held.fields === stagedFields) return held.wrapped;
+        const wrapped = stagedFieldsDataSource(ds, objectDef.name, stagedFields);
+        stagedReadsRef.current = { ds, fields: stagedFields, wrapped };
+        return wrapped;
+    }, [stagedFields, objectDef.name]);
+
     const renderListView = useCallback(({ schema: listSchema, dataSource: rawDs, onEdit: editHandler, className, refreshKey: pluginRefreshKey }: any) => {
-        const ds = previewDrafts && rawDs ? previewDataSource(rawDs) : rawDs;
+        const ownDs = previewDrafts && rawDs ? previewDataSource(rawDs) : rawDs;
+        const ds = ownDs ? stagedReads(ownDs) : ownDs;
         // Combine local refreshKey with the plugin ObjectView's refreshKey for full propagation
         const combinedRefreshKey = refreshKey + (pluginRefreshKey || 0);
         // objectui#10035 — AGENTS.md #8's corollary: refresh data, don't
@@ -456,7 +500,7 @@ export function useObjectViewListRenderer({
             const chartPage = (chartFace: ReactNode) => (
                 <div className="h-full flex flex-col min-w-0">
                     {hasPhoneTitle && (
-                        <div className="border-b px-2 py-1.5 sm:h-10 sm:pl-2.5 sm:pr-2 sm:py-0 flex items-center justify-between gap-2 min-w-0 bg-background">
+                        <div className="border-b px-2 py-1.5 sm:h-10 sm:ps-2.5 sm:pe-2 sm:py-0 flex items-center justify-between gap-2 min-w-0 bg-background">
                             <ViewBarLead store={leadStore} />
                             {/* objectstack#35878 — the page's acts end this bar too. */}
                             {hasViewBarTrailing && <ViewBarTrailing store={trailStore} tools={null} state={NO_LIST_TOOLS} />}
@@ -594,12 +638,12 @@ export function useObjectViewListRenderer({
          * and is written nowhere; Discard drops it, Save keeps it. The menu is
          * offered on the columns a saved body carries (the columns the list
          * draws, the reader's added ones included), the only columns the draft
-         * can carry a calculation on. A pick of the view's own calculation
-         * drops the column from the draft.
+         * can carry a calculation on, once their field is saved. A pick of the
+         * view's own calculation drops the column from the draft.
          */
         const summaryColumns = columnsWithSummaries(listColumns.columns as ListColumn[] | string[] | undefined, listDraft.draft.summaries) as ListViewSchema['columns'];
         const summaryPickFields = offersSummaryPick
-            ? declaredColumnFields(listColumns.columns as ListColumn[] | string[] | undefined)
+            ? declaredColumnFields(listColumns.columns as ListColumn[] | string[] | undefined)?.filter((field) => !stagedFields?.added?.[field])
             : undefined;
         const pickDraftSummary = (field: string, summary: ColumnSummary | null): boolean => {
             const own = columnSummaryOf(listColumns.columns as ListColumn[] | string[] | undefined, field);
@@ -973,7 +1017,11 @@ export function useObjectViewListRenderer({
             // `addRecord.enabled` opens the header New's create (`onAddRecord`
             // below), so it follows the New's verdict: withheld, not drawn
             // dead, for a viewer who may not create or whose create is greyed.
-            addRecord: listAddRecordOpensCreate ? viewDef.addRecord ?? listSchema.addRecord : undefined,
+            // Below `sm` the page floats its own round 「+」 on the same create,
+            // so the top one stays out of the phone's row (objectstack#43732).
+            addRecord: listAddRecordOpensCreate
+                ? addRecordBesideOwnCreate(viewDef.addRecord ?? listSchema.addRecord, !wideViewport)
+                : undefined,
             conditionalFormatting: viewDef.conditionalFormatting ?? listSchema.conditionalFormatting,
             // ADR-0047 (amended, objectui #2338): this is the object default
             // list = "views" mode. `dropdown` (value-chip) userFilters ARE
@@ -1150,6 +1198,7 @@ export function useObjectViewListRenderer({
                 // for Discard and Save (objectstack#35955), which then own the
                 // one reset (the Display control draws none of its own).
                 onPersonalizationChange={(parts) => handleListPersonalizationChange(identityKey, parts)}
+                onToolbarFiltersChange={(report) => handleToolbarFiltersChange(identityKey, report)}
                 // objectstack#35955 — the layout and the row colour the reader
                 // picks are the list's draft; picking the view's own again
                 // drops that part.
@@ -1287,6 +1336,9 @@ export function useObjectViewListRenderer({
                 // the page's acts; and the condition row's right end.
                 toolbarTrailing={hasViewBarTrailing ? (tools, state) => <ViewBarTrailing store={trailStore} tools={tools} state={state} /> : undefined}
                 conditionRowEnd={hasPhoneTitle ? <ViewBarLead store={rowEndStore} /> : undefined}
+                exportGrantLink={exportGrantLink}
+                fieldCreation={fieldCreation}
+                fieldEditing={fieldEditing}
                 dataSource={ds}
             />
         );
@@ -1309,7 +1361,7 @@ export function useObjectViewListRenderer({
                 {drawList}
             </RowCommentDots>
         );
-    }, [hasViewBarTrailing, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
+    }, [fieldCreation, fieldEditing, stagedReads, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
 
     return { renderListView };
 }

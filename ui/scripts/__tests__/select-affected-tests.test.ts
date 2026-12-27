@@ -9,6 +9,7 @@ import {
   changedFiles,
   changedOutsideTree,
   BENIGN_DISK_MODULES,
+  CHANGE_RULE_FILE,
   closureSummaries,
   dedupeFilters,
   isBenignDiskModule,
@@ -19,6 +20,7 @@ import {
   PATH_WALKER,
   PATH_WALKER_FILE,
   outsideTreeReasons,
+  ownPackageChanges,
   packageClosures,
   parseWorkspaceGlobs,
   readHeavyProject,
@@ -577,6 +579,71 @@ describe('select-affected-tests — nested as ui/ of a monorepo (objectstack#258
   });
 });
 
+describe('select-affected-tests — a comment or test change stays in its package (objectstack#44100)', () => {
+  it('selects the package and what reads into it, not its dependents', () => {
+    const { root, tracked } = workspace();
+    const changed = ['packages/a/src/index.ts'];
+    const verdict = selectAffectedTests({ root, tracked, changed, ownOnly: new Set(changed) });
+    expect(verdict.mode).toBe('affected');
+    const v = verdict as Affected;
+    expect(v.affectedPackages).toEqual(['@fx/a']);
+    expect(v.filters).toContain('packages/a/');
+    expect(v.filters).not.toContain('packages/b/');
+    // The one test elsewhere whose disk read lands in the package.
+    expect(v.filters).toContain('packages/c/src/other-read.test.ts');
+  });
+
+  it('a code change beside it in the same package still selects the dependents', () => {
+    const { root, tracked } = workspace();
+    const v = selectAffectedTests({
+      root,
+      tracked,
+      changed: ['packages/a/src/index.ts', 'packages/a/src/other.ts'],
+      ownOnly: new Set(['packages/a/src/index.ts']),
+    }) as Affected;
+    expect(v.affectedPackages).toEqual(['@fx/a', '@fx/b']);
+  });
+
+  it('a full-run trigger stays one', () => {
+    const { root, tracked } = workspace();
+    const rel = 'packages/a/vitest.config.ts';
+    expect(selectAffectedTests({ root, tracked, changed: [rel], ownOnly: new Set([rel]) }).mode).toBe('full');
+  });
+
+  it('a monorepo package the tree installs is a full run for its code alone', () => {
+    const { root, tracked } = nestedWorkspace();
+    const outside = ['packages/mid/src/index.ts'];
+    expect(selectAffectedTests({ root, tracked, changed: [], outside }).mode).toBe('full');
+    expect(selectAffectedTests({ root, tracked, changed: [], outside, ownOnly: new Set(outside) }).mode).toBe('affected');
+  });
+
+  it('keys a file of the tree by its monorepo path', () => {
+    const { root, tracked } = nestedWorkspace();
+    const v = selectAffectedTests({
+      root,
+      tracked,
+      changed: ['packages/a/src/index.ts'],
+      ownOnly: new Set(['ui/packages/a/src/index.ts']),
+    }) as Affected;
+    expect(v.affectedPackages).toEqual(['@fx/a']);
+  });
+
+  it('asks the one rule, and narrows nothing when there is none or it cannot decide', () => {
+    const { root } = workspace();
+    const files = [
+      { path: 'x.ts', kind: 'code' },
+      { path: 'y.ts', kind: 'comment' },
+      { path: 'z.test.ts', kind: 'test' },
+    ];
+    expect([...ownPackageChanges(root, 'base', () => files)]).toEqual(['y.ts', 'z.test.ts']);
+    expect(ownPackageChanges(root, 'base', null).size).toBe(0);
+    const failing = () => {
+      throw new Error('no such base');
+    };
+    expect(ownPackageChanges(root, 'base', failing).size).toBe(0);
+  });
+});
+
 describe('select-affected-tests — readers', () => {
   it('drops a filter another one already matches, as the vitest invocation guard requires (objectui#7814)', () => {
     expect(dedupeFilters(['packages/c/src/plain.test.tsx', 'packages/c/src/plain.test.ts', 'packages/c/'])).toEqual([
@@ -698,6 +765,7 @@ describe('select-affected-tests — the live tree', () => {
     const self = 'scripts/__tests__/select-affected-tests.test.ts';
     const scans = scanMemo();
     const walker = selectAffectedTests({ changed: [], outside: [PATH_WALKER_FILE], scans });
+    const rule = selectAffectedTests({ changed: [], outside: [CHANGE_RULE_FILE], scans });
     const selector = selectAffectedTests({ changed: ['scripts/select-affected-tests.mjs'], scans });
     const empty = selectAffectedTests({ changed: [], scans });
     expect(walker.mode).toBe('affected');
@@ -706,6 +774,7 @@ describe('select-affected-tests — the live tree', () => {
     if (walker.mode !== 'affected' || selector.mode !== 'affected' || empty.mode !== 'affected') return;
     expect(walker.changedPackages).toEqual([ownerDirName('scripts')]);
     expect(walker.filters).toEqual(selector.filters);
+    expect(rule).toEqual(walker);
     expect(walker.filters).toContain('scripts/');
     expect(walker.filters.some((f) => self.includes(f))).toBe(true);
     expect(empty.filters).not.toContain('scripts/');

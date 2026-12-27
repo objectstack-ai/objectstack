@@ -173,7 +173,10 @@ describe('collectExpectedEntries — a field group an extension places (#42283)'
       fields: { tax_id: { label: 'Tax ID', type: 'text' } },
       place: [{ group: { key: 'contracts', label: 'Contracts', relatedList: 'contract' } }, { field: 'tax_id', group: 'contracts' }],
     };
-    expect(sections({ objects: [ACCOUNT], objectExtensions: [ext] })).toEqual([
+    // The child hides its list, so the group draws no table heading (#43379):
+    // a `contracts` heading here could only come from the field.
+    const contract = { name: 'contract', fields: { account: { type: 'lookup', reference: 'account', relatedList: false } } };
+    expect(sections({ objects: [ACCOUNT, contract], objectExtensions: [ext] })).toEqual([
       ['objects.account._sections.basics.label', 'Basic Information', 'Basic Information'],
     ]);
   });

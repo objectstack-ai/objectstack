@@ -77,7 +77,7 @@ describe('OrganizationsPlugin', () => {
       await plugin.init(ctx);
       const service = registered['org-scoping'] as { supportedPostures?: readonly string[] };
       expect(service.supportedPostures).toBeDefined();
-      expect([...(service.supportedPostures ?? [])].sort()).toEqual(['group', 'isolated']);
+      expect([...(service.supportedPostures ?? [])]).toEqual(['isolated']);
     });
 
     it('never entitles `single` — the no-wall posture needs no runtime', () => {

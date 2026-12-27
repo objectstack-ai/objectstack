@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // #19403 round 10 — the DECISION LEDGER for the object form's DATA LIFECYCLE
-// panel (ADR-0057) and for the `email_template` JSON-sample rows.
+// panel (ADR-0057) and for the `email_template` variables and sender rows.
 //
 // An en-echo is not automatically a defect: a leaf that reads its English
 // source may be an unauthored extractor fill, or it may be the right rendering
@@ -91,16 +91,15 @@
 //
 // ## ⭐ The second population is three-quarters its own control
 //
-// `emailTemplateForm`'s JSON-sample rows are derived by ONE shape predicate —
-// `widget: 'json'` — which reaches exactly two fields, `variables` and
-// `fromOverride`, four leaves. THREE of the four were already authored and come
-// back NON-ECHOING in the same walk; only `variables.helpText` was a fill. And
-// `fromOverride.helpText` is not merely a control, it is the exact structural
-// twin this row copies: the same shape (a bare JSON worked example as the whole
-// `en` string), on the same form, already answered 示例：/ 例: / Ejemplo: with
-// the JSON kept byte-identical. One leaf of a matched pair authored and the
-// other a byte copy is the strongest evidence this file holds that the echo was
-// a fill.
+// `emailTemplateForm`'s two rows that hold an object or a list of them,
+// `variables` and `fromOverride`, are four leaves. Three were already authored
+// and come back NON-ECHOING in the same walk; only `variables.helpText` was a
+// fill.
+//
+// RE-POINTED (#44830). Both helps were a bare JSON sample when this round decided
+// them, and the pair was found by `widget: 'json'`. The two keys are now drawn
+// from declared sub-rows, no box takes a pasted sample, and the helps say what to
+// add. The pair is found by path, and the row asserts no copied lead-in.
 //
 // ## The instrument, with its controls — re-taken on base 236cec19a
 //
@@ -216,7 +215,7 @@ interface Copy {
 
 interface Decision {
   /** Which derived population this row belongs to — asserted, never asserted-by-name. */
-  population: 'lifecycle' | 'email-json';
+  population: 'lifecycle' | 'email-rows';
   /** The metadata type whose `fields` map holds this key. */
   type: 'object' | 'email_template';
   /** The field path under `<type>.fields` — also the bundle key. */
@@ -702,26 +701,20 @@ const DECISIONS: readonly Decision[] = [
       '⭐ `record` IS A MACHINE VALUE AND STAYS VERBATIM — asserted, and asserted at LifecycleClassSchema, whose five members include it; "non-record classes" names the four others, so rendering it would send an author to type a word the enum refuses. ⛔ "driver" HAS NO AUTHORED TWIN in either locale (probed, zero hits for ドライバー and for controlador) and the two locales answer it DIFFERENTLY, each by its own catalog habit: ja transliterates ⇒ ドライバー; es keeps the English term verbatim ⇒ driver, the treatment es already gives this platform machine nouns (lookup, preset, permission sets, array all stand un-translated in authored es leaves). ⚠️ That asymmetry is deliberate and recorded: a single policy applied to both locales would be a template, and the instruction is to render each locale on its own terms. "default" takes the authored twin object.fields.datasource.helpText (（既定: "default"）/ valor predeterminado) ⇒ 既定 / de forma predeterminada. ⇒ スイープ後にドライバーの容量を回収します（record 以外のクラスでは既定で有効） / Recupera el espacio del driver después de los barridos (activado de forma predeterminada en las clases distintas de record).',
   },
   {
-    population: 'email-json',
+    population: 'email-rows',
     type: 'email_template',
     path: 'variables',
     prop: 'helpText',
-    en: '[{ "name": "user.name", "type": "string", "required": true, "description": "..." }]',
+    en: 'One row for each value written between braces, such as {{user.name}}.',
     verdict: BOTH_TRANSLATE,
-    copies: [
-      {
-        catalog: 'metadataForms',
-        key: 'email_template.fields.fromOverride.helpText',
-        modes: { 'ja-JP': '例: ', 'es-ES': 'Ejemplo: ' },
-      },
-    ],
+    verbatim: ['{{user.name}}'],
     reason:
-      '⭐⭐ AN EXACT STRUCTURAL TWIN, ON THE SAME FORM, DERIVED BY THE SAME PREDICATE, ALREADY ANSWERED — and it is what makes this echo provably a fill rather than a decision. email_template.fields.fromOverride.helpText is the other widget: json row of emailTemplateForm and its whole en string is a bare JSON worked example too; it is 示例：{...} / 例: {...} / Ejemplo: {...}, with the JSON byte-identical inside. One leaf of a matched pair authored by a translator and the other left as a byte copy: one leaf cannot be a decision and a fill at once. ⇒ the lead-in is COPIED from that twin (例:  / Ejemplo: , asserted as a shared fragment) and the JSON SAMPLE IS KEPT BYTE-IDENTICAL, asserted in all three locales as containment of the whole en string. ⭐ Keeping it verbatim is this catalog own convention and load-bearing here: the keys name, type, required and description are read by sendTemplate(), so a reader who copied a rendered sample would author a template the service rejects. ⛔ What was refused: translating the description value "..." or the sample name "user.name" — both are inside the JSON the author copies. ⚠️ The verdict is `translate`, ⛔ NOT `echo`, and the distinction is the whole row: the JSON is untranslatable, but the LEAF was not — a bare sample with no lead-in tells a Japanese reader nothing about what it is, which is exactly why the sibling row got one.',
+      'A sentence for the author, so it is translated. `{{user.name}}` is the grammar a subject and a body take and stays as it is. Until #44830 this help was a bare JSON sample and copied its lead-in from its sibling `fromOverride.helpText`; both are plain sentences since the two keys are drawn as rows, and neither has a twin. The braces are named as the sub-row `variables.name` names them.',
   },
 ];
 
 // ---------------------------------------------------------------------------
-// The two populations, DERIVED — one from a SCHEMA SHAPE, one from a WIDGET.
+// The two populations, DERIVED — one from a SCHEMA SHAPE, one by PATH.
 // ---------------------------------------------------------------------------
 
 type FormSection = { name?: string; label?: string; collapsed?: boolean; fields?: unknown[] };
@@ -809,11 +802,12 @@ const LIFECYCLE_ROOT_PATH = LIFECYCLE_ROOTS.length === 1 ? String(LIFECYCLE_ROOT
 const inLifecycle = (path: string): boolean =>
   path === LIFECYCLE_ROOT_PATH || path.startsWith(`${LIFECYCLE_ROOT_PATH}.`);
 
-/** ⭐ THE SECOND SHAPE PREDICATE — the `json`-widget rows of the email template form. */
-const EMAIL_JSON_ROWS = EMAIL_ROWS.filter((r) => r.widget === 'json');
+/** The second population, by path: the email template rows that hold an object or a list of them. */
+const EMAIL_OBJECT_PATHS: readonly string[] = ['fromOverride', 'variables'];
+const EMAIL_OBJECT_ROWS = EMAIL_ROWS.filter((r) => EMAIL_OBJECT_PATHS.includes(r.path));
 
 interface PanelLeaf {
-  population: 'lifecycle' | 'email-json';
+  population: 'lifecycle' | 'email-rows';
   type: 'object' | 'email_template';
   path: string;
   prop: string;
@@ -821,7 +815,7 @@ interface PanelLeaf {
 }
 
 function leavesOf(
-  population: 'lifecycle' | 'email-json',
+  population: 'lifecycle' | 'email-rows',
   type: 'object' | 'email_template',
   rows: readonly FormRow[],
 ): PanelLeaf[] {
@@ -838,13 +832,13 @@ function leavesOf(
 }
 
 const LIFECYCLE_LEAVES = leavesOf('lifecycle', 'object', OBJECT_ROWS.filter((r) => inLifecycle(r.path)));
-const EMAIL_JSON_LEAVES = leavesOf('email-json', 'email_template', EMAIL_JSON_ROWS);
-const PANEL_LEAVES = [...LIFECYCLE_LEAVES, ...EMAIL_JSON_LEAVES];
+const EMAIL_OBJECT_LEAVES = leavesOf('email-rows', 'email_template', EMAIL_OBJECT_ROWS);
+const PANEL_LEAVES = [...LIFECYCLE_LEAVES, ...EMAIL_OBJECT_LEAVES];
 
 /** Everything these two forms manufacture that this round did NOT take. */
 const OUTSIDE_LEAVES = [
   ...leavesOf('lifecycle', 'object', OBJECT_ROWS.filter((r) => !inLifecycle(r.path))),
-  ...leavesOf('email-json', 'email_template', EMAIL_ROWS.filter((r) => r.widget !== 'json')),
+  ...leavesOf('email-rows', 'email_template', EMAIL_ROWS.filter((r) => !EMAIL_OBJECT_PATHS.includes(r.path))),
 ];
 
 const leafKey = (l: { type: string; path: string; prop: string }): string => `${l.type}.fields.${l.path}.${l.prop}`;
@@ -908,7 +902,7 @@ describe('#19403 round 10 — the ledger itself (controls before verdicts)', () 
     expect(DECISIONS.filter((d) => d.prop === 'label').length).toBe(16);
     expect(DECISIONS.filter((d) => d.prop === 'helpText').length).toBe(17);
     expect(DECISIONS.filter((d) => d.population === 'lifecycle').length).toBe(32);
-    expect(DECISIONS.filter((d) => d.population === 'email-json').length).toBe(1);
+    expect(DECISIONS.filter((d) => d.population === 'email-rows').length).toBe(1);
     expect(DECISIONS.flatMap((d) => Object.keys(d.verdict)).length).toBe(66);
     expect(new Set(DECISIONS.map((d) => idOf(d))).size, 'a leaf is decided twice').toBe(33);
     for (const d of DECISIONS) {
@@ -999,7 +993,7 @@ describe('#19403 round 10 — the ledger itself (controls before verdicts)', () 
   });
 });
 
-describe('#19403 round 10 — the populations, DERIVED from a schema shape and a widget', () => {
+describe('#19403 round 10 — the populations, DERIVED from a schema shape and by path', () => {
   it('⭐ the lifecycle root is found by SHAPE — the live LifecycleSchema keys, not a name', () => {
     expect(LIFECYCLE_SCHEMA_KEYS).toEqual(['archive', 'class', 'reclaim', 'retention', 'seal', 'storage', 'ttl']);
     expect(LIFECYCLE_SHAPE_KEYS).toEqual(['archive', 'class', 'reclaim', 'retention', 'storage', 'ttl']);
@@ -1016,12 +1010,12 @@ describe('#19403 round 10 — the populations, DERIVED from a schema shape and a
     expect(composites.length).toBeGreaterThan(8);
   });
 
-  it('⭐ the email-json population is found by WIDGET — and three of its four leaves are controls', () => {
-    expect(EMAIL_JSON_ROWS.map((r) => r.path).sort()).toEqual(['fromOverride', 'variables']);
-    expect(EMAIL_JSON_LEAVES.length).toBe(4);
+  it('⭐ the email-rows population is found by PATH — and three of its four leaves are controls', () => {
+    expect(EMAIL_OBJECT_ROWS.map((r) => r.path).sort()).toEqual(['fromOverride', 'variables']);
+    expect(EMAIL_OBJECT_LEAVES.length).toBe(4);
     // Dark — the predicate discriminates: the form has many more rows than this.
     expect(EMAIL_ROWS.length).toBeGreaterThan(10);
-    expect(EMAIL_ROWS.filter((r) => r.widget === 'json').length).toBe(2);
+    expect(EMAIL_ROWS.filter((r) => r.widget === 'json')).toEqual([]);
   });
 
   it('the two populations are the size this round claims, and the ledger covers them exactly', () => {
@@ -1039,7 +1033,7 @@ describe('#19403 round 10 — the populations, DERIVED from a schema shape and a
   it('⭐ DARK, OUTWARD — everything else these two forms manufacture is excluded, and named', () => {
     // 94+ leaves are left out. The sharpest exclusions are asserted by name:
     // the two object rows round 8 decided and the ones it left authored, plus the
-    // email rows that are NOT json widgets.
+    // email rows that hold no object.
     expect(OUTSIDE_LEAVES.length).toBeGreaterThan(90);
     for (const path of ['validations', 'datasource', 'enable.apiEnabled', 'fields.placeholder', 'name']) {
       expect(PANEL_LEAVES.some((l) => l.type === 'object' && l.path === path), `${path} is not this round`).toBe(false);
@@ -1058,13 +1052,13 @@ describe('#19403 round 10 — the populations, DERIVED from a schema shape and a
     expect(outsideEchoes, 'an excluded leaf echoes — it belongs to some ledger, and not to this one').toEqual([]);
   });
 
-  it('⭐ DARK, INWARD, AUTHORED — 3 of the 4 email-json leaves are NOT decided here and come back NON-ECHOING', () => {
+  it('⭐ DARK, INWARD, AUTHORED — 3 of the 4 email-rows leaves are NOT decided here and come back NON-ECHOING', () => {
     // A hand-list of the 33 echoing leaves can only ever produce positives. This
     // derivation produces a negative on three of its own members, in the same
-    // walk, in all three locales — and one of those three is the exact twin the
-    // decided row copies from.
+    // walk, in all three locales — and one of those three is the decided
+    // row's sibling.
     const decided = new Set(DECISIONS.map((d) => idOf(d)));
-    const controls = EMAIL_JSON_LEAVES.filter((l) => !decided.has(leafKey(l)));
+    const controls = EMAIL_OBJECT_LEAVES.filter((l) => !decided.has(leafKey(l)));
     expect(controls.map((l) => leafKey(l)).sort()).toEqual([
       'email_template.fields.fromOverride.helpText',
       'email_template.fields.fromOverride.label',
@@ -1166,7 +1160,7 @@ describe('#19403 round 10 — the verdicts, on the live bundles', () => {
       }
     }
     // Lit — the loop really ran, which a green over an empty `verbatim` set would not show.
-    expect(asserted).toBe(57);
+    expect(asserted).toBe(60);
     // Dark, the NO leg — the predicate is capable of failing on these very strings.
     for (const [locale] of FORMS) {
       const v = live(locale, DECISIONS.find((d) => d.path === 'lifecycle.storage' && d.prop === 'helpText')!)!;
@@ -1216,28 +1210,23 @@ describe('#19403 round 10 — the verdicts, on the live bundles', () => {
         }
       }
     }
-    // Lit — 22 of the 33 rows declare a copy, 56 locale assertions. The other
-    // eleven rows are the ones that say NO TWIN EXISTS, which is why this count
+    // Lit — 21 of the 33 rows declare a copy, 54 locale assertions. The other
+    // twelve rows are the ones that say NO TWIN EXISTS, which is why this count
     // is pinned rather than left to "some copies were checked".
-    expect(DECISIONS.filter((d) => (d.copies ?? []).length > 0).length).toBe(22);
-    expect(DECISIONS.filter((d) => (d.copies ?? []).length === 0).length).toBe(11);
-    expect(asserted).toBe(56);
+    expect(DECISIONS.filter((d) => (d.copies ?? []).length > 0).length).toBe(21);
+    expect(DECISIONS.filter((d) => (d.copies ?? []).length === 0).length).toBe(12);
+    expect(asserted).toBe(54);
   });
 
-  it('⭐ the JSON worked example survives BYTE-IDENTICAL in all three locales', () => {
-    const d = DECISIONS.find((x) => x.population === 'email-json')!;
-    for (const [locale] of FORMS) {
-      expect(live(locale, d), `${locale} rewrote the JSON sample`).toContain(d.en);
+  it('neither help of the two email rows holds a JSON sample, in English or the three locales read here', () => {
+    // The rows take no pasted text, so a sample would show a shape no box accepts.
+    for (const { path } of EMAIL_OBJECT_ROWS) {
+      for (const locale of ['en', ...FORMS.map(([l]) => l)]) {
+        const help = FLAT_FORMS.get(locale)!.get(`email_template.fields.${path}.helpText`)!;
+        expect(help.length, `${locale} ${path}`).toBeGreaterThan(5);
+        expect(help, `${locale} ${path}`).not.toMatch(/"\s*:/);
+      }
     }
-    // …and the twin it copies its lead-in from does the same with its own sample,
-    // which is what made the pair evidence in the first place.
-    const twinEn = FLAT_FORMS.get('en')!.get('email_template.fields.fromOverride.helpText')!;
-    for (const [locale] of FORMS) {
-      expect(twinValue('metadataForms', 'email_template.fields.fromOverride.helpText', locale)).toContain(twinEn);
-    }
-    // Dark — containment is not vacuous: the sample is long and structured.
-    expect(d.en.length).toBeGreaterThan(60);
-    expect(twinEn.length).toBeGreaterThan(30);
   });
 });
 

@@ -10,7 +10,7 @@ import React, { useMemo } from 'react';
 import type { PivotTableSchema, PivotAggregation } from '@object-ui/types';
 import { cn } from '@object-ui/components';
 import type { DrillEvent } from '@object-ui/core';
-import { useSafeTranslate } from '@object-ui/i18n';
+import { useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 import { WidgetEmptyState } from './WidgetEmptyState';
 
 function useTotalLabel(): string {
@@ -55,6 +55,22 @@ export interface PivotTableProps {
    * `drillDown` straight back to this component.
    */
   onDrillDown?: (event: DrillEvent) => void;
+}
+
+/**
+ * What {@link ObjectPivotTable} adds: the order of each axis. It stands apart
+ * from `PivotTableProps` because `SchemaRenderer` spreads a `pivot` node's keys
+ * as props, so a prop there would be a key an author can write.
+ */
+interface OrderedPivotTableProps extends PivotTableProps {
+  /**
+   * The row field's option values in the order the field declares them. The rows
+   * are drawn in it, then the values it does not name in the order they arrive,
+   * then the empty row (objectstack#42846). Omitted: the order they arrive in.
+   */
+  rowOrder?: readonly string[];
+  /** Same as rowOrder but for the column field. */
+  columnOrder?: readonly string[];
 }
 
 /** Apply a simple format string to a number. Supports prefix/suffix like "$,.2f". */
@@ -110,6 +126,17 @@ const EMPTY_KEY_LABEL = '—';
 function displayKey(key: string, labels?: Record<string, string>): string {
   if (key === '') return EMPTY_KEY_LABEL;
   return labels?.[key] ?? key;
+}
+
+/** `keys` in the declared option order; see `OrderedPivotTableProps.rowOrder`. */
+function inDeclaredOrder(keys: string[], order: readonly string[] | undefined): string[] {
+  if (!order || order.length === 0) return keys;
+  const position = (key: string) => {
+    if (key === '') return order.length + 1;
+    const at = order.indexOf(key);
+    return at === -1 ? order.length : at;
+  };
+  return [...keys].sort((a, b) => position(a) - position(b));
 }
 
 /**
@@ -169,13 +196,8 @@ function aggregate(values: number[], fn: PivotAggregation): number {
   }
 }
 
-/**
- * PivotTable – Cross-tabulation / Pivot Table component.
- *
- * Renders a matrix where rows correspond to `rowField`, columns to
- * `columnField`, and cells show the aggregated `valueField`.
- */
-export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLabels, columnLabels, rowFieldLabel, sourceLabel, onDrillDown }) => {
+/** The cross-tab itself; {@link PivotTable} is it without an axis order. */
+export const OrderedPivotTable: React.FC<OrderedPivotTableProps> = ({ schema, className, rowLabels, columnLabels, rowOrder, columnOrder, rowFieldLabel, sourceLabel, onDrillDown }) => {
   const {
     title,
     rowField,
@@ -190,6 +212,9 @@ export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLa
     columnColors,
   } = schema;
   const totalLabel = useTotalLabel();
+  const { t } = useObjectTranslation();
+  // How a row or column whose key is empty is spoken.
+  const emptyKey = t('detail.activityEmptyValue', { defaultValue: '(empty)' });
 
   // The host's handler is the switch (see `onDrillDown`); nothing on the node is.
   const drillEnabled = typeof onDrillDown === 'function';
@@ -217,7 +242,7 @@ export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLa
   // on every render (objectui#5562).
   const data = Array.isArray(rawData) ? rawData : EMPTY_ROWS;
 
-  const { rowKeys, colKeys, matrix, rowTotals, colTotals, grandTotal } = useMemo(() => {
+  const { arrivedRows, arrivedCols, matrix, rowTotals, colTotals, grandTotal } = useMemo(() => {
     // Collect unique row/column values preserving insertion order
     const rowSet = new Map<string, true>();
     const colSet = new Map<string, true>();
@@ -279,8 +304,10 @@ export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLa
     }
     const gt = aggregate(allValues, aggregation);
 
-    return { rowKeys: rKeys, colKeys: cKeys, matrix: mat, rowTotals: rTotals, colTotals: cTotals, grandTotal: gt };
+    return { arrivedRows: rKeys, arrivedCols: cKeys, matrix: mat, rowTotals: rTotals, colTotals: cTotals, grandTotal: gt };
   }, [data, rowField, columnField, valueField, aggregation]);
+  const rowKeys = inDeclaredOrder(arrivedRows, rowOrder);
+  const colKeys = inDeclaredOrder(arrivedCols, columnOrder);
 
   const fmt = (v: number) => formatValue(v, format);
 
@@ -296,8 +323,11 @@ export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLa
         )}
         <div role="alert" className="flex flex-col items-center justify-center py-8 text-destructive">
           <p className="text-xs">
-            Unsupported aggregation &ldquo;{String(aggregation)}&rdquo; — this pivot table renders{' '}
-            {[...PIVOT_AGGREGATIONS].join(', ')}.
+            {t('dashboard.pivot.unsupportedAggregation', {
+              defaultValue: 'Unsupported aggregation “{{aggregation}}” — this pivot table renders {{supported}}.',
+              aggregation: String(aggregation),
+              supported: [...PIVOT_AGGREGATIONS].join(', '),
+            })}
           </p>
         </div>
       </div>
@@ -327,7 +357,7 @@ export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLa
       <table className="w-full text-sm border-collapse table-auto" role="table">
         <thead>
           <tr className="border-b border-border">
-            <th className="text-left p-2 font-medium text-muted-foreground whitespace-nowrap">{rowFieldLabel || rowField}</th>
+            <th className="text-start p-2 font-medium text-muted-foreground whitespace-nowrap">{rowFieldLabel || rowField}</th>
             {colKeys.map((col) => {
               const onClick = () => fireDrill({ scope: 'column', colKey: col });
               return (
@@ -339,12 +369,12 @@ export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLa
                     columnColors?.[col] ?? 'text-muted-foreground',
                     cellInteractive,
                   )}
-                  title={col === '' ? `${columnField}: (empty)` : `${columnField}: ${col}`}
+                  title={`${columnField}: ${col || emptyKey}`}
                   role={drillEnabled ? 'button' : undefined}
                   tabIndex={drillEnabled ? 0 : undefined}
                   onClick={drillEnabled ? onClick : undefined}
                   onKeyDown={drillEnabled ? drillKey(onClick) : undefined}
-                  aria-label={drillEnabled ? `Drill into ${columnField}: ${col || '(empty)'}` : undefined}
+                  aria-label={drillEnabled ? t('dashboard.pivot.drillHeader', { defaultValue: 'Drill into {{field}}: {{value}}', field: columnField, value: col || emptyKey }) : undefined}
                 >
                   {displayKey(col, columnLabels)}
                 </th>
@@ -368,7 +398,7 @@ export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLa
                 tabIndex={drillEnabled ? 0 : undefined}
                 onClick={drillEnabled ? () => fireDrill({ scope: 'row', rowKey: row }) : undefined}
                 onKeyDown={drillEnabled ? drillKey(() => fireDrill({ scope: 'row', rowKey: row })) : undefined}
-                aria-label={drillEnabled ? `Drill into ${rowField}: ${row || '(empty)'}` : undefined}
+                aria-label={drillEnabled ? t('dashboard.pivot.drillHeader', { defaultValue: 'Drill into {{field}}: {{value}}', field: rowField, value: row || emptyKey }) : undefined}
               >
                 {displayKey(row, rowLabels)}
               </td>
@@ -387,7 +417,13 @@ export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLa
                     tabIndex={drillEnabled ? 0 : undefined}
                     onClick={drillEnabled ? onClick : undefined}
                     onKeyDown={drillEnabled ? drillKey(onClick) : undefined}
-                    aria-label={drillEnabled ? `Drill into ${rowField}=${row || '(empty)'}, ${columnField}=${col || '(empty)'}` : undefined}
+                    aria-label={drillEnabled
+                      ? t('dashboard.pivot.drillCell', {
+                          defaultValue: 'Drill into {{row}}, {{column}}',
+                          row: `${rowField}=${row || emptyKey}`,
+                          column: `${columnField}=${col || emptyKey}`,
+                        })
+                      : undefined}
                   >
                     {fmt(value)}
                   </td>
@@ -441,3 +477,13 @@ export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLa
     </div>
   );
 };
+
+/**
+ * PivotTable – Cross-tabulation / Pivot Table component.
+ *
+ * Renders a matrix where rows correspond to `rowField`, columns to
+ * `columnField`, and cells show the aggregated `valueField`.
+ */
+export const PivotTable: React.FC<PivotTableProps> = (props) => (
+  <OrderedPivotTable {...props} rowOrder={undefined} columnOrder={undefined} />
+);

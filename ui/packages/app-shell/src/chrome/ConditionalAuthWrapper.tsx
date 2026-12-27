@@ -8,6 +8,7 @@
 import { useState, useEffect, ReactNode } from 'react';
 import { AuthProvider } from '@object-ui/auth';
 import { LoadingScreen } from './LoadingScreen.js';
+import { BootConnectionCtx, type BootConnectionSource, type BootFailure } from '../providers/bootConnection.js';
 import { BootDiscoveryError, readBootDiscovery } from '../providers/bootDiscovery.js';
 import { isServiceUsable, type DiscoveryInfo } from '@object-ui/react';
 
@@ -19,10 +20,10 @@ interface ConditionalAuthWrapperProps {
 // Bootstrap-critical UI: must render before i18n is loaded (especially when the
 // server is unreachable, which is also when i18n can't load translations).
 // We deliberately do NOT use useObjectTranslation here — it suspends on first
-// render and would prevent the discovery fetch from ever running.
-const STRINGS = {
-  unusable: (reason: string) => `The server's answer could not be read${reason ? ` (${reason})` : ''}.`,
-};
+// render and would prevent the discovery fetch from ever running. The failure
+// goes to LoadingScreen as facts, through the context it already reads, and
+// LoadingScreen writes it in the reader's language.
+const FAILED: BootConnectionSource = { getConnectionState: () => 'error' };
 
 /**
  * Wrapper component that conditionally enables authentication based on server discovery.
@@ -40,7 +41,7 @@ const STRINGS = {
  */
 export function ConditionalAuthWrapper({ children, authUrl }: ConditionalAuthWrapperProps) {
   const [authEnabled, setAuthEnabled] = useState<boolean | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<BootFailure | null>(null);
   // The Retry button bumps this, which runs the read below again.
   const [attempt, setAttempt] = useState(0);
 
@@ -87,7 +88,7 @@ export function ConditionalAuthWrapper({ children, authUrl }: ConditionalAuthWra
         if (abandoned.signal.aborted) return;
         const err = e as Error;
         console.warn('[ConditionalAuthWrapper] Discovery failed:', err);
-        setError(err instanceof BootDiscoveryError ? err.message : STRINGS.unusable(err.message));
+        setError(err instanceof BootDiscoveryError ? err.failure : { kind: 'unreadable' });
       }
     }
 
@@ -96,7 +97,11 @@ export function ConditionalAuthWrapper({ children, authUrl }: ConditionalAuthWra
   }, [attempt]);
 
   if (authEnabled === null) {
-    return <LoadingScreen error={error} onRetry={error ? () => setAttempt((n) => n + 1) : undefined} />;
+    return (
+      <BootConnectionCtx.Provider value={error && { adapter: FAILED, error, retry: () => setAttempt((n) => n + 1) }}>
+        <LoadingScreen />
+      </BootConnectionCtx.Provider>
+    );
   }
 
   // If auth is enabled, wrap with AuthProvider

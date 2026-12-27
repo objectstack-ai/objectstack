@@ -410,7 +410,7 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
     // The membership is real and a read that does not project computes its
     // title, so the hop is live on this engine.
     const [membership] = (await engine.find('sys_member', { where: { user_id: userId }, ...SYS })) as any[];
-    expect(membership?.display_title).toBe('Prelude (owner)');
+    expect(membership?.display_title).toBe('Prelude (Owner)');
 
     const run = await probe.measure(prelude);
 
@@ -923,7 +923,7 @@ describe('[objectstack#42399] the organization list after identity', () => {
     // `sys_member` does not declare, which better-auth's `member` has no field for.
     const full = (await engine.find('sys_member', { where: { user_id: userId }, ...SYS })) as any[];
     const projected = (await engine.find('sys_member', { where: { user_id: userId }, fields: memberRead[0]!.query.fields, ...SYS })) as any[];
-    expect(full.map((r) => r.display_title).sort()).toEqual(['Prelude (admin)', 'Prelude (member)', 'Prelude (owner)']);
+    expect(full.map((r) => r.display_title).sort()).toEqual(['Prelude (Admin)', 'Prelude (Member)', 'Prelude (Owner)']);
     expect(projected).toEqual(full.map(({ display_title: _t, updated_at: _u, ...rest }) => rest));
   }, 60_000);
 

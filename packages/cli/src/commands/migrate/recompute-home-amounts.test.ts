@@ -27,6 +27,22 @@ import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js
 import { isExitSignal } from '../../utils/format.js';
 import { recomputeHomeAmounts } from '@objectstack/objectql';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case
+// (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-automation';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/service-storage';
+import '@objectstack/spec/migrations';
 
 vi.mock('../../utils/schema-migrate.js', () => ({ bootSchemaStack: vi.fn() }));
 vi.mock('../../utils/migrate-occupancy-gate.js', () => ({
@@ -61,7 +77,7 @@ const engine = {
   getConfigs: () => ({ invoice: {}, sys_user: {} }),
 };
 
-const zero = { rate_missing: 0, code_blank: 0, document_date_blank: 0, home_currency_unset: 0, unconvertible: 0 };
+const zero = { rate_missing: 0, code_blank: 0, document_date_blank: 0, home_currency_unset: 0, unconvertible: 0, rate_source_unusable: 0, rate_source_loop: 0 };
 const report = (over: Record<string, unknown> = {}) => ({
   object: 'invoice',
   fields: [{ field: 'amount', codeField: 'currency_code', homeField: 'amount_home', rateField: 'amount_rate', rateDateField: 'invoice_date' }],
@@ -69,7 +85,7 @@ const report = (over: Record<string, unknown> = {}) => ({
   skippedTotal: 0, skippedByReason: { ...zero },
   organizations: [{ organizationId: 'org_a', homeCurrency: 'CNY', amounts: 2, unchanged: 1, changed: 1, written: 0, skipped: { ...zero }, outsideSince: 0 }],
   changes: [{ recordId: 'i1', organizationId: 'org_a', field: 'amount', from: { home: 71994.24, rate: 0.1389 }, to: { home: 80000, rate: 0.125 } }],
-  changesTruncated: false, skipped: [], skippedTruncated: false, failures: [], truncated: false,
+  changesTruncated: false, skipped: [], skippedTruncated: false, failures: [], followers: [], truncated: false,
   audit: { written: false, reason: 'dry_run' },
   ...over,
 });
@@ -193,6 +209,17 @@ describe('os migrate recompute-home-amounts', () => {
       .catch((e: unknown) => e);
     expect(exitOf(applied)).toBe(1);
     expect(json()).toMatchObject({ report: { truncated: true } });
+  }, RUN_TIMEOUT);
+
+  it('exits 1 while amounts of another object still store the rate these had before, and names that object', async () => {
+    const followers = [{ object: 'credit_note', fields: ['amount'], from: 'amount', behind: 3 }];
+    vi.mocked(recomputeHomeAmounts).mockResolvedValue(report({ applied: true, written: 1, followers }) as any);
+    const err = await MigrateRecomputeHomeAmounts.run(['--object', 'invoice', '--apply', '--yes'], { root: CLI_ROOT })
+      .catch((e: unknown) => e);
+    expect(exitOf(err)).toBe(1);
+    expect(printed()).toContain('--object credit_note');
+    vi.mocked(recomputeHomeAmounts).mockResolvedValue(report({ followers: [{ ...followers[0], behind: 0 }] }) as any);
+    await expect(MigrateRecomputeHomeAmounts.run(['--object', 'invoice'], { root: CLI_ROOT })).resolves.toBeUndefined();
   }, RUN_TIMEOUT);
 
   it('a run with nothing skipped exits 0', async () => {

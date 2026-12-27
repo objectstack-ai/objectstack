@@ -310,15 +310,19 @@ function ChartTooltipContent({
   indicator = "dot",
   hideLabel = false,
   hideIndicator = false,
-  label,
+  label: axisValue,
+  labelOf,
   labelFormatter,
   labelClassName,
   formatter,
+  valueTextOf,
   color,
   nameKey,
   labelKey,
 }: any) {
   const { config } = useChart()
+  // The label an axis value stands for, where the axis keys its rows itself.
+  const label = labelOf ? labelOf(axisValue) : axisValue
   // The tooltip value is a number face a user reads off the chart, so it is
   // formatted in the display locale like the axis ticks beside it — a bare
   // `toLocaleString()` handed `Intl` the MACHINE's locale (objectui#9909).
@@ -434,9 +438,10 @@ function ChartTooltipContent({
                           {itemConfig?.label || item.name}
                         </span>
                       </div>
-                      {item.value && (
+                      {(item.value || item.value === 0) && (
                         <span className="text-foreground font-mono font-medium tabular-nums">
-                          {item.value.toLocaleString(displayLocale)}
+                          {/* `valueTextOf` prints an item in its measure's own format; `undefined` keeps the plain number. */}
+                          {valueTextOf?.(item) ?? item.value.toLocaleString(displayLocale)}
                         </span>
                       )}
                     </div>

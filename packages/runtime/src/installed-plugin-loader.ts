@@ -103,6 +103,7 @@ import {
 } from './plugin-installation-store.js';
 import type { TrustedKeyResolution } from './plugin-trusted-keys.js';
 import { readCompiledPluginManifest } from './compiled-plugin-manifest.js';
+import { noteInstalledPluginId } from './installed-plugin-identity.js';
 
 /** The entry `os plugin build` compiles to, when a manifest names none. */
 const DEFAULT_ENTRY = 'dist/index.mjs';
@@ -690,6 +691,7 @@ function inspectImported(record: PluginInstallationRecord, item: VerifiedInstall
     fingerprint: record.signature?.fingerprint ?? null,
     artifactSha256: record.artifact.sha256,
   });
+  noteInstalledPluginId(plugin, record.id);
   return null;
 }
 

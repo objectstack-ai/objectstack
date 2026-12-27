@@ -20,6 +20,8 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 
 const session = vi.hoisted(() => ({ language: 'en', defaultLocale: 'en', sourceLocale: null as string | null, gate: true as boolean }));
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
@@ -62,9 +64,8 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useMetadataClient: () => client,
 }));
-vi.mock('../studio-design/packages-io', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () => new Map([['app.crm', { id: 'app.crm', name: 'CRM', writable: true, manifest: {} }]]),
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchListedPackageSummaries: async () => new Map([['app.crm', { id: 'app.crm', name: 'CRM', writable: true, manifest: {} }]]),
 }));
 
 import { useRecordTabsConfig } from '../RecordTabsConfig';

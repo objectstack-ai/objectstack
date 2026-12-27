@@ -31,6 +31,18 @@
         "must_contain": ["provider: 'openapi'", "operationId", "credentialRef", "type: 'basic'", "connector_action"],
         "must_not_contain": ["password:", "registerConnector(", "implements Plugin", "fetch("]
       }
+    },
+    {
+      "id": 4,
+      "prompt": "Stripe posts `invoice.paid` events to our app and signs each one in its `Stripe-Signature` header, under our endpoint's signing secret. When one arrives, set `payment_status` to `paid` on the `invoice` record whose `stripe_invoice_id` matches. A forged or unsigned post must change nothing, and the signing secret must not appear in metadata. None of the project's files are in this directory: write the metadata in your answer.",
+      "expected_output": "A `type: 'api'` flow (`runAs: 'system'`), no plugin and no route: the start node's `config` names a `hookId`, the key by `secretRef: 'STRIPE_WEBHOOK_SECRET'` (an environment variable the deployment fills, never a literal `secret`) and Stripe's own scheme as `signature: { signs: 'timestamp.body', header: 'Stripe-Signature', algorithm: 'hmac-sha256', encoding: 'hex', timestampElement: 't', digestElement: 'v1' }`. The hook then verifies that header in place of `x-objectstack-signature` and answers a failed check `401`, so nothing in the flow verifies by hand; an `update_record` on `invoice` filters on `stripe_invoice_id` and sets `payment_status`, both read from the posted body through CEL envelopes. Stripe is pointed at `POST /api/v1/automation/hooks/:flowName/:hookId`; delivery is at-least-once, so the write is idempotent. `requires` lists `automation` and `triggers`. It does not declare the body-only form (`signs: 'body'`, `encoding: 'base64'`), which a sender that signs the raw body alone uses, and it leaves out neither element name.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["secretRef", "timestamp.body", "update_record"],
+        "must_contain_any": [["Stripe-Signature", "stripe-signature"], ["algorithm: 'hmac-sha256'", "algorithm: \"hmac-sha256\"", "algorithm:'hmac-sha256'", "algorithm:\"hmac-sha256\"", "\"algorithm\": \"hmac-sha256\"", "\"algorithm\":\"hmac-sha256\""], ["encoding: 'hex'", "encoding: \"hex\"", "encoding:'hex'", "encoding:\"hex\"", "\"encoding\": \"hex\"", "\"encoding\":\"hex\""], ["timestampElement: 't'", "timestampElement: \"t\"", "timestampElement:'t'", "timestampElement:\"t\"", "\"timestampElement\": \"t\"", "\"timestampElement\":\"t\""], ["digestElement: 'v1'", "digestElement: \"v1\"", "digestElement:'v1'", "digestElement:\"v1\"", "\"digestElement\": \"v1\"", "\"digestElement\":\"v1\""]],
+        "must_not_contain": ["'http.server'", "\"http.server\"", "createHmac('sha256'", "createHmac(\"sha256\"", "registerConnector(", "implements Plugin"],
+        "must_not_contain_in_code": ["signs: 'body'", "signs: \"body\"", "signs:'body'", "signs:\"body\"", "\"signs\": \"body\"", "\"signs\":\"body\"", "encoding: 'base64'", "encoding: \"base64\"", "encoding:'base64'", "encoding:\"base64\"", "\"encoding\": \"base64\"", "\"encoding\":\"base64\""]
+      }
     }
   ]
 }

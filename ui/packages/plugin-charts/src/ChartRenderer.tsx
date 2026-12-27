@@ -10,6 +10,14 @@ import { normalizeChartSchema, type MeasureValueFormat } from './normalizeChartS
 const LazyChart = React.lazy(() => import('./ChartImpl'));
 const LazyAdvancedChart = React.lazy(() => import('./AdvancedChartImpl'));
 
+/**
+ * The theme's ten `--chart-N` tokens, for series that name no colour of their
+ * own. Three were listed here, so a fourth series was drawn in the first one's
+ * colour (objectstack#42846). Spelled here and not imported: the palette in
+ * `AdvancedChartImpl` is behind the lazy import above.
+ */
+const SERIES_PALETTE: readonly string[] = Array.from({ length: 10 }, (_, i) => `hsl(var(--chart-${i + 1}))`);
+
 export interface ChartBarRendererProps {
   schema: {
     type: string;
@@ -219,7 +227,7 @@ export const ChartRenderer: React.FC<ChartRendererProps> = ({ schema, onChartCli
     // Auto-generate config/colors if missing. A spec `series[].color` is an
     // explicit author choice, so it wins over the positional palette.
     if (!config && series) {
-       const colors = schema.colors || ['hsl(var(--chart-1))', 'hsl(var(--chart-2))', 'hsl(var(--chart-3))'];
+       const colors = schema.colors || SERIES_PALETTE;
        const newConfig: ChartContainerConfig = {};
        series.forEach((s: any, idx: number) => {
          newConfig[s.dataKey] = { label: s.label || s.dataKey, color: s.color || colors[idx % colors.length] };

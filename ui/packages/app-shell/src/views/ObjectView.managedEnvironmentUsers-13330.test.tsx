@@ -11,7 +11,9 @@
  * (`features.cloudManaged`, the objectstack-ai/objectstack#25083 ruling, Q1 B
  * and Q3 A), through the real `ObjectView` → `ListView` → `ObjectGrid` chain:
  *
- *   - one line above the list says where people are invited;
+ *   - one line above the list says that people are added here to a reader the
+ *     page offers Add User, and who adds them to one it does not
+ *     (objectstack#43482);
  *   - a user who holds no permission set beyond the baseline carries the
  *     「未授权」 marker beside their name, read from the grant rows the server
  *     serves (direct `sys_user_permission_set` rows, and `sys_user_position`
@@ -24,10 +26,14 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-// `ObjectView` reaches dynamic `import('@objectstack/lint')` and (through the
-// view config panel's tool-binding widget) `import('@objectstack/metadata-core')`:
+// `ObjectView` reaches dynamic `import('@objectstack/lint')`, (through the view
+// config panel's tool-binding widget) `import('@objectstack/metadata-core')` and
+// (through its CEL fields) `import('@objectstack/formula/formula-return')`;
+// `ExpressionProvider` reaches `import('@objectstack/formula/eval-permissions')`:
 // pay their load at collection, never inside a case's clocked window
 // (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { render, cleanup, screen, waitFor, within, fireEvent } from '@testing-library/react';
@@ -125,6 +131,26 @@ const SYS_USER = {
   listViews: {
     all_users: { name: 'all_users', label: 'All', type: 'grid', columns: ['name', 'email'] },
   },
+  // Add User as the server serves it (`packages/platform-objects`,
+  // `sys-user.object.ts`), beside a toolbar action offered to every reader:
+  // the line asks about the first, never about "some action is drawn".
+  actions: [
+    {
+      name: 'add_sso_user',
+      label: 'Add User',
+      type: 'api',
+      target: '/api/v1/auth/admin/add-sso-user',
+      locations: ['list'],
+      visible: 'current_user.isPlatformAdmin == true && has(features.cloudManaged) && features.cloudManaged == true',
+    },
+    {
+      name: 'register_service_account',
+      label: 'Register AI Service Account',
+      type: 'api',
+      target: '/api/v1/auth/service-accounts',
+      locations: ['list'],
+    },
+  ],
 };
 
 const USERS = [
@@ -163,7 +189,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mountUsers(features: Record<string, unknown>) {
+function mountUsers(features: Record<string, unknown>, isPlatformAdmin = true) {
   const i18n = createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false });
   find = vi.fn(async (resource: string) => {
     if (resource === 'sys_user_permission_set') return { data: GRANTS, total: GRANTS.length };
@@ -180,7 +206,7 @@ function mountUsers(features: Record<string, unknown>) {
   } as never;
   return render(
     <I18nProvider instance={i18n}>
-      <ExpressionProvider user={{ id: 'u1', name: 'Dev Admin' }} features={features}>
+      <ExpressionProvider user={{ id: 'u1', name: 'Dev Admin', isPlatformAdmin }} features={features}>
         <MemoryRouter initialEntries={['/apps/setup/sys_user/view/all_users']}>
           <Routes>
             <Route
@@ -206,10 +232,23 @@ const grantReads = () =>
   find.mock.calls.filter(([resource]) => resource === 'sys_user_permission_set' || resource === 'sys_user_position');
 
 describe('objectui#13330 — Setup → Users on a managed environment', () => {
-  it('says where people are invited, in one line above the list', async () => {
+  it('a reader offered Add User is told to add people here', async () => {
     mountUsers({ admin: true, cloudManaged: true });
     const line = await screen.findByTestId('managed-users-invite-line', undefined, { timeout: 5000 });
-    expect(line).toHaveTextContent(/invite people in your cloud organization/);
+    expect(await screen.findByRole('button', { name: 'Add User' })).toBeInTheDocument();
+    expect(line).toHaveTextContent(/add people here/);
+    expect(line).toHaveTextContent(/Not authorized/);
+  });
+
+  it('a reader not offered Add User is told who adds people, not to do it', async () => {
+    mountUsers({ admin: true, cloudManaged: true }, false);
+    const line = await screen.findByTestId('managed-users-invite-line', undefined, { timeout: 5000 });
+    // The other toolbar action is drawn, so the toolbar has settled without Add User.
+    expect(await screen.findByRole('button', { name: 'Register AI Service Account' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add User' })).toBeNull();
+    expect(line).toHaveTextContent(/a platform administrator adds people/);
+    expect(line).not.toHaveTextContent(/add people here/);
+    expect(line).toHaveTextContent(/Not authorized/);
   });
 
   it('marks the users who hold nothing beyond the baseline, and only them — a position grants by its definition, never by its name', async () => {

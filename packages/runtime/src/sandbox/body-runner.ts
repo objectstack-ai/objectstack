@@ -22,8 +22,9 @@
  *      proxy bound to the current organization/user.
  *   3. `ScriptRunner.runScript` evaluates the body inside QuickJS with
  *      the declared capabilities + timeout.
- *   4. After settle, we write back two kinds of mutations to the host
- *      `ctx.input`:
+ *   4. After settle, we write the body's change to `ctx.result` back to the
+ *      host context on an `after*` event (`hook-result-carry.ts`), and two
+ *      kinds of mutations to the host `ctx.input`:
  *      a. `result.mutatedInput` — a snapshot of `ctx.input` taken inside
  *         the VM, used to propagate direct property writes such as
  *         `ctx.input.account_number = 'ABC'`.
@@ -35,6 +36,9 @@
  *      keys the VM deleted are diffed out of the entry snapshot and
  *      deleted on the host separately (#12277) — see
  *      {@link applyMutationsToInput}.
+ *      Once a body has run out of time, nothing it does counts: a run its hook
+ *      no longer waits for writes back neither, and one not started yet is not
+ *      started.
  *
  * The ACTION path deliberately has no step 4: its output is the script's
  * return value, and its write channel is `ctx.api.object(...)`. In particular
@@ -44,8 +48,9 @@
  * ({@link warnDiscardedRecordWrites}) instead of silent.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Hook, ScriptBodyParsed } from '@objectstack/spec/data';
-import { HookBodySchema } from '@objectstack/spec/data';
+import { BATCH_HOOK_ABSENT_MEMBERS, HookBodySchema, batchHookMemberRefused } from '@objectstack/spec/data';
 import { JobSchema } from '@objectstack/spec/system';
 import type { JobHandler, JobRunOutcome } from '@objectstack/spec/contracts';
 import type { ScriptRunner, ScriptContext, ScriptResult, ScriptOrigin } from './script-runner.js';
@@ -57,7 +62,10 @@ import type { ScriptRunner, ScriptContext, ScriptResult, ScriptOrigin } from './
 // title re-composed per hook drifting from the declaration it copies, so a
 // runtime-side copy of the same rules would reproduce the defect one layer up.
 import {
+  batchHookRows,
+  bindBatchRecordTitles,
   hookRecordState,
+  isPlatformNamespaceObject,
   resolveRecordTitle,
   resolveRelatedTitleTarget,
   resolveServedRecordTitle,
@@ -74,7 +82,14 @@ import {
   storedMetadataBodySubjectRecordRefusal,
   storedMetadataFamilyTableList,
 } from '../stored-metadata-body-boundary.js';
-import { readAgentChain } from '@objectstack/core';
+import {
+  appAutomationOwnerOf,
+  readAgentChain,
+  resolveLocalizationContext,
+  shippedByPackage,
+  withAppAutomationOwner,
+  type AppAutomationOwner,
+} from '@objectstack/core';
 import { mapDataError } from '@objectstack/types';
 import {
   inProcessHostSurface,
@@ -83,10 +98,15 @@ import {
   resolveInProcessHookRefusal,
   type HookRefusalI18nSource,
 } from './hook-refusal-catalogue.js';
+import { hookAnswerBy } from './hook-refusal-unit-names.js';
+import { bodyErrorPositionFields } from './body-error-position.js';
 import { isRelayedSandboxRefusal } from './quickjs-runner.js';
-import { buildActionTextSurface, buildHookTextSurface } from './hook-text.js';
+import { isHookResultNotCarried } from './hook-result-carry.js';
+import { sayWriteIsStored } from './hook-result-stored.js';
+import { buildActionTextSurface, buildHookTextSurface, mayOpenTransaction } from './hook-text.js';
 import { buildBodyDoors, callerScopeOf, type BodyDoorCaller } from './body-doors.js';
-import { deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
+import { jobExecutionContext } from '../job-execution-context.js';
+import { apiOfBodyOwner, deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
 
 interface FactoryOptions {
   ql: any;
@@ -363,8 +383,9 @@ function buildTitleSurface(
  * ## How
  *
  * The handler is called with a view of the engine's context that answers
- * `title` and passes every other read, and every write, to the context itself,
- * so `ctx.input` / `ctx.result` writes land where the engine reads them. The
+ * `title`, `text`, `timezone` and `currency` and passes every other read, and
+ * every write, to the context itself, so `ctx.input` / `ctx.result` writes land where the
+ * engine reads them. The
  * engine's own context object is never touched: a fire-and-forget `after*` hook
  * still running while the next hook fires on the same context neither sees nor
  * removes another handler's accessor, and nothing serialising the context
@@ -382,10 +403,19 @@ export function withInProcessHookTitle(
   const catalogued = typeof hook !== 'string' && hook.refusals !== undefined && hook.refusals !== null;
   return async function inProcessHookHandler(engineCtx: any): Promise<unknown> {
     if (engineCtx === null || typeof engineCtx !== 'object') return handler(engineCtx);
+    const answerBy = hookAnswerBy(hook);
     const surface = buildTitleSurface(engineCtx, ql, { kind: 'hook', name: hookName });
     const readTitle = async (field?: unknown): Promise<string | null> =>
       (await surface(field === undefined || field === null ? undefined : String(field), undefined)) ?? null;
     const title = catalogued ? inProcessHostSurface(readTitle) : readTitle;
+    // [#46004] A batch hook asks a record for its title, not `ctx`.
+    const isBatch = batchHookRows(engineCtx) !== undefined;
+    if (isBatch) {
+      const ofRecord = async (row: any, field: unknown): Promise<string | null> =>
+        (await buildTitleSurface(row, ql, { kind: 'hook', name: hookName })(
+          field === undefined || field === null ? undefined : String(field), engineCtx.api)) ?? null;
+      bindBatchRecordTitles(engineCtx, catalogued ? inProcessHostSurface(ofRecord) : ofRecord);
+    }
     // [#34374] The hook's declared texts, in the organization's language — the
     // body's `ctx.text`, built by the same function.
     const readText = buildHookTextSurface(
@@ -393,23 +423,31 @@ export function withInProcessHookTitle(
       engineCtx,
       { i18n: opts.i18n, getService: opts.getService, logger: opts.logger },
     );
+    // [#44366] [#45099] The body's `ctx.timezone` and `ctx.currency`, by the
+    // same rule. Awaited only when they have to be read, so a hook a request
+    // fires starts as before.
+    const read = hookLocalization(engineCtx, { ql, getService: opts.getService });
+    const { timezone, currency } = read instanceof Promise ? await read : read;
     const text = catalogued ? inProcessHostSurface(readText) : readText;
     const view = new Proxy(engineCtx, {
       get: (target, prop) => {
-        if (prop === 'title') return title;
+        if (prop === 'title' && !isBatch) return title;
         if (prop === 'text') return text;
+        if (prop === 'timezone') return timezone;
+        if (prop === 'currency') return currency;
         const value = Reflect.get(target, prop);
         // [#33214] The host surfaces a handler calls: what they raise is the
         // platform's, never the handler's refusal.
         return catalogued && (prop === 'api' || prop === 'ql') ? inProcessHostSurface(value) : value;
       },
-      has: (target, prop) => prop === 'title' || prop === 'text' || Reflect.has(target, prop),
+      has: (target, prop) => prop === 'title' || prop === 'text' || prop === 'timezone' || (prop === 'currency' && currency !== undefined)
+        || Reflect.has(target, prop),
     });
-    if (!catalogued) return handler(view);
+    if (!catalogued) return withoutZoneWait(engineCtx, () => handler(view));
     try {
-      return await handler(view);
+      return await withoutZoneWait(engineCtx, () => handler(view));
     } catch (err: unknown) {
-      throw resolveInProcessHookRefusal(hook as Pick<Hook, 'name' | 'refusals'>, err, engineCtx, opts);
+      throw await resolveInProcessHookRefusal(hook as Pick<Hook, 'name' | 'refusals'>, err, engineCtx, { ...opts, answerBy });
     }
   };
 }
@@ -431,14 +469,16 @@ export interface InProcessHookOptions {
  * The evaluation scope a formula title is computed in, derived from what the
  * hook context actually carries.
  *
- * `HookContext` declares no `timezone` and no `ExecutionContext`, so this is the
- * closest scope reachable on this path rather than a copy of the read path's:
- * `os.user` / `os.org` resolve from the hook session, and a timezone-sensitive
- * formula falls back to the server default exactly as it does for every other
- * hook-layer CEL evaluation. Stated rather than silently approximated — a
- * `nameField` formula reading `os.user` is the realistic case and it works;
- * one reading a localized date is the case that can differ from a REST read,
- * and an author is owed that fact.
+ * `HookContext` declares no `ExecutionContext`, so this is the closest scope
+ * reachable on this path rather than a copy of the read path's: `os.user` /
+ * `os.org` resolve from the hook session, and no zone is passed, so a title
+ * formula that reads `today()` answers the UTC day.
+ *
+ * [#44366] That is a gap of this function, no longer of the hook: the body has
+ * its organization's zone as `ctx.timezone` ({@link hookLocalization}), and a title
+ * could be computed in it. Until one is, a `nameField` formula reading
+ * `os.user` works, and one reading the day can differ from a REST read near
+ * midnight.
  */
 function executionContextFromHook(engineCtx: any): any {
   const session = engineCtx?.session;
@@ -449,6 +489,125 @@ function executionContextFromHook(engineCtx: any): any {
     positions: Array.isArray(session.positions) ? session.positions : undefined,
     isSystem: session.isSystem,
   };
+}
+
+/** What a body reads as `ctx.timezone` and `ctx.currency`. */
+interface BodyLocalization {
+  timezone: string;
+  currency?: string;
+}
+
+/**
+ * The mark on the error a hook's run ends with when its change to `ctx.result`
+ * cannot be carried back, holding the hook context of that run. Read by
+ * `wrapDeclarativeHook` (`packages/objectql/src/hook-wrappers.ts`), which spells
+ * the same registered symbol.
+ */
+const HOOK_RESULT_NOT_CARRIED = Symbol.for('objectstack.hookResultNotCarried');
+
+/**
+ * Where `wrapDeclarativeHook` puts, for the synchronous start of a run, the
+ * object that says whether the hook still waits for it (`{ over }`; same file,
+ * same registered symbol). Absent for a hook with no `timeoutMs` of its own.
+ */
+const HOOK_RUN_WAIT = Symbol.for('objectstack.hookRunWait');
+
+/**
+ * [#44366] [#45099] What every body reads as `ctx.timezone` and `ctx.currency`:
+ * the effective time zone of the organization it runs for, always a name (`UTC`
+ * when nobody set one), and its default currency, `undefined` when nobody set
+ * one.
+ *
+ * One rule for a hook, an action and a job, one resolution for both values, and
+ * no second resolver:
+ *
+ *  1. the value the execution context behind the body's `ctx.api` names. A
+ *     signed-in request resolved both already, nothing is read, and its zone is
+ *     the one `today()` is computed in there. Such a context names no currency
+ *     when the organization has none; `workspaceLocale` tells it apart, which
+ *     only the assembly of a request writes, out of the same answer. A context
+ *     that names the zone alone (a flow's, completed by the engine) is asked
+ *     for its currency;
+ *  2. `UTC` and no currency for a context that names neither a user nor the
+ *     system: an anonymous request stays on UTC (ADR-0053 D-D1 item 16);
+ *  3. otherwise {@link resolveLocalizationContext}, what a request resolves its
+ *     own with, for the body's organization: the environment's pin, the
+ *     organization's setting, the deployment's. With no organization the
+ *     organization's step is the one it takes for a caller that names none.
+ *     Its answer is cached per engine and organization, and it never throws.
+ *
+ * The `timezone` of a job's schedule is not a step: it only says when the job
+ * fires.
+ */
+function bodyLocalization(
+  opts: Pick<FactoryOptions, 'ql' | 'getService'>,
+  context: any,
+  organizationId: string | undefined,
+  mayWait = true,
+): BodyLocalization | Promise<BodyLocalization> {
+  const timezone = nonEmptyString(context?.timezone);
+  const currency = nonEmptyString(context?.currency);
+  const named = { timezone: timezone ?? 'UTC', currency };
+  if (timezone && (currency || nonEmptyString(context?.workspaceLocale))) return named;
+  if (!nonEmptyString(context?.userId) && context?.isSystem !== true) return named;
+  if (!mayWait || NO_ZONE_WAIT.getStore()) return named; // see `withoutZoneWait`
+  let settings: unknown;
+  try {
+    settings = opts.getService?.('settings');
+  } catch {
+    settings = undefined;
+  }
+  return resolveLocalizationContext({ ql: opts.ql, settings, organizationId })
+    .then((resolved) => ({ timezone: timezone ?? resolved.timezone, currency: currency ?? resolved.currency }));
+}
+
+/**
+ * [#44366] {@link bodyLocalization} for a hook, read off the execution context
+ * its engine api holds; a hook context assembled by hand has only its session.
+ *
+ * Only what that context names, and nothing is resolved, where the resolution
+ * itself may be waiting for this hook ({@link withoutZoneWait}).
+ */
+function hookLocalization(
+  engineCtx: any,
+  opts: Pick<FactoryOptions, 'ql' | 'getService'>,
+): BodyLocalization | Promise<BodyLocalization> {
+  const context = engineCtx?.api?.executionContext ?? executionContextFromHook(engineCtx);
+  const organizationId = nonEmptyString(context?.tenantId) ?? nonEmptyString(engineCtx?.session?.organizationId);
+  return bodyLocalization(opts, context, organizationId, !firesOnPlatformRead(engineCtx));
+}
+
+/** Set while a hook runs that the localization's own resolution may be waiting for. */
+const NO_ZONE_WAIT = new AsyncLocalStorage<true>();
+
+/** Does this hook fire on a read of a platform table? */
+function firesOnPlatformRead(engineCtx: any): boolean {
+  return (engineCtx?.event === 'beforeFind' || engineCtx?.event === 'afterFind')
+    && typeof engineCtx.object === 'string'
+    && isPlatformNamespaceObject(engineCtx.object);
+}
+
+/**
+ * [#44366] Run a hook so that no zone or currency is resolved under it when the resolution
+ * may be waiting for the hook to end.
+ *
+ * The resolver reads settings through the engine, and a hook on `*` fires on
+ * that read. Asked for the zone there, the hook would join the resolution that
+ * waits for it, and neither would end. The resolver only reads, and only
+ * platform tables, so a hook on such a read is the one place this can start;
+ * every hook and action its handler then sets off runs under the same mark.
+ */
+function withoutZoneWait<T>(engineCtx: any, run: () => T): T {
+  return firesOnPlatformRead(engineCtx) ? NO_ZONE_WAIT.run(true, run) : run();
+}
+
+/**
+ * [#45011] Whether a body's organization language is read before it runs: it may
+ * open a transaction, and the settings read is not one that a hook above this
+ * body may be holding up ({@link withoutZoneWait}).
+ */
+function readsLanguageFirst(body: Parameters<typeof mayOpenTransaction>[0]): boolean {
+  return mayOpenTransaction(body) && !NO_ZONE_WAIT.getStore();
 }
 
 /**
@@ -468,8 +627,13 @@ function executionContextFromHook(engineCtx: any): any {
  * nothing for it: one refused action is one line. A relayed FAULT is still
  * logged at both catches, as before.
  */
-function logBodyThrow(opts: FactoryOptions, origin: { kind: 'hook' | 'action'; name: string }, err: any): void {
-  const subject = { appId: opts.appId, [origin.kind]: origin.name };
+function logBodyThrow(
+  opts: FactoryOptions,
+  origin: { kind: 'hook' | 'action'; name: string },
+  err: any,
+  position: ReturnType<typeof bodyErrorPositionFields>,
+): void {
+  const subject = { appId: opts.appId, [origin.kind]: origin.name, ...position };
   const { status } = mapDataError(err);
   if (status >= 500) {
     opts.logger?.error?.(`[BodyRunner] sandboxed ${origin.kind} threw`, err, subject);
@@ -544,19 +708,30 @@ export function hookBodyRunnerFactory(
       );
     }
 
+    let toldUnusedResultChange = false;
+
     return async function boundBodyHandler(engineCtx: any): Promise<void> {
+      const answerBy = hookAnswerBy(hook);
       // [#21520] The dispatch-side half of the binding refusal above: whatever
       // admitted this event (a wildcard, a global registration), a body does not
       // run on a stored-metadata table's event, so it never receives that row
       // as its input or writes it back.
       if (typeof engineCtx?.object === 'string' && isStoredMetadataBodyObject(engineCtx.object)) return;
-      const sandboxCtx = buildSandboxContext(
-        engineCtx,
-        opts.ql,
-        buildBodyLogSurface(opts, { kind: 'hook', name: hook.name }),
-        buildTitleSurface(engineCtx, opts.ql, { kind: 'hook', name: hook.name }),
-        buildHookTextSurface(hook, engineCtx, { i18n: opts.i18n, getService: opts.getService, logger: opts.logger }),
-      );
+      const wait = engineCtx?.[HOOK_RUN_WAIT] as { readonly over: boolean } | undefined;
+      const text = buildHookTextSurface(hook, engineCtx, {
+        i18n: opts.i18n, getService: opts.getService, logger: opts.logger,
+        readLanguageFirst: readsLanguageFirst(body) && !firesOnPlatformRead(engineCtx),
+      });
+      const batchRows = batchHookRows(engineCtx);
+      const sandboxCtx = batchRows
+        ? buildBatchSandboxContext(engineCtx, batchRows, opts, hook.name, text)
+        : buildSandboxContext(
+          engineCtx,
+          opts.ql,
+          buildBodyLogSurface(opts, { kind: 'hook', name: hook.name }),
+          buildTitleSurface(engineCtx, opts.ql, { kind: 'hook', name: hook.name }),
+          text,
+        );
       installBodyDoors(
         sandboxCtx,
         opts,
@@ -564,9 +739,23 @@ export function hookBodyRunnerFactory(
         hookDoorCaller(engineCtx, hook.name, opts.logger),
         engineCtx?.transaction,
       );
+      // On an `after*` event the body's change to `ctx.result` is carried back,
+      // as an in-process handler's change reaches the engine. An `async` hook
+      // runs beside the answer, so its change has nothing left to reach: it is
+      // only detected, and said once. On a `before*` event there is no result
+      // yet, and the engine sets its own over whatever a handler assigned.
+      const isAfterEvent = typeof engineCtx?.event === 'string' && engineCtx.event.startsWith('after');
+      // [#46004] The `result` of a batch hook's records is read-only.
+      const resultChange = !isAfterEvent || batchRows ? undefined : hook.async === true ? 'detect' : 'carry';
+      // [#44366] After everything above has read the engine's context: awaiting
+      // first would let a fire-and-forget hook read it once the engine moved on.
+      Object.assign(sandboxCtx, await hookLocalization(engineCtx, opts));
+      await text.languageRead;
+      // Once a body has run out of time, nothing it does counts: not started here, not written back below.
+      if (wait?.over) return;
       try {
         opts.logger?.debug?.('[BodyRunner] hook fired', { appId: opts.appId, hook: hook.name });
-        const result = await runner.run(body, sandboxCtx, {
+        const result = await withoutZoneWait(engineCtx, () => runner.run(body, sandboxCtx, {
           origin: {
             kind: 'hook',
             name: hook.name,
@@ -577,18 +766,80 @@ export function hookBodyRunnerFactory(
           // defaults to 250ms). Hardcoding the fallback here would make that
           // constructor option dead for hooks.
           timeoutMs: (body as any).timeoutMs,
-        });
-        applyMutationsToInput(engineCtx, result, sandboxCtx.input);
+          resultChange,
+        }));
+        if (result.resultChange) {
+          if (!wait?.over) engineCtx.result = result.resultChange.commit();
+        } else if (result.resultChanged && !toldUnusedResultChange) {
+          toldUnusedResultChange = true;
+          opts.logger?.warn?.(
+            `[BodyRunner] hook '${hook.name}' is declared 'async: true' and changed ctx.result, but the caller does not wait `
+              + 'for an async hook, so the change was not used. Drop \'async: true\' to let the hook change the result.',
+            { appId: opts.appId, hook: hook.name, event: engineCtx.event },
+          );
+        }
+        if (wait?.over) return;
+        if (!batchRows) applyMutationsToInput(engineCtx, result, sandboxCtx.input);
+        else if (!isAfterEvent) {
+          result.mutatedRecords?.forEach(({ input, keys }, at) => {
+            applyMutationsToInput(batchRows[at], { value: undefined, durationMs: 0, mutatedInput: input, mutatedInputKeys: keys }, sandboxCtx.records![at]!.input);
+          });
+        }
       } catch (err: any) {
+        // The body ran, and what it did to `ctx.result` cannot be handed on. The
+        // operation fails whatever the hook's `onError` says, and the body is
+        // not run again: the policy wrapper reads this mark (`hook-wrappers.ts`).
+        // One that has it already is another hook's: this body made the write
+        // it is about, and let its refusal leave.
+        if (isHookResultNotCarried(err) && !(HOOK_RESULT_NOT_CARRIED in err)) {
+          Object.defineProperty(err, HOOK_RESULT_NOT_CARRIED, { value: engineCtx, configurable: true });
+          sayWriteIsStored(err, engineCtx, opts);
+        }
         // [#26170] A hook that declares `refusals` refuses by code only: the
         // body's throw is answered with the declared entry in the caller's
         // locale, or refused loudly when the catalogue cannot answer it.
         // Everything else leaves exactly as thrown.
-        const answered = resolveHookRefusal(hook, err, engineCtx, { i18n: opts.i18n, logger: opts.logger });
-        logBodyThrow(opts, { kind: 'hook', name: hook.name }, answered);
+        const answered = await resolveHookRefusal(hook, err, engineCtx, { i18n: opts.i18n, logger: opts.logger, answerBy });
+        const origin = { kind: 'hook', name: hook.name } as const;
+        logBodyThrow(opts, origin, answered, bodyErrorPositionFields(err, origin, body.source));
         throw answered;
       }
     };
+  };
+}
+
+/**
+ * [#46004] The sandbox context of a hook with `batch: true`: what is about the
+ * call as for any hook body, and the records of the insert in place of what is
+ * about one record.
+ */
+function buildBatchSandboxContext(
+  engineCtx: any,
+  rows: readonly any[],
+  opts: FactoryOptions,
+  hookName: string,
+  text: ScriptContext['text'],
+): ScriptContext {
+  const { object, event, session, provenance, user, api, transaction, ql } = engineCtx;
+  const origin = { kind: 'hook', name: hookName } as const;
+  const call = buildSandboxContext(
+    { object, event, session, provenance, user, api, transaction, ql },
+    opts.ql,
+    buildBodyLogSurface(opts, origin),
+    undefined,
+    text,
+  );
+  return {
+    ...call,
+    input: undefined,
+    records: rows.map((row, at) => ({
+      index: typeof row.dispatch?.index === 'number' ? row.dispatch.index : at,
+      input: unwrapProxyToPlain(row.input) ?? {},
+      ...(event === 'afterInsert' ? { result: row.result } : {}),
+    })),
+    recordRefusals: Object.fromEntries(BATCH_HOOK_ABSENT_MEMBERS.map((member) => [member, batchHookMemberRefused(member)])),
+    title: (field, source, at) => buildTitleSurface(rows[at!], opts.ql, origin)(field, source),
+    notice: (message, at) => { rows[at!].notice?.(message); },
   };
 }
 
@@ -672,6 +923,9 @@ export function actionBodyRunnerFactory(
       return undefined;
     }
     const body = parsed.data;
+    // Whose body this is: the package whose bundle this runner binds, else what
+    // the server stamped on the stored action as it read its row.
+    const owner = opts.originPackageId ? shippedByPackage(opts.originPackageId) : appAutomationOwnerOf(action);
 
     return async function boundActionHandler(actionCtx: any): Promise<unknown> {
       // [#21594] A body is handed nothing of the stored-metadata family: an
@@ -680,16 +934,18 @@ export function actionBodyRunnerFactory(
       const subjectRefusal = actionSubjectRecordRefusal(actionCtx, action);
       if (subjectRefusal) throw subjectRefusal;
       const doorCaller = actionDoorCaller(actionCtx);
+      // [#34374 PR2] The action's declared texts, in the organization's
+      // language — the hook body's `ctx.text`, built by the same core — for
+      // the door caller's organization, so every action door answers alike.
+      const text = buildActionTextSurface(action, doorCaller.organizationId, {
+        i18n: opts.i18n, getService: opts.getService, logger: opts.logger, readLanguageFirst: readsLanguageFirst(body),
+      });
       const sandboxCtx = buildActionSandboxContext(
         actionCtx,
         opts.ql,
+        owner,
         buildBodyLogSurface(opts, { kind: 'action', name: action.name }),
-        // [#34374 PR2] The action's declared texts, in the organization's
-        // language — the hook body's `ctx.text`, built by the same core — for
-        // the door caller's organization, so every action door answers alike.
-        buildActionTextSurface(action, doorCaller.organizationId, {
-          i18n: opts.i18n, getService: opts.getService, logger: opts.logger,
-        }),
+        text,
       );
       installBodyDoors(
         sandboxCtx,
@@ -698,12 +954,16 @@ export function actionBodyRunnerFactory(
         doorCaller,
         actionCtx?.executionContext?.transaction,
       );
+      // [#44366] Every dispatch path hands an execution context. Host code that
+      // calls `engine.executeAction` with none runs the action as the system.
+      Object.assign(sandboxCtx, await bodyLocalization(opts, actionCtx?.executionContext ?? { isSystem: true }, doorCaller.organizationId));
       try {
         opts.logger?.debug?.('[BodyRunner] action fired', {
           appId: opts.appId,
           action: action.name,
           object: action.object,
         });
+        await text.languageRead;
         const result = await runner.run(body, sandboxCtx, {
           origin: { kind: 'action', name: action.name, object: action.object },
           // As with hooks above: no declared timeout → let the runner's
@@ -717,11 +977,32 @@ export function actionBodyRunnerFactory(
         // exactly as a hook does: the body's throw is answered with the
         // declared entry in the caller's locale, or refused loudly when the
         // catalogue cannot answer it. Everything else leaves as thrown.
-        const answered = resolveActionRefusal(action, err, actionCtx, { i18n: opts.i18n, logger: opts.logger });
-        logBodyThrow(opts, { kind: 'action', name: action.name }, answered);
+        const answered = await resolveActionRefusal(action, err, actionCtx, {
+          i18n: opts.i18n, logger: opts.logger, ql: opts.ql, caller: doorCaller,
+        });
+        const origin = { kind: 'action', name: action.name } as const;
+        logBodyThrow(opts, origin, answered, bodyErrorPositionFields(err, origin, body.source));
         throw answered;
       }
     };
+  };
+}
+
+/**
+ * What an action body's `ctx.api` is built from, with `owner` as the owner of
+ * what the body writes: the api the door brought, and the envelope one is
+ * built from where it brought none. Either may carry the caller's owner, as
+ * when a flow of one package calls another package's action
+ * (`app-automation-owner.ts`, `@objectstack/core`).
+ */
+function apiSourceOfBody(actionCtx: any, owner: AppAutomationOwner | undefined): { api?: unknown; executionContext?: unknown } {
+  const { api, executionContext } = actionCtx ?? {};
+  return {
+    api: apiOfBodyOwner(api, owner),
+    executionContext:
+      executionContext && typeof executionContext === 'object'
+        ? withAppAutomationOwner(executionContext, owner)
+        : executionContext,
   };
 }
 
@@ -821,7 +1102,9 @@ export function judgeJobBody(raw: unknown): JobBodyJudgement {
  * so a tenant-scoped write carries that organization the way a session write
  * does, and is no longer refused under the `group` / `isolated` postures for
  * want of one (ruling Q2-O1 on the connector-sync card). With none it stays
- * `{ isSystem: true }`.
+ * `{ isSystem: true }`. Either way the envelope carries the `'job'` provenance
+ * mark ({@link jobExecutionContext}): a scheduled job follows the same write
+ * rules as the app's other code.
  *
  * ## The time limit
  *
@@ -868,8 +1151,11 @@ export function jobBodyRunnerFactory(
         opts.ql,
         buildBodyLogSurface(opts, { kind: 'job', name: job.name }),
         job.organization,
+        shippedByPackage(opts.originPackageId),
       );
       installBodyDoors(sandboxCtx, opts, { kind: 'job', name: job.name }, jobDoorCaller(job.organization));
+      // [#44366] The zone and the currency of the organization the job acts in.
+      Object.assign(sandboxCtx, await bodyLocalization(opts, { isSystem: true }, nonEmptyString(job.organization)));
       try {
         opts.logger?.debug?.('[BodyRunner] job fired', { appId: opts.appId, job: job.name });
         const result = await runner.run(body, sandboxCtx, {
@@ -881,6 +1167,7 @@ export function jobBodyRunnerFactory(
         opts.logger?.error?.('[BodyRunner] sandboxed job threw', err, {
           appId: opts.appId,
           job: job.name,
+          ...bodyErrorPositionFields(err, { kind: 'job', name: job.name }, body.source),
         });
         throw err;
       }
@@ -1224,6 +1511,11 @@ function applyMutationsToInput(
  * `isSystem` to bypass, so it is denied FORBIDDEN even for an admin. A caller
  * that has no context to give gets the same identity-less behavior as before,
  * which is why the action path now always supplies one.
+ *
+ * No `upsert`, `updateMany` or `deleteMany`: the engine has no such call, so a
+ * body that names one is refused with the form that works (`quickjs-runner.ts`,
+ * `UNRUNNABLE_WRITE_FORMS`), here as over the engine's own repository. An
+ * `upsert` answered by `insert` would store a second record or fail on the id.
  */
 function buildEngineRepoFacade(ql: any, objectName: string, context?: any) {
   const withCtx = (opts?: any) =>
@@ -1241,10 +1533,6 @@ function buildEngineRepoFacade(ql: any, objectName: string, context?: any) {
     },
     async insert(data: any) { return ql.insert(objectName, data, withCtx(undefined)); },
     async update(data: any, opts?: any) { return ql.update(objectName, data, withCtx(opts)); },
-    async upsert(data: any, opts?: any) {
-      if (typeof ql.upsert === 'function') return ql.upsert(objectName, data, withCtx(opts));
-      return ql.insert(objectName, data, withCtx(undefined));
-    },
     async delete(opts?: any) { return ql.delete(objectName, withCtx(opts)); },
   };
 }
@@ -1445,19 +1733,24 @@ function refuseBodyPermanentDeletes<T>(api: T, errLabel: string): T {
 function buildSandboxApiSource(engineCtx: any, ql: any, errLabel: string) {
   const engineApi = engineCtx?.api;
   if (engineApi && typeof engineApi.object === 'function') return engineApi;
-  // [#3914] The host's own execution envelope, when it supplied one. Hooks get
-  // `api` from the engine and never reach here; actions now supply both, so
-  // this stays the fallback for hosts that predate either.
+  // [#3914] The host's own execution envelope, when it supplied one: a job's
+  // ({@link buildJobSandboxContext}), and an action's that host code dispatched
+  // without an api. Hooks, and actions through the platform's doors, bring one.
+  //
+  // [#44521] The engine's scoped context itself, never its `object()` alone:
+  // it also carries `beginTransaction` and its two closes, the seam
+  // `ctx.api.transaction` opens a transaction through. One context for the run,
+  // because it remembers the transactions it joined.
   const execCtx = engineCtx?.executionContext;
+  if (typeof ql?.createContext === 'function' && execCtx) {
+    try { return ql.createContext(execCtx); } catch { /* fall through */ }
+  }
   return {
     object: (objectName: string) => {
       if (!ql) throw new Error(`ObjectQL engine unavailable to ${errLabel}`);
-      // Prefer the engine's own ScopedContext-based `.object()` when
-      // present; otherwise synthesize a minimal repo facade against the
-      // engine's CRUD primitives (so the body can call .insert/.find/etc).
-      if (typeof ql.createContext === 'function' && execCtx) {
-        try { return ql.createContext(execCtx).object(objectName); } catch { /* fall through */ }
-      }
+      // Prefer the engine's own `.object()` when present; otherwise synthesize
+      // a minimal repo facade against the engine's CRUD primitives (so the body
+      // can call .insert/.find/etc).
       if (typeof ql.object === 'function') {
         try { return ql.object(objectName); } catch { /* fall through */ }
       }
@@ -1650,6 +1943,7 @@ function declaredStringMarks<K extends string, S extends Record<string, unknown>
 function buildActionSandboxContext(
   actionCtx: any,
   ql: any,
+  owner: AppAutomationOwner | undefined,
   log: ScriptContext['log'],
   text?: ScriptContext['text'],
 ): ScriptContext {
@@ -1692,7 +1986,7 @@ function buildActionSandboxContext(
     // (`../action-execution.ts`, `../domains/actions.ts`) write it, and only
     // in its declared shape — absent, never `false`, when nothing was refused.
     ...(actionCtx?.recordLoadDenied === true ? { recordLoadDenied: true } : {}),
-    api: buildSandboxApi(actionCtx, ql, 'action body'),
+    api: buildSandboxApi(apiSourceOfBody(actionCtx, owner), ql, 'action body'),
     // [#7448] Same removal as the hook face: neither action-context assembly
     // site (`../domains/actions.ts`, `../action-execution.ts`) writes `logger`.
     log,
@@ -1708,11 +2002,12 @@ function buildActionSandboxContext(
  * the surface `JobSchema.body` declares — and no input, caller or record.
  *
  * `ctx.api` is served through {@link buildSandboxApi} like every body's, under
- * a fresh `{ isSystem: true }` envelope. A job has no caller to spread first
+ * the job's own system envelope ({@link jobExecutionContext}, the builder the
+ * `handler` and `pull` forms run as too). A job has no caller to spread first
  * (an action body spreads its caller's, `buildActionExecutionContext`), and the
  * system envelope is what an action body with no caller gets, what a hook
- * body's engine api falls back to, and what a `handler` job's in-process `ql`
- * amounts to. Identity-less instead would be #3914's posture: plugin-sharing
+ * body's engine api falls back to, and what a `handler` job is handed as its
+ * `executionContext`. Identity-less instead would be #3914's posture: plugin-sharing
  * refuses an owner-scoped write that has neither a `userId` to own it nor
  * `isSystem` to bypass. Fresh per run, never a shared constant, because an
  * execution envelope is a value the engine may extend (a transaction joins it).
@@ -1720,13 +2015,17 @@ function buildActionSandboxContext(
  * `organization` — the job's declared one, which the binder resolved — joins
  * the envelope as `tenantId`, the field the tenancy guard reads
  * (`resolveSystemWriteOrganization`'s remedy: "pass it on the execution
- * context"). Absent, no `tenantId` key is written at all.
+ * context").
  */
-function buildJobSandboxContext(ql: any, log: ScriptContext['log'], organization?: string): ScriptContext {
-  const executionContext = organization ? { isSystem: true, tenantId: organization } : { isSystem: true };
+function buildJobSandboxContext(
+  ql: any,
+  log: ScriptContext['log'],
+  organization: string | undefined,
+  owner: AppAutomationOwner | undefined,
+): ScriptContext {
   return {
     input: undefined,
-    api: buildSandboxApi({ executionContext }, ql, 'job body'),
+    api: buildSandboxApi({ executionContext: jobExecutionContext(organization, owner) }, ql, 'job body'),
     log,
     crypto: globalThis.crypto,
   };

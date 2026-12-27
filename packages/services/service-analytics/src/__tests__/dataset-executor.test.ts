@@ -39,8 +39,47 @@ describe('combineFilters', () => {
 });
 
 describe('shiftRange', () => {
-  it('previousPeriod = equal-length window ending the day before start', () => {
-    expect(shiftRange(['2026-01-01', '2026-01-31'], 'previousPeriod')).toEqual(['2025-12-01', '2025-12-31']);
+  // [#45811] One rule for every chart: whole calendar months step back by that many
+  // months, any other window by its number of days. The rule itself is
+  // `previousWindow`'s (`@objectstack/spec/shared`), pinned in its own file; these
+  // are the windows the PUBLISHED `shiftRange` answers with it.
+  it.each([
+    ['a month', '2026-03-01', '2026-03-31', '2026-02-01', '2026-02-28'],
+    ['a quarter', '2026-04-01', '2026-06-30', '2026-01-01', '2026-03-31'],
+    ['a year', '2026-01-01', '2026-12-31', '2025-01-01', '2025-12-31'],
+    ['the year after a leap year', '2025-01-01', '2025-12-31', '2024-01-01', '2024-12-31'],
+    ['February to April', '2026-02-01', '2026-04-30', '2025-11-01', '2026-01-31'],
+  ])('previousPeriod steps whole months back by months: %s', (_name, start, end, previousStart, previousEnd) => {
+    expect(shiftRange([start, end], 'previousPeriod')).toEqual([previousStart, previousEnd]);
+  });
+  it.each([
+    ['one day', '2026-03-15', '2026-03-15', '2026-03-14', '2026-03-14'],
+    ['a week', '2026-03-09', '2026-03-15', '2026-03-02', '2026-03-08'],
+    ['a rolling 30 days', '2026-02-13', '2026-03-15', '2026-01-13', '2026-02-12'],
+    ['a hand-picked range', '2026-03-03', '2026-03-20', '2026-02-13', '2026-03-02'],
+  ])('CONTROL — previousPeriod steps any other window back by its days: %s', (_name, start, end, previousStart, previousEnd) => {
+    expect(shiftRange([start, end], 'previousPeriod')).toEqual([previousStart, previousEnd]);
+  });
+  it('previousPeriod reads a timestamped bound as the day it falls on', () => {
+    // The explicit-array arm takes ISO instants. Their day decides, whatever the
+    // time part: a March that ends at 23:59:59.999 is 31 days, not 32.
+    expect(shiftRange(['2026-03-01T00:00:00.000Z', '2026-03-31T23:59:59.999Z'], 'previousPeriod'))
+      .toEqual(['2026-02-01', '2026-02-28']);
+    expect(shiftRange(['2026-03-10T00:00:00.000Z', '2026-03-12T23:59:59.999Z'], 'previousPeriod'))
+      .toEqual(['2026-03-07', '2026-03-09']);
+    // An explicit upper bound is INCLUSIVE, so one written as the next month's
+    // first instant names a day of that month, and the window is no whole month.
+    expect(shiftRange(['2026-03-01T00:00:00.000Z', '2026-04-01T00:00:00.000Z'], 'previousPeriod'))
+      .toEqual(['2026-01-28', '2026-02-28']);
+  });
+  it('previousPeriod still refuses a bound that is no date', () => {
+    let thrown: (Error & { code?: string; status?: number }) | undefined;
+    try {
+      shiftRange(['2026-03-01', 'the-first-of-never'], 'previousPeriod');
+    } catch (e) {
+      thrown = e as Error & { code?: string; status?: number };
+    }
+    expect(thrown).toMatchObject({ code: 'DATASET_INVALID', status: 400 });
   });
   it('previousYear = same window minus one year', () => {
     expect(shiftRange(['2026-03-01', '2026-03-31'], 'previousYear')).toEqual(['2025-03-01', '2025-03-31']);

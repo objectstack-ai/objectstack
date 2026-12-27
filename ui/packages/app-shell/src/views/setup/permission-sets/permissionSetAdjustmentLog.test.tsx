@@ -50,13 +50,6 @@ beforeEach(() => {
 });
 
 const SET = 'crm_sales_user';
-const APP = {
-  name: SET,
-  objects: {
-    crm_account: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true },
-    crm_lead: { allowRead: true, allowCreate: true },
-  },
-};
 const ref = { org: 'env', type: 'permission_extension', name: SET };
 const H1 = 'hmac-sha256:c2339490cade966e7da50e0a66f3b26b9271956064ca2e7340916abd0a2bd449';
 const H2 = 'hmac-sha256:4d49f079f00bab134c265415d27fe261a4469de3073f87abb25f63dd41626bb4';
@@ -78,7 +71,7 @@ const DIFFS: Record<number, unknown> = {
 };
 
 function mount() {
-  return render(<AdjustmentLogTab setName={SET} pair="com.example.crm.custom" app={APP} />);
+  return render(<AdjustmentLogTab setName={SET} pair="com.example.crm.custom" />);
 }
 
 beforeEach(() => {
@@ -117,6 +110,34 @@ describe('the change log lists the one-write door\'s saves', () => {
     mount();
     const entries = await screen.findAllByTestId('permission-set-log-entry');
     expect(entries[0]).toHaveTextContent('张伟：全部恢复为应用默认。说明：按应用默认执行');
+  });
+});
+
+describe('an entry says only what the stored rows say, so an app upgrade never rewrites it (objectstack#44016)', () => {
+  const event = (seq: number, op: string) => ({ ...ONE_WRITE[1], seq, version: seq, op, message: undefined });
+  const only = async (op: string, diff: unknown) => {
+    client.history.mockResolvedValue({ events: [event(1, op)] });
+    client.diff.mockResolvedValue(diff);
+    mount();
+    return screen.findByTestId('permission-set-log-entry');
+  };
+
+  it('a cell put back to the app\'s reads 「→ 应用默认」, with no 「放宽」', async () => {
+    const entry = await only('update', {
+      added: [], removed: [], changed: [{ path: 'objects', from: { crm_account: { allowExport: false }, crm_lead: { allowCreate: false } }, to: { crm_lead: { allowCreate: false } } }],
+    });
+    expect(entry).toHaveTextContent('李娜：「客户 × 导出」不允许 → 应用默认。');
+    expect(entry).not.toHaveTextContent('放宽');
+  });
+
+  it('a value whose earlier one is not stored reads 「设为」', async () => {
+    const entry = await only('create', { added: [{ path: 'tabPermissions', value: { crm: 'hidden' } }], removed: [], changed: [] });
+    expect(entry).toHaveTextContent(/李娜：「[^」]*」设为[^→]+。$/);
+  });
+
+  it('a restored version claims no earlier value for a cell the version before did not carry', async () => {
+    const entry = await only('revert', DIFFS[1]);
+    expect(entry).toHaveTextContent('李娜：「客户 × 导出」设为不允许。');
   });
 });
 

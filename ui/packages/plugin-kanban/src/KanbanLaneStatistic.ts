@@ -78,6 +78,16 @@ import { laneKeyOf } from './kanbanReferenceLanes';
  * is asked on that board whether or not the view draws a statistic; it is
  * still one grouped aggregate per board. A count the read cannot give (no
  * door, a refusal, a partial answer) is the page's, marked `+`.
+ *
+ * ## A measure in each record's own unit
+ *
+ * ADR-0144 D6, ADR-0158 U7 R1 (objectstack#44733): the engine refuses an
+ * aggregate over a `record`-mode amount or quantity unless the query groups by
+ * the field naming the unit, and with the aggregate the whole read, its counts
+ * included. Such a read groups by the lane field AND that field, so each group
+ * is one unit; {@link readLaneUnits} says which lanes hold one unit, and only
+ * those draw a figure. It asks `COUNT(field)` too: a `SUM` over no value is
+ * answered `0`, so the sum alone cannot tell a group that holds none.
  */
 
 /**
@@ -118,7 +128,7 @@ export function laneStatisticAlias(type: KanbanLaneAggregate, field: string): st
   return `${type}_${field}`;
 }
 
-/** The column an `avg` lane read answers its count of filled values under. */
+/** The column an `avg` lane read, or one grouped by a unit field, answers its count of filled values under. */
 export function laneWeightAlias(field: string): string {
   return `count_${field}`;
 }
@@ -155,6 +165,11 @@ export interface LaneReadQueryInput {
   laneCount?: boolean;
   /** Ask each lane's `SUM` of this field, under `laneStatisticAlias('sum', totalField)`. */
   totalField?: string;
+  /**
+   * The field naming each record's unit of the measure asked, when it has one
+   * (`recordMeasureUnitField`): the read groups by it beside the lane field.
+   */
+  unitField?: string;
   /** The board's own filter, in the ObjectQL AST the lane queries send as `$filter`. */
   filter: unknown;
   /** The host's search term and fields, as the lane queries send them. */
@@ -181,7 +196,7 @@ export function compileLaneStatisticQuery(input: LaneStatisticQueryInput): LaneS
  * so a read that asks only the statistic is the one #36520 compiled.
  */
 export function compileLaneReadQuery(input: LaneReadQueryInput): LaneStatisticQuery | null {
-  const { laneField, statistic, laneCount, totalField, filter, search, searchFields } = input;
+  const { laneField, statistic, laneCount, totalField, unitField, filter, search, searchFields } = input;
   if (!laneField) return null;
   const aggregations: Array<{ function: 'count' | KanbanLaneAggregate; field?: string; alias: string }> = [];
   const asked = new Set<string>();
@@ -197,7 +212,11 @@ export function compileLaneReadQuery(input: LaneReadQueryInput): LaneStatisticQu
   }
   if (laneCount) ask({ function: 'count', alias: LANE_COUNT_ALIAS });
   if (totalField) ask({ function: 'sum', field: totalField, alias: laneStatisticAlias('sum', totalField) });
-  if (aggregations.length === 0 || asked.has(laneField)) return null;
+  if (unitField !== undefined) {
+    const measure = statistic?.field ?? totalField;
+    if (measure) ask({ function: 'count', field: measure, alias: laneWeightAlias(measure) });
+  }
+  if (aggregations.length === 0 || asked.has(laneField) || (unitField !== undefined && asked.has(unitField))) return null;
 
   let where: Record<string, unknown> | undefined;
   if (filter !== undefined && filter !== null) {
@@ -222,7 +241,8 @@ export function compileLaneReadQuery(input: LaneReadQueryInput): LaneStatisticQu
     ...(term
       ? { search: term, ...(searchFields && searchFields.length > 0 ? { searchFields: [...searchFields] } : {}) }
       : {}),
-    groupBy: [laneField],
+    // A board laned by the unit field itself is grouped by it already.
+    groupBy: unitField !== undefined && unitField !== laneField ? [laneField, unitField] : [laneField],
     aggregations,
   } as LaneStatisticQuery;
 }
@@ -314,24 +334,33 @@ function foldParts(parts: readonly Part[], type: KanbanLaneAggregate): LaneFigur
   return type === 'min' ? strings[0] : strings[strings.length - 1];
 }
 
+/** The lane a group of the lane read lands in, by the group's lane key. */
+function laneOfGroup(reading: Pick<LaneFigureReading, 'laneField' | 'laneIds' | 'foldCase' | 'uncolumnedId'>) {
+  const { laneField, laneIds, foldCase, uncolumnedId } = reading;
+  const byKey = new Map<string, string>();
+  for (const id of laneIds ?? []) byKey.set(foldCase ? id.toLowerCase() : id, id);
+  return (group: Record<string, unknown>): string => {
+    const key = laneKeyOf(group[laneField]);
+    return laneIds
+      ? byKey.get(foldCase ? key.toLowerCase() : key) ?? uncolumnedId
+      : key === '' ? uncolumnedId : key;
+  };
+}
+
 /**
  * Each lane's figure from the lane read's answer, by lane id. A lane no group
  * answered for is read by {@link laneFigureOf}.
  */
 export function readLaneFigures(rows: unknown, reading: LaneFigureReading): Record<string, LaneFigure> {
-  const { laneField, type, field, laneIds, foldCase, uncolumnedId } = reading;
+  const { type, field } = reading;
   const alias = reading.alias ?? laneStatisticAlias(type, field);
   const weight = laneWeightAlias(field);
-  const byKey = new Map<string, string>();
-  for (const id of laneIds ?? []) byKey.set(foldCase ? id.toLowerCase() : id, id);
+  const laneOf = laneOfGroup(reading);
   const parts = new Map<string, Part[]>();
   for (const row of Array.isArray(rows) ? rows : []) {
     if (!row || typeof row !== 'object') continue;
     const record = row as Record<string, unknown>;
-    const key = laneKeyOf(record[laneField]);
-    const lane = laneIds
-      ? byKey.get(foldCase ? key.toLowerCase() : key) ?? uncolumnedId
-      : key === '' ? uncolumnedId : key;
+    const lane = laneOf(record);
     const list = parts.get(lane) ?? [];
     list.push({ value: record[alias], weight: type === 'avg' ? numberOf(record[weight]) : null });
     parts.set(lane, list);
@@ -360,6 +389,57 @@ export function readLaneStatistic(
 ): Record<string, LaneFigure> | null {
   if (Array.isArray(answer) && (answer as { hasMore?: unknown }).hasMore === true) return null;
   return readLaneFigures(answer, reading);
+}
+
+/**
+ * What a lane's figure is in, over a measure whose unit each record names: the
+ * lane's one unit, or `null` when the lane holds more than one, or a value
+ * whose record names none. A lane with no value has no entry. A lane with
+ * `null` draws no figure, as a list's footer draws none (ADR-0144 D6, ADR-0158
+ * U7 R1).
+ */
+export type LaneUnits = Readonly<Record<string, string | null>>;
+
+/** `unit` beside the `held` one of the same lane: the one unit both name, else `null`. */
+function oneUnit(held: string | null | undefined, unit: unknown): string | null {
+  if (typeof unit !== 'string' || unit.trim() === '') return null;
+  return held === undefined || held === unit ? unit : null;
+}
+
+/**
+ * Each lane's {@link LaneUnits} entry from a lane read grouped by `unitField`,
+ * or `null` for a partial answer, which does not name every lane's units.
+ */
+export function readLaneUnits(
+  answer: unknown,
+  reading: LaneReading & { field: string; unitField: string },
+): LaneUnits | null {
+  if (!Array.isArray(answer) || (answer as { hasMore?: unknown }).hasMore === true) return null;
+  const filled = laneWeightAlias(reading.field);
+  const laneOf = laneOfGroup(reading);
+  const units: Record<string, string | null> = Object.create(null);
+  for (const row of answer) {
+    if (!row || typeof row !== 'object') continue;
+    const group = row as Record<string, unknown>;
+    // A group with no value of the measure adds nothing to its lane.
+    if (numberOf(group[filled]) === 0) continue;
+    const lane = laneOf(group);
+    units[lane] = oneUnit(units[lane], group[reading.unitField]);
+  }
+  return units;
+}
+
+/** The {@link LaneUnits} entry of a lane read off its cards; `undefined` when none holds a value. */
+export function laneUnitOfCards(
+  cards: ReadonlyArray<Record<string, unknown>>,
+  field: string,
+  unitOf: (card: Record<string, unknown>) => string | undefined,
+): string | null | undefined {
+  let held: string | null | undefined;
+  for (const card of cards) {
+    if (!isEmptyValue(card[field])) held = oneUnit(held, unitOf(card));
+  }
+  return held;
 }
 
 /**

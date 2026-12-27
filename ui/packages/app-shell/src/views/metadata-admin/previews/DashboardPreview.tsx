@@ -28,8 +28,9 @@ import { t as tr } from '../i18n.js';
 // objectui's same-named translation-KEY resolver in `app-shell/src/utils`.
 import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import { setLocalized } from '@object-ui/i18n';
+import { PreviewModeProvider } from '@object-ui/react';
 import { AddWidgetPicker } from './AddWidgetPicker.js';
-import { WIDGET_TYPE_META } from './widget-types.js';
+import { WIDGET_TYPE_META, newWidgetTitle } from './widget-types.js';
 
 const DashboardRenderer = React.lazy(() =>
   import('@object-ui/plugin-dashboard').then((m) => ({ default: m.DashboardRenderer })),
@@ -93,13 +94,13 @@ export function DashboardPreview({
       const existingIds = widgets.map((w) => w?.id).filter(Boolean) as string[];
       const id = uniqueId('widget', existingIds);
       const meta = WIDGET_TYPE_META[type];
-      const title = meta ? `New ${meta.label.toLowerCase()}` : 'New widget';
+      const title = newWidgetTitle(type, locale);
       const newWidget = { id, type, title, ...(meta?.defaults ?? {}) } as unknown as DashboardWidgetSchema;
       const next = appendArray(widgets, newWidget);
       onPatch!({ widgets: next });
       onSelectionChange?.({ kind: 'widget', id, label: title });
     },
-    [canEdit, widgets, onPatch, onSelectionChange],
+    [canEdit, widgets, onPatch, onSelectionChange, locale],
   );
 
   // The inline rename edits the title in the designer `locale`, the same
@@ -193,15 +194,18 @@ export function DashboardPreview({
              * to squeeze and a pinned width would only add a scrollbar.
              */}
             <div className={loneWidget ? undefined : 'min-w-[768px]'}>
-              <DashboardRenderer
-                schema={renderedSchema as any}
-                dataSource={dataSource as any}
-                designMode={designMode}
-                selectedWidgetId={selectedWidgetId}
-                onWidgetClick={designMode ? handleWidgetClick : undefined}
-                onWidgetsReorder={designMode && onPatch ? handleReorder : undefined}
-                hideHeaderText
-              />
+              {/* The person editing is the one a widget nobody can draw is explained to. */}
+              <PreviewModeProvider>
+                <DashboardRenderer
+                  schema={renderedSchema as any}
+                  dataSource={dataSource as any}
+                  designMode={designMode}
+                  selectedWidgetId={selectedWidgetId}
+                  onWidgetClick={designMode ? handleWidgetClick : undefined}
+                  onWidgetsReorder={designMode && onPatch ? handleReorder : undefined}
+                  hideHeaderText
+                />
+              </PreviewModeProvider>
             </div>
           </div>
         </React.Suspense>
@@ -301,7 +305,7 @@ function SelectedWidgetStrip({
           <button
             type="button"
             onClick={() => setEditing(true)}
-            className="flex-1 min-w-0 truncate text-left font-medium hover:underline"
+            className="flex-1 min-w-0 truncate text-start font-medium hover:underline"
             title={tr('engine.dashboardPreview.clickToRename', locale)}
           >
             {currentTitle || (

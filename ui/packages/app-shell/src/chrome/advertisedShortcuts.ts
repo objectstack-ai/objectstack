@@ -37,7 +37,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 
 /** The dialog's sections, in the order it shows them. */
-export const SHORTCUT_GROUPS = ['general', 'navigation', 'aiChat'] as const;
+export const SHORTCUT_GROUPS = ['general', 'navigation', 'record', 'aiChat'] as const;
 export type ShortcutGroup = (typeof SHORTCUT_GROUPS)[number];
 
 /**

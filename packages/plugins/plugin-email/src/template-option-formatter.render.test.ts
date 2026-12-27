@@ -128,6 +128,20 @@ function makeService(rows: EmailTemplateRow[], sources: OptionLabelSources | nul
 const data = { name: 'Acme renewal', stage: 'needs_analysis' };
 
 describe('each recipient reads the option labels of their own language', () => {
+  it('[#43800] a recipient of a third language reads the authored labels unless the object\'s package declares a source language', async () => {
+    const OWNER = 'com.example.crm';
+    const subjectIn = async (locale: string, declared: Record<string, string>) => {
+      const { svc } = makeService([stalled()], {
+        getObject: (name) => (name === 'opportunity' ? { ...OPPORTUNITY, _packageId: OWNER } : undefined),
+        i18n: { ...makeI18n(), getFallbackLocale: () => 'zh-CN', getPackageSourceLocale: (id) => declared[id] },
+      });
+      return (await svc.renderTemplate({ template: 'deal.stalled', locale, data })).subject;
+    };
+    expect(await subjectIn('ja', {})).toBe('Acme renewal is stalled at Needs Analysis');
+    expect(await subjectIn('zh-CN', {})).toBe('Acme renewal is stalled at 需求分析');
+    expect(await subjectIn('ja', { [OWNER]: 'en' })).toBe('Acme renewal is stalled at 需求分析');
+  });
+
   it.each([
     ['en-US', 'Needs Analysis'],
     ['zh-CN', '需求分析'],

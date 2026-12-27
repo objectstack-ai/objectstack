@@ -47,7 +47,7 @@ import { MetadataTypeActions } from './MetadataTypeActions.js';
 import { PACKAGE_PICKED_STATE, usePackageCreateAsk } from './PackageCreateAsk.js';
 import { LooseMoveDialog } from './LooseMoveDialog.js';
 import { isLooseRow, looseItemKey, type LooseItem } from './looseMove.js';
-import { fetchPackages } from '../studio-design/packages-io.js';
+import { fetchPackageSummaries } from '../studio-design/packageSummaryRead.js';
 import {
   useMetadataClient,
   useMetadataTypes,
@@ -62,9 +62,10 @@ import {
 } from './registry.js';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from './i18n.js';
 import { servedListColumns, valueAtPath, withExtraColumns, type ListColumns } from './servedListColumns.js';
-import { buildPackageScopeOptions } from './package-scope.js';
+import { useProjectPackages } from './package-scope.js';
 import { ENVIRONMENT_SCOPE_QUERY, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
+import { useListRefreshPulse } from './listRefreshPulse.js';
 import { customizationPackageId, isCustomizationPackage } from '@objectstack/spec/browser-safe';
 import { CustomizationMark, usePackageCustomizations } from '../studio-design/CustomizationMark.js';
 import {
@@ -146,7 +147,10 @@ import { agentPlanListSentence, isTypeWithheldByPlan, PaidFeatureChip, UpgradePl
 // [cloud ADR-0118 D5] Each app's ask skill text against the cap, on the Skills list.
 import { SkillTextCapTotals } from './SkillTextCapTotals.js';
 import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
+import { FlowOffMark } from '../studio-design/FlowOffMark.js';
+import { isPlatformObjectOfPackage } from '../studio-design/platformObjects.js';
 import { EXTENSION_TARGET_TYPES } from './default-schemas.js';
+import { ExtensionDoorHint, isMadeOnExtendedItem } from './extensionDoor.js';
 import {
   STUDIO_SOURCE_KEY,
   isWritablePackageItem,
@@ -247,7 +251,11 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   const listInclude = config.listInclude;
 
   const [items, setItems] = React.useState<ItemRow[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  const [reading, setReading] = React.useState(true);
+  // objectstack#45027 — a read sent by the metadata-refresh pulse over a list
+  // that has answered is quiet: what is on screen stays until the new answer.
+  const [quiet, setQuiet] = React.useState(false);
+  const loading = reading && !quiet;
   const [error, setError] = React.useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   // objectstack#36896 — the list's filters and sort live in its address
@@ -408,29 +416,13 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // door picks the package, and the copy opens at its own address.
   const [newSimilarFrom, setNewSimilarFrom] = React.useState<{ name: string; sourcePackage?: string } | null>(null);
 
-  // Studio is scoped to a single *project* package at a time. Load the
-  // installed packages and keep only project-scoped ones — anything not
-  // tagged `system`/`cloud` (a missing scope counts as project). System
+  // Setup's list is scoped to a single *project* package at a time: anything
+  // not tagged `system`/`cloud` (a missing scope counts as project). System
   // metadata therefore never leaks: the scope selector never offers a
   // system package and an unscoped view is not allowed.
-  const [projectPackages, setProjectPackages] = React.useState<
-    { id: string; name: string }[] | null
-  >(null);
-  React.useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const list = await client.list<any>('package');
-        if (cancelled) return;
-        setProjectPackages(buildPackageScopeOptions(list));
-      } catch {
-        if (!cancelled) setProjectPackages([]);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [client]);
+  // objectstack#43259 — Studio's area supplies the package and the environment
+  // scope needs none, so neither reads the packages: `null` for good there.
+  const projectPackages = useProjectPackages(!host && !envScope);
 
   // Resolve the CURRENT APP's package so the list defaults to the scope the
   // admin is actually working in (e.g. opening Pages from the Showcase app
@@ -527,7 +519,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // address (a link that names it, or a choice in the scope selector). The
   // heuristic pick — the current app's package, the package owning the most
   // rows of the type, the first — and the address the repair above wrote from
-  // it are not named: the ask pre-selects that pick instead.
+  // it are not named: the ask pre-selects that pick instead. `false` under
+  // the area and in the environment scope, which read no packages.
   const { ask: askPackage, dialog: packageAskDialog } = usePackageCreateAsk();
   const pickedState = (routeLocation.state as Record<string, unknown> | null | undefined)?.[PACKAGE_PICKED_STATE];
   const packageNamed =
@@ -604,9 +597,19 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     return () => controller.abort();
   }, [activation, type, refreshKey]);
 
-  const recordSwitched = React.useCallback((itemName: string, now: boolean, holding?: PermissionSetHolding) => {
-    setLedger((prev) => (!prev || prev === 'error' ? prev : ledgerAfterSwitch(prev, itemName, now, holding)));
-  }, []);
+  // objectstack#44482 — the type now on screen, read when a switch answers: an
+  // answer for another type opens nothing, and writes no state, in its list.
+  const typeRef = React.useRef(type);
+  React.useLayoutEffect(() => {
+    typeRef.current = type;
+  }, [type]);
+  const recordSwitched = React.useCallback(
+    (itemName: string, now: boolean, holding?: PermissionSetHolding) => {
+      if (typeRef.current !== type) return;
+      setLedger((prev) => (!prev || prev === 'error' ? prev : ledgerAfterSwitch(prev, itemName, now, holding)));
+    },
+    [type],
+  );
 
   // The item's label for the confirm and the toast, read through a ref so the
   // callbacks below do not re-key on every list load. objectstack#32774 — the
@@ -623,8 +626,13 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     return typeof label === 'string' && label ? label : itemName;
   }, []);
 
+  // The switch last sent: only its own answer ends the busy state.
+  const switchSentRef = React.useRef(0);
   const writeActive = React.useCallback(
     async (itemName: string, enabled: boolean, holding?: PermissionSetHolding) => {
+      const sent = ++switchSentRef.current;
+      // Read before the answer: by then the rows can be another type's.
+      const label = labelOf(itemName, holding);
       setSwitching(switchKeyOf(itemName, holding));
       setSwitchError(null);
       try {
@@ -634,18 +642,22 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         if (countsCatalogHolders(type)) {
           toast.success(
             tFormat(now ? 'engine.catalog.active.switchedOn' : 'engine.catalog.active.switchedOff', locale, {
-              name: labelOf(itemName, holding),
+              name: label,
             }),
           );
         }
       } catch (err: any) {
-        if (err instanceof PermissionSetHolderConflict) {
-          setPendingPick({ name: itemName, label: labelOf(itemName, holding), conflict: err, enabled });
+        const message = err?.message ?? String(err);
+        if (typeRef.current !== type) {
+          // Its list is gone, so the refusal is said in a toast, naming the item.
+          toast.error(tFormat('engine.catalog.active.failed', locale, { message }), { description: label });
+        } else if (err instanceof PermissionSetHolderConflict) {
+          setPendingPick({ name: itemName, label, conflict: err, enabled });
         } else {
-          setSwitchError(err?.message ?? String(err));
+          setSwitchError(message);
         }
       } finally {
-        setSwitching(null);
+        if (switchSentRef.current === sent) setSwitching(null);
       }
     },
     [type, recordSwitched, locale, labelOf],
@@ -691,9 +703,30 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     setPendingOff(null);
   }, []);
 
+  // objectstack#44482 — one instance draws every type's list. When another list
+  // is asked for, the former one leaves in the same render, before the new
+  // read: its rows, its error, and the switch it was asking about, which would
+  // otherwise be written to the new type. A re-read of the same list keeps all.
+  const listKey = `${type}?${listInclude ?? ''}`;
+  const [shownListKey, setShownListKey] = React.useState(listKey);
+  if (shownListKey !== listKey) {
+    setShownListKey(listKey);
+    setItems([]);
+    setReading(true);
+    setQuiet(false);
+    setError(null);
+    setSwitching(null);
+    setSwitchError(null);
+    setPendingOff(null);
+    setPendingPick(null);
+  }
+  React.useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+
   React.useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    setReading(true);
     setError(null);
     (async () => {
       try {
@@ -712,13 +745,14 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             diagnostics,
           };
         });
-        itemsRef.current = rows;
         setItems(rows);
-        setLoading(false);
+        setReading(false);
+        setQuiet(false);
       } catch (err: any) {
         if (!cancelled) {
           setError(err?.message ?? String(err));
-          setLoading(false);
+          setReading(false);
+          setQuiet(false);
         }
       }
     })();
@@ -726,6 +760,12 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       cancelled = true;
     };
   }, [client, type, refreshKey, listInclude]);
+  // The list reads again on the metadata-refresh pulse: after a publish
+  // (objectstack#45027), and after a read that failed (objectstack#44285).
+  useListRefreshPulse(() => {
+    setQuiet(!loading && error === null);
+    setRefreshKey((k) => k + 1);
+  });
   // objectstack#36898 — each item's change time and its pending-draft mark.
   const changedAt = useListChangedAt(client, type, listInclude ? { include: listInclude } : undefined, refreshKey);
   const draftMarkOf = useListDraftMarks(client, type, refreshKey);
@@ -746,8 +786,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // tagged with it — under the area, with its pair's (ADR-0146 D3).
   // `scopeListRows` is shared with the detail's ‹ › order.
   const scopedItems = React.useMemo(
-    () => scopeListRows(items, { listFilter: config.listFilter, unscoped: envScope || allLeg, activePackage, pairId }),
-    [items, activePackage, config, envScope, allLeg, pairId],
+    () => scopeListRows(items, { type, listFilter: config.listFilter, unscoped: envScope || allLeg, activePackage, pairId }),
+    [items, type, activePackage, config, envScope, allLeg, pairId],
   );
 
   // objectstack#32537 (ADR-0150 D4) — a permission set is identified by
@@ -891,12 +931,14 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
 
   // objectstack#36860 — the served list layout first, then the console's own
   // columns, then the default (`servedListColumns.tsx` states the precedence).
+  const primaryKey = config.primaryKey ?? 'name';
   const columns = withBundleMemberColumn(
     withExtraColumns(
       servedListColumns(entry?.list, entry?.schema, config.listCells)
         ?? config.listColumns
-        ?? defaultColumns(config.primaryKey ?? 'name'),
+        ?? defaultColumns(primaryKey),
       config.listExtraColumns,
+      primaryKey,
     ),
     config.bundleMemberField,
   );
@@ -907,7 +949,6 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // API name beneath it, in place of a separate Label column.
   // objectstack#37918 (decision 7) — the same in the Studio list, whose object
   // list draws no plural label column either.
-  const primaryKey = config.primaryKey ?? 'name';
   const listColumns = studioList && type === 'object' ? columns.filter((c) => c.key !== 'pluralLabel') : columns;
   const labelColumn =
     (inSetup || studioList) && listColumns[0]?.key === primaryKey ? listColumns.find((c) => c.key === 'label') : undefined;
@@ -927,8 +968,13 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // organization customization package) offers no create of another type:
   // its type gate would refuse the save.
   const typeAdmitted = !host?.admittedTypes || host.admittedTypes.includes(type);
-  const canCreateHere =
+  const writesHere =
     typeWritable && !walled && (!authorAsked || canAuthor) && !authoredObject && (!host?.readOnly || createInPair) && typeAdmitted;
+  // objectstack#43585 — an extension is made on the page of the item it
+  // extends: whoever New would be offered to reads where, in its place.
+  const madeOnExtendedItem = isMadeOnExtendedItem(type);
+  const extensionDoor = writesHere && madeOnExtendedItem ? <ExtensionDoorHint type={type} locale={locale} /> : null;
+  const canCreateHere = writesHere && !madeOnExtendedItem;
   // objectstack#36907 — in the Studio area a dashboard's New opens an app's
   // design mode (its 「Add menu item」 picker, so the dashboard hangs in a
   // menu): offered only where an app opens, never on a phone, and with no app
@@ -954,7 +1000,10 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     return translated === tryKey ? col.label : translated;
   };
 
-  const refresh = () => setRefreshKey((k) => k + 1);
+  const refresh = () => {
+    setQuiet(false);
+    setRefreshKey((k) => k + 1);
+  };
 
   // objectstack#38150 — under "Loose", a person who may author selects rows
   // and moves them: the picker (#38149's ask, nothing pre-selected), then the
@@ -1007,7 +1056,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     if (!target) return;
     // The confirm names the package as the ask listed it (the list read is the
     // ask's own, already held); its id when the name cannot be read.
-    const label = await fetchPackages().then(
+    const label = await fetchPackageSummaries().then(
       (entries) => entries.find((p) => p.id === target)?.name ?? target,
       () => target,
     );
@@ -1023,9 +1072,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // list whose New is withheld never falls through to the read-only hint: the
   // package is writable. While its apps are read it says nothing yet; on a
   // phone it says where a dashboard is made; with no app, why there is no New.
-  const emptyHint: string | null = planWithheld
+  const emptyHint: React.ReactNode = planWithheld
     ? agentPlanListSentence(locale)
-    : (config.emptyStateHint ??
+    : (extensionDoor ?? config.emptyStateHint ??
       (canCreate
         ? tFormat('engine.list.createHint', locale, { type: typeLabel })
         : dashboardNew === 'no-app'
@@ -1055,7 +1104,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       data-testid="metadata-list-create"
       aria-describedby={pairCreateHint ? 'metadata-list-create-pair-hint' : undefined}
     >
-      <Plus className="h-4 w-4 mr-1" />
+      <Plus className="h-4 w-4 me-1" />
       {tFormat('engine.list.createNamed', locale, { type: typeLabel })}
     </Button>
   );
@@ -1072,7 +1121,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           : undefined
       }
     >
-      <Plus className="h-4 w-4 mr-1" />
+      <Plus className="h-4 w-4 me-1" />
       {t('engine.list.create', locale)}
     </Button>
   ) : pairCreateHint ? (
@@ -1143,7 +1192,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     // environment scope keeps its own scope instead: the editor reads the name
     // as a caller with no package does (ADR-0150 D5, `holdingOfRead`).
     const rowPkg = (row.item as { _packageId?: string })._packageId;
-    const editSuffix = envScope
+    // objectstack#44452 — a platform object opens in the package that lists it.
+    const editSuffix = envScope || isPlatformObjectOfPackage(activePackage, type, row.item.name)
       ? pkgSuffix
       : rowPkg && rowPkg !== 'sys_metadata'
         ? `?package=${encodeURIComponent(rowPkg)}`
@@ -1311,7 +1361,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     if (!lock || lock === 'none') return null;
     return (
       <span
-        className="inline-flex items-center mr-1 text-amber-600 dark:text-amber-400"
+        className="inline-flex items-center me-1 text-amber-600 dark:text-amber-400"
         title={(row.item._lockReason as string | undefined) ?? `_lock=${String(lock)}`}
         data-testid="metadata-row-lock"
       >
@@ -1346,7 +1396,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       const ownIcon = typeof row.item.icon === 'string' && row.item.icon ? row.item.icon : undefined;
       const itemIcon = ownIcon ?? config.iconName;
       return (
-        <span className={cn('inline-flex min-w-0 items-center gap-3', cellClass)} data-testid={`metadata-row-${info.name}`}>
+        <span className={cn('inline-flex min-w-0 max-w-full items-center gap-3', cellClass)} data-testid={`metadata-row-${info.name}`}>
           {type === 'object' ? (
             <ObjectIconTile icon={itemIcon} color={row.item.color as string | undefined} size="lg" />
           ) : (
@@ -1361,6 +1411,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
                     : defaultCell(labelValue)
                   : cell}
               </Link>
+              {type === 'flow' && <FlowOffMark item={row.item} writable={writablePackages} locale={locale} />}
               {info.invalid && (
                 <span
                   className="inline-flex"
@@ -1552,7 +1603,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
               title={t('perm.clone.hint', locale)}
               data-testid={`list-new-similar-${info.name}`}
             >
-              <Copy className="h-3.5 w-3.5 mr-1" />
+              <Copy className="h-3.5 w-3.5 me-1" />
               <span className="truncate">{t('perm.clone.action', locale)}</span>
             </Button>
           )}
@@ -1577,7 +1628,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
               title={t('engine.sharingRule.clone.action', locale)}
               data-testid={`catalog-clone-${info.name}`}
             >
-              <Copy className="h-3.5 w-3.5 mr-1" />
+              <Copy className="h-3.5 w-3.5 me-1" />
               <span className="truncate">{t('engine.sharingRule.clone.action', locale)}</span>
             </Button>
           )}
@@ -1627,9 +1678,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         </SelectContent>
       </Select>
       <div className="relative w-full max-w-xs">
-        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+        <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
         <Input
-          className="h-8 pl-8"
+          className="h-8 ps-8"
           placeholder={t('engine.list.search', locale)}
           aria-label={t('engine.list.search', locale)}
           value={query}
@@ -1670,10 +1721,10 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
               setCreateOpen(false);
               navigate(path);
             }}
-            onCreated={({ name, packageId }) => {
+            onCreated={({ name, packageId, tab }) => {
               setCreateOpen(false);
               refresh();
-              navigate(`./${encodeURIComponent(name)}?package=${encodeURIComponent(packageId)}`);
+              navigate(`./${encodeURIComponent(name)}?package=${encodeURIComponent(packageId)}${tab ? `&tab=${tab}` : ''}`);
             }}
           />
         )}
@@ -1683,9 +1734,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         {!studioList && (
         <div className="flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-md">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <Input
-              className={cn('pl-8', inSetup && 'h-8')}
+              className={cn('ps-8', inSetup && 'h-8')}
               placeholder={t('engine.list.search', locale)}
               value={query}
               onChange={(e) => {
@@ -1767,6 +1818,17 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         {customizations.status === 'failed' && (
           <div className="text-xs text-muted-foreground" data-testid="metadata-customizations-failed">
             {tFormat('engine.customizationMark.readFailed', locale, { message: customizations.message })}
+          </div>
+        )}
+
+        {/* objectstack#43585 — over a list with rows; an empty one says it in its empty state. */}
+        {extensionDoor && !loading && scopedItems.length > 0 && (
+          <div
+            role="note"
+            data-testid="metadata-list-extension-hint"
+            className="rounded-md border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground"
+          >
+            {extensionDoor}
           </div>
         )}
 
@@ -1897,11 +1959,13 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
                 ? tFormat('engine.list.emptyType', locale, { type: typeLabel })
                 : tFormat('engine.list.emptyQuery', locale, { query })}
             </EmptyTitle>
-            {emptyHint !== null && <EmptyDescription data-testid="metadata-list-empty-hint">{emptyHint}</EmptyDescription>}
+            {/* The hint is about a list with nothing in it. A search that matches
+                nothing has items behind it, and its title says so (objectstack#42846). */}
+            {scopedItems.length === 0 && emptyHint !== null && <EmptyDescription data-testid="metadata-list-empty-hint">{emptyHint}</EmptyDescription>}
             {scopedItems.length === 0 && canCreate && (
               <div className="mt-4">
                 <Button onClick={() => void handleCreate()}>
-                  <Plus className="h-4 w-4 mr-1" />
+                  <Plus className="h-4 w-4 me-1" />
                   {studioList ? tFormat('engine.list.createNamed', locale, { type: typeLabel }) : t('engine.list.create', locale)}
                 </Button>
               </div>
@@ -1931,12 +1995,12 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             </span>
             <Button
               size="sm"
-              className="ml-auto"
+              className="ms-auto"
               disabled={looseSelected.size === 0}
               onClick={() => void startLooseMove()}
               data-testid="loose-move-start"
             >
-              <PackagePlus className="mr-1.5 h-3.5 w-3.5" />
+              <PackagePlus className="me-1.5 h-3.5 w-3.5" />
               {t('engine.looseMove.start', locale)}
             </Button>
           </div>
@@ -2046,7 +2110,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             </span>
           }
           subtitle={tFormat(count === 1 ? 'engine.list.itemCountOne' : 'engine.list.itemCount', locale, { count })}
-          refresh={{ onRefresh: refresh, label: t('engine.list.refresh', locale), busy: loading }}
+          refresh={{ onRefresh: refresh, label: t('engine.list.refresh', locale), busy: reading }}
           actions={
             <>
               {typeActions}

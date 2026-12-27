@@ -12,7 +12,7 @@ import type { TranslationData } from '@objectstack/spec/system';
 export const ar: TranslationData = {
   packages: {
     'com.example.starter': {
-      name: 'تطبيق البداية',
+      name: 'البداية',
       description: 'الشركات وجهات الاتصال ومقالات المساعدة، مع مهام المنصة وملاحظاتها في القائمة.',
     },
   },
@@ -162,7 +162,7 @@ export const ar: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: 'أعضاء تطبيق البداية', description: 'يعرض الشركات وجهات الاتصال ومقالات المساعدة وينشئها ويعدّلها.' },
-    biz_staff: { label: 'موظفو تطبيق البداية', description: 'يعرض الشركات وجهات الاتصال ومقالات المساعدة ويصدّرها.' },
+    biz_member: { label: 'أعضاء «البداية»', description: 'يعرض الشركات وجهات الاتصال ومقالات المساعدة وينشئها ويعدّلها.' },
+    biz_staff: { label: 'موظفو «البداية»', description: 'يعرض الشركات وجهات الاتصال ومقالات المساعدة ويصدّرها.' },
   },
 };

@@ -103,6 +103,10 @@ function declareQuotedNameSuite(cell: DialectCell): void {
           ['note', false],
         ]);
       }
+      // [#42915] Only the table whose own name contains a dot is marked.
+      expect(Object.values(tables).filter((t) => 'ownName' in t).map((t) => t.ownName)).toEqual(['erp.lines']);
+      // [#43039] Each names the schema it was read from, which the bare name leaves out.
+      expect(new Set(Object.values(tables).map((t) => t.ownSchema))).toEqual(new Set([here]));
     });
 
     it.each(QUOTED.map((t, i) => ({ ...t, i })))('reads the indexes of a table with $what in its name', async ({ name, i }) => {

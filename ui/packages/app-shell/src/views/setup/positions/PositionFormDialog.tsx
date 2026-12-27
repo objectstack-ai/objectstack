@@ -40,7 +40,7 @@ import { toast } from 'sonner';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { setCarriesAdministratorCapability } from '../permission-sets/permissionSetAdjustment.js';
 import { organizationCustomizationLanding } from '../../studio-design/packages-io.js';
-import { fill, positionsCopy, usePositionsCopy, type PositionsCopyKey } from './positionsCopy.js';
+import { usePositionsCopy } from './positionsCopy.js';
 import {
   NEW_POSITION_SEGMENT,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
@@ -101,11 +101,10 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
 
   // Edit: read the position as authored and seed the fields from it, keyed on
   // the primitives the read takes (ui/AGENTS.md #10). A failed read is said,
-  // and the dialog cannot save.
+  // and the dialog cannot save. `c` is read through `locale`, the language it speaks.
   React.useEffect(() => {
     if (!editingName) return;
     let current = true;
-    const say = (key: PositionsCopyKey, values: Record<string, string> = {}) => fill(positionsCopy(locale)[key], values);
     void (async () => {
       let sentence: string;
       try {
@@ -120,13 +119,13 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
         }
         sentence =
           answer.kind === 'not-found'
-            ? say('page.notFound', { name: editingName })
+            ? c('page.notFound', { name: editingName })
             : answer.kind === 'pending-draft'
-              ? say('write.pendingDraft')
-              : draftUnreadableSentence(answer.error, say);
+              ? c('write.pendingDraft')
+              : draftUnreadableSentence(answer.error, c);
       } catch (err) {
         if (!current) return;
-        sentence = say('write.failed', { reason: refusalSentence(err) });
+        sentence = c('write.failed', { reason: refusalSentence(err) });
       }
       setError(sentence);
     })();
@@ -212,7 +211,7 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent className="sm:max-w-lg" data-testid="position-form-dialog">
         <form onSubmit={submit} className="space-y-3">
-          <DialogHeader>
+          <DialogHeader className="px-6 sm:ps-0">
             <DialogTitle>{c(props.mode === 'create' ? 'form.newTitle' : 'form.editTitle')}</DialogTitle>
           </DialogHeader>
           <div className="space-y-1.5">

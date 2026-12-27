@@ -188,3 +188,29 @@ describe('objectui#8515 — controls', () => {
     expect(message).toContain('non-operator key');
   });
 });
+
+describe('objectstack#45477 — an ordering against another field with an empty side', () => {
+  // `null` converts to 0 in JavaScript, so `2 > null` and `null < 3` were both
+  // true and the list showed records the server leaves out.
+  const HOLES = [
+    { id: 'both', amount: 7, budget: 5, label: 'x' },
+    { id: 'no_budget', amount: 2, budget: null, label: 'y' },
+    { id: 'no_amount', amount: null, budget: 3, label: 'z' },
+    { id: 'neither', amount: null, budget: null, label: 'w' },
+  ] as unknown as Row[];
+  const ref = { $field: 'budget' };
+
+  it.each([
+    ['>', '$gt', ['both']], ['>=', '$gte', ['both']], ['<', '$lt', []], ['<=', '$lte', []],
+  ])('%s and %s match no record with an empty side', async (ast, dollar, expected) => {
+    expect(await selectedIds(['amount', ast, ref], HOLES)).toEqual(expected);
+    expect(await selectedIds({ amount: { [dollar]: ref } }, HOLES)).toEqual(expected);
+  });
+
+  it('a stored view rule that compares two fields selects the same rows', async () => {
+    const rule = (operator: string) => [{ field: 'amount', operator, value: ref }];
+    expect(await selectedIds(rule('greater_than'), HOLES)).toEqual(['both']);
+    expect(await selectedIds(rule('less_than'), HOLES)).toEqual([]);
+    expect(await selectedIds(rule('not_equals'), HOLES)).toEqual(['both', 'no_budget', 'no_amount']);
+  });
+});

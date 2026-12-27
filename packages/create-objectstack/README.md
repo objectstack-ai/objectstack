@@ -29,7 +29,7 @@ npx create-objectstack my-app --skip-install
 | Template | Source | Description |
 | --- | --- | --- |
 | `starter` *(default, recommended)* | bundled (offline) | Companies, contacts and help articles, with tasks and notes from the platform in the menu — ready to extend |
-| `blank` | bundled (offline) | An empty app, with tasks and notes from the platform in the menu |
+| `blank` | bundled (offline) | An empty project: no app, no objects, ready for your own |
 
 Without `--template`, a terminal run asks which one to start from; a
 non-interactive run (a script, CI, a pipe) gets `starter`. Both are bundled
@@ -40,8 +40,9 @@ and an environment that installed the Starter hold the same companies,
 contacts and help articles.
 
 > **`-t blank` changed meaning in this release.** It used to scaffold the
-> companies, contacts and help articles; it now scaffolds an empty app. A
-> script that wants the old project passes `-t starter`, or names no template.
+> companies, contacts and help articles; it now scaffolds an empty project,
+> with no app and no objects. A script that wants the old project passes
+> `-t starter`, or names no template.
 
 The remote content templates (`todo`, `compliance`, `content`, `contracts`,
 `procurement`) have been **retired** — they were delisted from the ObjectStack
@@ -67,8 +68,8 @@ you so rather than failing as an unknown template.
    `objectstack.config.ts` manifest literals, and the README title. A
    **namespace** is derived from the project name (`my-app` → `my_app`) and
    every name in the template is re-prefixed to match, the references to
-   them included (`blank_app` → `my_app_app`). The Starter is the blank
-   template with the Starter app's `src/` laid over it, its names moved onto
+   them included (the Starter's company object becomes `my_app_company`). The
+   Starter is the blank template with the Starter app's `src/` laid over it, its names moved onto
    the project's the same way.
    Then only the chosen languages are kept: the other translation files are
    deleted, and `i18n.supportedLocales` / `i18n.defaultLocale` in
@@ -124,8 +125,7 @@ my-app/
 ```
 
 The `blank` template writes the same shell with every `src/` directory an
-empty barrel, except `apps/main.app.ts` (a menu with the platform's tasks and
-notes) and `translations/`.
+empty barrel, except `translations/`: no app and no objects of its own.
 
 Next steps inside the project:
 

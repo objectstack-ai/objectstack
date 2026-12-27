@@ -34,11 +34,16 @@ import type { DriverQuery } from '@objectstack/spec/contracts';
 import type { Knex } from 'knex';
 import { AUTONUMBER_COLLISION_RETRIES, isUnresolvableColumnError } from './sql-driver-top-level.js';
 import type { AutoNumberReservation } from './sql-driver-top-level.js';
+import { deleteNamedRows, namesRows } from './sql-driver-delete-named-rows.js';
 import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
 import { orValueRefusal, writeValueRefusal } from './sql-driver-value-refusal.js';
 import { assignInsertKey, insertKeySource, insertLearningKeys, insertsRowByRow } from './sql-driver-federated-key.js';
-import { assertExactKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
+import { textKeyFromNumber } from './text-key-number.js';
+import { assertExactKeys, assertExactRowKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
+import { assertFieldsHaveRemoteColumn } from './sql-driver-field-mapping.js';
+import { entriesForOneStatement, isRefusalOfOneRow, updateEachFault, updateInOneStatement, type UpdateEachHost } from './sql-driver-update-each.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link BulkOperationsFacet} read — every one of
@@ -174,8 +179,10 @@ export class BulkOperationsFacet {
       }
       return toInsert;
     });
-    // [#43013] An external table's key text the database would round names another row.
-    await assertExactKeys(this, object, rows.map((row) => row?.id), options);
+    // [#43179] A numeric id on a text key is written as its text, on every dialect.
+    await textKeyFromNumber(this, object, rows, options);
+    // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
+    await assertExactRowKeys(this, object, rows, options);
     this.auditMissingTenant(object, 'bulkCreate', options, rows);
     for (const row of rows) {
       if (row && typeof row === 'object') this.injectTenantOnInsert(object, row, options);
@@ -377,7 +384,7 @@ export class BulkOperationsFacet {
   }
 
   /** The body of `SqlDriver#bulkUpdate`; the method's docblock there is its contract. */
-  static async bulkUpdate(this: Pick<BulkOperationsHost, 'knex' | 'update'>, object: string, updates: Array<{ id: string | number; data: Record<string, any> }>, options?: DriverOptions): Promise<Record<string, unknown>[]> {
+  static async bulkUpdate(this: UpdateEachHost & Pick<BulkOperationsHost, 'update'>, object: string, updates: Array<{ id: string | number; data: Record<string, any> }>, options?: DriverOptions): Promise<Record<string, unknown>[]> {
     // An empty batch issues no statement, exactly as before: a BEGIN/COMMIT
     // pair — and the pool checkout behind it — buys nothing for zero rows.
     if (updates.length === 0) return [];
@@ -395,11 +402,25 @@ export class BulkOperationsFacet {
     // uses (see {@link collidingAutoNumberReservations}); here the choice of
     // runner is also the choice between a transaction and a savepoint.
     const runner: Knex | Knex.Transaction = (options?.transaction as Knex.Transaction | undefined) ?? this.knex;
+
+    // [#44290] One statement where PostgreSQL can carry the whole batch. When it
+    // refuses an entry, that transaction is rolled back and the loop below runs,
+    // so the refusal is the one `update` words for that entry.
+    const groups = entriesForOneStatement(this, object, updates, options);
+    if (groups) {
+      try {
+        return await runner.transaction(async (trx) => updateInOneStatement(this, object, updates, groups, { ...options, transaction: trx }));
+      } catch (error) {
+        if (!isRefusalOfOneRow(error)) throw updateEachFault(error);
+      }
+    }
     return runner.transaction(async (trx) => applyAll({ ...options, transaction: trx }));
   }
 
   /** The body of `SqlDriver#bulkDelete`; the method's docblock there is its contract. */
-  static async bulkDelete(this: Pick<BulkOperationsHost, 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isOracle' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'valueShapeFields' | 'physicalTableByObject'>, object: string, ids: Array<string | number>, options?: DriverOptions): Promise<void> {
+  static async bulkDelete(this: Pick<BulkOperationsHost, 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isOracle' | 'knex' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'valueShapeFields' | 'physicalTableByObject'>, object: string, ids: Array<string | number>, options?: DriverOptions): Promise<void> {
+    // Before any statement: an external object whose `id` has no remote column finds no row by it.
+    if (ids.length > 0) assertFieldsHaveRemoteColumn(this, object, ['id']);
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);
@@ -413,12 +434,12 @@ export class BulkOperationsFacet {
       const keys = ids.map((id) => this.oracleUuidBinding(object, 'id', id, 'comparand'));
       const builder = this.getBuilder(target, options).whereIn(this.remoteColumn(object, 'id', 'id'), keys as any[]);
       this.applyTenantScope(builder, object, options);
-      await orValueRefusal(this, object, [], builder.delete());
+      await orValueRefusal(this, object, [], deleteNamedRows(this, object, builder, options));
     }
   }
 
   /** The body of `SqlDriver#updateMany`; the method's docblock there is its contract. */
-  static async updateMany(this: Pick<BulkOperationsHost, 'applyFilters' | 'applyTenantScope' | 'applyWriteColumnMap' | 'auditMissingTenant' | 'formatInput' | 'getBuilder' | 'isMssql' | 'isOracle' | 'keepSuppliedUpdatedAt' | 'primeMssqlGuidColumns' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'stampsUpdatedAt' | 'updateWithPresumedTimestamp' | 'updatedAtStamp' | 'updatedAtStampIsPresumed' | 'valueShapeFields'>, object: string, query: DriverQuery, data: any, options?: DriverOptions): Promise<number> {
+  static async updateMany(this: Pick<BulkOperationsHost, 'applyFilters' | 'applyTenantScope' | 'applyWriteColumnMap' | 'auditMissingTenant' | 'formatInput' | 'getBuilder' | 'isMssql' | 'isOracle' | 'keepSuppliedUpdatedAt' | 'physicalTableByObject' | 'primeMssqlGuidColumns' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'stampsUpdatedAt' | 'updateWithPresumedTimestamp' | 'updatedAtStamp' | 'updatedAtStampIsPresumed' | 'valueShapeFields'>, object: string, query: DriverQuery, data: any, options?: DriverOptions): Promise<number> {
     // [#31395] SQL Server: which columns are GUIDs, before a text operator compiles.
     if (this.isMssql) await this.primeMssqlGuidColumns(object, query.where);
     // [ADR-0155 O2] PostgreSQL: the key type a fixed-read leaf's inner read is cast to.
@@ -428,6 +449,8 @@ export class BulkOperationsFacet {
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object, query.where);
+    // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
+    await assertExactRowKeys(this, object, [data], options);
     this.auditMissingTenant(object, 'updateMany', options);
 
     // `data ?? {}` keeps the nullish tolerance this door already had on the
@@ -469,7 +492,7 @@ export class BulkOperationsFacet {
   }
 
   /** The body of `SqlDriver#deleteMany`; the method's docblock there is its contract. */
-  static async deleteMany(this: Pick<BulkOperationsHost, 'applyFilters' | 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isMssql' | 'isOracle' | 'primeMssqlGuidColumns' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'valueShapeFields'>, object: string, query: DriverQuery, options?: DriverOptions): Promise<number> {
+  static async deleteMany(this: Pick<BulkOperationsHost, 'applyFilters' | 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isMssql' | 'isOracle' | 'knex' | 'physicalTableByObject' | 'primeMssqlGuidColumns' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'valueShapeFields'>, object: string, query: DriverQuery, options?: DriverOptions): Promise<number> {
     // [#31395] SQL Server: which columns are GUIDs, before a text operator compiles.
     if (this.isMssql) await this.primeMssqlGuidColumns(object, query.where);
     // [ADR-0155 O2] PostgreSQL: the key type a fixed-read leaf's inner read is cast to.
@@ -480,12 +503,13 @@ export class BulkOperationsFacet {
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object, query.where);
     this.auditMissingTenant(object, 'deleteMany', options);
+    const named = namesRows(query.where);
     let total = 0;
     for (const target of this.rotationShardsOf(object) ?? [object]) {
       const builder = this.getBuilder(target, options);
       this.applyTenantScope(builder, object, options);
       if (query.where) this.applyFilters(builder, query.where, options);
-      total += (await orValueRefusal(this, object, [], builder.delete())) || 0;
+      total += (await orValueRefusal(this, object, [], named ? deleteNamedRows(this, object, builder, options) : builder.delete())) || 0;
     }
     return total;
   }
@@ -536,6 +560,8 @@ export class BulkOperationsFacet {
 
     if (query?.where) {
       this.applyFilters(builder, query.where, options);
+      // [ADR-0170 D3] MySQL: the plan of a fixed-read leaf, stated on the top SELECT.
+      hintFixedReadLeafPlan(builder, query.where);
     }
 
     // [#8790] `count()` has no recovery ladder and needs none — it carries no

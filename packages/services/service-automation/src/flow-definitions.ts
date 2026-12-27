@@ -167,6 +167,31 @@ export interface FlowCanonicalizeOptions {
  */
 export interface FlowRegistrationOptions {
     readonly posture?: ParsePosture;
+    /**
+     * Keep the registration the engine holds when this one would repeat it:
+     * same content checksum of the definition as handed over, same parsed body,
+     * same origin (source, package and slot). No version history entry is
+     * added. The definition is judged first, exactly as without the option, so
+     * a refusal throws the same. For a host that re-reads every flow because
+     * SOMETHING changed (the automation plugin's `metadata:reloaded` re-sync).
+     *
+     * What becomes of the flow's trigger depends on the trigger:
+     *
+     *  - It is left armed only when it answers `FlowTrigger.isArmed` with
+     *    `true` and the flow may still be armed. The schedule and time-relative
+     *    triggers answer the question.
+     *  - Any other trigger is stopped, and started again if the flow may still
+     *    be armed, as without the option: one without `isArmed` (the
+     *    record-change and API triggers), and one whose `isArmed` answers
+     *    `false` or throws.
+     *
+     * A trigger left armed keeps what its `start()` read. For the schedule and
+     * time-relative triggers that includes the scheduled-work policy's
+     * `requiresActingOrganization` and `runOwnership`: a host whose policy
+     * resolver changes either on a running kernel reaches an unchanged flow
+     * the next time that flow is armed, not at the next reload.
+     */
+    readonly keepUnchanged?: boolean;
 }
 
 /**

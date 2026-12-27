@@ -95,7 +95,7 @@ So instead of running unisolated, it fails fast at startup
 
 | Signal | Where it is checked | Result |
 |--------|--------------------|--------|
-| Tenancy posture is not `single` — `OS_TENANCY_POSTURE=group\|isolated`, or derived from `OS_MULTI_ORG_ENABLED=true` | `new MongoDBDriver()`, re-checked in `connect()` before a socket is opened | throws `MongoDBMultiTenantUnsupportedError` |
+| Tenancy posture is not `single` — `OS_TENANCY_POSTURE=isolated`, or derived from `OS_MULTI_ORG_ENABLED=true` | `new MongoDBDriver()`, re-checked in `connect()` before a socket is opened | throws `MongoDBMultiTenantUnsupportedError` |
 | An object declares `tenancy.enabled: true` | `syncSchema()` / `syncSchemasBatch()` | throws, naming every offending object |
 
 The error carries `code === 'MONGODB_MULTI_TENANT_UNSUPPORTED'` so a host can

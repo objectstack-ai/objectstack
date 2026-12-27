@@ -14,7 +14,10 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { resetPlatformAdminEmailMemo, type AccessAdjustmentFinding, type SecurityCatalogEntry, type SecurityCatalogReader } from '@objectstack/core';
+import {
+  appAccessSideOf, classifyAccessUpgradeAdjustments, readAccessAdjustmentRows, resetPlatformAdminEmailMemo,
+  type AccessAdjustmentFinding, type SecurityCatalogEntry, type SecurityCatalogReader,
+} from '@objectstack/core';
 import {
   ACCESS_UPGRADE_TOPIC,
   accessUpgradeDedupKey,
@@ -617,16 +620,15 @@ describe('[#40643] the access upgrade notice', () => {
     expect(notice.body.split('\n').slice(-2)).toEqual(['• 5 more item(s) are not listed here.', SETUP_EN]);
   });
 
-  it('[#42587] zh-CN: the adjustment title and opening say the adjustments differ from the app, not an upgrade', () => {
+  it('[#42617] zh-CN: with adjustments alone, the opening says they differ from the upgraded app, and names nothing renamed or removed', () => {
     const zh = (SecurityTranslations['zh-CN'] as { messages: Record<string, string> }).messages;
-    expect(zh.securityAccessAdjustmentNoticeTitle).toBe('你的访问调整与应用自带的设置不同');
-    expect(zh.securityAccessAdjustmentNoticeBody.startsWith('你在系统设置中所做的访问调整与应用自带的设置不同，做出这些调整之后应用没有升级过。系统未做任何更改。')).toBe(true);
+    expect(zh.securityAccessUpgradeAdjustmentNoticeBody.startsWith('应用升级之后，你在系统设置中所做的访问调整与应用现在自带的设置不同，或已不再起作用。系统未做任何更改。')).toBe(true);
     for (const locale of Object.keys(SecurityTranslations)) {
       const messages = (SecurityTranslations[locale] as { messages: Record<string, string> }).messages;
-      for (const id of ['securityAccessAdjustmentNoticeTitle', 'securityAccessAdjustmentNoticeBody', 'securityAccessAdjustmentNoticeBodyNoAction']) {
-        expect(messages[id], `${locale} ${id}`).not.toBe(messages[id.replace('Adjustment', 'Upgrade')]);
+      for (const id of ['securityAccessUpgradeAdjustmentNoticeBody', 'securityAccessUpgradeAdjustmentNoticeBodyNoAction']) {
+        expect(messages[id], `${locale} ${id}`).not.toBe(messages[id.replace('Adjustment', '')]);
+        expect(messages[id], `${locale} ${id}`).toContain('{{findings}}');
       }
-      expect(messages.securityAccessAdjustmentNoticeBody, locale).toContain('{{findings}}');
     }
   });
 
@@ -651,7 +653,6 @@ describe('[#40643] the access upgrade notice', () => {
       const messages = (SecurityTranslations[locale] as { messages: Record<string, string> }).messages;
       for (const id of [
         'securityAccessUpgradeNoticeBody', 'securityAccessUpgradeNoticeBodyNoAction',
-        'securityAccessAdjustmentNoticeBody', 'securityAccessAdjustmentNoticeBodyNoAction',
         'securityAccessUpgradeAdjustmentNoticeBody', 'securityAccessUpgradeAdjustmentNoticeBodyNoAction',
       ]) {
         expect(messages[id], `${locale} ${id}`).toContain(path.join(' › '));
@@ -820,6 +821,61 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
       ['equal_to_app', 'permission_extension', 'crm_sales_user', 'objects.crm_account.allowExport'],
     ]);
     expect(rowsOf(upgraded)).toBe(before);
+  });
+
+  it('a cell on a field a customer added is judged against the object as it is served: in force after an unrelated upgrade, as the plan said', async () => {
+    const added = {
+      ...PAIR_BODY, positionExtensions: [], objectExtensions: [{ extend: 'crm_account', fields: { region__c: text, stage__c: text } }],
+      permissionExtensions: [{
+        extend: 'crm_sales_user', package: CRM, objects: { crm_account: { allowEdit: true } },
+        fields: {
+          'crm_account.region__c': { readable: false, editable: false }, 'crm_account.stage__c': { readable: true, editable: false },
+          'crm_account.owner_id': { readable: false }, 'crm_account.phone': { readable: false }, 'crm_account.legacy': { readable: false },
+        },
+      }],
+    };
+    const v400 = { ...V400, objects: (V400 as any).objects.map((o: any) => (o.name === 'crm_account' ? { ...o, fields: { ...o.fields, legacy: text } } : o)) };
+    const reportOf = async (version: Record<string, unknown>) => {
+      const ql = new ObjectQL();
+      (ql.registry as { logLevel?: string }).logLevel = 'silent';
+      ql.registerApp(version as any);
+      ql.registerApp(added as any);
+      const d = deployment({});
+      (d.engine as any).registry = ql.registry;
+      return (await collectAccessUpgradeFindings(d.engine, d)).adjustments.map(shape);
+    };
+    const standing = [
+      ['in_force_narrower_than_app', 'permission_extension', 'crm_sales_user', 'fields.crm_account.region__c.readable'],
+      ['in_force_narrower_than_app', 'permission_extension', 'crm_sales_user', 'fields.crm_account.region__c.editable'],
+      ['in_force_narrower_than_app', 'permission_extension', 'crm_sales_user', 'fields.crm_account.stage__c.editable'],
+      ['in_force_narrower_than_app', 'permission_extension', 'crm_sales_user', 'fields.crm_account.owner_id.readable'],
+    ];
+    const before = await reportOf(v400);
+    expect(before).toEqual(expect.arrayContaining(standing));
+    expect(before.filter(([cls]) => String(cls).startsWith('orphan'))).toEqual([]);
+
+    // The plan, asked of the installed version's `manifest` service.
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false } as any);
+    await kernel.use(new ObjectQLPlugin({ registerProtocol: false } as any));
+    await kernel.bootstrap();
+    let plan: AccessAdjustmentFinding[];
+    try {
+      const engine = kernel.getService<ObjectQL>('objectql');
+      (engine.registry as { logLevel?: string }).logLevel = 'silent';
+      engine.registerApp(v400 as any);
+      engine.registerApp(added as any);
+      const manifest = kernel.getService<{ planUpgrade(a: unknown, b: unknown): Promise<{ environment: { accessAdjustments: AccessAdjustmentFinding[] } }> }>('manifest');
+      plan = (await manifest.planUpgrade(v400, V410)).environment.accessAdjustments;
+    } finally {
+      await kernel.shutdown();
+    }
+    const found = await reportOf(V410);
+    expect(found).toEqual(plan.map(shape));
+    expect(found).toEqual(expect.arrayContaining(standing));
+    expect(found.filter(([cls]) => String(cls).startsWith('orphan'))).toEqual([
+      ['orphan_tightening_lost', 'permission_extension', 'crm_sales_user', 'fields.crm_account.phone.readable'],
+      ['orphan_harmless', 'permission_extension', 'crm_sales_user', 'fields.crm_account.legacy.readable'],
+    ]);
   });
 
   it('S35 case 3 at boot: the app dropped the row the patch composes over, so the whole set is named unreadable', async () => {
@@ -1048,10 +1104,11 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     expect(r.log.info.mock.calls.some(([m]) => String(m).includes('is loaded from code'))).toBe(false);
   });
 
-  // [#42587] Adjustments made on the installed version, and nothing else: the
-  // notice names adjustments that differ from the app, never an upgrade. Read
-  // from each row's recorded `basedOn` against the installed manifest version.
-  describe('[#42587] the notice for adjustments with no upgrade since', () => {
+  // [#42587, ruling 8000446908 「只在升级影响到时才提醒」] Adjustments made on
+  // the installed version are not an upgrade's: a restart tells nobody about
+  // them. Read from each row's recorded `basedOn` against the installed
+  // manifest version.
+  describe('[#42587] adjustments with no upgrade since', () => {
     const pairAt = (basedOn: Array<string | undefined>) => {
       const stamp = <T extends Record<string, unknown>>(row: T, i: number): T => (basedOn[i] === undefined ? row : { ...row, basedOn: basedOn[i] });
       return {
@@ -1077,53 +1134,38 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
       };
       return boot(d, 'single');
     };
-    const OPENING = 'Your access adjustments differ from what the app ships, and the app has not been upgraded since you made them. ';
-
-    it('every row written on the installed version, the object row included: the adjustment title and opening, the same findings and digest', async () => {
+    it('every row written on the installed version, the object row included: nobody is told, and the log lists them all', async () => {
       const r = await bootAt(pairAt(['4.1.0', '4.1.0', '4.1.0']));
-      expect(r.report.adjustedOnInstalledVersions).toBe(true);
+      expect(r.delivery).toEqual({ outcome: 'clean', recipients: [] });
+      expect(r.messaging.emit).not.toHaveBeenCalled();
       expect(r.report.adjustments.map(shape)).toEqual([
         ['in_force_wider_than_app', 'permission_extension', 'crm_sales_user', 'objects.crm_account.allowExport'],
         ['in_force_wider_than_app', 'position_extension', 'crm_sales_rep', 'addSets.crm_manager'],
         ['in_force_narrower_than_app', 'object_extension', 'crm_opportunity', 'sharingModel'],
       ]);
-      const notice = accessUpgradeNotice(r.report);
-      expect(notice.keyedText.titleKey).toBe('messages.securityAccessAdjustmentNoticeTitle');
-      expect(notice.keyedText.bodyKey).toBe('messages.securityAccessAdjustmentNoticeBody');
-      expect(notice.title).toBe('Your access adjustments differ from the app');
-      expect(notice.body.startsWith(`${OPENING}Nothing was changed. Review each item below`)).toBe(true);
-      expect(notice.body).not.toMatch(/upgrade (renamed|removed)|An upgrade changed/);
-      const call = r.messaging.emit.mock.calls[0][0] as any;
-      expect(call.payload.title).toBe(notice.title);
-      expect(call.keyedText.titleKey).toBe('messages.securityAccessAdjustmentNoticeTitle');
+      const review = r.log.error.mock.calls.find(([m]) => String(m).includes('need review'));
+      expect((review?.[2] as any)?.count).toBe(2);
+      expect(r.log.info.mock.calls.some(([m]) => String(m).includes('1 access adjustment cell(s) need no action'))).toBe(true);
 
-      // Security posture: the wording alone moves. The same rows with no
-      // `basedOn` give the same findings, acknowledgements and digest.
+      // Security posture: what is told alone moves. The same rows with no
+      // `basedOn` give the same findings and acknowledgements, and are told.
       const unstamped = await bootAt(pairAt([undefined, undefined, undefined]));
       expect(unstamped.report.adjustments).toEqual(r.report.adjustments);
       expect(r.report.adjustments.map((f) => f.requiresAcknowledgement)).toEqual([true, true, false]);
-      expect(accessUpgradeDedupKey(unstamped.report)).toBe(accessUpgradeDedupKey(r.report));
+      expect((unstamped.messaging.emit.mock.calls[0][0].payload.findings as any).adjustments).toHaveLength(3);
     });
 
-    it('only a narrower adjustment: the adjustment opening that says nothing needs action', async () => {
-      const pair = { ...pairAt([undefined, undefined, '4.1.0']), positionExtensions: [], permissionExtensions: [
-        { extend: 'crm_manager', package: CRM, basedOn: '4.1.0', objects: { crm_account: { allowRead: false } } },
-      ] };
-      const r = await bootAt(pair);
-      expect(r.report.adjustments.map((f) => f.class)).toEqual(['in_force_narrower_than_app', 'in_force_narrower_than_app']);
-      expect(r.report.adjustedOnInstalledVersions).toBe(true);
-      const notice = accessUpgradeNotice(r.report);
-      expect(notice.keyedText.bodyKey).toBe('messages.securityAccessAdjustmentNoticeBodyNoAction');
-      expect(notice.body.startsWith(`${OPENING}Nothing was changed, and nothing here needs your action:`)).toBe(true);
-    });
-
-    it('CONTROL: a row written on another version, or recording none, keeps the upgrade title and the opening after an upgrade — the object row too', async () => {
-      for (const basedOn of [['4.1.0', '4.0.0', '4.1.0'], ['4.1.0', undefined, '4.1.0'], ['4.1.0', '4.1.0', '4.0.0'], ['4.1.0', '4.1.0', undefined]]) {
+    it('CONTROL: a row written on another version, or recording none, is told alone, with the opening after an upgrade — the object row too', async () => {
+      const row = ['position_extension', 'permission_extension', 'object_extension'];
+      for (const [basedOn, told] of [
+        [['4.1.0', '4.0.0', '4.1.0'], 1], [['4.1.0', undefined, '4.1.0'], 1], [['4.1.0', '4.1.0', '4.0.0'], 2], [['4.1.0', '4.1.0', undefined], 2],
+      ] as Array<[Array<string | undefined>, number]>) {
         const r = await bootAt(pairAt(basedOn));
-        expect(r.report.adjustedOnInstalledVersions, String(basedOn)).toBeUndefined();
-        const notice = accessUpgradeNotice(r.report);
-        expect(notice.keyedText.titleKey).toBe('messages.securityAccessUpgradeNoticeTitle');
-        expect(notice.keyedText.bodyKey).toBe('messages.securityAccessUpgradeAdjustmentNoticeBody');
+        const sent = r.messaging.emit.mock.calls[0][0] as any;
+        expect(sent.payload.findings.adjustments.map((f: AccessAdjustmentFinding) => f.type), String(basedOn)).toEqual([row[told]]);
+        expect(sent.keyedText.titleKey).toBe('messages.securityAccessUpgradeNoticeTitle');
+        // The set's cell is wider than the app's, the object's narrower.
+        expect(sent.keyedText.bodyKey).toBe(`messages.securityAccessUpgradeAdjustmentNoticeBody${told === 1 ? '' : 'NoAction'}`);
       }
     });
 
@@ -1176,6 +1218,156 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
       });
       expect(notice.keyedText.titleKey).toBe('messages.securityAccessUpgradeNoticeTitle');
       expect(notice.keyedText.bodyKey).toBe('messages.securityAccessUpgradeNoticeBody');
+    });
+  });
+
+  // [#44012] After an upgrade the notification tells what Setup's upgrade
+  // notices list, by the one judgement the findings door reads: the cells the
+  // upgrade changed, on rows not written since. The log lists every finding.
+  describe('[#44012] the notification tells only what the upgrade left owed', () => {
+    const EXTRA = 'position_crm_sales_rep_extra';
+    /** 4.2.0 stops exporting accounts for quote users, and changes nothing else the customer adjusted. */
+    const V420 = {
+      ...V410,
+      version: '4.2.0',
+      permissions: (V410 as any).permissions.map((p: any) => (p.name === 'crm_quote_user' ? { ...p, objects: { crm_account: { allowRead: false } } } : p)),
+    };
+    /** Three adjustments the app never touched, and one on the value 4.2.0 changes. */
+    const pairOn = (basedOn: Partial<Record<'position' | 'sales' | 'quote' | 'object', string>>) => ({
+      ...structuredClone(PAIR_BODY),
+      permissions: [{ name: EXTRA, label: 'Sales rep · supplemental', objects: { crm_account: { allowRead: true } } }],
+      objectExtensions: [{ extend: 'crm_opportunity', sharingModel: 'private', basedOn: basedOn.object }],
+      positionExtensions: [{ extend: 'crm_sales_rep', addSets: [{ name: EXTRA, package: PAIR }], basedOn: basedOn.position }],
+      permissionExtensions: [
+        { extend: 'crm_sales_user', package: CRM, objects: { crm_account: { allowExport: true } }, basedOn: basedOn.sales },
+        { extend: 'crm_quote_user', package: CRM, objects: { crm_account: { allowRead: false } }, basedOn: basedOn.quote },
+      ],
+    });
+    const ALL_410 = { position: '4.1.0', sales: '4.1.0', quote: '4.1.0', object: '4.1.0' };
+    type Cell = { type: string; name: string; cell: string; basedOn: string };
+    /** What the door records of 4.1.0 → `to`: the cells its own check marks unchanged, at the `basedOn` their rows had. */
+    const recordOfUpgrade = (pair: Record<string, unknown>, to: Record<string, unknown>): Cell[] => {
+      const ql = new ObjectQL();
+      (ql.registry as { logLevel?: string }).logLevel = 'silent';
+      ql.registerApp(V410 as any);
+      ql.registerApp(pair as any);
+      return classifyAccessUpgradeAdjustments(readAccessAdjustmentRows(ql.registry as any), {
+        previous: () => appAccessSideOf(V410), current: () => appAccessSideOf(to),
+      }).filter((f) => f.unchanged).map((f) => ({ type: f.type, name: f.name, cell: f.cell!, basedOn: '4.1.0' }));
+    };
+    const run = async (pair: Record<string, unknown>, version: Record<string, unknown>, record?: AccessUpgradeRecordReader, posture: 'single' | 'walled' = 'single', ledger: Row[] = []) => {
+      const ql = new ObjectQL();
+      (ql.registry as { logLevel?: string }).logLevel = 'silent';
+      ql.registerApp(version as any);
+      ql.registerApp(pair as any);
+      const catalog = ql.registry.listItems('permission').map((p: any): Entry => ({ type: 'permission', name: p.name, packageId: p._packageId, definition: p }));
+      const d = deployment({ catalog, ledger });
+      (d.engine as any).registry = ql.registry;
+      return boot(d, posture, record);
+    };
+    const door = (cells: Cell[]): AccessUpgradeRecordReader => ({
+      vendorAddedSets: () => [], unchangedAdjustments: (id) => (id === CRM ? cells : undefined),
+    });
+    const cellsOf = (r: Awaited<ReturnType<typeof boot>>) =>
+      ((r.messaging.emit.mock.calls[0]?.[0].payload.findings as any)?.adjustments as AccessAdjustmentFinding[] | undefined)?.map((f) => `${f.name} ${f.cell}`);
+    const listed = (r: Awaited<ReturnType<typeof boot>>) => (r.messaging.emit.mock.calls[0]?.[0] as any)?.keyedText.params.findings.list as unknown[];
+    const logged = (r: Awaited<ReturnType<typeof boot>>) =>
+      [...r.log.error.mock.calls, ...r.log.info.mock.calls].flatMap((call) => (call.at(-1) as any)?.adjustments?.items ?? []);
+
+    it('an upgrade that changes one of four adjusted cells: one line, in the payload too; the log still lists all four', async () => {
+      const pair = pairOn(ALL_410);
+      const cells = recordOfUpgrade(pair, V420);
+      expect(cells).toHaveLength(3);
+      const r = await run(pair, V420, door(cells));
+      expect(r.report.adjustments).toHaveLength(4);
+      expect(cellsOf(r)).toEqual(['crm_quote_user objects.crm_account.allowRead']);
+      expect(listed(r)).toHaveLength(1);
+      // The rest of the notice is read from the same findings: nothing on the one left asks for action.
+      expect((r.messaging.emit.mock.calls[0][0] as any).keyedText.bodyKey).toBe('messages.securityAccessUpgradeAdjustmentNoticeBodyNoAction');
+      expect(logged(r)).toHaveLength(4);
+    });
+
+    it('the digest is of what is told: an adjustment nothing is owed on does not move it', async () => {
+      const pair = pairOn(ALL_410);
+      const first = await run(pair, V420, door(recordOfUpgrade(pair, V420)));
+      const fewer = { ...pair, objectExtensions: [] };
+      const second = await run(fewer, V420, door(recordOfUpgrade(fewer, V420)));
+      expect(second.report.adjustments).toHaveLength(3);
+      expect(first.messaging.emit.mock.calls[0][0].dedupKey).toBe(second.messaging.emit.mock.calls[0][0].dedupKey);
+    });
+
+    for (const posture of ['single', 'walled'] as const) {
+      it(`${posture}: an upgrade that changes none of them tells nobody`, async () => {
+        const same = { ...V410, version: '4.1.1' };
+        const pair = pairOn(ALL_410);
+        const r = await run(pair, same, door(recordOfUpgrade(pair, same)), posture);
+        expect(r.report.adjustments).toHaveLength(4);
+        expect(r.delivery).toEqual({ outcome: 'clean', recipients: [] });
+        expect(r.messaging.emit).not.toHaveBeenCalled();
+        expect(r.log.error.mock.calls.some(([m]) => String(m).startsWith('[security] platform operator:'))).toBe(false);
+      });
+    }
+
+    it('a row kept on the upgraded version is no longer told, and with it gone nothing is', async () => {
+      const cells = recordOfUpgrade(pairOn(ALL_410), V420);
+      const r = await run(pairOn({ ...ALL_410, quote: '4.2.0' }), V420, door(cells));
+      expect(r.delivery.outcome).toBe('clean');
+    });
+
+    it('a finding of another kind is told beside them as before', async () => {
+      const same = { ...V410, version: '4.1.1' };
+      const pair = pairOn(ALL_410);
+      const r = await run(pair, same, door(recordOfUpgrade(pair, same)), 'single', [switchedOff('permission', 'crm_gone', CRM)]);
+      expect(cellsOf(r)).toEqual([]);
+      expect((r.messaging.emit.mock.calls[0][0].payload.findings as any).orphans).toHaveLength(1);
+      // The re-enablement, and no adjustment line.
+      expect(listed(r)).toHaveLength(1);
+    });
+
+    it('CONTROL: what is not known to be settled is told — no record, an older door, a row without basedOn, a record of an earlier row', async () => {
+      const all = pairOn(ALL_410);
+      expect(cellsOf(await run(all, V420))).toHaveLength(4);
+      expect(cellsOf(await run(all, V420, { vendorAddedSets: () => [] }))).toHaveLength(4);
+      const cells = recordOfUpgrade(all, V420);
+      expect(cellsOf(await run(pairOn({}), V420, door(cells)))).toHaveLength(4);
+      expect(cellsOf(await run(all, V420, door(cells.map((c) => ({ ...c, basedOn: '4.0.0' })))))).toHaveLength(4);
+    });
+
+    it('CONTROL: a tightening the upgrade left behind is told, whatever else is settled', async () => {
+      const renamed = { ...V410, version: '4.2.0', positions: [{ name: 'crm_rep', label: 'Rep', renamedFrom: ['crm_sales_rep'], permissionSets: ['crm_sales_user'] }] };
+      const pair = { ...pairOn(ALL_410), positionExtensions: [{ extend: 'crm_sales_rep', removeSets: ['crm_quote_user'], basedOn: '4.1.0' }] };
+      const r = await run(pair, renamed, door(recordOfUpgrade(pair, renamed)));
+      const told = (r.messaging.emit.mock.calls[0][0].payload.findings as any).adjustments as AccessAdjustmentFinding[];
+      expect(told.map((f) => [f.class, f.name])).toEqual([['orphan_tightening_lost', 'crm_sales_rep']]);
+    });
+
+    // Saving one cell of a set stamps the whole row, the cells the app renamed away included.
+    it('a tightening lost on a row written on the installed version is still told, under the upgrade\'s wording', async () => {
+      const orphanOn = (sales: string) => ({
+        ...pairOn({ ...ALL_410, sales }),
+        permissionExtensions: [{
+          extend: 'crm_sales_user', package: CRM, basedOn: sales,
+          objects: { crm_account: { allowExport: true } }, fields: { 'crm_account.phone': { readable: false } },
+        }],
+      });
+      const upgraded = await run(orphanOn('4.2.0'), V420, door(recordOfUpgrade(pairOn(ALL_410), V420)));
+      expect(cellsOf(upgraded)).toEqual(['crm_sales_user fields.crm_account.phone.readable']);
+
+      // Every row on the installed version: still told, and as the upgrade's.
+      const alone = { ...orphanOn('4.2.0'), objectExtensions: [], positionExtensions: [] };
+      const r = await run(alone, V420, door([]));
+      const sent = r.messaging.emit.mock.calls[0][0] as any;
+      expect(cellsOf(r)).toContain('crm_sales_user fields.crm_account.phone.readable');
+      expect(sent.keyedText.titleKey).toBe('messages.securityAccessUpgradeNoticeTitle');
+      expect(sent.keyedText.bodyKey).toBe('messages.securityAccessUpgradeAdjustmentNoticeBody');
+    });
+
+    it('a supplemental set of the customer\'s own package is named by its label', async () => {
+      const r = await run(pairOn(ALL_410), V420);
+      expect(r.report.adjustmentLabels?.permission_extension?.[EXTRA]).toBe('Sales rep · supplemental');
+      const body = String(r.messaging.emit.mock.calls[0][0].payload.body);
+      expect(body).toContain('permission set “Sales rep · supplemental”');
+      expect(body).not.toContain(EXTRA);
     });
   });
 });

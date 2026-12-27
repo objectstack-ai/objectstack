@@ -64,6 +64,10 @@ export const ITEM_MEMO_PORTS: {
     getObjectItem: { kinds: ['stamp'], by: 'the protocol readings (readServedAnswerStamp)' },
     serviceProbe: { kinds: ['witness'], by: 'no counter (the app and dashboard gates): each probed service name is asked again on a hit' },
     navPruneLogged: { kinds: ['not-read'], by: 'a log de-duplication set' },
+    navDatasetReads: {
+        kinds: ['key', 'stamp'],
+        by: 'the app gate\'s dataset arm: the caller (key), the protocol readings, and the security service with the engine write epoch (readings); a host\'s own analytics admission hook is asked about the caller, and whatever else it reads stands for the age cap at most',
+    },
     isItemOfDisabledPackage: { kinds: ['not-read'], by: 'read by the layered chain only; a layered read declines' },
     packagelessLayeredReadRefusal: { kinds: ['not-read'], by: 'read by the layered chain only; a layered read declines' },
     translateEnvelope: { kinds: ['stamp'], by: 'the uncached arm\'s translation: the i18n service identity and its revision, and the protocol readings' },

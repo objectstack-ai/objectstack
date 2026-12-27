@@ -96,7 +96,7 @@ describe('multi-tenancy boot guard (#3724)', () => {
 
     // OS_TENANCY_POSTURE (ADR-0105 D1) supersedes the boolean — BOTH walled
     // postures need an organization wall this driver cannot draw.
-    it.each(['isolated', 'group', 'multi'])(
+    it.each(['isolated', 'multi'])(
       'throws for the `%s` posture even with OS_MULTI_ORG_ENABLED unset',
       (posture) => {
         process.env.OS_TENANCY_POSTURE = posture;

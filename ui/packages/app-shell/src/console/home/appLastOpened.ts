@@ -19,6 +19,7 @@
  * @module
  */
 import { matchAppBySegment } from '../../utils/index.js';
+import { appIdentityKey } from '../../utils/appRoute.js';
 import type { RecentItem } from '../../hooks/useRecentItems.js';
 
 /**
@@ -49,8 +50,11 @@ export function appSegmentOf(href: string): string | undefined {
 }
 
 /**
- * Each app's last-opened time, by app `name`: the `visitedAt` of the newest
- * recent entry opened inside it. Apps with no such entry are not in the map.
+ * Each app's last-opened time, by its key among `apps` (`appIdentityKey`: its
+ * name, or its address where another app shares that name): the `visitedAt` of
+ * the newest recent entry opened inside it. Apps with no such entry are not in
+ * the map. `apps` is every app the router resolves against, so an entry counts
+ * for the app its address opens.
  */
 export function lastOpenedByApp(
   // The app list exactly as the router's resolver takes it — no second app shape.
@@ -66,8 +70,9 @@ export function lastOpenedByApp(
     if (Number.isNaN(ms)) continue;
     const app = matchAppBySegment(apps, segment);
     if (!app || typeof app.name !== 'string') continue;
-    const known = opened.get(app.name);
-    if (!known || ms > known.ms) opened.set(app.name, { iso: item.visitedAt, ms });
+    const key = appIdentityKey(apps, app) ?? app.name;
+    const known = opened.get(key);
+    if (!known || ms > known.ms) opened.set(key, { iso: item.visitedAt, ms });
   }
-  return new Map([...opened].map(([name, { iso }]) => [name, iso]));
+  return new Map([...opened].map(([key, { iso }]) => [key, iso]));
 }

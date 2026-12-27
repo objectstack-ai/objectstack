@@ -15,6 +15,9 @@ import { useObjectTranslation } from '@object-ui/react';
  * without an I18nProvider on the React tree.
  */
 export const GANTT_DEFAULT_TRANSLATIONS: Record<string, string> = {
+  'gantt.loading': 'Loading Gantt chart…',
+  // The load-failure sentence the calendar and the map draw too.
+  'calendar.loadError': 'Error: {{message}}',
   'gantt.column.taskName': 'Task Name',
   'gantt.column.start': 'Start',
   'gantt.column.end': 'End',
@@ -122,6 +125,9 @@ export const GANTT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // provider-less fallback and say exactly what the `en` pack says.
   'list.loadErrorForbiddenTitle': 'You don’t have access',
   'list.loadErrorForbiddenMessage': 'You don’t have permission to view these records. Contact your administrator if you think you should have access.',
+  // An undated row's label (objectstack#43597): the timeline's own word for it,
+  // which every locale pack already carries.
+  'timeline.bucket.noDate': 'No date',
   // The reason a write the field hand lock refuses carries (objectstack#37448),
   // the grid's own sentence for a read-only cell.
   'grid.readOnlyReason.readonly': 'This field is read-only.',
@@ -191,6 +197,7 @@ export function useGanttTranslation() {
     if (typeof hostValue === 'string' && hostValue !== key) return hostValue;
     return fallback(key, options);
   };
-  return { t, language };
+  // The way the page reads, `'ltr'` with no provider.
+  return { t, language, direction: result.direction };
 }
 

@@ -43,6 +43,10 @@ import { toast } from 'sonner';
 // The draft preview bar's publish reaches `import('@objectstack/lint')`: paid at
 // collection, never inside a clocked case (`pnpm check:test-source-alias`).
 import '@objectstack/lint';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), {
@@ -191,7 +195,7 @@ beforeEach(() => {
   // objectstack#35624 — the create asks the package list where the app saves
   // its views; the routed app `demo` is a writable package here.
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) =>
-    String(input) === '/api/v1/packages'
+    String(input) === '/api/v1/packages/summary'
       ? json({ success: true, data: { packages: [{ manifest: { id: 'demo', name: 'Demo' }, writable: true }] } }, 200)
       : json({}, 404)));
 });

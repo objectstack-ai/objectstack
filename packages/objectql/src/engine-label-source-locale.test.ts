@@ -105,7 +105,11 @@ const ZH_WORDS = ['客户', '名称', '商机', '金额', '阶段', '草稿', '�
  * locale, then the declared fallback, then echoes the key; the getters report
  * the declaration as `os serve` hands it over.
  */
-function servedI18n(declared: { defaultLocale: string; fallbackLocale?: string; sourceLocale?: string }) {
+function servedI18n(declared: {
+  defaultLocale: string; fallbackLocale?: string; sourceLocale?: string;
+  /** [#43800] What each package declared; omitted, the provider cannot say. */
+  packages?: Record<string, string>;
+}) {
   const bundles: Record<string, Record<string, unknown>> = { 'zh-CN': ZH_CN };
   const fallback = declared.fallbackLocale ?? declared.defaultLocale;
   const read = (data: unknown, key: string): string | undefined => {
@@ -124,6 +128,7 @@ function servedI18n(declared: { defaultLocale: string; fallbackLocale?: string; 
     getDefaultLocale: () => declared.defaultLocale,
     getFallbackLocale: () => fallback,
     getSourceLocale: () => declared.sourceLocale,
+    ...(declared.packages ? { getPackageSourceLocale: (id: string) => declared.packages?.[id] } : {}),
   };
 }
 
@@ -165,11 +170,11 @@ function makeStubDriver() {
   return driver;
 }
 
-async function makeEngine(i18n: ReturnType<typeof servedI18n>) {
+async function makeEngine(i18n: ReturnType<typeof servedI18n>, packageId?: string) {
   const engine = new ObjectQL();
   engine.registerDriver(makeStubDriver(), true);
   await engine.init();
-  for (const o of [account, deal, task]) engine.registry.registerObject(o as any);
+  for (const o of [account, deal, task]) engine.registry.registerObject(o as any, ...(packageId ? [packageId] : []));
   engine.setI18nService(i18n);
   return engine;
 }
@@ -264,5 +269,37 @@ describe('an authored rule message in the declared sourceLocale reads as authore
     const err = await refusal({ defaultLocale: 'zh-CN' }, 'en');
     expect(err.code).toBe('VALIDATION_FAILED');
     expect(err.fields[0]).toMatchObject({ field: 'due', code: 'rule_violation', message: '任务必须设置截止日期。' });
+  });
+});
+
+/**
+ * [#43800] The objects are a package's, and the package declared no source
+ * language: a refusal names them as authored unless the reader's own language
+ * is translated, whatever the deployment falls back to. The owner is asked of
+ * the registry by name, so the objects are registered under their package.
+ */
+describe('objects of a package that declares no source language', () => {
+  const OWNER = 'com.example.deals';
+  const undeclared = () => makeEngine(servedI18n({ defaultLocale: 'zh-CN', packages: {} }), OWNER);
+
+  it('a refusal in a language without translations names field, option and object as authored', async () => {
+    const { field, option, object } = await refusalsIn(await undeclared(), 'en');
+    expect(field.fields[0].label).toBe('Amount');
+    expect(option.fields[0].message).toBe('Invalid transition for Stage: Won → Draft');
+    for (const label of ['Account', 'Deal', 'Owning Account']) expect(object.message).toContain(label);
+    for (const word of ZH_WORDS) expect(object.message).not.toContain(word);
+  });
+
+  it('a reader whose own language is translated reads the translation', async () => {
+    const { field, object } = await refusalsIn(await undeclared(), 'zh-CN');
+    expect(field.fields[0].label).toBe('金额');
+    for (const word of ['客户', '商机', '所属客户']) expect(object.message).toContain(word);
+  });
+
+  it('CONTROL: the same objects of a package that declares one walk to the fallback, as before', async () => {
+    const engine = await makeEngine(servedI18n({ defaultLocale: 'zh-CN', packages: { [OWNER]: 'zh-CN' } }), OWNER);
+    const { field, object } = await refusalsIn(engine, 'en');
+    expect(field.fields[0].label).toBe('金额');
+    for (const word of ['客户', '商机', '所属客户']) expect(object.message).toContain(word);
   });
 });

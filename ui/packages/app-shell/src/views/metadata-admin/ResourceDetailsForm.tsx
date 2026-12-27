@@ -33,6 +33,7 @@ import {
   type SchemaFormProps,
 } from './SchemaForm.js';
 import { issuePathHead, issuesUnderPrefix, useIssuePrefixRegister } from './issuePath.js';
+import { writeViewBody } from './view-schema.js';
 
 type JsonSchema = Record<string, any>;
 
@@ -42,6 +43,13 @@ export interface DetailsBodyBinding {
   key: string;
   /** Envelope keys the Details form edits on the item itself, never in the body. */
   envelopeFields: readonly string[];
+  /**
+   * The body is a view's: the settings of each view type sit under a key of
+   * their own, and a body write keeps the half-filled ones of a type the view
+   * left out of it, by the rule the view inspector writes with
+   * (`writeViewBody`). The two edit one draft, so they must share it.
+   */
+  viewBody?: true;
 }
 
 /** The face the Details form is drawn over: its schema and its value. */
@@ -124,7 +132,7 @@ export function writeDetailsBodyFace(
     if (next[k] === undefined) delete out[k];
     else out[k] = next[k];
   }
-  out[binding.key] = nextBody;
+  out[binding.key] = binding.viewBody ? writeViewBody(body, nextBody) : nextBody;
   return out;
 }
 

@@ -163,7 +163,8 @@ const SURVIVING = [
  * blank splash screen in ten locales on exactly the server-down boot the screen
  * exists to explain. Pinned by name so the next sweep round cannot repeat it.
  *
- * The list is what LoadingScreen still reads. objectui#12187 retired the boot
+ * The list is what LoadingScreen still reads, the `console.error` sentences
+ * through `bootFailureText()` (`providers/bootConnection.ts`). objectui#12187 retired the boot
  * screen's step list and its hint line, and with them
  * `console.loadingSteps.{connecting,loadingConfig,preparingWorkspace}` and
  * `console.loadingHint`: those left every pack because their reader went, not
@@ -172,7 +173,12 @@ const SURVIVING = [
 const BLIND_SPOT_LIVE = [
   'console.error.connectionFailed',
   'console.error.checkServer',
+  'console.error.notAnswering',
+  'console.error.notAnsweringStatus',
+  'console.error.refusedStatus',
+  'console.error.unreadable',
   'console.initializing',
+  'console.wakingEnvironment',
   'console.actions.retry',
   'console.actions.retrying',
 ] as const;

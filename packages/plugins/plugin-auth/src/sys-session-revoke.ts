@@ -28,11 +28,12 @@
  *  2. **A platform administrator, on another user's session** — admitted by
  *     the ADR-0068 D2 judge every ObjectStack `/admin/*` mount uses
  *     (`judgePlatformAdmin`, held sessions refused per ADR-0069 D3), then the
- *     session is tombstoned in place exactly as the platform's other
- *     server-side revocations write it (`membership-ended-session.ts`,
- *     `forced-reset-revocation.ts`): `expires_at` a second in the past plus
- *     `revoked_at` / `revoke_reason`. The reason is `admin`, the value the
- *     interactive-revoke ledger already records for an administrator's revoke
+ *     session is ended through better-auth's own `internalAdapter`, in the
+ *     endpoint scope of `/admin/revoke-user-session` (`vendor-endpoint-scope.ts`),
+ *     so the session-delete hooks run as they do on the owner lane and the
+ *     adapter tombstones the row (`session-tombstone.ts`): `expires_at` a second
+ *     in the past plus `revoked_at` / `revoke_reason`. The reason is `admin`, the
+ *     value the interactive-revoke ledger records for that path
  *     ({@link ADMIN_SESSION_REVOKE_REASON}). better-auth's session read then
  *     answers `null` for that token, so its next request is unauthenticated.
  *     The vendor's own `/admin/revoke-user-session` is not the delegate: it
@@ -67,7 +68,6 @@
  *    and body as it sent them.
  */
 
-import { SystemObjectName } from '@objectstack/spec/system';
 import type { AuthSessionApi } from '@objectstack/spec/contracts';
 import { inProcessSessionReadInput } from '@objectstack/types';
 import { carryForwardedClientAddress } from './client-address-forwarding.js';
@@ -79,6 +79,7 @@ import {
 } from './platform-admin-gate.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { INTERACTIVE_REVOKE_REASON } from './session-tombstone.js';
+import { runInVendorEndpointScope } from './vendor-endpoint-scope.js';
 
 /** The route, relative to the auth base path. */
 export const SYS_SESSION_REVOKE_PATH = '/sys-session/revoke';
@@ -96,12 +97,15 @@ export const SYS_SESSION_REVOKE_NOT_FOUND_CODE = 'RESOURCE_NOT_FOUND';
  */
 export const SYS_SESSION_REVOKE_NOT_FOUND_MESSAGE = 'No session you may revoke matches the supplied id.';
 
+/** The better-auth endpoint the administrator lane ends a session as. */
+const ADMIN_SESSION_REVOKE_PATH = '/admin/revoke-user-session';
+
 /**
  * The `revoke_reason` the administrator lane records: the interactive-revoke
  * ledger's own value for an administrator's revoke, read rather than retyped
  * so the two cannot drift.
  */
-export const ADMIN_SESSION_REVOKE_REASON: string = INTERACTIVE_REVOKE_REASON['/admin/revoke-user-session'];
+export const ADMIN_SESSION_REVOKE_REASON: string = INTERACTIVE_REVOKE_REASON[ADMIN_SESSION_REVOKE_PATH];
 
 /** What the in-process session read answers, as `AuthSessionApi` declares it. */
 type SessionRead = Awaited<ReturnType<NonNullable<AuthSessionApi['getSession']>>>;
@@ -125,8 +129,8 @@ export interface SysSessionRevokeDeps {
   readCallerSession(headers: Headers): Promise<SessionRead | null>;
   /** The live (unrevoked) session `sessionId` names, read server-side, or `null`. */
   findLiveSession(sessionId: string): Promise<LiveSessionRow | null>;
-  /** Tombstone the session in place with `reason`; `false` when no row was written. */
-  tombstoneSession(sessionId: string, reason: string): Promise<boolean>;
+  /** End the session as an administrator's revoke ends it; throws when it could not. */
+  endSessionAsAdministrator(target: LiveSessionRow): Promise<void>;
   /** better-auth's universal handler alone — `AuthManager.handleVendorRequest`. */
   handle(request: Request): Promise<Response>;
   /** The auth route base, e.g. `/api/v1/auth`. */
@@ -137,15 +141,12 @@ export interface SysSessionRevokeDeps {
 export interface SysSessionRevokeManager {
   getApi(): Promise<unknown>;
   getAuthContext(): Promise<unknown>;
-  getDataEngine(): unknown;
   /**
    * The vendor entry (`AuthManager.handleVendorRequest`), never `handleRequest`:
    * that one answers through the route table this route is mounted on.
    */
   handleVendorRequest(request: Request): Promise<Response>;
 }
-
-const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
 const notFound = (): SysSessionRevokeResult => ({
   status: 404,
@@ -168,8 +169,7 @@ const revoked = (sessionId: string): SysSessionRevokeResult => ({
 /**
  * The real seams: the session read every mount here makes, better-auth's own
  * storage adapter for the lookup (which hides tombstoned rows and re-attaches
- * the `internal` token server-side), and the raw engine for the tombstone
- * write, under a system context as the platform's other revocations write it.
+ * the `internal` token server-side), and its `internalAdapter` for the ending.
  */
 export function sysSessionRevokeDepsFor(manager: SysSessionRevokeManager, basePath: string): SysSessionRevokeDeps {
   return {
@@ -188,25 +188,11 @@ export function sysSessionRevokeDepsFor(manager: SysSessionRevokeManager, basePa
       if (!row?.id || row.userId == null || typeof row.token !== 'string' || row.token.length === 0) return null;
       return { id: String(row.id), userId: String(row.userId), token: row.token };
     },
-    async tombstoneSession(sessionId, reason) {
-      const engine = manager.getDataEngine() as {
-        update(object: string, doc: Record<string, unknown>, opts?: unknown): Promise<unknown>;
-      } | undefined;
-      if (!engine) throw new Error('The data engine is not available, so the session could not be revoked.');
-      const now = Date.now();
-      const written = await engine.update(
-        SystemObjectName.SESSION,
-        {
-          id: sessionId,
-          // A second in the past, matching `enforceSessionControls`, so every
-          // `expiresAt < now` liveness check is strictly true.
-          expires_at: new Date(now - 1000),
-          revoked_at: new Date(now),
-          revoke_reason: reason,
-        },
-        { context: SYSTEM_CTX },
-      );
-      return written != null && written !== 0;
+    async endSessionAsAdministrator(target) {
+      const ctx = (await manager.getAuthContext()) as {
+        internalAdapter: { deleteSession(token: string): Promise<unknown> };
+      };
+      await runInVendorEndpointScope(ctx, ADMIN_SESSION_REVOKE_PATH, () => ctx.internalAdapter.deleteSession(target.token));
     },
     handle: (request) => manager.handleVendorRequest(request),
     basePath,
@@ -285,6 +271,6 @@ export async function runSysSessionRevoke(
   const verdict = judgePlatformAdmin(session);
   if (!verdict.ok) return { status: verdict.refusal.status, body: verdict.refusal.body };
 
-  if (!(await deps.tombstoneSession(target.id, ADMIN_SESSION_REVOKE_REASON))) return notFound();
+  await deps.endSessionAsAdministrator(target);
   return revoked(target.id);
 }

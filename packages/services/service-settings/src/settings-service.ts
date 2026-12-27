@@ -20,7 +20,7 @@ import {
   mapMissSentence,
 } from './map-shape.js';
 import type { IPubSub } from '@objectstack/spec/contracts';
-import { assertWriteServed } from './cloud-managed-settings.js';
+import { assertWriteServed, rowsInForce } from './cloud-managed-settings.js';
 import {
   SETTINGS_CHANGE_CLUSTER_CHANNEL,
   type ClusterSettingsChangePayload,
@@ -795,8 +795,13 @@ function firstFormatMiss(type: string, value: unknown): FormatMiss | null {
     type,
     code: declared.code,
     expected: declared.expected,
-    shape: `a string of ${value.length} character${value.length === 1 ? '' : 's'}`,
+    shape: stringShape(value),
   };
+}
+
+/** What a line may say of a text value it does not print: its length, never its content. */
+function stringShape(value: string): string {
+  return `a string of ${value.length} character${value.length === 1 ? '' : 's'}`;
 }
 
 /** A `json` value that is not a JSON object or array — see {@link jsonShapeMiss}. */
@@ -839,7 +844,7 @@ function jsonShapeMiss(type: string, value: unknown): JsonShapeMiss | null {
     return { shape: 'a non-plain object' };
   }
   if (typeof value === 'string') {
-    return { shape: `a string of ${value.length} character${value.length === 1 ? '' : 's'}` };
+    return { shape: stringShape(value) };
   }
   return { shape: `a ${typeof value}` };
 }
@@ -874,13 +879,16 @@ function mapMissConstraint(miss: MapShapeMiss, allowedKeys: string[]): Record<st
 
 /** A rejected override's map value, described for the log line without its content. */
 function describedMapValue(value: unknown): string {
-  if (typeof value === 'string') return `a string of ${value.length} character${value.length === 1 ? '' : 's'}`;
+  if (typeof value === 'string') return stringShape(value);
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     const n = Object.keys(value).length;
     return `an object of ${n} entr${n === 1 ? 'y' : 'ies'}`;
   }
   return Array.isArray(value) ? 'an array' : `a ${typeof value}`;
 }
+
+/** The specifier types whose value is a number. */
+const NUMERIC_TYPES: ReadonlySet<string> = new Set(['number', 'slider']);
 
 /** The declared `type` of one specifier key, or `''` when the manifest declares no such key. */
 function declaredTypeOf(manifest: SettingsManifest, key: string): string {
@@ -955,6 +963,21 @@ interface RegisteredManifest {
   maps: Map<string, { shape: DeclaredMapShape; declaredKeys: string[] }>;
 }
 
+type BindArguments = Parameters<SettingsService['bindEngine']>;
+
+let bindReads: (service: SettingsService, ...bind: BindArguments) => void;
+
+/**
+ * Let `service` read through `engine`, and go on refusing writes until
+ * `bindEngine` is called: what `SettingsServicePlugin` does in its `start()`.
+ * A plugin that starts later then reads the stored settings, and a write still
+ * waits until the server is ready. Internal to this package: not on the entry
+ * point, and nothing but the plugin has two steps to take.
+ */
+export function bindSettingsReads(service: SettingsService, ...bind: BindArguments): void {
+  bindReads(service, ...bind);
+}
+
 /**
  * Concrete SettingsService. See `src/settings-service.types.ts` for
  * the supporting types and `README.md` for the high-level contract.
@@ -1002,8 +1025,8 @@ export class SettingsService {
   private readonly memory: SettingsRow[] = [];
   /**
    * True while a `bindEngine` call is DECLARED-but-not-yet-arrived — the
-   * pre-bind window. See `SettingsServiceOptions.engineBindPending` for why it
-   * is opt-in, and {@link SettingsEngineNotBoundError} for what the window did
+   * window in which a write is refused, whether or not reads are served yet. See
+   * `SettingsServiceOptions.engineBindPending` for why it is opt-in, and {@link SettingsEngineNotBoundError} for what the window did
    * before this flag existed.
    */
   private engineBindPending: boolean;
@@ -1099,10 +1122,18 @@ export class SettingsService {
       organization?: SettingsOrganizationSource;
     },
   ): void {
-    this.engine = engine;
-    // The window is over: `upsertRow` now takes its engine branch, so the
-    // pre-bind write guard has nothing left to protect.
+    // The window is over, for writes too.
     this.engineBindPending = false;
+    this.adoptEngine(engine, audit, extras);
+  }
+
+  static {
+    bindReads = (service, ...bind) => service.adoptEngine(...bind);
+  }
+
+  /** The body of {@link bindEngine}, which leaves the write window as it is. */
+  private adoptEngine(...[engine, audit, extras]: BindArguments): void {
+    this.engine = engine;
     if (audit) this.audit = audit;
     if (extras?.secretStore) this.secretStore = extras.secretStore;
     if (extras?.auditWriter) this.auditWriter = extras.auditWriter;
@@ -1152,11 +1183,12 @@ export class SettingsService {
   }
 
   /**
-   * Refuse a write issued inside the pre-bind window.
+   * Refuse a write issued before {@link bindEngine} opened writes. An engine
+   * that serves reads only ({@link bindSettingsReads}) does not open them.
    *
    * Placed at the top of the write door, BEFORE the manifest lookup and the
    * capability gate, because it is a precondition of the SERVICE rather
-   * than a verdict on the request: in the window there is no durable store for
+   * than a verdict on the request: in the window the service takes no write for
    * any namespace, any key, or any caller, and answering with a
    * request-specific error first would describe the wrong problem. There is no
    * information-disclosure cost to that ordering here — the window closes at
@@ -1169,13 +1201,14 @@ export class SettingsService {
    * in the window and after it.
    */
   private assertEngineBound(namespace: string, keys: string[]): void {
-    if (!this.engineBindPending || this.engine) return;
+    if (!this.engineBindPending) return;
     throw new SettingsEngineNotBoundError(namespace, keys);
   }
 
   /**
-   * Report a READ issued inside the pre-bind window (#10250) — the read half of
-   * the same window {@link assertEngineBound} refuses writes in.
+   * Report a READ issued before an engine is bound (#10250). That window is the
+   * first part of the one {@link assertEngineBound} refuses writes in: it ends in
+   * the settings plugin's `start()` ({@link bindSettingsReads}).
    *
    * ## Why this reports instead of refusing
    *
@@ -1682,8 +1715,13 @@ export class SettingsService {
     const envRaw = this.env[envName];
     if (typeof envRaw !== 'string') return null;
 
-    // The type the key's default has (ADR-0007 rung 4, see `defaultOf`).
-    const value = coerceEnvValue(envRaw, this.defaultOf(reg, key));
+    // The type the key's default has (ADR-0007 rung 4, see `defaultOf`). A
+    // number row that declares no default is still a number: without the type
+    // it declares, its variable would be served as text.
+    const value = coerceEnvValue(
+      envRaw,
+      this.defaultOf(reg, key) ?? (NUMERIC_TYPES.has(declaredTypeOf(reg.manifest, key)) ? 0 : undefined),
+    );
 
     // Families are judged in the SAME order `validatePatch` judges them —
     // options (when no domain is declared) → pattern → valueDomain → bounds —
@@ -1729,7 +1767,8 @@ export class SettingsService {
     // there: after the option table, before the domain membership and the
     // value window. A key with no compilable pattern has nothing to enforce
     // ({@link declaredPattern} — the write gate's invalid-RegExp tolerance,
-    // shared by construction).
+    // shared by construction). The line gives the value's length, never the
+    // value: a pattern may be there to keep a credential out of the key.
     const pattern = reg.patterns.get(key);
     if (pattern) {
       const miss = firstPatternMiss(pattern, value);
@@ -1738,6 +1777,7 @@ export class SettingsService {
           what: 'does not match the declared pattern for',
           detail: `Allowed values: strings matching /${pattern.source}/.`,
           fix: 'a value matching the declared pattern',
+          shape: stringShape(miss.value),
         });
         return null;
       }
@@ -1879,8 +1919,8 @@ export class SettingsService {
      * consequence/fix prose instead of growing a second reporter beside them.
      *
      * `shape`, when given, replaces the value in the line for EVERY key, not
-     * only an encrypted one: the format family (#24882) reports what the value
-     * looks like (its length) and never the value itself.
+     * only an encrypted one: the pattern and format (#24882) families report
+     * what the value looks like (its length) and never the value itself.
      */
     rejection: { what: string; detail: string; fix: string; shape?: string },
   ): void {
@@ -3387,8 +3427,7 @@ export class SettingsService {
     // value passes, so no new history row can name such a key on a hosted
     // process. The census and the reason are in `cloud-managed-settings.ts`.
     assertWriteServed(namespace, Object.keys(patch));
-    // The pre-bind window: refuse rather than resolve against a store nothing
-    // will ever read. See `assertEngineBound`.
+    // Writes are not open yet: refuse. See `assertEngineBound`.
     this.assertEngineBound(namespace, Object.keys(patch));
     const reg = this.registry.get(namespace);
     if (!reg) throw new UnknownNamespaceError(namespace);
@@ -4000,7 +4039,14 @@ export class SettingsService {
       // so a script, a migration or AI-authored bootstrap code could write
       // `provider: 'sendgrid'` into a namespace that has no such provider and
       // the write would succeed silently, leaving each consumer to improvise.
-      if (!empty && OPTION_BEARING_TYPES.has(type) && !domain) {
+      //
+      // A blank STRING is judged here as it is under a value domain below: it
+      // is a value the table does not offer (unless the table offers it), and
+      // left unjudged it was stored as the effective override, so
+      // `audience_posture: ''` answered 200 while any other unknown value was
+      // refused. The clear is `null`, which is what the console sends.
+      const blankChoice = typeof value === 'string' && empty;
+      if ((!empty || blankChoice) && OPTION_BEARING_TYPES.has(type) && !domain) {
         // The table a registered option source serves, else the declared one
         // (see `optionTableOf`).
         const { allowed, sourced, judge } = this.optionTableOf(namespace, key, declaredOptionValues(spec.options));
@@ -4022,7 +4068,9 @@ export class SettingsService {
             // any specifier — so never echo the rejected value for a key whose
             // contents are held encrypted, in a message that lands in logs.
             const secret = reg.encryptedKeys.has(key);
-            const got = secret ? '' : ` Received '${String(offending)}'.`;
+            const got = blankChoice
+              ? ' Received a blank value; send null to clear the setting.'
+              : secret ? '' : ` Received '${String(offending)}'.`;
             errors.push({
               field: key,
               code: 'invalid_option',
@@ -4388,6 +4436,10 @@ export class SettingsService {
    * read. That is what keeps {@link getMany}'s grouped load at one
    * `sys_setting` read per grouping argument (#10826) with the rung's own read
    * added once, rather than once per group.
+   *
+   * On a cloud-managed process a row of a key the hosting platform manages is
+   * left out of every set ({@link rowsInForce}), so each resolution reads that
+   * key as if nothing were stored. The row itself stays.
    */
   private async loadRowSets(
     namespace: string,
@@ -4399,7 +4451,7 @@ export class SettingsService {
         this.loadGlobalRows(namespace),
         ...userIds.map((userId) => this.loadScopedRows(namespace, userId, reach)),
       ]);
-      return scopedSets.map((scoped) => [...globalRows, ...scoped]);
+      return scopedSets.map((scoped) => rowsInForce(namespace, [...globalRows, ...scoped]));
     }
     // The engine branch above was not taken. When a bind is DECLARED-but-pending
     // that is the pre-bind window, and this read is about to be answered from a
@@ -4415,12 +4467,12 @@ export class SettingsService {
     // reach is applied to the tenant and user rungs exactly as the engine
     // query applies it; a global row belongs to no organization.
     return userIds.map((userId) =>
-      this.memory.filter(
+      rowsInForce(namespace, this.memory.filter(
         (r) =>
           r.namespace === namespace &&
           (userId === null || r.user_id === userId || r.scope === 'tenant' || r.scope === 'global') &&
           (r.scope === 'global' || SettingsService.withinReach(r, reach)),
-      ),
+      )),
     );
   }
 

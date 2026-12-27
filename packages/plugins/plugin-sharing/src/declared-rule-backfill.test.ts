@@ -209,11 +209,14 @@ describe('declared-rule backfill: once per rule version, across every organizati
       // Counted, not timed: the reads of the rule's object and of its grants
       // each grow with pages of rows, and neither with the number of
       // organizations. Per page: the sweep, the fresh read of those records
-      // and the re-check of the ones written to (three reads at most).
+      // and the re-check of the ones written to (three reads at most). The
+      // pass wrote grants, so a second run of both halves confirms them: per
+      // page of grants the records under them, per page of records the sweep
+      // and the fresh read.
       expect(sweeps(finds).length).toBeGreaterThan(0);
-      expect(sweeps(finds).length).toBeLessThanOrEqual(3 * pages);
+      expect(sweeps(finds).length).toBeLessThanOrEqual((3 + 3) * pages);
       expect(finds.filter((f) => f.object === 'sys_record_share' && f.query.includes(RULE) && f.query.includes('"id"')).length)
-        .toBeLessThanOrEqual(3 * pages + 1);
+        .toBeLessThanOrEqual((3 * pages + 1) * 2);
       expect(await markers(ql)).toHaveLength(1);
     });
   }, 120_000);
@@ -240,7 +243,10 @@ describe('declared-rule backfill: once per rule version, across every organizati
 });
 
 describe('declared-rule backfill: one organization\'s failure stays in it', () => {
-  it('reconciles every other organization, records no version, and the next boot finishes the job', async () => {
+  it.each([
+    ['one pass over every organization', undefined],
+    ['a condition that names a day, so one pass per organization', 'record.assignee_id != null && record.title > "2000-01-01"'],
+  ])('reconciles every other organization, records no version, and the next boot finishes the job: %s', async (_pass, condition) => {
     const ORGANIZATIONS = 12;
     const FAILING = 3;
     const file = await seed(ORGANIZATIONS);
@@ -256,7 +262,7 @@ describe('declared-rule backfill: one organization\'s failure stays in it', () =
         }, { object: 'sys_record_share' });
       },
     } as Plugin;
-    await withBackfilledBoot(file, { extra: failInOneOrganization }, async ({ ql, sharing }) => {
+    await withBackfilledBoot(file, { condition, extra: failInOneOrganization }, async ({ ql, sharing }) => {
       expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [], failed: [RULE] });
       const organizations = new Set((await ruleGrants(ql)).map((g) => g.organization_id));
       for (let i = 0; i < ORGANIZATIONS; i++) {
@@ -266,7 +272,7 @@ describe('declared-rule backfill: one organization\'s failure stays in it', () =
       expect(await markers(ql)).toEqual([]);
     });
     // The fault is gone: the unrecorded version runs again and completes.
-    await withBackfilledBoot(file, {}, async ({ ql, sharing }) => {
+    await withBackfilledBoot(file, { condition }, async ({ ql, sharing }) => {
       expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [RULE] });
       expect(await ruleGrants(ql)).toHaveLength(ORGANIZATIONS * 2);
       expect(await markers(ql)).toHaveLength(1);
@@ -357,7 +363,7 @@ describe('declared-rule backfill: writes made while it runs', () => {
     let resume!: () => void;
     const gate = new Promise<void>((resolve) => { resume = resolve; });
     const onFind = async (object: string, query: string) => {
-      if (paused || object !== 'sys_record_share' || !query.includes(RULE) || !query.includes('"recipient_id"')) return;
+      if (paused || object !== 'sys_record_share' || !query.includes(RULE) || !query.includes('"record_id":{"$in"')) return;
       paused = true;
       await gate;
     };

@@ -99,7 +99,7 @@ export const VirtualGrid: React.FC<VirtualGridProps> = ({
                 ? 'text-center'
                 : column.align === 'right'
                 ? 'text-right'
-                : 'text-left'
+                : 'text-start'
             }`}
           >
             {column.header}
@@ -167,8 +167,8 @@ export const VirtualGrid: React.FC<VirtualGridProps> = ({
                         column.align === 'center'
                           ? 'text-center justify-center'
                           : column.align === 'right'
-                          ? 'text-right justify-end'
-                          : 'text-left justify-start'
+                          ? 'text-right justify-end rtl:justify-start'
+                          : 'text-start justify-start'
                       }`}
                     >
                       {cellContent}

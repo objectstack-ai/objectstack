@@ -571,6 +571,14 @@ describe('probe-first replacement, PostgreSQL arm (#26630)', () => {
         expect(comparablePostgresIndexKey('DROP INDEX x')).toBeUndefined();
     });
 
+    it('[#43198] a string literal is compared as it is written: its spaces, letters, quotes and casts are part of the key', () => {
+        const key = (literal: string) => comparablePostgresIndexKey(`CREATE UNIQUE INDEX x ON t (COALESCE(k,  ${literal}))`);
+        const literals = ["''", "' '", "'  '", "'a'", "'A'", `'"a"'`, "'a::text'", "'it''s'", "'its'", "'0'", "'1'"];
+        expect(new Set(literals.map(key)).size).toBe(literals.length);
+        expect(key("'a  b'")).toBe("unique (COALESCE(k, 'a  b'))");
+        expect(key("'a")).toBeUndefined();
+    });
+
     it('every other client — and a pg caller that names no table — keeps the dialect-blind order, statement for statement', async () => {
         const legacy = [
             `DROP INDEX IF EXISTS ${PROBE}`,
@@ -779,6 +787,27 @@ describe('probe-first replacement, MySQL arm (#41873)', () => {
         }
     });
 
+    it.each([
+        ["a space where the wanted one is empty", "''", "_utf8mb4\\' \\'"],
+        ['another letter case', "'A'", "_utf8mb4\\'a\\'"],
+        ['an introducer that is text', "'a_b'", "_utf8mb4\\'a\\'"],
+        ['a literal that holds an escape', "'a'", "_utf8mb4\\'a\\\\\\'\\'"],
+    ])('[#43198] a literal is part of the key: %s is replaced', async (_label, wanted, stored) => {
+        const custom = (indexName: string) => buildMysqlDigestUniqueIndexSql(indexName, 't', ['`a`', `COALESCE(\`k\`, ${wanted})`]);
+        const expression = STORED.replace("_utf8mb4\\'\\'", () => stored);
+        const db = mysqlDouble({ indexes: { [REAL]: [{ column_name: null, expression, non_unique: 0 }] } });
+        expect(await probeThenReplaceIndex(db.exec, { ...OPTS, buildSql: custom })).toEqual({ status: 'created' });
+        expect(db.seen).toContain(custom(REAL));
+    });
+
+    it('[#43198] the wanted literal in the stored spelling is left alone', async () => {
+        const custom = (indexName: string) => buildMysqlDigestUniqueIndexSql(indexName, 't', ['`a`', "COALESCE(`k`, 'No User_x')"]);
+        const expression = STORED.replace("_utf8mb4\\'\\'", "_utf8mb4\\'No User_x\\'");
+        const db = mysqlDouble({ indexes: { [REAL]: [{ column_name: null, expression, non_unique: 0 }] } });
+        expect(await probeThenReplaceIndex(db.exec, { ...OPTS, buildSql: custom })).toEqual({ status: 'created' });
+        expect(db.seen.filter(isDdl)).toEqual([]);
+    });
+
     it('a spelling the comparison does not know takes the probe, and the real index is still not rebuilt', async () => {
         const db = mysqlDouble({});
         const respelling: IndexExec = async (sql) => {
@@ -800,6 +829,8 @@ describe('probe-first replacement, MySQL arm (#41873)', () => {
             ['10.11.14-MariaDB-0ubuntu0.24.04.1', 'MariaDB (10.11.14-MariaDB'],
             ['8.0.12', 'MySQL 8.0.12'],
             ['5.7.44-log', 'MySQL 5.7.44-log'],
+            // [#43198] Named for what it is, never as an old MySQL.
+            ['8.0.11-TiDB-v7.5.0', 'the server is TiDB (8.0.11-TiDB-v7.5.0)'],
         ] as const) {
             const db = mysqlDouble({ indexes: { [REAL]: SHADOW_CARRIED }, version });
             const outcome = await probeThenReplaceIndex(db.exec, OPTS);

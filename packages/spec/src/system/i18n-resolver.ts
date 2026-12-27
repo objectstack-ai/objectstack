@@ -69,7 +69,10 @@
  * labels are authored in (`ResolveOptions.defaultLocale`: the deployment's
  * `sourceLocale`, else its `defaultLocale`) never walks the chain: the
  * authored label IS that locale's text (#15711, #33634), so it answers right
- * after the requested locale's own bundle. Helpers never throw — they always return at minimum the
+ * after the requested locale's own bundle. A request for the same base language
+ * in another script or region (`zh-TW` for `zh-CN`) walks only the chain's
+ * entries of that language, so another language's text never answers before the
+ * authored label (#43803). See `locale-chain.ts`. Helpers never throw — they always return at minimum the
  * metadata literal so unconfigured languages gracefully degrade.
  *
  * ## The OTHER half of `I18nLabel`, and where it lives
@@ -96,6 +99,7 @@ import { flowScreenFieldOptionKey } from '../automation/flow-screen-option-key.j
 // zod-free: `./browser-safe` serves its locale and flow helpers (#40029).
 import { PAGE_COMPONENT_SLOT_POSITIONS } from '../ui/page-component-slot-positions.js';
 import { templateSlotSource } from '../automation/flow-text-slot-template.js';
+import { localeChain } from './locale-chain.js';
 import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from './platform-locales.js';
 import { mergeNavKeywords } from './i18n-nav-keywords.js';
 import { overlayActionNotices, type ActionNoticeLike } from './i18n-action-notices.js';
@@ -359,7 +363,8 @@ export interface ResolveOptions {
    * Every entry is consulted BEFORE the authored label, so an entry the
    * deployment did not declare is a locale that can outrank the author —
    * for every NON-default request. A request for {@link defaultLocale} never
-   * reaches the chain (#15711).
+   * reaches the chain (#15711), and one for the same base language in another
+   * script or region reaches only the entries of that language (#43803).
    *
    * [#15711] Defaults to `[]` — "requested locale, then the authored label"
    * — when the caller declares nothing at all (no `fallbackChain` key), and
@@ -383,6 +388,11 @@ export interface ResolveOptions {
    * `defaultLocale: 'zh-CN'` with a reflexive `fallbackLocale: 'en'` needs so
    * its courtesy `en` bundle cannot outrank the author for a `zh-CN` request
    * (ruled on #15711 — the contract question #14882 left open).
+   *
+   * [#43803] A reader of the same base language in another script or region
+   * (`zh-TW` for `zh-CN`, `fr-CA` for `fr`) can read the authored label too, so
+   * no other language's fallback answers before it. Their own bundle still
+   * comes first, and nothing is converted between scripts.
    *
    * Supplied by the caller that can see the declaration: the serving layer
    * reads `II18nService.getSourceLocale()`, else `getDefaultLocale()`.
@@ -734,55 +744,6 @@ function pickData<D>(
   if (exact !== undefined) return exact;
   const resolved = resolveBundleLocale(bundle, locale);
   return resolved !== undefined ? bundle[resolved] : undefined;
-}
-
-/**
- * [#15711] Whether `locale` names the deployment's default locale. BCP-47
- * tags are case-insensitive (`zh-cn` names `zh-CN`), the same rule
- * {@link resolveBundleLocale} applies. [#39867] Two spellings of one platform
- * table language are one locale: the i18n providers hold and report a
- * language by its table tag, so a request negotiated to `zh-Hans` names a
- * default declared as `zh-CN` (and `ja` names `ja-JP`). A code outside the
- * table compares as written: `fr-CA` is not `fr`.
- */
-function isDefaultLocale(locale: string, defaultLocale: string | undefined): boolean {
-  if (typeof defaultLocale !== 'string' || defaultLocale.length === 0) return false;
-  return locale.toLowerCase() === defaultLocale.toLowerCase()
-    || sameLanguageTag(locale, defaultLocale);
-}
-
-/**
- * [#39867] Whether two codes name one platform table language — `zh-CN`,
- * `zh`, `zh-Hans-CN` and `zh-Hans` do; a code outside the table names no
- * table language and matches nothing here.
- */
-function sameLanguageTag(a: string, b: string): boolean {
-  const tag = platformLocaleTagOf(a);
-  return tag !== undefined && tag === platformLocaleTagOf(b);
-}
-
-/**
- * The locales a lookup consults, in order: the requested locale, then the
- * DECLARED `fallbackChain` — unless the requested locale is the authored
- * language (`ResolveOptions.defaultLocale`), in which case the chain is
- * skipped and the authored label answers right after the requested locale's
- * own bundle (#15711: the authored label is that locale's text). A caller that declares no
- * chain gets the requested locale alone — nothing is invented (#15711's
- * second facet; the default used to be a literal `['en']`).
- */
-function localeChain(opts?: ResolveOptions): string[] {
-  const locale = opts?.locale ?? 'en';
-  const fallbacks = isDefaultLocale(locale, opts?.defaultLocale) ? [] : (opts?.fallbackChain ?? []);
-  // Preserve order, drop duplicates.
-  const seen = new Set<string>();
-  const chain: string[] = [];
-  for (const code of [locale, ...fallbacks]) {
-    if (!seen.has(code)) {
-      seen.add(code);
-      chain.push(code);
-    }
-  }
-  return chain;
 }
 
 /**
@@ -2077,6 +2038,7 @@ const TRANSLATED_METADATA_TYPE_NAMES = [
   'picklist',
   'position',
   'permission',
+  'queue',
   'report',
   'book',
   'mapping',
@@ -2103,6 +2065,10 @@ const METADATA_DOCUMENT_TRANSLATORS: Readonly<Record<string, MetadataDocumentTra
   // whole wiring.
   position: translatePosition,
   permission: translatePermissionSet,
+  // Every console queue picker, the change-owner dialog and a queue member's
+  // label read the declared queues from `GET /meta/queue`, so registering
+  // here (and in the name list) is the whole wiring.
+  queue: translateQueue,
   // The console's report index and report page both read `GET /meta/report`,
   // so registering here (and in the name list) is the whole wiring.
   report: translateReport,
@@ -2554,27 +2520,76 @@ function lookupDashboardAttr(
   return undefined;
 }
 
-function lookupWidgetAttr(
+/** One widget's entry in one locale's catalog, `dashboards.<name>.widgets.<id>`. */
+type WidgetCatalogEntry = NonNullable<NonNullable<NonNullable<TranslationData['dashboards']>[string]['widgets']>[string]>;
+
+function lookupWidgetText(
   bundle: TranslationBundle | undefined,
   dashboardName: string,
   widgetId: string,
-  attr: 'title' | 'description',
+  read: (entry: WidgetCatalogEntry) => unknown,
   opts?: ResolveOptions,
 ): string | undefined {
   if (!bundle) return undefined;
   for (const code of localeChain(opts)) {
-    const candidate =
-      pickData(bundle, code)?.dashboards?.[dashboardName]?.widgets?.[widgetId]?.[attr];
+    const entry = pickData(bundle, code)?.dashboards?.[dashboardName]?.widgets?.[widgetId];
+    const candidate = entry && read(entry);
     if (typeof candidate === 'string' && candidate.length > 0) return candidate;
   }
   return undefined;
 }
 
 /**
+ * Overlay `dashboards.<name>.widgets.<id>.emptyState.{title,message,link.label}`
+ * onto one widget's authored `emptyState`. Only a text the author wrote is
+ * translated: an entry never adds a heading, a message or a link the document
+ * does not carry. Each of the three is judged against its own packaged
+ * counterpart and read as a widget title is ({@link slotRead}). Returns the
+ * input itself when nothing resolved.
+ */
+function translateWidgetEmptyState(
+  emptyState: unknown,
+  catalogs: LabelCatalogs,
+  dashboardName: string,
+  widgetId: string,
+  opts: TranslateDocumentOptions | undefined,
+  packagedWidget: Record<string, unknown> | undefined,
+): unknown {
+  const authored = asRecord(emptyState);
+  if (authored === undefined) return emptyState;
+  // `{}` for a base that is known and carries no such part: it was authored later.
+  const packaged = packagedWidget && (asRecord(packagedWidget.emptyState) ?? {});
+  const read = (
+    base: Record<string, unknown> | undefined,
+    owner: Record<string, unknown>,
+    key: string,
+    entryOf: (entry: WidgetCatalogEntry) => unknown,
+  ): string | undefined => {
+    if (owner[key] === undefined || owner[key] === '') return undefined;
+    const slot = slotRead(catalogs, base, key, owner[key], opts);
+    return lookupWidgetText(slot.bundle, dashboardName, widgetId, entryOf, slot.opts);
+  };
+
+  const title = read(packaged, authored, 'title', (entry) => entry.emptyState?.title);
+  const message = read(packaged, authored, 'message', (entry) => entry.emptyState?.message);
+  const link = asRecord(authored.link);
+  const linkLabel = link && read(
+    packaged && (asRecord(packaged.link) ?? {}), link, 'label', (entry) => entry.emptyState?.link?.label,
+  );
+  if (title === undefined && message === undefined && linkLabel === undefined) return emptyState;
+  return {
+    ...authored,
+    ...(title !== undefined ? { title } : {}),
+    ...(message !== undefined ? { message } : {}),
+    ...(linkLabel !== undefined ? { link: { ...link, label: linkLabel } } : {}),
+  };
+}
+
+/**
  * Apply the active locale to a dashboard metadata document — translates the
  * dashboard's `label` / `description` and each widget's `title` /
- * `description` against `dashboards.<name>.widgets.<id>.*`. The input
- * document is not mutated.
+ * `description` / `emptyState` against `dashboards.<name>.widgets.<id>.*`.
+ * The input document is not mutated.
  *
  * A widget's `options` bag is carried through untouched: nothing here writes
  * into it. The metric sub-caption — a `subCaption` bundle entry overlaid onto
@@ -2670,13 +2685,16 @@ export function translateDashboard<T extends DashboardLike>(
         // the pair's translation for that locale still answers first, the
         // base's never.
         const titleRead = slotRead(catalogs, packagedWidget, 'title', w.title, opts);
-        const title = lookupWidgetAttr(titleRead.bundle, name, w.id, 'title', titleRead.opts);
+        const title = lookupWidgetText(titleRead.bundle, name, w.id, (entry) => entry.title, titleRead.opts);
         if (title) next.title = title;
-        const desc = lookupWidgetAttr(
+        const desc = lookupWidgetText(
           catalogFor(catalogs, valueOverridesPackagedBase(packagedWidget, 'description', w.description)),
-          name, w.id, 'description', opts,
+          name, w.id, (entry) => entry.description, opts,
         );
         if (desc) next.description = desc;
+        if (w.emptyState !== undefined) {
+          next.emptyState = translateWidgetEmptyState(w.emptyState, catalogs, name, w.id, opts, packagedWidget);
+        }
         return next;
       })
     : doc.widgets;
@@ -2871,10 +2889,10 @@ export function translateDataset<T extends DatasetLike>(
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Security catalog resolvers (position / permission set: label + description)
+// Security catalog resolvers (position / permission set / queue: label + description)
 // ────────────────────────────────────────────────────────────────────────────
 
-/** Minimal shape of a security-catalog document — a position or a permission set. */
+/** Minimal shape of a security-catalog document — a position, a permission set or a declared queue. */
 export interface SecurityCatalogItemLike {
   name: string;
   label?: string;
@@ -2882,8 +2900,8 @@ export interface SecurityCatalogItemLike {
   [key: string]: any;
 }
 
-/** The two bundle groups addressing a security-catalog document, by its own name. */
-type SecurityCatalogGroup = 'positions' | 'permissions';
+/** The bundle groups addressing a security-catalog document, by its own name. */
+type SecurityCatalogGroup = 'positions' | 'permissions' | 'queues';
 
 function lookupSecurityCatalogAttr(
   bundle: TranslationBundle | undefined,
@@ -2953,6 +2971,24 @@ export function translatePermissionSet<T extends SecurityCatalogItemLike>(
   opts?: ResolveOptions,
 ): T {
   return translateSecurityCatalogItem('permissions', doc, bundle, opts);
+}
+
+/**
+ * Apply the active locale to a declared ownership queue — its `label` and
+ * `description` against `queues.<name>.label` / `.description`. Same posture as
+ * {@link translatePosition}: no mutation, the same reference when nothing
+ * matched, and registered so `GET /meta/queue` (the declared half of every
+ * console queue picker) is localized at the REST boundary.
+ *
+ * Only a DECLARED queue is this document. An organization's own queue is a
+ * `sys_queue` row, whose label is data and is never looked up in a bundle.
+ */
+export function translateQueue<T extends SecurityCatalogItemLike>(
+  doc: T,
+  bundle: TranslationBundle | undefined,
+  opts?: ResolveOptions,
+): T {
+  return translateSecurityCatalogItem('queues', doc, bundle, opts);
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -4413,6 +4449,8 @@ export interface ObjectFieldLike {
   description?: string;
   /** `FieldSchema.inlineHelpText` — the help line the console draws first; `''` reads as absent. */
   inlineHelpText?: string;
+  /** `FieldSchema.nullLabel` — the word an empty value reads; `''` reads as absent. */
+  nullLabel?: string;
   options?: Array<{ label?: string; value: string | number | boolean }>;
   [key: string]: any;
 }
@@ -4436,7 +4474,7 @@ function lookupObjectFieldAttr(
   bundle: TranslationBundle | undefined,
   objectName: string,
   fieldName: string,
-  attr: 'label' | 'help' | 'description',
+  attr: 'label' | 'help' | 'description' | 'nullLabel',
   opts?: ResolveOptions,
 ): string | undefined {
   if (!bundle) return undefined;
@@ -4940,8 +4978,8 @@ function lookupObjectFieldOption(
  * `injectedSystemColumnDefs` (`../data/injected-system-column-provenance`)
  * spreads onto every eligible object with English labels: the tenant scope
  * anchor `organization_id`, the audit family `created_*` / `updated_*`,
- * `owner_id`, `owning_business_unit_id` and the ownership `queue` (ADR-0142
- * D3). Custom objects carry no
+ * `owner_id`, `owning_business_unit_id`, `owning_company_id` and the ownership
+ * `queue` (ADR-0142 D3). Custom objects carry no
  * per-object translation entries for these, so without a fallback every
  * localized surface — list headers, export files, import templates, the
  * `/meta` read exits — leaks the English default (e.g. an otherwise
@@ -4963,7 +5001,9 @@ function lookupObjectFieldOption(
  * `owning_business_unit_id` has no bundle leaf of its own (injected, hidden,
  * declared by no platform object), so its wording composes the bundles'
  * `sys_business_unit` label with the ownership qualifier their
- * `sys_user.primary_business_unit_id` leaves use.
+ * `sys_user.primary_business_unit_id` leaves use. `owning_company_id` has none
+ * either: its wording composes that qualifier with their `sys_business_unit`
+ * kind option `company`.
  */
 const SYSTEM_FIELD_LABELS: Record<string, Record<string, string>> = {
   organization_id: { en: 'Organization', 'zh-CN': '组织', 'ja-JP': '組織', 'es-ES': 'Organización' },
@@ -4978,6 +5018,7 @@ const SYSTEM_FIELD_LABELS: Record<string, Record<string, string>> = {
     'ja-JP': '所属ビジネスユニット',
     'es-ES': 'Unidad de negocio propietaria',
   },
+  owning_company_id: { en: 'Owning Company', 'zh-CN': '归属公司', 'ja-JP': '所属会社', 'es-ES': 'Empresa propietaria' },
   queue: { en: 'Queue', 'zh-CN': '队列', 'ja-JP': 'キュー', 'es-ES': 'Cola' },
 };
 
@@ -5173,8 +5214,8 @@ function inlineEntryKeyFor(
  * language still reads its bundle translation, never another locale's entry.
  *
  * Read through {@link slotRead} by {@link translateReport} (name,
- * description) and {@link translateDashboard} (a widget's title), the label
- * slots the console's report and dashboard panels edit in the current
+ * description) and {@link translateDashboard} (a widget's title and its
+ * `emptyState` texts), the label slots the console's report and dashboard panels edit in the current
  * language.
  */
 function inlineEntryOverridesPackagedBase(
@@ -5190,8 +5231,8 @@ function inlineEntryOverridesPackagedBase(
 }
 
 /**
- * [#36373] What a report `label` / `description` or a widget `title` is read
- * from, and along which locales:
+ * [#36373] What a report `label` / `description`, a widget `title` or a text of
+ * its `emptyState` is read from, and along which locales:
  *
  *  - a plain string the override changed ({@link valueOverridesPackagedBase}):
  *    the pair's own translations along the whole locale chain, as every
@@ -5537,8 +5578,8 @@ function packagedRulesByName(packagedBase: unknown): Map<string, Record<string, 
  * Apply the active locale to an object metadata document. Translates the
  * object's `label` / `pluralLabel` / `description`, walks each field to
  * translate its `label`, its authored `inlineHelpText` or else its
- * `description` (from the bundle's field `help` entry — see below), and per-option
- * `label`s, walks any
+ * `description` (from the bundle's field `help` entry — see below), its
+ * authored `nullLabel`, and per-option `label`s, walks any
  * inline-declared `actions` through {@link translateAction}, and overlays the
  * copy of each EMBEDDED `listViews` entry from the `_views` keys the i18n
  * extractor writes for it ({@link translateObjectListViews}), and each
@@ -5756,6 +5797,14 @@ export function translateObject<T extends ObjectLike>(
         slotCatalog('description', def.description), objectName, name, 'help', opts,
       );
       if (translatedHelp) next.description = translatedHelp;
+    }
+    // The word an empty value reads. Only an authored one is translated: a
+    // catalog entry alone never gives a field a word its author did not.
+    if (typeof def.nullLabel === 'string' && def.nullLabel.length > 0) {
+      const translatedNullLabel = lookupObjectFieldAttr(
+        slotCatalog('nullLabel', def.nullLabel), objectName, name, 'nullLabel', opts,
+      );
+      if (translatedNullLabel) next.nullLabel = translatedNullLabel;
     }
     if (Array.isArray(def.options)) {
       // A picklist-bound field is served with its list's options resolved
@@ -7021,6 +7070,34 @@ export function resolveFlowApprovalStepLabel(
     // the map's prototype member.
     if (!Object.prototype.hasOwnProperty.call(entry, nodeId)) continue;
     const candidate = (entry as Record<string, { label?: unknown } | undefined>)[nodeId]?.label;
+    if (typeof candidate === 'string' && candidate.length > 0) return candidate;
+  }
+  return literal;
+}
+
+/**
+ * Resolve an approver group's name against
+ * `flows.<flow_name>.approvals.<node_id>.groups.<group>` — the group being the
+ * free text an approver's `group` carries — falling back to `literal`, and to
+ * `undefined` when none is given: the order, the locale chain and the
+ * document-free address of {@link resolveFlowApprovalStepLabel}.
+ */
+export function resolveFlowApprovalGroupLabel(
+  bundle: TranslationBundle | undefined,
+  flowName: string,
+  nodeId: string,
+  group: string,
+  literal?: string,
+  opts?: ResolveOptions,
+): string | undefined {
+  if (!bundle || !flowName || !nodeId || !group) return literal;
+  for (const code of localeChain(opts)) {
+    const steps = pickData(bundle, code)?.flows?.[flowName]?.approvals;
+    // Own keys only, for the reason the step label's reader states.
+    if (!steps || !Object.prototype.hasOwnProperty.call(steps, nodeId)) continue;
+    const groups = (steps as Record<string, { groups?: Record<string, unknown> } | undefined>)[nodeId]?.groups;
+    if (!groups || !Object.prototype.hasOwnProperty.call(groups, group)) continue;
+    const candidate = groups[group];
     if (typeof candidate === 'string' && candidate.length > 0) return candidate;
   }
   return literal;

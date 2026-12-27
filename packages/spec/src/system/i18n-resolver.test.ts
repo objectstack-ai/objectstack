@@ -21,6 +21,7 @@ import {
   resolveBundleLocale,
   resolveLocaleAmong,
 } from './i18n-resolver';
+import { PLATFORM_LOCALE_TAGS } from './platform-locales';
 // #14253 — the dataset fixture is PARSED by the authoring schema rather than
 // hand-shaped, so a translator addressing a member name the schema does not
 // carry cannot pass here.
@@ -1760,6 +1761,73 @@ describe('translateDashboard — the catalog loses to an explicit override (ADR-
     translateDashboard(doc, BUNDLE, { locale: 'zh-CN', packagedBase: PACKAGED });
     expect(doc.widgets[0].title).toBe('Total Users (edited)');
     expect(PACKAGED.widgets[0].title).toBe('Total Users');
+  });
+
+  describe("a widget's `emptyState` texts (#44680)", () => {
+    const AUTHORED = {
+      name: 'counting',
+      label: 'Counting',
+      widgets: [{
+        id: 'count_again',
+        title: 'To Be Counted Again',
+        emptyState: {
+          title: 'Nothing has to be counted again',
+          message: 'Every count agrees.',
+          icon: 'circle-check',
+          link: { label: 'History', url: '/apps/erp/counts' },
+        },
+      }],
+    };
+    const COUNTING: TranslationBundle = {
+      'zh-CN': {
+        dashboards: {
+          counting: {
+            widgets: {
+              count_again: {
+                title: '需要重盘',
+                emptyState: { title: '没有需要重盘的物料', message: '每次盘点都一致。', link: { label: '盘点历史' } },
+              },
+            },
+          },
+        },
+      },
+    };
+    const emptyStateOf = (doc: unknown, base?: unknown) =>
+      (translateDashboard(doc as any, COUNTING, { locale: 'zh-CN', packagedBase: base as any }) as any).widgets[0].emptyState;
+
+    it('translates title, message and link label, and carries icon and url through', () => {
+      const expected = {
+        title: '没有需要重盘的物料',
+        message: '每次盘点都一致。',
+        icon: 'circle-check',
+        link: { label: '盘点历史', url: '/apps/erp/counts' },
+      };
+      expect(emptyStateOf(AUTHORED)).toEqual(expected);
+      expect(emptyStateOf(clone(AUTHORED), AUTHORED)).toEqual(expected);
+    });
+
+    it('judges each text separately against the packaged one', () => {
+      const doc = clone(AUTHORED);
+      doc.widgets[0].emptyState.title = 'All clear';
+      doc.widgets[0].emptyState.link.label = 'Older counts';
+      expect(emptyStateOf(doc, AUTHORED)).toMatchObject({
+        title: 'All clear', message: '每次盘点都一致。', link: { label: 'Older counts' },
+      });
+    });
+
+    it('never adds a text the document does not carry', () => {
+      const doc: any = clone(AUTHORED);
+      doc.widgets[0].emptyState = { title: 'Nothing has to be counted again' };
+      expect(emptyStateOf(doc)).toEqual({ title: '没有需要重盘的物料' });
+      delete doc.widgets[0].emptyState;
+      expect(emptyStateOf(doc)).toBeUndefined();
+    });
+
+    it('an `emptyState` added after the package shipped keeps its own words', () => {
+      const base: any = clone(AUTHORED);
+      delete base.widgets[0].emptyState;
+      expect(emptyStateOf(AUTHORED, base)).toEqual(AUTHORED.widgets[0].emptyState);
+    });
   });
 
   it('reaches the generic dispatcher — translateMetadataDocument carries the base for a dashboard', () => {
@@ -3646,13 +3714,14 @@ describe('translateObject localises every platform-injected column', () => {
     return Object.fromEntries(Object.keys(injected).map((name) => [name, fields[name].label]));
   };
 
-  it('starts from all eight injected columns carrying their shipped English defaults', () => {
+  it('starts from all nine injected columns carrying their shipped English defaults', () => {
     expect(Object.keys(injected).sort()).toEqual([
       'created_at',
       'created_by',
       'organization_id',
       'owner_id',
       'owning_business_unit_id',
+      'owning_company_id',
       'queue',
       'updated_at',
       'updated_by',
@@ -3666,6 +3735,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_by: 'Last Modified By',
       owner_id: 'Owner',
       owning_business_unit_id: 'Owning Business Unit',
+      owning_company_id: 'Owning Company',
       queue: 'Queue',
     });
   });
@@ -3679,6 +3749,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_by: '更新人',
       owner_id: '负责人',
       owning_business_unit_id: '所属业务单元',
+      owning_company_id: '归属公司',
       queue: '队列',
     });
   });
@@ -3692,6 +3763,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_by: '更新者',
       owner_id: '所有者',
       owning_business_unit_id: '所属ビジネスユニット',
+      owning_company_id: '所属会社',
       queue: 'キュー',
     });
   });
@@ -3705,6 +3777,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_by: 'Actualizado por',
       owner_id: 'Propietario',
       owning_business_unit_id: 'Unidad de negocio propietaria',
+      owning_company_id: 'Empresa propietaria',
       queue: 'Cola',
     });
   });
@@ -4515,6 +4588,30 @@ describe('translateObject — a field\'s translated help is served on `descripti
     expect('help' in field).toBe(false);
     expect(field.label).toBe('已启用双因素认证');
     expect(unrecognizedKeys(field)).toEqual([]);
+  });
+
+  it('serves the translated `nullLabel` where the field authors one, and gives none where it does not (#45528)', () => {
+    const packaged = {
+      name: 'account',
+      fields: {
+        credit_limit: { name: 'credit_limit', type: 'currency', label: 'Credit Limit', nullLabel: 'Unlimited' },
+        available: { name: 'available', type: 'formula', label: 'Available', expression: 'record.credit_limit', nullLabel: 'Unlimited' },
+        revenue: { name: 'revenue', type: 'currency', label: 'Revenue' },
+      },
+    };
+    const bundle = {
+      en: { objects: { account: { fields: { credit_limit: { nullLabel: 'Unlimited' } } } } },
+      'zh-CN': {
+        objects: { account: { fields: { credit_limit: { nullLabel: '不限' }, revenue: { nullLabel: '未填写' } } } },
+      },
+    } as unknown as TranslationBundle;
+    const zh = fieldsOf(translateObject(clone(packaged), bundle, { locale: 'zh-CN', packagedBase: packaged }));
+    expect(zh.credit_limit.nullLabel).toBe('不限');
+    expect(zh.available.nullLabel, 'no entry: the authored word stands').toBe('Unlimited');
+    expect('nullLabel' in zh.revenue, 'an entry alone gives a field no word').toBe(false);
+    expect(unrecognizedKeys(zh.credit_limit)).toEqual([]);
+    const en = fieldsOf(translateObject(clone(packaged), bundle, { locale: 'en', packagedBase: packaged }));
+    expect(en.credit_limit.nullLabel).toBe('Unlimited');
   });
 
   it('leaves a field with no bundle entry exactly as it came — the control', () => {
@@ -6330,12 +6427,51 @@ describe('a declared fallback chain, not a literal `en`, at the resolver', () =>
     // ...and the reverse: a default written as the table tag names a zh-CN request.
     const legacyRequest = { locale: 'zh-CN', fallbackChain: ['en'], defaultLocale: 'zh-Hans' };
     expect(labelsOf(translateMetadataDocument('object', SHEET, EN_ONLY, legacyRequest))).toEqual(AUTHORED);
-    // Control — another table language is another locale (zh-Hant is not zh-Hans),
-    // and a code outside the table compares as written (fr-CA is not fr).
-    const hant = { locale: 'zh-TW', fallbackChain: ['en'], defaultLocale: 'zh-CN' };
-    expect(translateMetadataDocument('object', SHEET, EN_ONLY, hant).label).toBe('Entry Sheet');
-    const offTable = { locale: 'fr-CA', fallbackChain: ['en'], defaultLocale: 'fr' };
-    expect(translateMetadataDocument('object', SHEET, EN_ONLY, offTable).label).toBe('Entry Sheet');
+  });
+
+  // -------------------------------------------------------------------------
+  // #43803 — the authored text of the reader's own language, another script or region
+  // -------------------------------------------------------------------------
+
+  it.each([
+    ['zh-TW', 'zh-CN'],
+    ['zh-Hant', 'zh-Hans'],
+    ['zh-HK', 'zh'],
+    ['zh-CN', 'zh-TW'],
+    ['pt-PT', 'pt-BR'],
+    ['es-MX', 'es'],
+    ['fr-CA', 'fr'],
+    ['de-AT', 'de'],
+  ])('a %s reader of an app authored in %s reads the authored text before the declared en', (locale, defaultLocale) => {
+    const opts = { locale, fallbackChain: ['en'], defaultLocale };
+    expect(labelsOf(translateMetadataDocument('object', SHEET, EN_ONLY, opts))).toEqual(AUTHORED);
+    expect(translateMetadataDocument('app', KPI_APP, EN_ONLY, opts).label).toBe('KPI 考核管理');
+  });
+
+  it('no two other languages of the platform table share a base, so between table tags only Chinese changes', () => {
+    const walksToEnglish = (locale: string, defaultLocale: string) =>
+      translateMetadataDocument('object', SHEET, { 'x-fallback': EN_ONLY.en }, { locale, fallbackChain: ['x-fallback'], defaultLocale }).label === 'Entry Sheet';
+    const readable = PLATFORM_LOCALE_TAGS.flatMap((locale) =>
+      PLATFORM_LOCALE_TAGS.filter((authored) => authored !== locale && !walksToEnglish(locale, authored)).map((authored) => `${locale} reads ${authored}`));
+    expect(readable).toEqual(['zh-Hans reads zh-Hant', 'zh-Hant reads zh-Hans']);
+  });
+
+  it("a zh-TW bundle still wins, and what it leaves out reads the authored text, never en", () => {
+    const withHant: TranslationBundle = { ...EN_ONLY, 'zh-TW': { objects: { kpi_entry_sheet: { label: '填報單' } } } };
+    const out = translateMetadataDocument('object', SHEET, withHant, { locale: 'zh-TW', fallbackChain: ['en'], defaultLocale: 'zh-CN' });
+    expect(out.label).toBe('填報單');
+    expect(out.fields.name.label).toBe('填报单名称');
+  });
+
+  it('a fallback in the same language is still walked: the zh-CN bundle before the authored text', () => {
+    // A stack that declares only `defaultLocale: 'zh-CN'` falls back to it.
+    const bundle: TranslationBundle = {
+      ...EN_ONLY,
+      'zh-CN': { objects: { kpi_entry_sheet: { label: '填报单（bundle）' } } },
+      'zh-TW': { objects: {} },
+    };
+    const opts = { locale: 'zh-TW', fallbackChain: ['en', 'zh-CN'], defaultLocale: 'zh-CN' };
+    expect(translateMetadataDocument('object', SHEET, bundle, opts).label).toBe('填报单（bundle）');
   });
 
   it("a caller that declares NO chain gets 'requested locale, then the authored label' — no literal en", () => {
@@ -6888,7 +7024,7 @@ describe('bundle locale keys are the bundle\'s OWN keys — an Object.prototype 
 // #35384 — an approval step's label, `flows.<flow>.approvals.<node_id>.label`
 // ════════════════════════════════════════════════════════════════════════════
 
-import { resolveFlowApprovalStepLabel } from './i18n-resolver';
+import { resolveFlowApprovalGroupLabel, resolveFlowApprovalStepLabel } from './i18n-resolver';
 
 describe('resolveFlowApprovalStepLabel — an approval step label from the `flows` bundle group (#35384)', () => {
   const bundle: FlowTestBundle = {
@@ -6944,6 +7080,33 @@ describe('resolveFlowApprovalStepLabel — an approval step label from the `flow
   it('reads own node ids only, never a prototype member', () => {
     expect(resolveFlowApprovalStepLabel(bundle, 'expense_approval', 'toString', undefined, { locale: 'zh-CN' }))
       .toBeUndefined();
+  });
+});
+
+describe('resolveFlowApprovalGroupLabel — an approver group name from the `flows` bundle group', () => {
+  const bundle: FlowTestBundle = {
+    en: { flows: { expense: { approvals: { signoff: { groups: { finance: 'Finance' } } } } } },
+    'zh-CN': { flows: { expense: { approvals: { signoff: { label: '签批', groups: { finance: '财务' } } } } } },
+  };
+  const read = (group: string, locale: string, literal?: string) =>
+    resolveFlowApprovalGroupLabel(bundle, 'expense', 'signoff', group, literal, { locale });
+
+  it('resolves flows.<flow>.approvals.<node_id>.groups.<group> in the requested locale', () => {
+    expect(read('finance', 'zh-CN')).toBe('财务');
+    expect(read('finance', 'zh')).toBe('财务');
+    expect(read('finance', 'en')).toBe('Finance');
+  });
+
+  it('answers the literal, else nothing, for a group, a step, a flow or a locale the bundle does not name', () => {
+    expect(read('legal', 'zh-CN', 'legal')).toBe('legal');
+    expect(read('finance', 'ja-JP')).toBeUndefined();
+    expect(resolveFlowApprovalGroupLabel(bundle, 'expense', 'other', 'finance', undefined, { locale: 'zh-CN' })).toBeUndefined();
+    expect(resolveFlowApprovalGroupLabel(bundle, 'other', 'signoff', 'finance', undefined, { locale: 'zh-CN' })).toBeUndefined();
+    expect(resolveFlowApprovalGroupLabel(undefined, 'expense', 'signoff', 'finance', 'finance')).toBe('finance');
+  });
+
+  it('reads own groups only, never a prototype member', () => {
+    expect(read('toString', 'zh-CN')).toBeUndefined();
   });
 });
 

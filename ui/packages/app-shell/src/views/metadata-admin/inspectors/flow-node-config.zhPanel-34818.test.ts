@@ -11,8 +11,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { ApprovalNodeConfigSchema, DecisionConfigSchema } from '@objectstack/spec/automation';
-import { fieldsForNodeType, localizeFlowFields, type FlowConfigField } from './flow-node-config.js';
+import { ApprovalNodeConfigSchema, DecisionConfigSchema, SCREEN_FIELD_TYPES, SCREEN_FIELD_TYPE_SYNONYMS, ScreenFieldConfigSchema } from '@objectstack/spec/automation';
+import { fieldsForNodeType, localizeFlowFields, type FlowConfigColumn, type FlowConfigField } from './flow-node-config.js';
 import { jsonSchemaToFlowFields } from './json-schema-to-fields.js';
 
 const CJK = /[㐀-鿿]/;
@@ -79,5 +79,67 @@ describe('zh-CN decision and approval panels (objectstack#34818 item 5)', () => 
     expect(localizeFlowFields('approval', en, 'en-US')).toBe(en);
     const mode = fieldsForNodeType('decision').find((f) => f.id === 'mode')!;
     expect(mode.label).toBe('Branch mode');
+  });
+});
+
+describe('zh-CN screen field editor (objectstack#43580)', () => {
+  /** Every visible string of a column and of the columns nested in it. */
+  const columnStrings = (columns: FlowConfigColumn[] = [], at = 'fields'): Array<[string, string]> =>
+    columns.flatMap((c): Array<[string, string]> => [
+      [`${at}.${c.key}.label`, c.label],
+      ...(c.help ? [[`${at}.${c.key}.help`, c.help] as [string, string]] : []),
+      ...(c.options ?? []).map((o): [string, string] => [`${at}.${c.key}.opt.${o.value}`, o.label]),
+      ...columnStrings(c.columns, `${at}.${c.key}`),
+    ]);
+
+  const screenFields = (fields: FlowConfigField[]) =>
+    localizeFlowFields('screen', fields, 'zh-CN').find((f) => f.id === 'fields')!;
+
+  /**
+   * The repeater as the engine serves it: one column per key the contract
+   * declares, titled and described in English. The descriptor itself lives in
+   * the automation service, whose own test holds its keys equal to the contract's.
+   */
+  const served = jsonSchemaToFlowFields({
+    type: 'object',
+    properties: {
+      fields: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: Object.fromEntries(
+            Object.keys((ScreenFieldConfigSchema as unknown as { shape: object }).shape).map((key) => [key, {
+              title: `English ${key}`,
+              description: `English help for ${key}.`,
+              type: 'string',
+              ...(key === 'type' ? { enum: [...SCREEN_FIELD_TYPES], xEnumDeprecated: [...SCREEN_FIELD_TYPE_SYNONYMS] } : {}),
+              ...(key === 'options'
+                ? { type: 'array', items: { type: 'object', properties: { value: { title: 'Value', description: 'Stored value.' }, label: { type: 'string', title: 'Label' } } } }
+                : {}),
+            }]),
+          ),
+        },
+      },
+    },
+  })!;
+
+  /** Keys the served form describes in no words of its own, so the table needs no help for them. */
+  const NO_SERVED_HELP = new Set(['name', 'label', 'required', 'placeholder', 'visibleWhen'].map((k) => `fields.${k}.help`));
+
+  it('every column, option and nested column of the served form reads Chinese', () => {
+    const all = columnStrings(screenFields(served).columns);
+    expect(all.some(([at]) => at === 'fields.options.value.label')).toBe(true);
+    expect(all.filter(([at, text]) => !CJK.test(text) && !NO_SERVED_HELP.has(at))).toEqual([]);
+  });
+
+  it('the offline form offers the same types in the same words, none of them a second name', () => {
+    const typeOf = (field: FlowConfigField) => field.columns!.find((c) => c.key === 'type')!;
+    const offline = typeOf(screenFields(fieldsForNodeType('screen')));
+    expect(offline.kind).toBe('select');
+    expect(offline.options).toEqual(typeOf(screenFields(served)).options);
+    expect(offline.options!.map((o) => o.value)).toEqual(
+      SCREEN_FIELD_TYPES.filter((t) => !(SCREEN_FIELD_TYPE_SYNONYMS as readonly string[]).includes(t)),
+    );
+    expect(offline.help).toMatch(CJK);
   });
 });

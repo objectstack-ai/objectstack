@@ -6,6 +6,11 @@
  * report (`access-upgrade-report.ts`) hands its findings here; so can any
  * other boot report whose findings are deployment-level.
  *
+ * A package that may not depend on this one raises a deployment-level notice
+ * through the {@link ADMINISTRATOR_NOTICE_SERVICE} service: the same function,
+ * with the engine and the posture bound (#45484, service-job's notice about
+ * jobs that keep failing).
+ *
  * ## Under `single`
  *
  * Through the existing notification ingress (`messaging.emit()`, ADR-0030: a
@@ -103,6 +108,7 @@ export interface UpgradeReportNotifier {
     audience: readonly string[];
     severity: 'warning';
     dedupKey: string;
+    channels?: string[];
     organizationId?: string;
     payload: Record<string, unknown>;
     /** The title and body as catalog keys, rendered per recipient (service-messaging's `EmitInput.keyedText`). */
@@ -135,6 +141,10 @@ export interface UpgradeReportNotice {
   payload: { title: string; body: string } & Record<string, unknown>;
   /** The payload's title and body as catalog keys, in the recipient's language; absent, the literal is what everyone reads. */
   keyedText?: Record<string, unknown>;
+  /** The notification's channels; absent, the inbox. A channel that is not set up is skipped by the ingress. */
+  channels?: string[];
+  /** What raises the finding set again, as the log lines say it. Absent, `the next boot`. */
+  nextTry?: string;
 }
 
 /** What the delivery did with a finding set. */
@@ -151,6 +161,8 @@ export interface UpgradeReportDelivery {
   /** The organization the notification was stamped with, when one was. */
   organizationId?: string;
   reason?: string;
+  /** `notified` only: the ingress already held a notification of this finding set, so it sent nothing now. */
+  deduped?: boolean;
 }
 
 /** Who a `single` delivery is addressed to, and the organization it is stamped with. */
@@ -328,12 +340,24 @@ export async function deliverUpgradeReport(
   return deps.walled ? deliverWalled(engine, deps, notice) : deliverSingle(engine, deps, notice);
 }
 
+/** Whether the ingress answered that it already held this finding set's notification. */
+const wasDeduped = (result: unknown): { deduped?: true } =>
+  ((result as { deduped?: unknown } | undefined)?.deduped === true ? { deduped: true } : {});
+
+/** The kernel service that raises another package's deployment-level notice. */
+export const ADMINISTRATOR_NOTICE_SERVICE = 'security.administratorNotice';
+
+/** {@link ADMINISTRATOR_NOTICE_SERVICE}: {@link deliverUpgradeReport} with its engine and its posture bound. */
+export interface AdministratorNoticeService {
+  deliver(notice: UpgradeReportNotice): Promise<UpgradeReportDelivery>;
+}
+
 async function deliverSingle(
   engine: UpgradeReportEngine,
   deps: UpgradeReportDeliveryDeps,
   notice: UpgradeReportNotice,
 ): Promise<UpgradeReportDelivery> {
-  const { findingSet } = notice;
+  const { findingSet, nextTry = 'the next boot' } = notice;
   const undelivered = (reason: string, fix: string, recipients: string[] = []): UpgradeReportDelivery => {
     logError(
       deps.logger,
@@ -352,7 +376,7 @@ async function deliverSingle(
   } catch (e) {
     return undelivered(
       `the administrators could not be read (${errorText(e)})`,
-      'restore the store the grants are read from; the next boot reads them again.',
+      `restore the store the grants are read from; ${nextTry} reads them again.`,
     );
   }
   if (audience.recipients.length === 0) {
@@ -361,12 +385,14 @@ async function deliverSingle(
       'grant admin_full_access in the Default Organization, or set OS_PLATFORM_OWNER_EMAIL.',
     );
   }
+  let emitted: unknown;
   try {
-    await deps.messaging.emit({
+    emitted = await deps.messaging.emit({
       topic: notice.topic,
       audience: audience.recipients,
       severity: 'warning',
       dedupKey: findingSet,
+      ...(notice.channels !== undefined ? { channels: notice.channels } : {}),
       ...(audience.organizationId !== undefined ? { organizationId: audience.organizationId } : {}),
       payload: notice.payload,
       ...(notice.keyedText !== undefined ? { keyedText: notice.keyedText } : {}),
@@ -374,7 +400,7 @@ async function deliverSingle(
   } catch (e) {
     return undelivered(
       `the notification ingress refused it (${errorText(e)})`,
-      'repair the cause the ingress names; the next boot raises the same findings again.',
+      `repair the cause the ingress names; ${nextTry} raises the same findings again.`,
       audience.recipients,
     );
   }
@@ -383,6 +409,7 @@ async function deliverSingle(
     recipients: audience.recipients,
     findingSet,
     ...(audience.organizationId !== undefined ? { organizationId: audience.organizationId } : {}),
+    ...wasDeduped(emitted),
   };
 }
 
@@ -391,7 +418,7 @@ async function deliverWalled(
   deps: UpgradeReportDeliveryDeps,
   notice: UpgradeReportNotice,
 ): Promise<UpgradeReportDelivery> {
-  const { findingSet } = notice;
+  const { findingSet, nextTry = 'the next boot' } = notice;
   const config = resolvePlatformAdminEmails();
   const operators = [...config.emails];
   const noOperator = 'No operator is configured: set OS_PLATFORM_OWNER_EMAIL to name the platform operator.';
@@ -420,7 +447,7 @@ async function deliverWalled(
     logError(
       deps.logger,
       `[security] ${PLATFORM_OWNER_ORGANIZATION_ENV} is set, but ${notice.subject} are not raised in-app: ${reason}. ` +
-        `The operator line below is the only channel for this boot. Fix: ${fix}`,
+        `The operator line below is the only channel for now. Fix: ${fix}`,
       { findingSet, value },
     );
     return logOnly(reason);
@@ -434,7 +461,7 @@ async function deliverWalled(
   } catch (e) {
     return notRaisedInApp(
       `the organizations could not be read (${errorText(e)})`,
-      'restore the store sys_organization is read from; the next boot reads it again.',
+      `restore the store sys_organization is read from; ${nextTry} reads it again.`,
     );
   }
   if (organizationId === undefined) {
@@ -480,17 +507,19 @@ async function deliverWalled(
     deps.logger?.warn(
       `[security] the members of the organization ${PLATFORM_OWNER_ORGANIZATION_ENV} names could not be read ` +
         `(${errorText(e)}), so whether the operators can see the in-app copy, and whether anyone else can, is not ` +
-        'checked at this boot.',
+        'checked now.',
       { organizationId },
     );
   }
 
+  let emitted: unknown;
   try {
-    await deps.messaging.emit({
+    emitted = await deps.messaging.emit({
       topic: notice.topic,
       audience: operators,
       severity: 'warning',
       dedupKey: findingSet,
+      ...(notice.channels !== undefined ? { channels: notice.channels } : {}),
       organizationId,
       payload: notice.payload,
       ...(notice.keyedText !== undefined ? { keyedText: notice.keyedText } : {}),
@@ -498,9 +527,9 @@ async function deliverWalled(
   } catch (e) {
     return notRaisedInApp(
       `the notification ingress refused it (${errorText(e)})`,
-      'repair the cause the ingress names; the next boot raises the same findings again.',
+      `repair the cause the ingress names; ${nextTry} raises the same findings again.`,
     );
   }
   operatorLine(organizationId);
-  return { outcome: 'notified', recipients: operators, findingSet, organizationId };
+  return { outcome: 'notified', recipients: operators, findingSet, organizationId, ...wasDeduped(emitted) };
 }

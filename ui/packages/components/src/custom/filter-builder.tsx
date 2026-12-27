@@ -11,13 +11,17 @@
 import * as React from "react"
 import { X, Plus, Trash2, Search, Loader2, ChevronDown } from "lucide-react"
 import {
+  VIEW_FILTER_FIELD_COMPARISON_OPERATORS,
   VIEW_FILTER_LIST_VALUE_OPERATORS,
   VIEW_FILTER_PAIR_VALUE_OPERATORS,
+  crossFieldComparisonVerdict,
   normalizeFilterOperator,
   DATE_RANGE_PRESETS,
   STRUCTURED_JSON_TYPES,
   expandEmptyOperator,
   isMultiValueField,
+  isViewFilterFieldReference,
+  referenceTargetOf,
 } from "@objectstack/spec/browser-safe"
 import type { ViewFilterRule } from "@objectstack/spec/ui"
 import type { DateRangePreset } from "@objectstack/spec/data"
@@ -52,6 +56,7 @@ import { createSafeTranslation, useDisplayLocale, useLocalization } from "@objec
 
 import { cn } from "../lib/utils"
 import { CurrencyCodePicker } from "./currency-code-picker"
+import { isFilterCredentialType } from "./filterCredentialTypes"
 import {
   currencyCompanionId,
   currencyCompanionOf,
@@ -532,6 +537,8 @@ export type FilterValueArity = "scalar" | "list" | "pair"
  */
 const LIST_VALUE_OPERATORS: ReadonlySet<string> = new Set(VIEW_FILTER_LIST_VALUE_OPERATORS)
 const PAIR_VALUE_OPERATORS: ReadonlySet<string> = new Set(VIEW_FILTER_PAIR_VALUE_OPERATORS)
+/** The operators that compare a field with another field of the record (objectstack#45477). */
+const FIELD_COMPARISON_OPERATORS: ReadonlySet<string> = new Set(VIEW_FILTER_FIELD_COMPARISON_OPERATORS)
 
 /**
  * Which value shape `operator` takes, whichever spelling it arrives in.
@@ -972,6 +979,8 @@ export function retypeFilterValue(
       // it as a value: the text family spelled `undefined` as the string
       // `"undefined"`, and the number family threw on `.trim()`.
       if (isValueUnset(scalar)) return scalar
+      // Another field of the record is no value of any family (objectstack#45477).
+      if (isViewFilterFieldReference(scalar)) return scalar
       return convertScalarToFamily(scalar, family) ?? ""
     }
   }
@@ -1230,6 +1239,7 @@ const useSafeFilterTranslation = createSafeTranslation(
     'filterBuilder.rangeStart': 'From',
     'filterBuilder.rangeEnd': 'To',
     'filterBuilder.currency': 'Currency',
+    'filterBuilder.compareWithValue': 'Compare with a value',
     // The relative date choices on a date row, read from the dashboard filter
     // bar's and the date picker's keys rather than declared again.
     'dashboard.filters.custom': 'Custom…',
@@ -1282,6 +1292,11 @@ const useSafeFilterTranslation = createSafeTranslation(
     // restated, so the hint names them exactly as the dropdown above it does.
     'filterBuilder.emptyCheckHint.text': '"{{isEmpty}}" also matches blank text; "{{isNull}}" matches only a missing value.',
     'filterBuilder.emptyCheckHint.list': '"{{isEmpty}}" also matches an empty list; "{{isNull}}" matches only a missing value.',
+    // What a record picker with several records chosen says, read from the list's
+    // own count of selected records.
+    'grid.selectedCount': '{{count}} selected',
+    'grid.selectedCount_one': '{{count}} selected',
+    'grid.selectedCount_other': '{{count}} selected',
     // The half-filled range's description, read from the SHARED `validation`
     // namespace rather than declared as a new `filterBuilder.*` key
     // (objectui#10061). `{{field}} is required` already exists in all ten packs
@@ -1430,8 +1445,9 @@ function emptyCheckArm(field: FilterFieldStorageFacts | undefined) {
 }
 
 /**
- * The operators a field stored as a JSON column takes in a filter, or
- * `undefined` for every other field (whose operators follow its type bucket).
+ * The operators a field takes in a filter when its storage narrows them (a
+ * field stored as a JSON column, a password or secret field), or `undefined`
+ * for every other field (whose operators follow its type bucket).
  *
  * The server refuses the equality, membership-list, ordering and text-match
  * operators on such a field with `400 INVALID_FILTER` — the set
@@ -1448,6 +1464,13 @@ function emptyCheckArm(field: FilterFieldStorageFacts | undefined) {
  *     — `is_empty` / `is_not_empty` only: the server's membership test is
  *     array-only, so a member picked for an object value matches nothing.
  *
+ * A CREDENTIAL field (`password`, `secret`, see {@link isFilterCredentialType})
+ * takes the same two: the server withholds its value and answers a condition
+ * that compares it with `400 INVALID_FIELD` (objectstack#45129). It accepts the
+ * null checks too, and "is empty" covers them, so they are not offered. The
+ * offer is one for every host, also where nothing refuses a comparison (a
+ * sharing rule's criteria, a flow's guard).
+ *
  * Decided from the same two field facts the server's faces read (the
  * engine's `declaredJsonStoredFields`: `STRUCTURED_JSON_TYPES` or
  * `isMultiValueField`), through the spec's own sets — never a local type list.
@@ -1462,17 +1485,17 @@ export function jsonColumnFilterOperators(
 ): readonly FilterBuilderOperator[] | undefined {
   const type = field?.type || "text"
   if (isMultiValueField({ type, multiple: field?.multiple === true })) return MULTI_VALUE_FIELD_OPERATORS
-  if (STRUCTURED_JSON_TYPES.has(type)) return STRUCTURED_JSON_FIELD_OPERATORS
+  if (STRUCTURED_JSON_TYPES.has(type) || isFilterCredentialType(type)) return EMPTY_CHECK_OPERATORS
   return undefined
 }
 
 const MULTI_VALUE_FIELD_OPERATORS: readonly FilterBuilderOperator[] = ["contains", "not_contains", "is_empty", "is_not_empty"]
-const STRUCTURED_JSON_FIELD_OPERATORS: readonly FilterBuilderOperator[] = ["is_empty", "is_not_empty"]
+const EMPTY_CHECK_OPERATORS: readonly FilterBuilderOperator[] = ["is_empty", "is_not_empty"]
 
 /**
- * The operators a fresh choice on this FIELD is offered: the JSON-column set
- * when the field is stored as one ({@link jsonColumnFilterOperators}),
- * otherwise its type bucket ({@link operatorsForFieldType}).
+ * The operators a fresh choice on this FIELD is offered: the narrowed set of
+ * a JSON column or a credential ({@link jsonColumnFilterOperators}), otherwise
+ * its type bucket ({@link operatorsForFieldType}).
  *
  * @internal exported for tests
  */
@@ -1529,6 +1552,27 @@ function offeredOperatorsForRow(
 }
 
 /**
+ * May `field` keep the second field a row compares with (objectstack#45477),
+ * once the row's operator is `operator`? Only a pair the query engine compares,
+ * by the spec's own table, and never a field with itself. A second field that
+ * `fields` does not list is not judged, so it is not kept.
+ */
+function keepsComparedField(
+  field: { value: string; type?: string; multiple?: boolean } | undefined,
+  compared: string,
+  operator: string,
+  fields: ReadonlyArray<{ value: string; type?: string; multiple?: boolean }>,
+): boolean {
+  const second = fields.find((f) => f.value === compared)
+  if (!field?.type || !second?.type || field.value === compared) return false
+  if (!FIELD_COMPARISON_OPERATORS.has(normalizeFilterBuilderOperator(operator))) return false
+  return crossFieldComparisonVerdict(
+    { type: field.type, multiple: field.multiple },
+    { type: second.type, multiple: second.multiple },
+  ).verdict === "comparable"
+}
+
+/**
  * Does this row have NO value — the ONE reading of "empty" this component makes
  * (objectui#4873).
  *
@@ -1582,6 +1626,40 @@ function displayScalarValue(value: FilterBuilderRow["value"]): string {
  */
 const DATETIME_INPUT_TYPE = FILTER_INPUT_TYPE_BY_FAMILY.datetime
 
+/**
+ * Does a RANGE edited with this input type take a line of its own, as wide as
+ * the filter row (objectstack#43559)?
+ *
+ * A date or time box holds its text plus one or two icon buttons and does not
+ * get readable below that, so two of them do not fit in one cell of the row:
+ * the platform's date boxes showed icons and no text, and two native time
+ * inputs ran over the remove button. On their own line they stand side by side
+ * where both fit, else one under the other. A number box shrinks and stays in
+ * its cell from `sm` up, see {@link valueCellClass}.
+ */
+function takesOwnLine(inputType: string): boolean {
+  return (
+    inputType === FILTER_INPUT_TYPE_BY_FAMILY.date ||
+    inputType === DATETIME_INPUT_TYPE ||
+    inputType === FILTER_INPUT_TYPE_BY_FAMILY.time
+  )
+}
+
+/**
+ * The cell of the filter row a value editor sits in; `span` is the width the
+ * row gives each of its other controls.
+ *
+ * One date or date-time takes the row's whole width too (objectstack#43707):
+ * its box needs about 225px for the longest text and its two buttons, and a
+ * cell is half of a phone's row, or a third of a panel or a Studio popover. One
+ * time fits its cell. Two number boxes fit theirs from `sm` up; on a phone each
+ * had room for three digits, so there the pair takes the whole width.
+ */
+function valueCellClass(inputType: string, pair: boolean, span: string): string {
+  if (takesOwnLine(inputType) && (pair || inputType !== FILTER_INPUT_TYPE_BY_FAMILY.time)) return "col-span-12"
+  return pair ? cn(span, "max-sm:col-span-12") : span
+}
+
 function nativeInputText(value: FilterBuilderRow["value"], inputType: string): string {
   return inputType === DATETIME_INPUT_TYPE
     ? toDateTimeInputValue(zonelessDateTimeAsUtc(value))
@@ -1615,7 +1693,8 @@ function toFilterListEntry(value: string | number | boolean): FilterListEntry {
  */
 function normalizeToArray(value: FilterBuilderRow["value"]): FilterListEntry[] {
   if (Array.isArray(value)) return value
-  if (!isValueUnset(value)) return [toFilterListEntry(value)]
+  // A list holds values, never another field of the record (objectstack#45477).
+  if (!isValueUnset(value) && !isViewFilterFieldReference(value)) return [toFilterListEntry(value)]
   return []
 }
 
@@ -1800,7 +1879,12 @@ function FilterBuilder({
   // What the row's operator dropdown mounts — see `offeredOperatorsForRow`.
   const getOperatorsForRow = (condition: FilterBuilderRow) => {
     const field = fields.find((f) => f.value === condition.field)
-    return offeredOperatorsForRow(field, extraOperators, condition.operator)
+    const offered = offeredOperatorsForRow(field, extraOperators, condition.operator)
+    if (!isViewFilterFieldReference(condition.value)) return offered
+    // A comparison with another field takes only the operators that compare two
+    // fields: any other would lose the second one (objectstack#45477).
+    const held = normalizeFilterBuilderOperator(condition.operator)
+    return offered.filter((op) => op.value === held || FIELD_COMPARISON_OPERATORS.has(op.value))
   }
 
   /**
@@ -1882,6 +1966,15 @@ function FilterBuilder({
         // different operator (objectui#9306).
         const reconciled = reconcileOperatorForField(c.operator, offered)
         const nextOperator = isFilterBuilderOperator(reconciled) ? reconciled : c.operator
+        if (isViewFilterFieldReference(c.value)) {
+          const kept = keepsComparedField(nextFieldDef, c.value.$field, nextOperator, fields)
+          return {
+            ...c,
+            field: nextField,
+            operator: nextOperator,
+            value: kept ? c.value : reshapeFilterValue("", nextOperator),
+          }
+        }
         const reshaped =
           nextOperator === c.operator ? c.value : reshapeFilterValue(c.value, nextOperator)
         const retyped = retypeFilterValue(reshaped, nextType, nextOperator)
@@ -1933,8 +2026,8 @@ function FilterBuilder({
     //
     // A RETIRED spelling never reaches the remote person picker, and is told so
     // out loud. Before the ruling an `owner` column rode this branch through
-    // its own `type === "owner"` conjunct — the picker even defaulted its
-    // `referenceTo` to "users" for it (see {@link LookupValuePicker}) — so the
+    // its own `type === "owner"` conjunct — the picker even supplied a target
+    // object for it, as it does for `user` (see {@link LookupValuePicker}) — so the
     // one word this renderer refuses to render still got the richest control
     // the filter row has.
     //
@@ -1994,7 +2087,7 @@ function FilterBuilder({
           {outsideOptions.map((entry) => (
             <label
               key={`outside-${entry}`}
-              className="flex items-center gap-2 text-sm py-1 px-1.5 rounded cursor-pointer bg-primary/5 text-primary"
+              className="flex items-center gap-2 text-sm py-1 px-1.5 rounded cursor-pointer bg-primary/5 text-primary max-sm:min-h-11"
               data-testid={`filter-value-outside-options-${condition.field}`}
             >
               <Checkbox
@@ -2014,7 +2107,7 @@ function FilterBuilder({
               <label
                 key={opt.value}
                 className={cn(
-                  "flex items-center gap-2 text-sm py-1 px-1.5 rounded cursor-pointer",
+                  "flex items-center gap-2 text-sm py-1 px-1.5 rounded cursor-pointer max-sm:min-h-11",
                   isChecked ? "bg-primary/5 text-primary" : "hover:bg-muted",
                 )}
               >
@@ -2155,13 +2248,18 @@ function FilterBuilder({
               error={missingBound === index ? t('validation.required', { field: incompleteLabel }) : undefined}
               className={missingBound === index ? "border-destructive" : undefined}
               testId={`filter-range-${condition.field}-${index === 0 ? 'start' : 'end'}`}
+              wrap
             />
           )
         }
         return (
           <Input
             type={inputType}
-            className={cn("h-9 text-sm max-sm:h-11 max-sm:text-base", missingBound === index && "border-destructive")}
+            className={cn(
+              "h-9 text-sm max-sm:h-11 max-sm:text-base",
+              takesOwnLine(inputType) && "w-auto min-w-0 flex-auto",
+              missingBound === index && "border-destructive",
+            )}
             placeholder={boundLabel}
             aria-label={boundLabel}
             aria-invalid={boundInvalid(index)}
@@ -2173,7 +2271,10 @@ function FilterBuilder({
       }
       return (
         <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-1.5" data-testid={`filter-range-${condition.field}`}>
+          <div
+            className={cn("flex items-center gap-1.5", takesOwnLine(inputType) && "flex-wrap")}
+            data-testid={`filter-range-${condition.field}`}
+          >
             {renderBound(0)}
             <span className="text-xs text-muted-foreground shrink-0">-</span>
             {renderBound(1)}
@@ -2241,6 +2342,11 @@ function FilterBuilder({
 
     // For boolean fields
     if (field?.type === "boolean") {
+      const shown = displayScalarValue(condition.value)
+      // A stored value that is no boolean keeps an item of its own, as it was
+      // written, for the reason the option Select above mounts one: the
+      // trigger shows whatever the row holds.
+      const isOutsideBoolean = shown !== "" && shown !== "true" && shown !== "false"
       return (
         <Select
           // The reported repro (objectui#4873). `String(false || "")` is `""`,
@@ -2251,15 +2357,20 @@ function FilterBuilder({
           // placeholder) and "picked False" stay two distinguishable states,
           // which is the part a shorter rewrite would have moved rather than
           // fixed.
-          value={displayScalarValue(condition.value)}
-          onValueChange={(value) =>
-            updateCondition(condition.id, { value: value === "true" })
-          }
+          value={shown}
+          onValueChange={(value) => {
+            if (value === "true" || value === "false") updateCondition(condition.id, { value: value === "true" })
+          }}
         >
           <SelectTrigger className="h-9 text-sm max-sm:h-11">
             <SelectValue placeholder={t('filterBuilder.selectValue')} />
           </SelectTrigger>
           <SelectContent>
+            {isOutsideBoolean && (
+              <SelectItem value={shown} data-testid={`filter-value-outside-options-${condition.field}`}>
+                {shown}
+              </SelectItem>
+            )}
             <SelectItem value="true">{t('filterBuilder.trueLabel')}</SelectItem>
             <SelectItem value="false">{t('filterBuilder.falseLabel')}</SelectItem>
           </SelectContent>
@@ -2331,17 +2442,51 @@ function FilterBuilder({
   }
 
   /**
-   * A relative date choice above a `date` / `datetime` row's value editor, on
+   * A relative date choice before a `date` / `datetime` row's value editor, on
    * the operators {@link relativeDateKind} names. The choice reads the stored
    * value: a window or point it recognises shows its label and hides the date
    * editor; any other placeholder value (`['{7_days_ago}', '{tomorrow}']`) is
    * kept, shown as its own text and still filters; a date, or nothing yet, is
-   * `Custom…` with today's date editor under it.
+   * `Custom…` with today's date editor on the line under it.
+   *
+   * The choice's cell is `span` wide; for the editor's see
+   * {@link valueCellClass}.
    */
-  const renderValueInput = (condition: FilterBuilderRow) => {
+  const renderValueInput = (condition: FilterBuilderRow, span: string) => {
+    // Another field of the record is shown by its label: no value control can
+    // hold it. Taking it out leaves the row an empty value (objectstack#45477).
+    if (isViewFilterFieldReference(condition.value)) {
+      const name = condition.value.$field
+      const toValue = t('filterBuilder.compareWithValue')
+      return (
+        <div className={span}>
+          <div
+            className="flex h-9 items-center justify-between gap-1 rounded-md border border-input bg-muted/40 ps-3 pe-1 text-sm max-sm:h-11"
+            data-testid={`filter-compared-field-${condition.field}`}
+          >
+            <span className="truncate">{fields.find((f) => f.value === name)?.label ?? name}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 shrink-0 max-sm:h-9 max-sm:w-9"
+              title={toValue}
+              aria-label={toValue}
+              onClick={() => updateCondition(condition.id, { value: reshapeFilterValue("", condition.operator) })}
+            >
+              <X className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+      )
+    }
     const field = fields.find((f) => f.value === condition.field)
     const kind = relativeDateKind(field?.type, condition.operator)
-    if (kind === undefined) return renderValueEditor(condition)
+    const pair = filterValueArity(condition.operator) === "pair"
+    const editor = (
+      <div className={valueCellClass(getInputType(condition.field), pair, span)}>{renderValueEditor(condition)}</div>
+    )
+    if (kind === undefined) return editor
 
     const choices: ReadonlyArray<{ value: string; label: string }> =
       kind === "window"
@@ -2369,31 +2514,33 @@ function FilterBuilder({
     }
 
     return (
-      <div className="flex flex-col gap-1">
-        <Select value={selected} onValueChange={choose}>
-          <SelectTrigger
-            className="h-9 text-sm"
-            aria-label={t('filterBuilder.value')}
-            data-testid={`filter-relative-date-${condition.field}`}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {choices.map((choice) => (
-              <SelectItem key={choice.value} value={choice.value}>
-                {choice.label}
-              </SelectItem>
-            ))}
-            {stored && (
-              <SelectItem value={STORED_RELATIVE_DATE} data-testid={`filter-relative-date-stored-${condition.field}`}>
-                {storedText}
-              </SelectItem>
-            )}
-            <SelectItem value={CUSTOM_RELATIVE_DATE}>{t('dashboard.filters.custom')}</SelectItem>
-          </SelectContent>
-        </Select>
-        {selected === CUSTOM_RELATIVE_DATE && renderValueEditor(condition)}
-      </div>
+      <>
+        <div className={span}>
+          <Select value={selected} onValueChange={choose}>
+            <SelectTrigger
+              className="h-9 text-sm max-sm:h-11"
+              aria-label={t('filterBuilder.value')}
+              data-testid={`filter-relative-date-${condition.field}`}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {choices.map((choice) => (
+                <SelectItem key={choice.value} value={choice.value}>
+                  {choice.label}
+                </SelectItem>
+              ))}
+              {stored && (
+                <SelectItem value={STORED_RELATIVE_DATE} data-testid={`filter-relative-date-stored-${condition.field}`}>
+                  {storedText}
+                </SelectItem>
+              )}
+              <SelectItem value={CUSTOM_RELATIVE_DATE}>{t('dashboard.filters.custom')}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        {selected === CUSTOM_RELATIVE_DATE && editor}
+      </>
     )
   }
 
@@ -2424,7 +2571,7 @@ function FilterBuilder({
             onClick={clearAllConditions}
             className="h-7 text-xs text-muted-foreground hover:text-destructive max-sm:h-11"
           >
-            <Trash2 className="h-3 w-3 mr-1" />
+            <Trash2 className="h-3 w-3 me-1" />
             {t('filterBuilder.clearAll')}
           </Button>
         )}
@@ -2482,7 +2629,9 @@ function FilterBuilder({
                     if (isFilterBuilderOperator(value)) changeOperator(condition.id, value)
                   }}
                 >
-                  <SelectTrigger className="h-9 text-sm max-sm:h-11">
+                  {/* On a phone a long operator wraps, so "Greater than or equal"
+                      is not cut down to "Greater than" (objectstack#45035). */}
+                  <SelectTrigger className="h-9 text-sm max-sm:h-auto max-sm:min-h-11 max-sm:py-0.5 max-sm:text-start max-sm:leading-tight max-sm:[&>span]:line-clamp-2 max-sm:[&>svg]:shrink-0">
                     <SelectValue placeholder={t('filterBuilder.operator')} />
                   </SelectTrigger>
                   <SelectContent>
@@ -2496,16 +2645,12 @@ function FilterBuilder({
                 </Select>
               </div>
 
-              {needsValueInput(condition.operator) && (
-                <div className={span}>
-                  {renderValueInput(condition)}
-                </div>
-              )}
+              {needsValueInput(condition.operator) && renderValueInput(condition, span)}
 
               {pairsWith && (
                 <div className={span}>
                   <CurrencyCodePicker
-                    className="h-9 text-sm"
+                    className="h-9 text-sm max-sm:h-11"
                     value={typeof code === "string" ? code : undefined}
                     onChange={(next) => changeCurrency(condition.id, next)}
                     home={homeCurrency}
@@ -2607,6 +2752,12 @@ interface TemporalValueEditorProps {
   error?: string
   className?: string
   testId?: string
+  /**
+   * One bound of a range. The widget's text box has no width of its own, so
+   * this asks for the room the longest date and time needs beside its two icon
+   * buttons, and the range's line wraps when two do not fit.
+   */
+  wrap?: boolean
 }
 
 /**
@@ -2644,6 +2795,7 @@ function TemporalValueEditor({
   error,
   className,
   testId,
+  wrap,
 }: TemporalValueEditorProps) {
   const rootRef = React.useRef<HTMLDivElement | null>(null)
   const inputId = React.useId()
@@ -2667,7 +2819,7 @@ function TemporalValueEditor({
   }
 
   return (
-    <div ref={rootRef} className="min-w-0 flex-1" data-testid={testId}>
+    <div ref={rootRef} className={cn("min-w-0 flex-1", wrap && "basis-60")} data-testid={testId}>
       <label htmlFor={inputId} className="sr-only">
         {label}
       </label>
@@ -2676,7 +2828,7 @@ function TemporalValueEditor({
           <div
             aria-busy="true"
             data-testid="filter-value-loading"
-            className="h-9 w-full rounded-md border border-input bg-muted/40"
+            className="h-9 w-full rounded-md border border-input bg-muted/40 max-sm:h-11"
           />
         }
       >
@@ -2696,6 +2848,45 @@ function TemporalValueEditor({
 // ============================================================================
 // MultiValueInput — token input for the LIST operators on an optionless field
 // ============================================================================
+
+/**
+ * The box of a value list. Below `sm` (objectstack#42965) each of its lines is
+ * 44 px high: the draft input fills one, and a value fills one with its margins.
+ * So the lines need no padding above, below or between them.
+ */
+const VALUE_LIST_BOX_CLASS =
+  "flex flex-wrap items-center gap-1.5 rounded-md border border-input bg-background p-1.5 max-sm:gap-y-0 max-sm:py-0"
+
+/**
+ * One value. Below `sm` it is drawn 32 px high with a 6 px margin above and
+ * below. The padding it drops is the one at its remove button's end, which is
+ * on the left in a right-to-left page. A value wider than the box shortens its
+ * text, so its remove button stays in the box.
+ */
+const VALUE_LIST_TAG_CLASS =
+  "gap-1 max-sm:my-1.5 max-sm:min-h-8 max-sm:max-w-full max-sm:gap-0 max-sm:py-1 max-sm:pe-0"
+
+/**
+ * A value's remove button, sized the way `TagsField` sizes its own: below `sm`
+ * it is a 44 px wide part of the value, and an invisible `::after` takes the tap
+ * 44 px high. The value's margins hold what the `::after` adds, so it never
+ * reaches another value or the draft input.
+ */
+const VALUE_LIST_REMOVE_CLASS =
+  "ms-0.5 rounded-full text-muted-foreground hover:text-foreground max-sm:relative max-sm:ms-0 max-sm:flex max-sm:w-11 max-sm:shrink-0 max-sm:items-center max-sm:justify-center max-sm:self-stretch max-sm:after:absolute max-sm:after:start-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']"
+
+/**
+ * The draft input: 44 px high below `sm`, with 16 px text, which keeps iOS
+ * Safari from zooming on focus.
+ *
+ * `min-w-[6ch]`, not the `8ch` its `TagsField` twin uses: that utility is
+ * produced ONLY by `@object-ui/fields`, and its CSS build subtracts the
+ * components sheet from its own — emitting it here would delete it from the
+ * fields bundle, which `build-css.mjs` refuses as over-subtraction
+ * (objectui#4059).
+ */
+const VALUE_LIST_INPUT_CLASS =
+  "h-7 flex-1 border-0 bg-transparent p-0 px-1 shadow-none focus-visible:ring-0 min-w-[6ch] text-sm max-sm:h-11 max-sm:text-base"
 
 interface MultiValueInputProps {
   values: FilterListEntry[]
@@ -2759,19 +2950,19 @@ function MultiValueInput({ values, inputType, numeric, testId, onChange }: Multi
 
   return (
     <div
-      className="flex flex-wrap items-center gap-1.5 rounded-md border border-input bg-background p-1.5"
+      className={VALUE_LIST_BOX_CLASS}
       data-testid={testId}
     >
       {values.map((v, index) => (
-        <Badge key={`${String(v)}-${index}`} variant="secondary" className="gap-1">
+        <Badge key={`${String(v)}-${index}`} variant="secondary" className={VALUE_LIST_TAG_CLASS}>
           <span className="truncate max-w-[12ch]">{String(v)}</span>
           <button
             type="button"
             onClick={() => removeAt(index)}
-            className="ml-0.5 rounded-full text-muted-foreground hover:text-foreground"
+            className={VALUE_LIST_REMOVE_CLASS}
             aria-label={t('filterBuilder.removeValue', { value: String(v) })}
           >
-            <X className="h-3 w-3" />
+            <X className="h-3 w-3 max-sm:h-4 max-sm:w-4" />
           </button>
         </Badge>
       ))}
@@ -2783,12 +2974,7 @@ function MultiValueInput({ values, inputType, numeric, testId, onChange }: Multi
         onBlur={() => commit(draft)}
         placeholder={values.length === 0 ? t('filterBuilder.addValue') : ""}
         aria-label={t('filterBuilder.addValue')}
-        // `min-w-[6ch]`, not the `8ch` its `TagsField` twin uses: that utility
-        // is produced ONLY by `@object-ui/fields`, and its CSS build subtracts
-        // the components sheet from its own — emitting it here would delete it
-        // from the fields bundle, which `build-css.mjs` refuses as
-        // over-subtraction (objectui#4059).
-        className="h-7 flex-1 border-0 bg-transparent p-0 px-1 shadow-none focus-visible:ring-0 min-w-[6ch] text-sm"
+        className={VALUE_LIST_INPUT_CLASS}
       />
     </div>
   )
@@ -2804,6 +2990,16 @@ interface LookupOption {
   value: string | number
   label: string
 }
+
+/**
+ * The button that clears what a lookup picker holds, drawn over the picker's
+ * own button, in the room kept before its arrow. Below `sm` (objectstack#43709)
+ * an invisible `::after` takes the tap 44 px square. It reaches from the icon
+ * over the text, not over the arrow after it: the arrow and the rest of the
+ * picker open the list.
+ */
+const LOOKUP_CLEAR_CLASS =
+  "absolute end-[31px] top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-sm opacity-60 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:after:absolute max-sm:after:-end-0.5 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']"
 
 interface LookupValuePickerProps {
   field: {
@@ -2824,14 +3020,15 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
   const ctx = React.useContext(SchemaRendererContext)
   const dataSource: any = ctx?.dataSource ?? null
 
-  // Default `referenceTo` for the `user` field type when not explicitly set.
-  //
-  // `owner` was a second spelling here until objectui#4914. It is unreachable
-  // now — the gate in `renderValueInput` refuses a retired spelling before this
-  // component is ever chosen — so the member is removed rather than left as a
-  // list that disagrees with the gate about what is live.
-  const referenceTo =
-    field.referenceTo || (field.type === "user" ? "users" : undefined)
+  // The object to search is the spec's own answer (`referenceTargetOf`), the one
+  // the server's `expand` and the form's person picker read: the target a lookup
+  // names, and `sys_user` for a `user` field, whose type fixes it, so the
+  // definition may leave it out (objectstack#44863). A caller that states no
+  // `type` states a plain lookup.
+  const referenceTo = referenceTargetOf({
+    type: field.type ?? "lookup",
+    reference: field.referenceTo,
+  })
   // The lookup's own `displayField` when it declares one; otherwise the target
   // object's declared `nameField` names each option (objectstack#35053), read
   // from the target's definition: one schema read per picker, which the
@@ -2843,6 +3040,7 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
     referenceTo && dataSource && typeof dataSource.find === "function" ? dataSource : undefined,
   )
 
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null)
   const [open, setOpen] = React.useState(false)
   const [searchQuery, setSearchQuery] = React.useState("")
   // The records the search answered; their labels are derived at render, so
@@ -2968,9 +3166,10 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
     }
   }
 
-  const clearAll = (e: React.MouseEvent) => {
-    e.stopPropagation()
+  const clearAll = () => {
     onChange(multiple ? [] : "")
+    // The button that cleared goes away with the value.
+    triggerRef.current?.focus()
   }
 
   // The `||` fallbacks below are the OTHER answer objectui#4873's sweep found,
@@ -2979,6 +3178,10 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
   // field is blank) — both mean "no label to show", for which the id is the
   // better chip than an empty one. Emptiness really is unset here, unlike the
   // value controls above where `false` and `0` are the user's own answer.
+  const selectedText =
+    multiple && selectedIds.length > 1
+      ? t('grid.selectedCount', { count: selectedIds.length })
+      : resolved[selectedIds[0]] || selectedIds[0]
   const renderTrigger = () => {
     if (selectedIds.length === 0) {
       return (
@@ -2987,20 +3190,7 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
         </span>
       )
     }
-    if (multiple) {
-      return (
-        <span className="truncate">
-          {selectedIds.length === 1
-            ? resolved[selectedIds[0]] || selectedIds[0]
-            : `${selectedIds.length} selected`}
-        </span>
-      )
-    }
-    return (
-      <span className="truncate">
-        {resolved[selectedIds[0]] || selectedIds[0]}
-      </span>
-    )
+    return <span className="truncate">{selectedText}</span>
   }
 
   if (!hasDataSource) {
@@ -3022,7 +3212,7 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
     }
     return (
       <Input
-        className="h-9 text-sm"
+        className="h-9 text-sm max-sm:h-11 max-sm:text-base"
         placeholder={t('filterBuilder.enterId', { label: field.label })}
         value={selectedIds[0] ?? ""}
         onChange={(e) => onChange(e.target.value)}
@@ -3032,28 +3222,37 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className={cn(
-            "inline-flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-sm",
-            "hover:bg-accent hover:text-accent-foreground",
-            "focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1",
-          )}
-          data-testid={`lookup-picker-${field.value}`}
-        >
-          {renderTrigger()}
-          <span className="flex items-center gap-1 shrink-0">
-            {selectedIds.length > 0 && (
-              <X
-                className="h-3.5 w-3.5 opacity-60 hover:opacity-100"
-                onClick={clearAll}
-              />
+      <div className="relative flex w-full">
+        <PopoverTrigger asChild>
+          <button
+            ref={triggerRef}
+            type="button"
+            className={cn(
+              "inline-flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-sm max-sm:h-11",
+              "hover:bg-accent hover:text-accent-foreground",
+              "focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1",
             )}
-            <ChevronDown className="h-3.5 w-3.5 opacity-60" />
-          </span>
-        </button>
-      </PopoverTrigger>
+            data-testid={`lookup-picker-${field.value}`}
+          >
+            {renderTrigger()}
+            <span className="flex items-center gap-1 shrink-0">
+              {selectedIds.length > 0 && <span className="w-3.5" />}
+              <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+            </span>
+          </button>
+        </PopoverTrigger>
+        {selectedIds.length > 0 && (
+          <button
+            type="button"
+            className={LOOKUP_CLEAR_CLASS}
+            aria-label={t('filterBuilder.removeValue', { value: selectedText })}
+            onClick={clearAll}
+            data-testid={`lookup-clear-${field.value}`}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
       <PopoverContent align="start" className="w-72 p-0">
         <div className="flex items-center border-b px-3">
           <Search className="h-4 w-4 text-muted-foreground shrink-0" />

@@ -672,14 +672,12 @@ export function FilePreviewDialog({
   const handleKeyDown = React.useCallback(
     (e: React.KeyboardEvent) => {
       // Stopped too: a grid row behind a portal still hears React's bubble.
-      if (e.key === 'ArrowRight') {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         e.preventDefault();
         e.stopPropagation();
-        go(1);
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        e.stopPropagation();
-        go(-1);
+        // The next file is on the left in a right-to-left page, as its button is.
+        const rightToLeft = getComputedStyle(e.currentTarget).direction === 'rtl';
+        go((e.key === 'ArrowRight') !== rightToLeft ? 1 : -1);
       }
     },
     [go],
@@ -700,13 +698,13 @@ export function FilePreviewDialog({
   );
   const downloadButton = (
     <Button type="button" size="sm" onClick={() => void download()}>
-      <Download className="mr-2 size-4" aria-hidden="true" />
+      <Download className="me-2 size-4" aria-hidden="true" />
       {t('fields.filePreview.download')}
     </Button>
   );
   const newTabButton = (
     <Button type="button" size="sm" variant="outline" onClick={() => void openInNewTab()}>
-      <ExternalLink className="mr-2 size-4" aria-hidden="true" />
+      <ExternalLink className="me-2 size-4" aria-hidden="true" />
       {t('fields.filePreview.openInNewTab')}
     </Button>
   );
@@ -740,7 +738,7 @@ export function FilePreviewDialog({
       'converter-busy',
       <div className="flex flex-wrap justify-center gap-2">
         <Button type="button" size="sm" variant="outline" onClick={retry}>
-          <RotateCw className="mr-2 size-4" aria-hidden="true" />
+          <RotateCw className="me-2 size-4" aria-hidden="true" />
           {t('fields.filePreview.retry')}
         </Button>
         {downloadButton}
@@ -807,7 +805,7 @@ export function FilePreviewDialog({
               <thead className="sticky top-0 bg-muted">
                 <tr>
                   {header.map((cell, i) => (
-                    <th key={i} className="whitespace-nowrap border-b px-2 py-1 text-left font-medium">
+                    <th key={i} className="whitespace-nowrap border-b px-2 py-1 text-start font-medium">
                       {cell}
                     </th>
                   ))}
@@ -836,7 +834,7 @@ export function FilePreviewDialog({
           <p className="text-xs text-muted-foreground">{t('fields.filePreview.truncatedLines', { limit: TEXT_ROW_LIMIT })}</p>
         )}
         {state.text ? (
-          <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-3 font-mono text-xs">
+          <pre dir="auto" className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-3 font-mono text-xs">
             {state.text}
           </pre>
         ) : (
@@ -863,7 +861,7 @@ export function FilePreviewDialog({
         onMouseDown={keepInside}
         data-testid="file-preview-dialog"
       >
-        <div className="flex min-w-0 items-center gap-1 pr-10">
+        <div className="flex min-w-0 items-center gap-1 pe-10">
           <DialogTitle className="min-w-0 flex-1 truncate text-base" title={file.name}>
             {file.name || t('fields.filePreview.title')}
           </DialogTitle>

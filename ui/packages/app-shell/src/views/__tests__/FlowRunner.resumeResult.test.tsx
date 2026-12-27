@@ -65,6 +65,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+// Loaded during collection, not on a case's clock.
+import '@objectstack/formula/eval-permissions';
+import { subscribeActionWrites } from '@object-ui/core';
 import { I18nProvider, subscribeDataChanges, type DataChange } from '@object-ui/react';
 
 const toastError = vi.fn();
@@ -197,6 +200,17 @@ describe('#5417 — a refused resume is readable, and keeps the input', () => {
     expect(screen.getAllByRole('textbox')[0]).toHaveValue('0.115');
     expect(onClose).not.toHaveBeenCalled();
     expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it('tells who holds data read earlier: the nodes before the refused one have written (objectstack#43826)', async () => {
+    const heard = vi.fn();
+    const stop = subscribeActionWrites(heard);
+    setup(vi.fn(async () => jsonResponse(FLOW_FAILED_400, 400)));
+    await fillAndSubmit();
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+    stop();
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(changes).toEqual([]);
   });
 
   it('withdraws Submit, because the suspension is already consumed', async () => {

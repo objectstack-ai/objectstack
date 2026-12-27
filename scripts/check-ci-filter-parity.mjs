@@ -2967,9 +2967,11 @@ export async function selfTest() {
   assert(conditionAtLeast("(x) && ( a  ||  b )", "x && (b || a)").holds, 'whitespace, order and redundant parentheses do not matter');
 
   // Each pinned part ablated on the REAL ci.yml.
-  const FILTERS_LINE = '        with:\n          filters: |\n';
-  assert(realSource.split(FILTERS_LINE).length === 2, 'the real paths-filter step carries one `with:` block that opens with `filters:`');
-  const inputAdded = realSource.replace(FILTERS_LINE, "        with:\n          predicate-quantifier: 'every'\n          filters: |\n");
+  // The step's `with:` holds `base:` (the push base, pinned in `inputs`) above
+  // `filters:`, so the anchor is the `filters:` key itself.
+  const FILTERS_LINE = '          filters: |\n';
+  assert(realSource.split(FILTERS_LINE).length === 2, 'the real paths-filter step carries one `filters:` input');
+  const inputAdded = realSource.replace(FILTERS_LINE, "          predicate-quantifier: 'every'\n          filters: |\n");
   const inputVerdict = pinOf(inputAdded);
   assert((inputVerdict.extraInputs ?? []).join(',') === 'predicate-quantifier', `a \`with:\` input added to the paths-filter step reds by name -- got ${JSON.stringify(inputVerdict.extraInputs)}`);
   assert(inScratchTree(inputAdded, (root) => quietly(() => main(root, undefined, realUiReads))) === 1, '-- and main() returns 1 over it, the pin read from the scratch tree');

@@ -31,6 +31,7 @@ import { describe, it, expect } from 'vitest';
 import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SchemaRegistry } from '@objectstack/objectql';
+import { PerfTiming, runWithPerfTiming } from '@objectstack/observability';
 import { RestServer } from './rest-server.js';
 
 const PACKAGE_ID = 'com.example.pkg';
@@ -216,5 +217,18 @@ describe('[#27633] an unknown parameter name is refused, not ignored into a full
         const answer = await diagnostics({ type: 'view', severity: 'warning', package: PACKAGE_ID });
         expect(answer.status).toBe(200);
         expect(answer.body.stats.view.count).toBe(1);
+    });
+});
+
+describe('[#43263] the sweep counts into the `meta` Server-Timing member', () => {
+    it.each([
+        ['an answer', { package: PACKAGE_ID }, 200],
+        ['a refusal', { package: 'com.nope.missing' }, 400],
+    ])('%s: one read', async (_label, query, status) => {
+        const { diagnostics } = boot();
+        const timing = new PerfTiming();
+        const answer = await runWithPerfTiming(timing, () => diagnostics(query));
+        expect(answer.status).toBe(status);
+        expect(timing.marks().find((m) => m.name === 'meta')?.desc).toBe('1 reads');
     });
 });

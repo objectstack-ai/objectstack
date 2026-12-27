@@ -47,7 +47,11 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  reporter: [['list']],
+  // objectstack#43497 — the second entry prints one `[slow-wait]` line for every
+  // `expect` that outlives Playwright's own 5 s, which was the limit before the
+  // 15 s below. Report-only. A `--reporter` flag replaces both entries.
+  reporter: [['list'], ['./vitest.setup.slow-wait-report.ts']],
+  expect: { timeout: 15_000 },
   globalSetup: './e2e/live/global-setup.ts',
   use: {
     baseURL: APP,

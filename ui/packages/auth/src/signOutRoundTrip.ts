@@ -70,24 +70,33 @@ const RETURN_TO_MAX = 2048;
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 
 /**
- * `value` when it is a path inside this app: one leading `/`, on this origin
- * however a URL parser reads it. `undefined` for anything else: an absolute or
+ * Whether `value` is a path inside this app: one leading `/`, on this origin
+ * however a URL parser reads it. Anything else is not: an absolute or
  * protocol-relative URL, another scheme, a backslash (a browser reads it as
  * `/`), a control character (a browser drops a tab or a newline). The path is
  * the router's, without the SPA basename.
+ *
+ * The one rule for a page address read from outside the app (`?redirect=`,
+ * `?next=`, the sign-out note): every sign-in page asks this, none keeps a
+ * check of its own.
  */
-export function inAppPath(value: unknown): string | undefined {
-  if (typeof value !== 'string' || value.length > RETURN_TO_MAX) return undefined;
-  if (!value.startsWith('/') || value.startsWith('//')) return undefined;
-  if (value.includes('\\') || CONTROL_CHARACTER.test(value)) return undefined;
+export function isInAppPath(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  if (!value.startsWith('/') || value.startsWith('//')) return false;
+  if (value.includes('\\') || CONTROL_CHARACTER.test(value)) return false;
   const probe = 'https://return-path.invalid';
   try {
     const url = new URL(value, probe);
     // The path the parser resolved too: `/..//host` resolves to `//host`.
-    return url.origin === probe && !url.pathname.startsWith('//') ? value : undefined;
+    return url.origin === probe && !url.pathname.startsWith('//');
   } catch {
-    return undefined;
+    return false;
   }
+}
+
+/** `value` when it is an in-app path ({@link isInAppPath}) short enough to keep in the note. */
+export function inAppPath(value: unknown): string | undefined {
+  return isInAppPath(value) && value.length <= RETURN_TO_MAX ? value : undefined;
 }
 
 /** A path without its query or fragment, and without a trailing slash (`/` stays `/`). */

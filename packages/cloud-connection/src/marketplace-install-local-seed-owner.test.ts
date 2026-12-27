@@ -29,9 +29,18 @@ import { tmpdir } from 'node:os';
 
 let seedResult: any;
 let loadCalls: any[] = [];
+/** The options each loader was constructed with. */
+let loaderOptions: any[] = [];
+/** [#44126] What the loader says it created without an owner; `undefined`: a loader that does not say. */
+let leftWithoutOwner: any[] | undefined;
 
 vi.mock('@objectstack/runtime', () => ({
     SeedLoaderService: class {
+        insertsWithoutOwner?: () => any[];
+        constructor(_engine: unknown, _metadata: unknown, _logger: unknown, options: any) {
+            loaderOptions.push(options);
+            if (leftWithoutOwner) this.insertsWithoutOwner = () => leftWithoutOwner!;
+        }
         // [#34613] The real `loadStored` parses the stored request and hands it to `load`;
         // the stand-in keeps that funnel, so the request `load` records is the parsed one.
         async loadStored(raw: any) {
@@ -262,6 +271,8 @@ beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'mil-seed-owner-'));
     seedResult = LOADED();
     loadCalls = [];
+    loaderOptions = [];
+    leftWithoutOwner = undefined;
     // Under a wall the installer is the deployment's declared platform owner.
     restoreOwner = declareInstallerPlatformOwner();
 });
@@ -424,5 +435,73 @@ describe('#30324 — each seeding door names the person who owns the rows its lo
 
         expect(doors.updates).toEqual([]);
         expect(infoLines(doors.logger).some((l) => l.includes('keep no owner') && l.includes('names no founder'))).toBe(true);
+    });
+});
+
+describe('#44126 — the owner is written with the insert: each door hands its person to the loader', () => {
+    const ownersHanded = () => loaderOptions.map((o) => o?.ownerUserId);
+
+    it('install and reseed: the caller; no row left over, no second write', async () => {
+        leftWithoutOwner = [];
+        const doors = await bootDoors({ posture: 'single', ledger: ledgerEntry('usr_original') });
+
+        const install = await doors.call('POST /api/v1/marketplace/install-local', { manifest: MANIFEST });
+        const reseed = await doors.call('POST /api/v1/marketplace/install-local/:manifestId/reseed-sample-data', {}, MANIFEST.id);
+
+        expect([install.status, reseed.status]).toEqual([200, 200]);
+        expect(ownersHanded()).toEqual(['admin', 'admin']);
+        expect(doors.updates).toEqual([]);
+        expect(infoLines(doors.logger).filter((l) => l.includes('1 sample row(s) created for admin'))).toHaveLength(2);
+    });
+
+    it('per-organization replay: the founder, and the organization the load is pinned to', async () => {
+        leftWithoutOwner = [];
+        const doors = await bootDoors({ posture: 'isolated' });
+        await doors.call('POST /api/v1/marketplace/install-local', { manifest: MANIFEST });
+
+        const replayer = doors.registry.get('seed-replayer') as (id: string, o?: { userId?: string }) => Promise<any>;
+        await replayer('org_new', { userId: 'usr_founder' });
+
+        expect(ownersHanded()).toEqual(['usr_founder']);
+        expect(loadCalls.map((r) => r.config.organizationId)).toEqual(['org_new']);
+        expect(doors.updates).toEqual([]);
+    });
+
+    it('only the rows the loader names as left are written a second time', async () => {
+        seedResult = { ...LOADED(), summary: { totalInserted: 3, totalUpdated: 0, totalSkipped: 0 }, results: [{ object: 'own_deal', insertedIds: ['d1', 'd2', 'd3'] }] };
+        leftWithoutOwner = [{ object: 'own_deal', insertedIds: ['d2'] }];
+        const doors = await bootDoors({ posture: 'single' });
+
+        await doors.call('POST /api/v1/marketplace/install-local', { manifest: MANIFEST });
+
+        expect(stamped(doors.updates)).toEqual({ owners: ['admin'], ids: ['d2'] });
+    });
+
+    it('NEGATIVE: no person, or the seed identity, hands the loader no owner, and the log says the rows keep none', async () => {
+        leftWithoutOwner = [];
+        const doors = await bootDoors({ posture: 'isolated' });
+        await doors.call('POST /api/v1/marketplace/install-local', { manifest: MANIFEST });
+
+        const replayer = doors.registry.get('seed-replayer') as (id: string, o?: { userId?: string }) => Promise<any>;
+        await replayer('org_new');
+        await replayer('org_other', { userId: 'usr_system' });
+
+        expect(loaderOptions).toHaveLength(2);
+        for (const options of loaderOptions) expect('ownerUserId' in options).toBe(false);
+        expect(doors.updates).toEqual([]);
+        expect(infoLines(doors.logger).filter((l) => l.includes('keep no owner'))).toHaveLength(2);
+    });
+
+    it('NEGATIVE: a person named in the package\'s seed or in the request body is not the owner', async () => {
+        leftWithoutOwner = [];
+        const doors = await bootDoors({ posture: 'single' });
+        const manifest = {
+            ...MANIFEST, ownerUserId: 'usr_evil',
+            data: [{ ...MANIFEST.data[0], ownerUserId: 'usr_evil', records: [{ name: 'Acme', ownerUserId: 'usr_evil' }] }],
+        };
+
+        await doors.call('POST /api/v1/marketplace/install-local', { manifest, ownerUserId: 'usr_evil', userId: 'usr_evil' });
+
+        expect(ownersHanded()).toEqual(['admin']);
     });
 });

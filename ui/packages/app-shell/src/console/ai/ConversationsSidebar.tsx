@@ -351,12 +351,12 @@ export function ConversationsSidebar({
           </div>
         ) : null}
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder={t('console.ai.searchChats')}
-            className="h-7 pl-7 text-xs"
+            className="h-7 ps-7 text-xs"
             data-testid="ai-conversations-search"
           />
         </div>
@@ -496,7 +496,7 @@ function ConversationRow({
       <li>
         <div
           className={cn(
-            'flex w-full items-center gap-1 border-l-2 px-3 py-2',
+            'flex w-full items-center gap-1 border-s-2 px-3 py-2',
             active ? 'border-primary bg-accent' : 'border-transparent',
           )}
           data-testid={`ai-conversation-rename-row-${conversation.id}`}
@@ -546,7 +546,7 @@ function ConversationRow({
     <li>
       <div
         className={cn(
-          'group flex w-full items-start gap-2 border-l-2 border-transparent px-3 py-2 text-sm transition-colors hover:bg-accent/50',
+          'group flex w-full items-start gap-2 border-s-2 border-transparent px-3 py-2 text-sm transition-colors hover:bg-accent/50',
           active && 'border-primary bg-accent',
         )}
         data-testid={`ai-conversation-row-${conversation.id}`}
@@ -554,7 +554,7 @@ function ConversationRow({
         <button
           type="button"
           onClick={onSelect}
-          className="min-w-0 flex-1 text-left"
+          className="min-w-0 flex-1 text-start"
           data-testid={`ai-conversation-select-${conversation.id}`}
         >
           <span className="line-clamp-1 font-medium">{highlightQuery(title, query)}</span>

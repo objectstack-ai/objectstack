@@ -101,6 +101,7 @@
  * involves — and is not read to pick notice recipients.
  */
 
+import { storedHookRow } from '@objectstack/objectql/core';
 import { parseCommentMentions } from './audit-writers.js';
 import { isReplyRow } from './comment-resolution.js';
 
@@ -458,31 +459,29 @@ async function stampThreadRoots(engine: Pick<CommentParticipantsEngine, 'find'>,
 
 const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
-/** The record discussions a write touched, from its result, its payload and the row as it was. */
+/** The record discussions a write touched, from the row as stored, its payload and the row as it was. */
 function touchedThreads(ctx: any): string[] {
   const out: string[] = [];
   const add = (v: unknown) => {
     const id = idOf(v);
     if (id && !out.includes(id)) out.push(id);
   };
-  const result = ctx?.result;
+  const { result, previous } = storedHookRow(ctx);
   if (result && typeof result === 'object' && !Array.isArray(result)) add((result as Row).thread_id);
   const data = ctx?.input?.data;
   if (data && typeof data === 'object' && !Array.isArray(data)) add((data as Row).thread_id);
-  const previous = ctx?.previous;
   if (previous && typeof previous === 'object' && !Array.isArray(previous)) add((previous as Row).thread_id);
   return out;
 }
 
-/** The rows a write wrote (its result and its target id): the only unstamped replies its reconcile stamps. */
+/** The rows a write wrote (the row as stored and its target id): the only unstamped replies its reconcile stamps. */
 function writtenIds(ctx: any): Set<string> {
   const out = new Set<string>();
-  const result = ctx?.result;
+  const { result, previous } = storedHookRow(ctx);
   if (result && typeof result === 'object' && !Array.isArray(result)) {
     const id = idOf((result as Row).id);
     if (id) out.add(id);
   }
-  const previous = ctx?.previous;
   if (previous && typeof previous === 'object' && !Array.isArray(previous)) {
     const id = idOf((previous as Row).id);
     if (id) out.add(id);
@@ -582,7 +581,7 @@ export function installCommentParticipants(engine: CommentParticipantsEngine, lo
   engine.registerHook(
     'afterInsert',
     async (ctx: any) => {
-      const row = ctx?.result;
+      const row = storedHookRow(ctx).result;
       if (!row || typeof row !== 'object' || Array.isArray(row)) return;
       // A reply always; a top-level comment only from a system or
       // `preserveAudit` writer (an import or a restore can store it after its

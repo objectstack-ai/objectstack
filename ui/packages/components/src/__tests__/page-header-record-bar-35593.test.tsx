@@ -501,3 +501,28 @@ describe('page:header in a side preview\'s bar (objectstack#36201, objectstack#3
     expect(actionSlot.querySelector('[data-testid="state-menu"]')).toBeTruthy();
   });
 });
+
+describe('page:header inside a dialog authored on the record page (objectstack#43736)', () => {
+  it.each(['dialog', 'alert-dialog', 'sheet', 'drawer'])('%s keeps its own header, and the bar the record\'s', async (type) => {
+    const claim = vi.fn();
+    const Overlay = ComponentRegistry.get(type)!;
+    const overlay = { type, title: 'Guide', defaultOpen: true, content: [{ type: 'page:header', title: 'Call guide' }] };
+    render(
+      <BarHost claim={claim}>
+        <ActionProvider>
+          <RecordContextProvider objectName="crm_lead" recordId={LEAD.id} data={LEAD} objectSchema={LEAD_SCHEMA}>
+            <PageHeader schema={{ type: 'page:header' }} />
+            <Overlay schema={overlay} />
+          </RecordContextProvider>
+        </ActionProvider>
+      </BarHost>,
+    );
+
+    const surface = await screen.findByRole(type === 'alert-dialog' ? 'alertdialog' : 'dialog');
+    await waitFor(() => expect(surface).toHaveTextContent('Call guide'));
+    const titleSlot = screen.getByTestId('title-slot');
+    expect(titleSlot.querySelectorAll('[data-record-header-title]')).toHaveLength(1);
+    expect(titleSlot).toHaveTextContent('Mira Costa');
+    expect(claim).toHaveBeenCalledTimes(1);
+  });
+});

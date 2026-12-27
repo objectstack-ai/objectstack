@@ -164,6 +164,18 @@ function mintMemberName(
 }
 
 /**
+ * The filter key the author wrote for `member`, which reads the field `field`:
+ * the field itself when `member` is one {@link mintMemberName} minted for it,
+ * else `member`. For a refusal, which must not name a member nobody wrote.
+ */
+export function authoredFilterKey(member: string, field: string): string {
+  const minted = `${field}${MINTED_SUFFIX}`;
+  return member === minted || (member.startsWith(`${minted}_`) && /^\d+$/.test(member.slice(minted.length + 1)))
+    ? field
+    : member;
+}
+
+/**
  * The bare field keys a `FilterCondition` compares, through `$and` / `$or` /
  * `$not`. A dotted key is a relationship path and a key carrying a
  * nested-relation condition goes to the engine as written, so neither is

@@ -85,9 +85,11 @@ export const DOOR_WRITE_TOOLS = ['save_metadata_draft', 'delete_metadata_draft']
  * The metadata collections door mode reads back from the environment after
  * the publish, to grade: every collection the scorer and the Run half read
  * (`score/scenario-graph.ts`, `score/scenario-tags.ts`, `rollupSourceCharges`,
- * the guardrail grade), and the item kinds a card's structure names.
+ * the guardrail grade), the item kinds a card's structure names, and what the
+ * screen checks read beside them (`score/scenario-screens.ts`): the docs and
+ * books a menu entry opens and the build's translations.
  */
-export const DOOR_COLLECTIONS = ['objects', 'apps', 'views', 'pages', 'dashboards', 'reports', 'datasets', 'flows', 'actions', 'permissions'] as const;
+export const DOOR_COLLECTIONS = ['objects', 'apps', 'views', 'pages', 'dashboards', 'reports', 'datasets', 'flows', 'actions', 'permissions', 'docs', 'books', 'translations'] as const;
 
 /**
  * The OAuth scope the door's token is asked for: `metadata:write` is the

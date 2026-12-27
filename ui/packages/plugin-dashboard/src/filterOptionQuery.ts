@@ -38,6 +38,7 @@ import {
   STRUCTURED_JSON_TYPES,
   isMultiValueField,
   isVirtualSearchField,
+  provisionPrimary,
   referenceTargetOf,
 } from '@objectstack/spec/browser-safe';
 
@@ -52,11 +53,13 @@ export interface FilterOptionSource {
 /** The condition for the options whose text holds a term; `null` when none can. */
 export type FilterOptionMatcher = (term: string) => Record<string, unknown> | null;
 
-interface FieldDefinition {
+// A type alias, not an interface: the spec's title rule takes a field definition
+// with an index signature, which TypeScript infers for an alias only.
+type FieldDefinition = {
   type?: string;
   multiple?: boolean;
   options?: Array<{ value?: unknown; label?: unknown }>;
-}
+};
 
 type FieldDefinitions = Record<string, FieldDefinition>;
 
@@ -78,17 +81,15 @@ async function readDefinition(dataSource: DataSource, object: string): Promise<O
 }
 
 /**
- * The field the analytics service labels a grouped reference by: the same
- * ladder as its `pickDisplayField`, so the search reads the text the list shows.
- * `named` is false on the last rung, the first text field.
+ * The field the analytics service labels a grouped reference by: the record's
+ * title (ADR-0079), by the same rule as its `pickDisplayField`, so the search
+ * reads the text the list shows. `provisionPrimary` without synthesis answers
+ * the title field the spec resolves.
  */
-function displayFieldOf({ nameField, fields }: ObjectDefinition): { field: string; named: boolean } | undefined {
-  const named = typeof nameField === 'string' && fields[nameField] && !isVirtualSearchField(fields[nameField])
-    ? nameField
-    : ['name', 'title', 'label'].find((name) => !!fields[name]);
-  if (named) return { field: named, named: true };
-  const text = Object.keys(fields).find((name) => fields[name].type === 'text' || fields[name].type === 'string');
-  return text === undefined ? undefined : { field: text, named: false };
+function displayFieldOf({ nameField, fields }: ObjectDefinition): string | undefined {
+  const declared = typeof nameField === 'string' && fields[nameField] ? nameField : undefined;
+  return provisionPrimary({ nameField: declared, fields: { ...fields } }, { synthesize: false }).nameField
+    ?? ['name', 'title', 'label'].find((name) => fields[name]);
 }
 
 /** Whether the server answers a text operator over the field, and over one value of it. */
@@ -145,14 +146,9 @@ export async function filterOptionMatcher(
     if (!related) return null;
     const display = displayFieldOf(related);
     if (display) {
-      if (!isTextMatchable(related.fields[display.field])) return null;
-      return (term) => {
-        // Nested, not dotted: the form the dataset door and the record door both take.
-        const byName = { [field]: { [display.field]: { $icontains: term } } };
-        // A first text field that is no name is often empty (the injected `queue`
-        // is), and the list then shows the stored id, so that is matched as well.
-        return display.named ? byName : { $or: [byName, { [field]: { $icontains: term } }] };
-      };
+      if (!isTextMatchable(related.fields[display])) return null;
+      // Nested, not dotted: the form the dataset door and the record door both take.
+      return (term) => ({ [field]: { [display]: { $icontains: term } } });
     }
   }
   const options = definition?.options ?? [];

@@ -20,6 +20,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  FileTypeIcon,
   Input,
   Label,
 } from '@object-ui/components';
@@ -35,18 +36,13 @@ import {
   RefreshCw,
   MoreVertical,
   Pencil,
-  File as FileIcon,
-  FileText,
-  FileImage,
-  FileSpreadsheet,
-  FileArchive,
   CheckCircle2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
-import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged } from '@object-ui/react';
+import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged, sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
 import { formatDate, resolveAffordance, type ConfirmationHandler } from '@object-ui/core';
@@ -189,16 +185,6 @@ function formatSize(bytes?: number | null): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/** A file row's type mark, by its MIME type. */
-function fileTypeIcon(mime?: string | null): React.ElementType {
-  const type = (mime ?? '').toLowerCase();
-  if (type.startsWith('image/')) return FileImage;
-  if (type.includes('spreadsheet') || type.includes('excel') || type === 'text/csv') return FileSpreadsheet;
-  if (type.includes('zip') || type.includes('compressed') || type.includes('tar')) return FileArchive;
-  if (type.startsWith('text/') || type === 'application/pdf' || type.includes('word') || type.includes('document')) return FileText;
-  return FileIcon;
 }
 
 /** Whether a drag carries files (a dragged text selection or link does not). */
@@ -394,7 +380,9 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     [t],
   );
 
-  const refresh = React.useCallback(async () => {
+  // `quietly` (objectstack#45464): the rows or the state on screen stand until
+  // the answer lands, and a failed read leaves them.
+  const refresh = React.useCallback(async (quietly = false) => {
     // No data source / no record yet: no read is ISSUED, so `status` stays at
     // whatever it was — `loading` on first mount. Deliberately not forced to
     // `loaded` (that would assert an empty record from zero evidence) and not
@@ -408,7 +396,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     const seq = ++refreshSeqRef.current;
     const isCurrent = () => refreshSeqRef.current === seq;
     if (!dataSource || !objectName || !recordId) return;
-    setStatus('loading');
+    if (!quietly) setStatus('loading');
     try {
       // objectstack#28470 — the record page payload carries this read's
       // answer on the record's open (`seedRecordPageReaders`, under the key
@@ -432,7 +420,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       const items: AttachmentRow[] = Array.isArray(res) ? res : res?.data ?? [];
       // objectui#10684 — a superseded answer is dropped on arrival.
       if (!isCurrent()) return;
-      setRows(items);
+      setRows((shown) => (quietly && sameRelatedRows({ rows: shown }, { rows: items }) ? shown : items));
       // The read ANSWERED — only now is `rows.length === 0` a fact about the
       // record rather than an absence of information, and only now may the
       // empty state below speak.
@@ -440,7 +428,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     } catch (err) {
       // objectui#10684 — and so is a superseded failure: it describes a read
       // for inputs that no longer apply, so it may not end `loading` either.
-      if (!isCurrent()) return;
+      if (!isCurrent() || quietly) return;
       setRows([]);
       // The read did NOT answer. Which of the three unknown states applies
       // turns on two questions, checked in order — is the object's API
@@ -489,6 +477,20 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   React.useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // objectstack#45464 — the record page asks this after a write nobody can name
+  // (the assistant's). The panel takes its rows from the page's one request, or
+  // sends its own query again. No other part shows them, so it draws them itself
+  // and names no object.
+  useRelatedReader({
+    windows: () => (dataSource && objectName && recordId
+      ? [{ object: 'sys_attachment', field: recordAttachmentsCountField(objectName), top: RECORD_PAGE_ATTACHMENT_ROWS }]
+      : []),
+    readAgain: async () => {
+      if (status !== 'loading') await refresh(true);
+      return [];
+    },
+  });
 
   /**
    * objectstack#39274 — each dropped or picked file gets its own row at the
@@ -877,7 +879,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
             >
               {uploading ? (
                 <>
-                  <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 me-1 animate-spin" />
                   {t('detail.attachmentsUploading', {
                     count: uploadQueue.activeCount,
                     defaultValue: 'Uploading {{count}} files',
@@ -885,7 +887,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 </>
               ) : (
                 <>
-                  <Plus className="h-3.5 w-3.5 mr-1" />
+                  <Plus className="h-3.5 w-3.5 me-1" />
                   {t('detail.uploadAttachment', { defaultValue: 'Upload' })}
                 </>
               )}
@@ -991,7 +993,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
             })}
           </div>
           <Button variant="outline" size="sm" onClick={() => void refresh()}>
-            <RefreshCw className="h-4 w-4 mr-1" />
+            <RefreshCw className="h-4 w-4 me-1" />
             {t('detail.retryLoadAttachments', { defaultValue: 'Retry' })}
           </Button>
         </div>
@@ -1025,7 +1027,6 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       ) : (
         <ul className="divide-y border-t">
           {rows.map((row, index) => {
-            const TypeIcon = fileTypeIcon(row.mime_type);
             const name = row.file_name || row.file_id;
             const uploader = uploaderOf(row);
             return (
@@ -1039,17 +1040,17 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 )}
                 data-attachment-row=""
               >
-                <TypeIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                <FileTypeIcon mimeType={row.mime_type} name={row.file_name} />
                 <button
                   type="button"
-                  className="min-w-0 flex-1 truncate text-left hover:underline focus-visible:underline focus-visible:outline-none"
+                  className="min-w-0 flex-1 truncate text-start hover:underline focus-visible:underline focus-visible:outline-none"
                   title={name}
                   onClick={() => setPreviewIndex(index)}
                   data-attachment-preview=""
                 >
                   {name}
                 </button>
-                <span className="hidden w-16 shrink-0 text-right text-xs text-muted-foreground tabular-nums @md:inline">
+                <span className="hidden w-16 shrink-0 text-end text-xs text-muted-foreground tabular-nums @md:inline">
                   {formatSize(row.size)}
                 </span>
                 <span className="hidden max-w-[8rem] shrink-0 truncate text-xs text-muted-foreground @lg:inline" title={uploader || undefined}>
@@ -1085,7 +1086,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem onSelect={() => void handleDownload(row)}>
-                      <Download className="mr-2 h-4 w-4" />
+                      <Download className="me-2 h-4 w-4" />
                       {t('detail.downloadAttachment', { defaultValue: 'Download' })}
                     </DropdownMenuItem>
                     {canRename(row) && (
@@ -1095,7 +1096,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                           setRenaming(row);
                         }}
                       >
-                        <Pencil className="mr-2 h-4 w-4" />
+                        <Pencil className="me-2 h-4 w-4" />
                         {t('detail.renameAttachment', { defaultValue: 'Rename' })}
                       </DropdownMenuItem>
                     )}
@@ -1104,7 +1105,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                         className="text-destructive focus:text-destructive"
                         onSelect={() => void handleDelete(row)}
                       >
-                        <Trash2 className="mr-2 h-4 w-4" />
+                        <Trash2 className="me-2 h-4 w-4" />
                         {t('detail.deleteAttachment', { defaultValue: 'Delete attachment' })}
                       </DropdownMenuItem>
                     )}

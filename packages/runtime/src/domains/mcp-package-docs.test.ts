@@ -352,6 +352,13 @@ describe('a manual gated on a capability: found and read by its holders only', (
         expect(await reach(await bridgeFor({ userId: 'u1', isSystem: false, permissions: [] }, items))).toEqual(CLOSED);
     });
 
+    it('an audience shape the gate does not know is judged, not skipped: neither found nor read', async () => {
+        for (const audience of [{ role: 'crm_admin' }, 'crm_admin', {}]) {
+            const unknown = { doc: DOCS, book: [BOOKS[0], { ...BOOKS[1], audience }] };
+            expect(await reach(await bridgeFor('admin', unknown)), JSON.stringify(audience)).toEqual(CLOSED);
+        }
+    });
+
     it('OAuth: the delegating person\'s own grants decide — the holder opens it, a non-holder does not', async () => {
         expect(await reach(await bridgeFor(await oauthEnvelope('admin', ['data:read']), items))).toEqual(OPEN);
         expect(await reach(await bridgeFor(await oauthEnvelope('u1', ['data:read']), items))).toEqual(CLOSED);

@@ -49,6 +49,7 @@ import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { FILTER_LOGICAL_KEYS, ODATA_SPELLING, QUERY_PARAM_NEAR_MISS, invalidSortError, isObjectOfDisabledPackage, isPlainRecord, nearMissKey, objectPackageDisabledError, quotedQueryValue, suggestFieldName } from './protocol.js';
 import { objectNotFoundError, relationConditionSites } from '@objectstack/core';
 import { collectInternalWriteResponseFields } from './write-response-internal-fields.js';
+import { resolveDeclaredFieldSet } from '@objectstack/spec/data';
 import { resolveObjectSortability } from '@objectstack/spec/api';
 import { AggregationFunction, DateGranularity, REFERENCE_VALUE_TYPES, SEARCHABLE_ENUM_TYPES, SEARCHABLE_TEXTUAL_TYPES, SEARCH_AUTO_EXCLUDED_FIELDS, SEARCH_FLAG_EXCLUDED_TYPES, apiExposureDenialReason, canServeApiOperation, classifyDottedFilterHead, effectiveOperationsArray, isCredentialFieldType, isFilterAST, isVirtualSearchField, parseFilterAST, referenceTargetOf, resolveEffectiveApiMethods, resolveSearchFieldResolution } from '@objectstack/spec/data';
 
@@ -166,10 +167,14 @@ function suggestQueryParam(param: string, knownFields: readonly string[]): strin
  *   {@link ObjectStackProtocolImplementation.assertQueryParamsAreFields} has on
  *   a dotted path (`owner_id.name`).
  *
- * `depth` is a cheap backstop against a self-referential `where`. JSON cannot
- * produce one, but `POST /data/:object/query` is not the only door — the RPC
- * dispatcher and in-process callers hand over live objects — and a gate that
- * can hang the read path is worse than the defect it closes.
+ * Walked to EVERY combinator level — NO depth limit. A field key beneath deeply
+ * nested `$and` / `$or` / `$not` groups names a column just the same, so the
+ * collection reaches it. A caller that hands over a live object (not JSON over
+ * `POST /data/:object/query`, which cannot form a cycle) could make one
+ * self-referential, so a `WeakSet` of visited nodes guards a cycle rather than
+ * bounding the walk. The engine's sibling collector (`collectFilterNames`,
+ * `@objectstack/objectql`'s `undeclared-field-evaluation-guard.ts`) walks to the
+ * same depth.
  *
  * [#21544] ⛔ This answers the ingress gate's question — does each named KEY
  * exist — and its failure direction (a hole, never a false 400) is right only
@@ -181,17 +186,18 @@ function suggestQueryParam(param: string, knownFields: readonly string[]): strin
 function collectFilterFieldKeys(
     where: unknown,
     out: string[] = [],
-    depth = 0,
+    seen: WeakSet<object> = new WeakSet(),
 ): string[] {
-    if (depth > 32) return out;
     if (!where || typeof where !== 'object' || Array.isArray(where)) return out;
+    if (seen.has(where)) return out;
+    seen.add(where);
     for (const [key, value] of Object.entries(where as Record<string, unknown>)) {
         if (key.startsWith('$')) {
             if (!FILTER_LOGICAL_KEYS.has(key)) continue;
             if (Array.isArray(value)) {
-                for (const arm of value) collectFilterFieldKeys(arm, out, depth + 1);
+                for (const arm of value) collectFilterFieldKeys(arm, out, seen);
             } else {
-                collectFilterFieldKeys(value, out, depth + 1);
+                collectFilterFieldKeys(value, out, seen);
             }
             continue;
         }
@@ -306,21 +312,12 @@ export function assertObjectRegistered(
 export function resolveQueryFields(
     this: Pick<QueryValidationHost, 'engine'>,
     object: string): { known: ReadonlySet<string>, declared: readonly string[], fields: any, schema: any } | null {
-    const schema: any = this.engine?.registry?.getObject?.(object);
-    const declared = schema?.fields;
-    if (!declared || typeof declared !== 'object') return null;
-    // A legacy ARRAY field map is not checkable: `Object.keys` on it yields
-    // '0', '1', '2' …, so every gate below would reject every real field
-    // name. Skipping is the same call the no-field-map case makes — there
-    // is nothing here to answer "does this field exist" with.
-    if (Array.isArray(declared)) return null;
-    const fieldNames = Object.keys(declared);
-    if (fieldNames.length === 0) return null;
-    const known = new Set(fieldNames);
-    known.add('id');
-    known.add('created_at');
-    known.add('updated_at');
-    return { known, declared: fieldNames, fields: declared, schema };
+    // The ONE reading of the object's resolvable field set, shared with the
+    // engine's own read-path guard ({@link resolveDeclaredFieldSet}) so the two
+    // doors judge a name the one way. A legacy ARRAY field map, a missing one
+    // and an empty one all answer `null` there, as they did here — there is
+    // nothing to answer "does this field exist" with.
+    return resolveDeclaredFieldSet(this.engine?.registry?.getObject?.(object));
 }
 
 /** The body of `ObjectStackProtocolImplementation#assertQueryParamsAreFields`; the method's docblock there is its contract. */
@@ -696,11 +693,8 @@ function assertSortFieldsAreOffered(
     );
 }
 
-/** The body of `ObjectStackProtocolImplementation#assertProjectionFieldsExist`; the method's docblock there is its contract. */
-export function assertProjectionFieldsExist(
-    this: Pick<QueryValidationHost, 'resolveQueryFields'>,
-    object: string, fields: unknown, param: string): void {
-    if (!Array.isArray(fields) || fields.length === 0) return;
+/** Refuse a projection entry that is not a string: the shape half of the gate below and of `assertExpandProjectionsExist`. */
+export function refuseNonNameProjectionEntry(object: string, fields: readonly unknown[], param: string): void {
     // [#4196] A non-string entry is the retired nested-select object form
     // (`{ field, fields, alias }`). It is checked BEFORE the field map,
     // because it is wrong about the shape rather than about this object —
@@ -735,6 +729,14 @@ export function assertProjectionFieldsExist(
         err.param = param;
         throw err;
     }
+}
+
+/** The body of `ObjectStackProtocolImplementation#assertProjectionFieldsExist`; the method's docblock there is its contract. */
+export function assertProjectionFieldsExist(
+    this: Pick<QueryValidationHost, 'resolveQueryFields'>,
+    object: string, fields: unknown, param: string): void {
+    if (!Array.isArray(fields) || fields.length === 0) return;
+    refuseNonNameProjectionEntry(object, fields, param);
     const gate = this.resolveQueryFields(object);
     if (!gate) return;
     const names = fields as string[];
@@ -858,6 +860,50 @@ export function assertExpandTargetsExist(
     err.object = object;
     err.param = 'expand';
     throw err;
+}
+
+/**
+ * [expand-condition field check] Each `expand` entry's own condition (`where`)
+ * judged for undeclared field names against the entry's TARGET object, at EVERY
+ * level of nesting (depth 0 included) — the same field-existence check the
+ * top-level filter takes ({@link assertFilterFieldsExist}: the one collector,
+ * the one resolver, the same `unknown` > `dotted` > virtual ladder and
+ * `INVALID_FIELD` / 400), resolved against the expand target's declared field
+ * set.
+ *
+ * Why it must run here. An `expand` entry's `where` filters the engine's
+ * expansion sub-read of the TARGET object, so its field names are judged against
+ * the target the way the top-level filter's are judged against the source: a
+ * name the target does not declare is refused up front, exactly as the
+ * top-level filter's is.
+ *
+ * The target is resolved as {@link servedExpand} and the exposure walk resolve
+ * it — a reference field's declared target ({@link referenceTargetOf}, so a
+ * type that carries its target in the TYPE is honoured). An entry whose key
+ * names no reference field of its level, or whose target does not resolve, is
+ * left to the door that owns it (the top-level entry to the expand gate, a
+ * deeper key to an engine that reads nothing for it). The walk follows the same
+ * {@link INTERNAL_FIELD_WALK_DEPTH} the served tree stops at, so every entry the
+ * engine would actually read is judged.
+ */
+export function assertExpandConditionFieldsExist(
+    this: Pick<QueryValidationHost, 'assertFilterFieldsExist' | 'resolveQueryFields'>,
+    object: string, expand: unknown): void {
+    const walk = (source: string, node: unknown, prefix: string, depth: number): void => {
+        if (!isPlainRecord(node) || depth > INTERNAL_FIELD_WALK_DEPTH) return;
+        const gate = this.resolveQueryFields(source);
+        if (!gate) return;
+        for (const [rel, entry] of Object.entries(node)) {
+            if (!isPlainRecord(entry)) continue;
+            const def: any = gate.fields?.[rel];
+            const target = def != null && REFERENCE_VALUE_TYPES.has(def.type) ? referenceTargetOf(def) : undefined;
+            if (!target) continue;
+            const path = `expand${prefix}['${rel}'].where`;
+            this.assertFilterFieldsExist(target, entry.where, path);
+            walk(target, entry.expand, `${prefix}['${rel}'].expand`, depth + 1);
+        }
+    };
+    walk(object, expand, '', 0);
 }
 
 /** The body of `ObjectStackProtocolImplementation#assertSearchFieldsAreSearchable`; the method's docblock there is its contract. */

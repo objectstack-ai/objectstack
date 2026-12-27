@@ -4,7 +4,8 @@
  * FlowSimulator — a deterministic, backend-free interpreter that walks a flow
  * draft for designer-time debugging. See `flow-sim-types.ts` for the contract.
  *
- * Supported faithfully: start, decision (its `config.conditions` branch and
+ * Supported faithfully: start (its `config.condition` decides first whether the
+ * flow starts at all, see {@link FlowSimulator.executeStart}), decision (its `config.conditions` branch and
  * CEL-guarded out-edges), the CRUD / get / http / connector /
  * script(notification|code) side-effects (MOCKED), and end. Every node leaves
  * by the same successor selection, the runtime's `traverseNext` (see
@@ -30,6 +31,7 @@ import {
   flowNodeConfigRefusals,
   flowNodeValueTemplateRefusals,
   isExpressionEnvelopeShaped,
+  resolveFlowTriggerKind,
 } from '@objectstack/spec/automation';
 import type {
   MockResults,
@@ -40,7 +42,7 @@ import type {
   SimStep,
   SimStepStatus,
 } from './flow-sim-types.js';
-import { evalBranchPredicate, evalGuard, evalValueEnvelope, validateFlowDraft } from './flow-sim-validate.js';
+import { evalBranchPredicate, evalGuard, evalStartCondition, evalValueEnvelope, validateFlowDraft } from './flow-sim-validate.js';
 import { conditionText } from '../flow-canvas-layout.js';
 import { flowNodeDisplayName } from '../flow-canvas-parts.js';
 import { unevaluableVisibleWhen } from '../screen-spec.js';
@@ -80,7 +82,6 @@ interface Routing {
 const joinNotes = (...notes: Array<string | undefined>): string | undefined =>
   notes.filter((n): n is string => !!n).join(' ') || undefined;
 
-const PASS_THROUGH = new Set(['start']);
 const MOCKED_SIDE_EFFECT = new Set([
   'create_record',
   'update_record',
@@ -138,6 +139,7 @@ export class FlowSimulator {
   private edges: SimEdge[] = [];
   private mocks: MockResults = {};
   private seq = 0;
+  private ignoreStartCondition = false;
 
   state: SimState = {
     status: 'idle',
@@ -158,10 +160,18 @@ export class FlowSimulator {
    */
   private readonly locale?: string;
 
-  constructor(nodes: SimNode[], edges: SimEdge[], locale?: string) {
+  /**
+   * The flow's own `type` (objectstack#43807): `resolveFlowTriggerKind` reads
+   * a `schedule` or `api` flow as unattended by its type when the start node
+   * names no trigger, so a text-only screen is skipped there, as at runtime.
+   */
+  private readonly flowType?: unknown;
+
+  constructor(nodes: SimNode[], edges: SimEdge[], locale?: string, flowType?: unknown) {
     for (const n of nodes) this.nodes.set(n.id, n);
     this.edges = edges;
     this.locale = locale;
+    this.flowType = flowType;
   }
 
   /** The `engine.flowSim.note.*` row `key` in the designer locale, formatted with `vars`. */
@@ -169,8 +179,17 @@ export class FlowSimulator {
     return vars ? tFormat(key, this.locale, vars) : tr(key, this.locale);
   }
 
-  /** Validate + seed variables and queue the entry node. Returns the validation. */
-  reset(seedVariables: Record<string, unknown> = {}, mocks: MockResults = {}) {
+  /**
+   * Validate + seed variables and queue the entry node. Returns the validation.
+   * `ignoreStartCondition` walks the flow even when its start condition stops
+   * it; the start step then says so.
+   */
+  reset(
+    seedVariables: Record<string, unknown> = {},
+    mocks: MockResults = {},
+    opts: { ignoreStartCondition?: boolean } = {},
+  ) {
+    this.ignoreStartCondition = opts.ignoreStartCondition === true;
     const validation = validateFlowDraft([...this.nodes.values()], this.edges, this.locale);
     this.mocks = mocks;
     this.seq = 0;
@@ -188,13 +207,13 @@ export class FlowSimulator {
   }
 
   get done(): boolean {
-    return this.state.status === 'done' || this.state.status === 'error';
+    return this.state.status === 'done' || this.state.status === 'error' || this.state.status === 'notStarted';
   }
 
   /** Execute one queued node. Returns the recorded step, or null when idle. */
   step(): SimStep | null {
     const s = this.state;
-    if (s.status === 'error' || s.status === 'done' || s.status === 'paused') return null;
+    if (this.done || s.status === 'paused') return null;
     if (this.seq >= MAX_STEPS) {
       s.status = 'error';
       s.error = this.say('engine.flowSim.note.stepLimit', { max: MAX_STEPS });
@@ -228,7 +247,7 @@ export class FlowSimulator {
   /** Run to completion (or until a pause / error). */
   runToEnd(): SimState {
     let guard = 0;
-    while (this.state.status !== 'done' && this.state.status !== 'error' && this.state.status !== 'paused') {
+    while (!this.done && this.state.status !== 'paused') {
       if (++guard > MAX_STEPS + 5) break;
       this.step();
     }
@@ -308,6 +327,8 @@ export class FlowSimulator {
   private execute(node: SimNode): SimStep {
     const type = node.type;
 
+    if (type === 'start') return this.executeStart(node);
+
     if (type === 'end') {
       // Terminate this branch only; other queued branches still run.
       return this.record(node.id, type, node.label, 'ok', { note: this.say('engine.flowSim.note.flowEnd') });
@@ -346,12 +367,19 @@ export class FlowSimulator {
     }
 
     if (type === 'screen') {
-      // Mirror the engine's `shouldPause`: a screen suspends only when it
-      // collects input (`fields`) or explicitly opts in (`waitForInput`).
-      // A field-less / `waitForInput:false` screen is a server pass-through.
+      // Mirror the engine's `screenWantsPause`: `waitForInput` decides when
+      // set; unset, a screen with fields suspends, and so does a field-less
+      // one with a title or text on a run a person started (objectstack#43807).
+      // The Debug run stands for the run the flow's start gives it: a flow
+      // that starts on a record change, a schedule, a time-relative sweep or a
+      // webhook has no person behind it, so such a screen passes through.
       const fields = Array.isArray(node.config?.fields) ? (node.config!.fields as unknown[]) : [];
       const waitForInput = node.config?.waitForInput;
-      const shouldPause = waitForInput === true || (fields.length > 0 && waitForInput !== false);
+      const hasText = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
+      const personRun = resolveFlowTriggerKind({ type: this.flowType, nodes: [...this.nodes.values()] }) === undefined;
+      const shouldPause = waitForInput === true
+        || (waitForInput !== false && (fields.length > 0
+          || ((hasText(node.config?.title) || hasText(node.config?.description)) && personRun)));
       if (shouldPause) {
         this.state.status = 'paused';
         this.state.pausedReason = 'screen';
@@ -396,16 +424,48 @@ export class FlowSimulator {
     }
 
     if (MOCKED_SIDE_EFFECT.has(type) || type === 'script') {
-      const wrote = this.applyMock(node);
+      const list = type === 'create_record' ? this.createList(node) : undefined;
+      if (list && 'error' in list) return this.record(node.id, type, node.label, 'error', { error: list.error });
+      const wrote = this.applyMock(node, list?.result);
       return this.proceed(node, 'mocked', {
         wrote,
         note: this.mockNote(node),
       });
     }
 
-    // start / anything else: pass straight through.
-    return this.proceed(node, 'ok', {
-      note: PASS_THROUGH.has(type) ? undefined : this.say('engine.flowSim.note.passThrough', { type }),
+    // Anything else: pass straight through.
+    return this.proceed(node, 'ok', { note: this.say('engine.flowSim.note.passThrough', { type }) });
+  }
+
+  /**
+   * start node — the runtime's start gate comes before any node runs
+   * (`startConditionHolds` in `@objectstack/service-automation`,
+   * objectstack#43579): a condition that does not hold means the flow does not
+   * start, and one that cannot be evaluated fails the run. Either way the run
+   * stops here and the step says why. `reset`'s `ignoreStartCondition` walks on
+   * past both, and the step says that instead.
+   */
+  private executeStart(node: SimNode): SimStep {
+    const raw = node.config?.condition;
+    const gate = evalStartCondition(raw, this.state.variables, this.locale);
+    if (gate.kind === 'absent') return this.proceed(node, 'ok');
+    const condition = conditionText(raw as SimEdge['condition']) ?? '';
+    if (gate.kind === 'value' && gate.result) {
+      return this.proceed(node, 'ok', { note: this.say('engine.flowSim.note.startConditionMet', { condition }) });
+    }
+    if (this.ignoreStartCondition) {
+      return this.proceed(node, 'ok', { note: this.say('engine.flowSim.note.startConditionIgnored', { condition }) });
+    }
+    this.state.stoppedAtStart = true;
+    if (gate.kind === 'fault') {
+      return this.record(node.id, node.type, node.label, 'error', {
+        error: condition ? `${condition}: ${gate.error}` : gate.error,
+        note: this.say('engine.flowSim.note.startConditionFailed'),
+      });
+    }
+    this.state.status = 'notStarted';
+    return this.record(node.id, node.type, node.label, 'skipped', {
+      note: this.say('engine.flowSim.note.startConditionNotMet', { condition }),
     });
   }
 
@@ -625,20 +685,46 @@ export class FlowSimulator {
   // ---- helpers ------------------------------------------------------------
 
   /**
-   * Apply a node's mock output to the simulation variables; returns what it
+   * A `create_record` over a list (`collection`): the result it answers when
+   * every record is created, or why the executor would fail the node, for a
+   * `collection` that cannot be evaluated or is no list. `undefined` for the
+   * form that creates one record.
+   */
+  private createList(node: SimNode): { result: Record<string, unknown> } | { error: string } | undefined {
+    const collection = node.config?.collection;
+    if (collection === undefined) return undefined;
+    const refused = configRefusal('create_record', node);
+    if (refused) return { error: refused };
+    let items: unknown = collection;
+    if (isExpressionEnvelopeShaped(collection)) {
+      const evaluated = evalValueEnvelope(collection, this.state.variables, this.locale);
+      if (!evaluated.ok) return { error: `collection: ${evaluated.error}` };
+      items = evaluated.value;
+    }
+    if (!Array.isArray(items)) {
+      const ref = String((collection as { source?: unknown }).source ?? '');
+      return { error: this.say('engine.flowSim.note.createCollectionNotList', { ref }) };
+    }
+    const ids = items.map((_, i) => `${node.id}-${i + 1}`);
+    return { result: { total: items.length, created: items.length, refused: 0, ids, refusals: [] } };
+  }
+
+  /**
+   * Apply a node's mock output to the simulation variables, or `otherwise` when
+   * the author gave none; returns what it
    * wrote. Only the singular `outputVariable` binds — the script node's legacy
    * `outputVariables` list is deliberately ignored, because the engine never
    * binds those names (framework#4278); simulating them taught authors a
    * binding that does not exist at run time.
    */
-  private applyMock(node: SimNode): Record<string, unknown> | undefined {
+  private applyMock(node: SimNode, otherwise: unknown = {}): Record<string, unknown> | undefined {
     const cfg = node.config ?? {};
     const mock = this.mocks[node.id];
     const wrote: Record<string, unknown> = {};
 
     const single = str(cfg.outputVariable);
     if (single) {
-      wrote[single] = mock !== undefined ? mock : {};
+      wrote[single] = mock !== undefined ? mock : otherwise;
       this.state.variables[single] = wrote[single];
     }
     return Object.keys(wrote).length ? wrote : undefined;

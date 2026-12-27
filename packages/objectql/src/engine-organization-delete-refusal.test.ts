@@ -33,7 +33,12 @@ function makeDriver() {
   const matches = (row: Row, where: any): boolean => {
     if (!where || typeof where !== 'object') return true;
     for (const [k, v] of Object.entries(where)) {
+      if (k === '$and' && !(v as any[]).every((part) => matches(row, part))) return false;
       if (k.startsWith('$')) continue;
+      if (v && typeof v === 'object' && '$null' in (v as any)) {
+        if (((row[k] ?? null) === null) !== (v as any).$null) return false;
+        continue;
+      }
       const exp = v && typeof v === 'object' && '$eq' in (v as any) ? (v as any).$eq : v;
       if ((row[k] ?? null) !== (exp ?? null)) return false;
     }
@@ -237,6 +242,54 @@ describe('[#24948] deleting an organization that rows still name in their tenant
     // The envelope's own two keys carry the first table.
     expect(err?.dependentObject).toBe('acct');
     expect(err?.dependentCount).toBe(2);
+  });
+
+  it('[ADR-0153 D4] names the purge for a synced object, whose rows no delete by hand reaches', async () => {
+    const COPY = { ...CONTACT, name: 'order_copy', label: 'Order', managedBy: 'synced' as const };
+    const { engine, store } = await makeEngine([ORGANIZATION, ACCOUNT, COPY]);
+    store.seed('acct', { id: 'a1', name: 'A1', organization_id: ORG_ID });
+    expect((await deleteOrg(engine))?.message).not.toContain('purge');
+    const kinds = {
+      mapping: ['Rows synced from an external source (order_copy) cannot be deleted by hand: a purge of that sync removes them.', '{ object, mapping, package }'],
+      withoutPackage: ['Synced rows that name a mapping but no package (order_copy) cannot be deleted by hand: a purge of that mapping\'s rows with no package removes them.', '{ object, mapping, withoutPackage: true }'],
+      withoutSource: ['Synced rows that name no mapping (order_copy) cannot be deleted by hand: a purge of the rows with no source removes them.', '{ object, withoutSource: true }'],
+    };
+    const said: string[] = [];
+    // One more kind of row at a time: each is named once it is there, and none before.
+    for (const [kind, row] of Object.entries({
+      withoutSource: { _sync_source: null, _sync_source_package: null },
+      withoutPackage: { _sync_source: 'orders_pull', _sync_source_package: null },
+      mapping: { _sync_source: 'orders_pull', _sync_source_package: 'com.example.erp' },
+    })) {
+      store.seed('order_copy', { id: `o_${kind}`, name: kind, organization_id: ORG_ID, ...row });
+      said.push(kind);
+      const err = await deleteOrg(engine);
+      for (const [name, [message, body]] of Object.entries(kinds)) {
+        expect(err?.message.includes(message), `${name} in the message with ${said}`).toBe(said.includes(name));
+        expect(err?.developerMessage.includes(`POST /api/v1/automation/_sync-purge ${body}`), `${name} for the developer with ${said}`).toBe(said.includes(name));
+      }
+      // An administrator reads the message in the console; the route is the developer's.
+      expect(err?.message).not.toContain('/api/');
+    }
+    expect(await engine.organizationOwnedRowCounts(ORG_ID)).toEqual([
+      { object: 'acct', count: 1 }, { object: 'order_copy', count: 3, synced: ['mapping', 'withoutPackage', 'withoutSource'] },
+    ]);
+  });
+
+  it('[ADR-0153 D4] names no purge for a synced object bound to an external table, which a purge refuses', async () => {
+    const fields = { name: { name: 'name', type: 'text' } };
+    const external = { managedBy: 'synced' as const, external: { remoteName: 'orders' } };
+    // Counted only where the author declares the organization column: the injected one is in no remote table.
+    const OWN = { ...CONTACT, ...external, name: 'order_copy', label: 'Order', fields: { ...fields, organization_id: { name: 'organization_id', type: 'lookup', reference: 'sys_organization' } } };
+    const INJECTED = { ...CONTACT, ...external, name: 'invoice_copy', label: 'Invoice', fields };
+    const { engine, store } = await makeEngine([ORGANIZATION, OWN, INJECTED]);
+    store.seed('order_copy', { id: 'o1', name: 'O1', organization_id: ORG_ID });
+    store.seed('invoice_copy', { id: 'i1', name: 'I1', organization_id: ORG_ID });
+    const err = await deleteOrg(engine);
+    expect(err?.code).toBe('DELETE_RESTRICTED');
+    expect(err?.dependents).toEqual([{ object: 'order_copy', count: 1 }]);
+    expect(`${err?.message} ${err?.developerMessage}`).not.toContain('purge');
+    expect(await engine.organizationOwnedRowCounts(ORG_ID)).toEqual([{ object: 'order_copy', count: 1 }]);
   });
 
   it('changes nothing: the organization, every row and its tenant column are as they were', async () => {

@@ -36,6 +36,7 @@ export { SysSearchTerm, PLATFORM_SEARCH_WORDS } from './sys-search-term.object.j
 export { SysRecycleBin } from './sys-recycle-bin.object.js';
 // [#31021] Which declared seed rows landed in an organization.
 export { SysSeedLandedKey } from './sys-seed-landed-key.object.js';
+export { SysWriteReceipt } from './sys-write-receipt.object.js';
 // Multi-currency M1-1 (epic #8345): the dated rate table the write-time
 // home-currency projection reads.
 export {

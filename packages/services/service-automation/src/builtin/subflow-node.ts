@@ -8,6 +8,7 @@ import type { AutomationEngine } from '../engine.js';
 import { resolveValueSlotMap } from './value-slot-map.js';
 import { refuseNode } from '../guard-refusal.js';
 import { carriedRefusalOfResult } from '../inner-refusal.js';
+import { takeChildRunFailure } from '../child-run-failure.js';
 import { parseNodeConfig } from './parse-config.js';
 import { childStartRefusedResult } from '../child-flow-start-admission.js';
 
@@ -81,6 +82,19 @@ export function registerSubflowNode(engine: AutomationEngine, ctx: PluginContext
       const cfg = parsed.config;
       const flowName = cfg.flowName;
 
+      // The child paused, and failed after that: the engine runs this step again
+      // with its failure (`child-run-failure.ts`). The same answer as the
+      // failure arm below gives. The child's totals are on the step that paused.
+      const failed = takeChildRunFailure(variables, node.id);
+      if (failed) {
+        return {
+          success: false,
+          error: `subflow '${flowName}' failed: ${failed.error}`,
+          ...carriedRefusalOfResult(failed),
+          childRunIds: [failed.runId],
+        };
+      }
+
       // Cycle guard: depth rides on the context so it accumulates across nesting.
       const depth = Number((context as { $subflowDepth?: number } | undefined)?.$subflowDepth ?? 0);
       if (depth >= MAX_SUBFLOW_DEPTH) {
@@ -115,10 +129,13 @@ export function registerSubflowNode(engine: AutomationEngine, ctx: PluginContext
           ? {
               $parentRunId: String(parentRunId),
               $parentNodeId: node.id,
-              ...(outVar ? { $parentOutputVariable: outVar } : {}),
+              $parentOutputVariable: outVar,
             }
           : {}),
-      } as AutomationContext;
+      } as AutomationContext & { $parentOutputVariable?: string };
+      // The caller's own link names the variable of ITS caller's step. A step
+      // that names none hands none down: its result is at `${node.id}.output`.
+      if (!outVar) delete childContext.$parentOutputVariable;
       // [#19846] `callerParamKeys` names keys of the PARENT's params bag, and
       // `params` was just replaced by this node's mapped inputs — inherited, a
       // child screen would judge its own bag against the parent caller's list.

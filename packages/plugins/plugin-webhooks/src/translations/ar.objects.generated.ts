@@ -123,6 +123,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _validations: {
+      active_webhook_has_trigger: {
+        message: "اختر مشغّلًا واحدًا على الأقل. خطاف الويب النشط من دون مشغّل لا يرسل شيئًا أبدًا. للإبقاء عليه من دون مشغّلات، أوقف «نشط»."
+      }
+    },
     _relatedLists: {
       "sys_http_delivery.webhook_id": {
         label: "عمليات التسليم الأخيرة"

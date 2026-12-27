@@ -66,6 +66,8 @@ import { toast } from 'sonner';
 import { I18nProvider } from '@object-ui/i18n';
 import { MetadataCtx } from '@object-ui/react';
 import { RecordDetailView } from './RecordDetailView';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 type Pack = {
   detail: {
@@ -236,7 +238,7 @@ describe('the comment author is told who a mention will not reach (objectstack#2
     const [, row] = dataSource.create.mock.calls[0];
     expect(JSON.parse(row.mentions)).toEqual(['u-grace', 'u-linus']);
     expect(
-      await view.findByText('Please check @Grace Hopper and @Linus before Friday', { selector: ':not(textarea):not(input)' }),
+      await view.findByText((_, el) => el?.textContent === 'Please check @Grace Hopper and @Linus before Friday', { selector: '[data-comment-body]' }),
     ).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
   });
@@ -258,7 +260,7 @@ describe('the comment author is told who a mention will not reach (objectstack#2
     await postComment(view, dataSource, 'Thanks @Grace Hopper');
 
     expect(
-      await view.findByText('Thanks @Grace Hopper', { selector: ':not(textarea):not(input)' }),
+      await view.findByText((_, el) => el?.textContent === 'Thanks @Grace Hopper', { selector: '[data-comment-body]' }),
     ).toBeInTheDocument();
     expect(dataSource.create).toHaveBeenCalledTimes(1);
     expect(toast.warning).not.toHaveBeenCalled();

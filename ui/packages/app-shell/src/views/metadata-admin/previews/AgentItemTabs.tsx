@@ -23,7 +23,9 @@
  *     background runs use, the background switch, why it is not running, and
  *     the PUBLISHED trigger (the page's `baseline`) with a mark when the draft
  *     changed it. Its status read starts with the tabs, so the tab label can
- *     say 「未运行」 while the agent is idle; it calls no model.
+ *     say 「未运行」 while the agent is idle; it calls no model. Under it, the
+ *     same service account runs the agent over records an administrator picks
+ *     (objectstack#42990): `AgentBatchPanel`, from the PUBLISHED definition.
  *   • The activation switch (card #41034, ADR-0164 point 4) sits at the top of
  *     Details, for the same callers and agents (the maintainer, 2026-12-20,
  *     on the mockup: 「认可,开关放「详情」顶部」). Both switches count: when
@@ -160,6 +162,7 @@ const AgentBackgroundTab = React.lazy(() =>
     ),
   })),
 );
+const AgentBatchPanel = React.lazy(() => import('./AgentBatchPanel.js').then((m) => ({ default: m.AgentBatchPanel })));
 
 /** The three run tabs' ids: their `?tab=` addresses. */
 export const AGENT_RUN_TABS = ['test', 'runs', 'background'] as const;
@@ -199,13 +202,13 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, packageId, ha
   }
   // The package holding the agent: the one the page addresses (its layered read's, else the address's `?package=`),
   // else the SERVED definition's `_packageId`, never the draft's: a pending draft's `_packageId` is its own row's
-  // address or an echo. The activation door, and the run and runs doors, take this holder as `?package=`, so a name
-  // two packages hold is switched, run and listed as this one.
+  // address or an echo. The activation door, and the run, runs, background and batch doors, take this holder as
+  // `?package=`, so a name two packages hold is switched, run, read and listed as this one.
   const served = typeof baseline?._packageId === 'string' && baseline._packageId !== '' ? baseline._packageId : undefined;
   const heldBy = packageId || served;
   const activation = useAgentActivation(agentName, runTabs, heldBy);
   const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload, readSelection, heldBy);
-  const { state: backgroundState, replace: setBackground } = useAgentBackground(agentName, runTabs, backgroundReload);
+  const { state: backgroundState, replace: setBackground } = useAgentBackground(agentName, runTabs, backgroundReload, heldBy);
   const backgroundIdle = isBackgroundIdle(backgroundState);
   // Coming back to the page while Background is shown reads the status again: its warnings are fixed elsewhere.
   useReloadOnReturn(runTabs && activeTab === 'background', () => setBackgroundReload((k) => k + 1));
@@ -313,7 +316,9 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, packageId, ha
           <React.Suspense fallback={null}>
           <div data-testid="item-tab-panel-background">
             <AgentBackgroundTab
+              key={`${heldBy ?? ''}:${agentName}`}
               agentName={agentName}
+              packageId={heldBy}
               agentLabel={label}
               writeBack={publishedWriteBack ?? writeBack}
               publishedTrigger={publishedTrigger}
@@ -322,6 +327,16 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, packageId, ha
               agentSwitch={agentSwitch}
               onChanged={setBackground}
               onShowRuns={showRuns}
+              locale={locale}
+            />
+            <AgentBatchPanel
+              key={`${heldBy ?? ''}:${agentName}:${publishedWriteBack?.object ?? ''}`}
+              agentName={agentName}
+              packageId={heldBy}
+              writeBack={publishedWriteBack}
+              published={!!baseline}
+              background={backgroundState}
+              onEnded={() => setRunsReload((k) => k + 1)}
               locale={locale}
             />
           </div>

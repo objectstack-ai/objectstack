@@ -27,6 +27,9 @@
  */
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/lint';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
@@ -63,8 +66,7 @@ const LISTS: Record<string, Record<string, unknown>[]> = {
 };
 
 const CLIENT = {
-  list: async (type: string) =>
-    type === 'package' ? [{ manifest: { id: BASE, name: 'HotCRM', scope: 'installed' } }] : (LISTS[type] ?? []),
+  list: async (type: string) => LISTS[type] ?? [],
 };
 
 const entry = (type: string, domain: string) => ({
@@ -81,6 +83,12 @@ const ENTRIES = [
   entry('permission', 'security'),
   entry('page', 'ui'),
 ];
+
+/** The package summary the page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchPackageSummaries: async () => [{ id: BASE, name: 'HotCRM', writable: true, namespace: null }],
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -165,7 +173,7 @@ const fetchMock = vi.fn(async (url: string) => {
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const u = String(url);
-  if (u === '/api/v1/packages') {
+  if (u === '/api/v1/packages/summary') {
     return json(200, { success: true, data: { packages: [{ manifest: { id: BASE, name: 'HotCRM', scope: 'installed' }, writable: false }] } });
   }
   const m = u.match(/^\/api\/v1\/packages\/([^/]+)\/customizations$/);

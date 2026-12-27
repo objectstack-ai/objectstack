@@ -29,6 +29,10 @@ import '@object-ui/plugin-detail';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { MetadataClient } from '@object-ui/data-objectstack';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 type Write = { method: string; path: string; mode: string | null; packageId: string | null };
 const server = { writes: [] as Write[], refuseNext: false };
@@ -80,9 +84,8 @@ vi.mock('./useMetadata', async (importOriginal) => {
 });
 
 /** The server's package list the ask reads. */
-vi.mock('../studio-design/packages-io', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchPackages: async () => [
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [
     { id: 'app.alpha', name: 'Alpha', writable: true, namespace: 'alpha' },
     { id: 'com.objectstack.setup', name: 'Setup', writable: false, namespace: 'setup' },
   ],

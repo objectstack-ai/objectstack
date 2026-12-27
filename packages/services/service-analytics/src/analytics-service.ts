@@ -7,9 +7,9 @@ import type {
   CubeMeta,
   DatasetSelection,
 } from '@objectstack/spec/contracts';
-import { percentScaleOf, referenceTargetOf, AggregationFunction, type Cube, type FilterCondition, type FixedReadLeaf } from '@objectstack/spec/data';
+import { isVirtualSearchField, percentScaleOf, referenceTargetOf, AggregationFunction, type Cube, type FilterCondition, type FixedReadLeaf } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import type { Dataset } from '@objectstack/spec/ui';
+import type { Dataset, DatasetMeasure } from '@objectstack/spec/ui';
 // [#6761] The ONE shared `I18nLabel → string` resolver (#6765, maintainer
 // ruling B). Imported, never re-implemented: a private twin here is exactly the
 // fork the ruling exists to prevent — it would render the same authored map
@@ -60,6 +60,7 @@ import {
   assertNamedFieldsReadable,
   assertCallerMembersJudgeable,
   fieldReadUnjudgeableError,
+  mayTellOfField,
   type QueryableFieldsProvider,
   type NamedField,
   type NamedRead,
@@ -114,7 +115,7 @@ import {
 import { findCrossFieldComparand, isFieldReference } from './comparand-shape.js';
 import { compileDataset, unbackedRelationshipPath, type CompiledDataset, type RelationshipResolver } from './dataset-compiler.js';
 import { amountCurrencyOf, measureCurrencyResolver, type DeclaredCurrency } from './measure-currency-coherence.js';
-import { bindDatasetFiltersToObjectFields } from './dataset-filter-field-binding.js';
+import { authoredFilterKey, bindDatasetFiltersToObjectFields } from './dataset-filter-field-binding.js';
 import { drillWindowBounds } from './drill-window.js';
 import {
   DatasetExecutor,
@@ -122,17 +123,23 @@ import {
   expandSelectedMeasures,
   resolveDimensionGranularity,
   resolveSelectionTokens,
+  type ComparisonReadRequest,
   type DateGranularityValue,
 } from './dataset-executor.js';
+import { zeroDecimalsFor, type ZeroDecimals } from './zero-rows.js';
 import { measureDrillScopes, type MeasureSource } from './drill-scope.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
 import { noteRowRestriction, type RowRestrictionRequest } from './dataset-row-restriction.js';
 import {
   resolveDimensionLabels,
   createOrderLabelResolver,
+  answerFilterOptionLabels,
+  answerNotAnOption,
   withLabelFetchCache,
   withServedLabelTargets,
   type DimensionLabelDeps,
+  type FilterOptionLabelRequest,
+  type NotAnOptionRequest,
 } from './dimension-labels.js';
 import { evaluateAnalyticsQueryOverRows, lowerPreviewRowFilters } from './preview-evaluator.js';
 import { assertDatasetGroupColumnsDistinct } from './dataset-group-column-door.js';
@@ -1645,6 +1652,13 @@ export interface AnalyticsServiceConfig {
      */
     unitField?: string;
     max?: number;
+    /**
+     * The field's decimal places, as `resolveFieldScale`
+     * (`@objectstack/spec/data`) answers them; `undefined` when the field
+     * states none. One reader: what counts as zero in a sum over it, for a
+     * selection that leaves zero rows out (`zero-rows.ts`).
+     */
+    scale?: number;
   } | undefined;
   /**
    * [#15684] The SQL dialect of the datasource backing `object` — `'sqlite'`,
@@ -2384,6 +2398,7 @@ export class AnalyticsService implements IAnalyticsService {
     context: ExecutionContext | undefined,
     tokenCtx: FilterTokenResolutionContext,
     scope: CubeScope,
+    admitted: ReadonlySet<string>,
   ): Promise<DatasetScopedStrategyContext> {
     const reads = this.cubeReads(scope);
     // [#12230] The dataset-scope channel (#10298) hands the strategy the
@@ -2407,6 +2422,11 @@ export class AnalyticsService implements IAnalyticsService {
     // [#20933] The set is derived ONCE here and handed to both questions, so
     // the objects admitted and the objects scoped are one value, not two calls.
     const objects = this.queryObjects(query, scope);
+    // The door already asked about the objects the request names, before any
+    // member was judged ({@link assertNamedObjectsAdmitted}); the read grant is
+    // asked here for the rest of the set, a dataset's own filter and an
+    // unresolved path included, so each object is asked about once per call.
+    const unasked = (set: ReadonlySet<string>): string[] => [...set].filter((object) => !admitted.has(object));
     // [#38253] A relationship hop that names no field (`account.a.b`): past it
     // the hop resolver names each object after its alias (`account__a`), and
     // the admission below judged that name — `403 PERMISSION_DENIED` naming an
@@ -2421,7 +2441,7 @@ export class AnalyticsService implements IAnalyticsService {
     if (gatedCube && undeclaredHops.length > 0) {
       const named = objectsBeforeUndeclaredHops(objects, undeclaredHops, this.cubeObjects(gatedCube));
       this.assertQueryObjectsExposed(named);
-      await this.assertReadAdmitted(named, context);
+      await this.assertReadAdmitted(unasked(named), context);
       this.assertDimensionJoinsBacked(query, gatedCube, scope.getCompiledDataset(query.cube!)?.allowedRelationships);
       this.assertRelationshipHopsDeclared(query, gatedCube, reads.getAllowedRelationships(query.cube!));
     }
@@ -2429,7 +2449,7 @@ export class AnalyticsService implements IAnalyticsService {
     // hops included, which only the resolved cube can name — ahead of the read
     // admission, in the data door's order: exposure first, permission second.
     this.assertQueryObjectsExposed(objects);
-    await this.assertReadAdmitted(objects, context);
+    await this.assertReadAdmitted(unasked(objects), context);
     // [#21120] …and the stored-metadata-body refusal — a hard product refusal,
     // not a permission check, so it runs ahead of (and independent of) the
     // field gate below whether or not a security provider is wired. A query
@@ -2636,13 +2656,12 @@ export class AnalyticsService implements IAnalyticsService {
     const cube = scope.getCube(query.cube);
     if (!cube) return new Set<string>();
     const objects = this.cubeObjects(cube);
-    for (const object of this.namedObjects(query, cube, scope)) objects.add(object);
+    for (const object of this.namedObjects(query, cube, this.cubeReads(scope).getDatasetScope(query.cube))) objects.add(object);
     return objects;
   }
 
   /** The objects the members and filters of `query` read a field of, each hop of a relationship path included. */
-  private namedObjects(query: AnalyticsQuery, cube: Cube, scope: CubeScope): Set<string> {
-    const datasetScope = query.cube ? this.cubeReads(scope).getDatasetScope(query.cube) : undefined;
+  private namedObjects(query: AnalyticsQuery, cube: Cube, datasetScope: DatasetScope | undefined): Set<string> {
     return new Set(namedQueryFields(query, cube, datasetScope, this.hopReference).map(({ object }) => object));
   }
 
@@ -2671,11 +2690,12 @@ export class AnalyticsService implements IAnalyticsService {
   ): Promise<boolean> {
     const cube = query.cube ? scope.getCube(query.cube) : undefined;
     if (!cube) return scopes.size > 0;
-    const read = this.namedObjects(query, cube, scope);
+    const datasetScope = this.cubeReads(scope).getDatasetScope(query.cube!);
+    const read = this.namedObjects(query, cube, datasetScope);
     if (typeof cube.sql === 'string' && cube.sql.trim()) read.add(cube.sql.trim());
     const mayNarrow = (object: string) => this.baseCtx.hasObjectMiddleware?.(object) !== false;
     if ([...read].some((object) => scopes.has(object) || mayNarrow(object))) return true;
-    for (const target of this.relationTargets(query, cube, this.cubeReads(scope).getDatasetScope(query.cube!))) {
+    for (const target of this.relationTargets(query, cube, datasetScope)) {
       if (mayNarrow(target)) return true;
       try {
         if ((await this.readScopeProvider?.(target, context)) != null) return true;
@@ -2692,7 +2712,9 @@ export class AnalyticsService implements IAnalyticsService {
    * the COMPILED dataset rather than a query naming it (reaching for the
    * registry there would make the gate depend on a registration side effect),
    * and it evaluates the executor's queries over the base object's drafted seed
-   * rows in memory, so it reads no object through a relationship path.
+   * rows in memory, so it reads no object through a relationship path. One a
+   * query names all the same is asked about before a field of it is judged
+   * ({@link assertRelatedObjectsAdmitted}).
    */
   private cubeObjects(cube: Cube): Set<string> {
     const objects = new Set<string>();
@@ -2884,6 +2906,93 @@ export class AnalyticsService implements IAnalyticsService {
   private namedCubeObjects(name: string, scope: CubeScope): Set<string> {
     const cube = scope.getCube(name);
     return cube ? this.cubeObjects(cube) : new Set([name]);
+  }
+
+  /**
+   * The generic-exit gate's object half and the object-level read admission,
+   * asked at the cube doors ({@link queryIn}, {@link generateSqlIn}) BEFORE
+   * {@link ensureCube} judges a member. The refusals there are about the
+   * object's fields (their names, their declared types), so they are answers
+   * only a caller admitted to the object is owed: every other caller gets the
+   * admission's own answer, whatever its members name.
+   *
+   * Asked first over what the name alone reads: an authored cube's base object
+   * and declared joins, or the object a cube is inferred over. Then over every
+   * object a member reaches through a relationship path, read off the cube as
+   * {@link ensureCube} resolves it (inferred here for that reading alone, and
+   * registered nowhere). Past a hop that names no field there is no object to
+   * ask about ({@link objectsBeforeUndeclaredHops}).
+   *
+   * Answers the objects it admitted, which {@link callCtx} does not ask about
+   * again when it asks over the full {@link queryObjects} set.
+   */
+  private async assertNamedObjectsAdmitted(
+    query: AnalyticsQuery,
+    scope: CubeScope,
+    context: ExecutionContext | undefined,
+  ): Promise<ReadonlySet<string>> {
+    const name = query.cube!;
+    const authored = scope.getCube(name);
+    // [#3867] A name with no registered cube is about to be read as an object,
+    // and on the raw-SQL path as a physical table. Verify it names a registered
+    // object BEFORE that, and before the admission is asked about it, so an
+    // unknown name keeps its `404 CUBE_NOT_FOUND` for every caller. A
+    // registered Cube needs no such check: it was authored, and its `sql` is
+    // whatever it declares.
+    if (!authored) this.assertInferableCube(name);
+    const own = this.namedCubeObjects(name, scope);
+    this.assertQueryObjectsExposed(own);
+    await this.assertReadAdmitted(own, context);
+
+    const cube = authored ?? this.inferCubeFromQuery(query);
+    const related = await this.assertRelatedObjectsAdmitted(query, cube, this.cubeReads(scope).getDatasetScope(name), own, context);
+    return new Set([...own, ...related]);
+  }
+
+  /**
+   * The second question of {@link assertNamedObjectsAdmitted}, which the draft
+   * preview asks of each query it evaluates as well: every object `query` and
+   * the filters of `datasetScope` read through a relationship path, less `own`,
+   * the objects already asked about. Answers the objects it admitted.
+   */
+  private async assertRelatedObjectsAdmitted(
+    query: AnalyticsQuery,
+    cube: Cube,
+    datasetScope: DatasetScope | undefined,
+    own: ReadonlySet<string>,
+    context: ExecutionContext | undefined,
+  ): Promise<ReadonlySet<string>> {
+    const related = objectsBeforeUndeclaredHops(
+      this.namedObjects(query, cube, datasetScope),
+      this.undeclaredRelationshipHops(query, cube),
+      own,
+    );
+    for (const object of own) related.delete(object);
+    this.assertQueryObjectsExposed(related);
+    await this.assertReadAdmitted(related, context);
+    return related;
+  }
+
+  /**
+   * {@link assertNamedObjectsAdmitted} for the dataset door: the same two
+   * questions over the dataset's base object and every object its `include`
+   * paths reach, before its members are judged and before it is compiled, both
+   * of which refuse in words about those objects' fields and relationships. A
+   * path is followed to its first segment that names no relationship; the
+   * compiler refuses that one, to a caller admitted to every object before it.
+   */
+  private async assertDatasetObjectsAdmitted(dataset: Dataset, context: ExecutionContext | undefined): Promise<void> {
+    const objects = new Set<string>([dataset.object]);
+    for (const path of dataset.include ?? []) {
+      let object: string | undefined = dataset.object;
+      for (const relationship of path.split('.')) {
+        object = this.hopReference(object, relationship);
+        if (object === undefined) break;
+        objects.add(object);
+      }
+    }
+    this.assertQueryObjectsExposed(objects);
+    await this.assertReadAdmitted(objects, context);
   }
 
   /**
@@ -3218,10 +3327,13 @@ export class AnalyticsService implements IAnalyticsService {
    * the two answers main's `_withheldFields` projection keeps an entry by.
    * Every other caller, and every caller when either answer is absent, is not
    * an admission or throws, keeps the typo sentence a field that does not
-   * exist gets: it is not told the field exists. The envelope (`code`, `status`, `field`, `object`, `param`, the
-   * member key) is the gate's either way. Asked at each public door that runs
-   * the gates ({@link query}, {@link queryDataset}, {@link generateSql}), so
-   * the gates stay synchronous and the question is asked only on a refusal.
+   * exist gets: it is not told the field exists. (Where the read admission is
+   * wired, a caller it does not admit to the object is refused before any
+   * field gate runs, so it never reaches this question.) The envelope
+   * (`code`, `status`, `field`, `object`, `param`, the member key) is the
+   * gate's either way. Asked at each public door that runs the gates
+   * ({@link query}, {@link queryDataset}, {@link generateSql}), so the gates
+   * stay synchronous and the question is asked only on a refusal.
    */
   private async discloseWithheldField(error: unknown, context: ExecutionContext | undefined): Promise<never> {
     const disclosure = error instanceof Error
@@ -3315,12 +3427,14 @@ export class AnalyticsService implements IAnalyticsService {
     // [#21156] The pre-inference cube: `undefined` here means the ad-hoc path
     // will mint one, so every member the caller named must stand on its own.
     const authorCube = scope.getCube(query.cube!);
+    // The read admission, ahead of every refusal that speaks of a field.
+    const admitted = await this.assertNamedObjectsAdmitted(query, scope, context);
     this.ensureCube(query, scope);
     // [#21156] Refuse a caller-named member that is not a column reference and
     // names no declared member — in every tier, before a strategy compiles it.
     // After `ensureCube` so a non-existent cube/object still answers 404 first.
     this.assertCallerMembersResolvable(query, authorCube, context, scope);
-    const ctx = await this.callCtx(query, context, tokenCtx, scope);
+    const ctx = await this.callCtx(query, context, tokenCtx, scope, admitted);
     let skip: Set<AnalyticsStrategy> | undefined;
     for (;;) {
       const strategy = this.resolveStrategy(query, ctx, skip);
@@ -3693,6 +3807,52 @@ export class AnalyticsService implements IAnalyticsService {
   }
 
   /**
+   * [#42700] Whether EVERY query of `dataset` is refused to the caller in
+   * `context` because that caller may not read an object behind it: the base
+   * object or an `include` target. This is the verdict a menu asks before it
+   * serves an entry that opens on the dataset.
+   *
+   * It answers `true` for one state only, and it asks the gates the query asks,
+   * through the same methods: the dataset compiles, every object behind it is
+   * declared and served by the API, and the object read grant answered a denial
+   * (`403 PERMISSION_DENIED`). Every other state answers `false`:
+   *
+   * - the caller may read every object;
+   * - the dataset is refused for every caller: it does not compile, its `field`
+   *   text is not judgeable, or an object behind it is not registered, is
+   *   switched off for the API or belongs to a disabled package. That is an
+   *   author's defect, not a fact about this caller;
+   * - a gate reached no verdict (a provider threw), or this service does not
+   *   carry the admission hooks ({@link hasPluginWiredAdmission}).
+   *
+   * {@link admitDatasetCatalogEntry} answers the first and the second state of
+   * a dataset it does not admit alike, and it judges each dimension and measure
+   * as well, which this question does not need: a field the caller may not read
+   * takes a member away, not the dataset.
+   */
+  async isDatasetReadRefused(dataset: Dataset, context?: ExecutionContext): Promise<boolean> {
+    if (!this.hasPluginWiredAdmission()) return false;
+    const mayRead = this.readAdmissionProvider!;
+    try {
+      // The common answer first, before anything is compiled: with no `include`
+      // the base object is all that is judged.
+      const baseReadable = await mayRead(dataset.object, context);
+      if (baseReadable && !dataset.include?.length) return false;
+      this.assertDatasetFieldsJudgeable(dataset, context);
+      const objects = this.cubeObjects(this.compile(dataset).cube);
+      for (const object of objects) if (!this.objectDeclarationProvider!(object)) return false;
+      this.assertQueryObjectsExposed(objects);
+      if (!baseReadable) return true;
+      for (const object of objects) if (object !== dataset.object && !(await mayRead(object, context))) return true;
+      return false;
+    } catch {
+      // Refused for every caller, or a gate that reached no verdict. The query
+      // door reports both when somebody runs the query.
+      return false;
+    }
+  }
+
+  /**
    * [ADR-0149 D2] The author-surface report for a dataset or member the
    * catalogue leaves out for EVERY caller: logged once per name, at `warn`
    * (a functional degradation — the member is missing from the AI's
@@ -3783,12 +3943,17 @@ export class AnalyticsService implements IAnalyticsService {
    * [#42678] `options.rowRestriction` asks whether a row-level restriction
    * applied to what the answer was computed from (`dataset-row-restriction.ts`).
    * The draft-preview read leaves it unset.
+   *
+   * [#45042] `options.filterOptionLabels` asks for the option labels of fields
+   * the selection's filter names (`dimension-labels.ts`), answered once the
+   * query ran, for the fields this caller may be told of. [#45413] So does
+   * `options.notAnOption`, for the filter's values that are none of their field's options.
    */
   async queryDataset(
     dataset: Dataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
-    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest },
+    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest },
   ): Promise<AnalyticsResult> {
     // The deployment's read limits judge the selection's own window — the
     // one a report or dashboard asked for — before anything runs (see
@@ -3817,16 +3982,17 @@ export class AnalyticsService implements IAnalyticsService {
     dataset: Dataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
-    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest },
+    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest; filterOptionLabels?: FilterOptionLabelRequest; notAnOption?: NotAnOptionRequest },
   ): Promise<AnalyticsResult> {
+    // The generic-exit gate's object half, then the read admission, on every
+    // object the dataset declares, before it is judged or compiled and before
+    // the draft-preview branch reads seed rows.
+    await this.assertDatasetObjectsAdmitted(dataset, context);
     // [#21177] The dataset's own dimension/measure `field` text — inline or saved,
     // whichever branch supplied it — is judged here: a `field` that is not a
     // column reference is refused ahead of compile and the draft-preview branch,
     // so no such expression reaches a strategy (`PERMISSION_DENIED` / 403, the one
     // judge, every tier). See {@link assertDatasetFieldsJudgeable}.
-    // The generic-exit gate's object half, on the dataset's base object, before
-    // it is compiled and before the draft-preview branch reads seed rows.
-    this.assertQueryObjectsExposed([dataset.object]);
     this.assertDatasetFieldsJudgeable(dataset, context);
     const compiled = this.compile(dataset);
     // [ADR-0021, ADR-0149 D1] The selection names only the members the
@@ -3903,6 +4069,9 @@ export class AnalyticsService implements IAnalyticsService {
             const cube: Cube = Object.keys(minted).length > 0
               ? { ...previewed.cube, measures: { ...previewed.cube.measures, ...minted } }
               : previewed.cube;
+            // The read admission, ahead of every refusal that speaks of a
+            // field, over the objects a live query of the same cube asks about.
+            await this.assertRelatedObjectsAdmitted(q, cube, previewScope, this.cubeObjects(cube), context);
             // The gates run in `ensureCube`'s order, then `query()`'s, so a
             // query with two mistakes is answered about the same one first on
             // every face. [#28201] …and an undeclared dimension is judged as
@@ -4028,7 +4197,9 @@ export class AnalyticsService implements IAnalyticsService {
             );
           },
         } as IAnalyticsService;
-        const previewResult = await new DatasetExecutor(previewService).execute(previewed, bound.selection, context);
+        const previewResult = await new DatasetExecutor(
+          previewService, undefined, this.zeroDecimals(dataset, selection, context),
+        ).execute(previewed, bound.selection, context);
         // ADR-0021 result-column enrichment runs on this path too. Every key it
         // writes describes the dataset's OWN authored columns — a measure's
         // `label` / `format` / `currency` / `percentScale` / `builtinAggregate` /
@@ -4127,14 +4298,16 @@ export class AnalyticsService implements IAnalyticsService {
     // reported as "no data", with no exception, no 4xx, no 5xx, just a warn and
     // a confident empty chart. See {@link hasDeclaredErrorEnvelope}.
     let result: AnalyticsResult;
+    // [#45463] Told by the executor which records each row's comparison counted.
+    const comparison: ComparisonReadRequest = {};
     try {
       // [#20356] Through the call's own scope, never `this`: every query the
       // executor issues resolves `compiled`'s name to `compiled`, with no
       // registry write before, during or after admission.
       const scoped = this.scopedService(this.requestScope(bound.compiled, options?.rowRestriction));
-      const executor = new DatasetExecutor(scoped, orderLabels);
-      result = options?.groupCount
-        ? await executor.execute(bound.compiled, bound.selection, context, { groupCount: options.groupCount })
+      const executor = new DatasetExecutor(scoped, orderLabels, this.zeroDecimals(dataset, selection, context));
+      result = options?.groupCount || selection.compareTo
+        ? await executor.execute(bound.compiled, bound.selection, context, { groupCount: options?.groupCount, comparison })
         : await executor.execute(bound.compiled, bound.selection, context);
     } catch (err) {
       // The producer answered the classification question — the route's
@@ -4261,44 +4434,63 @@ export class AnalyticsService implements IAnalyticsService {
     // query's own steps (`drill-window.ts`), never re-derived. Tokens resolve
     // as the executor resolves them, in the same serialisation as the buckets.
     const windowTokens = filterTokenContextFrom(context, new Date());
-    const windowDims: Array<{ name: string; field: string; gte: string; lt: string }> = [];
-    for (const td of selection.timeDimensions ?? []) {
-      if (td.dateRange == null) continue;
-      const d = dataset.dimensions?.find((dim) => dim.name === td.dimension);
-      if (!d?.field) continue;
-      const instant = instantOf(d.field);
-      if (instant === undefined) continue;
-      const window = drillWindowBounds(resolveFilterTokens(td.dateRange, windowTokens), rangeTz, instant ? 'datetime' : 'date');
-      if (window) windowDims.push({ name: d.name, field: d.field, ...window });
-    }
+    type DrillWindow = { name: string; field: string; gte: string; lt: string };
+    const windowOf = (name: string, dateRange: string | readonly unknown[]): DrillWindow | undefined => {
+      const d = dataset.dimensions?.find((dim) => dim.name === name);
+      const instant = d?.field ? instantOf(d.field) : undefined;
+      if (!d?.field || instant === undefined) return undefined;
+      const window = drillWindowBounds(resolveFilterTokens(dateRange, windowTokens), rangeTz, instant ? 'datetime' : 'date');
+      return window && { name: d.name, field: d.field, ...window };
+    };
+    const windowed = (selection.timeDimensions ?? []).flatMap((td) => (td.dateRange == null ? [] : [{ name: td.dimension, dateRange: td.dateRange }]));
+    const windowDims = windowed.map((w) => windowOf(w.name, w.dateRange)).filter((w): w is DrillWindow => !!w);
+    const dayBound = (ymd: string, instant: boolean): string =>
+      instant ? new Date(zonedDateStartToUtcMs(ymd, rangeTz)).toISOString() : ymd;
+    const rangesOf = (row: Record<string, unknown>, windows: readonly DrillWindow[]) => {
+      const ranges: Record<string, { field: string; gte: string; lt: string }> = {};
+      for (const { d, granularity, instant } of rangeDims) {
+        // A row in the empty bucket carries `null` here (#3839) and yields no
+        // range, so that row simply gets no drill bound — the superset.
+        const cal = bucketKeyToCalendarRange(row[d.name] as string | null, granularity);
+        if (cal) {
+          ranges[d.name] = { field: d.field as string, gte: dayBound(cal.start, instant), lt: dayBound(cal.end, instant) };
+        }
+      }
+      // A window on a field a bucket above already bounds narrows that
+      // entry: an edge bucket can be wider than the window, and a drill
+      // filter keys by FIELD, so a second entry on it would replace the
+      // bucket's bound rather than meet it. One field, one form, so the
+      // bounds order as text. Any other window is an entry of its own.
+      for (const w of windows) {
+        const same = Object.values(ranges).filter((r) => r.field === w.field);
+        if (same.length === 0) ranges[w.name] = { field: w.field, gte: w.gte, lt: w.lt };
+        for (const r of same) {
+          if (w.gte > r.gte) r.gte = w.gte;
+          if (w.lt < r.lt) r.lt = w.lt;
+        }
+      }
+      return ranges;
+    };
     if ((rangeDims.length || windowDims.length) && result.rows.length) {
-      const bound = (ymd: string, instant: boolean): string =>
-        instant ? new Date(zonedDateStartToUtcMs(ymd, rangeTz)).toISOString() : ymd;
-      result.drillRanges = result.rows.map((row) => {
-        const ranges: Record<string, { field: string; gte: string; lt: string }> = {};
-        for (const { d, granularity, instant } of rangeDims) {
-          // A row in the empty bucket carries `null` here (#3839) and yields no
-          // range, so that row simply gets no drill bound — the superset.
-          const cal = bucketKeyToCalendarRange(row[d.name] as string | null, granularity);
-          if (cal) {
-            ranges[d.name] = { field: d.field as string, gte: bound(cal.start, instant), lt: bound(cal.end, instant) };
-          }
-        }
-        // A window on a field a bucket above already bounds narrows that
-        // entry: an edge bucket can be wider than the window, and a drill
-        // filter keys by FIELD, so a second entry on it would replace the
-        // bucket's bound rather than meet it. One field, one form, so the
-        // bounds order as text. Any other window is an entry of its own.
-        for (const w of windowDims) {
-          const same = Object.values(ranges).filter((r) => r.field === w.field);
-          if (same.length === 0) ranges[w.name] = { field: w.field, gte: w.gte, lt: w.lt };
-          for (const r of same) {
-            if (w.gte > r.gte) r.gte = w.gte;
-            if (w.lt < r.lt) r.lt = w.lt;
-          }
-        }
-        return ranges;
-      });
+      result.drillRanges = result.rows.map((row) => rangesOf(row, windowDims));
+    }
+    // [#45463] The same bounds for the row's `__compare` numbers: the shifted
+    // window in place of the current one, and the bucket the comparison counted
+    // in place of the row's. Every window needs a range here: a host lists by
+    // these INSTEAD of its own windows, so a missing one would list more
+    // records than the number counted.
+    const compared = comparison.outcome;
+    if (compared && result.rows.length) {
+      const windows = windowed.map((w) => windowOf(w.name, w.name === compared.dimension ? compared.dateRange : w.dateRange));
+      const bucketed = rangeDims.some(({ d }) => d.name === compared.dimension);
+      const grouped = (selection.dimensions ?? []).includes(compared.dimension);
+      if (windows.every((w): w is DrillWindow => !!w) && bucketed === grouped) {
+        result.compareDrillRanges = result.rows.map((row) => {
+          const group = compared.groupOf(row);
+          if (!group) return {};
+          return rangesOf(group.bucket === undefined ? row : { ...row, [compared.dimension]: group.bucket }, windows);
+        });
+      }
     }
 
     // [#30526] The MEASURE drill scope: what each number counted beyond the
@@ -4361,6 +4553,19 @@ export class AnalyticsService implements IAnalyticsService {
       }
     }
 
+    const mayTell = mayTellOfField(
+      (path) => fieldsOfColumnSql(compiled.cube, dataset.object, path, 'predicate', this.hopReference),
+      [this.readableFieldsProvider, this.queryableFieldsProvider],
+      context,
+      this.logger,
+    );
+    if (labelDeps && options?.filterOptionLabels) {
+      await answerFilterOptionLabels(options.filterOptionLabels, dataset.object, columnObjectOfField, labelDeps, mayTell, this.logger);
+    }
+    if (labelDeps && options?.notAnOption) {
+      await answerNotAnOption(options.notAnOption, dataset.object, columnObjectOfField, labelDeps, mayTell, this.logger);
+    }
+
     this.enrichResultColumns(result, dataset, selection, context);
     return result;
   }
@@ -4375,6 +4580,48 @@ export class AnalyticsService implements IAnalyticsService {
     return (selection.dimensions ?? [])
       .map((name) => dataset.dimensions?.find((d) => d.name === name))
       .filter((d): d is NonNullable<typeof d> => !!d);
+  }
+
+  /**
+   * The currency chain of one measure column, whose rules the comment above its
+   * call in {@link enrichResultColumns} states: `currency`, one code for the
+   * column, or `currencyField`, the selected dimension that holds each row's
+   * code. Neither for a measure that is not money.
+   */
+  private measureCurrency(
+    m: DatasetMeasure,
+    dataset: Dataset,
+    selection: DatasetSelection,
+    currencies: ReturnType<typeof measureCurrencyResolver>,
+    context: ExecutionContext | undefined,
+  ): { currency?: string; currencyField?: string } {
+    const declared = (m as { currency?: string }).currency;
+    const meta = m.field ? this.sourceFieldMeta?.(dataset.object, m.field) : undefined;
+    const amount = AMOUNT_AGGREGATES.has(m.aggregate ?? '');
+    if (meta?.currencyField !== undefined) {
+      const column = amount
+        ? this.selectedDimensions(dataset, selection).find((d) => d.field === meta.currencyField)?.name
+        : undefined;
+      return { currencyField: column };
+    }
+    const derivedCode = m.derived ? currencies.fixedCodeOf(m) : undefined;
+    const monetary = !!declared || (amount && amountCurrencyOf(meta) !== undefined)
+      || derivedCode !== undefined || currencies.inTenantCurrency(m);
+    return { currency: monetary ? declared ?? meta?.defaultCurrency ?? derivedCode ?? context?.currency : undefined };
+  }
+
+  /** The decimal places each measure is zero at (`zero-rows.ts`), for a selection that leaves zero rows out. */
+  private zeroDecimals(
+    dataset: Dataset,
+    selection: DatasetSelection,
+    context: ExecutionContext | undefined,
+  ): ZeroDecimals | undefined {
+    if (!selection.hideZeroRowsBy) return undefined;
+    const currencies = measureCurrencyResolver(dataset, this.declaredCurrency);
+    return zeroDecimalsFor(dataset.measures, {
+      scaleOf: (field) => this.sourceFieldMeta?.(dataset.object, field)?.scale,
+      currencyOf: (m) => this.measureCurrency(m, dataset, selection, currencies, context),
+    });
   }
 
   /**
@@ -4522,23 +4769,10 @@ export class AnalyticsService implements IAnalyticsService {
         // record's currency or a `count`) is monetary only by its own
         // `currency`, as before.
         const fc = f as { currency?: string; currencyField?: string };
-        const mc = m as { currency?: string };
         const meta = m.field ? this.sourceFieldMeta?.(dataset.object, m.field) : undefined;
-        const derivedCode = m.derived ? currencies.fixedCodeOf(m) : undefined;
-        const derivedTenant = currencies.inTenantCurrency(m);
-        if (meta?.currencyField !== undefined) {
-          const codeColumn = AMOUNT_AGGREGATES.has(m.aggregate ?? '')
-            ? this.selectedDimensions(dataset, selection).find((d) => d.field === meta.currencyField)?.name
-            : undefined;
-          if (fc.currencyField == null && codeColumn !== undefined) fc.currencyField = codeColumn;
-        } else if (fc.currency == null) {
-          const fieldAmount = AMOUNT_AGGREGATES.has(m.aggregate ?? '') ? amountCurrencyOf(meta) : undefined;
-          const monetary = !!mc.currency || fieldAmount !== undefined || derivedCode !== undefined || derivedTenant;
-          if (monetary) {
-            const resolved = mc.currency ?? meta?.defaultCurrency ?? derivedCode ?? context?.currency;
-            if (resolved) fc.currency = resolved;
-          }
-        }
+        const money = this.measureCurrency(m, dataset, selection, currencies, context);
+        if (fc.currencyField == null && money.currencyField !== undefined) fc.currencyField = money.currencyField;
+        if (fc.currency == null && money.currency) fc.currency = money.currency;
         // Percent scale chain (objectui#3136) — the currency chain's sibling.
         // A `%` format says how to PRINT a number, not what scale it is on, and
         // the two readings collide at exactly 1 ("100%" vs "1%"). Both answers
@@ -4745,9 +4979,11 @@ export class AnalyticsService implements IAnalyticsService {
     // compile a caller-named non-column member into the statement it hands back
     // either. Pre-inference cube captured before `ensureCube`.
     const authorCube = scope.getCube(query.cube!);
+    // The read admission first, as `query()` asks it.
+    const admitted = await this.assertNamedObjectsAdmitted(query, scope, context);
     this.ensureCube(query, scope);
     this.assertCallerMembersResolvable(query, authorCube, context, scope);
-    const ctx = await this.callCtx(query, context, tokenCtx, scope);
+    const ctx = await this.callCtx(query, context, tokenCtx, scope, admitted);
     const strategy = this.resolveStrategy(query, ctx);
     this.assertDurationMeasuresServed(query, scope, strategy);
     this.logger.debug(`[Analytics] generateSql on cube "${query.cube}" → ${strategy.name}`);
@@ -4853,12 +5089,9 @@ export class AnalyticsService implements IAnalyticsService {
 
     if (!cube) {
       // [#3867] Auto-inference below sets `cube.sql = name`, so from here on
-      // the queried string IS a physical table name. Verify it names a
-      // registered object BEFORE that happens — otherwise `/analytics/query`
-      // is a way to aggregate over any table the connection can see, exactly
-      // the hole #3770 closed on the data path. A registered Cube needs no
-      // such check: it was authored, and its `sql` is whatever it declares.
-      this.assertInferableCube(name);
+      // the queried string IS a physical table name. Both doors have verified
+      // that it names a registered object ({@link assertNamedObjectsAdmitted})
+      // before they reach here.
       cube = this.inferCubeFromQuery(query);
       // [#4437] Validate the inferred measures' SOURCE FIELDS before the cube
       // is registered — a rejected query must leave no trace in the registry
@@ -5617,7 +5850,10 @@ export class AnalyticsService implements IAnalyticsService {
       const object = hops[hops.length - 1].object;
       const fieldNames = probe(object);
       if (!fieldNames || fieldNames.length === 0) continue;
-      if (new Set<string>([...fieldNames, 'id', 'created_at', 'updated_at']).has(field)) continue;
+      if (new Set<string>([...fieldNames, 'id', 'created_at', 'updated_at']).has(field)) {
+        if (param === 'where') this.assertFilterFieldStored(cube, member, object, field);
+        continue;
+      }
       const err = invalidMemberError(
         `${RELATIONSHIP_MEMBER_NOUN[param]} '${member}' on cube '${cube.name}' reads field '${field}' through ` +
           `relationship path '${segments.slice(0, -1).join('.')}', which object '${object}' does not have. ` +
@@ -5791,7 +6027,14 @@ export class AnalyticsService implements IAnalyticsService {
       const { key, source } = resolveMemberSource(cube, member, 'any');
       if (source && !known.has(source)) invalid.add(key);
     }
-    if (invalid.size === 0) return;
+    if (invalid.size === 0) {
+      // [#44367] Every field exists; a formula field still has no column.
+      for (const member of members) {
+        const { source } = resolveMemberSource(cube, member, 'any');
+        if (source) this.assertFilterFieldStored(cube, member, object, source);
+      }
+      return;
+    }
     const usable = declaredDimensions.filter((d) => !invalid.has(d));
 
     for (const member of members) {
@@ -5814,6 +6057,43 @@ export class AnalyticsService implements IAnalyticsService {
       err.member = member;
       throw carryWithheldDisclosure(err, withheldFieldDisclosure(this.getWithheldExtensionFields, `Filter member '${member}' in 'where' on cube '${cube.name}' constrains`, source, object));
     }
+  }
+
+  /**
+   * [#44367] Refuse a filter member whose `field` the `object` declares VIRTUAL
+   * (the spec's `isVirtualSearchField`, today `formula`) — `INVALID_FIELD` /
+   * 400, in the words of the engine's own refusal (`filter-comparand-shape.ts`,
+   * #8296), so that the native strategy and the draft preview answer as the
+   * ObjectQL strategy does. Before, the native strategy compiled the field as a
+   * column (`DATABASE_ERROR` / 500, or no rows on a SQLite that reads an
+   * unknown quoted name as text), and the preview served no rows or a total of
+   * `0`.
+   *
+   * The sentence names the key the author wrote, never the member the dataset
+   * door minted for it ({@link authoredFilterKey}). A declared dimension of that
+   * name is what an author usually meant, so its own path is offered. A host
+   * that wires no {@link AnalyticsServiceConfig.sourceFieldMeta}, or cannot
+   * answer for the field, is not judged.
+   */
+  private assertFilterFieldStored(cube: Cube, member: string, object: string, field: string): void {
+    const type = this.sourceFieldMeta?.(object, field)?.type;
+    if (!type || !isVirtualSearchField({ type })) return;
+    const key = authoredFilterKey(member, field);
+    const namesake = key === member ? undefined : cube.dimensions[key]?.sql;
+    const err = invalidMemberError(
+      `Filter member '${key}' on cube '${cube.name}' filters on '${field}', a virtual ${type} field on '${object}' — ` +
+        `a ${type} value is computed on read, so no driver materialises a column to filter on. The query was NOT run. ` +
+        (typeof namesake === 'string'
+          ? `A dimension is also named '${key}', but a filter key names the object's field first. To filter by the ` +
+            `dimension, write its path '${namesake.trim()}', or rename the dimension and filter by the new name. To filter ` +
+            `by the ${type}, denormalise`
+          : 'Denormalise') +
+        ` the value onto '${object}' (a stored field, written when the source changes) and filter that.`,
+      { member: key, param: 'where', cube: cube.name },
+    ) as Error & { field?: string; object?: string };
+    err.field = field;
+    err.object = object;
+    throw err;
   }
 
   /**

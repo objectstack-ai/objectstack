@@ -51,7 +51,7 @@ import { Lock, PanelLeft } from 'lucide-react';
 // for you" is announced instead of being an unlabelled block. `AppContent.tsx`
 // already reaches it through `PreviewDraftEmptyState`, so the eager graph
 // gains no new module.
-import { Button, DataEmptyState } from '@object-ui/components';
+import { Button, DataEmptyState, Spinner } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
@@ -137,7 +137,18 @@ export function AppNoAccessEmptyState({ app, setupPath, reason = 'no-navigation'
 
   if (menuEmpty === null) {
     // The stored menu is being read: no answer is drawn until it decides which.
-    return <div className="h-full w-full" data-testid="app-no-access-pending" />;
+    // objectstack#44777: this is the page a new blank app opens on, so it says it
+    // is loading meanwhile, in the answer's own place and shape (a glyph over a
+    // line of text). Not the route's skeleton: its table promises a list, and
+    // what lands here is a short message.
+    return (
+      <div className="flex h-full w-full items-center justify-center p-8" data-testid="app-no-access-pending">
+        <div role="status" className="flex flex-col items-center gap-3 text-center">
+          <Spinner className="size-8" role="presentation" aria-label={undefined} aria-hidden="true" />
+          <p className="text-sm text-muted-foreground">{t('common.loading', { defaultValue: 'Loading…' })}</p>
+        </div>
+      </div>
+    );
   }
 
   if (menuEmpty && packageId) {

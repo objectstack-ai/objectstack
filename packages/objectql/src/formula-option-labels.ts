@@ -21,6 +21,8 @@
  * prints is the label the select control shows the same reader, field-level
  * entry first and a shared picklist's entry after it, by construction rather
  * than by a second lookup that agrees today. ⛔ No key is spelled here.
+ * An option the customer renamed is read as they wrote it: the catalog
+ * translates the package's text only (`objectTranslateOptions`, #45687).
  *
  * ## Which locale
  *
@@ -42,7 +44,12 @@
  * source scan per formula and nothing else.
  */
 
-import { translateObject, type ObjectFieldLike, type TranslationBundle } from '@objectstack/spec/system';
+import {
+  objectTranslateOptions,
+  translateObject,
+  type ObjectFieldLike,
+  type TranslationBundle,
+} from '@objectstack/spec/system';
 import { declaresOptions, type EvalOptionLabels } from '@objectstack/formula';
 
 /** The slice of `II18nService` the labels are translated through — what the metadata route reads. */
@@ -140,12 +147,16 @@ export function declaredOptionLabels(
  * declared labels. A misbehaving service never fails the read — the declared
  * labels stand, as the validation-message path keeps a write from failing on
  * the same service.
+ *
+ * `registry` is the engine's: `schema`'s packaged base is read from it, in
+ * memory, once per call and only when labels are translated.
  */
 export function readerOptionLabels(
   schema: unknown,
   plan: ReadonlyArray<PlannedExpression>,
   locale: string | undefined,
   i18n: OptionLabelI18n | undefined,
+  registry: unknown,
 ): EvalOptionLabels | undefined {
   if (!planCallsOptionLabel(plan)) return undefined;
   const fields = optionFields(schema);
@@ -154,18 +165,7 @@ export function readerOptionLabels(
   try {
     const bundle = bundleOf(i18n);
     if (!bundle) return labelMap(fields);
-    const fallback = typeof i18n.getFallbackLocale === 'function' ? i18n.getFallbackLocale() : undefined;
-    // [#33634] The authored language: the declared `sourceLocale`, else the
-    // users' `defaultLocale` (the metadata route's `metaTranslateOptions` rule).
-    const source = typeof i18n.getSourceLocale === 'function' ? i18n.getSourceLocale() : undefined;
-    const defaultLocale = typeof source === 'string' && source.length > 0
-      ? source
-      : typeof i18n.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined;
-    const translated = translateObject({ name, fields }, bundle, {
-      locale,
-      ...(typeof fallback === 'string' && fallback.length > 0 ? { fallbackChain: [fallback] } : {}),
-      ...(typeof defaultLocale === 'string' && defaultLocale.length > 0 ? { defaultLocale } : {}),
-    });
+    const translated = translateObject({ name, fields }, bundle, objectTranslateOptions(i18n, locale, registry, name, schema));
     return labelMap(translated.fields);
   } catch {
     return labelMap(fields);

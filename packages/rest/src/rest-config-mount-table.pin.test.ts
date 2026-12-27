@@ -48,7 +48,7 @@
  *     (#27627) and the qualified by-name read (ADR-0150 D5, #31691). A pin
  *     that only watched `GET {prefix}/:type/:name` would sit green through
  *     the others moving, which is the state #15854 measured.
- *   - `metadata.endpoints.maintenance` gates FIVE, three of them write doors:
+ *   - `metadata.endpoints.maintenance` gates SIX, three of them write doors:
  *     `POST {prefix}/_migrate-stored`, the record-currency code backfill
  *     `POST {prefix}/_migrate-record-currency-codes` and the unit code
  *     backfill `POST {prefix}/_migrate-unit-codes`.
@@ -201,10 +201,12 @@ const CASES: Array<{ path: string; removes: string[] }> = [
     // [ADR-0144, ruling 6670707546 item B] FOUR: the record-currency code
     // backfill door joined it, behind this switch as `_migrate-stored` is.
     // [ADR-0158 U7 R1] FIVE: the unit code backfill door, its twin.
+    // [#42690] SIX: the loose-item counts, a read over every writable type.
     {
         path: 'metadata.endpoints.maintenance',
         removes: [
             `GET ${META}/_drafts`,
+            `GET ${META}/_loose-counts`,
             `GET ${META}/diagnostics`,
             `POST ${META}/_migrate-record-currency-codes`,
             `POST ${META}/_migrate-stored`,
@@ -283,6 +285,7 @@ const CASES: Array<{ path: string; removes: string[] }> = [
             // [ADR-0150 D5, #31691 G1] The qualified by-name read rides the item read's own handler.
             `GET ${META}/:type/:ns/:name`,
             `GET ${META}/_drafts`,
+            `GET ${META}/_loose-counts`,
             `GET ${META}/app/:appId/bundle`,
             `GET ${META}/book/:name/tree`,
             `GET ${META}/diagnostics`,

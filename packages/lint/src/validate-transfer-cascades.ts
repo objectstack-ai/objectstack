@@ -68,8 +68,10 @@
 //  - An extension's field is already folded onto its object, so case 2 cannot
 //    be told by where the field was written. It is told by the parse instead:
 //    `ObjectSchema` refuses a cascade the object declares itself on an object
-//    that cannot take one, so a served one is an extension's
-//    ({@link TransferCascadeOptions.servedObjects}).
+//    that cannot take one, so on an object write a served one is an extension's
+//    ({@link TransferCascadeOptions.servedObjects}). On an extension write the
+//    written entry may be what makes the object ineligible, and then the field
+//    may be the object's own.
 //
 // The gate's differential decides whose finding it is. A write that makes a
 // stored object's cascade invalid (the parent turns Change Owner off) is
@@ -77,7 +79,9 @@
 // write is not charged to it, and the object that declares it is refused on its
 // own next save. "Already invalid" holds when the write changes only WHY the
 // parent or the child is ineligible, so the gate compares these findings
-// without the reason clause ({@link transferCascadeStableMessage}).
+// without the reason clause ({@link transferCascadeStableMessage}). A finding
+// it does charge to a write on another entry is reworded for that write's
+// author ({@link transferCascadeSiblingFinding}).
 //
 // What the gate sees is the objects of the written package and of its declared
 // dependencies, platform objects and objects of no package, each SERVED, every
@@ -207,6 +211,59 @@ const REASON_CLAUSE =
  */
 export function transferCascadeStableMessage(message: string): string {
   return message.replace(REASON_CLAUSE, '$1(reason)$2');
+}
+
+/** The start of a parent finding's sentence that says the parent is off, the parent's name captured. */
+const PARENT_OFF = / to '([^']*)', but '\1' does not offer Change Owner: /;
+/** The start of an extension-child finding's sentence, the child's name captured. */
+const EXTENSION_CHILD_OFF = / through an object extension, but '([^']*)' cannot take a Change Owner cascade: /;
+
+/**
+ * [#39764] A parent or child finding worded for the author of ANOTHER entry:
+ * the write at the publish door that stopped a cascade it does not declare.
+ *
+ * The rule's sentences address the author of the field. The gate also charges
+ * these findings to the write that turned the parent or the child ineligible,
+ * and that author read that the parent had always been off, or that an
+ * extension declared a field it does not carry. Where the field comes from
+ * cannot be told at the door (a served object carries its extensions' fields),
+ * so the child's hint names both places.
+ *
+ * The caller passes only a finding that its differential kept and that is
+ * located on another entry. Only message and hint change; any other finding,
+ * and a sentence that does not match, is returned as it is.
+ */
+export function transferCascadeSiblingFinding<F extends { rule: string; message: string; hint: string }>(finding: F): F {
+  if (finding.rule === TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER) {
+    const parent = PARENT_OFF.exec(finding.message)?.[1];
+    if (parent === undefined) return finding;
+    return {
+      ...finding,
+      message: finding.message
+        .replace(PARENT_OFF, () => ` to '${parent}', but with this change '${parent}' does not offer Change Owner: `)
+        .replace(/so it never runs\.$/, 'so it would never run.'),
+      hint:
+        `Change the field first: set its transferBehavior to 'none' or remove it, then save this change. If both ` +
+        `are in one package, you can draft both and publish them together. To keep the cascade, leave Change ` +
+        `Owner on for '${parent}'.`,
+    };
+  }
+  if (finding.rule === TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE) {
+    const child = EXTENSION_CHILD_OFF.exec(finding.message)?.[1];
+    if (child === undefined) return finding;
+    return {
+      ...finding,
+      message: finding.message.replace(
+        EXTENSION_CHILD_OFF,
+        () => `, but with this change '${child}' cannot take a Change Owner cascade: `,
+      ),
+      hint:
+        `To keep the cascade, take out of this extension what the reason names. Otherwise change the field first, ` +
+        `where it is declared (on '${child}' or in another extension of it): set its transferBehavior to 'none' or ` +
+        'remove it, then save this change.',
+    };
+  }
+  return finding;
 }
 
 /** Every cascade declaration of the stack: the objects' own fields, then the extensions' fields. */

@@ -75,8 +75,10 @@ import {
 } from '@object-ui/components';
 import { getLazyFieldWidget } from '@object-ui/fields';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
 import { usePermissions } from '@object-ui/permissions';
 import { SchemaRendererContext, useAdapter } from '@object-ui/react';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import {
   cellWrite,
@@ -138,7 +140,20 @@ function errorText(err: unknown): string {
   return err instanceof Error && err.message ? err.message : String(err);
 }
 
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
 export function NotificationSettingsPage() {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className="mx-auto max-w-5xl">
+      <NotificationSettingsPageBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function NotificationSettingsPageBody() {
   const { t } = useObjectTranslation();
   const { user } = useAuth();
   const adapter = useAdapter();
@@ -198,7 +213,7 @@ export function NotificationSettingsPage() {
   );
 
   // ADR-0167 D1 / D3 (objectstack#41436) — a settings page is a column page:
-  // the frame draws the 44px bar and the page's `h1` in the centred column.
+  // the frame draws the 48px bar and the page's `h1` in the centred column.
   const frame = {
     title: t('notificationSettings.title'),
     subtitle: t('notificationSettings.subtitle'),
@@ -363,7 +378,7 @@ export function NotificationSettingsPage() {
                       <TableHead key={c.channel} data-testid={`notification-settings-channel-${c.channel}`}>
                         <span>{channelLabel(c.channel)}</span>
                         {!c.configured && (
-                          <Badge id={notConfiguredId(c.channel)} variant="outline" className="ml-2">
+                          <Badge id={notConfiguredId(c.channel)} variant="outline" className="ms-2">
                             {t('notificationSettings.notConfigured')}
                           </Badge>
                         )}
@@ -374,10 +389,10 @@ export function NotificationSettingsPage() {
                 <TableBody>
                   {prefs.topics.map((topic) => (
                     <TableRow key={topic.topic} data-testid={`notification-settings-topic-${topic.topic}`}>
-                      <TableCell className="font-medium">
+                      <TableCell className="min-w-48 font-medium">
                         <span data-testid={`notification-settings-topic-label-${topic.topic}`}>{topicLabel(topic)}</span>
                         {topic.mandatory && (
-                          <Badge variant="secondary" className="ml-2">
+                          <Badge variant="secondary" className="ms-2">
                             {t('notificationSettings.alwaysDelivered')}
                           </Badge>
                         )}

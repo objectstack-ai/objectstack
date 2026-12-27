@@ -100,6 +100,31 @@ describe('[#42787] the catalog type of the key column decides who makes the key'
     expect([...other.reads, ...managed.reads]).toEqual([]);
   });
 
+  it.each([
+    ['mssql', { type: 'int', unfilled: 1 }, { type: 'int', unfilled: 0 }],
+    ['oracle', { DATA_TYPE: 'NUMBER', DATA_LENGTH: 22, UNFILLED: 1 }, { DATA_TYPE: 'NUMBER', DATA_LENGTH: 22, UNFILLED: 1, DATA_DEFAULT: 'S.NEXTVAL' }],
+    ['oracle', { DATA_TYPE: 'NUMBER', DATA_LENGTH: 22, UNFILLED: 1, DATA_DEFAULT: 'NULL ' }, { DATA_TYPE: 'NUMBER', DATA_LENGTH: 22, UNFILLED: 0 }],
+  ] as const)('[#43139] %s: a number nothing fills in is refused, and asked about again next time', async (dialect, unfilled, filled) => {
+    let answer: unknown = unfilled;
+    const { host: h, reads } = host(dialect, () => [answer]);
+    await expect(insertKeySource(h, 'acct')).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED', status: 400, object: 'acct', message: expect.stringContaining('ACCT_ID'),
+      fields: [{ field: 'id', code: 'required' }],
+    });
+    answer = filled;
+    expect(await insertKeySource(h, 'acct')).toBe('database');
+    expect(reads).toHaveLength(2);
+  });
+
+  it.each([
+    ['mssql', { type: 'uniqueidentifier', unfilled: 1 }, 'uuid'],
+    ['mssql', { type: 'nvarchar', unfilled: 1 }, 'nanoid'],
+    ['oracle', { DATA_TYPE: 'RAW', DATA_LENGTH: 16, UNFILLED: 1 }, 'uuid'],
+    ['oracle', { DATA_TYPE: 'VARCHAR2', DATA_LENGTH: 36, UNFILLED: 1 }, 'nanoid'],
+  ] as const)('[#43139] %s: a key the driver makes itself may be nullable: %o', async (dialect, answer, source) => {
+    expect(await insertKeySource(host(dialect, () => [answer]).host, 'acct')).toBe(source);
+  });
+
   it('writes the form, and leaves no id key at all where the database makes it', () => {
     const uuid: Record<string, unknown> = {}, minted: Record<string, unknown> = {}, none: Record<string, unknown> = { id: undefined };
     assignInsertKey(uuid, 'uuid');
@@ -116,15 +141,20 @@ interface LiveCell {
   oracle: boolean;
 }
 
-/** One key column per shape. `none` is a number nothing fills in. */
+/** One key column per shape. The `none` ones are numbers nothing fills in, `none_*` those that may be NULL. */
 const KEYS = {
   uuid: ['uniqueidentifier NOT NULL PRIMARY KEY', 'RAW(16) NOT NULL PRIMARY KEY'],
   uuid_default: ['uniqueidentifier DEFAULT NEWSEQUENTIALID() PRIMARY KEY', 'RAW(16) DEFAULT SYS_GUID() PRIMARY KEY'],
   identity: ['int IDENTITY(100,1) PRIMARY KEY', 'NUMBER GENERATED ALWAYS AS IDENTITY (START WITH 100) PRIMARY KEY'],
   sequence: ['int DEFAULT (NEXT VALUE FOR os42787_seq) PRIMARY KEY', 'NUMBER DEFAULT OS42787_SEQ.NEXTVAL PRIMARY KEY'],
   filled_by_trigger: [null, 'NUMBER PRIMARY KEY'],
+  nullable_filled_by_trigger: [null, 'NUMBER'],
+  nullable_default: ['int DEFAULT (NEXT VALUE FOR os42787_seq)', 'NUMBER DEFAULT OS42787_SEQ.NEXTVAL'],
   text: ['nvarchar(100) PRIMARY KEY', 'VARCHAR2(100) PRIMARY KEY'],
   none: ['int PRIMARY KEY', 'NUMBER PRIMARY KEY'],
+  none_nullable: ['int NULL', 'NUMBER'],
+  none_decimal: ['decimal(18,0) NULL', 'NUMBER(18)'],
+  none_default_null: ['bigint NULL DEFAULT NULL', 'NUMBER DEFAULT NULL'],
 } as const;
 type Shape = keyof typeof KEYS;
 
@@ -155,7 +185,7 @@ function declareLiveKeys(cell: LiveCell): void {
     for (const shape of shapes) {
       for (const name of [shape, `${shape}_qualified`]) {
         await knex.raw(`CREATE TABLE ${table(name)} (KEY_COL ${typeOf(shape)}, TITLE ${cell.oracle ? 'VARCHAR2(50)' : 'nvarchar(50)'})`);
-        if (shape === 'filled_by_trigger') {
+        if (shape.endsWith('filled_by_trigger')) {
           await knex.raw(
             `CREATE TRIGGER ${table(name)}_T BEFORE INSERT ON ${table(name)} FOR EACH ROW BEGIN :NEW.KEY_COL := OS42787_SEQ.NEXTVAL; END;`,
           );
@@ -177,7 +207,7 @@ function declareLiveKeys(cell: LiveCell): void {
     try { await drop(); } finally { await driver?.disconnect(); }
   }, LIVE_CELL_TIMEOUT_MS);
 
-  const accepted = shapes.filter((s) => s !== 'none');
+  const accepted = shapes.filter((s) => !s.startsWith('none'));
   const expectForm = (shape: string, id: unknown): void => {
     if (shape.startsWith('uuid')) expect(String(id)).toMatch(UUID);
     else if (shape.startsWith('text')) expect(String(id)).not.toMatch(/^\d+$/);
@@ -225,6 +255,41 @@ function declareLiveKeys(cell: LiveCell): void {
       }
       expect(await driver.count(object(shape), {} as never, BYPASS)).toBe(before);
     }
+  });
+
+  it.each(shapes.filter((s) => s.startsWith('none_')).flatMap((s) => [s, `${s}_qualified`]))(
+    '[#43139] %s: a create without an id is refused and stores nothing; one with an id is stored',
+    async (shape) => {
+      const name = object(shape);
+      const refusal = { code: 'VALIDATION_FAILED', status: 400, fields: [{ field: 'id', code: 'required' }] };
+      await expect(driver.create(name, { title: 'x' }, BYPASS)).rejects.toMatchObject(refusal);
+      await expect(driver.bulkCreate(name, [{ id: 1, title: 'x' }, { title: 'y' }], BYPASS)).rejects.toMatchObject(refusal);
+      expect(await driver.count(name, {} as never, BYPASS)).toBe(0);
+      const mine = await driver.create(name, { id: 7, title: 'mine' }, BYPASS);
+      expect([Number(mine.id), mine.title]).toEqual([7, 'mine']);
+    },
+  );
+
+  it('[#43139] a trigger that may set the key leaves the create to the database, a disabled one does not', async () => {
+    const name = object('none_decimal_qualified'), on = table('none_decimal_qualified');
+    await knex.raw(cell.oracle
+      ? `CREATE TRIGGER ${on}_T BEFORE INSERT ON ${on} FOR EACH ROW BEGIN :NEW.KEY_COL := OS42787_SEQ.NEXTVAL; END;`
+      : `CREATE TRIGGER ${on}_T ON ${on} INSTEAD OF INSERT AS INSERT INTO ${on} SELECT NEXT VALUE FOR os42787_seq, TITLE FROM inserted`);
+    await knex.raw(cell.oracle ? `ALTER TRIGGER ${on}_T DISABLE` : `DISABLE TRIGGER ${on}_T ON ${on}`);
+    await expect(driver.create(name, { title: 'triggered' }, BYPASS)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    await knex.raw(cell.oracle ? `ALTER TRIGGER ${on}_T ENABLE` : `ENABLE TRIGGER ${on}_T ON ${on}`);
+    await driver.create(name, { title: 'triggered' }, BYPASS);
+    const [stored] = await driver.find(name, { where: { title: 'triggered' } } as never, BYPASS);
+    expectForm('identity', stored!.id);
+  });
+
+  it('[#43139] a default given to the column later is used without a reconnect', async () => {
+    const name = object('none_nullable');
+    await expect(driver.create(name, { title: 'x' }, BYPASS)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    await knex.raw(cell.oracle
+      ? `ALTER TABLE ${table('none_nullable')} MODIFY KEY_COL DEFAULT OS42787_SEQ.NEXTVAL`
+      : `ALTER TABLE ${table('none_nullable')} ADD DEFAULT (NEXT VALUE FOR os42787_seq) FOR KEY_COL`);
+    expectForm('identity', (await driver.create(name, { title: 'later' }, BYPASS)).id);
   });
 
   it('a numeric key nothing fills in is refused by the database as missing', async () => {

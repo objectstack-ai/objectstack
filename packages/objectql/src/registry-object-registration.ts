@@ -46,6 +46,9 @@
  */
 
 import { withPackagedClosedStates, withoutClosedStateFieldBreaches } from './registry-closed-state-fold.js';
+import { foldInheritFrom, objectOwningCompanyColumnRefusal, withoutExtensionOwningCompanyColumn } from './owning-company-declaration.js';
+import { withOwnerFieldProtections } from './registry-owner-field-protection.js';
+import { noteExtensionResults } from './extension-results.js';
 import { BASE_FIELD_DISPLAY_WHITELIST, isInjectedColumnDefinition, materializeTreeSelfReferences, provisionPrimary, resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import type { ObjectOwnership, RelatedListsArrangement, ServiceObject } from '@objectstack/spec/data';
 import { QUEUE_FIELD_DEF, applyAuditFieldGovernance, fieldPatchTargetMisses, installedManifestsOf, isCodeArtifactBody, isTenantAuthored, pairsOf } from '@objectstack/metadata-core';
@@ -57,7 +60,7 @@ import { applyExtensionPlacements, fieldAdderOf, fieldGroupKeysOf, placementCont
 import type { ExtensionPlacementNote } from './registry-extension-placement.js';
 import { applyCustomArrangement, applyCustomSharingModel, relatedListsArrangementOf, rememberRelatedListsArrangement } from './registry-custom-arrangement.js';
 import { applyProtection } from '@objectstack/spec/shared';
-import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import { isCustomerLayerPackage } from '@objectstack/spec/kernel';
 import { newFoldedRuleLedger, noteFoldedRules, packageRuleHoldersOf, rememberValidationRuleProvenance, reportHeldPairRules } from './registry-pair-validation-rules.js';
 import { isObjectLessActionKey, standaloneActionOwnerKey } from './action-governance.js';
 import { recordCurrencyFollowRefusal, recordCurrencySummaryRefusal } from './record-currency-aggregate-door.js';
@@ -68,7 +71,7 @@ import {
   OBJECT_FOLD_SCALAR_KEYS, QUEUE_FIELD, admittedFieldPatches, changedPackagedRuleKeys, computeFQN,
   displayKeyOverridesPackagedBase, fieldNamesOf, fieldPatchYieldKey, indexKeysOf, isLeftOutExtension,
   isPackagelessActionSlotKey, isPlainRecord, leavesExtensionsOut, mergeValidationsByName, optionByValue,
-  ownFieldNamesOf, ownFieldsTarget, parseOverlaySlotKey, parsePackageObjectActions, picklistReferrerOf,
+  ownFieldNamesOf, ownFieldsTarget, packageActionSlotKey, packagelessActionOwnerKey, pairedActionSlotsOf, parseOverlaySlotKey, parsePackageObjectActions, picklistReferrerOf,
   reconcileManagedApiMethods, recordFieldOf, ruleNamesOf, sortActionsByOrder, stableStringify, storedRowPackageOf,
   tenantRuleSettingsOf, validationRuleName, warnFunctionalCompleteness, warnStrippedLegacyApiMethods,
   withTenantRuleSettings, withoutWithheldMembers,
@@ -157,6 +160,12 @@ export interface ObjectRegistrationHost {
   withoutExtensionQueueField: SchemaRegistry['withoutExtensionQueueField'];
 }
 
+/** Does an item name no package: no stamp, or the stored row's sentinel `sys_metadata`? */
+function namesNoPackage(item: unknown): boolean {
+  const stamped = (item as { _packageId?: unknown } | null | undefined)?._packageId;
+  return typeof stamped !== 'string' || stamped === '' || stamped === 'sys_metadata';
+}
+
 /** The bodies of the "Object registration (ownership model)" section of `SchemaRegistry`: a stateless facet, called by the class's stubs. */
 export class ObjectRegistrationFacet {
   /** The body of `SchemaRegistry#objectRegistrationRefusal`; the method's docblock there is its contract. */
@@ -238,6 +247,10 @@ export class ObjectRegistrationFacet {
     if (ownership !== 'extend') {
       const queueRefusal = objectQueueColumnRefusal(schema);
       if (queueRefusal) return { refusal: queueRefusal };
+      // [ADR-0117] …and an object's own `owning_company_id`, the column
+      // the platform writes a record's company in.
+      const companyRefusal = objectOwningCompanyColumnRefusal(schema);
+      if (companyRefusal) return { refusal: companyRefusal };
     }
 
     // [ADR-0095 D1 note; ruling E′ item 4] An `extend` contribution never sets
@@ -896,7 +909,7 @@ export class ObjectRegistrationFacet {
    * {@link foldObjectExtendersOnto} can apply it to a body that never came
    * from this registry without growing a second copy of the merge.
    */
-  static foldExtendersOntoDefinition(this: Pick<ObjectRegistrationHost, 'finishServedObject' | 'getObjectOwner' | 'getPackage' | 'isPackageDisabled' | 'objectContributors' | 'reportChangedRuleCopies' | 'reportExtensionPlacements' | 'reportFieldPatchMisses' | 'reportRedeclaredFields' | 'reportedRuleCopyChanges' | 'resolveObjectKey' | 'tenantAuthoredScalars' | 'tenantPatchedDisplayKeys' | 'tenantRuleSettings' | 'withPackagedOwnerRules' | 'withoutExtensionQueueField'>, contributors: ObjectContributor[], baseDefinition: ServiceObject, layer: ServedObjectLayer = 'served'): ServiceObject {
+  static foldExtendersOntoDefinition(this: Pick<ObjectRegistrationHost, 'finishServedObject' | 'getObjectOwner' | 'getPackage' | 'isPackageDisabled' | 'objectContributors' | 'redeclaredFieldsWarned' | 'reportChangedRuleCopies' | 'reportExtensionPlacements' | 'reportFieldPatchMisses' | 'reportRedeclaredFields' | 'reportedRuleCopyChanges' | 'resolveObjectKey' | 'tenantAuthoredScalars' | 'tenantPatchedDisplayKeys' | 'tenantRuleSettings' | 'withPackagedOwnerRules' | 'withoutExtensionQueueField'>, contributors: ObjectContributor[], baseDefinition: ServiceObject, layer: ServedObjectLayer = 'served'): ServiceObject {
     // [ADR-0029 D9.2a] Computed ONCE, over the base the fold starts from — never
     // re-derived from the running `merged`, which would make an extender's own
     // scalar look "authored" to the next extender and silently invert
@@ -945,6 +958,10 @@ export class ObjectRegistrationFacet {
       if (contrib.ownership === 'extend') {
         let extension = governAudit ? applyAuditFieldGovernance(contrib.definition) : contrib.definition;
         if (governQueue) extension = this.withoutExtensionQueueField(extension, contrib.packageId);
+        // [ADR-0117] …and its own `owning_company_id`, likewise.
+        const companyColumn = withoutExtensionOwningCompanyColumn(baseDefinition, extension, contrib.packageId);
+        extension = companyColumn.extension;
+        this.reportExtensionPlacements(companyColumn.notes);
         // [#28809] The judge, asked of the owner's fields as the OWNER declares
         // them (what the install door and `os validate` read), never as an
         // extension's `fields` redeclared them; the merge applies only what it
@@ -964,8 +981,10 @@ export class ObjectRegistrationFacet {
           : extension;
         // [ADR-0162 D1] An extension's redeclaration of a field the served
         // `closedStates` names is refused where it would break the declaration.
-        const customerLayer = isCustomizationPackage(contrib.packageId) && packaged.size > 0;
-        merged = mergeObjectDefinitions(merged, withoutClosedStateFieldBreaches(merged, admitted, contrib.packageId), tenantAuthored, tenantRules, tenantPatched, ownFields, customerLayer ? new Set(packaged.keys()) : undefined);
+        const customerLayer = isCustomerLayerPackage(contrib.packageId) && packaged.size > 0;
+        // [ADR-0146 D10] …and what protects an owner's field stays the owner's.
+        const guarded = withOwnerFieldProtections(baseDefinition, owner, withoutClosedStateFieldBreaches(merged, admitted, contrib.packageId), ownFields);
+        merged = mergeObjectDefinitions(merged, guarded.extension, tenantAuthored, tenantRules, tenantPatched, ownFields, customerLayer ? new Set(packaged.keys()) : undefined);
         if (customerLayer) reportHeldPairRules.call(this, String(baseDefinition.name ?? extension.name ?? ''), contrib, packaged);
         noteFoldedRules(ruleLedger, contrib, customerLayer ? packaged : undefined);
         // [#28809] …and the same judge once more, over the admitted patches
@@ -983,7 +1002,7 @@ export class ObjectRegistrationFacet {
           )
           : [];
         this.reportFieldPatchMisses([...misses, ...residual], contrib.packageId);
-        folded.push({ packageId: contrib.packageId, fields: extension.fields });
+        folded.push({ packageId: contrib.packageId, fields: extension.fields, kept: guarded.kept });
       }
     }
     this.reportRedeclaredFields(String(merged.name ?? baseDefinition.name ?? ''), contributors, ownFields, folded);
@@ -1015,6 +1034,10 @@ export class ObjectRegistrationFacet {
       merged = placed.object;
       this.reportExtensionPlacements(placed.notes);
     }
+    // [ADR-0117] The lookups the extensions add to the list a new record's company is read from.
+    const inheriting = foldInheritFrom(merged, contributors);
+    merged = inheriting.object;
+    this.reportExtensionPlacements(inheriting.notes);
     // [ADR-0146 D10] The third layer, last: where the base's paired `.custom`
     // package writes `fieldGroups` or `relatedLists`, that key replaces the
     // arrangement the owner and the placements above gave, whole. The pair is
@@ -1042,6 +1065,8 @@ export class ObjectRegistrationFacet {
     // …and what the `.custom` tab list says that `relatedLists` cannot travels
     // beside the body it describes ({@link getRelatedListsArrangement}).
     rememberRelatedListsArrangement(served, arranged.relatedLists);
+    // [ADR-0158 U7 R2] …and which quantities of an extension point at a field that is the owner's to write.
+    noteExtensionResults(served, folded, owner, this.redeclaredFieldsWarned);
     // [#39738] …and so does each served rule's package (`servedValidationRuleProvenanceOf`, `@objectstack/metadata-protocol`).
     rememberValidationRuleProvenance(served, ruleLedger, contributors.find((c) => c.ownership === 'own')?.packageId);
     return served;
@@ -1065,6 +1090,9 @@ export class ObjectRegistrationFacet {
    * ({@link reportFieldPatchMisses} names a patch that misses). A `.custom`
    * pair's `__c` field and a dependent's plain one never share a name.
    *
+   * [ADR-0146 D10] It also names the keys the served definition kept from the
+   * owner (`folded[].kept`, {@link withOwnerFieldProtections}).
+   *
    * ⛔ Never a refusal, and the served definition is unchanged: the same
    * reasons as {@link reportFieldPatchMisses} (the fold runs on every read
    * while a boot is still registering packages). At `warn`: one package's
@@ -1074,9 +1102,11 @@ export class ObjectRegistrationFacet {
     if (folded.length === 0) return;
     const owner = contributors.find((c) => c.ownership === 'own');
     const declarers = new Map<string, Array<{ packageId: string | undefined; owner: boolean }>>();
-    for (const { packageId, fields } of folded) {
+    const keptKeys = new Map<string, readonly string[]>();
+    for (const { packageId, fields, kept } of folded) {
       if (!isPlainRecord(fields)) continue;
       for (const name of Object.keys(fields)) {
+        keptKeys.set(name, kept.get(name) ?? []);
         let list = declarers.get(name);
         if (!list) {
           list = owner && ownFields?.has(name) ? [{ packageId: owner.packageId, owner: true }] : [];
@@ -1088,7 +1118,8 @@ export class ObjectRegistrationFacet {
     const named = (packageId: string | undefined) => (packageId ? `"${packageId}"` : '(no package)');
     for (const [field, list] of declarers) {
       if (list.length < 2) continue;
-      const key = `${object}|${field}|${list.map((d) => d.packageId ?? '').join(',')}`;
+      const kept = [...(keptKeys.get(field) ?? [])].sort();
+      const key = `${object}|${field}|${list.map((d) => d.packageId ?? '').join(',')}|${kept.join(',')}`;
       if (this.redeclaredFieldsWarned.has(key)) continue;
       this.redeclaredFieldsWarned.add(key);
       const extenders = list.filter((d) => !d.owner).map((d) => named(d.packageId));
@@ -1098,7 +1129,9 @@ export class ObjectRegistrationFacet {
       console.warn(
         `[Registry] Field "${field}" of object "${object}" is declared in \`fields\` by ${declaredBy}; ` +
           `the definition served is the one from ${named(list[list.length - 1]!.packageId)}, the last the fold applies ` +
-          '(ascending `priority`; at equal priority, the one registered last). Rename the field in one extension, ' +
+          '(ascending `priority`; at equal priority, the one registered last)' +
+          (kept.length > 0 ? `, with the owner's ${kept.map((k) => `\`${k}\``).join(', ')} kept: what protects the field is the owner's` : '') +
+          '. Rename the field in one extension, ' +
           'or patch an owner field\'s display properties instead of redeclaring it.',
       );
     }
@@ -1277,7 +1310,11 @@ export class ObjectRegistrationFacet {
    * One item per name where {@link getItem} would pick one: a bare-key entry
    * (an ADR-0005 overlay) shadows the composite entries of its name, so a
    * customised bound action is attached as customised — the declaration rung 2
-   * resolves — and never as the packaged default under it.
+   * resolves — and never as the packaged default under it. [ADR-0150 D4] A
+   * bare entry that names no package shadows them on its own object only: an
+   * action of another object, or of none, is another item, and the package's
+   * own button stays. (On the package's own key the plugin's action resync
+   * retires that entry, so it shadows nothing there.)
    *
    * The registry holds no org-scoped row (the protocol's hydration declines
    * one), so nothing here crosses an organization. A disabled package's items
@@ -1294,26 +1331,39 @@ export class ObjectRegistrationFacet {
     // [#33127, ADR-0150 D4] A stored row in a package overlay slot shadows the
     // composite entry of the package it customizes (its envelope's), as the
     // bare slot shadows every composite of its name; of two rows customizing
-    // one package, the one its read serves ({@link rankedForPackage}).
-    const overlaysOf = new Map<string, BundleEntry[]>();
+    // one package, the one its read serves ({@link rankedForPackage}). Where
+    // the package ships the name on several objects, a row shadows the one on
+    // its own object: the others are other actions.
+    const paired = pairedActionSlotsOf(collection);
+    const groupOf = (holder: string, item: any): string => {
+      const primary = `${holder}:${String(item?.name)}`;
+      return paired.has(primary)
+        ? packageActionSlotKey(primary, packagelessActionOwnerKey(item))
+        : primary;
+    };
+    const overlaysOf = new Map<string, { holder: string; entries: BundleEntry[] }>();
     for (const [key, item] of collection) {
       if (parseOverlaySlotKey(key) === undefined) continue;
       const holder = storedRowPackageOf({ key: '', item }) ?? parseOverlaySlotKey(key)!.packageId;
-      const group = `${holder}:${String((item as any)?.name)}`;
-      overlaysOf.set(group, [...(overlaysOf.get(group) ?? []), { key, item }]);
+      const group = groupOf(holder, item);
+      overlaysOf.set(group, { holder, entries: [...(overlaysOf.get(group)?.entries ?? []), { key, item }] });
     }
     const servedOverlays = new Set<string>();
-    for (const [group, entries] of overlaysOf) {
-      servedOverlays.add(this.rankedForPackage(entries, group.slice(0, group.lastIndexOf(':')))[0].key);
-    }
+    for (const { holder, entries } of overlaysOf.values()) servedOverlays.add(this.rankedForPackage(entries, holder)[0].key);
+    // A package's own entry sits under its primary slot or beside it.
+    const overlaid = (key: string, item: any): boolean => overlaysOf.size > 0
+      && overlaysOf.has(key.startsWith(`${item._packageId}:`) ? groupOf(item._packageId, item) : key);
     const out: any[] = [];
     for (const [key, action] of collection) {
       if (!action || typeof action !== 'object' || typeof (action as any).name !== 'string') continue;
       const name: string = (action as any).name;
       // [ADR-0150 D4] A package-less action of another owner key than the
       // bare slot's is its own item, never shadowed by it.
-      if (key !== name && !isPackagelessActionSlotKey(key) && collection.has(name)) continue;
-      if (parseOverlaySlotKey(key) !== undefined ? !servedOverlays.has(key) : overlaysOf.has(key)) continue;
+      const bare = collection.get(name);
+      const shadowed = bare !== undefined
+        && !(namesNoPackage(bare) && standaloneActionOwnerKey(bare) !== standaloneActionOwnerKey(action));
+      if (key !== name && !isPackagelessActionSlotKey(key) && shadowed) continue;
+      if (parseOverlaySlotKey(key) !== undefined ? !servedOverlays.has(key) : overlaid(key, action)) continue;
       if (isObjectLessActionKey(standaloneActionOwnerKey(action))) continue;
       // [#28877] …and so is an action that launches into a disabled package.
       if (this.isActionWithheldByDisabledPackage(action)) continue;
@@ -1544,7 +1594,7 @@ export class ObjectRegistrationFacet {
     }
     for (const contrib of contributors) {
       if (contrib.ownership !== 'extend' || !isCodeArtifactBody(contrib.definition)) continue;
-      if (typeof contrib.packageId === 'string' && isCustomizationPackage(contrib.packageId)) continue;
+      if (typeof contrib.packageId === 'string' && isCustomerLayerPackage(contrib.packageId)) continue;
       const list = contrib.definition.validations;
       if (!Array.isArray(list) || list.length === 0) continue;
       rules = mergeValidationsByName(rules, list, undefined);

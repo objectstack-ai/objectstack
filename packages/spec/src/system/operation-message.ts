@@ -5,7 +5,8 @@
  *
  * The localized message templates for the data path's OPERATION-level
  * refusals — a write the engine declines as a whole, rather than a constraint
- * one field violated. Members today: the referential-integrity refusal
+ * one field violated — and, for the four `record_*_unanswered*` keys, for a
+ * write that was done and whose answer was refused. Members today: the referential-integrity refusal
  * (`409 DELETE_RESTRICTED`, `cascadeDeleteRelations`'s `restrict` branch, #7307),
  * three `403 PERMISSION_DENIED` gates in plugin-security — the object CRUD
  * grant and the capability AND-gate (#7414, #7451), the row-level pre-image
@@ -14,7 +15,9 @@
  * the sharing middleware's by-id write denial (`record_write_denied`; emitter
  * conversion is #12260's half) and plugin-approvals' non-submitter recall
  * refusal (`approval_recall_not_submitter`; emitter conversion is #11993's
- * half) — and the unique-constraint refusal (`409 UNIQUE_VIOLATION` on the
+ * half) — and plugin-approvals' refusal to change another person's
+ * out-of-office delegation (`403 FORBIDDEN`, `approval_delegation_not_delegator`)
+ * — and the unique-constraint refusal (`409 UNIQUE_VIOLATION` on the
  * wire, the engine's `DuplicateRecordError`) — and the `userMessage` of the
  * master-detail write gate's `403 PERMISSION_DENIED` (ADR-0055 §3) — and the engine's
  * closed-state lock (`409 RECORD_LOCKED`, ADR-0162 D8). The catalog is the seat for the rest of the family as they are
@@ -30,10 +33,12 @@
  * | Key | The user's situation | What they can do |
  * |---|---|---|
  * | `permission_denied` | their permissions do not cover this action, on this object, at all | ask an administrator |
+ * | `cascade_delete_denied` / `cascade_delete_denied_opaque` | they may delete this record, but not the related records its delete removes with it | ask an administrator for access to those records |
  * | `record_access_denied` | they may work with this kind of record, but not with THIS one | ask its owner, or an administrator |
  * | `record_change_not_allowed` | they may edit this record, but not into the state they just asked for | change what they entered |
  * | `record_write_denied` | they can see this record, but changing or deleting it is beyond their access | ask its owner, or an administrator |
  * | `approval_recall_not_submitter` | they asked to recall an approval request someone else submitted | ask the submitter, or an administrator |
+ * | `approval_delegation_not_delegator` | they tried to change an out-of-office delegation that belongs to someone else | set an earlier end time and change nothing else, or delete it |
  * | `record_owner_change_denied` | they tried to give this record a different owner (a transfer, or taking an unowned record they are not admitted to) | ask an administrator |
  * | `record_owner_assign_denied` | they tried to create a record owned by someone else | leave the owner blank or set it to themselves, or ask an administrator |
  * | `record_owner_remove_denied` | they tried to leave this record with no owner | ask an administrator |
@@ -42,9 +47,15 @@
  * | `master_record_edit_denied` / `master_record_read_denied` (and their `_opaque` forms) | they wrote a `controlled_by_parent` record (a detail) without the edit access (or, where the detail asks it, the read access) its master record requires | ask the master record's owner, or an administrator |
  * | `field_edit_denied` / `field_edit_denied_opaque` | they changed a field their permissions do not let them edit | undo that change, or ask an administrator |
  * | `record_locked` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change a record an approval in progress holds | wait until that approval is complete |
- * | `record_closed` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change or delete a record, or a line of a record, that is in one of its object's closed states | nothing: the document is final; a closed state is where it ends up |
- * | `record_closed_delete_blocked` (and its `_untitled` and `_opaque` forms) | they tried to delete a record whose deletion would also remove a closed record, or a line of one | nothing: deleting it would change a final document |
+ * | `record_closed` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change or delete a record, or a line of a record, that is in one of its object's closed states | nothing to the record as it stands: its status locks it, and only the app's own action or automation moves it on |
+ * | `record_closed_delete_blocked` (and its `_untitled` and `_opaque` forms) | they tried to delete a record whose deletion would also remove a closed record, or a line of one | nothing: the status of the record in the way locks it |
+ * | `delete_cleanup_refused` (and its `_opaque` form) | they tried to delete a record other records point at, and a validation rule on those records could not be judged while the delete cleared the references | ask an administrator: the rule or the reference's delete behaviour is the app's to change |
  * | `record_closed_unjudged` | they made a write the closed-state lock could not judge (a line naming its master by something other than one id, a failed read of the state, or a many-row write past the per-row ceiling), so it was refused rather than taken for open | ask an administrator if it keeps happening |
+ * | `record_saved_unanswered` / `record_deleted_unanswered` (and their `_opaque` forms) | their save or delete was done, and only its answer could not be given to them | nothing to repeat: reload to see it, or ask an administrator if it keeps happening |
+ * | `docs_sign_in_required` | they opened documentation that is not public, without being signed in | sign in |
+ * | `docs_permission_set_required` | they opened documentation limited to a permission set they do not hold | ask an administrator for that set |
+ * | `docs_capability_required` | they opened documentation limited to a capability they do not hold | ask an administrator for a set that grants it |
+ * | `docs_permission_set_or_capability_required` | they opened documentation that either a permission set or a capability would open, and they hold neither | ask an administrator for one of them |
  *
  * `record_write_denied` (commit aa5994e17) is NOT `record_access_denied` restated: the
  * sharing middleware's by-id write gate fires on a row the READ path already
@@ -61,6 +72,12 @@
  * submitter (a privileged administrator may also recall to release a stuck
  * record — the #3424 override), so the sentence sends the user to the
  * submitter or an administrator instead of dead-ending them.
+ *
+ * `approval_delegation_not_delegator` is the `userMessage` of
+ * plugin-approvals' delegation write guard (`403 FORBIDDEN`). An out-of-office
+ * delegation is managed by the person it belongs to; anyone else who can reach
+ * it may only stop it, by ending it earlier or deleting it. The sentence names
+ * both ways, because those are the next steps the user has.
  *
  * `master_record_edit_denied` / `master_record_read_denied` are the
  * master-detail write gate's refusals (ADR-0055 §3, plugin-security): the
@@ -185,6 +202,16 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * structured `object` / `dependentObject` fields), `{{field}}` is the
  * referencing field's label, `{{count}}` the number of dependent records.
  *
+ * `delete_cleanup_refused` is the sentence of a delete refused one step later:
+ * the reference may be cleared, and a validation rule on the referencing record
+ * has no verdict on that write. The wire answer is the rule's own
+ * `400 VALIDATION_FAILED`. `{{dependentObject}}` is the referencing object's
+ * LABEL, named whatever the caller may read, as in `delete_restricted_opaque`.
+ * It has no counted form: whether a count may be disclosed takes a read this
+ * refusal does not make. Its own `_opaque` form is for an object with no
+ * label, since an API name never reaches a user. Rule, reference and repairs
+ * stay on `developerMessage`.
+ *
  * `permission_denied` (#7414) takes NO placeholders, and that is a deliberate
  * divergence from its sibling rather than an omission. `delete_restricted`
  * names the objects because the user must know WHICH related records block
@@ -196,6 +223,16 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * sentence names nothing: no object, no operation, no `positions`. The machine
  * detail stays on the error's structured `details` and on `developerMessage`,
  * which is logged server-side (see `plugin-security`'s CRUD gate).
+ *
+ * The cascade case is the gate's view only. The gate judging a child cannot
+ * tell the person which delete they asked for; the engine's cascade walk can,
+ * and it rewords the refusal with `cascade_delete_denied`: the whole situation
+ * (this record's delete removes those too), so naming the child no longer
+ * misleads. It takes `{{dependentObject}}`, the LABEL of the refused object in
+ * the caller's locale. `cascade_delete_denied_opaque` names nothing: for a
+ * caller who cannot read every related record that is in the way, and for an
+ * object with no label. Both hold whether the grant on the object or the access to one of its
+ * records is what is missing. Code, status and `details` are unchanged.
  *
  * The three `PERMISSION_DENIED` keys take no placeholders EITHER, and #7451
  * re-derived that per site rather than inheriting it (the question "may this
@@ -224,6 +261,10 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *   - `approval_recall_not_submitter` — the throw site knows the submitter
  *     only as an opaque user id; "the person who submitted this request" is
  *     the resolvable spelling, and the user's own screen shows who that is.
+ *
+ * `approval_delegation_not_delegator` takes none for the same reason: the guard
+ * knows the delegator only as an opaque user id, and the delegation the user
+ * just tried to change names that person on their own screen.
  *
  * The ownership, queue and field-edit keys are the `userMessage` of
  * plugin-security's owner-anchor, queue and field-write refusals. Those
@@ -258,6 +299,14 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * carries its list rules in the same edit — the every-locale-defines-every-key
  * test refuses a locale that omits them — and so they resolve by the same
  * ladder as the sentence, a deployment's `errors.<key>` override included.
+ *
+ * The four `docs_*_required` keys are the refusals of a book or a doc whose
+ * audience does not admit the reader (ADR-0046 §6.7, `docs-audience` in
+ * `@objectstack/rest` `meta-item-read-gate.ts`): `401 UNAUTHENTICATED` for the
+ * sign-in key, `403 PERMISSION_DENIED` for the other three, one per kind of
+ * gate, because each kind is lifted by a different grant. They take no
+ * placeholders: no refusal names the permission set or the capability. Their
+ * English is byte-identical to the fixed sentences it replaces.
  *
  * The three `duplicate_record*` keys are the end user's sentence of a
  * unique-constraint refusal — one wire code (`UNIQUE_VIOLATION`), three
@@ -338,16 +387,19 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *     object has no label.
  *
  * None of the seven carries a record id, an API name or the state's value: a
- * reader who may see the state reads it off the record.
+ * reader who may see the state reads it off the record. And none calls the
+ * record closed (#44310): an app locks a document in states of its own naming,
+ * a confirmed order for one, and there "closed" may be another status. They say
+ * that the record's current status locks it.
  *
  * `record_closed_unjudged` is the same lock's sentence for a write it could
  * not judge (ADR-0162 D4: a line that names its master by something other
  * than one id, a read of the state that fails, a many-row write past the
  * engine's per-row ceiling on a store with no line probe). It is set as that
  * refusal's `userMessage`, its `message` stays the developer sentence, and it
- * takes no placeholder. It does not say the record is closed, because the
- * lock does not know that, and like the seven it names no record id, API name
- * or state value. It names no verb either ("this action", not "changed" or
+ * takes no placeholder. It does not say that the record's status locks it,
+ * because the lock does not know that, and like the seven it names no record
+ * id, API name or state value. It names no verb either ("this action", not "changed" or
  * "saved"): the refused write may be an edit, a create, a delete or a
  * restore. And it does not tell the reader to try again: two of the three
  * cases (a master named by something other than one id, the per-row ceiling)
@@ -371,10 +423,24 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *     aggregate whose measure or group names a field the caller may not read
  *     (the aggregate input gate, "Field read denied: not permitted to
  *     aggregate"). It names no field, for the same reason.
+ *   - `increment_field_not_readable` — the same code and status for an update
+ *     that adds an amount to a field the caller may not read (`increment`).
+ *     They may be allowed to edit it: what is missing is the read access, so
+ *     this is not `field_edit_denied`. It names no field, for the same reason.
  *   - `delegation_scope_violation` — `403 DELEGATION_SCOPE_VIOLATION`, a
  *     delegated administrator's write outside their own `adminScope`. The
  *     reason in `message` names business units and permission sets by their
  *     API names and ids; the user's half names none of them.
+ *
+ * The four `record_*_unanswered*` keys are the `userMessage` of a write that is
+ * stored although its caller gets an error: a hook body changed `ctx.result`
+ * after the write, and the change cannot be carried back
+ * (`sandbox/hook-result-stored.ts`, `@objectstack/runtime`). They say that the
+ * write was done, so that nobody sends it again, and are set only where no
+ * transaction is open that could still take it back. `{{object}}` is the
+ * object's LABEL in the caller's locale, because the write may be one an action
+ * made; an object with no label reads the `_opaque` form, which names nothing. `record_saved_*` is one key for
+ * an insert and an update: the user's situation is the same.
  *
  * The five `print_*` keys are the print door's own sentences for a print that
  * failed on the server (`POST /api/v1/print/records`, `@objectstack/service-print`):
@@ -490,11 +556,21 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * The operator's fault log does not follow the request: the line a declared
  * capability absence earns once per route per process prints the English
  * (the answer's `faultLogMessage`), never the first caller's language.
+ *
+ * The `job_run_again_*` keys are the refusals of the door behind the "Run
+ * Again" button on a background job (`domains/jobs.ts`, `@objectstack/runtime`,
+ * #45722), one for each `JobRunAgainRefusal`. `{{job}}` is the job's name, never
+ * translated; `{{startedAt}}` is the newest run's start, with its time zone.
  */
 export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> = {
   en: {
     permission_denied:
       'You do not have permission to perform this action. Contact your administrator if you need access.',
+    docs_sign_in_required: 'This documentation requires sign-in',
+    docs_permission_set_required: 'This documentation is limited to holders of a permission set you do not have',
+    docs_capability_required: 'This documentation is limited to holders of a capability you do not have',
+    docs_permission_set_or_capability_required:
+      'This documentation is limited to holders of a permission set or a capability you do not have',
     record_access_denied:
       'You do not have access to this record. Contact the person who owns it, or your administrator, if you need access.',
     record_change_not_allowed:
@@ -503,6 +579,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'You do not have access to change or delete this record. Contact the person who owns it, or your administrator, if you need to make changes.',
     approval_recall_not_submitter:
       'Only the person who submitted this approval request can recall it. Contact the submitter, or your administrator, if it needs to be recalled.',
+    approval_delegation_not_delegator:
+      'Only the person this out-of-office delegation belongs to can change it. To stop it, set an earlier end time and change nothing else, or delete it.',
     record_owner_change_denied:
       'You do not have permission to change the owner of this record. Contact your administrator if it needs to be reassigned.',
     record_owner_assign_denied:
@@ -527,6 +605,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'You do not have permission to edit one or more of the fields you changed. Undo those changes and try again, or contact your administrator if you need access.',
     field_label_quoted: '“{{label}}”',
     field_label_list_separator: ', ',
+    cascade_delete_denied:
+      'This record cannot be deleted because its related {{dependentObject}} records would be deleted with it, and you do not have permission to delete them. Contact your administrator if you need access.',
+    cascade_delete_denied_opaque:
+      'This record cannot be deleted because related records would be deleted with it, and you do not have permission to delete them. Contact your administrator if you need access.',
     delete_restricted:
       'This {{object}} is still referenced by {{count}} {{dependentObject}} record(s) through “{{field}}”. Delete or reassign them first.',
     delete_restricted_required:
@@ -535,6 +617,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This {{object}} is still referenced by {{dependentObject}} record(s) through “{{field}}”. Delete or reassign them first.',
     delete_restricted_required_opaque:
       'This {{object}} is still referenced by {{dependentObject}} record(s) through “{{field}}”, which is required and cannot be cleared. Delete or reassign them first.',
+    delete_cleanup_refused:
+      'This record cannot be deleted because {{dependentObject}} records still depend on it. Contact your administrator.',
+    delete_cleanup_refused_opaque:
+      'This record cannot be deleted because other records still depend on it. Contact your administrator.',
     duplicate_record: 'A record with this value already exists',
     duplicate_record_field: 'A record with this {{field}} already exists',
     duplicate_record_fields: 'A record with the same {{fields}} already exists',
@@ -547,26 +633,36 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_locked_opaque:
       'This record is locked while an approval is in progress, and cannot be edited until that approval is complete',
     record_closed:
-      "{{object}} '{{title}}' is closed, so it and its lines can no longer be changed or deleted",
+      "{{object}} '{{title}}' cannot be changed or deleted in its current status, and neither can its lines",
     record_closed_unlabeled:
-      "'{{title}}' is closed, so it and its lines can no longer be changed or deleted",
+      "'{{title}}' cannot be changed or deleted in its current status, and neither can its lines",
     record_closed_untitled:
-      'This {{object}} is closed, so it and its lines can no longer be changed or deleted',
+      'This {{object}} cannot be changed or deleted in its current status, and neither can its lines',
     record_closed_opaque:
-      'This record is closed, so it and its lines can no longer be changed or deleted',
+      'This record cannot be changed or deleted in its current status, and neither can its lines',
     record_closed_delete_blocked:
-      "{{object}} '{{title}}' cannot be deleted: deleting it would also remove a closed {{blockingObject}} or one of its lines",
+      "{{object}} '{{title}}' cannot be deleted: deleting it would also remove a related {{blockingObject}} that is locked by its current status, or one of its lines",
     record_closed_delete_blocked_untitled:
-      'This {{object}} cannot be deleted: deleting it would also remove a closed {{blockingObject}} or one of its lines',
+      'This {{object}} cannot be deleted: deleting it would also remove a related {{blockingObject}} that is locked by its current status, or one of its lines',
     record_closed_delete_blocked_opaque:
-      'This record cannot be deleted: deleting it would also remove a closed record or one of its lines',
+      'This record cannot be deleted: deleting it would also remove a related record that is locked by its current status, or one of its lines',
     record_closed_unjudged:
       'It could not be confirmed that this action is still allowed on this record, so nothing was done. If this keeps happening, contact your administrator.',
+    record_saved_unanswered:
+      'The {{object}} was saved, but the result could not be shown. Do not save it again: reload to see it. If this keeps happening, contact your administrator.',
+    record_saved_unanswered_opaque:
+      'The record was saved, but the result could not be shown. Do not save it again: reload to see it. If this keeps happening, contact your administrator.',
+    record_deleted_unanswered:
+      'The {{object}} was deleted, but the result could not be shown. There is no need to delete it again. If this keeps happening, contact your administrator.',
+    record_deleted_unanswered_opaque:
+      'The record was deleted, but the result could not be shown. There is no need to delete it again. If this keeps happening, contact your administrator.',
     record_not_found: 'This record does not exist, or you do not have access to it.',
     query_field_not_readable:
       'This request filters, sorts or groups by a field you do not have access to. Remove that condition and try again, or contact your administrator if you need access.',
     aggregate_field_not_readable:
       'This request totals, counts or groups a field you do not have access to. Remove that field and try again, or contact your administrator if you need access.',
+    increment_field_not_readable:
+      'This request adds to or takes from a field you do not have access to. Contact your administrator if you need access.',
     delegation_scope_violation:
       'This change is outside the scope you were delegated to administer. Contact your administrator if it needs to be made.',
     print_engine_unconfigured:
@@ -643,6 +739,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     automation_screen_lookup_unsupported: 'Screen lookup not supported',
     automation_runs_list_unsupported:
       'Listing the runs of a flow is not supported by the automation service this deployment mounts — it does not implement `listRunsPage`, an optional member of `IAutomationService`. No runs were listed.',
+    automation_run_reads_within_unsupported:
+      'The runs of a flow cannot be served to a member of an organization by the automation service this deployment mounts — it does not implement `runReadsWithin`, an optional member of `IAutomationService`. No runs were read.',
     action_activation_ledger_unsupported:
       "This deployment's data engine does not implement the packaged-metadata activation ledger (ADR-0126 §8), so a packaged action cannot be switched off here.",
     catalog_activation_ledger_missing_on:
@@ -675,13 +773,38 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Provided by @objectstack/service-ai in ObjectOS Cloud/Enterprise — no implementation ships in the open framework',
     capability_unavailable_search:
       "No implementation ships for the 'search' slot — a dedicated search engine (Elasticsearch/Meilisearch); register a service under it to enable. Cross-object search does not depend on it: GET {basePath}/search is served by the protocol itself, and whether it is served on this host is reported by capabilities.search — not by this slot.",
+    job_run_again_not_found:
+      'This background job, or this run of it, does not exist any more.',
+    job_run_again_inactive:
+      '“{{job}}” is switched off, or its package is. Switch it on first, then run it again.',
+    job_run_again_not_loaded:
+      '“{{job}}” is not loaded on the server that answered, so nothing was started. Try again; if this stays, ask a developer.',
+    job_run_again_running:
+      '“{{job}}” is running right now, so nothing was started. Its result will be in the job runs.',
+    job_run_again_last_run_succeeded:
+      'The last run of “{{job}}” succeeded, so there is nothing to run again.',
+    job_run_again_never_run:
+      '“{{job}}” has no finished run yet, so there is nothing to run again.',
+    job_run_again_newer_run:
+      '“{{job}}” has a newer run, started {{startedAt}}, so nothing was started from this one. If that run failed too, run it again from there.',
+    job_run_again_already_delivered:
+      '“{{job}}” has already done its work for this period, so it was not run again. Another run would send everything a second time.',
+    job_run_again_unavailable:
+      'The server could not check the runs of this job, or could not record a new one, so nothing was started. Try again later.',
+    job_run_again_unsupported:
+      'Jobs cannot be run again on this deployment: its job service does not support it.',
   },
   'zh-CN': {
     permission_denied: '您没有执行此操作的权限，如需访问请联系管理员。',
+    docs_sign_in_required: '请先登录再阅读这份文档。',
+    docs_permission_set_required: '只有拥有指定权限集的人才能阅读这份文档，您没有该权限集。',
+    docs_capability_required: '只有拥有指定能力的人才能阅读这份文档，您没有该能力。',
+    docs_permission_set_or_capability_required: '只有拥有指定权限集或能力的人才能阅读这份文档，您没有该权限集或能力。',
     record_access_denied: '您无权访问这条记录，如需访问请联系该记录的负责人或管理员。',
     record_change_not_allowed: '您无权将这条记录保存为当前填写的内容，请修改后重试，或联系管理员。',
     record_write_denied: '您无权修改或删除这条记录，如需修改请联系该记录的负责人或管理员。',
     approval_recall_not_submitter: '只有提交人可以撤回这条审批请求，如需撤回请联系提交人或管理员。',
+    approval_delegation_not_delegator: '只有这条外出委派的本人可以修改它。如需停止，请只把失效时间改为更早的时间，或删除这条委派。',
     record_owner_change_denied: '您无权更改这条记录的负责人，如需改派请联系管理员。',
     record_owner_assign_denied: '您无权创建负责人为他人的记录，请将负责人留空或设为自己，或联系管理员。',
     record_owner_remove_denied: '您无权清除这条记录的负责人，如需更换负责人请联系管理员。',
@@ -695,6 +818,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     field_edit_denied_opaque: '您无权编辑所修改的部分字段，请撤销这些修改后重试，或联系管理员。',
     field_label_quoted: '「{{label}}」',
     field_label_list_separator: '、',
+    cascade_delete_denied:
+      '无法删除该记录：相关的{{dependentObject}}记录会一并删除，而您没有删除这些记录的权限，如需访问请联系管理员。',
+    cascade_delete_denied_opaque:
+      '无法删除该记录：相关记录会一并删除，而您没有删除这些记录的权限，如需访问请联系管理员。',
     delete_restricted:
       '该{{object}}正被 {{count}} 条{{dependentObject}}记录通过「{{field}}」引用，请先删除或改派这些记录。',
     delete_restricted_required:
@@ -703,6 +830,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       '该{{object}}正被{{dependentObject}}记录通过「{{field}}」引用，请先删除或改派这些记录。',
     delete_restricted_required_opaque:
       '该{{object}}正被{{dependentObject}}记录通过「{{field}}」引用，且该字段为必填、无法清空，请先删除或改派这些记录。',
+    delete_cleanup_refused:
+      '仍有{{dependentObject}}记录关联到该记录，无法删除，请联系管理员。',
+    delete_cleanup_refused_opaque:
+      '仍有其他记录关联到该记录，无法删除，请联系管理员。',
     duplicate_record: '已存在相同值的记录',
     duplicate_record_field: '已存在相同{{field}}的记录',
     duplicate_record_fields: '已存在{{fields}}均相同的记录',
@@ -710,17 +841,22 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_locked_unlabeled: '「{{title}}」正在审批中，已被锁定，审批完成前无法编辑',
     record_locked_untitled: '该{{object}}正在审批中，已被锁定，审批完成前无法编辑',
     record_locked_opaque: '该记录正在审批中，已被锁定，审批完成前无法编辑',
-    record_closed: '{{object}}「{{title}}」已关闭，它及其明细行都不能再修改或删除',
-    record_closed_unlabeled: '「{{title}}」已关闭，它及其明细行都不能再修改或删除',
-    record_closed_untitled: '该{{object}}已关闭，它及其明细行都不能再修改或删除',
-    record_closed_opaque: '该记录已关闭，它及其明细行都不能再修改或删除',
-    record_closed_delete_blocked: '无法删除{{object}}「{{title}}」：删除它会一并删除一条已关闭的{{blockingObject}}或其明细行',
-    record_closed_delete_blocked_untitled: '无法删除该{{object}}：删除它会一并删除一条已关闭的{{blockingObject}}或其明细行',
-    record_closed_delete_blocked_opaque: '无法删除该记录：删除它会一并删除一条已关闭的记录或其明细行',
+    record_closed: '{{object}}「{{title}}」在当前状态下不能修改或删除，其明细行也不能',
+    record_closed_unlabeled: '「{{title}}」在当前状态下不能修改或删除，其明细行也不能',
+    record_closed_untitled: '该{{object}}在当前状态下不能修改或删除，其明细行也不能',
+    record_closed_opaque: '该记录在当前状态下不能修改或删除，其明细行也不能',
+    record_closed_delete_blocked: '无法删除{{object}}「{{title}}」：删除它会一并删除一条因当前状态而锁定的{{blockingObject}}或其明细行',
+    record_closed_delete_blocked_untitled: '无法删除该{{object}}：删除它会一并删除一条因当前状态而锁定的{{blockingObject}}或其明细行',
+    record_closed_delete_blocked_opaque: '无法删除该记录：删除它会一并删除一条因当前状态而锁定的记录或其明细行',
     record_closed_unjudged: '无法确认该记录当前是否仍允许此操作，本次操作未执行。如反复出现，请联系管理员。',
+    record_saved_unanswered: '该{{object}}已保存，只是无法显示保存结果。请勿重复保存，刷新后即可查看。如反复出现，请联系管理员。',
+    record_saved_unanswered_opaque: '该记录已保存，只是无法显示保存结果。请勿重复保存，刷新后即可查看。如反复出现，请联系管理员。',
+    record_deleted_unanswered: '该{{object}}已删除，只是无法显示删除结果，无需再次删除。如反复出现，请联系管理员。',
+    record_deleted_unanswered_opaque: '该记录已删除，只是无法显示删除结果，无需再次删除。如反复出现，请联系管理员。',
     record_not_found: '该记录不存在，或您无权访问它。',
     query_field_not_readable: '当前请求按您无权查看的字段筛选、排序或分组，请去掉该条件后重试，或联系管理员。',
     aggregate_field_not_readable: '当前请求对您无权查看的字段进行汇总、计数或分组，请去掉该字段后重试，或联系管理员。',
+    increment_field_not_readable: '当前请求对您无权查看的字段进行增减，如需访问请联系管理员。',
     delegation_scope_violation: '此更改超出了您被委派管理的范围，如需更改请联系管理员。',
     print_engine_unconfigured: '无法将记录打印为文件：此部署尚未设置打印，请联系管理员设置。',
     print_engine_unavailable: '暂时无法将记录打印为文件：打印引擎尚未就绪，原因已记录在服务器日志中。',
@@ -784,6 +920,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       '此部署挂载的自动化服务不支持恢复已消费的挂起：它未实现 `IAutomationService` 的可选成员 `restoreConsumedSuspension`。没有恢复任何挂起。',
     automation_screen_lookup_unsupported: '不支持查询屏幕。',
     automation_runs_list_unsupported: '此部署挂载的自动化服务不支持列出流程的运行：它未实现 `IAutomationService` 的可选成员 `listRunsPage`。没有列出任何运行。',
+    automation_run_reads_within_unsupported:
+      '此部署挂载的自动化服务无法向组织成员提供流程的运行：它未实现 `IAutomationService` 的可选成员 `runReadsWithin`。没有读取任何运行。',
     action_activation_ledger_unsupported: '此部署的数据引擎未实现软件包元数据的启用台账（ADR-0126 §8），因此无法在这里停用软件包中的动作。',
     catalog_activation_ledger_missing_on: "此部署没有启用台账（{{table}}，ADR-0126 §4），因此无法在这里启用{{noun}} '{{name}}'。",
     catalog_activation_ledger_missing_off: "此部署没有启用台账（{{table}}，ADR-0126 §4），因此无法在这里停用{{noun}} '{{name}}'。",
@@ -809,9 +947,36 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     capability_unavailable_ai: '由 ObjectOS Cloud/Enterprise 中的 @objectstack/service-ai 提供，开源框架没有随附的实现。',
     capability_unavailable_search:
       "'search' 槽位没有随附的实现：它对应专用搜索引擎（Elasticsearch/Meilisearch），在该槽位下注册一个服务即可启用。跨对象搜索不依赖它：GET {basePath}/search 由协议本身提供，本主机是否提供它由 capabilities.search 报告，而不是由这个槽位报告。",
+    job_run_again_not_found:
+      '该后台任务或这次执行已不存在。',
+    job_run_again_inactive:
+      '“{{job}}”已停用，或其所属软件包已停用。请先启用，再重新运行。',
+    job_run_again_not_loaded:
+      '当前响应的服务器没有加载“{{job}}”，因此没有启动。请重试；如仍如此，请联系开发人员。',
+    job_run_again_running:
+      '“{{job}}”正在运行，因此没有再次启动。结果会显示在任务执行列表中。',
+    job_run_again_last_run_succeeded:
+      '“{{job}}”最近一次执行已成功，无需重新运行。',
+    job_run_again_never_run:
+      '“{{job}}”还没有已结束的执行，无需重新运行。',
+    job_run_again_newer_run:
+      '“{{job}}”已有更新的执行，开始于 {{startedAt}}，因此没有从这次执行重新运行。如果那次也失败了，请从那次执行重新运行。',
+    job_run_again_already_delivered:
+      '“{{job}}”已完成本周期的工作，因此没有重新运行。再运行一次会把所有内容重复发送。',
+    job_run_again_unavailable:
+      '服务器无法查询该任务的执行记录，或无法记录新的执行，因此没有启动。请稍后重试。',
+    job_run_again_unsupported:
+      '此部署不能重新运行任务：其任务服务不支持此操作。',
   },
   'ja-JP': {
     permission_denied: 'この操作を実行する権限がありません。アクセスが必要な場合は管理者にお問い合わせください。',
+    docs_sign_in_required: 'このドキュメントを読むにはサインインしてください。',
+    docs_permission_set_required:
+      'このドキュメントを読めるのは、指定された権限セットを持つ人のみです。その権限セットが付与されていません。',
+    docs_capability_required:
+      'このドキュメントを読めるのは、指定されたケイパビリティを持つ人のみです。そのケイパビリティが付与されていません。',
+    docs_permission_set_or_capability_required:
+      'このドキュメントを読めるのは、指定された権限セットまたはケイパビリティを持つ人のみです。そのどちらも付与されていません。',
     record_access_denied:
       'このレコードにアクセスする権限がありません。アクセスが必要な場合は、レコードの担当者または管理者にお問い合わせください。',
     record_change_not_allowed:
@@ -820,6 +985,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'このレコードを変更または削除する権限がありません。変更が必要な場合は、レコードの担当者または管理者にお問い合わせください。',
     approval_recall_not_submitter:
       'この承認申請を取り下げられるのは申請者本人のみです。取り下げが必要な場合は、申請者または管理者にお問い合わせください。',
+    approval_delegation_not_delegator:
+      'この不在時の委任を変更できるのは、委任した本人のみです。停止するには、終了日時だけを早い日時に変更するか、この委任を削除してください。',
     record_owner_change_denied:
       'このレコードの所有者を変更する権限がありません。再割り当てが必要な場合は管理者にお問い合わせください。',
     record_owner_assign_denied:
@@ -844,6 +1011,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       '変更した項目の一部を編集する権限がありません。その変更を取り消して再試行するか、管理者にお問い合わせください。',
     field_label_quoted: '「{{label}}」',
     field_label_list_separator: '、',
+    cascade_delete_denied:
+      'このレコードは削除できません。関連する{{dependentObject}}レコードも一緒に削除されますが、それらを削除する権限がありません。アクセスが必要な場合は管理者にお問い合わせください。',
+    cascade_delete_denied_opaque:
+      'このレコードは削除できません。関連するレコードも一緒に削除されますが、それらを削除する権限がありません。アクセスが必要な場合は管理者にお問い合わせください。',
     delete_restricted:
       'この{{object}}は {{count}} 件の{{dependentObject}}レコードから「{{field}}」で参照されています。先にそれらを削除するか、参照先を変更してください。',
     delete_restricted_required:
@@ -852,6 +1023,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'この{{object}}は{{dependentObject}}レコードから「{{field}}」で参照されています。先にそれらを削除するか、参照先を変更してください。',
     delete_restricted_required_opaque:
       'この{{object}}は{{dependentObject}}レコードから「{{field}}」で参照されています。この項目は必須のため空にできません。先にそれらを削除するか、参照先を変更してください。',
+    delete_cleanup_refused:
+      '{{dependentObject}}レコードがこのレコードに依存しているため、削除できません。管理者にお問い合わせください。',
+    delete_cleanup_refused_opaque:
+      '他のレコードがこのレコードに依存しているため、削除できません。管理者にお問い合わせください。',
     duplicate_record: '同じ値のレコードがすでに存在します',
     duplicate_record_field: '同じ{{field}}のレコードがすでに存在します',
     duplicate_record_fields: '{{fields}}がすべて同じレコードがすでに存在します',
@@ -859,20 +1034,30 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_locked_unlabeled: '「{{title}}」は承認処理中のためロックされています。承認が完了するまで編集できません',
     record_locked_untitled: 'この{{object}}は承認処理中のためロックされています。承認が完了するまで編集できません',
     record_locked_opaque: 'このレコードは承認処理中のためロックされています。承認が完了するまで編集できません',
-    record_closed: '{{object}}「{{title}}」はクローズ済みのため、明細を含めて変更も削除もできません',
-    record_closed_unlabeled: '「{{title}}」はクローズ済みのため、明細を含めて変更も削除もできません',
-    record_closed_untitled: 'この{{object}}はクローズ済みのため、明細を含めて変更も削除もできません',
-    record_closed_opaque: 'このレコードはクローズ済みのため、明細を含めて変更も削除もできません',
-    record_closed_delete_blocked: '{{object}}「{{title}}」は削除できません。削除すると、クローズ済みの{{blockingObject}}またはその明細も削除されます',
-    record_closed_delete_blocked_untitled: 'この{{object}}は削除できません。削除すると、クローズ済みの{{blockingObject}}またはその明細も削除されます',
-    record_closed_delete_blocked_opaque: 'このレコードは削除できません。削除すると、クローズ済みのレコードまたはその明細も削除されます',
+    record_closed: '{{object}}「{{title}}」は現在のステータスでは変更も削除もできません。明細も同様です',
+    record_closed_unlabeled: '「{{title}}」は現在のステータスでは変更も削除もできません。明細も同様です',
+    record_closed_untitled: 'この{{object}}は現在のステータスでは変更も削除もできません。明細も同様です',
+    record_closed_opaque: 'このレコードは現在のステータスでは変更も削除もできません。明細も同様です',
+    record_closed_delete_blocked: '{{object}}「{{title}}」は削除できません。削除すると、現在のステータスによりロックされている{{blockingObject}}またはその明細も削除されます',
+    record_closed_delete_blocked_untitled: 'この{{object}}は削除できません。削除すると、現在のステータスによりロックされている{{blockingObject}}またはその明細も削除されます',
+    record_closed_delete_blocked_opaque: 'このレコードは削除できません。削除すると、現在のステータスによりロックされているレコードまたはその明細も削除されます',
     record_closed_unjudged:
       'このレコードに対してこの操作がまだ許可されているか確認できなかったため、何も実行されませんでした。繰り返し発生する場合は管理者にお問い合わせください。',
+    record_saved_unanswered:
+      'この{{object}}は保存されましたが、結果を表示できませんでした。もう一度保存せず、再読み込みして確認してください。繰り返し発生する場合は管理者にお問い合わせください。',
+    record_saved_unanswered_opaque:
+      'このレコードは保存されましたが、結果を表示できませんでした。もう一度保存せず、再読み込みして確認してください。繰り返し発生する場合は管理者にお問い合わせください。',
+    record_deleted_unanswered:
+      'この{{object}}は削除されましたが、結果を表示できませんでした。もう一度削除する必要はありません。繰り返し発生する場合は管理者にお問い合わせください。',
+    record_deleted_unanswered_opaque:
+      'このレコードは削除されましたが、結果を表示できませんでした。もう一度削除する必要はありません。繰り返し発生する場合は管理者にお問い合わせください。',
     record_not_found: 'このレコードは存在しないか、アクセスする権限がありません。',
     query_field_not_readable:
       'この要求は、閲覧権限のない項目で絞り込み、並べ替え、またはグループ化しています。その条件を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
     aggregate_field_not_readable:
       'この要求は、閲覧権限のない項目を集計、カウント、またはグループ化しています。その項目を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
+    increment_field_not_readable:
+      'この要求は、閲覧権限のない項目の数値を増減しています。アクセスが必要な場合は管理者にお問い合わせください。',
     delegation_scope_violation:
       'この変更は、管理を委任された範囲を超えています。変更が必要な場合は管理者にお問い合わせください。',
     print_engine_unconfigured:
@@ -949,6 +1134,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     automation_screen_lookup_unsupported: '画面の参照はサポートされていません。',
     automation_runs_list_unsupported:
       'このデプロイメントに組み込まれた自動化サービスはフローの実行一覧をサポートしていません。`IAutomationService` の任意メンバー `listRunsPage` を実装していません。実行は一覧表示されていません。',
+    automation_run_reads_within_unsupported:
+      'このデプロイメントに組み込まれた自動化サービスは組織のメンバーにフローの実行を提供できません。`IAutomationService` の任意メンバー `runReadsWithin` を実装していません。実行は読み取られていません。',
     action_activation_ledger_unsupported:
       'このデプロイメントのデータエンジンはパッケージ化されたメタデータの有効化台帳（ADR-0126 §8）を実装していないため、ここではパッケージ化されたアクションを無効にできません。',
     catalog_activation_ledger_missing_on:
@@ -980,10 +1167,37 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'ObjectOS Cloud/Enterprise の @objectstack/service-ai が提供します。オープンフレームワークには実装が同梱されていません。',
     capability_unavailable_search:
       "'search' スロットには同梱の実装がありません。これは専用の検索エンジン（Elasticsearch/Meilisearch）用のスロットで、有効にするにはこのスロットにサービスを登録してください。オブジェクト横断検索はこれに依存しません。GET {basePath}/search はプロトコル自体が提供し、このホストで提供されているかどうかはこのスロットではなく capabilities.search が報告します。",
+    job_run_again_not_found:
+      'このバックグラウンドジョブ、またはこの実行は、すでに存在しません。',
+    job_run_again_inactive:
+      '「{{job}}」またはそのパッケージは無効です。有効にしてから再実行してください。',
+    job_run_again_not_loaded:
+      '応答したサーバーには「{{job}}」が読み込まれていないため、何も開始していません。もう一度お試しください。解消しない場合は開発者に連絡してください。',
+    job_run_again_running:
+      '「{{job}}」は現在実行中のため、何も開始していません。結果はジョブ実行の一覧に表示されます。',
+    job_run_again_last_run_succeeded:
+      '「{{job}}」の前回の実行は成功しているため、再実行は不要です。',
+    job_run_again_never_run:
+      '「{{job}}」にはまだ完了した実行がないため、再実行するものがありません。',
+    job_run_again_newer_run:
+      '「{{job}}」には {{startedAt}} に開始した新しい実行があるため、この実行からは何も開始していません。その実行も失敗している場合は、そちらから再実行してください。',
+    job_run_again_already_delivered:
+      '「{{job}}」はこの期間の処理をすでに完了しているため、再実行しませんでした。もう一度実行すると、すべてが重複して送信されます。',
+    job_run_again_unavailable:
+      'サーバーがこのジョブの実行履歴を確認できないか、新しい実行を記録できないため、何も開始していません。しばらくしてからもう一度お試しください。',
+    job_run_again_unsupported:
+      'このデプロイメントではジョブを再実行できません。ジョブサービスが対応していません。',
   },
   'es-ES': {
     permission_denied:
       'No tiene permiso para realizar esta acción. Póngase en contacto con su administrador si necesita acceso.',
+    docs_sign_in_required: 'Inicie sesión para leer esta documentación.',
+    docs_permission_set_required:
+      'Solo pueden leer esta documentación quienes tienen un conjunto de permisos determinado, y usted no lo tiene.',
+    docs_capability_required:
+      'Solo pueden leer esta documentación quienes tienen una capacidad determinada, y usted no la tiene.',
+    docs_permission_set_or_capability_required:
+      'Solo pueden leer esta documentación quienes tienen un conjunto de permisos o una capacidad determinados, y usted no tiene ninguno de los dos.',
     record_access_denied:
       'No tiene acceso a este registro. Póngase en contacto con la persona responsable del registro o con su administrador si necesita acceso.',
     record_change_not_allowed:
@@ -992,6 +1206,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No tiene acceso para modificar o eliminar este registro. Póngase en contacto con la persona responsable del registro o con su administrador si necesita hacer cambios.',
     approval_recall_not_submitter:
       'Solo la persona que envió esta solicitud de aprobación puede retirarla. Póngase en contacto con el remitente o con su administrador si es necesario retirarla.',
+    approval_delegation_not_delegator:
+      'Solo la persona a la que pertenece esta delegación por ausencia puede modificarla. Para detenerla, establezca una fecha de fin anterior sin cambiar nada más, o elimínela.',
     record_owner_change_denied:
       'No tiene permiso para cambiar el propietario de este registro. Póngase en contacto con su administrador si es necesario reasignarlo.',
     record_owner_assign_denied:
@@ -1016,6 +1232,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No tiene permiso para editar uno o varios de los campos que ha modificado. Deshaga esos cambios e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
     field_label_quoted: '«{{label}}»',
     field_label_list_separator: ', ',
+    cascade_delete_denied:
+      'No se puede eliminar este registro porque también se eliminarían sus registros relacionados de {{dependentObject}} y usted no tiene permiso para eliminarlos. Póngase en contacto con su administrador si necesita acceso.',
+    cascade_delete_denied_opaque:
+      'No se puede eliminar este registro porque también se eliminarían registros relacionados y usted no tiene permiso para eliminarlos. Póngase en contacto con su administrador si necesita acceso.',
     delete_restricted:
       '{{count}} registro(s) de {{dependentObject}} todavía hacen referencia a este {{object}} mediante «{{field}}». Elimínelos o reasígnelos primero.',
     delete_restricted_required:
@@ -1024,6 +1244,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Todavía hay registros de {{dependentObject}} que hacen referencia a este {{object}} mediante «{{field}}». Elimínelos o reasígnelos primero.',
     delete_restricted_required_opaque:
       'Todavía hay registros de {{dependentObject}} que hacen referencia a este {{object}} mediante «{{field}}», un campo obligatorio que no puede vaciarse. Elimínelos o reasígnelos primero.',
+    delete_cleanup_refused:
+      'No se puede eliminar este registro porque todavía hay registros de {{dependentObject}} que dependen de él. Póngase en contacto con su administrador.',
+    delete_cleanup_refused_opaque:
+      'No se puede eliminar este registro porque todavía hay otros registros que dependen de él. Póngase en contacto con su administrador.',
     duplicate_record: 'Ya existe un registro con este valor',
     duplicate_record_field: 'Ya existe un registro con el mismo valor de {{field}}',
     duplicate_record_fields: 'Ya existe un registro con los mismos valores de {{fields}}',
@@ -1036,26 +1260,36 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_locked_opaque:
       'Este registro está bloqueado mientras hay una aprobación en curso y no se puede editar hasta que esa aprobación finalice',
     record_closed:
-      'El registro de {{object}} «{{title}}» está cerrado, por lo que ni él ni sus líneas se pueden modificar ni eliminar',
+      'El registro de {{object}} «{{title}}» no se puede modificar ni eliminar en su estado actual, y sus líneas tampoco',
     record_closed_unlabeled:
-      'El registro «{{title}}» está cerrado, por lo que ni él ni sus líneas se pueden modificar ni eliminar',
+      'El registro «{{title}}» no se puede modificar ni eliminar en su estado actual, y sus líneas tampoco',
     record_closed_untitled:
-      'Este registro de {{object}} está cerrado, por lo que ni él ni sus líneas se pueden modificar ni eliminar',
+      'Este registro de {{object}} no se puede modificar ni eliminar en su estado actual, y sus líneas tampoco',
     record_closed_opaque:
-      'Este registro está cerrado, por lo que ni él ni sus líneas se pueden modificar ni eliminar',
+      'Este registro no se puede modificar ni eliminar en su estado actual, y sus líneas tampoco',
     record_closed_delete_blocked:
-      'No se puede eliminar el registro de {{object}} «{{title}}»: al eliminarlo también se eliminaría un registro cerrado de {{blockingObject}} o una de sus líneas',
+      'No se puede eliminar el registro de {{object}} «{{title}}»: al eliminarlo también se eliminaría un registro de {{blockingObject}} bloqueado por su estado actual, o una de sus líneas',
     record_closed_delete_blocked_untitled:
-      'No se puede eliminar este registro de {{object}}: al eliminarlo también se eliminaría un registro cerrado de {{blockingObject}} o una de sus líneas',
+      'No se puede eliminar este registro de {{object}}: al eliminarlo también se eliminaría un registro de {{blockingObject}} bloqueado por su estado actual, o una de sus líneas',
     record_closed_delete_blocked_opaque:
-      'No se puede eliminar este registro: al eliminarlo también se eliminaría un registro cerrado o una de sus líneas',
+      'No se puede eliminar este registro: al eliminarlo también se eliminaría un registro bloqueado por su estado actual, o una de sus líneas',
     record_closed_unjudged:
       'No se pudo confirmar que esta acción siga estando permitida en este registro, así que no se realizó nada. Si sigue ocurriendo, contacte con su administrador.',
+    record_saved_unanswered:
+      'Se guardó «{{object}}», pero no se pudo mostrar el resultado. No vuelva a guardar: recargue para verlo. Si sigue ocurriendo, contacte con su administrador.',
+    record_saved_unanswered_opaque:
+      'El registro se guardó, pero no se pudo mostrar el resultado. No vuelva a guardarlo: recargue para verlo. Si sigue ocurriendo, contacte con su administrador.',
+    record_deleted_unanswered:
+      'Se eliminó «{{object}}», pero no se pudo mostrar el resultado. No es necesario volver a eliminar. Si sigue ocurriendo, contacte con su administrador.',
+    record_deleted_unanswered_opaque:
+      'El registro se eliminó, pero no se pudo mostrar el resultado. No es necesario volver a eliminarlo. Si sigue ocurriendo, contacte con su administrador.',
     record_not_found: 'Este registro no existe o no tiene acceso a él.',
     query_field_not_readable:
       'Esta solicitud filtra, ordena o agrupa por un campo al que no tiene acceso. Quite esa condición e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
     aggregate_field_not_readable:
       'Esta solicitud totaliza, cuenta o agrupa un campo al que no tiene acceso. Quite ese campo e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
+    increment_field_not_readable:
+      'Esta solicitud suma o resta en un campo al que no tiene acceso. Póngase en contacto con su administrador si necesita acceso.',
     delegation_scope_violation:
       'Este cambio está fuera del ámbito que se le ha delegado para administrar. Póngase en contacto con su administrador si es necesario realizarlo.',
     print_engine_unconfigured:
@@ -1134,6 +1368,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     automation_screen_lookup_unsupported: 'No se admite consultar la pantalla.',
     automation_runs_list_unsupported:
       'El servicio de automatización que monta esta implementación no admite listar las ejecuciones de un flujo: no implementa `listRunsPage`, un miembro opcional de `IAutomationService`. No se listó ninguna ejecución.',
+    automation_run_reads_within_unsupported:
+      'El servicio de automatización que monta esta implementación no puede servir las ejecuciones de un flujo a un miembro de una organización: no implementa `runReadsWithin`, un miembro opcional de `IAutomationService`. No se leyó ninguna ejecución.',
     action_activation_ledger_unsupported:
       'El motor de datos de esta implementación no implementa el registro de activación de metadatos empaquetados (ADR-0126 §8), por lo que aquí no se puede desactivar una acción empaquetada.',
     catalog_activation_ledger_missing_on:
@@ -1167,6 +1403,26 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Lo proporciona @objectstack/service-ai en ObjectOS Cloud/Enterprise; el framework abierto no incluye ninguna implementación.',
     capability_unavailable_search:
       "No se incluye ninguna implementación para la ranura 'search': corresponde a un motor de búsqueda dedicado (Elasticsearch/Meilisearch); registre un servicio en ella para habilitarla. La búsqueda entre objetos no depende de ella: GET {basePath}/search lo sirve el propio protocolo, y si se sirve en este host lo indica capabilities.search, no esta ranura.",
+    job_run_again_not_found:
+      'Esta tarea en segundo plano, o esta ejecución, ya no existe.',
+    job_run_again_inactive:
+      '«{{job}}» está desactivada, o lo está su paquete. Actívela primero y vuelva a ejecutarla.',
+    job_run_again_not_loaded:
+      '«{{job}}» no está cargada en el servidor que respondió, así que no se inició nada. Inténtelo de nuevo; si continúa así, consulte a un desarrollador.',
+    job_run_again_running:
+      '«{{job}}» se está ejecutando en este momento, así que no se inició nada. Su resultado aparecerá en las ejecuciones de tarea.',
+    job_run_again_last_run_succeeded:
+      'La última ejecución de «{{job}}» fue correcta, así que no hay nada que volver a ejecutar.',
+    job_run_again_never_run:
+      '«{{job}}» aún no tiene ninguna ejecución terminada, así que no hay nada que volver a ejecutar.',
+    job_run_again_newer_run:
+      '«{{job}}» tiene una ejecución más reciente, iniciada el {{startedAt}}, así que no se inició nada desde esta. Si esa también falló, vuelva a ejecutarla desde allí.',
+    job_run_again_already_delivered:
+      '«{{job}}» ya hizo su trabajo de este periodo, así que no se volvió a ejecutar. Otra ejecución lo enviaría todo por segunda vez.',
+    job_run_again_unavailable:
+      'El servidor no pudo consultar las ejecuciones de esta tarea, o no pudo registrar una nueva, así que no se inició nada. Inténtelo más tarde.',
+    job_run_again_unsupported:
+      'En esta implementación no se pueden volver a ejecutar tareas: su servicio de tareas no lo admite.',
   },
 };
 

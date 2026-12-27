@@ -2,8 +2,8 @@
 
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { installEgressGuard, type EgressPolicy } from '@objectstack/core/egress';
-import { RUNTIME_COMPATIBILITY_PACKAGE_ID, effectiveTenancyPosture, isServiceNotRegisteredError, resolveLocalizationContext, readOrganizationTextLocale, resolveUserAuthzGrants } from '@objectstack/core';
-import type { IClusterService, IJobService, IPubSub } from '@objectstack/spec/contracts';
+import { RUNTIME_COMPATIBILITY_PACKAGE_ID, effectiveTenancyPosture, runAfterBoot, isServiceNotRegisteredError, resolveLocalizationContext, readOrganizationTextLocale, reloadChangesOnlyDisplayMetadata, resolveUserAuthzGrants } from '@objectstack/core';
+import type { IClusterService, IDataEngine, IJobService, ILock, IPubSub } from '@objectstack/spec/contracts';
 import { installedManifestsOf, type InstalledPackageSource } from '@objectstack/metadata-core';
 import type {
     Connector,
@@ -27,13 +27,16 @@ import type { AutomationEngineOptions, FlowContender, FlowHistorySource, FlowNam
 import type { FlowParsed } from '@objectstack/spec/automation';
 // [ADR-0150 D3] The ONE package-scoped resolver, read through its exports only
 // — never a second implementation of the rule in this package.
-import { resolvePackageScopedName } from '@objectstack/objectql';
+import { openTransactionKind, resolvePackageScopedName, resolveTenantFieldName } from '@objectstack/objectql';
+import { MemoryLock } from '@objectstack/service-cluster';
 import { describeThrownForLog, thrownMessageText } from './thrown-cause-diagnostics.js';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 import { flowCredentialClassList, flowCredentialPositions, registerFlowCredentialRedactor } from './flow-credential-projection.js';
 import { resolveFlowPrecedence, renderFlowContender, type FlowPrecedenceWinner } from './flow-precedence.js';
 import { flowOwnItemReader } from './flow-own-item-holder.js';
 import { installBuiltinNodes, rearmSuspendedWaitTimers } from './builtin/index.js';
+import { passedUnregisteredType } from './resume-judges.js';
+import type { SuspendedRun } from './engine-resume.js';
 import { resolveRunDataContext } from './runtime-identity.js';
 import { SysAutomationRun } from './sys-automation-run.object.js';
 import { SysFlowDispatch } from './sys-flow-dispatch.object.js';
@@ -44,9 +47,9 @@ import { SysSyncRun } from './sys-sync-run.object.js';
 import {
     ObjectStoreSyncRunLedger,
     SYNC_RUN_OBJECT,
-    closeInterruptedSyncRuns,
     type SyncRunLedgerEngine,
 } from './sync-run-ledger.js';
+import { InterruptedSyncRuns } from './interrupted-sync-runs.js';
 import type {
     ConnectorCredentialRef,
     ConnectorCredentialSetRequest,
@@ -83,9 +86,13 @@ import {
 import { connectorReadWithheldText, type ConnectorFailureTextRewrite } from './connector-read-withheld-text.js';
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, rewrittenThrown } from '@objectstack/types';
 import { createConnectorCredentialSource } from './connector-credential-source.js';
+import { SyncPullStarter } from './sync-pull-start.js';
+import { ConnectorSourceTrials } from './connector-source-trial.js';
+import { SyncPurger } from './sync-purge.js';
+import { SyncLeases } from './sync-lease.js';
 import { connectorNameResolver, mappingNameResolver, packageScopedRegistryOf } from './connector-package-scope.js';
 import { functionResolverOf, packageScopedFunctionEngineOf } from './function-package-scope.js';
-import type { PackageScopedRefusal, PackageScopedRegistry } from '@objectstack/objectql';
+import type { ObjectQL, PackageScopedRefusal, PackageScopedRegistry } from '@objectstack/objectql';
 import { createConnectorRequestSigner } from './request-signing/index.js';
 import { ConnectorConnectionStore, type ConnectorConnectionRecord } from './connector-connections.js';
 import {
@@ -118,6 +125,7 @@ import {
     type PendingAuthorizationStore,
 } from './oauth2-grant/index.js';
 import { CONNECTOR_CREDENTIALS_UI_BUNDLE } from './connector-credentials-ui.js';
+import { contributeObjectTranslations } from './translations/contribute.js';
 import {
     FlowCredentialChannel,
     SAVE_FLOW_CREDENTIAL_AGAIN,
@@ -135,6 +143,7 @@ import {
     DEFAULT_MAX_TERMINAL_RUNS_PER_FLOW,
     type SuspendedRunStoreEngine,
 } from './suspended-run-store.js';
+import { bindRunRowOrganizationGate, type MiddlewareEngine } from './run-row-organization-gate.js';
 import { ObjectStoreFlowDispatchStore } from './flow-dispatch-store.js';
 import {
     backfillStoredReferencePackagesAtBoot,
@@ -149,6 +158,7 @@ import {
 } from './flow-dispatch-key-package-backfill.js';
 import {
     pullConnectorSource,
+    type ConnectorPullDeps,
     type ConnectorPullOptions,
     type ConnectorPullProtocol,
     type ConnectorPullResult,
@@ -662,6 +672,13 @@ function objectqlRegistryOf(ctx: PluginContext): InstalledPackageSource | undefi
 const DISPATCH_REKEY_HOLD_MS = 120_000;
 
 /**
+ * The slot `@objectstack/objectql`'s `context-timezone.ts` declares
+ * (`CONTEXT_TIMEZONE_SLOT`), named by its `Symbol.for` key: a runtime import of
+ * that package is not one this plugin has.
+ */
+const CONTEXT_TIMEZONE_SLOT = Symbol.for('objectstack.objectql.contextTimezone');
+
+/**
  * [ADR-0150 D8 rows R8, R9, R10 and R11] At `kernel:bootstrapped`, once the
  * registry's bare-name holders are sealed, the automation service's stored
  * references gain the package that holds the item they name: paused runs,
@@ -898,6 +915,13 @@ function winnerMark(entry: FlowPrecedenceWinner): string {
  * body is judged `strict` at that door, never here.
  */
 const AT_REST_ARMING = { posture: 'at-rest' } as const;
+
+/**
+ * {@link AT_REST_ARMING} for the `metadata:reloaded` re-sync, which reads every
+ * flow back because something was published: a flow it would only register as
+ * it stands keeps its registration and its armed trigger.
+ */
+const AT_REST_RESYNC = { ...AT_REST_ARMING, keepUnchanged: true } as const;
 
 function holdsFlowDefinition(engine: AutomationEngine, name: string, held: unknown, definition: unknown): boolean {
     try {
@@ -1895,6 +1919,8 @@ export class AutomationServicePlugin implements Plugin {
     private syncRunObjectRegistered = false;
     /** [ADR-0153 D7] Said once: a pull ran with no run ledger. */
     private syncRunLedgerAbsenceSaid = false;
+    /** [ADR-0153 D7] What judges, at the boot, the runs that read `running`. */
+    private interruptedSyncRuns?: InterruptedSyncRuns;
     /** The context `init()` received — what {@link pullConnectorSource} resolves its services through. */
     private ctx?: PluginContext;
     /**
@@ -2018,6 +2044,7 @@ export class AutomationServicePlugin implements Plugin {
                 + 'and no run history is kept. Compose ObjectQLPlugin before AutomationServicePlugin.',
             );
         }
+        const introspect = this.datasourceIntrospectionOf(ctx);
         return pullConnectorSource(
             {
                 protocol,
@@ -2030,9 +2057,58 @@ export class AutomationServicePlugin implements Plugin {
                 // its job reads the mapping from that package.
                 mappingByPackage: mappingNameResolver(ctx),
                 ...(runs ? { runs } : {}),
+                ...(introspect ? { introspect } : {}),
+                leases: this.syncLeases,
             },
             opts,
         );
+    }
+
+    /** [ADR-0153 D7] The pulls of this process that somebody started (`./sync-pull-start.ts`); {@link destroy} ends them. */
+    private readonly syncPullStarter = new SyncPullStarter({
+        pull: (request) => this.pullConnectorSource(request),
+        keepsRuns: () => this.ctx !== undefined && this.syncRunLedgerOf(this.ctx) !== undefined,
+        logger: () => this.ctx?.logger,
+    });
+
+    /** The test reads of this process (`./connector-source-trial.ts`): one waits at a time per person and connector. */
+    private readonly connectorSourceTrials = new ConnectorSourceTrials(() => ({
+        registry: this.engine!,
+        providerOf: (connector, packageId) => this.materializedProviderOf(connector, packageId),
+        logger: this.ctx!.logger,
+    }));
+
+    /** [ADR-0153 D4] The purges this process runs (`./sync-purge.ts`); {@link destroy} ends them. */
+    private readonly syncPurger = new SyncPurger(() => {
+        const ctx = this.ctx;
+        const engine = ctx && this.syncRunLedgerOf(ctx) ? this.resolveDataEngine(ctx) as Partial<ObjectQL> | undefined : undefined;
+        if (!ctx || !engine || typeof engine.delete !== 'function' || !engine.registry) return undefined;
+        return { engine: engine as ObjectQL, logger: ctx.logger, mappingByPackage: mappingNameResolver(ctx), leases: this.syncLeases };
+    });
+
+    /** [ADR-0153 D2] The lock of this kernel's sync runs where no cluster service is composed. */
+    private localSyncLock: ILock | undefined;
+
+    /** [ADR-0153 D2] What keeps two sync runs apart (`./sync-lease.ts`): every pull and purge of this process takes them here. */
+    private readonly syncLeases = new SyncLeases({
+        lock: () => (this.ctx && this.clusterService(this.ctx)?.lock) ?? (this.localSyncLock ??= new MemoryLock()),
+        warn: (message, meta) => this.ctx?.logger.warn(message, meta),
+        unstatedOrganization: async () => {
+            const engine = this.ctx && this.resolveDataEngine(this.ctx) as Partial<ObjectQL> | undefined;
+            const decision = typeof engine?.systemWriteOrganization === 'function' ? await engine.systemWriteOrganization() : undefined;
+            return decision?.kind === 'derived' ? decision.organizationId : undefined;
+        },
+        rowsHaveOrganization: (object) => {
+            const engine = this.ctx && this.resolveDataEngine(this.ctx) as Partial<ObjectQL> | undefined;
+            const target = engine?.registry?.getObject?.(object);
+            return !target || resolveTenantFieldName(target as never) !== null;
+        },
+    });
+
+    /** [ADR-0153 D6] The data engine's live introspection (`IDataEngine.introspectDatasource`), when it serves one. */
+    private datasourceIntrospectionOf(ctx: PluginContext): ConnectorPullDeps['introspect'] {
+        const engine = this.resolveDataEngine(ctx) as Pick<IDataEngine, 'introspectDatasource'> | undefined;
+        return typeof engine?.introspectDatasource === 'function' ? (datasource) => engine.introspectDatasource!(datasource) : undefined;
     }
 
     /**
@@ -2052,7 +2128,8 @@ export class AutomationServicePlugin implements Plugin {
 
     /**
      * [ADR-0153 D7] At boot, close every pull a stopped server left `running`:
-     * `failed`, reason `interrupted`, its committed read position untouched.
+     * `failed`, reason `interrupted`, its committed read position untouched. One
+     * another server of the cluster still runs is left ({@link InterruptedSyncRuns}).
      * A store that cannot be written leaves those rows reading `running`, which
      * is said once at `error` — the next pull still starts from the right
      * position, because the position is read by commit time, never by status.
@@ -2061,8 +2138,9 @@ export class AutomationServicePlugin implements Plugin {
         const ledger = this.syncRunLedgerOf(ctx);
         if (!ledger) return;
         const engine = this.resolveDataEngine(ctx) as unknown as SyncRunLedgerEngine;
+        this.interruptedSyncRuns = new InterruptedSyncRuns(engine, this.syncLeases, ctx.logger);
         try {
-            await closeInterruptedSyncRuns(engine, ctx.logger);
+            await this.interruptedSyncRuns.close();
         } catch (err) {
             ctx.logger.error(
                 `[Automation] ${SYNC_RUN_OBJECT}: the pulls a stopped server left running could not be closed at boot — they keep `
@@ -2355,7 +2433,7 @@ export class AutomationServicePlugin implements Plugin {
                 return rows.filter((row) => states.includes(row.state)).map((row) => row.packageId ?? '');
             },
             isComplete: () => (objectqlRegistryOf(ctx) as { bareNameHoldersAreSealed?: boolean } | undefined)?.bareNameHoldersAreSealed === true,
-        });
+        }, { logger: ctx.logger, registeredFlow: (name) => engine.getFlowSlot(null, name) });
         this.engine.setFlowCredentialSource(this.credentialChannel);
 
         // [#27237] The connector credential store, and the door the
@@ -2403,7 +2481,19 @@ export class AutomationServicePlugin implements Plugin {
         // `automation` service's contract (`pullConnectorSource`) — the door a
         // job's `pull` run form binds through. Attached before the service is
         // registered, so no caller can resolve the service without it.
-        this.engine.setConnectorPullSource((request) => this.pullConnectorSource(request));
+        this.engine.setConnectorPullSource(
+            (request) => this.pullConnectorSource(request),
+            (request) => this.syncPullStarter.start(request),
+        );
+
+        // The test read of a connector source, and which provider made each declared instance.
+        this.engine.setDeclaredConnectorSources({
+            providerOf: (connector, packageId) => this.materializedProviderOf(connector, packageId),
+            trial: (request) => this.connectorSourceTrials.run(request),
+        });
+
+        // [ADR-0153 D4] The purge of one mapping's rows, attached beside it.
+        this.engine.setSyncPurgeSource((request) => this.syncPurger.start(request));
 
         // [#22450] A refused run's message in the run's language: the engine
         // reads the `i18n` service through this reader when a refusing `end`
@@ -2501,6 +2591,13 @@ export class AutomationServicePlugin implements Plugin {
         // credential back into a definition either. Registering it arms nothing.
         this.registerCredentialChannelOnProtocol(ctx);
 
+        // [ADR-0093 D8.1] Who reads a run's row is a member of its organization:
+        // the generic data door's half of the rule, bound whichever run store
+        // is chosen, since rows written earlier are read there all the same.
+        let gated: Partial<MiddlewareEngine> | undefined;
+        try { gated = ctx.getService<Partial<MiddlewareEngine>>('objectql'); } catch { /* no data engine, so no rows to read */ }
+        if (typeof gated?.registerMiddleware === 'function') bindRunRowOrganizationGate(gated as MiddlewareEngine);
+
         // ── Inert mode (#4454) — an engine, and nothing armed ─────────────────
         // A one-shot tool (`os migrate meta --stored`) needs this engine for one
         // read-only thing: `canonicalizeStoredFlow`, whose registration preview
@@ -2531,6 +2628,8 @@ export class AutomationServicePlugin implements Plugin {
             );
             return;
         }
+        // Past the inert return: a process that arms nothing serves no console.
+        contributeObjectTranslations(ctx);
 
         // Upgrade to durable suspended-run persistence when an ObjectQL engine is
         // present (ADR-0019). The engine was constructed in init() before
@@ -2840,6 +2939,21 @@ export class AutomationServicePlugin implements Plugin {
                     return localization.currency;
                 });
 
+                // [ADR-0053 D-D1 item 16] The zone `today()` reads in a flow's
+                // CEL, through the engine's own step for a context with no zone,
+                // asked as the system for the run's organization and user: the
+                // question a data node's filter is completed by.
+                this.engine.setTimezoneResolver(async ({ tenantId, userId }) => {
+                    const complete = (engineQl as unknown as Record<symbol, unknown>)[CONTEXT_TIMEZONE_SLOT];
+                    if (typeof complete !== 'function') return undefined;
+                    const context = { isSystem: true, ...(tenantId ? { tenantId } : {}), ...(userId ? { userId } : {}) };
+                    return (await (complete as (c: object) => Promise<{ timezone?: string }>)(context)).timezone;
+                });
+
+                // A flow that goes on after a failed step stops in a transaction
+                // somebody else has open (`./continue-on-error.ts`).
+                this.engine.setOpenTransactionProbe(() => openTransactionKind(engineQl) !== 'none');
+
                 // #3475 — bridge the lookup expander for record-change flow
                 // templates. Re-reads the relations a flow declares in its start
                 // node's `config.expand` via the run's own identity
@@ -3039,10 +3153,17 @@ export class AutomationServicePlugin implements Plugin {
         // re-syncing, an edited schedule-triggered flow keeps firing its OLD
         // definition (old runAs / schedule / logic), and a newly-published
         // record-triggered flow never binds its trigger at all, until a full
-        // restart. Re-register every current flow (registerFlow re-binds its trigger
-        // idempotently — ScheduleTrigger.start cancels + reschedules) and unregister
+        // restart. Re-register every flow whose definition changed (registerFlow
+        // re-binds its trigger idempotently — ScheduleTrigger.start cancels +
+        // reschedules), leave the unchanged ones armed as they are, and unregister
         // flows that vanished so their jobs stop.
+        //
+        // A publish of display metadata alone (a dashboard, a page, a view) runs
+        // none of this: the flow re-sync and the connector reconcile read `flow`
+        // and `connector` items, their credentials and connections, and which
+        // package holds each. See `reloadChangesOnlyDisplayMetadata`.
         ctx.hook('metadata:reloaded', async (payload?: unknown) => {
+            if (reloadChangesOnlyDisplayMetadata(payload)) return;
             // [#21725] On the flow sync queue: a publish raises the metadata
             // mutation signal first, and this re-sync must see what that sync
             // armed (see {@link subscribeFlowMutations}).
@@ -3101,8 +3222,9 @@ export class AutomationServicePlugin implements Plugin {
             });
             // Every plugin's init()/start() has completed here, so connector
             // plugins have registered their runtime connectors — the earliest
-            // point the declared-vs-registered comparison is meaningful.
-            await this.auditDeclaredConnectors(ctx);
+            // point the declared-vs-registered comparison is meaningful. It only
+            // warns, so the boot does not wait for it.
+            runAfterBoot(ctx, 'automation: declared connector audit', () => this.auditDeclaredConnectors(ctx));
             // [#20790] Move stored flow credentials into the channel, once — and
             // again on every crypto-provider registration, since the host
             // injects the provider only after this hook (the first attempt then
@@ -3248,8 +3370,21 @@ export class AutomationServicePlugin implements Plugin {
         if (durableStore) {
             let job: IJobService | undefined;
             try { job = ctx.getService<IJobService>('job'); } catch { /* none */ }
+            const [engine, store] = [this.engine, durableStore];
+            // A run waits until every plugin has started where it, or a run
+            // that waits for it, passed a step of a node type no plugin has
+            // registered yet: that type may judge whether the run goes on
+            // (`judgeResume`). So does one of which that cannot be read.
+            const waiting = new Set<string>();
+            const judgeMissing = async (run: SuspendedRun): Promise<boolean> => {
+                const missing = await passedUnregisteredType(run, engine.getRegisteredNodeTypes(), (id) => store.load(id)).catch(() => true);
+                if (missing) waiting.add(run.runId);
+                return missing;
+            };
             try {
-                const rearmed = await rearmSuspendedWaitTimers(this.engine, durableStore, job, ctx.logger);
+                const rearmed = await rearmSuspendedWaitTimers(
+                    engine, store, job, ctx.logger, kernelDispatchesBootPhaseHooks(ctx) ? judgeMissing : undefined,
+                );
                 if (rearmed > 0) {
                     ctx.logger.info(`[Automation] Re-armed ${rearmed} suspended wait timer(s) after restart`);
                 }
@@ -3285,6 +3420,23 @@ export class AutomationServicePlugin implements Plugin {
                     undefined,
                     describeThrownForLog(err),
                 );
+            }
+            if (waiting.size > 0) {
+                ctx.hook('kernel:bootstrapped', async () => {
+                    try {
+                        await rearmSuspendedWaitTimers(engine, store, job, ctx.logger, (run) => !waiting.has(run.runId));
+                    } catch (err) {
+                        // The net the pass above has: what the re-arm did not model is told, and does not fail the boot.
+                        ctx.logger.error(
+                            `[Automation] suspended wait-timer re-arm FAILED once every plugin had started — ${waiting.size} suspended ` +
+                                `run(s) are still persisted in sys_automation_run, but their timers may not be re-armed. Fix the error ` +
+                                `in this record's meta and restart to re-attempt it; runs can also be resumed manually via the ` +
+                                `automation resume API.`,
+                            undefined,
+                            describeThrownForLog(err),
+                        );
+                    }
+                });
             }
         }
     }
@@ -4859,7 +5011,12 @@ export class AutomationServicePlugin implements Plugin {
 
     /**
      * ADR-0143 D5 — the declared `authorization_code` instance a connection
-     * door call names, servable, and the caller's organization and user.
+     * door call names, and the caller's organization and user. An instance
+     * whose declaration cannot be served is refused here on every leg. One
+     * held only because its provider does not ask the credential handle is
+     * answered with that reason in `providerRefusal`, for the leg to judge: a
+     * connect cannot help it, but a connection stored for it can still be read
+     * and revoked.
      */
     private async connectionDoorSubject(
         ctx: PluginContext,
@@ -4878,6 +5035,8 @@ export class AutomationServicePlugin implements Plugin {
         auth: Extract<OAuth2InstanceAuth, { grant: 'authorization_code' }>;
         organizationId: string;
         userId?: string;
+        /** The bring-up's reason when the registered provider does not ask the credential handle (ADR-0143 D4). */
+        providerRefusal?: string;
     }> {
         const name = request?.connector;
         if (typeof name !== 'string' || name.length === 0) {
@@ -4907,9 +5066,16 @@ export class AutomationServicePlugin implements Plugin {
                 400,
             );
         }
-        const notServable = oauth2NotServableReason(name, { ...entry, provider: entry.provider as string }, auth, true);
+        // Asked of the engine as the bring-up asks it. A provider no factory is
+        // registered for is another fault, which the bring-up names itself.
+        const provider = entry.provider;
+        const engine = this.engine;
+        const providerRefusal = engine?.getConnectorProvider(provider) !== undefined && !engine.providerAppliesCredentialHandle(provider)
+            ? credentialHandleNotAppliedReason(name, provider, 'oauth2')
+            : undefined;
+        const notServable = oauth2NotServableReason(name, { ...entry, provider }, auth, true);
         // The reason ends its own sentence: the door answers it as it is.
-        if (notServable !== undefined) throw credentialDoorRefusal(notServable, 'VALIDATION_ERROR', 400);
+        if (notServable !== undefined) throw credentialDoorRefusal(providerRefusal ?? notServable, 'VALIDATION_ERROR', 400);
         const organizationId = request?.context?.tenantId;
         if (typeof organizationId !== 'string' || organizationId.length === 0) {
             throw credentialDoorRefusal(
@@ -4920,7 +5086,7 @@ export class AutomationServicePlugin implements Plugin {
             );
         }
         const userId = typeof request?.context?.userId === 'string' && request.context.userId.length > 0 ? request.context.userId : undefined;
-        return { name, entry, packageId, auth, organizationId, userId };
+        return { name, entry, packageId, auth, organizationId, userId, ...(providerRefusal === undefined ? {} : { providerRefusal }) };
     }
 
     /**
@@ -5101,16 +5267,17 @@ export class AutomationServicePlugin implements Plugin {
      * carries the deployment's `redirectUri` whatever the status, so the
      * Connect step can show it before an administrator registers a client
      * with the vendor (ADR-0143 D2.1); with no base to derive it from the key
-     * is absent, never a refusal: the read still answers the status.
+     * is absent, never a refusal: the read still answers the status. An
+     * instance its provider can never serve is refused with that reason
+     * instead of "not connected"; a connection stored for it is still
+     * answered, so an administrator can see it and revoke it.
      */
     private async getConnectorConnection(ctx: PluginContext, request: ConnectorConnectionRequest): Promise<ConnectorConnectionState> {
-        const { name, packageId, organizationId } = await this.connectionDoorSubject(ctx, request);
+        const { name, packageId, organizationId, providerRefusal } = await this.connectionDoorSubject(ctx, request);
         this.refuseClientOffLeg(name, request, 'read');
-        const state = this.describeConnection(
-            name,
-            organizationId,
-            await this.connectorConnectionStoreOrNone().readOrRefuse(organizationId, name, packageId),
-        );
+        const record = await this.connectorConnectionStoreOrNone().readOrRefuse(organizationId, name, packageId);
+        if (!record && providerRefusal !== undefined) throw credentialDoorRefusal(providerRefusal, 'VALIDATION_ERROR', 400);
+        const state = this.describeConnection(name, organizationId, record);
         const redirectUri = this.derivedConnectorOAuthRedirectUri();
         return redirectUri === undefined ? state : { ...state, redirectUri };
     }
@@ -5121,7 +5288,8 @@ export class AutomationServicePlugin implements Plugin {
      * the authorization URL. Nothing is written to the connection record.
      */
     private async beginConnectorConnection(ctx: PluginContext, request: ConnectorConnectionRequest): Promise<ConnectorConnectionBegin> {
-        const { name, entry, packageId, auth, organizationId, userId } = await this.connectionDoorSubject(ctx, request);
+        const { name, entry, packageId, auth, organizationId, userId, providerRefusal } = await this.connectionDoorSubject(ctx, request);
+        if (providerRefusal !== undefined) throw credentialDoorRefusal(providerRefusal, 'VALIDATION_ERROR', 400);
         if (userId === undefined) {
             throw credentialDoorRefusal(
                 `Connecting connector instance '${name}' needs a signed-in user: the callback is accepted only from the user `
@@ -5216,10 +5384,11 @@ export class AutomationServicePlugin implements Plugin {
         // package it recorded (`null`: the environment's or the platform's
         // instance), never the bare name resolved again. A record from before
         // the package was recorded (no key, within its TTL) resolves the name.
-        const { name, packageId, auth, organizationId } = await this.connectionDoorSubject(ctx, {
+        const { name, packageId, auth, organizationId, providerRefusal } = await this.connectionDoorSubject(ctx, {
             connector: pending.connector,
             context: request.context,
         }, pending.packageId);
+        if (providerRefusal !== undefined) throw refuse(providerRefusal);
         const client = pending.client;
         // ADR-0143 D2.1 (2026-11-02 amendment): an instance that takes the
         // installer's client exchanges as the client its connect was begun
@@ -6302,7 +6471,12 @@ export class AutomationServicePlugin implements Plugin {
      * in a real running server (it does not surface inline app flows), so the old
      * re-sync was a silent no-op that bound nothing on publish.
      *
-     * Idempotent and best-effort: registerFlow() re-binds the trigger
+     * Every flow in the view is judged again, and only one that changed is
+     * registered again ({@link AT_REST_RESYNC}): most publishes change no flow,
+     * and re-arming a scheduled one restarts its interval and rewrites its
+     * `sys_job` row for nothing.
+     *
+     * Idempotent and best-effort: registerFlow() re-binds a changed flow's trigger
      * (ScheduleTrigger.start cancels + reschedules), flows removed from the
      * artifact are unregistered so their jobs/triggers stop firing, and any
      * failure is logged without disturbing the rest of the runtime. A failed or
@@ -6334,10 +6508,10 @@ export class AutomationServicePlugin implements Plugin {
                 continue;
             }
             try {
-                const parsed = this.engine.registerFlow(entry.name, entry.definition as never, armOfWinner(entry), AT_REST_ARMING);
+                const parsed = this.engine.registerFlow(entry.name, entry.definition as never, armOfWinner(entry), AT_REST_RESYNC);
                 const identity = slotIdentityOf(this.engine, entry.name, parsed);
                 if (identity) freshNames.add(identity);
-                resynced++;
+                if (parsed !== held) resynced++;
             } catch (err) {
                 // The engine keeps the registration it had, if any: still live.
                 if (heldIdentity) freshNames.add(heldIdentity);
@@ -6737,6 +6911,11 @@ export class AutomationServicePlugin implements Plugin {
         this.unsubscribeFlowMutations = undefined;
         this.pendingFlowMutations.clear();
         await this.flowSyncQueue;
+        // [ADR-0153 D4] A purge ends after the batch it is in, and its run record says so.
+        // [ADR-0153 D7] A pull somebody started gets the time a scheduled one gets.
+        await Promise.all([this.syncPurger.stop(), this.syncPullStarter.stop()]);
+        // [ADR-0153 D7] No run record is judged after shutdown.
+        this.interruptedSyncRuns?.stop();
         this.clearDeclarativeRetryTimer();
         this.degradedInstances.clear();
         // Tear down materialized provider-bound connectors (ADR-0097) — e.g. an

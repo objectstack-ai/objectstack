@@ -468,7 +468,7 @@ describe('#33154 — an extension\'s validation rules are judged at the build an
   };
   const staff = {
     name: 'fx_staff', label: 'Staff', sharingModel: 'private',
-    fields: { daily_hours: { type: 'number', label: 'Daily Hours' } },
+    fields: { daily_hours: { type: 'number', label: 'Daily Hours', required: true } },
   };
   const script = (name: string, condition: string) => ({ name, type: 'script', condition, message: 'Refused.' });
   /** One extension of `fx_ticket` adding the given rules (and fields). */
@@ -613,7 +613,7 @@ describe('#33216 — the one-hop leaf through a lookup an extension adds is judg
   };
   const staff = {
     name: 'fx_staff', label: 'Staff', sharingModel: 'private',
-    fields: { daily_hours: { type: 'number', label: 'Daily Hours' } },
+    fields: { daily_hours: { type: 'number', label: 'Daily Hours', required: true } },
   };
   /** The lookup the extension adds, to the same target as the declared one. */
   const MANAGER = { manager__c: { type: 'lookup', label: 'Manager', reference: 'fx_staff' } };

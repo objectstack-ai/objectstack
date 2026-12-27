@@ -32,6 +32,8 @@ import type {
 } from '@object-ui/data-objectstack';
 import { t, translateConsoleValue, type SupportedLocale } from '../metadata-admin/i18n.js';
 import { type LoadState, loadErrorMessage } from '../metadata-admin/loadState.js';
+import { useHistoryActorNames } from './historyActors.js';
+import { ActorName } from './ResourceHistoryPage.js';
 
 export interface AuditPanelProps {
   type: string;
@@ -39,6 +41,9 @@ export interface AuditPanelProps {
   client: MetadataClient;
   locale?: SupportedLocale | string;
 }
+
+/** What the audit read answers as the actor of a write no user made: a word, not a user id. */
+const NO_USER_ACTOR = 'system';
 
 /**
  * `displayLocale` is the session's DISPLAY locale (`useDisplayLocale()`), not
@@ -146,6 +151,18 @@ export function AuditPanel({
     void load();
   }, [load]);
 
+  // An actor is a `sys_user` id, so it is shown by name, as the Versions tab
+  // beside this one shows it (objectstack#43648).
+  const actorNames = useHistoryActorNames(
+    React.useMemo(
+      () =>
+        state.status === 'loaded'
+          ? state.data.map((ev) => ev.actor).filter((actor) => actor && actor !== NO_USER_ACTOR)
+          : [],
+      [state],
+    ),
+  );
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between border-b px-1 pb-2">
@@ -187,7 +204,7 @@ export function AuditPanel({
       <div className="flex-1 overflow-auto">
         {state.status === 'idle' || state.status === 'loading' ? (
           <div className="flex h-32 items-center justify-center text-xs text-muted-foreground">
-            <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+            <Loader2 className="me-2 h-3 w-3 animate-spin" />
             {t('engine.edit.loading', locale)}
           </div>
         ) : state.status === 'error' ? (
@@ -213,7 +230,7 @@ export function AuditPanel({
           </Empty>
         ) : (
           <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-muted/40 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+            <thead className="sticky top-0 bg-muted/40 text-left rtl:text-right text-[10px] uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="px-2 py-1.5 font-medium">
                   {t('engine.edit.auditColTime', locale)}
@@ -244,7 +261,13 @@ export function AuditPanel({
                   <td className="whitespace-nowrap px-2 py-1.5 font-mono text-[11px]">
                     {fmtTime(ev.occurredAt, displayLocale)}
                   </td>
-                  <td className="px-2 py-1.5">{ev.actor}</td>
+                  <td className="px-2 py-1.5" data-testid="audit-actor">
+                    {ev.actor && ev.actor !== NO_USER_ACTOR ? (
+                      <ActorName id={ev.actor} name={actorNames.get(ev.actor)} locale={locale} />
+                    ) : (
+                      ev.actor
+                    )}
+                  </td>
                   <td className="px-2 py-1.5">
                     <Badge variant="outline" className="text-[10px]">
                       {translateConsoleValue('op', ev.operation, locale)}

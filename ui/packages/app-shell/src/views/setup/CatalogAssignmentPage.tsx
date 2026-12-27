@@ -237,7 +237,7 @@ export function CatalogAssignmentPage({
                   onClick={() => pick(e)}
                   aria-current={isPicked(e) ? 'true' : undefined}
                   className={cn(
-                    'w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
+                    'w-full rounded-md px-2 py-1.5 text-start text-sm hover:bg-muted',
                     isPicked(e) && 'bg-muted font-medium',
                   )}
                 >

@@ -26,6 +26,9 @@
  * editing such a column still re-saves the spelling it was handed and no
  * stored document is rewritten. A column that is a bare string (e.g. a kanban
  * card field) is kept as a string until the author edits a detail prop.
+ *
+ * A RELATED column (`account.industry`, objectstack#43833) is named as the list
+ * heads it and offers the settings {@link RELATED_COLUMN_SETTINGS} names.
  */
 
 import * as React from 'react';
@@ -49,7 +52,7 @@ import type { FormFieldSpec, FormViewSpec } from '../SchemaForm.js';
 import { getListColumnSchema } from '../view-schema.js';
 import { localizeMetadataForm } from '../metadata-form-i18n.js';
 import { useObjectFields } from '../previews/useObjectFields.js';
-import { FieldsListEditor } from '../previews/FieldsListEditor.js';
+import { FieldsListEditor, useStudioRelatedColumns } from '../previews/FieldsListEditor.js';
 
 type JsonSchema = Record<string, unknown>;
 
@@ -148,6 +151,22 @@ interface ViewColumn {
  */
 const IDENTITY_KEYS = ['field', 'label', 'accessorKey', 'header'];
 
+/** The settings a related column has, beside its label. */
+const RELATED_COLUMN_SETTINGS = ['width', 'align', 'wrap', 'pinned'];
+
+/**
+ * The rows withheld for a related column: every other setting, unless the
+ * column stores one that does something. `os validate` refuses a related
+ * column that sorts, sums or links, so a stored one stays on the panel until
+ * the author takes it off.
+ */
+function hiddenRelatedSettings(col: ViewColumn, schema: JsonSchema): string[] {
+  const inert = (v: unknown) => v === undefined || v === null || v === false || v === '' || v === 'none';
+  return Object.keys((schema.properties ?? {}) as JsonSchema).filter(
+    (key) => !RELATED_COLUMN_SETTINGS.includes(key) && inert(col[key]),
+  );
+}
+
 function parseId(id: string): { variant: string; index: number } | null {
   const m = /^([a-zA-Z_][\w]*)\.columns\[(\d+)\]$/.exec(id);
   if (!m) return null;
@@ -229,15 +248,24 @@ export function ViewColumnInspector({
     fields: objectFields,
     loading: fieldsLoading,
     error: fieldsError,
+    definitions,
   } = useObjectFields(objectName || undefined);
   const currentFieldKey = col ? colFieldKey(col) : '';
+  const { relatedColumn, relatedLabel } = useStudioRelatedColumns({ objectName, definitions, columns: rawColumns });
+  const isRelated = relatedColumn(currentFieldKey) !== null;
+  const relatedName = relatedLabel(currentFieldKey);
   const fieldOptions = React.useMemo(
-    () =>
-      objectFields.map((f) => ({
+    () => [
+      ...objectFields.map((f) => ({
         value: f.name,
         label: f.label && f.label !== f.name ? `${f.label} · ${f.name}` : f.name,
       })),
-    [objectFields],
+      // The object's own fields cannot say whether another object's field exists.
+      ...(isRelated
+        ? [{ value: currentFieldKey, label: relatedName ? `${relatedName} · ${currentFieldKey}` : currentFieldKey }]
+        : []),
+    ],
+    [objectFields, isRelated, relatedName, currentFieldKey],
   );
   // Keeping the current value visible when it isn't a known object field
   // (computed / virtual / stale columns) is `InspectorSelectField`'s rule since
@@ -272,7 +300,12 @@ export function ViewColumnInspector({
       }
       return c;
     });
-    onPatch({ [parsed.variant]: { ...variantSchema, columns: serialized } });
+    // `columns` holds names or column objects, never both: the first object takes the names along.
+    const lifted =
+      rawColumns.every((c) => typeof c === 'string') && serialized.some((c) => typeof c !== 'string')
+        ? serialized.map((c) => (typeof c === 'string' ? { field: c } : c))
+        : serialized;
+    onPatch({ [parsed.variant]: { ...variantSchema, columns: lifted } });
   };
 
   /** Patch identity (field/label) honouring whichever shape is in use. */
@@ -313,7 +346,7 @@ export function ViewColumnInspector({
   return (
     <InspectorShell
       kindLabel={t('engine.inspector.viewColumn.kind', locale)}
-      title={colDisplayLabel(col) || selection.id}
+      title={(!col.label && relatedName) || colDisplayLabel(col) || selection.id}
       onClose={onClearSelection}
       closeLabel={t('engine.inspector.viewColumn.close', locale)}
       headerActions={
@@ -395,13 +428,13 @@ export function ViewColumnInspector({
           disabled={readOnly}
         />
 
-        {!isStringColumn && columnSchema ? (
+        {(!isStringColumn || isRelated) && columnSchema ? (
           <div className="border-t pt-3">
             <SchemaForm
               schema={columnSchema}
               form={columnForm}
               value={col as Record<string, unknown>}
-              hiddenFields={IDENTITY_KEYS}
+              hiddenFields={isRelated ? [...IDENTITY_KEYS, ...hiddenRelatedSettings(col, columnSchema)] : IDENTITY_KEYS}
               readOnly={readOnly}
               onChange={writeDetail}
             />

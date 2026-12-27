@@ -14,8 +14,17 @@ import { describe, expect, it } from 'vitest';
 // The source reaches `@objectstack/lint` lazily; pay that load at collection, never in a clocked case.
 import '@objectstack/lint';
 import { PackageScopedNameRefusedError, packageScopedRefusalMessage } from '@objectstack/core';
-import { PACKAGE_SLOTTED_METADATA_TYPES, isPackageSlottedMetaType } from '@objectstack/spec/api';
+import {
+    PACKAGE_ADDRESSED_HISTORY_META_TYPES,
+    PACKAGE_SLOTTED_METADATA_TYPES,
+    isPackageAddressedHistoryMetaType,
+    isPackageSlottedMetaType,
+} from '@objectstack/spec/api';
+import { PACKAGE_SCOPED_TYPES } from '@objectstack/metadata-core';
 import { historySlotOf, refusePackageSelectorOutsideSlottedTypes } from './protocol-history-slots.js';
+import { findServedOverlayRow, packagelessAddress } from './protocol-environment-rows.js';
+import { packagelessReadAddress } from './protocol-lock-version-gates.js';
+import { isNameHolderType } from './protocol-own-package-item.js';
 
 interface FakeOptions {
     candidates?: string[];
@@ -173,37 +182,120 @@ describe('historySlotOf: naming no package', () => {
     });
 });
 
-describe('historySlotOf: a type not stored per package', () => {
+describe('[#43742] historySlotOf: a declared override beside what it overrides is one item', () => {
+    const X = 'com.a';
+    const PAIR = 'com.a.custom';
+    const row = (package_id: string | null, overrides?: string) => ({
+        type: 'view', name: 'n', state: 'active', package_id,
+        metadata: JSON.stringify({ name: 'n', ...(overrides ? { overrides: { package: overrides } } : {}) }),
+    });
+    /** The real row selection of the reads, over `rows`, in store order. */
+    function storeOf(rows: Array<ReturnType<typeof row>>, shippers: string[]) {
+        const host: any = {
+            engine: { registry: {} },
+            readItemActiveRows: async () => rows,
+            findEnvironmentRows: async () => rows,
+            shippedArtifactsOf: () => shippers.map((id) => ({ _packageId: id })),
+            packagelessAddress: (...a: any[]) => (packagelessAddress as any).call(host, ...a),
+            packagelessReadAddress: (...a: any[]) => (packagelessReadAddress as any).call(host, ...a),
+            findServedOverlayRow: (request: any, active = rows) => (findServedOverlayRow as any).call(host, request, active),
+        };
+        return host;
+    }
+    const answer = async (host: any, packageId?: string, type = 'view'): Promise<unknown> =>
+        historySlotOf(host, { type, name: 'n', ...(packageId ? { packageId } : {}) }).catch((error) => error.refusal?.reason ?? error);
+    const PAIRS = { owner: { packageId: PAIR, sole: true, overrides: X }, addressed: true, held: true };
+
+    it.each([
+        ['the base\'s own row', [row(X)]],
+        ['the package-less row', [row(null)]],
+        ['both', [row(null), row(X)]],
+    ])('beside %s: the pair\'s slot, sole, named or not', async (_beside, others) => {
+        const host = storeOf([...others, row(PAIR, X)], [X]);
+        for (const packageId of [undefined, PAIR, X]) expect(await answer(host, packageId)).toEqual(PAIRS);
+    });
+
+    it('the door follows the read where that serves another of the rows: two packages ship the name, or none does', async () => {
+        const environment = { owner: { packageId: null, sole: true }, addressed: true, held: true };
+        expect(await answer(storeOf([row(null), row(PAIR, X)], [X, 'com.b']))).toEqual(environment);
+        expect(await answer(storeOf([row(null), row(PAIR, X)], []))).toEqual(PAIRS);
+        // An override that declares a former owner of the item is served as its present owner's (`suite-moved-overlay.ts`).
+        expect(await answer(storeOf([row(X), row(PAIR, 'com.former')], [X]))).toEqual(PAIRS);
+        expect(await answer(storeOf([row(X), row(PAIR, X)], []))).toEqual({ owner: { packageId: X, sole: true }, addressed: true, held: true });
+        expect(await answer(storeOf([row(PAIR, X), row(X)], []))).toEqual(PAIRS);
+    });
+
+    it.each([
+        ['the pair\'s row declares nothing', [row(X), row(PAIR)]],
+        ['a third package\'s row', [row(X), row('com.b'), row(PAIR, X)]],
+        ['another base\'s pair', [row(X), row('com.b.custom', 'com.b'), row(PAIR, X)]],
+        ['another package\'s row in place of the base\'s', [row('com.b'), row(PAIR, X)]],
+    ])('as many holders as rows, refused: %s', async (_state, rows) => {
+        expect(await answer(storeOf(rows, [X]))).toBe('ambiguous-in-environment');
+        expect(await answer(storeOf(rows, [X]), PAIR)).toMatchObject({ owner: { packageId: PAIR, sole: false } });
+    });
+
+    it('refused: the pair\'s row declares an override of another package that ships the name', async () => {
+        expect(await answer(storeOf([row(X), row(PAIR, 'com.b')], [X, 'com.b']))).toBe('ambiguous-in-environment');
+    });
+
+    it('CONTROL: a type of PACKAGE_SCOPED_TYPES is refused in this state, as before', async () => {
+        const rows = [row(X), row(PAIR, X)].map((r) => ({ ...r, type: 'page' }));
+        expect(await answer(storeOf(rows, [X]), undefined, 'page')).toBe('ambiguous-in-environment');
+        expect(await answer(storeOf(rows, [X]), PAIR, 'page')).toEqual({ owner: { packageId: PAIR, sole: false }, addressed: true, held: true });
+    });
+});
+
+describe('historySlotOf: a type these doors do not address by package', () => {
     it('?package= is refused 400 VALIDATION_ERROR on param "package"', async () => {
-        const refused = await historySlotOf(fakeHost({}), { type: 'view', name: 'n', packageId: 'com.a' })
+        const refused = await historySlotOf(fakeHost({}), { type: 'object', name: 'n', packageId: 'com.a' })
             .catch((error) => error);
         expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, param: 'package' });
     });
 
     it('CONTROL: named bare it answers nothing', async () => {
-        expect(await historySlotOf(fakeHost({}), { type: 'view', name: 'n' })).toBeUndefined();
+        expect(await historySlotOf(fakeHost({}), { type: 'object', name: 'n' })).toBeUndefined();
     });
 });
 
-describe('the doors and the console read one list of by-package types', () => {
+describe('the doors and the console read one list of types addressed by package', () => {
     // The console names a package on the history and rollback doors only where
-    // `isPackageSlottedMetaType` answers true; the doors refuse `?package=`
+    // `isPackageAddressedHistoryMetaType` answers true; the doors refuse `?package=`
     // everywhere else. Pinned together so the two cannot disagree: a type the
     // console would name a package for is never refused here, and a type it
     // would not is.
     it('every type the console names a package for is accepted by the doors', () => {
-        expect(PACKAGE_SLOTTED_METADATA_TYPES.length).toBeGreaterThan(0);
-        for (const type of PACKAGE_SLOTTED_METADATA_TYPES) {
-            expect(isPackageSlottedMetaType(type), type).toBe(true);
+        expect(PACKAGE_ADDRESSED_HISTORY_META_TYPES.length).toBeGreaterThan(0);
+        for (const type of PACKAGE_ADDRESSED_HISTORY_META_TYPES) {
+            expect(isPackageAddressedHistoryMetaType(type), type).toBe(true);
             expect(() => refusePackageSelectorOutsideSlottedTypes(type, 'com.a'), type).not.toThrow();
         }
     });
 
     it('every type the console reads bare is refused the selector by the doors', () => {
-        for (const type of ['object', 'view', 'page', 'dashboard', 'report', 'app']) {
-            expect(isPackageSlottedMetaType(type), type).toBe(false);
+        for (const type of ['object', 'capability', 'object_extension', 'picklist_extension']) {
+            expect(isPackageAddressedHistoryMetaType(type), type).toBe(false);
             expect(() => refusePackageSelectorOutsideSlottedTypes(type, 'com.a'), type).toThrow(/not stored per package/);
         }
+    });
+
+    it('[#42948, #43568, #43742] these types are addressed by package here and still kept by name in the metadata service', () => {
+        const added = PACKAGE_ADDRESSED_HISTORY_META_TYPES.filter((type) => !isPackageSlottedMetaType(type));
+        expect([...added].sort()).toEqual([
+            'analytics_cube', 'app', 'book', 'dashboard', 'datasource', 'doc', 'external_catalog', 'form', 'hook', 'page',
+            'position', 'report', 'seed', 'translation', 'view',
+        ]);
+        expect(PACKAGE_SLOTTED_METADATA_TYPES.filter((type) => !isPackageAddressedHistoryMetaType(type))).toEqual([]);
+        // Any `/meta/:type` spelling folds, as the item doors fold it.
+        expect(isPackageAddressedHistoryMetaType('dashboards')).toBe(true);
+    });
+
+    // The bare rollback is refused beside another package's own item of every
+    // type the read judges by holder; its remedy is `?package=` at this door.
+    it('[#42948] every type whose bare rollback counts name holders is addressed by package', () => {
+        const judged = PACKAGE_SCOPED_TYPES.filter((type) => isNameHolderType(type));
+        expect(judged.length).toBeGreaterThanOrEqual(20);
+        expect(judged.filter((type) => !isPackageAddressedHistoryMetaType(type))).toEqual([]);
     });
 });
 

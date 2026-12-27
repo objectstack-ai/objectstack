@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { IDataEngine } from '@objectstack/spec/contracts';
+import type { IDataEngine, IObjectQLEngine } from '@objectstack/spec/contracts';
+import { isUniqueViolationError } from '@objectstack/types';
 import type {
     Delivery,
     ErrorClass,
@@ -27,6 +28,9 @@ export const RECEIPT_OBJECT = 'sys_notification_receipt';
 
 /** The input `EmailSenderSurface.renderTemplate` declares — the inbox channel builds it by name. */
 type TemplateRenderInput = Parameters<NonNullable<EmailSenderSurface['renderTemplate']>>[0];
+
+/** The engine surface the channel writes through: every engine's reads and writes, plus its transaction where it offers one. */
+type InboxEngine = IDataEngine & Partial<Pick<IObjectQLEngine, 'transaction'>>;
 
 export interface InboxChannelOptions {
     /**
@@ -125,33 +129,100 @@ export function createInboxChannel(opts: InboxChannelOptions): MessagingChannel 
     const now = opts.now ?? (() => new Date().toISOString());
 
     /**
-     * Write the `delivered` receipt for an inbox materialization. Best-effort:
-     * receipts are the read-state spine but a failure here must never turn a
-     * delivered message into a failed one — we log and move on. Skipped when the
+     * Write the inbox message and its `delivered` receipt, and answer the
+     * message's id: `undefined` when the message was already there.
+     *
+     * [#45146] A delivery can be attempted twice, by two servers when a send
+     * outlasts its claim, so the receipt's unique key (`notification_id`,
+     * `user_id`, `channel`) decides which attempt writes. Both rows go in one
+     * transaction, the receipt FIRST: a refusal by that key means another
+     * attempt has committed both, and nothing is written, so a receipt already
+     * `read` or `dismissed` stays so. A second attempt that overlaps the first
+     * waits on the key until the first commits or rolls back.
+     *
+     * The database's error code says which refusal it was
+     * (`isUniqueViolationError`: SQLite, PostgreSQL and MySQL), and the receipt
+     * has no other unique key than its generated id. It is read off the
+     * receipt insert itself and never off the transaction, which rolls back
+     * before anything else is written: PostgreSQL ends one at its first error.
+     *
+     * Any other refusal of the receipt never costs the message
+     * ({@link messageThenReceipt}).
+     */
+    async function writeOnce(
+        ctx: MessagingChannelContext,
+        data: InboxEngine,
+        message: Record<string, unknown>,
+    ): Promise<string | undefined> {
+        if (message.notification_id !== null && typeof data.transaction === 'function') {
+            let receiptRefusal: unknown;
+            try {
+                return await data.transaction(async (context, info) => {
+                    // No transaction of our own (a driver without them, or a
+                    // caller's open one) cannot take the receipt back when the
+                    // message fails, and a receipt alone loses the message.
+                    if (info?.owned !== true) return messageThenReceipt(ctx, data, message, context);
+                    try {
+                        await insertReceipt(data, message, context);
+                    } catch (err) {
+                        receiptRefusal = err;
+                        throw err;
+                    }
+                    return insertMessage(data, message, context);
+                }, FAN_OUT_SYSTEM_CONTEXT);
+            } catch (err) {
+                if (receiptRefusal === undefined) throw err;
+                if (isUniqueViolationError(receiptRefusal)) return undefined;
+            }
+        }
+        return messageThenReceipt(ctx, data, message, FAN_OUT_SYSTEM_CONTEXT);
+    }
+
+    /**
+     * The message, then its receipt as best effort: receipts are the read-state
+     * spine but a failure here must never turn a delivered message into a
+     * failed one, so it is logged and the message stands. No receipt when the
      * event id is absent (a synthetic/minimal stack with nothing to key on).
      */
-    async function writeDeliveredReceipt(
+    async function messageThenReceipt(
         ctx: MessagingChannelContext,
         data: IDataEngine,
-        r: { notificationId?: string; userId: string; organizationId?: string; at: string },
-    ): Promise<void> {
-        if (!r.notificationId) return;
+        message: Record<string, unknown>,
+        context: object,
+    ): Promise<string | undefined> {
+        const id = await insertMessage(data, message, context);
+        if (message.notification_id === null) return id;
         try {
-            await data.insert(receiptObject, {
-                notification_id: r.notificationId,
-                delivery_id: null,
-                user_id: r.userId,
-                channel: 'inbox',
-                state: 'delivered',
-                at: r.at,
-                organization_id: r.organizationId ?? null,
-                created_at: r.at,
-            }, { context: FAN_OUT_SYSTEM_CONTEXT });
+            await insertReceipt(data, message, context);
         } catch (err) {
             ctx.logger.warn(
-                `[inbox] delivered receipt write failed for '${r.userId}' (${(err as Error).message}); inbox row stands`,
+                `[inbox] delivered receipt write failed for '${message.user_id}' (${(err as Error).message}); inbox row stands`,
             );
         }
+        return id;
+    }
+
+    async function insertMessage(
+        data: IDataEngine,
+        message: Record<string, unknown>,
+        context: object,
+    ): Promise<string | undefined> {
+        const created = await data.insert(objectName, message, { context });
+        const id = Array.isArray(created) ? created[0]?.id : created?.id ?? created;
+        return id != null ? String(id) : undefined;
+    }
+
+    async function insertReceipt(data: IDataEngine, message: Record<string, unknown>, context: object): Promise<void> {
+        await data.insert(receiptObject, {
+            notification_id: message.notification_id,
+            delivery_id: null,
+            user_id: message.user_id,
+            channel: 'inbox',
+            state: 'delivered',
+            at: message.created_at,
+            organization_id: message.organization_id,
+            created_at: message.created_at,
+        }, { context });
     }
 
     return {
@@ -279,21 +350,11 @@ export function createInboxChannel(opts: InboxChannelOptions): MessagingChannel 
                 // Inside this `try` so an unknown actor answers the SendResult
                 // the engine's own refusal did — see assertActorReferenceResolves.
                 await assertActorReferenceResolves(data, objectName, row.actor_id);
-                const created = await data.insert(objectName, row, { context: FAN_OUT_SYSTEM_CONTEXT });
-                const id = Array.isArray(created) ? created[0]?.id : created?.id ?? created;
-                inboxId = id != null ? String(id) : undefined;
+                // Read-state lives in the receipt (ADR-0030), not on the inbox row.
+                inboxId = await writeOnce(ctx, data, row);
             } catch (err) {
                 return { ok: false, error: `inbox insert failed: ${(err as Error).message}` };
             }
-
-            // Read-state lives in the receipt (ADR-0030), not on the inbox row.
-            // Best-effort: a missing receipt must not fail a delivered message.
-            await writeDeliveredReceipt(ctx, data, {
-                notificationId: n.notificationId,
-                userId,
-                organizationId: n.organizationId,
-                at,
-            });
 
             return { ok: true, externalId: inboxId };
         },

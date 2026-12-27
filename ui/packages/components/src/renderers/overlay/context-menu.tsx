@@ -57,7 +57,7 @@ const renderContextMenuItems = (items: MenuItem[] | undefined) => {
         return (
             <ContextMenuSub key={i}>
                 <ContextMenuSubTrigger>
-                    {Icon && <Icon className="mr-2 h-4 w-4" />}
+                    {Icon && <Icon className="me-2 h-4 w-4" />}
                     {item.label}
                 </ContextMenuSubTrigger>
                 <ContextMenuSubContent>
@@ -73,7 +73,7 @@ const renderContextMenuItems = (items: MenuItem[] | undefined) => {
       // to read an undeclared `item.onSelect` on the schema item instead, so
       // an authored `onClick` validated, published, and never fired).
       <ContextMenuItem key={i} disabled={item.disabled} onSelect={() => item.onClick?.()}>
-        {Icon && <Icon className="mr-2 h-4 w-4" />}
+        {Icon && <Icon className="me-2 h-4 w-4" />}
         {item.label}
         {item.shortcut && <ContextMenuShortcut>{item.shortcut}</ContextMenuShortcut>}
       </ContextMenuItem>

@@ -64,7 +64,7 @@ describe('the summary row leads on the selection column\'s 16px inset (objectsta
       const first = cells[0];
       expect(first.getAttribute('data-column-key'), 'an empty cell precedes the lead').toBe('name');
       expect(span(first)).toBe(2);
-      expect(first.className).toMatch(/\bpl-4\b/);
+      expect(first.className).toMatch(/\bps-4\b/);
       expect(first.querySelector('[data-testid="data-table-summary-lead"]')).toHaveTextContent('2 records');
       expect(first).toHaveAttribute('data-testid', 'data-table-summary-name');
       expect(first).toHaveTextContent('Filled 2');
@@ -80,7 +80,7 @@ describe('the summary row leads on the selection column\'s 16px inset (objectsta
     const { container } = renderComponent(schema({ selectable: true, frozenColumns: 1 }));
     const first = footerCells(container)[0];
     expect(first.className).toMatch(/\bsticky\b/);
-    expect(first.style.left).toBe('0px');
+    expect(first.style.insetInlineStart).toMatch(/^0(px)?$/);
   });
 
   it('no leading cell: the lead stays in the first column\'s own cell, unspanned', () => {
@@ -88,7 +88,7 @@ describe('the summary row leads on the selection column\'s 16px inset (objectsta
     const first = footerCells(container)[0];
     expect(first.getAttribute('data-column-key')).toBe('name');
     expect(span(first)).toBe(1);
-    expect(first.className).not.toMatch(/\bpl-4\b/);
+    expect(first.className).not.toMatch(/\bps-4\b/);
   });
 
   it('no lead: the leading cell is drawn empty and each figure keeps its own cell', () => {

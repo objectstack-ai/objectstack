@@ -17,8 +17,10 @@
  * ## Once per version, not once per boot
  *
  * The version is a hash of what decides the rule's grants: its object,
- * criteria, recipient, access level (normalised) and whether it is active
- * ({@link declaredRuleVersion}). It is recorded in `sys_sharing_rule_backfill`,
+ * criteria, recipient, access level (normalised), whether it is active and,
+ * for a criteria that names a day, how that day is read
+ * ({@link declaredRuleVersion}). It also says when the rule's grants name a
+ * business unit. It is recorded in `sys_sharing_rule_backfill`,
  * one row per rule, keyed by the rule's name. A boot whose declaration hashes
  * to the recorded version reads none of the records that rule matches; it only
  * checks the rule's recipients (below).
@@ -48,13 +50,24 @@
  * recorded, every boot withdraws, before listening, the grants held by
  * recipients the rule does not reach now. It creates no grant, and its cost
  * grows with the rule's holders, not with its records
- * (`declared-rule-recipient-check.ts`).
+ * (`declared-rule-recipient-check.ts`). What the checks read of every rule is
+ * read once for all of them.
  *
- * There is no every-boot reconcile of a declared rule's records. Records written
+ * ## A pass a stopped process owed
+ *
+ * `sys_sharing_rule_pass` (`rule-pass-progress.ts`) says which rules were owed a
+ * whole pass when the last process ended: a bulk write took their grants away
+ * and the queued re-grant did not run, or a pass was cut short. Such a rule runs
+ * both halves as a changed one does, its recorded version left in place, and
+ * the grant half goes on from the record the stopped pass had reached.
+ *
+ * Otherwise there is no every-boot reconcile of a declared rule's records. Records written
  * while the server runs are reconciled by the write hooks, and an organization
  * created after boot is served by the same hooks (`addDeclaredRuleScope`). A
  * declared rule switched off or on through the activation ledger is reconciled
- * by the activation hook, in the request that flips it. A stored
+ * by the activation hook, in the request that flips it. A rule that names a day
+ * is reconciled again when an organization's time zone changes
+ * (`zone-change-recompute.ts`). A stored
  * `sys_sharing_rule` row that held a declared rule's name in an organization,
  * deleted or renamed, has the declared rule reconciled in that organization at
  * once ({@link reconcileDeclaredRuleReleasedByRow}).
@@ -71,13 +84,18 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type { DeclaredSharingRule } from './declared-sharing-rules.js';
 import type { DeclaredRuleReconcileHalf } from './declared-rule-reconcile.js';
+import type { RulePassProgress, RulePassRow } from './rule-pass-progress.js';
 import type { DeclaredRulePassResult } from './sharing-rule-service.js';
 import { normalizeStoredAccessLevel } from './access-level.js';
+import { criteriaReadsADay } from './rule-criteria.js';
 
 /** The object the completed versions are recorded in. */
 export const DECLARED_RULE_BACKFILL_OBJECT = 'sys_sharing_rule_backfill';
 
 const SYSTEM_CTX = { isSystem: true } as const;
+
+/** Ids in one `$in` list. */
+const ID_CHUNK = 200;
 
 /** Marker rows read at once. The table holds one row per declared rule. */
 const MARKER_READ_LIMIT = 10_000;
@@ -94,22 +112,45 @@ function canonical(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
 
+/** The hash of `value`, equal for equal values whatever order their keys were written in. */
+export function canonicalHash(value: unknown): string {
+  return bytesToHex(sha256(utf8ToBytes(canonical(value))));
+}
+
+/**
+ * [ADR-0053 D-D1 items 11-18] How a day in a rule's criteria is read: as the
+ * day of the record's organization. Part of {@link declaredRuleVersion} for the
+ * rules that name one; ⛔ change it only when the reading changes.
+ */
+const DAY_READING = 'organization';
+
 /**
  * The version of a declared rule: a hash of every part of the declaration
  * that decides which grants it materialises. The name is the marker's key, so
  * it is not hashed; a label or a description decides nothing, so editing one
  * does not re-run the pass. The access level is hashed as the projection
  * serves it, so two spellings of one level are one version.
+ *
+ * A criteria that names a day also hashes how that day is read
+ * ({@link DAY_READING}): the grants such a rule holds from before the reading
+ * changed are owed one pass, and no other rule's version moves.
+ *
+ * [ADR-0170 D7] `unitRows`: the rule's grants are stored as rows that name its unit
+ * (`SharingRuleService.storesUnitRows`). The version then says so, and is one that a
+ * release from before those rows does not compute: started again, that release runs
+ * the rule and builds its own grants, and so does this one the other way round.
  */
-export function declaredRuleVersion(rule: DeclaredSharingRule): string {
-  return bytesToHex(sha256(utf8ToBytes(canonical({
+export function declaredRuleVersion(rule: DeclaredSharingRule, unitRows = false): string {
+  return canonicalHash({
     object: rule.object,
     criteria: rule.criteria,
     recipientType: rule.recipientType,
     recipientId: rule.recipientId,
     accessLevel: normalizeStoredAccessLevel(rule.accessLevel),
     active: rule.active,
-  }))));
+    ...(criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {}),
+    ...(unitRows ? { rows: 'unit' } : {}),
+  });
 }
 
 export interface DeclaredRuleBackfillEngine {
@@ -121,14 +162,15 @@ export interface DeclaredRuleBackfillEngine {
 
 export interface DeclaredRuleBackfillRules {
   listDeclaredRules(): Promise<DeclaredSharingRule[] | null>;
+  /** Are the grants of such a rule stored as rows that name its unit? Absent: no. */
+  storesUnitRows?(rule: { recipient_type: DeclaredSharingRule['recipientType'] }): boolean;
   reconcileDeclaredRule(
     name: string,
-    options: { half?: DeclaredRuleReconcileHalf; organization?: string; shouldStop?: () => boolean },
+    options: { half?: DeclaredRuleReconcileHalf; organization?: string; shouldStop?: () => boolean; resume?: boolean },
   ): Promise<DeclaredRulePassResult | null>;
-  withdrawDeclaredRuleGrantsFromRetiredRecipients(
-    name: string,
-    options?: { shouldStop?: () => boolean },
-  ): Promise<number>;
+  declaredRuleRecipientChecks(
+    names: ReadonlySet<string>,
+  ): Promise<(name: string, options?: { shouldStop?: () => boolean }) => Promise<number>>;
 }
 
 export interface DeclaredRuleBackfillLogger {
@@ -168,7 +210,12 @@ interface MarkerRow {
   version: string;
 }
 
-async function readMarkers(engine: DeclaredRuleBackfillEngine): Promise<MarkerRow[]> {
+/** The version `rules` records for a completed pass of `rule` in this process. */
+export function versionToRecord(rules: Pick<DeclaredRuleBackfillRules, 'storesUnitRows'>, rule: DeclaredSharingRule): string {
+  return declaredRuleVersion(rule, rules.storesUnitRows?.({ recipient_type: rule.recipientType }) === true);
+}
+
+async function readMarkers(engine: Pick<DeclaredRuleBackfillEngine, 'find'>): Promise<MarkerRow[]> {
   const rows = await engine.find(DECLARED_RULE_BACKFILL_OBJECT, {
     fields: ['id', 'rule', 'version'],
     limit: MARKER_READ_LIMIT,
@@ -179,8 +226,34 @@ async function readMarkers(engine: DeclaredRuleBackfillEngine): Promise<MarkerRo
   }));
 }
 
+/** The version recorded for each declared rule, by its name. */
+export async function recordedDeclaredRuleVersions(engine: Pick<DeclaredRuleBackfillEngine, 'find'>): Promise<Map<string, string>> {
+  return new Map((await readMarkers(engine)).map(({ rule, version }) => [rule, version]));
+}
+
 async function deleteMarker(engine: DeclaredRuleBackfillEngine, id: string): Promise<void> {
   await engine.delete(DECLARED_RULE_BACKFILL_OBJECT, { where: { id }, multi: true, context: SYSTEM_CTX });
+}
+
+/**
+ * Remove the recorded versions of the rules `names` holds, before a pass that
+ * runs outside a boot (`zone-change-recompute.ts`): until
+ * {@link recordDeclaredRuleVersion} writes one back, the next boot owes that
+ * rule its pass. Answers each removed version by its rule's name; a rule with
+ * none recorded is left out, since its pass is still the backfill's to finish.
+ */
+export async function withdrawDeclaredRuleVersions(
+  engine: DeclaredRuleBackfillEngine,
+  names: ReadonlySet<string>,
+): Promise<Map<string, string>> {
+  const withdrawn = new Map<string, string>();
+  if (names.size === 0) return withdrawn;
+  for (const marker of await readMarkers(engine)) {
+    if (!names.has(marker.rule)) continue;
+    await deleteMarker(engine, marker.id);
+    withdrawn.set(marker.rule, marker.version);
+  }
+  return withdrawn;
 }
 
 /**
@@ -193,6 +266,8 @@ async function deleteMarker(engine: DeclaredRuleBackfillEngine, id: string): Pro
 export async function prepareDeclaredRuleBackfill(deps: {
   engine: DeclaredRuleBackfillEngine;
   rules: DeclaredRuleBackfillRules;
+  /** Which rules are owed a pass a stopped process did not run (`rule-pass-progress.ts`). */
+  passes?: RulePassProgress;
   logger?: DeclaredRuleBackfillLogger;
   shouldStop?: () => boolean;
 }): Promise<DeclaredRuleBackfillPlan> {
@@ -202,7 +277,7 @@ export async function prepareDeclaredRuleBackfill(deps: {
     grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, recipientsRetired: 0, preListenMs: 0, ms: 0,
   };
   const plan: DeclaredRuleBackfillPlan = { pending: [], report };
-  const { engine, rules, logger, shouldStop } = deps;
+  const { engine, rules, passes, logger, shouldStop } = deps;
   const declared = await rules.listDeclaredRules();
   // No declaration source answers nothing about any name: no marker is judged.
   if (declared === null) return plan;
@@ -225,14 +300,26 @@ export async function prepareDeclaredRuleBackfill(deps: {
     }
   }
 
-  for (const rule of declared) {
-    const version = declaredRuleVersion(rule);
+  const standing = passes ? await standingPasses(engine, passes, names, logger) : new Map<string, RulePassRow>();
+
+  // A recorded version says the pass for this declaration completed once. A
+  // write since then may have taken the grants away and been stopped before
+  // it gave them back: such a rule is owed a pass whatever its version.
+  const judged = declared.map((rule) => {
+    const version = versionToRecord(rules, rule);
     const marker = recorded.get(rule.name);
-    if (marker?.version === version) {
+    return { rule, version, marker, current: marker?.version === version && standing.get(rule.name)?.owed !== true };
+  });
+  const checkRecipients = await rules.declaredRuleRecipientChecks(
+    new Set(shouldStop?.() ? [] : judged.filter((j) => j.current).map((j) => j.rule.name)),
+  );
+
+  for (const { rule, version, marker, current } of judged) {
+    if (current) {
       report.current.push(rule.name);
       if (shouldStop?.()) continue;
       try {
-        const retired = await rules.withdrawDeclaredRuleGrantsFromRetiredRecipients(rule.name, { shouldStop });
+        const retired = await checkRecipients(rule.name, { shouldStop });
         report.recipientsRetired += retired;
         if (retired > 0) {
           logger?.info?.('SharingServicePlugin: declared rule recipient check withdrew grants from recipients the rule no longer reaches', {
@@ -252,8 +339,8 @@ export async function prepareDeclaredRuleBackfill(deps: {
       // The recorded version no longer describes the grants once this pass
       // starts writing: it goes first, and the new one is recorded only when
       // the pass completes.
-      if (marker) await deleteMarker(engine, marker.id);
-      const pass = await rules.reconcileDeclaredRule(rule.name, { half: 'revoke', shouldStop });
+      if (marker && marker.version !== version) await deleteMarker(engine, marker.id);
+      const pass = await rules.reconcileDeclaredRule(rule.name, { half: 'revoke', shouldStop, resume: true });
       if (!pass) {
         report.unserved.push(rule.name);
         continue;
@@ -275,9 +362,44 @@ export async function prepareDeclaredRuleBackfill(deps: {
 }
 
 /**
+ * The stored passes of the declared rules, a row added for each rule that has
+ * none, and the rows of rules that exist no more removed. Empty when they
+ * cannot be read: a rule with a recorded version then runs no pass this boot.
+ */
+async function standingPasses(
+  engine: DeclaredRuleBackfillEngine,
+  passes: RulePassProgress,
+  declared: ReadonlySet<string>,
+  logger?: DeclaredRuleBackfillLogger,
+): Promise<ReadonlyMap<string, RulePassRow>> {
+  try {
+    const rows = await passes.rows();
+    const others = [...rows.keys()].filter((rule) => !declared.has(rule));
+    const stored = new Set<string>();
+    for (let i = 0; i < others.length; i += ID_CHUNK) {
+      const chunk = others.slice(i, i + ID_CHUNK);
+      const found = await engine.find('sys_sharing_rule', {
+        where: { id: { $in: chunk } }, fields: ['id'], limit: chunk.length, context: SYSTEM_CTX,
+      });
+      for (const row of Array.isArray(found) ? found : []) stored.add(String((row as Record<string, unknown>).id));
+    }
+    await passes.forget(others.filter((rule) => !stored.has(rule)));
+    await passes.ensure([...declared], rows);
+    return rows;
+  } catch (err: any) {
+    logger?.warn?.(
+      'SharingServicePlugin: could not read which declared rules are owed a recompute a stopped process did not run — ' +
+        'the next boot looks again; until then records of such a rule may hold no grant from it',
+      { error: err?.message },
+    );
+    return new Map();
+  }
+}
+
+/**
  * After the server listens: the grant half of every rule {@link prepareDeclaredRuleBackfill}
- * left pending. Records a rule's version when both halves completed with no
- * record changing under them. Never throws. `shouldStop` is asked between
+ * left pending, from the place a stopped pass reached. Records a rule's version
+ * when both halves completed with no record changing under them. Never throws. `shouldStop` is asked between
  * rules, pages and organizations; a stopped pass records nothing.
  */
 export async function runDeclaredRuleBackfill(deps: {
@@ -296,7 +418,7 @@ export async function runDeclaredRuleBackfill(deps: {
       continue;
     }
     try {
-      const pass = await rules.reconcileDeclaredRule(name, { half: 'grant', shouldStop });
+      const pass = await rules.reconcileDeclaredRule(name, { half: 'grant', shouldStop, resume: true });
       if (!pass) {
         report.unserved.push(name);
         continue;
@@ -313,7 +435,7 @@ export async function runDeclaredRuleBackfill(deps: {
         );
         continue;
       }
-      await recordVersion(engine, name, version);
+      await recordDeclaredRuleVersion(engine, name, version);
       report.completed.push(name);
     } catch (err: any) {
       report.failed.push(name);
@@ -342,7 +464,7 @@ export async function runDeclaredRuleBackfill(deps: {
 }
 
 /** Write `version` as `rule`'s completed version: one row per rule. */
-async function recordVersion(engine: DeclaredRuleBackfillEngine, rule: string, version: string): Promise<void> {
+export async function recordDeclaredRuleVersion(engine: DeclaredRuleBackfillEngine, rule: string, version: string): Promise<void> {
   const completedAt = new Date().toISOString();
   const rows = await engine.find(DECLARED_RULE_BACKFILL_OBJECT, {
     where: { rule }, fields: ['id'], limit: 1, context: SYSTEM_CTX,

@@ -61,7 +61,7 @@ afterEach(async () => {
   }
 });
 
-type Posture = 'single' | 'group' | 'isolated';
+type Posture = 'single' | 'isolated';
 
 /** A write's verdict: `permitted`, or the refusal's code. */
 async function verdict(write: () => Promise<unknown>): Promise<string> {
@@ -239,7 +239,7 @@ async function standingByReader(posture: Posture): Promise<Record<string, unknow
 }
 
 describe('[ADR-0131 D4] grant readers by name (plugin-auth) — platform standing answers the recorded golden', () => {
-  for (const posture of ['single', 'group', 'isolated'] as const) {
+  for (const posture of ['single', 'isolated'] as const) {
     it(`${posture}: the last-administrator guard and the default-organization bootstrap`, async () => {
       const actual = await standingByReader(posture);
       expect(actual).toEqual(GOLDEN[posture]);
@@ -286,4 +286,4 @@ const WALLED: unknown = {
   },
 };
 
-const GOLDEN: Record<Posture, unknown> = { single: SINGLE, group: WALLED, isolated: WALLED };
+const GOLDEN: Record<Posture, unknown> = { single: SINGLE, isolated: WALLED };

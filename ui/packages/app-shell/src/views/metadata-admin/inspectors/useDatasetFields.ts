@@ -22,6 +22,7 @@
 import * as React from 'react';
 import { useMetadataClient } from '../useMetadata.js';
 import { readFields } from '../previews/object-fields-io.js';
+import { declaredFieldOptions } from '../previews/useObjectFields.js';
 
 /* ─────────────── Types ─────────────── */
 
@@ -54,6 +55,12 @@ export interface DatasetFieldOption {
    * offer. Absent otherwise.
    */
   multiple?: boolean;
+  /**
+   * The field's declared choices (`{ value, label }`). Read by the filter rows:
+   * the builder then offers them by label and stores the value. Absent when
+   * the field declares none.
+   */
+  options?: Array<{ value: string; label: string }>;
   /** Group heading: the base object label, or `rel → target`. */
   group: string;
 }
@@ -244,11 +251,16 @@ export function buildFieldOptions(
   include: string[],
   objectsByName: Record<string, NormalizedObject>,
 ): DatasetFieldOption[] {
+  const choices = (f: NormalizedObject['fields'][number]) => {
+    const declared = declaredFieldOptions(f.def);
+    return declared ? { options: declared } : {};
+  };
   const options: DatasetFieldOption[] = base.fields.map((f) => ({
     value: f.name,
     label: f.label,
     type: f.type,
     ...(f.multiple ? { multiple: true } : {}),
+    ...choices(f),
     group: base.label,
   }));
   for (const path of include) {
@@ -256,7 +268,7 @@ export function buildFieldOptions(
     if (!resolved) continue;
     const heading = [...resolved.labels, resolved.target.label].join(' → ');
     for (const f of resolved.target.fields) {
-      options.push({ value: `${path}.${f.name}`, label: f.label, type: f.type, ...(f.multiple ? { multiple: true } : {}), group: heading });
+      options.push({ value: `${path}.${f.name}`, label: f.label, type: f.type, ...(f.multiple ? { multiple: true } : {}), ...choices(f), group: heading });
     }
   }
   return options;

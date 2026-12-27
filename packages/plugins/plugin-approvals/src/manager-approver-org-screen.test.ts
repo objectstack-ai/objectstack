@@ -16,8 +16,10 @@
  *           longer resolves into this organization's slate.
  *   A2    — a manager who IS a member here still resolves. Without this, a
  *           screen that rejected everything would pass A.
- *   A3    — a manager with NO membership row anywhere still resolves: the
- *           tenancy fact is absent, so routing is left exactly as it was.
+ *   A3    — a manager with NO membership row is no member here in a deployment
+ *           that keeps memberships, so he does not resolve, also once this
+ *           organization has no member left; in a deployment that keeps none
+ *           (A3b) the tenancy fact is absent and he still does.
  *   A4    — a request with no organization at all is untouched (no screen, and
  *           no read to perform it).
  *   B/B2  — the sibling `position` expansion IS screened, and its screen is not
@@ -185,8 +187,19 @@ describe('#10153 manager approver org screen', () => {
     expect(req.pending_approvers).toEqual(['u_mgr_b']);
   });
 
-  it('A3 — a manager with NO membership row anywhere is left alone (no tenancy fact)', async () => {
+  it('A3 — a manager with NO membership row is no member here in a deployment that keeps memberships', async () => {
     engine._tables['sys_member'] = engine._tables['sys_member'].filter((m: any) => m.user_id !== 'u_mgr_b');
+    expect(engine._tables['sys_member'].some((m: any) => m.organization_id === ORG_A)).toBe(true);
+    const req = opened(await svc.openNodeRequest(input([MGR]), CTX_A));
+    expect(req.pending_approvers).toEqual([]);
+    // The same once no row names this organization and another one still has members.
+    engine._tables['sys_member'] = [{ id: 'm_other', user_id: 'u_other', organization_id: 'org_other', role: 'member' }];
+    const later = opened(await svc.openNodeRequest({ ...input([MGR]), recordId: 'opp2', runId: 'run_2' }, CTX_A));
+    expect(later.pending_approvers).toEqual([]);
+  });
+
+  it('A3b — in a deployment that keeps no memberships the manager is left alone (no tenancy fact)', async () => {
+    engine._tables['sys_member'] = [];
     const req = opened(await svc.openNodeRequest(input([MGR]), CTX_A));
     console.log('[PROBE A3] pending_approvers =', JSON.stringify(req.pending_approvers));
     expect(req.pending_approvers).toEqual(['u_mgr_b']);
@@ -206,6 +219,7 @@ describe('#10153 manager approver org screen', () => {
   });
 
   it('PREMISE B2 — same-org `position` holder DOES resolve (screen is not reject-everything)', async () => {
+    engine._tables['sys_member'].push({ id: 'm_pos_a', user_id: 'u_pos_a', organization_id: ORG_A, role: 'member' });
     engine._tables['sys_user_position'].push({ id: 'p2', user_id: 'u_pos_a', position: 'cfo', organization_id: ORG_A });
     const req = opened(await svc.openNodeRequest(input([{ type: 'position', value: 'cfo' }]), CTX_A));
     console.log('[PROBE B2] pending_approvers =', JSON.stringify(req.pending_approvers));

@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
 
 const fake = vi.hoisted(() => ({
   items: [] as unknown[],
@@ -75,9 +77,8 @@ vi.mock('./publicForms.js', async (importOriginal) => ({
     return fake.routing;
   },
 }));
-vi.mock('../studio-design/packages-io.js', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () => fake.packages,
+vi.mock('../studio-design/packageSummaryRead.js', () => ({
+  fetchListedPackageSummaries: async () => fake.packages,
 }));
 
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';

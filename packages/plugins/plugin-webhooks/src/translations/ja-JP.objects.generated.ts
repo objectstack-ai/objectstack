@@ -21,7 +21,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     description: "組織がここまたは API で作成する送信 HTTP Webhook。アプリに組み込まれた Webhook はここには表示されません。どちらも同じ配信キューを通じて送信されます。",
     fields: {
       id: {
-        label: "Webhook ID"
+        label: "ウェブフック ID"
       },
       name: {
         label: "名前",
@@ -121,6 +121,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           not_delivered: "テストを配信できませんでした。すべての試行は「HTTP 配信」で確認できます。理由：{{ result.error }}",
           sending: "テストを送信しましたが、受信側からまだ応答がありません。結果は「HTTP 配信」で確認できます。"
         }
+      }
+    },
+    _validations: {
+      active_webhook_has_trigger: {
+        message: "トリガーを 1 つ以上選択してください。トリガーのない有効な Webhook は何も送信しません。トリガーなしのまま残す場合は、「有効」をオフにしてください。"
       }
     },
     _relatedLists: {

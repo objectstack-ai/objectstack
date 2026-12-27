@@ -147,6 +147,28 @@ describe('#32712 — the upload-link page\'s sentences', () => {
     );
   });
 
+  /** [#44310] "Closed" may be another status of the record, so no language of the page says it. */
+  it('the closed-state sentence never calls the record closed, in any language the page carries', () => {
+    const CLOSED: Record<string, RegExp> = {
+      en: /clos(e|ing)/i,
+      'zh-CN': /关闭/,
+      'zh-Hant': /關閉/,
+      'ja-JP': /クローズ|閉じ/,
+      ko: /종료|닫/,
+      'es-ES': /cerrad/i,
+      ar: /مغلق/,
+      fr: /clôtur|clos|ferm/i,
+      'pt-BR': /encerrad|fechad/i,
+      ru: /закрыт/i,
+      de: /abgeschlossen|geschlossen/i,
+    };
+    // A language the page gains owes its own word here.
+    expect(Object.keys(CLOSED).sort()).toEqual(Object.keys(UPLOAD_LINK_COPY).sort());
+    for (const [locale, copy] of Object.entries(UPLOAD_LINK_COPY)) {
+      expect(copy.recordClosed, locale).not.toMatch(CLOSED[locale]);
+    }
+  });
+
   it('writes the expiry in the page\'s language, in UTC and saying so', () => {
     const at = '2026-11-12T21:54:00.000Z';
     expect(formatUploadLinkExpiry(UPLOAD_LINK_COPY['zh-CN'], at)).toBe('2026年11月12日 UTC 21:54');

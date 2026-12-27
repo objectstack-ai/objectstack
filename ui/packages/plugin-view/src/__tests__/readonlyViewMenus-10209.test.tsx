@@ -16,7 +16,7 @@
  *    while every entry was also gated on `!isReadonly`, so a read-only row
  *    (with the console's props — no `onDuplicate`) opened an empty menu;
  *  - `ViewTabBar`'s separators stated their own condition, so a read-only
- *    tab's dropdown opened on a leading separator above "Manage all views…",
+ *    tab's dropdown opened on a leading separator above "Manage shared views…",
  *    and its trigger had the same callback-shaped guard, so a read-only tab
  *    with no `onManageViews` opened an empty dropdown.
  *
@@ -178,7 +178,7 @@ function renderBar(views: ViewTabItem[], extra: Record<string, unknown> = {}) {
 }
 
 describe('ViewTabBar tab dropdown (#10209)', () => {
-  it('a read-only tab opens on "Manage all views…" — no leading separator', () => {
+  it('a read-only tab opens on "Manage shared views…" — no leading separator', () => {
     renderBar([READONLY]);
     open(screen.getByTestId(`view-tab-actions-${READONLY.id}`));
     expect(menuShape()).toEqual(['menuitem']);
@@ -207,7 +207,7 @@ describe('ViewTabBar tab context menu (#10209)', () => {
     fireEvent.contextMenu(screen.getByText(label));
   }
 
-  it('a read-only tab opens on "Manage all views…" — no leading separator', () => {
+  it('a read-only tab opens on "Manage shared views…" — no leading separator', () => {
     renderBar([READONLY]);
     rightClick(READONLY.label);
     expect(menuShape()).toEqual(['menuitem']);

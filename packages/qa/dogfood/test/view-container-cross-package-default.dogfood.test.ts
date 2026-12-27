@@ -57,6 +57,14 @@ interface ViewRow {
   list?: unknown;
 }
 
+/**
+ * The limit of the case that saves, publishes and reads back over both doors.
+ * Vitest's default is 5000 ms; in 10 green merge-queue builds of 2026-12-22
+ * it ran for 1552 to 3062 ms.
+ * It is a ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const SLOW_CASE_LIMIT_MS = 60_000;
+
 describe('dogfood: a bare-list container on another package\'s object leaves its <object>.default alone (#21334)', () => {
   let stack: VerifyStack;
   let token: string;
@@ -192,7 +200,7 @@ describe('dogfood: a bare-list container on another package\'s object leaves its
     const deleted = await stack.apiAs(token, 'DELETE', '/meta/view/os_qa_shadow_probe');
     expect(deleted.status).toBe(200);
     await expectDefaultUnchangedOnBothDoors();
-  });
+  }, SLOW_CASE_LIMIT_MS);
 
   it('step 8: the same with no package — a package-less container leaves the packaged default alone', async () => {
     // [#38174] A package-less CREATE is refused (ADR-0070 D1), so the loose

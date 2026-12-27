@@ -131,7 +131,7 @@ describe('an assistant answer in the side panel (objectui#13032)', () => {
     const firstHeader = await screen.findByRole('columnheader', { name: 'Account' });
     const firstCell = screen.getByRole('cell', { name: 'Acme Corporation' });
     for (const cell of [firstHeader, firstCell]) {
-      expect(cell).toHaveClass('first:sticky', 'first:left-0');
+      expect(cell).toHaveClass('first:sticky', 'first:start-0');
       expect(fontSizePx(cell)).toBe(13);
       expect(cell.parentElement!.firstElementChild).toBe(cell);
     }
@@ -221,6 +221,24 @@ describe('an assistant answer in the side panel (objectui#13032)', () => {
     // CONTROL: the user's own bubble is untouched — plain text, no markdown, no fold.
     expect(screen.getByText(/## Not a heading/)).toBeInTheDocument();
     expect(container.querySelectorAll('[data-chat-answer]')).toHaveLength(1);
+  });
+
+  it('(c) a long reply that Continue added to stays open when its stream ends; the next one still folds (objectstack#44703)', async () => {
+    stubGeometry();
+    geometry.answerHeight = 5966;
+    const reply = (id: string, extra: Partial<ChatbotEnhancedMessage>) =>
+      ({ id, role: 'assistant', content: `Analysis ${id}.`, ...extra }) as ChatbotEnhancedMessage;
+    const chat = (streaming: boolean) => (
+      <ChatbotEnhanced placeholder="Ask…" onSendMessage={vi.fn()} messages={[reply('a1', { continued: true, streaming }), reply('a2', { streaming: false })]} />
+    );
+    const { container, rerender } = render(chat(true));
+    await screen.findByText('Analysis a1.');
+    rerender(chat(false));
+    await screen.findByRole('button', { name: 'Collapse' });
+    const [continued, plain] = container.querySelectorAll('[data-chat-answer]');
+    expect(continued).not.toHaveAttribute('data-folded');
+    // CONTROL: an answer nobody continued folds as before.
+    expect(plain).toHaveAttribute('data-folded', 'true');
   });
 
   it('(d) lays the scroll-to-bottom button out below the message list, never over it', () => {

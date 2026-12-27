@@ -23,6 +23,10 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 
+// The package entry reaches the runtime lazily: loaded here, outside any case's clock.
+import '@objectstack/runtime';
+
+import { deleteSampleRows } from './index.js';
 import { countSeedRows, purgeSeedRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { refusesTargetDelete, rowKey, seedRowsToKeep, type RowRef } from './marketplace-install-local-purge-guard.js';
 
@@ -381,5 +385,87 @@ describe('what the guard does when it cannot know, and when the rows move', () =
         expect([...keep]).toEqual(rows.map((row) => [rowKey(row), 'holds-record']));
         expect(unread.size).toBe(0);
         expect(await names(ql, 'smp_account')).toEqual(['Acme', 'Globex']);
+    });
+});
+
+/**
+ * [#43574] The door for a host whose purge already holds the sample rows' ids,
+ * imported from the package entry, as that host imports it.
+ */
+describe('deleteSampleRows: the same purge, for rows named by id', () => {
+    const rowsOf = (ids: Record<string, string>): RowRef[] => [
+        ...[ids.acme, ids.globex].map((id) => ({ object: 'smp_account', id })),
+        ...[ids.acmeDeal, ids.acmeOther, ids.globexDeal].map((id) => ({ object: 'smp_deal', id })),
+        ...[ids.acmeLine, ids.globexLine].map((id) => ({ object: 'smp_line', id })),
+    ];
+    async function seedRows(ql: ObjectQL) {
+        const ids = await seedChain(ql);
+        const [globexLine] = await ql.find('smp_line', { where: { name: 'Globex line' }, context: SYSTEM });
+        return { ids, rows: rowsOf({ ...ids, globexLine: String(globexLine.id) }) };
+    }
+
+    it('with nothing added, deletes every row, and answers no kept', async () => {
+        const ql = await boot(CHAIN);
+        const { rows } = await seedRows(ql);
+        expect(await deleteSampleRows({ engine: ql, rows, warn: vi.fn() })).toEqual({ deleted: 7, skipped: 0, errors: 0 });
+        for (const { name } of CHAIN) expect(await names(ql, name)).toEqual([]);
+    });
+
+    it('a record a person added survives with the rows above it, counted as kept', async () => {
+        const ql = await boot(CHAIN);
+        const { ids, rows } = await seedRows(ql);
+        await insert(ql, 'smp_line', { name: 'Mine', deal: ids.acmeDeal });
+
+        expect(await deleteSampleRows({ engine: ql, rows, warn: vi.fn() }))
+            .toEqual({ deleted: 5, skipped: 0, errors: 0, kept: { count: 2, holdingRecords: 2, needed: 0 } });
+        expect(await names(ql, 'smp_line')).toEqual(['Mine']);
+        expect(await names(ql, 'smp_deal')).toEqual(['Acme deal']);
+        expect(await names(ql, 'smp_account')).toEqual(['Acme']);
+    });
+
+    it('a row that is already gone is skipped, neither an error nor reported', async () => {
+        const ql = await boot(CHAIN);
+        const { ids, rows } = await seedRows(ql);
+        // Takes its deal and line along: three of the seven rows are gone.
+        await ql.delete('smp_account', { where: { id: ids.globex }, context: SYSTEM });
+        const warn = vi.fn();
+
+        expect(await deleteSampleRows({ engine: ql, rows, warn })).toEqual({ deleted: 4, skipped: 3, errors: 0 });
+        expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('a delete the engine refuses is an error, reported with its row', async () => {
+        const ql = await boot(CHAIN);
+        const { ids } = await seedRows(ql);
+        ql.registerHook('beforeDelete', async () => { throw new Error('locked by a hook'); }, { object: 'smp_line' } as never);
+        const warn = vi.fn();
+
+        expect(await deleteSampleRows({ engine: ql, rows: [{ object: 'smp_line', id: ids.acmeLine }], warn }))
+            .toEqual({ deleted: 0, skipped: 0, errors: 1 });
+        expect(warn.mock.calls.join('\n')).toMatch(new RegExp(`smp_line#${ids.acmeLine}.*locked by a hook`));
+    });
+
+    // The registry answers `smp__account` to its short name too, and the engine's walk uses both.
+    it.each([
+        ['their short names', 'account', 'line'],
+        ['their registered names', 'smp__account', 'smp__line'],
+    ])('rows of prefixed objects, given under %s, are recognised as the sample\'s own', async (_, account, line) => {
+        const ql = await boot([
+            { name: 'smp__account', fields: { name: NAME } },
+            { name: 'smp__line', fields: { name: NAME, account: { type: 'master_detail', reference: 'account', required: true } } },
+        ]);
+        const [free, held] = [await insert(ql, account, { name: 'Free' }), await insert(ql, account, { name: 'Held' })];
+        const sample = await insert(ql, line, { name: 'Sample line', account: free });
+        await insert(ql, line, { name: 'Mine', account: held });
+
+        const purge = await deleteSampleRows({
+            engine: ql,
+            rows: [{ object: account, id: free }, { object: account, id: held }, { object: line, id: sample }],
+            warn: vi.fn(),
+        });
+
+        expect(purge).toEqual({ deleted: 2, skipped: 0, errors: 0, kept: { count: 1, holdingRecords: 1, needed: 0 } });
+        expect(await names(ql, account)).toEqual(['Held']);
+        expect(await names(ql, line)).toEqual(['Mine']);
     });
 });

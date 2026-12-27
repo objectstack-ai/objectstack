@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // [ADR-0131 D2/D6, ruling A on the walled shape of a declared webhook] Under
-// `group` and `isolated` a declared webhook is the DEPLOYMENT's, as it is under
-// `single`: switched on, it receives every organization's events, and each
+// `isolated` a declared webhook is the DEPLOYMENT's, as it is under `single`:
+// switched on, it receives every organization's events, and each
 // `sys_http_delivery` row is stamped with its event's organization, so delivery
 // history is walled like any other organization-stamped row. The switch is the
 // deployment-level activation-ledger row, and it is the platform operator's
@@ -73,7 +73,17 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 10));
 }
 
-for (const posture of ['isolated', 'group'] as const) {
+/**
+ * The limit of the hook that stops the booted stack. The stop waits for the
+ * webhook delivery in flight, and that delivery waits for `hooks.example` to
+ * fail to resolve. Normally the stop is a few milliseconds. In job
+ * 156705589993 it met Vitest's default of 10000 ms, and the next boot was then
+ * refused because the first stack was still live. The kernel gives up on a
+ * shutdown after 60 s, so this limit is above the longest stop it allows.
+ */
+const STACK_STOP_LIMIT_MS = 120_000;
+
+for (const posture of ['isolated'] as const) {
   describe(`[ruling A] ${posture}: a declared webhook is deployment-wide`, () => {
     let stack: VerifyStack;
     let ql: any;
@@ -128,7 +138,7 @@ for (const posture of ['isolated', 'group'] as const) {
       await stack?.stop?.();
       if (previous === undefined) delete process.env.OS_TENANCY_POSTURE;
       else process.env.OS_TENANCY_POSTURE = previous;
-    });
+    }, STACK_STOP_LIMIT_MS);
 
     it('guard the guard: a real walled posture with two organizations', async () => {
       const tenancy = await stack.kernel.getServiceAsync<{ posture: string; degraded: boolean }>('tenancy');

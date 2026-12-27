@@ -57,8 +57,10 @@ import {
 } from '@object-ui/components';
 import { usePredicateScope } from '@object-ui/react';
 import { resolveSectionGroupReferences } from '@object-ui/plugin-form/core';
+import { ChoicePrompt } from './ChoicePrompt.js';
 import { evaluatePredicate, buildPredicateCtx, visibleOptions } from './predicate.js';
 import { isUnsetFieldValue } from './storedValue.js';
+import type { CelRefusalRow } from './celRefusalWords.js';
 import type { FormFieldSpec, FormSectionSpec, FormViewSpec, VisibilityPredicate } from './form-spec.js';
 import {
   WIDGETS,
@@ -71,7 +73,10 @@ import {
 } from './widgets.js';
 import { useMetadataLocale, t, tFormat, translateSchemaIssue, translateEnumOption, translateSchemaFieldLabel, translateSchemaFieldHelp, type SupportedLocale } from './i18n.js';
 import { flatRowFieldSpec } from './flat-row-field-spec.js';
+import { OpenRowListEditor, isOpenRowList } from './OpenRowListEditor.js';
+import { ActionLayoutArmNotice, actionLayoutAtRest, isActionLayoutArm } from './actionLayoutArm.js';
 import type { SchemaIssueDetail } from './i18n.js';
+import { expressionSource, writeExpressionSource } from './inspectors/expression-envelope.js';
 import { prettifyFieldName as prettify, untranslatedFieldLabel } from './field-source-label.js';
 import { describeIssuePath, issuePathHead, issuePathRest, splitRowIssues, useIssuePrefixRegister } from './issuePath.js';
 
@@ -537,6 +542,73 @@ function repeaterRowSchema(items: JsonSchema | undefined, row: unknown): JsonSch
 }
 
 /**
+ * The schema a `composite` row's sub-rows are read from (objectstack#44830).
+ *
+ * A composite over a union (a job's `schedule`, a connector's `auth`) declares
+ * no `properties` of its own, so each sub-row the form lists had no schema, and
+ * a text or number box fell to the JSON editor. The value picks its member: the
+ * members whose pinned keys (`type`, then `grant` or `scheme`) agree with it,
+ * scored as {@link resolveUnionBranch} scores them.
+ *
+ *  - A key the members pin to different values is drawn as a choice of all of
+ *    them, whether or not one value names one member (two `oauth2` members
+ *    differ in `grant`).
+ *  - A key only another member declares keeps that member's schema, so a value
+ *    left over from the previous choice is still shown in its own control.
+ *
+ * Any other schema is returned as it is.
+ */
+function compositeSchema(schema: JsonSchema, value: Record<string, unknown>): JsonSchema {
+  const members = schema.properties === undefined ? unionMembers(schema) : undefined;
+  if (!members) return schema;
+  const propsOf = (m: JsonSchema) => (m.properties ?? {}) as Record<string, JsonSchema>;
+  const agreeing = members.filter((m) =>
+    Object.entries(propsOf(m)).every(([key, node]) => {
+      const pin = pinnedValue(node);
+      return !pin || value[key] === undefined || pin.value === value[key];
+    }),
+  );
+  const resolved = resolveUnionBranch(
+    { ...schema, anyOf: undefined, oneOf: agreeing.length > 0 ? agreeing : members } as JsonSchema,
+    value,
+  ) as JsonSchema;
+  const properties: Record<string, JsonSchema> = {};
+  for (const m of members) {
+    for (const [key, node] of Object.entries(propsOf(m))) properties[key] ??= node;
+  }
+  Object.assign(properties, propsOf(resolved));
+  for (const [key, node] of Object.entries(properties)) {
+    const declaring = members.filter((m) => key in propsOf(m));
+    const pins = declaring.map((m) => pinnedValue(propsOf(m)[key]));
+    const values = [...new Set(pins.map((pin) => pin?.value))];
+    if (values.length < 2 || pins.some((pin) => !pin)) continue;
+    const { const: _const, ...rest } = node;
+    properties[key] = { ...rest, enum: values } as JsonSchema;
+  }
+  return { ...resolved, properties } as JsonSchema;
+}
+
+/** Whether any property of a row schema holds an array, in any union arm. */
+function hasListColumn(rowSchema: JsonSchema): boolean {
+  return Object.values((rowSchema.properties ?? {}) as Record<string, JsonSchema>).some((column) =>
+    [column, ...(unionMembers(column) ?? [])].some((arm) => arm?.type === 'array'),
+  );
+}
+
+/**
+ * Whether a row's list column is edited as names: its items are a union that
+ * takes a bare string (a book group's `pages`: a doc name or a node object) and
+ * no entry held is anything else. A list holding an object keeps the face its
+ * entries resolve to, since a tag can show only a name.
+ */
+function isNameListColumn(column: JsonSchema, value: unknown): boolean {
+  if (column.type !== 'array') return false;
+  if (!unionMembers(column.items as JsonSchema)?.some((arm) => arm?.type === 'string')) return false;
+  if (value == null || typeof value === 'string') return true;
+  return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+}
+
+/**
  * Infer widget name from FormFieldSpec.type (Data.FieldType) and schema.
  * Priority: explicit widget > type-based inference > schema-based inference > default.
  */
@@ -604,7 +676,10 @@ function inferWidget(
   // 3. Infer from JSON Schema
   if (schema) {
     const type = schema.type;
-    
+
+    // Rows that declare no properties have no columns: they are edited as JSON.
+    if (isOpenRowList(schema)) return 'json';
+
     // Array of enum → multi-select of the allowed values (picker, not free
     // text). Checked before the generic string-array case because a Zod
     // `z.enum` serialises as `items: { type: 'string', enum: [...] }`.
@@ -613,8 +688,13 @@ function inferWidget(
     // Array of strings → string-tags
     if (type === 'array' && schema.items?.type === 'string') return 'string-tags';
     
-    // Array of objects → master-detail
-    if (type === 'array' && schema.items?.type === 'object') return 'master-detail';
+    // Array of objects → master-detail, a table whose cells hold one scalar
+    // each. A row that holds a list has no such cell: it takes the per-row
+    // inputs of the `object-rows` face, where every column resolves its own
+    // widget as it would outside a row.
+    if (type === 'array' && schema.items?.type === 'object') {
+      return hasListColumn(schema.items) ? undefined : 'master-detail';
+    }
     
     // Object → object-fields
     if (type === 'object') return INFERRED_OBJECT_WIDGET;
@@ -898,7 +978,7 @@ export type FieldFace =
    * its text box then writes a number literal as that number, and any other
    * text as the string it is.
    */
-  | { kind: 'scalar'; effective: JsonSchema; numberLiteral?: 'number' | 'integer' };
+  | { kind: 'scalar'; effective: JsonSchema; numberLiteral?: 'number' | 'integer'; expressionText?: boolean };
 
 /**
  * The numeric member of a TEXT-OR-NUMBER key, or `undefined` when the schema is
@@ -937,6 +1017,21 @@ function textOrNumberValue(text: string, numeric: 'number' | 'integer'): string 
   const n = Number(text);
   if (Number.isFinite(n) && String(n) === text && (numeric === 'number' || Number.isInteger(n))) return n;
   return text;
+}
+
+/**
+ * True for a slot that takes an expression as text and stores it as the
+ * `{ dialect, source }` envelope (a job's cron expression). A form row that
+ * declares a text box over one edits the envelope's `source`.
+ */
+function isExpressionTextSlot(fieldSpec: FormFieldSpec | undefined, schema: JsonSchema | undefined): boolean {
+  if (!schema || inferWidget(fieldSpec, undefined) !== 'text' || !admitsString(schema)) return false;
+  return Boolean(
+    unionMembers(schema)?.some((arm) => {
+      const props = arm.properties as Record<string, unknown> | undefined;
+      return Boolean(props && 'dialect' in props && 'source' in props);
+    }),
+  );
 }
 
 /**
@@ -990,12 +1085,20 @@ export function resolveFieldFace({
     };
   }
 
+  if (isExpressionTextSlot(fieldSpec, schema)) {
+    const { anyOf: _anyOf, oneOf: _oneOf, ...rest } = schema as JsonSchema;
+    return { kind: 'scalar', effective: { ...rest, type: 'string' }, expressionText: true };
+  }
+
   const effective = resolveUnionBranch(schema, value) ?? schema ?? {};
   const isObjectForm = (s: JsonSchema | undefined) =>
     s?.type === 'object' && !!s.properties && typeof s.properties === 'object';
   /** The row schema of an array-of-object face, or undefined if it isn't one. */
   const objectRowSchema = (s: JsonSchema | undefined): JsonSchema | undefined => {
     if (s?.type !== 'array' || !s.items || typeof s.items !== 'object') return undefined;
+    // A list mixing names and objects has no row face for its names: editing
+    // one would spread the string into an object.
+    if (Array.isArray(value) && value.some((entry) => entry != null && typeof entry !== 'object')) return undefined;
     const itemSchema = resolveUnionBranch(
       s.items as JsonSchema,
       Array.isArray(value) && value.length ? value[0] : undefined,
@@ -1005,7 +1108,10 @@ export function resolveFieldFace({
 
   // 2. A widget hint: the registry first, then the structural fallbacks, then
   // the announced JSON editor — the order of `FieldControl`'s `if (widget)` block.
-  if (widget) {
+  // A tag shows a name only, so a list holding an object (a book page's
+  // `{ doc, label }`) takes the face its value has without the hint.
+  const holdsObject = Array.isArray(value) && value.some((entry) => entry !== null && typeof entry === 'object');
+  if (widget && !(widget === 'string-tags' && holdsObject)) {
     if (WIDGETS[widget as RegisteredWidgetKey]) {
       return { kind: 'registered', widget: widget as RegisteredWidgetKey };
     }
@@ -1050,10 +1156,10 @@ export function resolveFieldFace({
   }
   if (effectiveType === 'array') {
     const itemsSchema = (effective?.items as JsonSchema | undefined) ?? {};
+    // A text box would write such a list's object back as `[object Object]`.
     if (
-      itemsSchema.type === 'string' ||
-      itemsSchema.type === 'number' ||
-      itemsSchema.type === 'integer'
+      !holdsObject &&
+      (itemsSchema.type === 'string' || itemsSchema.type === 'number' || itemsSchema.type === 'integer')
     ) {
       return { kind: 'scalar', effective };
     }
@@ -1297,6 +1403,8 @@ export interface SchemaFormIssue {
    * by. Absent on server diagnostics and lint findings.
    */
   detail?: SchemaIssueDetail;
+  /** A CEL refusal's catalogue rows, by which `translateSchemaIssue` says it in the reader's locale. */
+  refusal?: readonly CelRefusalRow[];
 }
 
 export interface SchemaFormProps {
@@ -2001,7 +2109,7 @@ function SectionedSchemaForm({
           defaultOpen={!s.collapsed}
           className="rounded-md border border-border/40 bg-card/30"
         >
-          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 p-4 text-left">
+          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 p-4 text-start">
             <span>
               <span className="block text-sm font-semibold text-foreground/90">
                 {s.label}
@@ -2394,15 +2502,18 @@ function FieldRow({
   ) : null;
 
   // Booleans render inline (label · description · switch) on one row to
-  // save vertical space and feel like a real settings panel.
-  if (isBoolean) {
+  // save vertical space and feel like a real settings panel. A boolean drawn by
+  // a registered widget (`field-history`, a list of three) is as wide as any
+  // other control: beside it the label shrank to one character per line, so it
+  // stands under its label (objectstack#45707).
+  if (isBoolean && face.kind !== 'registered') {
     return (
       <div className="flex items-start justify-between gap-3 py-1.5" onBlur={markTouched}>
         <div className="min-w-0 flex-1">
           <Label {...labelAssociation} className="text-sm font-medium cursor-pointer">
             {label}
             {showRequiredStar && (
-              <span className="text-destructive ml-0.5" aria-hidden="true" data-required-marker="true">*</span>
+              <span className="text-destructive ms-0.5" aria-hidden="true" data-required-marker="true">*</span>
             )}
           </Label>
           {description && (
@@ -2434,7 +2545,7 @@ function FieldRow({
         >
           {label}
           {showRequiredStar && (
-            <span className="text-destructive ml-0.5" aria-hidden="true" data-required-marker="true">*</span>
+            <span className="text-destructive ms-0.5" aria-hidden="true" data-required-marker="true">*</span>
           )}
         </Label>
       </div>
@@ -2464,6 +2575,18 @@ function FieldRow({
  * maps it back to `undefined` — never written to the draft.
  */
 const ENUM_UNSET_ITEM = '__schema_form_enum_unset__';
+
+/**
+ * Whether `path` is a view's user-filter control style, wherever the form nests
+ * the view. The one enum row whose unset trigger names its schema `default`:
+ * the list applies that default (`userFilterElement`, `@object-ui/plugin-list`).
+ * A `default` alone is no proof of that: an undeclared `user` `deleteBehavior`
+ * is not `set_null`, and a view `selection` without a `type` is not `none`
+ * (objectstack#43571).
+ */
+function isUserFilterStylePath(path: string | undefined): boolean {
+  return path === 'userFilters.element' || Boolean(path?.endsWith('.userFilters.element'));
+}
 
 /** The "— None —" item: `engine.form.none`, the word the metadata-admin pickers use. */
 function EnumUnsetItem({ locale }: { locale: SupportedLocale | string }) {
@@ -2672,7 +2795,10 @@ function FieldControl({
         // through `controlNaming` (objectui#10367).
         required={required}
         schema={schema}
-        value={value}
+        // The tag input reads only an array, so a bare string stored under a
+        // list key would vanish. Shown as one tag it can be read and removed;
+        // nothing is written until the author edits.
+        value={face.widget === 'string-tags' && typeof value === 'string' && value !== '' ? [value] : value}
         onChange={onChange}
         readOnly={readOnly}
         context={widgetContext}
@@ -2749,6 +2875,11 @@ function FieldControl({
         </div>
       );
     }
+    if (isOpenRowList(schema)) {
+      return (
+        <OpenRowListEditor id={id} ariaLabelledBy={ariaLabelledBy} required={required} value={value} onChange={onChange} readOnly={readOnly} />
+      );
+    }
     return (
       <RawJsonEditor id={id} ariaLabelledBy={ariaLabelledBy} required={required} value={value} onChange={onChange} readOnly={readOnly} small />
     );
@@ -2781,7 +2912,7 @@ function FieldControl({
         disabled={readOnly}
       >
         <SelectTrigger id={id} aria-labelledby={ariaLabelledBy} aria-required={ariaRequired}>
-          <SelectValue placeholder={t('engine.form.selectEllipsis', locale)} />
+          <SelectValue placeholder={<ChoicePrompt locale={locale} />} />
         </SelectTrigger>
         <SelectContent>
           {offerUnset && <EnumUnsetItem locale={locale} />}
@@ -2790,7 +2921,7 @@ function FieldControl({
               {opt.label}
               {opt.color && (
                 <span
-                  className="ml-2 inline-block h-3 w-3 rounded"
+                  className="ms-2 inline-block h-3 w-3 rounded"
                   style={{ backgroundColor: opt.color }}
                 />
               )}
@@ -2802,7 +2933,11 @@ function FieldControl({
   }
   
   if (Array.isArray(enumValues) && enumValues.length > 0) {
-    // Fallback to schema.enum
+    // Fallback to schema.enum. The trigger of an unset key names the declared
+    // `default` only on the row where that default takes effect; it is shown,
+    // never written.
+    const defaultInEffect =
+      offerUnset && isUserFilterStylePath(idPath) && enumValues.includes(effective?.default) ? effective?.default : undefined;
     return (
       <Select
         value={value == null ? '' : String(value)}
@@ -2810,13 +2945,17 @@ function FieldControl({
         disabled={readOnly}
       >
         <SelectTrigger id={id} aria-labelledby={ariaLabelledBy} aria-required={ariaRequired}>
-          <SelectValue placeholder={t('engine.form.selectEllipsis', locale)} />
+          <SelectValue
+            placeholder={defaultInEffect == null
+              ? <ChoicePrompt locale={locale} />
+              : tFormat('engine.form.enumDefault', locale, { value: translateEnumOption(fieldName ?? '', String(defaultInEffect), locale, enumValues) })}
+          />
         </SelectTrigger>
         <SelectContent>
           {offerUnset && <EnumUnsetItem locale={locale} />}
           {enumValues.map((opt) => (
             <SelectItem key={String(opt)} value={String(opt)}>
-              {translateEnumOption(fieldName ?? '', String(opt), locale)}
+              {translateEnumOption(fieldName ?? '', String(opt), locale, enumValues)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -2888,7 +3027,13 @@ function FieldControl({
     const min = fieldSpec?.min ?? schemaNumber('minimum');
     const max = fieldSpec?.max ?? schemaNumber('maximum');
     const step = schemaNumber('multipleOf');
-    const defaultValue = schemaNumber('default');
+    // A default the box itself refuses is no value in force: a job must state
+    // `maxRetries` of 1 or more, and the shared policy's default is 0.
+    const declaredDefault = schemaNumber('default');
+    const defaultValue =
+      declaredDefault === undefined || declaredDefault < (min ?? -Infinity) || declaredDefault > (max ?? Infinity)
+        ? undefined
+        : declaredDefault;
     return (
       <Input
         id={id}
@@ -2926,9 +3071,18 @@ function FieldControl({
     // A text-or-number key shows a stored number as its digits, and writes a
     // number literal back as a number (objectstack#41949).
     const numberLiteral = face.numberLiteral;
-    const text = numberLiteral && typeof value === 'number' ? String(value) : ((value as string | undefined) ?? '');
+    // An expression slot shows its envelope's `source`, and an edit keeps the
+    // envelope's `dialect` and `meta` (the pair `CodeWidget` reads and writes by).
+    const expressionText = face.expressionText;
+    const text = expressionText
+      ? expressionSource(value)
+      : numberLiteral && typeof value === 'number' ? String(value) : ((value as string | undefined) ?? '');
     const writeText = (next: string) =>
-      onChange(numberLiteral ? textOrNumberValue(next, numberLiteral) : next || undefined);
+      onChange(
+        expressionText
+          ? writeExpressionSource(value, next)
+          : numberLiteral ? textOrNumberValue(next, numberLiteral) : next || undefined,
+      );
     // The form row's declared `placeholder` (the spec's `FormField.placeholder`,
     // served localized) greys in behind an empty box. It is never a value:
     // nothing is written until the author types (objectstack#41697).
@@ -3074,16 +3228,30 @@ function summariseComposite(obj: Record<string, unknown>, specs: FormFieldSpec[]
  * is legal there and the key's presence is read (a view's `pagination: {}` is
  * the pager at its default size, `selection: {}` the default selection), so
  * such a composite keeps `{}`.
+ *
+ * `rows` are the sub-rows the layout declares. Where one of them says
+ * `required: true` and is blank, the composite is no value either once nothing
+ * but switches in their default position is left in it: a switch turned on and
+ * off again writes `false`, never unset, so a job's `retryPolicy` was left as
+ * `{ jitter: false }`, which the save refuses and no control could take back
+ * (objectstack#44830). ⚠️ Switches only: a number or a text equal to its
+ * default may be half typed.
  */
 export function compositeWith(
   obj: Record<string, unknown>,
   key: string,
   v: unknown,
   schema: JsonSchema | undefined,
+  rows: readonly FormFieldSpec[] = [],
 ): Record<string, unknown> | undefined {
   const next: Record<string, unknown> = { ...obj, [key]: v };
   if (v === undefined || v === '') delete next[key];
   if (Object.keys(next).length === 0 && emptyObjectRefused(schema)) return undefined;
+  if (rows.some((row) => row.required === true && isUnsetFieldValue(next[row.field]))) {
+    const props = (schema?.properties ?? {}) as Record<string, JsonSchema | undefined>;
+    const atRest = (k: string) => typeof next[k] === 'boolean' && next[k] === props[k]?.default;
+    if (Object.keys(next).every(atRest)) return undefined;
+  }
   return next;
 }
 
@@ -3168,6 +3336,8 @@ function CompositeField({
     ? (value as Record<string, unknown>)
     : {};
   const specs = fields.map(normaliseField);
+  const valueSchema = compositeSchema(schema, obj);
+  const layoutArm = isActionLayoutArm(idPath);
 
   // A sub-row's `visibleWhen` reads THIS composite's value as `data`, as a
   // repeater row's reads its row (objectstack#41535: an agent's older
@@ -3175,7 +3345,7 @@ function CompositeField({
   // is the top level's ({@link rowGate}): a row holding a value is never
   // hidden.
   const rows = specs.map((spec) => {
-    const subSchema = pickSubSchema(schema, 'composite', spec.field);
+    const subSchema = pickSubSchema(valueSchema, 'composite', spec.field);
     const gate = rowGate(readVisibility(spec), obj, hostScope, obj[spec.field], subSchema);
     if (gate === 'hidden') return null;
     return (
@@ -3192,7 +3362,12 @@ function CompositeField({
         widgetContext={widgetContext}
         formData={obj}
         inactiveRetained={gate === 'retained'}
-        onChange={(v) => onChange(compositeWith(obj, spec.field, v, schema))}
+        onChange={(v) => {
+          // An emptied list whose schema has a default goes back to it, as an
+          // emptied number box does (a connector's retried status codes).
+          const byDefault = Array.isArray(v) && v.length === 0 && !spec.required && Array.isArray(subSchema.default) && subSchema.default.length > 0;
+          onChange(actionLayoutAtRest(idPath, compositeWith(obj, spec.field, byDefault ? undefined : v, valueSchema, specs)));
+        }}
       />
     );
   });
@@ -3227,6 +3402,9 @@ function CompositeField({
 
   return (
     <div className="rounded-md border border-border/50 bg-muted/20 p-3 space-y-3" role="group" aria-labelledby={ariaLabelledBy}>
+      {layoutArm && (
+        <ActionLayoutArmNotice arm={obj} locale={locale} readOnly={readOnly} onReset={() => onChange(undefined)} />
+      )}
       {rows}
     </div>
   );
@@ -3309,7 +3487,11 @@ function RepeaterField({
       ? specs
           .filter((s) => !unionRows || s.field in rowProps)
           .map((s) => (unionRows && s.required === undefined && rowRequires(s.field) ? { ...s, required: true } : s))
-      : derivePropertyNames(rowItems).map((f) => (rowRequires(f) ? { field: f, required: true } : { field: f }));
+      : derivePropertyNames(rowItems).map((f) => ({
+          field: f,
+          ...(rowRequires(f) ? { required: true } : {}),
+          ...(isNameListColumn(rowProps[f] ?? {}, row?.[f]) ? { widget: 'string-tags' } : {}),
+        }));
     // The discriminator decides every other input the row shows, so it is
     // drawn first rather than after the members' shared inputs.
     const own = disc
@@ -3371,6 +3553,13 @@ function RepeaterField({
     });
     onChange(next);
   };
+  /**
+   * What an edit of one card row writes. An optional name list the form declares
+   * leaves the row when it empties, as an emptied text box does: a book group's
+   * `pages: []` still replaces the group's name pattern, and lists nothing.
+   */
+  const written = (s: FormFieldSpec, sub: JsonSchema, v: unknown) =>
+    fieldsDeclared && !s.required && Array.isArray(v) && v.length === 0 && isNameListColumn(sub, v) ? undefined : v;
   const remove = (i: number) => onChange(rows.filter((_, idx) => idx !== i));
   const add = () => {
     const blank: Record<string, unknown> = {};
@@ -3442,7 +3631,7 @@ function RepeaterField({
         })}
         {!readOnly && (
           <Button type="button" variant="outline" size="sm" onClick={addScalar}>
-            <Plus className="h-3.5 w-3.5 mr-1" /> {t('engine.form.addItem', locale)}
+            <Plus className="h-3.5 w-3.5 me-1" /> {t('engine.form.addItem', locale)}
           </Button>
         )}
       </div>
@@ -3475,7 +3664,7 @@ function RepeaterField({
                     key={s.field}
                     id={columnHeaderId(s.field)}
                     scope="col"
-                    className="px-2 py-1.5 text-left text-xs font-medium"
+                    className="px-2 py-1.5 text-start text-xs font-medium"
                   >
                     {s.label || prettify(s.field)}
                     {/* Visual-only (objectui#10367): every cell below is NAMED
@@ -3483,7 +3672,7 @@ function RepeaterField({
                         here was read as part of each cell's name. The cells
                         carry the requirement as `aria-required` instead. */}
                     {s.required && (
-                      <span className="text-destructive ml-0.5" aria-hidden="true" data-required-marker="true">*</span>
+                      <span className="text-destructive ms-0.5" aria-hidden="true" data-required-marker="true">*</span>
                     )}
                   </th>
                 ))}
@@ -3536,7 +3725,7 @@ function RepeaterField({
                     );
                   })}
                   {!readOnly && (
-                    <td className="p-1.5 text-right">
+                    <td className="p-1.5 text-end">
                       <Button type="button" variant="ghost" size="sm" onClick={() => remove(idx)}
                         className="h-7 w-7 p-0" aria-label={t('engine.form.remove', locale)}>
                         <Trash2 className="h-3.5 w-3.5" />
@@ -3551,7 +3740,7 @@ function RepeaterField({
         </div>
         {!readOnly && (
           <Button type="button" variant="outline" size="sm" onClick={add}>
-            <Plus className="h-3.5 w-3.5 mr-1" /> {t('engine.form.add', locale)}
+            <Plus className="h-3.5 w-3.5 me-1" /> {t('engine.form.add', locale)}
           </Button>
         )}
       </div>
@@ -3582,9 +3771,9 @@ function RepeaterField({
               <button
                 type="button"
                 onClick={() => setOpenIdx(isOpen ? null : idx)}
-                className="flex items-center gap-1.5 text-sm font-medium text-left flex-1 min-w-0"
+                className="flex items-center gap-1.5 text-sm font-medium text-start flex-1 min-w-0"
               >
-                {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />}
                 <span className="truncate">#{idx + 1}{summary != null ? ` — ${String(summary)}` : ''}</span>
               </button>
               {!readOnly && (
@@ -3610,7 +3799,7 @@ function RepeaterField({
                     widgetContext={widgetContext}
                     formData={row}
                     inactiveRetained={retained}
-                    onChange={(v) => update(idx, { [s.field]: v })}
+                    onChange={(v) => update(idx, { [s.field]: written(s, sub, v) })}
                   />
                 ))}
               </div>
@@ -3621,7 +3810,7 @@ function RepeaterField({
       })}
       {!readOnly && (
         <Button type="button" variant="outline" size="sm" onClick={add}>
-          <Plus className="h-3.5 w-3.5 mr-1" /> {t('engine.form.addItem', locale)}
+          <Plus className="h-3.5 w-3.5 me-1" /> {t('engine.form.addItem', locale)}
         </Button>
       )}
     </div>
@@ -3943,9 +4132,9 @@ function RecordField({
               <button
                 type="button"
                 onClick={() => setOpenKey(isOpen ? null : key)}
-                className="flex items-center gap-1.5 text-sm font-medium text-left flex-1 min-w-0"
+                className="flex items-center gap-1.5 text-sm font-medium text-start flex-1 min-w-0"
               >
-                {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />}
                 <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-muted/60">{key}</span>
                 {summary != null && <span className="truncate text-muted-foreground">— {String(summary)}</span>}
               </button>
@@ -4024,7 +4213,7 @@ function RecordField({
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addItem(); } }}
           />
           <Button type="button" variant="outline" size="sm" onClick={addItem}>
-            <Plus className="h-3.5 w-3.5 mr-1" /> {t('engine.form.add', locale)}
+            <Plus className="h-3.5 w-3.5 me-1" /> {t('engine.form.add', locale)}
           </Button>
           {keyError && <span className="text-xs text-destructive">{keyError}</span>}
         </div>

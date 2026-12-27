@@ -9,9 +9,18 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The source reaches a dynamic import of it: its first load is paid at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), message: vi.fn(), dismiss: vi.fn() },
+  Toaster: () => null,
+}));
+
+import { toast } from 'sonner';
+import { raiseDraftAdvisory } from './__tests__/draftAdvisory-43060';
 import { t } from '../metadata-admin/i18n';
 import { PackageOwdOverviewPanel } from './PackageOwdOverviewPanel';
 import { StudioSaveHarness } from './__tests__/studioSaveHarness';
@@ -27,7 +36,7 @@ function refusal(status: number, code: string, message: string) {
 }
 
 /** A client whose save refuses with `refuse` unless the call carries `force`. */
-function renderPanel(refuse: () => Error) {
+function renderPanel(refuse: () => Error, forced: { advisory?: boolean; publish?: () => Promise<unknown> } = {}) {
   const body: Body = {
     name: 'qnine_step',
     label: 'QN Step',
@@ -39,12 +48,13 @@ function renderPanel(refuse: () => Error) {
     list: async () => [{ name: 'qnine_step', label: 'QN Step' }],
     listDrafts: async () => [],
     layered: async () => ({ effective: body, code: null }),
-    publish: async () => ({}),
+    publish: forced.publish ?? (async () => ({})),
     reset: async () => ({}),
     getDraft: async () => null,
     save: async (_type: string, name: string, saved: Body, opts: { force?: boolean }) => {
       calls.push({ name, body: saved, force: opts?.force === true });
       if (!opts?.force) throw refuse();
+      if (forced.advisory) raiseDraftAdvisory('object', name);
       return saved;
     },
   } as unknown as React.ComponentProps<typeof PackageOwdOverviewPanel>['client'];
@@ -62,7 +72,10 @@ async function pickCbpAndSave() {
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.mocked(toast.warning).mockClear();
+});
 
 describe('PackageOwdOverviewPanel — the controlled-by-parent prerequisite (objectstack#27458)', () => {
   const destructive = () => refusal(409, 'DESTRUCTIVE_CHANGE', GUARD_MESSAGE);
@@ -88,6 +101,19 @@ describe('PackageOwdOverviewPanel — the controlled-by-parent prerequisite (obj
     expect(calls[1].body.sharingModel).toBe('controlled_by_parent');
     expect((calls[1].body.fields as Record<string, Body>).project.required).toBe(true);
     await waitFor(() => expect(screen.queryByTestId('owd-cbp-prereq')).not.toBeInTheDocument());
+  });
+
+  // objectstack#43060 — the confirmed retry is a save of its own: its draft's finding waits for its publish.
+  it.each([
+    ['refused', async () => { throw refusal(422, 'INVALID_METADATA', 'The object is refused.'); }, []],
+    ['landed', async () => ({}), ['Published — the authoring check raised 1 advisory finding(s)']],
+  ])('confirmed, publish %s: a finding on the draft is never told as "Saved"', async (outcome, publish, expected) => {
+    renderPanel(destructive, { advisory: true, publish });
+    await pickCbpAndSave();
+    fireEvent.click(await screen.findByTestId('owd-cbp-prereq-confirm'));
+    if (outcome === 'refused') expect(await screen.findByText(/The object is refused\./)).toBeInTheDocument();
+    else await waitFor(() => expect(screen.queryByTestId('owd-dirty-qnine_step')).not.toBeInTheDocument());
+    expect(vi.mocked(toast.warning).mock.calls.map(([title]) => title)).toEqual(expected);
   });
 
   it('cancelling saves nothing and leaves the row unsaved, without an error', async () => {

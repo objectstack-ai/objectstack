@@ -449,12 +449,10 @@ describe('ActionRunner', () => {
       runner.setModalHandler(modalHandler);
 
       const modalSchema = { type: 'form', fields: [] };
-      const result = await runner.execute({
-        type: 'modal',
-        modal: modalSchema,
-      });
+      const action = { type: 'modal', modal: modalSchema };
+      const result = await runner.execute(action);
 
-      expect(modalHandler).toHaveBeenCalledWith(modalSchema, { ...context, os: { user: context.user } });
+      expect(modalHandler).toHaveBeenCalledWith(modalSchema, { ...context, os: { user: context.user } }, action);
       expect(result.success).toBe(true);
       expect(result.data).toEqual({ saved: true });
     });
@@ -902,7 +900,7 @@ describe('ActionRunner', () => {
         errorMessage: 'Custom error',
       });
 
-      expect(toastHandler).toHaveBeenCalledWith('Custom error', { type: 'error', duration: undefined });
+      expect(toastHandler).toHaveBeenCalledWith('Custom error', { type: 'error', duration: Infinity });
     });
 
     it('coerces a non-string result.error to its message before toasting (React #31 guard)', async () => {
@@ -920,7 +918,7 @@ describe('ActionRunner', () => {
 
       expect(toastHandler).toHaveBeenCalledWith(
         'Provide either password or generatePassword, not both',
-        { type: 'error', duration: undefined },
+        { type: 'error', duration: Infinity },
       );
     });
 
@@ -934,7 +932,7 @@ describe('ActionRunner', () => {
 
       await runner.execute({ type: 'leaky' });
 
-      expect(toastHandler).toHaveBeenCalledWith('Action failed', { type: 'error', duration: undefined });
+      expect(toastHandler).toHaveBeenCalledWith('Action failed', { type: 'error', duration: Infinity });
     });
 
     it('should suppress toast when showOnSuccess is false', async () => {

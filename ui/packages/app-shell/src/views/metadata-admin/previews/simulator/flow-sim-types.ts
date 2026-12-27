@@ -67,7 +67,11 @@ export interface SimEdge {
   type?: string;
 }
 
-export type SimStatus = 'idle' | 'running' | 'paused' | 'done' | 'error';
+/**
+ * `notStarted`: the start node's condition does not hold, so the flow would not
+ * start. The run is over and no node after the start ran (objectstack#43579).
+ */
+export type SimStatus = 'idle' | 'running' | 'paused' | 'done' | 'error' | 'notStarted';
 
 /**
  * One outgoing edge successor selection considered (kept for the debug
@@ -115,6 +119,12 @@ export interface SimState {
   traversedEdgeIds: string[];
   /** Set while `status === 'paused'` ("wait" or "screen"). */
   pausedReason?: string;
+  /**
+   * The start condition stopped this run: it does not hold (`notStarted`) or
+   * cannot be evaluated (`error`). The author may run again past it
+   * (`FlowSimulator.reset`'s `ignoreStartCondition`).
+   */
+  stoppedAtStart?: boolean;
   error?: string;
 }
 

@@ -132,7 +132,7 @@ export function ProblemsPanel({ problems, selectedKey, onSelectProblem, locale, 
                   disabled={isFlow}
                   onClick={() => onSelectProblem(p)}
                   className={cn(
-                    'flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors',
+                    'flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-start transition-colors',
                     isFlow ? 'cursor-default' : 'cursor-pointer hover:bg-accent',
                     active && 'bg-accent ring-1 ring-primary/40',
                   )}

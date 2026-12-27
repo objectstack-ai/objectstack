@@ -3,6 +3,7 @@
 // still lands here (objectstack#36102).
 import React from 'react';
 import type { InlineGridColumn } from '@objectstack/spec/data';
+import { evaluateExpressionDefault, readsOnlyOwnFields, recordFieldsRead } from '@object-ui/core';
 import { resolveFieldCurrency, currencyFractionDigits } from '../currency.js';
 import {
   declaredPickWrites,
@@ -12,7 +13,9 @@ import {
   type LookupAutofillPlan,
   type PickWrite,
 } from './lookupAutofill.js';
+import { isEmptyValue, pickMayFill, sameValue } from './pickOverwriteRule.js';
 import { fieldHelpText } from '../fieldHelpText.js';
+import { decimalSum } from './decimalSum.js';
 // Type-only: erased at build, so it adds no edge to the bundle graph. The one
 // RUNTIME edge to the widget body is the `import()` in `loadGridFieldWidget`.
 import type { GridFieldWidgetProps } from './grid-field/GridFieldWidget.js';
@@ -86,9 +89,12 @@ import type { GridFieldWidgetProps } from './grid-field/GridFieldWidget.js';
  *    (`deriveColumns` sets it beyond the default-visible budget). Required
  *    columns are never default-hidden.
  *  - `computed` + `expr` — a read-only column recomputed live from sibling
- *    cells by this file's own safe arithmetic evaluator (`+ - * / %`,
- *    parentheses, numeric literals, `record.qty` or bare `qty`), and written
- *    back into the row so it persists and any running total reflects it.
+ *    cells, and written back into the row so it persists and any running total
+ *    reflects it. Arithmetic (`+ - * / %`, parentheses, numeric literals,
+ *    `record.qty` or bare `qty`) by this file's own safe evaluator; any other
+ *    expression over the line's own fields by the engine the server stores it
+ *    with. One that reads more than the line waits for the save
+ *    ({@link AWAITS_SAVE}).
  *  - `scale` — decimal places for a computed `number` result. ⛔ Not read on
  *    a `currency` column (objectui#10783): the resolved currency's CLDR
  *    fraction digits decide both the stored and the shown width
@@ -105,6 +111,24 @@ import type { GridFieldWidgetProps } from './grid-field/GridFieldWidget.js';
 export type GridColumn = InlineGridColumn;
 
 type Row = Record<string, any>;
+
+/**
+ * What the save does with the child fields of a line, answered by the host that
+ * knows who edits. It leaves out a field the person may not write, so a value
+ * the grid puts there, and an amount in the total, is one the line does not get
+ * (objectstack#45309). Asked by field NAME: a pick and a copy also write fields
+ * that have no column.
+ */
+export interface LineFieldAccess {
+  /** May this person write the field: on a `'new'` line the right to create, on a `'stored'` one the right to edit. */
+  mayWrite(fieldName: string, line: 'new' | 'stored'): boolean;
+  /** Does the server work the field out itself on every write, whoever saves? */
+  serverComputes(fieldName: string): boolean;
+}
+
+/** Does `line` hold after the save what the grid works out or copies into the field? */
+const lineGets = (access: LineFieldAccess | undefined, fieldName: string, line: 'new' | 'stored'): boolean =>
+  !access || access.mayWrite(fieldName, line) || access.serverComputes(fieldName);
 
 // ── Safe arithmetic evaluator for computed columns ──────────────────────────
 // A tiny recursive-descent parser over `+ - * / %`, parentheses, numeric
@@ -138,10 +162,12 @@ function tokenize(s: string): Tok[] | null {
   return toks;
 }
 
+/** The cell an identifier names: `quantity` for `record.quantity` / `quantity`. */
+const cellOfRef = (id: string): string => (id.startsWith('record.') ? id.slice('record.'.length) : id);
+
 /** Resolve an identifier (`record.quantity` / `quantity`) to a numeric cell. */
 function resolveRef(id: string, row: Row): number | null {
-  const field = id.startsWith('record.') ? id.slice('record.'.length) : id;
-  const raw = row?.[field];
+  const raw = row?.[cellOfRef(id)];
   if (raw === null || raw === undefined || raw === '') return null;
   const n = Number(raw);
   return Number.isFinite(n) ? n : null;
@@ -149,10 +175,31 @@ function resolveRef(id: string, row: Row): number | null {
 
 /** Evaluate an arithmetic `expr` against `row`. null when blank/unparseable. */
 export function evalArith(expr: string, row: Row): number | null {
+  return runArith(expr, (id) => resolveRef(id, row)).value;
+}
+
+/**
+ * Can a line work `expr` out from its own cells: arithmetic
+ * ({@link evalArith}'s) over cells of the row? `false` for a function call, a
+ * comparison or a field of a referenced record. A blank cell is not asked here: it is the row's state, not the
+ * expression's.
+ */
+export function isRowArithmetic(expr: string): boolean {
+  let ownCells = true;
+  const { parsed } = runArith(expr, (id) => {
+    if (cellOfRef(id).includes('.')) ownCells = false;
+    return 1;
+  });
+  return parsed && ownCells;
+}
+
+/** `parsed`: the whole of `expr` is arithmetic. `value`: its result, null when not, or when a referenced cell is blank. */
+function runArith(expr: string, refOf: (id: string) => number | null): { parsed: boolean; value: number | null } {
   const toks = tokenize(expr);
-  if (!toks || toks.length === 0) return null;
+  if (!toks || toks.length === 0) return { parsed: false, value: null };
   let pos = 0;
   let bad = false;
+  let blank = false;
   const peek = () => toks[pos];
   const next = () => toks[pos++];
 
@@ -162,7 +209,7 @@ export function evalArith(expr: string, row: Row): number | null {
     if (tk.t === 'op' && tk.v === '-') { next(); return -factor(); }
     if (tk.t === 'op' && tk.v === '+') { next(); return factor(); }
     if (tk.t === 'num') { next(); return Number(tk.v); }
-    if (tk.t === 'id') { next(); const v = resolveRef(tk.v, row); if (v === null) { bad = true; return NaN; } return v; }
+    if (tk.t === 'id') { next(); const v = refOf(tk.v); if (v === null) { blank = true; return NaN; } return v; }
     if (tk.t === 'lp') {
       next();
       const v = expression();
@@ -191,15 +238,10 @@ export function evalArith(expr: string, row: Row): number | null {
     return v;
   }
   const result = expression();
-  if (bad || pos !== toks.length || !Number.isFinite(result)) return null;
-  return result;
+  const parsed = !bad && pos === toks.length;
+  return { parsed, value: parsed && !blank && Number.isFinite(result) ? result : null };
 }
 
-/**
- * Recompute every {@link GridColumn.computed} cell in `row` from its sibling
- * inputs, returning a new row. Called after each edit so computed columns and
- * the running total stay live, and so the computed value persists in the batch.
- */
 /**
  * Build the row patch for a lookup-cell selection: set the FK column to the
  * chosen record's id, and (unless the column opts out with `autofill: false`)
@@ -215,6 +257,17 @@ export function evalArith(expr: string, row: Row): number | null {
  * a declared target is taken out of the same-named copy, so one target never
  * has two writers on one pick.
  *
+ * The same-named copy follows that rule too (`pickMayFill`, objectstack#43252):
+ * it fills a cell only while the cell is empty or still holds what an earlier
+ * pick filled in, so a value the user typed or the line already stored stays.
+ * A field the picked record leaves empty takes an earlier pick's value back
+ * out, and changes no other cell. `startedOn` carries the values a line that
+ * is not saved yet started on (its fields' defaults): a cell still holding
+ * its own was written by nobody, so the copy fills it. `filled` carries what
+ * earlier picks left in the line's cells, by cell (`fillsAfterPick`); it then
+ * answers for `previous`, which knows one record and so forgets a fill the
+ * next pick left standing.
+ *
  * `currency` is the pick's cross-currency rule (`crossCurrencyRefusal`): a
  * value it refuses is left out of the patch, the same-named copy and the
  * declared pairs alike, and listed under `withheld` so the grid says why the
@@ -222,28 +275,67 @@ export function evalArith(expr: string, row: Row): number | null {
  * this pick's writes applied (`judgePickWrites`), so a code the pick copies
  * puts the amount beside it in that code. Without it every value copies as
  * before.
+ *
+ * `declared.mayWrite` answers whether this person may write the field on the
+ * line picked on ({@link LineFieldAccess}). One they may not is never filled, by the copy or by a declared pair, drawn or not: it keeps what it
+ * holds (objectstack#44719, objectstack#45309).
  */
 export function planLookupAutofill(
   columns: GridColumn[],
   col: GridColumn,
   record: any,
-  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null },
+  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null; startedOn?: Row | null; filled?: Row; mayWrite?: (fieldName: string) => boolean },
   currency?: AutofillCurrencyContext,
 ): LookupAutofillPlan {
   const writes: PickWrite[] = [];
+  const mayWrite = declared?.mayWrite ?? (() => true);
+  const filled = declared?.filled;
+  const earlierFill = (target: string, source: string) => (filled ? { [source]: filled[target] } : declared?.previous);
   const declaredTargets = new Set((declared?.pairs ?? []).map((p) => p.target));
   if (col.autofill !== false && record && typeof record === 'object') {
     for (const other of columns) {
-      if (other.name === col.name || other.computed || other.type === 'lookup') continue;
+      if (other.name === col.name || other.computed || other.type === 'lookup' || !mayWrite(other.name)) continue;
       if (declaredTargets.has(other.name)) continue;
       const v = record[other.name];
-      if (v === undefined || v === null || v === '') continue;
-      writes.push({ target: other.name, source: other.name, value: v, held: declared?.row?.[other.name] });
+      if (v === undefined) continue;
+      const held = declared?.row?.[other.name];
+      const mayFill = pickMayFill(held, other.name, earlierFill(other.name, other.name));
+      if (isEmptyValue(v)) {
+        if (mayFill && !isEmptyValue(held)) writes.push({ target: other.name, source: other.name, value: v, held });
+        continue;
+      }
+      const onItsDefault = !!declared?.startedOn && other.name in declared.startedOn && sameValue(held, declared.startedOn[other.name]);
+      if (mayFill || onItsDefault) writes.push({ target: other.name, source: other.name, value: v, held });
     }
   }
-  writes.push(...declaredPickWrites(declared?.pairs, record, declared?.row, declared?.previous));
+  for (const pair of declared?.pairs ?? []) {
+    if (!mayWrite(pair.target)) continue;
+    writes.push(...declaredPickWrites([pair], record, declared?.row, earlierFill(pair.target, pair.source)));
+  }
   const plan = judgePickWrites(writes, currency);
-  return { patch: { [col.name]: record?.value ?? record?.id ?? record?._id, ...plan.patch }, withheld: plan.withheld, ...(plan.copied ? { copied: plan.copied } : {}) };
+  return { patch: { [col.name]: pickedId(col, record), ...plan.patch }, withheld: plan.withheld, ...(plan.copied ? { copied: plan.copied } : {}) };
+}
+
+/**
+ * The cells a copy of `line` does not take from it, whether or not a column
+ * draws them. The copy is a new line, so in a field the save leaves out of a
+ * new line ({@link LineFieldAccess}) it holds what a new line holds there
+ * (`startsOn`) (objectstack#44719, objectstack#45309).
+ */
+export function cellsNotCopied(line: Row, access: LineFieldAccess | undefined, startsOn?: Row): Row {
+  return Object.fromEntries(
+    Object.keys({ ...startsOn, ...line }).filter((name) => !lineGets(access, name, 'new')).map((name) => [name, startsOn?.[name] ?? null]),
+  );
+}
+
+/**
+ * The id `record` is stored under in `col`: the column's `idField` when it
+ * names one, else the record's own id. A `value` key is read last, for an
+ * authored option, which has no id: on a record it is an ordinary field and
+ * must not be stored as the reference (objectstack#43251).
+ */
+function pickedId(col: GridColumn, record: any): unknown {
+  return (col.idField ? record?.[col.idField] : undefined) ?? record?.id ?? record?._id ?? record?.value;
 }
 
 /** {@link planLookupAutofill}'s writes alone. */
@@ -334,7 +426,7 @@ function storedFractionScale(
 export type ColumnCurrencies = Readonly<Record<string, string | undefined>>;
 
 /** `c`'s currency: the host's answer for it when it gave one, else {@link columnCurrency}. */
-export function currencyOfColumn(
+function currencyOfColumn(
   c: GridColumn,
   tenantCurrency: string | undefined,
   columnCurrencies: ColumnCurrencies | undefined,
@@ -344,39 +436,175 @@ export function currencyOfColumn(
     : columnCurrency(tenantCurrency);
 }
 
+/** The child field definitions behind a grid's columns, by column name (`columnFields`). */
+type ColumnFields = Readonly<Record<string, unknown>>;
+
 /**
+ * The currency of `c`'s amount on ONE line (objectstack#45940). The host's
+ * answer for the column wins. A column whose child field definition the host
+ * handed over is in that definition's currency read on the line, as the record
+ * form and every list read it: the code a sibling field on the line holds, or
+ * none when it holds no code or was not served to this reader. ⛔ Never the
+ * tenant's then: it would name a currency the amount is not in. Any other
+ * column is in the tenant's.
+ */
+export function currencyOfCell(
+  c: GridColumn,
+  line: Row | null | undefined,
+  tenantCurrency: string | undefined,
+  columnCurrencies: ColumnCurrencies | undefined,
+  columnFields: ColumnFields | undefined,
+): string | undefined {
+  const named = !!columnCurrencies && Object.prototype.hasOwnProperty.call(columnCurrencies, c.name);
+  const def = columnFields?.[c.name];
+  return !named && def && typeof def === 'object'
+    ? resolveFieldCurrency(def as Parameters<typeof resolveFieldCurrency>[0], tenantCurrency, line)
+    : currencyOfColumn(c, tenantCurrency, columnCurrencies);
+}
+
+/** {@link currencyOfCell} of every `currency` column on one line: what {@link computeRow} rounds that line by. */
+export function lineCurrencies(
+  columns: readonly GridColumn[],
+  line: Row,
+  tenantCurrency: string | undefined,
+  columnCurrencies: ColumnCurrencies | undefined,
+  columnFields: ColumnFields | undefined,
+): ColumnCurrencies {
+  return Object.fromEntries(
+    columns
+      .filter((c) => c.type === 'currency')
+      .map((c) => [c.name, currencyOfCell(c, line, tenantCurrency, columnCurrencies, columnFields)]),
+  );
+}
+
+/** The cells `expr` reads. */
+const cellsRead = (expr: string): readonly string[] => recordFieldsRead(expr) ?? [];
+
+/** `computed` with each column after the ones its expression reads, whatever order they are listed in. */
+function operandsFirst(computed: readonly GridColumn[]): GridColumn[] {
+  const byName = new Map(computed.map((c) => [c.name, c]));
+  const ordered = new Set<GridColumn>();
+  const visit = (c: GridColumn, readers: readonly GridColumn[]) => {
+    if (ordered.has(c) || readers.includes(c)) return;
+    for (const name of cellsRead(c.expr!)) {
+      const operand = byName.get(name);
+      if (operand) visit(operand, [...readers, c]);
+    }
+    ordered.add(c);
+  };
+  for (const c of computed) visit(c, []);
+  return [...ordered];
+}
+
+/**
+ * objectstack#45360 — the computed cells of a line whose value only the save
+ * knows, by name: the expression reads more than the line (a field of a
+ * referenced record, today, the user) and what it reads was changed here. Such
+ * a cell is blank, so a total over it is short until the save. A symbol key, as
+ * {@link UNTOUCHED_NEW_ROW} is: it travels with the line and reaches no payload.
+ */
+const AWAITS_SAVE: unique symbol = Symbol.for('@object-ui/fields.awaitsSave');
+
+const awaitsSave = (row: Row): readonly string[] => (row as { [AWAITS_SAVE]?: readonly string[] })[AWAITS_SAVE] ?? [];
+
+/** Does a line that counts in the total of `field` hold no amount there before the save? */
+export function totalAwaitsSave(rows: Row[], field: string): boolean {
+  return Array.isArray(rows) && rows.some((r) => !!r && awaitsSave(r).includes(field) && !holdsNoInput(r));
+}
+
+/** The line as the server reads it: a blank cell is `null`, and a number typed as text is a number. */
+function asStored(row: Row, columns: readonly GridColumn[]): Row {
+  const numeric = new Set(columns.filter((c) => c.type === 'number' || c.type === 'currency').map((c) => c.name));
+  return Object.fromEntries(Object.entries(row).map(([name, value]) => {
+    if (value === '') return [name, null];
+    return [name, typeof value === 'string' && numeric.has(name) && Number.isFinite(Number(value)) ? Number(value) : value];
+  }));
+}
+
+/** `c`'s value on `row`, `null` where the server stores none; `undefined` when the line alone does not decide it. */
+function workedOutCell(c: GridColumn, row: Row, columns: readonly GridColumn[]): unknown {
+  const expr = c.expr!;
+  if (isRowArithmetic(expr)) return evalArith(expr, row);
+  if (!readsOnlyOwnFields(expr)) return undefined;
+  const answer = evaluateExpressionDefault({ dialect: 'cel', source: expr }, { fieldType: c.type, record: asStored(row, columns) });
+  return answer.status === 'value' ? answer.value : null;
+}
+
+/**
+ * Recompute every {@link GridColumn.computed} cell in `row` from its sibling
+ * inputs, returning a new row. Called after each edit so computed columns and
+ * the running total stay live, and so the computed value persists in the batch.
+ * `columns` need not be drawn: an amount behind the column chooser or left out
+ * of the grid is worked out the same (objectstack#45096).
+ *
+ * A computed cell whose value the save leaves out ({@link LineFieldAccess})
+ * stays as it is, so the line, and every total over it, reads what is stored
+ * (objectstack#45309).
+ *
+ * A cell the line alone does not decide keeps its value while the cells it
+ * reads hold what they held in `before`, the line as it was; once one changed,
+ * or on a line with no `before`, it is blank and {@link AWAITS_SAVE}.
+ *
  * @param tenantCurrency the tenant's default currency (`useLocalization()`),
  *   the resolver's last step for a `currency` column — see
  *   {@link storedFractionScale}.
  */
-export function computeRow(columns: GridColumn[], row: Row, tenantCurrency?: string, columnCurrencies?: ColumnCurrencies): Row {
-  const computedCols = columns.filter((c) => c.computed && c.expr);
+export function computeRow(
+  columns: GridColumn[],
+  row: Row,
+  tenantCurrency?: string,
+  columnCurrencies?: ColumnCurrencies,
+  access?: LineFieldAccess,
+  before?: Row,
+): Row {
+  const line = isStoredLine(row) ? 'stored' : 'new';
+  const computedCols = columns.filter((c) => c.computed && c.expr && lineGets(access, c.name, line));
   if (computedCols.length === 0) return row;
-  const next = { ...row };
-  for (const c of computedCols) {
-    const v = evalArith(c.expr!, next);
-    if (v === null) { next[c.name] = null; continue; }
+  const next: Row = { ...row };
+  const awaits = new Set(awaitsSave(row));
+  for (const c of operandsFirst(computedCols)) {
+    const reads = cellsRead(c.expr!);
+    const v = workedOutCell(c, next, columns);
+    if (v === undefined && before && reads.every((name) => sameValue(before[name] ?? null, next[name] ?? null))) continue;
+    if (v === undefined || (v === null && reads.some((name) => awaits.has(name)))) awaits.add(c.name);
+    else awaits.delete(c.name);
     const scale = storedFractionScale(c, tenantCurrency, columnCurrencies);
-    next[c.name] = scale != null ? Number(v.toFixed(scale)) : v;
+    next[c.name] = typeof v === 'number' && scale != null ? Number(v.toFixed(scale)) : v ?? null;
   }
+  if (awaits.size > 0 || awaitsSave(row).length > 0) Object.assign(next, { [AWAITS_SAVE]: [...awaits] });
   return next;
 }
 
 /**
- * Sum a numeric column across rows (ignoring blanks/NaN).
+ * Sum a numeric column across rows (ignoring blanks/NaN), exactly
+ * ({@link decimalSum}).
  *
- * A line still marked {@link UNTOUCHED_NEW_ROW} (started on its defaults,
- * never edited) is skipped: every host that sets the mark skips that line at
- * save, so counting its default amount would make the footer total disagree
- * with what is written (objectstack#41424).
+ * A line {@link holdsNoInput} is skipped: every host skips that line at save,
+ * so counting an amount it holds by default would make the footer total
+ * disagree with what is written (objectstack#41424, objectstack#44589).
  */
 export function sumColumn(rows: Row[], field: string): number {
   if (!Array.isArray(rows)) return 0;
-  return rows.reduce((acc, r) => {
-    if (isUntouchedNewRow(r)) return acc;
-    const v = Number(r?.[field]);
-    return acc + (Number.isFinite(v) ? v : 0);
-  }, 0);
+  return decimalSum(rows.filter((r) => !holdsNoInput(r)).map((r) => Number(r?.[field])));
+}
+
+/**
+ * {@link sumColumn} for each currency the counted amounts are in, in the order
+ * the lines bring them (objectstack#45940): amounts in two currencies have no
+ * sum. A line with no amount brings no currency.
+ */
+export function sumColumnByCurrency(
+  rows: Row[],
+  field: string,
+  currencyOf: (line: Row) => string | undefined,
+): Map<string | undefined, number> {
+  const lines = new Map<string | undefined, Row[]>();
+  for (const line of Array.isArray(rows) ? rows : []) {
+    if (holdsNoInput(line) || line[field] == null || line[field] === '') continue;
+    const currency = currencyOf(line);
+    lines.set(currency, [...(lines.get(currency) ?? []), line]);
+  }
+  return new Map([...lines].map(([currency, counted]) => [currency, sumColumn(counted, field)]));
 }
 
 /**
@@ -420,6 +648,58 @@ export const UNTOUCHED_NEW_ROW: unique symbol = Symbol.for('@object-ui/fields.un
 /** True for a line `Add` started on its defaults and nobody has edited ({@link UNTOUCHED_NEW_ROW}). */
 export function isUntouchedNewRow(row: unknown): boolean {
   return row != null && typeof row === 'object' && (row as Record<symbol, unknown>)[UNTOUCHED_NEW_ROW] === true;
+}
+
+/**
+ * objectstack#44589 — the cells of a new line whose value the HOST worked out
+ * (a computed default), name → that value. A pick reads such a cell as empty
+ * while it still holds that value, so it fills over it; a cell the pick fills
+ * leaves the map. A symbol key, as {@link UNTOUCHED_NEW_ROW} is: it travels with
+ * the line and reaches no write payload.
+ */
+export const HOST_FILLED_CELLS: unique symbol = Symbol.for('@object-ui/fields.hostFilledCells');
+
+const ROW_ID_KEYS: ReadonlySet<string> = new Set(['id', '_id', 'recordId']);
+
+const isStoredLine = (row: object): boolean =>
+  Object.entries(row).some(([name, value]) => ROW_ID_KEYS.has(name) && value != null && value !== '');
+
+/**
+ * The {@link HOST_FILLED_CELLS} of a line that still hold the value the host
+ * gave them. None on a stored line (one with an id): its values are the
+ * record's, whoever filled them first.
+ */
+export function hostFilledCells(row: unknown): Record<string, unknown> {
+  const cells = row != null && typeof row === 'object' && !isStoredLine(row) ? (row as Record<symbol, unknown>)[HOST_FILLED_CELLS] : undefined;
+  if (!cells || typeof cells !== 'object') return {};
+  return Object.fromEntries(Object.entries(cells).filter(([name, value]) => sameValue((row as Row)[name], value)));
+}
+
+/**
+ * objectstack#44589 — the names of a line's computed columns, noted by a host
+ * that fills cells. Such a column is worked out from the others, so what it
+ * holds is never input: over form-filled cells alone it would make a line
+ * nobody wrote count as written. A symbol key, as {@link HOST_FILLED_CELLS} is.
+ */
+export const COMPUTED_CELLS: unique symbol = Symbol.for('@object-ui/fields.computedCells');
+
+/**
+ * Does this line hold nothing a person gave it? The ONE answer the save (which
+ * writes no such line) and every total over the lines read. True for a line
+ * still on its defaults ({@link isUntouchedNewRow}), and for one whose every
+ * cell is blank, once the ids, the parent reference (`relationshipField`), the
+ * host-filled cells ({@link hostFilledCells}) and the noted computed columns
+ * ({@link COMPUTED_CELLS}) are set aside. A stored line sets no cell aside.
+ */
+export function holdsNoInput(row: unknown, relationshipField?: string): boolean {
+  if (row == null || typeof row !== 'object' || isUntouchedNewRow(row)) return true;
+  const hostFilled = hostFilledCells(row);
+  const computed = isStoredLine(row) ? [] : (row as { [COMPUTED_CELLS]?: readonly string[] })[COMPUTED_CELLS] ?? [];
+  return Object.entries(row).every(
+    ([name, value]) =>
+      name === relationshipField || ROW_ID_KEYS.has(name) || name in hostFilled || computed.includes(name) ||
+      value === null || value === undefined || value === '',
+  );
 }
 
 type GridFieldWidgetModule = typeof import('./grid-field/GridFieldWidget.js');

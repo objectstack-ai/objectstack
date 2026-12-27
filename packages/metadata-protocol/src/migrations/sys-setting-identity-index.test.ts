@@ -638,8 +638,8 @@ describe('sys_setting row-identity uniqueness (#8629)', () => {
             // [#41873] The cause it names is the one that can be true where
             // this arm is reached: no functional key part on this server. It no
             // longer tells a MySQL 8.0.13+ operator that MySQL cannot do it.
-            expect(message).toContain('MySQL before 8.0.13 and MariaDB have none');
-            expect(message).toContain('MySQL 8.0.13 and later build it');
+            expect(message).toContain('MySQL has them since 8.0.13, MariaDB since 10.3');
+            expect(message).toContain('Upgrade to MySQL 8.0.13+ or MariaDB 10.3+');
             expect(message).not.toContain('there is no in-dialect fix');
         });
 

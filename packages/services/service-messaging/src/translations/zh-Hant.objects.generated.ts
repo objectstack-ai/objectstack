@@ -28,11 +28,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       notification_id: {
         label: "通知事件",
-        help: "本訊息所投遞的通知。將訊息標記為已讀時,已讀狀態記錄在該通知上。"
+        help: "本訊息所傳送的通知。將訊息標記為已讀時,已讀狀態記錄在該通知上。"
       },
       delivery_id: {
         label: "傳送紀錄",
-        help: "本訊息的投遞記錄。站內訊息不填寫此項。"
+        help: "本訊息的傳送記錄。站內訊息不填寫此項。"
       },
       actor_id: {
         label: "觸發人",
@@ -63,7 +63,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       keyed_text: {
         label: "文字鍵",
-        help: "投遞時渲染標題與內文所用的目錄鍵與參數。讀取時依讀者的語言以它們重新渲染標題與內文;通知未帶鍵時為空,此時依儲存原樣傳回標題與內文。"
+        help: "傳送時渲染標題與內文所用的目錄鍵與參數。讀取時依讀者的語言以它們重新渲染標題與內文;通知未帶鍵時為空,此時依儲存原樣傳回標題與內文。"
       }
     },
     _views: {
@@ -90,7 +90,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       delivery_id: {
         label: "傳送紀錄",
-        help: "本回執所屬的投遞記錄。目前不填寫。"
+        help: "本回執所屬的傳送記錄。目前不填寫。"
       },
       user_id: {
         label: "收件使用者"
@@ -131,7 +131,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       notification_id: {
         label: "通知事件",
-        help: "本投遞所發送的通知。"
+        help: "此傳送所送出的通知。"
       },
       recipient_id: {
         label: "收件者",
@@ -140,6 +140,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       recipient_user_id: {
         label: "收件使用者",
         help: "此傳送的對象使用者。收件者是沒有對應使用者的電子郵件地址或電話號碼時為空。"
+      },
+      recipient_address: {
+        label: "收件地址",
+        help: "此傳送寄往的電子郵件地址或電話號碼。收件者是使用者時為空（讀取時計算）。"
       },
       channel: {
         label: "通道"
@@ -174,7 +178,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "認領節點",
-        help: "in_flight 期間的節點 ID"
+        help: "「傳送中」期間的節點 ID"
       },
       claimed_at: {
         label: "認領時間（毫秒）"
@@ -187,6 +191,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "錯誤"
+      },
+      record_change_chain: {
+        label: "記錄變更鏈",
+        help: "有多少次由記錄變更觸發的流程執行一路引出了這次傳送，以及其中最近的幾個流程。沒有這類執行時為空。"
       },
       created_at: {
         label: "建立時間"
@@ -359,7 +367,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       event: {
         label: "事件",
-        help: "這次投遞由哪種記錄變更觸發。旁邊的「標籤」欄是接收系統看到的同一事件原值。流程發出的呼叫此處為空。",
+        help: "這次傳送由哪種記錄變更觸發。旁邊的「標籤」欄是接收系統看到的同一事件原值。流程發出的呼叫此處為空。",
         options: {
           "data.record.created": "記錄建立",
           "data.record.updated": "記錄更新",
@@ -397,7 +405,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "狀態",
-        help: "此次投遞的目前狀態。「等待傳送」也包括失敗後等待重試；「已放棄」表示不會再嘗試，原因見錯誤訊息。",
+        help: "此次傳送的目前狀態。「等待傳送」也包括失敗後等待重試；「已放棄」表示不會再嘗試，原因見錯誤訊息。",
         options: {
           pending: "等待傳送",
           in_flight: "傳送中",
@@ -431,6 +439,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "錯誤",
         help: "此列為何不是已送達的呼叫：最後一次傳輸錯誤，或——在嘗試次數為 0 的列上——此傳送為何始終無法備妥。"
+      },
+      record_change_chain: {
+        label: "記錄變更鏈",
+        help: "有多少次由記錄變更觸發的流程執行一路引出了這次傳送，以及其中最近的幾個流程。沒有這類執行時為空。"
       },
       created_at: {
         label: "建立時間"

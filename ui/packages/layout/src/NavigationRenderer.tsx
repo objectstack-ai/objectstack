@@ -558,10 +558,13 @@ export interface NavigationRendererProps {
    * Optional template-variable context for resolving `recordId` on
    * `object`-type nav items that target a specific record. The shell
    * passes the signed-in user id / active org id; authors write
-   * `{current_user_id}` / `{current_org_id}` in `recordId`.
+   * `{current_user_id}` / `{current_org_id}` in `recordId`. An entry that
+   * declares a `dataSource` writes `{data}` for the value it binds, which the
+   * host hands over as `entryData` (objectstack#41604).
    *
    * When omitted (or a referenced variable is missing), affected items
-   * fall back to opening the list view so the link is still functional.
+   * fall back to opening the list view so the link is still functional. An
+   * entry whose `{data}` has no value has no address at all, never the list.
    *
    * `currentUserId` also scopes the groups' remembered open state: a user's
    * own expand/collapse of a group is kept in the browser per user, per app
@@ -780,7 +783,7 @@ function inheritedNavItemLabel(
 }
 
 // ---------------------------------------------------------------------------
-// Default evaluators (always-visible, always-permitted)
+// Default evaluators — the one definition; a wrapper passes `undefined` through
 // ---------------------------------------------------------------------------
 
 const defaultVisibility: VisibilityEvaluator = (expr, entry) => {
@@ -801,7 +804,7 @@ const defaultCapability: CapabilityChecker = () => true;
 
 /** Guard callbacks for {@link hasVisibleNavigationItems}. */
 export interface NavigationVisibilityOptions {
-  /** Evaluator for item `visible` expressions. Defaults to always-visible. */
+  /** Evaluator for item `visible` expressions. The default hides a literal `false` and an entry with an API `dataSource`. */
   evaluateVisibility?: VisibilityEvaluator;
   /** Checker for item `requiredPermissions`. Defaults to always-permitted. */
   checkPermission?: PermissionChecker;
@@ -995,9 +998,43 @@ export interface NavTemplateContext {
    * are treated as "no scope" and dropped from the resolved URL.
    */
   contextValues?: Record<string, string | null | undefined>;
+  /**
+   * The value an entry's OWN API `dataSource` binds, which its `recordId`
+   * reads as `{data}` (objectstack#41604). The read is the host's job, as it is
+   * for the entry's `visible`; `undefined` while it has not answered, after it
+   * failed, and for an entry that declares no binding.
+   */
+  entryData?: (item: NavigationItem) => unknown;
 }
 
 const TEMPLATE_VAR_RE = /\{(current_user_id|current_org_id|[a-z][a-z0-9_]*)\}/g;
+
+/** Does an `object` entry name its record by the value its own `dataSource` binds? */
+export function navRecordIdReadsData(item: NavigationItem): boolean {
+  if (item.type !== 'object' || !isElementApiDataSourceShape(item.dataSource)) return false;
+  return typeof item.recordId === 'string' && item.recordId.includes('{data}');
+}
+
+/**
+ * A bound value as a record id: a non-empty string, or a finite number as its
+ * text. Anything else (`null`, a list, a whole record) names no record.
+ */
+export function navRecordIdFromData(value: unknown): string | null {
+  if (typeof value === 'string') return value.trim() === '' ? null : value;
+  return typeof value === 'number' && Number.isFinite(value) ? String(value) : null;
+}
+
+/**
+ * An `object` entry's `recordId` with its template variables substituted, or
+ * `null` when one has no value. `{data}` is the entry's own bound value where
+ * the entry declares a `dataSource`; on any other entry it stays a context
+ * selector's id, as every other `{name}` is.
+ */
+function resolveNavRecordId(item: NavigationItem, raw: string, ctx: NavTemplateContext | undefined): string | null {
+  if (!navRecordIdReadsData(item)) return applyNavTemplate(raw, ctx);
+  const data = navRecordIdFromData(ctx?.entryData?.(item));
+  return data === null ? null : applyNavTemplate(raw, { ...ctx, contextValues: { ...ctx?.contextValues, data } });
+}
 
 function applyNavTemplate(
   raw: string,
@@ -1146,12 +1183,17 @@ export function resolveHref(
       // (`recordId: '{current_user_id}'`).
       const rawRecordId = (item as any).recordId as string | undefined;
       if (rawRecordId) {
-        const resolved = applyNavTemplate(rawRecordId, templateContext);
+        const resolved = resolveNavRecordId(item, rawRecordId, templateContext);
         if (resolved) {
           const recordHref = `${objectPath}/record/${encodeURIComponent(resolved)}`;
           const mode = (item as any).recordMode as 'view' | 'edit' | undefined;
           return { href: mode === 'edit' ? `${recordHref}/edit` : recordHref, external: false };
         }
+        // objectstack#41604 — a record its own read has not named (pending,
+        // refused, or none selected) is no address: the entry stands for that
+        // one record, so its object's list would be the wrong page to open and
+        // the wrong page to mark.
+        if (navRecordIdReadsData(item)) return { href: '#', external: false };
         // Template variable couldn't be resolved (e.g. logged-out
         // pre-render). Fall through to the list view so the link is
         // still well-formed rather than a dead `#`.
@@ -1369,7 +1411,7 @@ function itemMatchScore(
     // mirroring resolveHref's fallback.
     const rawRecordId = (item as any).recordId as string | undefined;
     if (rawRecordId) {
-      const resolved = applyNavTemplate(rawRecordId, ctx);
+      const resolved = resolveNavRecordId(item, rawRecordId, ctx);
       if (resolved) {
         return segs[0] === 'record' && decodeURIComponent(segs[1] ?? '') === resolved
           ? MATCH_RECORD
@@ -1934,7 +1976,7 @@ export function NavigationGroupSection({
                 variant="secondary"
                 aria-hidden="true"
                 className={cn(
-                  'ml-auto px-1.5 py-0 text-[10px] font-medium tabular-nums',
+                  'ms-auto px-1.5 py-0 text-[10px] font-medium tabular-nums',
                   HIDDEN_ICON_LABEL_NO_POINTER,
                   HIDDEN_ICON_LABEL_NOT_FOCUSABLE,
                 )}
@@ -1943,7 +1985,7 @@ export function NavigationGroupSection({
               </Badge>
             )}
             <ChevronRight
-              className={cn(open ? 'ml-auto' : 'ml-1', 'transition-transform', isMobile ? 'h-5 w-5' : 'h-4 w-4', open && 'rotate-90')}
+              className={cn(open ? 'ms-auto' : 'ms-1', 'transition-transform', isMobile ? 'h-5 w-5' : 'h-4 w-4', open && 'rotate-90')}
             />
           </CollapsibleTrigger>
         </SidebarGroupLabel>
@@ -2165,7 +2207,7 @@ function NavigationItemRow({
           <NeutralIconTile glyph={Icon} size={isMobile ? 'md' : 'sm'} className="-mx-0.5" />
           <span>{actionLabel}</span>
           {item.badge != null && (
-            <Badge variant={item.badgeVariant ?? 'default'} className="ml-auto text-[10px] px-1.5 py-0">
+            <Badge variant={item.badgeVariant ?? 'default'} className="ms-auto text-[10px] px-1.5 py-0">
               {item.badge}
             </Badge>
           )}
@@ -2227,7 +2269,7 @@ function NavigationItemRow({
       )}
       <span>{itemLabel}</span>
       {item.badge != null && (
-        <Badge variant={item.badgeVariant ?? 'default'} className="ml-auto text-[10px] px-1.5 py-0">
+        <Badge variant={item.badgeVariant ?? 'default'} className="ms-auto text-[10px] px-1.5 py-0">
           {item.badge}
         </Badge>
       )}
@@ -2503,7 +2545,7 @@ export function NavigationRenderer({
             {favoritesTitle}
             <ChevronRight
               aria-hidden="true"
-              className={cn('ml-auto h-4 w-4 transition-transform', favoritesOpen && 'rotate-90')}
+              className={cn('ms-auto h-4 w-4 transition-transform', favoritesOpen && 'rotate-90')}
             />
           </button>
         </SidebarGroupLabel>

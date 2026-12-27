@@ -22,6 +22,11 @@
  *    customization, which that read includes.
  *  - Read-only arms are the set page's: the same page with no write control
  *    and one line saying why.
+ *  - The tools every item page has (objectstack#45242), as on the set's page
+ *    (`StudioAccessItemTools.tsx`). Delete, in the ⋯ menu, removes the
+ *    published position and its pending draft: it takes effect at once, and its
+ *    question says so.
+ *  - The assistant is told which position is open.
  */
 
 import * as React from 'react';
@@ -33,18 +38,21 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DropdownMenuItem,
   Input,
   Label,
   Skeleton,
   Switch,
-  cn,
 } from '@object-ui/components';
 import { useAdapter } from '@object-ui/react';
-import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import type { DraftChange, ObjectStackAdapter } from '@object-ui/data-objectstack';
+import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useRegisterAssistantEditor } from '../../../assistant/assistantBus.js';
 import { registerUnsavedEdits } from '../../../chrome/unsavedEdits.js';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
+import { t as say, tFormat, translateMetadataType } from '../../metadata-admin/i18n.js';
 import type { DraftPin } from '../../metadata-admin/draftVersionGuard.js';
 import { definitionsDiffer, isHighPrivilege } from '../../setup/permission-sets/permissionSetsModel.js';
 import { HighPrivilegeTag } from '../../setup/permission-sets/permissionSetsUi.js';
@@ -60,6 +68,7 @@ import {
   studioAccessPositionsPath,
   studioAccessSetPath,
   type StudioAccessPositionTab,
+  type StudioAccessToolAddress,
 } from './studioAccessAddress.js';
 import { useStudioAccessCopy } from './studioAccessCopy.js';
 import {
@@ -72,15 +81,27 @@ import {
   withPositionSets,
   withPositionText,
 } from './studioAccessModel.js';
-import { discardSetDraft, readSetForDraft, saveSetDraft } from './studioAccessWrites.js';
+import { deleteAccessItem, discardSetDraft, readSetForDraft, saveSetDraft } from './studioAccessWrites.js';
+import {
+  AccessDraftLine,
+  AccessItemMenu,
+  AccessItemPager,
+  AccessToolPanel,
+  AccessToolTabLinks,
+  accessTabClass,
+  isAiDraft,
+  useAccessDraftReview,
+  useAccessToolTabs,
+} from './StudioAccessItemTools.js';
+import { StudioAccessEnvironmentTools, keepingAccessScope } from './StudioAccessEnvironmentTools.js';
 import { DraftChip, StudioAccessReadOnlyLine, type StudioAccessReadOnly } from './StudioAccessSetsSection.js';
-import type { StudioAccessItem, StudioAccessSetsData } from './useStudioAccessSets.js';
+import { useReadWithList, type StudioAccessItem, type StudioAccessSetsData } from './useStudioAccessSets.js';
 
 type Body = Record<string, unknown>;
 
 type Loaded =
   | { kind: 'loading' }
-  | { kind: 'read'; body: Body; pin: DraftPin | null; fromDraft: boolean }
+  | { kind: 'read'; body: Body; pin: DraftPin | null; fromDraft: boolean; changes?: DraftChange[] | null; removable?: boolean }
   | { kind: 'missing' }
   | { kind: 'unreadable' }
   | { kind: 'failed'; reason: string };
@@ -106,7 +127,7 @@ export function StudioAccessPositionPage({
   publishNonce = 0,
   onDraftSaved,
 }: StudioAccessPositionPageProps): React.ReactElement {
-  const { c } = useStudioAccessCopy();
+  const { c, locale } = useStudioAccessCopy();
   const client = useMetadataClient();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -118,12 +139,24 @@ export function StudioAccessPositionPage({
   const [edit, setEdit] = React.useState<Body | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
-  const [dialog, setDialog] = React.useState<'pick' | 'discard' | null>(null);
+  const [dialog, setDialog] = React.useState<'pick' | 'discard' | 'delete' | null>(null);
+  const tools = useAccessToolTabs();
+  const review = useAccessDraftReview(client, { type: 'position', name, packageId });
 
   const listed = data.positions.find((p) => p.name === name) ?? null;
   const listedKey = listed ? `${listed.draft}:${listed.published}` : 'none';
+  const base = loaded.kind === 'read' ? loaded.body : null;
+  const current = edit ?? base;
+  const dirty = !!(edit && base && definitionsDiffer(edit, base));
+  // The page takes no edit from here on, not only once the read below has started.
+  const readAgain = React.useCallback(() => {
+    setLoaded({ kind: 'loading' });
+    setReadNonce((n) => n + 1);
+  }, []);
+  const { noteRead, behind } = useReadWithList(listedKey, dirty, readAgain);
   React.useEffect(() => {
     let cancelled = false;
+    noteRead();
     setLoaded({ kind: 'loading' });
     readSetForDraft(client, name, packageId, 'position').then(
       (read) => {
@@ -136,15 +169,13 @@ export function StudioAccessPositionPage({
     return () => {
       cancelled = true;
     };
-  }, [client, name, packageId, readNonce, listedKey]);
+  }, [client, name, packageId, readNonce, noteRead]);
 
-  React.useEffect(() => {
+  // Before the browser takes its next event, so it drops no edit made over what was just read.
+  React.useLayoutEffect(() => {
     setEdit(null);
   }, [loaded]);
 
-  const base = loaded.kind === 'read' ? loaded.body : null;
-  const current = edit ?? base;
-  const dirty = !!(edit && base && definitionsDiffer(edit, base));
   const canWrite = readOnlyReason === null;
 
   React.useEffect(() => {
@@ -154,13 +185,16 @@ export function StudioAccessPositionPage({
     });
   }, [dirty, c, pathname, name]);
 
+  const openLabel = typeof current?.label === 'string' ? current.label : undefined;
+  useRegisterAssistantEditor(current ? { type: 'position', name, label: openLabel } : null);
+
   const change = React.useCallback((next: Body) => {
     setSaveError(null);
     setEdit(next);
   }, []);
 
   const listPath = studioAccessPositionsPath(packageId);
-  if (loaded.kind === 'loading' || (data.loading && !listed)) {
+  if (loaded.kind === 'loading' || behind || (data.loading && !listed)) {
     return (
       <div className="space-y-3 p-4 sm:p-6" role="status" aria-label={c('loading')} data-testid="studio-access-position-loading">
         <Skeleton className="h-6 w-48" />
@@ -199,11 +233,11 @@ export function StudioAccessPositionPage({
     setSaving(true);
     setSaveError(null);
     const outcome = await saveSetDraft(client, { name, packageId, body: edit, pin: loaded.pin, type: 'position' });
-    setSaving(false);
     if (outcome.kind === 'refused') {
+      setSaving(false);
       if (isWriteConflict(outcome.error)) {
         setSaveError(c('pos.conflict'));
-        setReadNonce((n) => n + 1);
+        readAgain();
         await data.refresh();
       } else {
         setSaveError(c('save.failed', { reason: refusalSentence(outcome.error) }));
@@ -213,7 +247,8 @@ export function StudioAccessPositionPage({
     toast.success(c('save.saved'));
     onDraftSaved?.();
     await data.refresh();
-    setReadNonce((n) => n + 1);
+    setSaving(false);
+    readAgain();
   }
 
   async function discardDraft(): Promise<string | null> {
@@ -223,10 +258,40 @@ export function StudioAccessPositionPage({
     onDraftSaved?.();
     await data.refresh();
     if (neverPublished) navigate(listPath);
-    else setReadNonce((n) => n + 1);
+    else readAgain();
     return null;
   }
 
+  async function deletePosition(): Promise<string | null> {
+    if (loaded.kind !== 'read') return null;
+    const outcome = await deleteAccessItem(client, name, packageId, 'position');
+    if (outcome.kind === 'refused') return c('pos.deleteFailed', { reason: refusalSentence(outcome.error) });
+    toast.success(c('pos.deleted', { label }));
+    // After the delete, never before: a refused delete keeps the draft. A draft that outlived its
+    // position would make it again at the next publish.
+    if (loaded.fromDraft) {
+      const dropped = await discardSetDraft(client, name, packageId, 'position');
+      if (dropped.kind === 'refused') toast.error(c('draft.discardFailed', { reason: refusalSentence(dropped.error) }));
+    }
+    onDraftSaved?.();
+    await data.refresh();
+    navigate(listPath);
+    return null;
+  }
+
+  /**
+   * The published position changed under the page. An unsaved edit goes, as the question said: the buffer
+   * is the whole body from before the rollback, and saving it would write back what was rolled back.
+   */
+  async function rolledBack() {
+    setEdit(null);
+    readAgain();
+    onDraftSaved?.();
+    await data.refresh();
+  }
+
+  const tabHref = (t: StudioAccessPositionTab | StudioAccessToolAddress) =>
+    keepingAccessScope(studioAccessPositionPath(packageId, name, t), searchParams);
   const tabLabel = (t: StudioAccessPositionTab): string => (t === 'what' ? c('pos.tabWhat') : c('pos.tabDefinition'));
 
   return (
@@ -243,6 +308,25 @@ export function StudioAccessPositionPage({
             {label}
           </h2>
           {loaded.fromDraft && <DraftChip />}
+          <div className="ms-auto flex items-center gap-1.5">
+            <AccessItemPager
+              names={orderAccessItems(data.positions).map((p) => p.name)}
+              current={name}
+              hrefOf={(to) => keepingAccessScope(studioAccessPositionPath(packageId, to), searchParams)}
+            />
+            {canWrite && loaded.removable && (
+              <AccessItemMenu>
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive"
+                  onSelect={() => setDialog('delete')}
+                  data-testid="studio-access-position-delete"
+                >
+                  <Trash2 className="me-2 h-3.5 w-3.5" />
+                  {say('engine.edit.delete', locale)}
+                </DropdownMenuItem>
+              </AccessItemMenu>
+            )}
+          </div>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
           {description}
@@ -250,23 +334,25 @@ export function StudioAccessPositionPage({
           {c('set.systemName')} <span className="font-mono">{name}</span>
         </p>
         <nav className="mt-3 flex gap-5 overflow-x-auto text-sm" data-testid="studio-access-position-tabs">
-          {STUDIO_ACCESS_POSITION_TABS.map((t) => (
-            <Link
-              key={t}
-              to={studioAccessPositionPath(packageId, name, t)}
-              aria-current={t === tab ? 'page' : undefined}
-              data-testid={`studio-access-position-tab-${t}`}
-              className={cn(
-                'whitespace-nowrap border-b-2 pb-2',
-                t === tab ? 'border-foreground font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {tabLabel(t)}
-            </Link>
-          ))}
+          {STUDIO_ACCESS_POSITION_TABS.map((t) => {
+            const active = tools.open === null && t === tab;
+            return (
+              <Link
+                key={t}
+                to={tabHref(t)}
+                aria-current={active ? 'page' : undefined}
+                data-testid={`studio-access-position-tab-${t}`}
+                className={accessTabClass(active)}
+              >
+                {tabLabel(t)}
+              </Link>
+            );
+          })}
+          <AccessToolTabLinks tools={tools} hrefOf={tabHref} testIdPrefix="studio-access-position-tab" />
         </nav>
       </div>
-      <div className="flex-1 space-y-3 p-4 sm:p-6">
+      {/* No edit while a save is out: what is read after it replaces the edit it carried, and any made since. */}
+      <div className="flex-1 space-y-3 p-4 sm:p-6" inert={saving} aria-busy={saving}>
         <StudioAccessReadOnlyLine reason={readOnlyReason} />
         {customized && (
           <div className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground" data-testid="studio-access-position-customized-line">
@@ -274,19 +360,28 @@ export function StudioAccessPositionPage({
           </div>
         )}
         {loaded.fromDraft && (
-          <div
-            className="flex flex-wrap items-center gap-2 rounded-md bg-warning-subtle px-3 py-2 text-sm text-warning-subtle-foreground"
-            data-testid="studio-access-position-draft-line"
-          >
-            <span className="min-w-0 flex-1">{c('pos.draftLine')}</span>
-            {canWrite && (
-              <Button size="sm" variant="outline" onClick={() => setDialog('discard')} data-testid="studio-access-position-discard-draft">
-                {c('draft.discard')}
-              </Button>
-            )}
-          </div>
+          <AccessDraftLine
+            text={c('pos.draftLine')}
+            ai={isAiDraft(loaded.changes)}
+            onReview={review.ask}
+            onDiscard={canWrite ? () => setDialog('discard') : undefined}
+            testId="studio-access-position-draft-line"
+            discardTestId="studio-access-position-discard-draft"
+          />
         )}
-        {tab === 'definition' ? (
+        {tools.open ? (
+          <AccessToolPanel
+            open={tools.open}
+            type="position"
+            name={name}
+            packageId={packageId}
+            body={current}
+            dirty={dirty}
+            onChange={canWrite ? change : undefined}
+            onRolledBack={canWrite ? () => void rolledBack() : undefined}
+            hrefOf={tabHref}
+          />
+        ) : tab === 'definition' ? (
           <DefinitionTab
             packageId={packageId}
             body={current}
@@ -305,6 +400,7 @@ export function StudioAccessPositionPage({
             reloadKey={`${publishNonce}:${listedKey}`}
           />
         )}
+        {!tools.open && <StudioAccessEnvironmentTools type="position" name={name} packageId={packageId} label={label} />}
       </div>
       {canWrite && dirty && (
         <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-muted px-4 py-2 text-sm sm:px-6" data-testid="studio-access-position-save-bar" role="region">
@@ -328,6 +424,20 @@ export function StudioAccessPositionPage({
         <p className="px-4 pb-3 text-sm text-destructive sm:px-6" role="alert" data-testid="studio-access-position-save-error">
           {saveError}
         </p>
+      )}
+      {review.sheet}
+      {dialog === 'delete' && (
+        <ConfirmWriteDialog
+          title={tFormat('engine.edit.deleteConfirm', locale, {
+            typeLabel: translateMetadataType('position', locale),
+            item: label,
+          })}
+          body={c(loaded.fromDraft ? 'pos.deleteBodyDraft' : 'pos.deleteBody')}
+          confirm={say('engine.edit.delete', locale)}
+          onConfirm={deletePosition}
+          onClose={() => setDialog(null)}
+          testId="studio-access-position-delete-confirm"
+        />
       )}
       {dialog === 'pick' && (
         <PickSetDialog

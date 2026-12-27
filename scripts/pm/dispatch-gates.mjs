@@ -496,6 +496,8 @@ import {
   SUSPECT_TIER_GLOB_ROWS,
   GENERATED_MODULE_SOURCES,
 } from './dispatch-gates.data.mjs';
+// The second reader behind the `served-row-key-set` row: a key retired in place (a sibling module, its header says why).
+import { changesTombstoneSet } from './dispatch-gates.tombstone-sets.mjs';
 
 export {
   POPULATION_MARKER_KEYS,
@@ -12679,6 +12681,16 @@ function matchingOpen(masked, close) {
 }
 
 /**
+ * The whole span of the literal a declaration row names, in the masked text, or null when it is not where the row says
+ * it is or does not close: the locator `dispatch-gates.tombstone-sets.mjs` is handed.
+ */
+export function declaredLiteralSpan(masked, row) {
+  const place = rowLiteral(masked, row);
+  const close = place === null ? -1 : matchingClose(masked, place.open);
+  return close < 0 ? null : { open: place.open, close };
+}
+
+/**
  * The chain one `SERVED_KEY_SET_DECLARATIONS` row's literal sits in, as the links that can move the set the row
  * reads: in source order, every `.name(…)` call chained before the row's call (back to the name the chain starts
  * from, which is read as `root:` and that name) and every one chained after it, except a link `KEY_NEUTRAL_CHAIN_LINKS`
@@ -12932,6 +12944,15 @@ function servedKeySetPredicates(pins = SERVED_KEY_SET_PINS) {
 }
 
 /**
+ * The `served-row-key-set` row's question: did a key set its test holds move, or a TOMBSTONE set (a key retired in
+ * place keeps its name, so no key set moves)? The second half is `dispatch-gates.tombstone-sets.mjs`.
+ */
+export function changesServedRow(path, { readHead = readTrackedSource, readBase = readReadmeNetBase } = {}) {
+  return changesServedKeySet(path, SERVED_KEY_SET_PINS['served-row-key-set'], { readHead, readBase })
+    || changesTombstoneSet(path, { readHead, readBase, literalSpan: declaredLiteralSpan });
+}
+
+/**
  * The one shape a PACKAGE-TEST subset gate's name may take: `pnpm --filter PKG exec vitest run FILE`, FILE
  * relative to that package, one file and no other argument. Returns the FILE, or null.
  *
@@ -13005,6 +13026,7 @@ const CHANGE_KIND_PREDICATES = Object.freeze({
   'os-regen-merge-input': (path) => changesOsRegenRouting(path),
   // One per served key-set pin, each bound to the types and nested schemas its test holds.
   ...servedKeySetPredicates(),
+  'served-row-key-set': (path) => changesServedRow(path),
   // One per population net (#31257), each bound to its own net.
   ...Object.fromEntries(Object.entries(POPULATION_NETS).map(([key, net]) => [key, (path) => reachesPopulationNet(path, net)])),
   'published-readme-claim': (path) => takesAReadmeClaim(path),
@@ -14165,9 +14187,11 @@ export function tierLines(result) {
  * line: an absent line would mean both "under" and "this build has no size
  * derivation", and a claim comment is written from whatever the run said. An
  * explicit path list carries no diff, so it is NOT MEASURED — said out loud,
- * never a silent "under". Pure.
+ * never a silent "under". `base` is the ref a run passed with `BASE_FLAG`, named
+ * on the measured line (`derivationBasePhrase`); without one the line is as it
+ * always was. Pure.
  */
-export function changedLineLines(size) {
+export function changedLineLines(size, base = null) {
   const s = sizeVerdict(size);
   const t = s.threshold;
   if (!s.measured) {
@@ -14177,7 +14201,7 @@ export function changedLineLines(size) {
         ' and at landing by `node scripts/pm/check-governed-merges.mjs --pr <n>`.',
     ];
   }
-  const reading = `Changed lines — ${s.changedLines} (+${s.additions} / -${s.deletions}; generated files INCLUDED) vs the human-merge threshold ${t}:`;
+  const reading = `Changed lines — ${s.changedLines} (+${s.additions} / -${s.deletions}; generated files INCLUDED${base === null ? '' : `; measured against ${derivationBasePhrase(base)}`}) vs the human-merge threshold ${t}:`;
   if (!s.exceeds) {
     return [
       `${reading} under. Read off THIS worktree's diff against the merge base, not off the PR; the landing pre-check` +
@@ -14187,8 +14211,9 @@ export function changedLineLines(size) {
   return [
     `${reading} ⛔ OVER — this PR lands as a Tier H surface does: an authorized APPROVED review (GOVERNED_APPROVERS, on ANY` +
       ' commit) and then the owning seat, or a HUMAN MERGE (maintainer rulings 2026-09-18 and 2026-09-27; no exemption for' +
-      ' generated files, regen artefacts, docs builds or reverts). The governed terminal: no seat flips it ready, enqueues' +
-      ' it, or arms auto-merge before that — ACCEPT on the card, `pm:awaiting-merge` on the PR, the final 维护者速读,' +
+      ' generated files, regen artefacts, docs builds or reverts). The governed terminal: no seat enqueues it or arms' +
+      ' auto-merge before that. Where `Test Core` and `Test UI` are carried, its seat flips it ready only once ACCEPT and a' +
+      ' same-head contract review PASS are on record, so that both run; in any other repository it waits as a draft. ACCEPT on the card, `pm:awaiting-merge` on the PR, the final 维护者速读,' +
       ' review requested from GOVERNED_APPROVERS. The landing pre-check `check-governed-merges.mjs --pr <n>` reads the' +
       ' PR\'s own number.',
   ];
@@ -15688,6 +15713,19 @@ export function runRecordUnmeasuredLabel(code) {
 }
 
 /**
+ * Does a second code recorded for one command replace the one already held?
+ *
+ * A code that reached no verdict always replaces a verdict, so neither line
+ * order can credit a run that did not finish. Between two codes that reached
+ * none, 3 and 99 win: each names why nothing was measured, a kill names only
+ * that it stopped. Two verdicts, or two kills, keep the first.
+ */
+function recordedExitDisplaces(held, code) {
+  if (runRecordUnmeasuredLabel(code) !== null) return true;
+  return runRecordKillLabel(code) !== null && runRecordUnmeasuredLabel(held) === null && runRecordKillLabel(held) === null;
+}
+
+/**
  * The `source` a NOT-MEASURED row carries when the runner recorded a KILL code
  * AND declared the family with a stated reason.
  *
@@ -15968,7 +16006,7 @@ export function runReconciliation({
           // reading that costs a rerun, never the one that costs a false green.
           // Two lines disagreeing about one family is a record defect either
           // way, and it is REPORTED — the resolution is not a repair.
-          if (runRecordUnmeasuredLabel(entry.exitCode)) recordedExits.set(entry.command, { code: entry.exitCode, line: entry.line });
+          if (recordedExitDisplaces(held.code, entry.exitCode)) recordedExits.set(entry.command, { code: entry.exitCode, line: entry.line });
         }
       }
       continue;
@@ -15976,6 +16014,8 @@ export function runReconciliation({
     if (entry.malformed) malformed.push({ line: entry.line, raw: entry.raw, why: entry.malformed, kind: entry.malformedKind ?? 'claim' });
     if (!unmeasuredClaims.has(entry.command)) unmeasuredClaims.set(entry.command, entry);
   }
+  // The code each contradiction SETTLED ON, read back once the whole record is in: a third line can still move it.
+  for (const c of exitContradictions) c.settled = recordedExits.get(c.command).code;
   // A command claimed BOTH ways is read as run — running it is the stronger
   // fact — and the contradiction is reported rather than resolved silently.
   const conflicts = [...unmeasuredClaims.keys()].filter((command) => ranClaims.has(command)).sort();
@@ -16151,8 +16191,12 @@ export function runReconciliation({
  * derivation beside it (the self-test's fixtures) naming exactly the two blocks
  * that print unconditionally, which is the true answer for a run with none of
  * the other three (#16795).
+ *
+ * `base` is the ref a run passed with `BASE_FLAG`. The verdict line names it
+ * (`derivationBasePhrase`), because the derived total it states is a total
+ * against THAT ref; without one the line is as it always was.
  */
-export function runReconciliationLines(recon, outside = {}) {
+export function runReconciliationLines(recon, outside = {}, base = null) {
   const lines = [];
   const marker = RUN_RECORD_UNMEASURED_MARKER;
   lines.push(
@@ -16240,10 +16284,10 @@ export function runReconciliationLines(recon, outside = {}) {
         : `  ⚠️ line ${line} claims ${marker} with ${why}: '${raw}'. Spelling: ${marker} <command>${RUN_RECORD_REASON_SEPARATOR}<reason>.`,
     );
   }
-  for (const { command, held, also, line } of recon.exitContradictions ?? []) {
+  for (const { command, held, also, line, settled } of recon.exitContradictions ?? []) {
     lines.push(
       `  ⚠️ '${command}' is recorded with TWO different exit codes (${held}, then ${also} on line ${line}).`
-        + ` Read as ${runRecordUnmeasuredLabel(also) ? also : held}`
+        + ` Read as ${settled}`
         + ' — the reading that costs a rerun rather than a false green; fix the record so it states one thing.',
     );
   }
@@ -16291,11 +16335,12 @@ export function runReconciliationLines(recon, outside = {}) {
     '  ⛔ This answers ONE link: what this card DERIVES against what you RAN. It is not a complete account of what CI runs on the PR —' +
       ` ${outsideBlocksPhrase(outside)} are each outside the derived total, each printed under its own heading by a run without --ran.`,
   );
+  const against = base === null ? '' : ` against ${derivationBasePhrase(base)}`;
   lines.push(
     recon.ok
-      ? `✓ dispatch-gates --ran: ${recon.derivedTotal} derived famil(ies) accounted for — ${recon.ran.length} run,`
+      ? `✓ dispatch-gates --ran: ${recon.derivedTotal} derived famil(ies)${against} accounted for — ${recon.ran.length} run,`
         + ` ${recon.notMeasured.length} ${marker}${notMeasuredEvidenceTerm(recon)}.`
-      : `✗ dispatch-gates --ran: ${recon.unrun.length} of ${recon.derivedTotal} derived famil(ies) UNRUN.`,
+      : `✗ dispatch-gates --ran: ${recon.unrun.length} of ${recon.derivedTotal} derived famil(ies)${against} UNRUN.`,
   );
   return lines;
 }
@@ -16633,7 +16678,7 @@ export function machineReadableOutput(mode, { paths, size = null, matchedRows, k
   );
 }
 
-function derive(paths, { showResidue = false, mode = 'human', runRecord = [], size = null } = {}) {
+function derive(paths, { showResidue = false, mode = 'human', runRecord = [], size = null, base = null } = {}) {
   // The reachability sweep runs BEFORE a line is printed, so its refusals
   // (#4690: an empty corpus, or an all-unreachable answer) come out as a
   // failed derivation rather than as a footnote under an answer that already
@@ -16820,7 +16865,7 @@ function derive(paths, { showResidue = false, mode = 'human', runRecord = [], si
       widePopulation: widePopulationRows.length,
       pendingChangeset: pending.length,
       jobFilteredJobs: jobFiltered.rows.length,
-    })) console.log(line);
+    }, base)) console.log(line);
     return recon.ok ? 0 : 1;
   }
 
@@ -16878,7 +16923,7 @@ function derive(paths, { showResidue = false, mode = 'human', runRecord = [], si
   for (const line of tierLines(deriveTier(paths))) console.log(line);
   // The changed-line reading beside it (2026-09-18 ruling), on every run for
   // the same reason the tier verdict is.
-  for (const line of changedLineLines(size)) console.log(line);
+  for (const line of changedLineLines(size, base)) console.log(line);
   console.log('');
   // The block a dev PASTES carries only families a dev can run (#14004). The
   // CI-measured ones are not dropped — they get their own heading below, past
@@ -17284,8 +17329,10 @@ function gitPathList([subcommand, ...rest], cwd) {
  * nobody checks.
  *
  * A warning in the docs cannot close that, because the wrong list is produced
- * OUTSIDE this tool by whoever typed the range. So the tool computes it, and
- * the range it uses is not a caller's to get wrong. The explicit-path form is
+ * OUTSIDE this tool by whoever typed the range. So the tool computes it. A
+ * caller may name the REF the merge base is taken with (`BASE_FLAG`), and then
+ * the `--tier` and `--ran` answers name that ref on stdout; the shape of the
+ * range is always this function's, never a caller's. The explicit-path form is
  * untouched and is still the PM's form: at dispatch time the card's file
  * surface is a HYPOTHESIS about files that do not exist yet, and no git range
  * can answer that. Derivation is what the no-path invocation means, never an
@@ -17415,6 +17462,16 @@ export function lineCountOf(bytes) {
 }
 
 /**
+ * The base a run named with `BASE_FLAG`, as the answer on stdout names it. A
+ * ref can sit anywhere on the branch, its own pushed tip included, so a tier or
+ * a run verdict measured against one has to carry the ref, and the merge base
+ * beside it because a ref moves. Pure.
+ */
+function derivationBasePhrase({ ref, mergeBase }) {
+  return `${BASE_FLAG} '${ref}' (merge base ${mergeBase.slice(0, 9)})`;
+}
+
+/**
  * Provenance for a derived run, on STDERR.
  *
  * `--tier` output is pasted verbatim into a claim comment, so stdout has to
@@ -17535,7 +17592,8 @@ export const RAN_FLAG = '--ran';
  * `overlap-check.mjs --base=REF` does; with no `--base` nothing changes. It
  * names a DERIVATION base, so beside explicit paths (which carry no diff) it
  * is refused rather than silently ignored. `--ran` derives through the same
- * call, so it reads the same base.
+ * call, so it reads the same base. The `--tier` and `--ran` answers name the
+ * ref on stdout, since both lines are quoted away from stderr's provenance.
  */
 export const BASE_FLAG = '--base';
 
@@ -18597,6 +18655,8 @@ if (invokedDirectly) {
     // The changed-line reading travels with a DERIVED change set only; an
     // explicit path list carries no diff and prints NOT MEASURED.
     let size = null;
+    // Set only when the caller passed `BASE_FLAG`: a default run's stdout names no base and stays as it was.
+    let base = null;
     if (argvPaths.length > 0) {
       paths = declaredPaths;
     } else {
@@ -18626,6 +18686,7 @@ if (invokedDirectly) {
       console.error('');
       paths = derived.paths;
       size = derived.size;
+      if (argv.base !== null) base = { ref: derived.base, mergeBase: derived.mergeBase };
     }
     try {
       // `--tier` answers the claim-time question alone: it reads no workflow and
@@ -18633,14 +18694,14 @@ if (invokedDirectly) {
       // cannot run — and a claim comment is written before any of that matters.
       if (process.argv.includes('--tier')) {
         for (const line of tierLines(deriveTier(paths))) console.log(line);
-        for (const line of changedLineLines(size)) console.log(line);
+        for (const line of changedLineLines(size, base)) console.log(line);
       } else {
         // The only mode with a VERDICT in it, so the only one whose exit code
         // carries an answer rather than "the derivation completed". A run that
         // names unrun families must not exit 0: this mode exists because a
         // report claiming coverage it did not have read exactly like one that
         // did, and an exit code is the half of that a caller cannot paraphrase.
-        const status = derive(paths, { showResidue: process.argv.includes('--residue'), mode, runRecord, size });
+        const status = derive(paths, { showResidue: process.argv.includes('--residue'), mode, runRecord, size, base });
         if (status) process.exit(status);
       }
     } catch (err) {

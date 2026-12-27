@@ -10,7 +10,7 @@ description: "Serve one dataset to different audiences: give end users a curated
 
 ## Recommended solution
 
-**Separate the consumer surface from the builder surface by default — don't rely on each admin to hide things by hand.** ObjectStack has two first-class run modes (ADR-0047); navigation type decides which a user gets.
+**Separate the consumer surface from the builder surface by default — don't rely on each admin to hide things by hand.** ObjectStack has two first-class run modes; navigation type decides which a user gets.
 
 | Audience | Surface | Gated by |
 |---|---|---|
@@ -21,7 +21,7 @@ The built-in permission sets already encode this split: `member_default` and `vi
 
 **Building apps is administrator access.** A holder of `manage_metadata` [counts as an administrator](/docs/permissions/permission-sets#who-may-build-apps-is-an-administrator), so there is no builder audience below administrators to hand it to.
 
-**One package, one app.** A package of `type: 'app'` exposes **exactly one** App — `defineStack` refuses a second at load, per ADR-0019 (app-as-consumer-unit) D3; a `type: 'module'` package is held to at most one app the same way. More audiences in one package therefore never mean more apps: they are navigation groups **inside** that one app, gated by `requiredPermissions` exactly as below. More apps come only from more packages: a suite (one install: an app package plus the module packages it composes) may surface more than one app, each defined by a different package of the suite (ADR-0019 D3, amended 2026-11-12).
+**One package, one app.** A package of `type: 'app'` exposes **exactly one** App — `defineStack` refuses a second at load; a `type: 'module'` package is held to at most one app the same way. More audiences in one package therefore never mean more apps: they are navigation groups **inside** that one app, gated by `requiredPermissions` exactly as below. More apps come only from more packages: a suite (one install: an app package plus the module packages it composes) may surface more than one app, each defined by a different package of the suite (amended 2026-11-12).
 
 ### 1. Gate the app and its navigation
 
@@ -50,7 +50,7 @@ Each nav item supports three independent gates ([`app.zod`](/docs/references/ui/
 
 ### 2. Hand end users a page, not the raw table
 
-In **data mode** (`navigation → object`) users get the permissive grid: switchable views, per-user list preferences, a full toolbar. In **interface mode** (`navigation → page`) the author curates exactly what's exposed — selected columns, fixed visualisation, only the filters and actions you enabled. For end users, prefer interface-mode pages. ADR-0047's default is deliberately asymmetric: data mode is open, interface mode is closed until the author opens it.
+In **data mode** (`navigation → object`) users get the permissive grid: switchable views, per-user list preferences, a full toolbar. In **interface mode** (`navigation → page`) the author curates exactly what's exposed — selected columns, fixed visualisation, only the filters and actions you enabled. For end users, prefer interface-mode pages. The default is deliberately asymmetric: data mode is open, interface mode is closed until the author opens it.
 
 ### 3. Curate the data surface itself
 
@@ -58,7 +58,7 @@ Use a [curated view](/docs/ui/field-grouping-and-order) (selected fields, progre
 
 ## Why
 
-This is the lesson from Airtable's surfaces: the **Automations tab is visible to every base collaborator, even read-only** — so end users see builder chrome they can't use and don't understand. ObjectStack avoids that by making "consumer vs builder" a capability boundary that the built-in permission sets already draw, plus per-nav gating that *omits* (not merely disables) what a user can't use. Action gates are **dual-surface** (ADR-0066 D4): the ActionRunner hides/disables an action in the UI **and** the server rejects the call — no "UI-gated but server-open" footgun.
+This is the lesson from Airtable's surfaces: the **Automations tab is visible to every base collaborator, even read-only** — so end users see builder chrome they can't use and don't understand. ObjectStack avoids that by making "consumer vs builder" a capability boundary that the built-in permission sets already draw, plus per-nav gating that *omits* (not merely disables) what a user can't use. Action gates are **dual-surface**: the ActionRunner hides/disables an action in the UI **and** the server rejects the call — no "UI-gated but server-open" footgun.
 
 ## Runnable example
 
@@ -73,6 +73,5 @@ This is the lesson from Airtable's surfaces: the **Automations tab is visible to
 
 ## See also
 
-- Decision records: **ADR-0019** (app-as-consumer-unit — one app per package), **ADR-0047** (run modes), **ADR-0066** (unified authorization, dual-surface gates).
 - [Who can see data / automation / interface](/docs/permissions/access-recipes).
 - Guide: [Security](/docs/permissions); reference: [App schema](/docs/references/ui/app), [Permission schema](/docs/references/security/permission).

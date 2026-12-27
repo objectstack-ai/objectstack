@@ -430,12 +430,16 @@ const OPERATOR_TEXT_CALLERS: Readonly<Record<string, { readonly calls: number; r
     calls: 3,
     sentinelPin: 'packages/metadata-protocol/src/migrations/connector-connection-packageless-index.test.ts',
   },
+  'packages/metadata-protocol/src/migrations/user-position-unitless-index.ts': {
+    calls: 2,
+    sentinelPin: 'packages/metadata-protocol/src/migrations/user-position-unitless-index.test.ts',
+  },
   'packages/metadata-protocol/src/migrations/overlay-index.ts': {
     calls: 1,
     sentinelPin: 'packages/metadata-protocol/src/migrations/raw-exec-operator-detail-16657.test.ts',
   },
   'packages/metadata-protocol/src/migrations/partial-index-probe.ts': {
-    calls: 12,
+    calls: 13,
     sentinelPin: 'packages/metadata-protocol/src/migrations/raw-exec-operator-detail-16657.test.ts',
   },
   'packages/metadata-protocol/src/migrations/read-probe.ts': {

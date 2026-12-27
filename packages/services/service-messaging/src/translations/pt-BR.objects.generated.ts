@@ -141,6 +141,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Usuário destinatário",
         help: "O usuário a quem a entrega se destina. Vazio quando o destinatário é um e-mail ou telefone que nenhum usuário possui."
       },
+      recipient_address: {
+        label: "Endereço do destinatário",
+        help: "O e-mail ou telefone para onde a entrega é enviada. Vazio quando o destinatário é um usuário (calculado na leitura)."
+      },
       channel: {
         label: "Canal"
       },
@@ -174,7 +178,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Reivindicado por",
-        help: "ID do nó durante in_flight"
+        help: "ID do nó enquanto o status é \"em trânsito\""
       },
       claimed_at: {
         label: "Reivindicado em (ms)"
@@ -187,6 +191,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Erro"
+      },
+      record_change_chain: {
+        label: "Cadeia de alterações de registro",
+        help: "Quantas execuções de fluxo iniciadas por alteração de registro levaram a esta entrega, e as mais recentes delas. Vazio quando não houve nenhuma."
       },
       created_at: {
         label: "Criado em"
@@ -431,6 +439,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Erro",
         help: "Por que esta linha não é uma chamada entregue: o último erro de transporte ou — em uma linha com 0 tentativas — por que a entrega nunca pôde ser preparada."
+      },
+      record_change_chain: {
+        label: "Cadeia de alterações de registro",
+        help: "Quantas execuções de fluxo iniciadas por alteração de registro levaram a esta entrega, e as mais recentes delas. Vazio quando não houve nenhuma."
       },
       created_at: {
         label: "Criado em"

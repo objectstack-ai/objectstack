@@ -13,7 +13,7 @@
  */
 
 import { EXTENSION_FIELD_SUFFIX, isExtensionFieldName } from '@objectstack/spec/data';
-import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import { isCustomerLayerPackage } from '@objectstack/spec/kernel';
 import { stableStringify, validationRuleName, type ObjectContributor } from './registry-top-level.js';
 
 /**
@@ -26,7 +26,7 @@ export function packageRuleHoldersOf(contributors: readonly ObjectContributor[])
   const out = new Map<string, string | undefined>();
   for (const contrib of contributors) {
     if (contrib.ownership !== 'own' && contrib.ownership !== 'extend') continue;
-    if (typeof contrib.packageId === 'string' && isCustomizationPackage(contrib.packageId)) continue;
+    if (typeof contrib.packageId === 'string' && isCustomerLayerPackage(contrib.packageId)) continue;
     const rules = contrib.definition?.validations;
     if (!Array.isArray(rules)) continue;
     for (const rule of rules) {

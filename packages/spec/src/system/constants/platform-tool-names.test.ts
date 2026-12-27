@@ -20,6 +20,7 @@ import {
 } from './platform-tool-names';
 import { LIST_DATASETS_TOOL_NAME, QUERY_DATASET_TOOL_NAME } from '../../ai/dataset-tools.zod';
 import { GET_RECORD_CONTEXT_TOOL_NAME } from '../../ai/record-context-tools.zod';
+import { ToolSchema } from '../../ai/tool.zod';
 
 describe('PLATFORM_PROVIDED_TOOL_NAMES — internal invariants', () => {
   it('every name is snake_case (ToolSchema name grammar)', () => {
@@ -99,6 +100,20 @@ describe('PLATFORM_PROVIDED_TOOL_NAMES — internal invariants', () => {
     // The control: near-miss spellings nobody registers still miss.
     expect(isPlatformProvidedToolName('list_approvals')).toBe(false);
     expect(isPlatformProvidedToolName('describe_flows')).toBe(false);
+  });
+
+  it('lists the ask agent\'s read-only look back in the conversation, and reserves its name', () => {
+    // Cloud `service-ai` registers it. The name also joins the reserved ones:
+    // an authored tool record that takes it is refused at `name`.
+    expect(PLATFORM_TOOLS_BY_PACKAGE['service-ai']).toContain('search_conversation');
+    expect(isPlatformProvidedToolName('search_conversation')).toBe(true);
+    const record = { label: 'Look back', description: 'Finds earlier messages.', parameters: {} };
+    const issue = (name: string) =>
+      ToolSchema.safeParse({ ...record, name }).error?.issues.find((i) => i.path.join('.') === 'name');
+    expect(issue('search_conversation')).toBeDefined();
+    // The control: near-miss spellings nobody registers miss, and stay free.
+    expect(isPlatformProvidedToolName('search_conversations')).toBe(false);
+    expect(issue('search_conversations')).toBeUndefined();
   });
 
   it('each group is sorted, so diffs stay reviewable', () => {

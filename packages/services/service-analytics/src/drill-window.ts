@@ -15,7 +15,7 @@
  * (a month cut by `last_30_days`) drilled the whole month. Re-deriving the
  * window in the browser would be a second date resolver: the server resolves a
  * preset at the request time zone's midnight, while a browser macro yields a
- * bare day that the engine cuts at UTC midnight on a `datetime` column.
+ * bare day of the browser's own zone.
  *
  * ## ⛔ No second lowering
  *
@@ -32,7 +32,9 @@
  *    the shared lowering. Its whole-day rule turns a bare-day `$lte` into
  *    `$lt` the next day. It is applied as for a `datetime` column on every column, which
  *    `calendar-day.ts` records is order-equivalent to `<= day` on a `date`
- *    column, so one `[gte, lt)` shape serves both.
+ *    column, so one `[gte, lt)` shape serves both. On a `datetime` column a
+ *    bare day starts at that day in the query's zone (ADR-0053 D-D1 items
+ *    11-14), as the query reads it.
  * 3. `temporalStorageForm`, the rule the engine reads every temporal
  *    comparand through: a canonical UTC instant for `datetime`, the leading
  *    `YYYY-MM-DD` for `date`.
@@ -62,13 +64,17 @@ const MEMBER = 'window';
 /** The whole-day rule on every column — see step 2 of the module note. */
 const WHOLE_DAY = { isDatetimeColumn: () => true };
 
+/** …and, for a `datetime` column, each day starting where it starts in the query's zone. */
+const wholeDayIn = (timezone: string) => ({ ...WHOLE_DAY, dayZone: { timezone, isDeclaredDatetimeColumn: () => true } });
+
 /**
  * The `[gte, lt)` a `dateRange` window filtered by, spelled in `form`, or
  * `undefined` when the window has no exact half-open spelling.
  *
  * @param dateRange - The entry's `dateRange`, `{token}` placeholders already
  *   resolved the way the executor resolves them.
- * @param timezone - The reference time zone the query resolved a preset in.
+ * @param timezone - The reference time zone the query resolved a preset in and
+ *   reads a bare day in.
  */
 export function drillWindowBounds(
   dateRange: string | readonly unknown[],
@@ -77,7 +83,7 @@ export function drillWindowBounds(
 ): DrillWindowBounds | undefined {
   const window = lowerDatasetCompareDateRange(dateRange, timezone);
   const bounds = dateRangeWindowBounds(window, timezone, form === 'date');
-  const node = normalizeDateRangeWindow(MEMBER, bounds, WHOLE_DAY);
+  const node = normalizeDateRangeWindow(MEMBER, bounds, form === 'datetime' ? wholeDayIn(timezone) : WHOLE_DAY);
   const leaves: NormalizedFilterNode[] = node?.kind === 'and' ? node.children : node ? [node] : [];
   let gte: unknown;
   let lt: unknown;

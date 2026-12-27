@@ -36,14 +36,14 @@ const PHONE = [
   'max-sm:flex',
   'max-sm:items-center',
   'max-sm:justify-center',
-  'max-sm:right-1',
+  'max-sm:end-1',
   'max-sm:top-1',
 ];
 
-/** Upstream's class list for the Close, unchanged from `sm` up. */
+/** Upstream's class list for the Close, its corner at the end of the line (objectstack#43896). */
 const DESKTOP = [
   'absolute',
-  'right-4',
+  'end-4',
   'top-4',
   'rounded-sm',
   'opacity-70',

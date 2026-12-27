@@ -93,7 +93,6 @@ import {
   parseCelToAst,
   SCOPE_ROOTS,
   analyzeRelationshipTraversals,
-  findTraversalConflicts,
   buildScope,
   declaresOptionsOnceServed,
   findHopListEquality,
@@ -169,10 +168,11 @@ import {
 // off the schema at first use, never restated here.
 import { EvalUserSchema } from '@objectstack/spec/identity';
 
-import { collectFlowVariableNames, collectScreenFieldNames, shadowedFieldReads, shadowedFieldMessage } from './flow-variable-scope.js';
+import { collectFlowVariableNames, collectScreenFieldNames, createRecordItemNames, shadowedFieldReads, shadowedFieldMessage } from './flow-variable-scope.js';
 import {
   flowCelEntrances,
   flowCelRootScope,
+  flowCelRootScopeWith,
   perWriteSnapshotEntrance,
   unboundFlowCelRoots,
   unboundFlowCelRootMessage,
@@ -473,15 +473,18 @@ function collectBoundRecordReads(source: string): Map<string, string> {
  * check. Handles both `fields` shapes (array of `{name, type}` and name-keyed
  * map). Fields with a non-string `type` are simply omitted (treated as `dyn`).
  *
- * DECLARED fields only — deliberately NOT widened with the injected columns
- * {@link buildFieldIndex} resolves (#5378). Their TYPES are the registry's
- * (`AUDIT_FIELD_DEFS` and its siblings own what each column looks like; the spec
- * derivation owns only which ones exist), so typing them here would be the
- * hand-copied second table this change exists to avoid. Omitted ⇒ `dyn` ⇒ no
- * type-soundness verdict on an injected column, which is the safe direction: the
- * pass gains no false finding, it simply does not cover them yet.
+ * [#41977] Given `servedObjects`, the columns the registry injects on each
+ * object and the object as read does not carry are typed too
+ * ({@link injectedColumnsNotCarried}): `created_at` is a `datetime`,
+ * `owner_id` a `lookup`. Their types are the registry's own definitions,
+ * derived and never copied (`injectedColumnDefsFor`), so `os build` types them
+ * as a runtime door does over the served objects, where each is a declared
+ * field; without it date arithmetic on `created_at` passed the build and was
+ * refused at publish. An authored field keeps its own type, and a field two
+ * packages tie on is carried, so it stays untyped. Without `servedObjects`,
+ * the declared fields alone.
  */
-function buildFieldTypeIndex(objects: AnyRec[]): Map<string, Record<string, string>> {
+function buildFieldTypeIndex(objects: AnyRec[], servedObjects: AnyRec[] = []): Map<string, Record<string, string>> {
   const idx = new Map<string, Record<string, string>>();
   for (const obj of objects) {
     const name = typeof obj.name === 'string' ? obj.name : undefined;
@@ -501,6 +504,15 @@ function buildFieldTypeIndex(objects: AnyRec[]): Map<string, Record<string, stri
       }
     }
     idx.set(name, types);
+  }
+  for (const obj of servedObjects) {
+    const types = typeof obj.name === 'string' ? idx.get(obj.name) : undefined;
+    if (!types) continue;
+    const notCarried = new Set(injectedColumnsNotCarried(obj));
+    for (const [fn, def] of injectedColumnDefsFor(obj)) {
+      const ft = def.type;
+      if (typeof ft === 'string' && notCarried.has(fn)) types[fn] = ft;
+    }
   }
   return idx;
 }
@@ -659,6 +671,9 @@ interface FlowBareNames {
  *   by design (ADR-0138 D1, ADR-0142 D3).
  * - `owning_business_unit_id`: nothing stamps it yet (ADR-0117 D1), so it is
  *   `NULL` on every row, both tiers that carry it, every writer.
+ * - `owning_company_id`: a create stores the record's company where one
+ *   answers (ADR-0117), and `NULL` where none does; a system-context insert and
+ *   a row from before the stamp hold `NULL`.
  * - `queue`: `NULL` until a queue write names one (ADR-0142 D3); a REST create
  *   naming none stores `NULL`.
  * - `organization_id`: every stored row on driver-sql carried it, a
@@ -810,19 +825,20 @@ function injectedColumnsNotCarried(obj: AnyRec): string[] {
  * `updated_at` are stamped before the rules run on every path, so they stay
  * out, as {@link PLATFORM_STAMPED_COLUMNS} says.
  *
- * [#41005] The five `_sync_` provenance columns of a `managedBy: 'synced'`
+ * [#41005] The six `_sync_` provenance columns of a `managedBy: 'synced'`
  * object (ADR-0153 D4) are judged at every site, measured on the engine's
  * write path for a hook `condition` on each event and for a validation rule:
- * the pull stamps `_sync_source`, `_sync_external_id` and `_sync_pulled_at`
- * on every row it writes, but a system-context write is not the pull and may
+ * the pull stamps `_sync_source`, `_sync_source_package`, `_sync_external_id`
+ * and `_sync_pulled_at` on every row it writes, but a system-context write is not the pull and may
  * create or update a synced row (the bucket's write guard refuses only a
  * member's write; a declared action's body and a flow running as system pass
  * it), and the engine refuses a `_sync_` key in any write but the pull's, so
- * such a row holds `null` in all five, read so by a `beforeInsert` /
+ * such a row holds `null` in all six, read so by a `beforeInsert` /
  * `afterInsert` hook, by the update hooks of that row, and by a validation
  * rule, which then refused the write. `_sync_run_id` is `null` on a pull no
  * ledger keeps the run of, and `_sync_deleted_at` on every row a delete has
- * not marked. None of the five is non-null where a condition reads it.
+ * not marked. `_sync_source_package` is `null` too on a row last written before
+ * the column existed. None of the six is non-null where a condition reads it.
  */
 function buildInjectedNullableIndex(objects: AnyRec[]): Map<string, Set<string>> {
   const idx = new Map<string, Set<string>>();
@@ -1856,10 +1872,10 @@ const FIELD_TRAVERSAL_CONSEQUENCE: Record<FieldTraversalSlot, string> = {
  * traversal-conflict arm asks. An object-valued field (`record.address.city`)
  * is not a reference and is left alone.
  *
- * Only DECLARED fields are judged: the injected system columns
- * (`owner_id`, `created_by`, …) carry no type in this pass's index, so a read
- * through one is not refused here — the safe direction, a missed finding and
- * never a false one.
+ * [#41977] The injected reference columns (`owner_id`, `created_by`, …) are
+ * judged as declared ones are: this pass's index types them, and the runtime
+ * hydrates neither at the field level. A name two packages tie on has no type
+ * there, so a read through it is not refused.
  */
 function fieldTraversalMessage(
   slot: FieldTraversalSlot,
@@ -2782,7 +2798,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   const typedObjects = objectsWithoutTiedFields({ objects: servedObjects, tied });
   const fieldIndex = buildFieldIndex(servedObjects);
   const attachedOnReadIndex = buildAttachedOnReadIndex(objects);
-  const fieldTypeIndex = buildFieldTypeIndex(typedObjects);
+  // [#41977] Every reader but one types the injected columns, as the door does:
+  // the hook traversal index joins them itself.
+  const declaredFieldTypeIndex = buildFieldTypeIndex(typedObjects);
+  const fieldTypeIndex = buildFieldTypeIndex(typedObjects, servedObjects);
   const multiValueFieldIndex = buildMultiValueFieldIndex(typedObjects);
   const nullableIndex = buildNullableFieldIndex(typedObjects);
   // [#33435] The flow and hook condition sites (and, #34196, the
@@ -2930,25 +2949,9 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       const injectedReferences = new Set(
         injectedColumnsNotCarried(obj).filter((fname) => referenceTargetOf(injectedDefs[fname] as AnyRec) !== undefined),
       );
-      // [#34195] The shared validator's traversal conflicts (a reference read
-      // both through the relationship and as a plain value, or more than one
-      // hop deep) know the object's declared reference fields only, so an
-      // injected one is judged here, by the same analysis and in the same
-      // words. Measured on the engine: `record.owner_id != null &&
-      // record.owner_id.name == 'Ann'` refused every write ("reads a reference
-      // field both through the relationship and as a value"), with `owner_id`
-      // set or empty, while both doors accepted it. Judged whatever the
-      // target: the engine refuses the conflict before it reads the hop.
-      if (analysis && injectedReferences.size > 0) {
-        for (const conflict of findTraversalConflicts(
-          analysis,
-          (field) => injectedReferences.has(field),
-          'record',
-          site === 'formula' ? 'formula' : 'predicate',
-        )) {
-          issues.push({ where, message: conflict.message, source, severity: 'error' });
-        }
-      }
+      // [#41977] A reference read both through the relationship and as a plain
+      // value, or more than one hop deep, is the shared validator's verdict for
+      // an injected reference as for a declared one: its hint types both.
       const hopFields: Array<[string, AnyRec]> = [
         ...fieldEntries(obj),
         ...[...injectedReferences].map((fname): [string, AnyRec] => [fname, injectedDefs[fname] as AnyRec]),
@@ -3112,9 +3115,18 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       stampedComparisons = true,
       nullable = nullableIndex,
       stampedColumns = false,
-    }: { stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; stampedColumns?: boolean } = {},
-    // [#41996] The operands it reported, for the insert-time `previous` passes,
-    // which judge an ordering operand of `previous` only where this did not.
+      // [#44269] The operands an enclosing `conditional`'s `when` proves
+      // non-null (`record.<f>` / `previous.<f>`). No finding, but still in the
+      // answer: `when` reads the operand before this predicate runs, so an
+      // insert that faults on `previous.<f>` faults there, and that read is
+      // the one finding.
+      enclosingProofs,
+    }: {
+      stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; stampedColumns?: boolean; enclosingProofs?: ReadonlySet<string>;
+    } = {},
+    // [#41996] The operands it judged unguarded in this predicate, for the
+    // insert-time `previous` passes, which judge an ordering operand of
+    // `previous` only where this did not.
   ): string[] => {
     const reported: string[] = [];
     if (!objectName) return reported;
@@ -3134,6 +3146,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     for (const finding of findUnguardedNullableOperands(source, { nullableFields, ...scope })) {
       if (isStampedComparisonFinding(stamped, finding)) continue;
       reported.push(finding.operand);
+      if (enclosingProofs?.has(finding.operand)) continue;
       issues.push({
         where,
         message: nullGuardMessage(subject, objectName, finding, outcome),
@@ -3230,7 +3243,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
      * evaluated as CEL (a sharing rule's `condition`), handed to the shared
      * validator as `ExprSchemaHint.filterCompiled`, so the `list-equality`
      * prescription is the membership spelling that lowers there
-     * (`record.<field>.contains(…)`). Absent, the call is byte for byte what it was.
+     * (`record.<field>.contains(…)`).
+     * Absent, the call is byte for byte what it was.
      */
     filterCompiled?: boolean,
     /**
@@ -3582,12 +3596,15 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
      *   refused here is withdrawn ({@link isFlattenedNearMissFor}).
      * @param role a `value` slot's plain string is a literal, so only its CEL
      *   envelope is read; a predicate slot is CEL as a string too.
+     * @param nodeNames what the node binds for this slot alone
+     *   ({@link createRecordItemNames}).
      */
-    const refuseUnboundRoots = (where: string, raw: unknown, from: number, role: 'predicate' | 'value'): void => {
+    const refuseUnboundRoots = (where: string, raw: unknown, from: number, role: 'predicate' | 'value', nodeNames: readonly string[] = []): void => {
       if (role === 'value' && !(raw && typeof raw === 'object' && (raw as AnyRec).dialect === 'cel')) return;
       const source = celSourceOf(raw);
       if (!source) return;
-      const unbound = unboundFlowCelRoots(source, rootScope);
+      const scope = flowCelRootScopeWith(rootScope, nodeNames);
+      const unbound = unboundFlowCelRoots(source, scope);
       if (unbound.length === 0) return;
       const refused = unbound.map((unboundRoot) => unboundRoot.root);
       for (let i = issues.length - 1; i >= from; i--) {
@@ -3595,7 +3612,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
         if (issue.severity === 'warning' && isFlattenedNearMissFor(issue.message, refused)) issues.splice(i, 1);
       }
       for (const unboundRoot of unbound) {
-        issues.push({ where, message: unboundFlowCelRootMessage(unboundRoot, rootScope), source, severity: 'error' });
+        issues.push({ where, message: unboundFlowCelRootMessage(unboundRoot, scope), source, severity: 'error' });
       }
     };
 
@@ -3694,7 +3711,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       if (!nullGuardObject) return;
       // [#41856] The two stamped columns too: the door judges them at every
       // flow site over the served object, leaving out only an ordering over
-      // the current row's column. A bare spelling is not added to
+      // the current row's column. [#41980] A `record-before-create` flow is no
+      // exception: the trigger registers its hook with no priority, so it runs
+      // after the stamp, and the condition read both columns valued on a
+      // member, a system and a context-less write. A bare spelling is not added to
       // `nullGuardBare`: the door's per-write snapshot judges no bare name.
       checkNullGuards(where, where, raw, nullGuardObject, flowFaultOutcome, {
         bareFields: nullGuardBare,
@@ -3918,8 +3938,11 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
           // design — there is no field reading to displace.
           if (found.entry.role === 'value') {
             const from = issues.length;
+            // A `create_record` over a list computes `fields` per item, with the
+            // item bound; its `collection` is evaluated before there is one.
+            const nodeNames = found.path.startsWith('fields.') ? createRecordItemNames(node) : [];
             if (!checkDeclaredValue(slotWhere, found.value, valueEnvelopeFieldTypes).refused) {
-              refuseUnboundRoots(slotWhere, found.value, from, 'value');
+              refuseUnboundRoots(slotWhere, found.value, from, 'value', nodeNames);
             }
             continue;
           }
@@ -4333,10 +4356,14 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // ({@link buildInjectedNullableIndex}): the rule runs before the driver
     // fills `organization_id` on every create, and a system write carries no
     // `owner_id` / `created_by` and, [#41005] on a synced object, no `_sync_`
-    // column.
+    // column. [#44269] The engine runs a branch only where its `when` chose it,
+    // so what the enclosing `when`s prove non-null there has no finding.
     for (const p of predicates) {
       first = issues.length;
-      const nullGuarded = checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, { nullable: ruleSiteNullableIndex });
+      const nullGuarded = checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, {
+        nullable: ruleSiteNullableIndex,
+        enclosingProofs: enclosingGuardKeys(p.enclosing, { plainReads: true }),
+      });
       // [#42000] An unguarded `previous` read on a rule that runs on insert,
       // where `previous` is null; an ordering operand the null guard just
       // reported stays its alone.
@@ -5201,7 +5228,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // run on every record (or never) instead of the intended subset.
   // A read THROUGH a reference field faults on every write that sets it
   // ({@link hookConditionTraversalIssues}).
-  const hookReferences = buildHookConditionReferenceIndex(servedObjects, fieldTypeIndex);
+  const hookReferences = buildHookConditionReferenceIndex(servedObjects, declaredFieldTypeIndex);
   // [#41996] The operands the null guard reported on each hook's condition,
   // over every target, for the insert-time `previous` pass below, by the
   // hook's position in `recordsOf(stack.hooks)` (a keyed map is re-spread).
@@ -5309,9 +5336,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // `condition` walk above.
   if (!objectWrite) issues.push(...hookRefusalTemplateIssues(stack));
   // [#33529] A hook on a read event (`beforeFind` / `afterFind`) whose
-  // `condition` reads a record field it does not carry, off an object write,
+  // `condition` reads a record field it does not carry, or [#43494] an
+  // optional member of the read's request unguarded, off an object write,
   // like the hook `condition` walk above.
-  if (!objectWrite) issues.push(...hookReadEventConditionIssues(stack));
+  if (!objectWrite) issues.push(...hookReadEventConditionIssues(stack, (object, field) => fieldIndex.get(object)?.includes(field)));
   if (!objectWrite) issues.push(...hookConditionScopeIssues(stack, (hookIndex) => hookNullGuarded.get(hookIndex)));
 
   // [#24798] The bulk `confirmText` template slots: an object's own

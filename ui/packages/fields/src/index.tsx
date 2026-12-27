@@ -8,7 +8,7 @@
 
 import React from 'react';
 import type { DateFieldMetadata, DateTimeFieldMetadata, FieldMetadata, SelectOptionMetadata } from '@object-ui/types';
-import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type PercentScale, getRecordDisplayName, humanizeLabel, isEmptyValue, optionDisplayLabel, isMissingForRequired, formatDate, formatDateTime, formatDateTimeCompactParts, formatRelativeDate, toDisplayDate, extractRecords, withoutDeniedFields, type RegistryComponentMeta, type DateDisplayOptions } from '@object-ui/core';
+import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type PercentScale, getRecordDisplayName, humanizeLabel, isEmptyValue, nullLabelOf, optionDisplayLabel, isMissingForRequired, formatDate, formatDateTime, formatDateTimeCompactParts, formatRelativeDate, toDisplayDate, extractRecords, withoutDeniedFields, type RegistryComponentMeta, type DateDisplayOptions } from '@object-ui/core';
 // The platform's own value-shape contract, asked rather than restated
 // (objectui#6744). See `locationStoredValueSchemaFor` below for why the
 // location rule asks `valueSchemaFor` and not a hand-written coordinate range;
@@ -39,8 +39,8 @@ import { BADGE_COLOR_MAP, OptionBadge, resolveColorName, type HexColorAppearance
 // The same arrangement for numbers: one formatting call shared with
 // `NumberField`'s read-only branch (objectui#11431), and likewise for currency
 // (`CurrencyField`) and percent (`PercentField`) (objectui#11444).
-import { formatNumberFieldValue, formatCurrency, formatPercentPoints, percentCellScale } from './widgets/number-format.js';
-import { QuantityText, UnitCodeText } from './widgets/QuantityText.js';
+import { formatNumberFieldValue, formatCurrency, formatPercentPoints, percentCellScale, storedFraction } from './widgets/number-format.js';
+import { QuantityFace, QuantityText, UnitCodeText } from './widgets/QuantityText.js';
 import { useFieldTranslation } from './widgets/useFieldTranslation.js';
 import { useBooleanValueLabel } from './widgets/booleanValueLabel.js';
 import { resolveBooleanControl } from './widgets/booleanControl.js';
@@ -230,7 +230,7 @@ function resolveLookupRecordName(
 }
 
 /** The two members of the permission context the lookup cell's read gate asks. */
-type FieldReadPolicy = Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField'>;
+export type FieldReadPolicy = Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField'>;
 
 /**
  * Heuristic: detect strings that look like opaque foreign-key IDs (e.g. nanoid
@@ -378,6 +378,41 @@ function useLookupName(
   if (entry.record == null) return { state: 'absent' };
   const name = resolveLookupRecordName(entry.record, entry.schema, displayField, policy, referenceTo);
   return name ? { state: 'named', name } : undefined;
+}
+
+/**
+ * The name a reference cell shows for one value, as text: what copying the cell
+ * writes (objectstack#45404). It resolves the name as the cells do, from the
+ * record served or read for the cell and the referenced object's schema, with
+ * the fields `policy` denies removed. A value no record is at hand for is its id.
+ */
+export function referenceCellText(
+  value: unknown,
+  field: { type?: unknown; reference?: unknown; displayField?: unknown; reference_field?: unknown },
+  policy: FieldReadPolicy,
+): string {
+  if (value === null || value === undefined || value === '') return '';
+  if (isReferenceNameOnly(value)) return value.name;
+  const text = (x: unknown): string | undefined => (typeof x === 'string' && x !== '' ? x : undefined);
+  const person = field.type === 'user' || field.type === 'owner';
+  const referenceTo = person ? 'sys_user' : text(field.reference);
+  const displayField = person ? undefined : text(field.displayField) ?? text(field.reference_field);
+  let record: Record<string, unknown> | undefined;
+  if (typeof value === 'object') {
+    record = value as Record<string, unknown>;
+  } else if (referenceTo && (typeof value === 'string' || typeof value === 'number')) {
+    const read = lookupNameCache.get(referenceRecordKey(referenceTo, value, displayField));
+    record = (read?.state === 'ok' ? (read.record as Record<string, unknown> | undefined) : undefined)
+      ?? heldReferenceRecord(referenceTo, value);
+  }
+  const id = typeof value === 'object' ? referencedRecordId(value) : value;
+  if (person) {
+    const shown = record && withoutDeniedFields(record, policy, referenceTo);
+    return text(shown?.name) ?? text(shown?.username) ?? String(id ?? '');
+  }
+  const schema = referenceTo ? refObjectSchemaCache.get(referenceTo) : undefined;
+  return resolveLookupRecordName(record, schema?.state === 'ok' ? schema.schema : undefined, displayField, policy, referenceTo)
+    ?? String(id ?? '');
 }
 
 /**
@@ -619,6 +654,15 @@ function isPlainObjectValue(value: unknown): value is Record<string, unknown> {
 
 import { resolveFieldCurrency, summaryDeclaresCurrency } from './currency.js';
 export { withFollowedParentObject, FOLLOWED_PARENT_OBJECT_KEY } from './currency.js';
+// ADR-0144 D6, ADR-0158 U7 R1 — which totals are honest over a measure whose
+// unit each record names, for every face that totals one.
+export {
+  isMeasureAggregate,
+  recordMeasureUnit,
+  recordMeasureUnitField,
+  requiredAggregateGrouping,
+  type MeasureFieldLike,
+} from './recordMeasureUnit.js';
 import { resolveFormulaValueType } from './formulaValueType.js';
 // The face a `formula` / `summary` cell draws its result as, for a surface
 // that decides something before the cell draws (objectstack#37008).
@@ -654,7 +698,7 @@ export { formatNumberFieldValue };
  * the one formatter. Exported so a host face that draws a quantity outside a
  * cell makes the same calls.
  */
-export { QuantityText, UnitCodeText };
+export { QuantityFace, QuantityText, UnitCodeText };
 export { formatQuantity, quantityDisplayPlaces, type QuantityDisplay } from './widgets/quantity-format.js';
 export { useQuantityUnit, useStandardUnitLabel, useUnitCatalog, readUnitCatalog } from './widgets/useQuantityUnit.js';
 export { UnitCodeField } from './widgets/UnitCodeField.js';
@@ -721,6 +765,8 @@ export function formatNumber(value: number, decimals: number = 2, locale?: strin
  * the same field reads the same answer by reference (objectui#11475).
  */
 export { percentCellScale };
+/** The stored fraction a displayed percentage stands for, the conversion `PercentField` writes by. */
+export { storedFraction };
 
 /**
  * Format a stored percentage at the storage the caller STATES.
@@ -904,7 +950,7 @@ export function NumberCellRenderer({ value, field, dependentValues }: CellRender
   // Tested on the coerced text, not on `value == null` (objectui#8490): `[]`
   // and `''` both coerce to `''`, and `Number('')` is `0` — a digit the record
   // never held, indistinguishable from a real stored zero.
-  if (isBlankCellText(safe)) return <EmptyValue />;
+  if (isBlankCellText(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   const num = Number(safe);
   // A quantity (ADR-0158): its unit's label and display width, through the
@@ -978,7 +1024,7 @@ export function CurrencyCellRenderer({ value, field, dependentValues }: CellRend
   const safe = coerceToSafeValue(value);
   // Same fabrication as `NumberCellRenderer` (objectui#8490), one step worse:
   // a currency column sums and aligns a fabricated `0` like money.
-  if (isBlankCellText(safe)) return <EmptyValue />;
+  if (isBlankCellText(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   // Resolve the display currency via the shared precedence: field `currency` →
   // `currencyConfig.defaultCurrency` → the tenant default (ADR-0053). When none
@@ -1027,7 +1073,7 @@ export function PercentCellRenderer({ value, field }: CellRendererProps): React.
   const safe = coerceToSafeValue(value);
   // Same fabrication as `NumberCellRenderer` (objectui#8490): `[]` drew a 0%
   // progress bar with a `progressbar` role and `aria-valuenow` of 0.
-  if (isBlankCellText(safe)) return <EmptyValue />;
+  if (isBlankCellText(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   const percentField = field as any;
   // Decimal places come from `scale`, NOT `precision` — the same correction
@@ -1384,12 +1430,7 @@ export function DateCellRenderer({ value, field, deadlineSettled, alwaysShowYear
   //
   // Two renderers for the same data family disagreeing about the same input
   // is the shape this repo keeps paying for, so the closer neighbour is
-  // authoritative. The cost is declared: the raw string was reachable on
-  // hover through the `title` below, and the invalid branch no longer draws
-  // that span. Measured before the change (objectui#8581): nothing in this
-  // repo reads that `title` — no test, no selector, no export path; the only
-  // occurrences of `isoString` are its assignment and its one use. A
-  // PARSEABLE value keeps its `title` unchanged.
+  // authoritative.
   //
   // `toDisplayDate(safe)` IS `formatDate`'s own parse step (it receives
   // `safe`, and `coerceToSafeValue` never returns a `Date`), so this branch
@@ -1401,14 +1442,10 @@ export function DateCellRenderer({ value, field, deadlineSettled, alwaysShowYear
   // let it through to `formatDate`'s bare dash — objectui#8581's defect back,
   // on the refusal's own input.
   //
-  // ⚠️ The `title` keeps the engine's `new Date(safe)`: for a date-only value
-  // the parse step answers LOCAL midnight, whose `toISOString()` names the
-  // previous day east of UTC (its own doc says so). So `displayDate` answers
-  // validity and the overdue day — the day the text went through
-  // (objectui#10183) — and `date` answers the `title` only.
+  // `displayDate` answers validity and the overdue day: the day the text went
+  // through (objectui#10183).
   const displayDate = safe != null ? toDisplayDate(safe as string | number) : null;
   if (displayDate === null || isNaN(displayDate.getTime())) return <EmptyValue />;
-  const date = new Date(safe as string | number);
 
   const dateField = field as any;
   const declaredStyle: string | undefined = dateField.format || undefined;
@@ -1432,11 +1469,12 @@ export function DateCellRenderer({ value, field, deadlineSettled, alwaysShowYear
 
   // The relative phrase the grid default no longer paints ("Yesterday",
   // "Overdue 3d") is the tooltip instead. Outside the ±7-day window the phrase
-  // IS the absolute face, which says nothing new, so the ISO `title` stays.
+  // IS the absolute face, which says nothing new, so there is none: the stored
+  // instant is not a text the reader has seen (objectstack#44685).
   const relative = absoluteByDefault && declaredStyle === undefined
     ? formatDate(safe as string | Date, 'relative', options)
     : undefined;
-  const title = relative !== undefined && relative !== formatted ? relative : date.toISOString();
+  const title = relative !== undefined && relative !== formatted ? relative : undefined;
 
   return (
     <span
@@ -2753,7 +2791,7 @@ export function FormulaCellRenderer({ value, field, dependentValues }: CellRende
   const safe = coerceToSafeValue(value);
   // THE FLOOR by name and nothing more (objectui#8496), on the coerced text —
   // same relation as `TextCellRenderer`, which this renderer's text face mirrors.
-  if (isEmptyValue(safe)) return <EmptyValue />;
+  if (isEmptyValue(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   // A NUMERIC result is drawn by the number cell (objectui#11683). This
   // renderer printed every result as raw monospace text, so the showcase's
@@ -3484,6 +3522,7 @@ const WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set([
   'queue-ref',
   'sharing-rule-ref',
   'setting-ref',
+  'job-ref',
   'filter-condition',
   'position-ref',
   'permission-ref',
@@ -4062,18 +4101,29 @@ export function isMaskedFieldType(fieldType: string | undefined): boolean {
  * called filled. A clause for a value the contract cannot produce would also be
  * the renderer-side tolerance AGENTS.md #0.1 refuses.
  *
- * The populated face is byte-for-byte what it was. Whether a stored vector or
+ * The populated face is the pack's word, and English when no language provider is
+ * mounted (objectstack#44828). Whether a stored vector or
  * grid deserves a face richer than a literal is a separate question.
  */
 function VectorCellRenderer({ value }: CellRendererProps): React.ReactElement {
+  const { t } = useFieldTranslation();
   if (isEmptyValue(value)) return <EmptyValue />;
-  return <span className="text-gray-500 italic">[Vector]</span>;
+  return (
+    <span className="text-gray-500 italic">
+      {t('fields.storedValue.vector', { defaultValue: '[Vector]' })}
+    </span>
+  );
 }
 
 /** See {@link VectorCellRenderer}: the same rule, with `grid`'s literal. */
 function GridCellRenderer({ value }: CellRendererProps): React.ReactElement {
+  const { t } = useFieldTranslation();
   if (isEmptyValue(value)) return <EmptyValue />;
-  return <span className="text-gray-500 italic">[Grid]</span>;
+  return (
+    <span className="text-gray-500 italic">
+      {t('fields.storedValue.grid', { defaultValue: '[Grid]' })}
+    </span>
+  );
 }
 
 /**
@@ -4251,6 +4301,9 @@ registerFieldRenderer('sharing-rule-ref', TextCellRenderer);
 // A setting's key within the row's `namespace`: the host's face names it by the
 // settings manifest's label, in the reader's language (objectstack#41947).
 registerFieldRenderer('setting-ref', TextCellRenderer);
+// The name a job is scheduled under: the host's face names a platform job in the
+// reader's language (objectstack#45905).
+registerFieldRenderer('job-ref', TextCellRenderer);
 // The registry-name keys draw their label in this package: the reader is the
 // edit widget's own `listMetadataItems` catalog, one shared read per data
 // source and type, which `check:eager-closure` weighs with the rest of it.
@@ -4847,6 +4900,8 @@ export {
   resolveActionParam,
   resolveActionParams,
   resolveParamWidgetType,
+  borrowedFieldSettings,
+  missingParamOwners,
   withKnownObjects,
   RESOLVED_ONLY_PARAM_KEYS,
 } from './resolveActionParams.js';
@@ -5440,8 +5495,9 @@ export * from './widgets/VectorField.js';
 // `GridField` / `LineItemsField` are the grid's lazy face: the body loads on
 // first use, or earlier through `preloadGridField` (objectstack#36102). The
 // pure helpers beside them are eager. See `widgets/GridField.ts`.
-export { evalArith, lookupAutofillPatch, computeRow, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, columnHelpByField } from './widgets/GridField.js';
-export type { ColumnCurrencies, ColumnHelp } from './widgets/GridField.js';
+export { evalArith, isRowArithmetic, lookupAutofillPatch, computeRow, totalAwaitsSave, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, HOST_FILLED_CELLS, hostFilledCells, COMPUTED_CELLS, holdsNoInput, columnHelpByField } from './widgets/GridField.js';
+export { decimalSum } from './widgets/decimalSum.js';
+export type { ColumnCurrencies, ColumnHelp, LineFieldAccess } from './widgets/GridField.js';
 export type { GridColumn } from './widgets/GridField.js';
 export * from './widgets/lookupAutofill.js';
 // objectstack#32770 (ADR-0150 D8 R1) — the grant's set-name column and the
@@ -5455,8 +5511,9 @@ export { PERMISSION_SET_GRANT_COLUMNS } from './widgets/permissionSetHolders.js'
 export { FORM_OBJECT_KEY, withFormObject } from './widgets/permissionSetHolders.js';
 // A record form stamps any lookup whose `lookupFilters` read `{ $record }`: one record is being edited here,
 // with the object each hop points at. Only a field carrying a stamp `withRecordBeingEdited` issued resolves a
-// `{ $record }`; the key written as data is no stamp.
-export { RECORD_BEING_EDITED_KEY, withRecordBeingEdited } from './widgets/lookupRecordReference.js';
+// `{ $record }`; the key written as data is no stamp. A host that edits lines under a header adds that header, as
+// the user has it, to the stamp of each line lookup (`withLineHeader`).
+export { RECORD_BEING_EDITED_KEY, withRecordBeingEdited, withLineHeader, headerFieldsRead, type LineHeader } from './widgets/lookupRecordReference.js';
 // New widgets according to @objectstack/spec
 export * from './widgets/ColorField.js';
 export * from './widgets/SliderField.js';
@@ -5528,6 +5585,10 @@ export { useUploadingScope, UploadingScopeProvider } from './widgets/uploadingSc
 // "tell my host I am uploading" would reach only half the sinks.
 export { useUploadingSignal } from './widgets/useUploadingSignal.js';
 export type { UploadingScope } from './widgets/uploadingScope.js';
+// What a host that saves a record does with that answer: the gate, the Save
+// label and the visible reason, one copy for the record forms and the record page.
+export { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './widgets/uploadGate.js';
+export type { UploadGate } from './widgets/uploadGate.js';
 
 // The headings a markdown value's `document` face draws, read from the face's
 // own parse (`./widgets/markdownHeadings.ts`, objectstack#37562): a reader that

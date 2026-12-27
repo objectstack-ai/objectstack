@@ -122,6 +122,8 @@ vi.mock('./MetadataInspector', () => ({
 }));
 
 import { RecordDetailView } from './RecordDetailView';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const OBJECT_NAME = 'crm_account';
 const RECORD_ID = 'rec-alpha';
@@ -402,7 +404,7 @@ async function viaSynthesizedBlock(fixture: Fixture) {
   fireEvent.click(button);
   const panel = document.querySelector('[data-comments-panel]') as HTMLElement;
   await waitFor(() => expect(panel.querySelectorAll('[data-comment-thread]').length).toBeGreaterThan(0));
-  const panelRows = Array.from(panel.querySelectorAll('[data-comment-thread] > [data-comment-item] p')).map(
+  const panelRows = Array.from(panel.querySelectorAll('[data-comment-thread] > [data-comment-item] [data-comment-body]')).map(
     (el) => el.textContent ?? '',
   );
   return { stream, panelRows };

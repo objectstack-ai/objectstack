@@ -5,7 +5,9 @@
  *
  * A hosted environment's file storage and its AI provider are provided and
  * configured by the hosting platform, so an administrator of the environment
- * neither sees nor changes them. Whether this process is hosted is
+ * neither sees nor changes them. A hosted environment sends no text messages
+ * either: no `sms` service is mounted there, so its page is not offered (see
+ * "The refusal" for how that differs). Whether this process is hosted is
  * `isCloudManaged()` from `@objectstack/core` (`OS_CLOUD_MANAGED=1`) and
  * nothing else; a self-hosted deployment never sets it, and there every door
  * answers exactly as before.
@@ -33,7 +35,11 @@
  *    for every caller that is not the system.
  *
  * In-process readers (the storage service, the AI service) call the service
- * directly and keep reading every value. In-process WRITERS do not get the
+ * directly and keep reading every key, but never a stored value of a hidden
+ * one: resolution leaves such a row out ({@link rowsInForce}), so the key
+ * answers from its environment variable, else its default. A row an
+ * administrator saved before the platform managed the key is thereby no longer
+ * in force, and it is not deleted. In-process WRITERS do not get the
  * same latitude: `SettingsService.setMany` refuses a write naming a hidden key
  * for every caller, the system included (see the next section).
  *
@@ -59,7 +65,8 @@
  *    `config-change-audit.ts`), the audit plugin's mirror rows over the stored
  *    row (`sys_audit_log`, `sys_activity`), the change event, and a secret's
  *    `sys_secret` cipher row. `set`, `resetNamespace`, the built-in `reset`
- *    action and any action handler that clears the namespace all reach it. On
+ *    action and any action handler that clears the namespace all reach it (a
+ *    reset names only keys with a stored row in force, so never a hidden one). On
  *    a hosted process it runs {@link assertWriteServed} first, for every
  *    caller, so a write naming a hidden key, a clear included, is refused
  *    before any of these exists.
@@ -101,9 +108,16 @@
  * `404 UNKNOWN_NAMESPACE` by its code, and `details.managedBy: 'platform'`
  * names the reason, so the console can draw "managed by the platform" instead
  * of "no such page".
+ *
+ * A namespace the platform does NOT provide (`provides: null`, the `sms`
+ * channel) is refused as an unregistered one instead: `404 UNKNOWN_NAMESPACE`,
+ * so the console says the page does not exist. "Managed by the platform" would
+ * promise a channel nobody runs. The registry stays whole for it too: `os
+ * secret orphans` attributes stored secrets by the registered manifests.
  */
 
 import { isCloudManaged } from '@objectstack/core';
+import { UnknownNamespaceError } from './settings-service.types.js';
 
 /** What a cloud-managed environment hides of one namespace. */
 export interface CloudManagedNamespaceRule {
@@ -111,8 +125,12 @@ export interface CloudManagedNamespaceRule {
   readonly keys: '*' | readonly string[];
   /** The actions refused (`'*'` = every action). */
   readonly actions: '*' | readonly string[];
-  /** What the platform provides here, for the refusal's sentence. */
-  readonly provides: string;
+  /**
+   * What the platform provides here, for the refusal's sentence. `null`: it
+   * provides nothing, the feature is absent from a hosted environment, and the
+   * doors answer as for an unregistered namespace. Only with `keys: '*'`.
+   */
+  readonly provides: string | null;
 }
 
 /**
@@ -122,7 +140,7 @@ export interface CloudManagedNamespaceRule {
  * and the per-provider sections (models and credentials), the generation
  * defaults (temperature, max output, timeout) and the embedder (its provider,
  * model and credentials). The conversation-title
- * and observability keys stay served. Its `test` / `test_embedder` buttons and
+ * keys stay served. Its `test` / `test_embedder` buttons and
  * each provider's `test_<provider>` exercise the hidden credentials, and `reset`
  * clears every stored `ai` row, hidden ones included, so all of them are refused.
  */
@@ -131,6 +149,12 @@ export const CLOUD_MANAGED_HIDDEN_SETTINGS: Readonly<Record<string, CloudManaged
     keys: '*',
     actions: '*',
     provides: 'file storage',
+  },
+  // No `sms` service is mounted on a hosted environment, so nothing would send.
+  sms: {
+    keys: '*',
+    actions: '*',
+    provides: null,
   },
   ai: {
     keys: Object.freeze([
@@ -162,7 +186,7 @@ export const CLOUD_MANAGED_HIDDEN_SETTINGS: Readonly<Record<string, CloudManaged
 
 /** The keys of `ai` a hosted environment still serves — the complement, pinned. */
 export const CLOUD_MANAGED_SERVED_AI_KEYS: readonly string[] = Object.freeze([
-  'title_generation_enabled', 'title_max_length', 'trace_enabled', 'log_prompts',
+  'title_generation_enabled', 'title_max_length',
 ]);
 
 /** The `details` a cloud-managed refusal carries. */
@@ -195,6 +219,21 @@ export function cloudManagedRule(namespace: string): CloudManagedNamespaceRule |
     : undefined;
 }
 
+/**
+ * The stored rows of `namespace` that resolution may answer from: on a
+ * cloud-managed process, none that names a hidden key. Such a row can only
+ * date from before the platform managed the key (`setMany` refuses one now),
+ * and nobody can see or clear it at a door, so it must not outrank what the
+ * platform provides. Self-hosted, every row.
+ */
+export function rowsInForce<R extends { key: string }>(namespace: string, rows: R[]): R[] {
+  const rule = cloudManagedRule(namespace);
+  if (!rule) return rows;
+  if (rule.keys === '*') return [];
+  const hidden = new Set(rule.keys);
+  return rows.filter((row) => !hidden.has(row.key));
+}
+
 function prefix(rule: CloudManagedNamespaceRule): string {
   return `This environment is cloud-managed: ${rule.provides} is provided and configured by the hosting platform`;
 }
@@ -203,6 +242,7 @@ function prefix(rule: CloudManagedNamespaceRule): string {
 export function assertNamespaceServed(namespace: string, verb: 'read' | 'write'): void {
   const rule = cloudManagedRule(namespace);
   if (rule?.keys !== '*') return;
+  if (rule.provides === null) throw new UnknownNamespaceError(namespace);
   throw new SettingsCloudManagedError(
     `${prefix(rule)}, so its settings are not ${verb === 'read' ? 'shown' : 'changed'} here.`
       + (verb === 'write' ? ' Nothing was written.' : ''),
@@ -229,6 +269,7 @@ export function assertActionServed(namespace: string, actionId: string): void {
   const rule = cloudManagedRule(namespace);
   if (!rule) return;
   if (rule.actions !== '*' && !rule.actions.includes(actionId)) return;
+  if (rule.provides === null) throw new UnknownNamespaceError(namespace);
   throw new SettingsCloudManagedError(
     `${prefix(rule)}, so '${actionId}' is not run here.`,
     { namespace, managedBy: 'platform', actionId },

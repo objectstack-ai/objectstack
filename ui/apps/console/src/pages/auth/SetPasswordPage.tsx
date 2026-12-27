@@ -16,7 +16,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { readPasswordLengthRule, refusalText, servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
+import { isInAppPath, readPasswordLengthRule, refusalText, servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { passwordDoorRefusalMessages } from '@object-ui/app-shell';
 import {
@@ -34,18 +34,12 @@ import { AuthLayout } from './AuthLayout';
 /** The line under the new-password field stating the served minimum. */
 const RULE_HINT_ID = 'new-password-rule';
 
-/** Only same-origin app paths are safe redirect targets. */
-function safeNext(raw: string | null): string {
-  if (!raw) return '/';
-  // Reject absolute URLs and protocol-relative (`//host`) targets.
-  return raw.startsWith('/') && !raw.startsWith('//') ? raw : '/';
-}
-
 export function SetPasswordPage() {
   const { t } = useObjectTranslation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const next = safeNext(params.get('next'));
+  const requestedNext = params.get('next');
+  const next = isInAppPath(requestedNext) ? requestedNext : '/';
   const { user, isLoading, setInitialPassword } = useAuth();
   // The length rule the server serves (objectstack#40443): stated under the
   // field and checked before submit; absent, the field keeps the minimum of 8.

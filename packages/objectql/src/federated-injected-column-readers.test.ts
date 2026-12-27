@@ -146,11 +146,16 @@ const SEAM_CALLS = new Set([
   'referenceCarrierOf',
   'referenceTargetOf',
   'resolveTenantFieldName',
+  'summaryRelationOf',
 ]);
 
 const VOCABULARY = 'names the column in a name vocabulary; it reads no row';
 const SYNC_ROUTE = 'routes a federated object to the DDL-free binding; it reads no row';
 const PLATFORM_ROW = 'stamps a row of a platform table the engine itself writes';
+const UNNAMED_ROLL_UP =
+  "infers the foreign key of a roll-up an author declared with no relationshipField, from the child's links to the " +
+  'parent. It answers an injected anchor only for a roll-up on sys_organization, sys_business_unit or sys_user over ' +
+  'a child with no link of its own to it, which the publish check warns about';
 const VALIDATION_RULE = "a validation rule's own relation path, which the author wrote";
 const VALIDATION_FORMULA = "a validation rule's or a formula field's own relation path, which the author wrote";
 
@@ -182,6 +187,11 @@ const READERS: Record<string, Row> = {
     via: 'cascadeRelationBehavior',
     why: "counts a tenant column only once the cascade's own relation reading admits it, so a federated object's unprovisioned injected column is never counted",
   },
+  // [ADR-0153 D4] The kinds of synced row the refusal names a purge for.
+  'engine-cascade-planning.ts#syncedRowKinds :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'a purge refuses a federated object, so none is named for it, and its rows are never counted by the provenance columns its remote table does not have',
+  },
   // [ruling 7035627429, option B] The organization delete removes its units.
   'engine-cascade-planning.ts#removeOrganizationUnits :: resolveTenantFieldName()': {
     disposition: 'not-a-read',
@@ -198,10 +208,6 @@ const READERS: Record<string, Row> = {
   'engine-cascade-planning.ts#isTenantColumnSetNull :: resolveTenantFieldName()': {
     disposition: 'not-a-read',
     why: "compares a field name with the object's tenant column, on a relation its callers already read through cascadeRelationBehavior; it reads no row",
-  },
-  'engine-top-level.ts#<module> :: organization_id': {
-    disposition: 'not-a-read',
-    why: "names the field a write-wall verdict (WriteWallRowVerdict, #25062) refuses, in the verdict's type; the plugin that owns the wall decides it, and the engine reads no row",
   },
   'lifecycle/lifecycle-service.ts#tenantWindowsFor :: isFederatedUnprovisionedInjectedColumn()': {
     disposition: 'skips',
@@ -264,6 +270,11 @@ const READERS: Record<string, Row> = {
   'closed-state-lock.ts#lineProbeServes :: isFederatedObject()': {
     disposition: 'exempt',
     why: 'a federated master declines the line probe, so no subquery is compiled against it; it reads no row',
+  },
+  // [#45182] The references of a multi-row insert, read in batches.
+  'reference-check-batch.ts#readBatches :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'a federated target is not read in a batch, so each reference to it is asked by the single check; it reads no row',
   },
   // [latest per group] A federated object refuses the one-row-per-group read
   // before anything is read, so no window is compiled against its remote table.
@@ -342,6 +353,10 @@ const READERS: Record<string, Row> = {
     disposition: 'target-by-id',
     why: 'the ids read off the rows in hand load the TARGET rows; a federated row carries none',
   },
+  'engine-summaries-and-expansion.ts#referencesLeadBack :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks whether the references of the parent objects of a recompute lead back to one of them, by declared fields; it reads no row',
+  },
   'credential-evaluation-guard.ts#judge :: referenceTargetOf()': {
     disposition: 'caller-predicate',
     why: "names the object an expand entry the caller wrote is judged against, by its declared fields; it reads no row",
@@ -362,6 +377,15 @@ const READERS: Record<string, Row> = {
   'recycle-bin/capture.ts#organizationOf :: resolveTenantFieldName()': {
     disposition: 'row-value',
     why: "reads the tenant column off the snapshotted root row; a federated row has none, so the entry takes the deleting context's organization",
+  },
+  // [#40588] The delete of a record the person owns (`allowDeleteOwn`): its owner is compared twice more.
+  'own-delete-set-judge.ts#<module> :: owner_id': {
+    disposition: 'row-value',
+    why: 'reads the owner off the snapshotted root row and compares it with the owner the delete was admitted on; a row without one refuses the delete',
+  },
+  'engine-delete-and-aggregate.ts#delete :: owner_id': {
+    disposition: 'row-value',
+    why: 'names the owner the security middleware read off the stored row and admitted the delete on, in the statement that removes that row; it admits no delete where the owner column of a federated object is unprovisioned (`isOwnerAnchorUnprovable`), so the statement never names such a column',
   },
   // [#42991] An empty removes and counts its entries one organization at a time.
   'recycle-bin/purge.ts#emptyRecycleBin :: resolveTenantFieldName()': {
@@ -416,12 +440,26 @@ const READERS: Record<string, Row> = {
     disposition: 'caller-predicate',
     why: "names the object a computed field's own one-hop expression reaches, to judge whether a rule reads a summary through it; it reads no row",
   },
-  'engine-summaries-and-expansion.ts#buildSummaryIndex :: referenceCarrierOf()': {
+  // [#44309] Which roll-ups an update can move, judged on the payload's names.
+  'summary-batch-accumulation.ts#summaryKeysMoved :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'an update of a federated object recomputes every roll-up over it: its database may compute a column no payload names',
+  },
+  'summary-batch-accumulation.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
+  // [#44353] The stamps a recompute writes, held against what a grant depends on.
+  'summary-batch-current-reads.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
+  'summary-batch-current-reads.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },
+  'engine-summaries-and-expansion.ts#buildSummaryIndex :: summaryRelationOf()': {
     disposition: 'author-declared',
-    why:
-      "infers the foreign key of a roll-up an author declared, from the child's first relation to the " +
-      'parent. Injected anchors point only at sys_organization, sys_business_unit and sys_user, so it can ' +
-      'meet one only for a roll-up declared on one of those over a federated child with no relationshipField',
+    why: UNNAMED_ROLL_UP,
+  },
+  'summary-read-guard.ts#summaryReadRefusal :: summaryRelationOf()': {
+    disposition: 'author-declared',
+    why: UNNAMED_ROLL_UP,
+  },
+  'record-currency-aggregate-door.ts#rollupRelationOf :: summaryRelationOf()': {
+    disposition: 'author-declared',
+    why: UNNAMED_ROLL_UP,
   },
   'lifecycle/lifecycle-service.ts#reapObject :: created_at': {
     disposition: 'policy-subject',
@@ -449,6 +487,66 @@ const READERS: Record<string, Row> = {
     disposition: 'writer',
     why: 'stamps the write instant onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
   },
+  'engine-referential-integrity.ts#suppliedOwningCompanyKeptOnCreate :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'compares the value on the row in hand with the one the caller sent, and only where `carriesOwningCompany` answers, which is never on a federated object',
+  },
+  'engine-top-level.ts#insertStaticReadonlySubject :: owning_company_id': {
+    disposition: 'not-a-read',
+    why: 'leaves the column out of the create-side read-only strip where `carriesOwningCompany` answers, which is never on a federated object',
+  },
+  'owning-company-declaration.ts#<module> :: owning_company_id': {
+    disposition: 'not-a-read',
+    why: 'names the column the injection writes and whose own declaration is refused; reads the definition, no row',
+  },
+  'owning-company-declaration.ts#currentOwningCompanyColumn :: platformProvisionsStorage()': {
+    disposition: 'not-a-read',
+    why: 'gives the platform column definition of a schema in hand, and none on a federated object',
+  },
+  'owning-company-declaration.ts#writesCompany :: platformProvisionsStorage()': {
+    disposition: 'not-a-read',
+    why: "asks of a schema in hand whether an extension's field of the name is dropped and its lookups are listed; neither on a federated object, whose columns are the remote's",
+  },
+  'owning-company-stamp.ts#<module> :: owning_company_id': {
+    disposition: 'writer',
+    why: 'stamps the company onto a record the caller writes, only where `carriesOwningCompany` answers; a source or a master is read for its mark on the same condition, so a federated one is not',
+  },
+  'owning-company-stamp.ts#carriesOwningCompany :: resolveInjectedColumnProvenance()': {
+    disposition: 'excludes',
+    why: "the condition of every read and write of the mark: `injected-provisioned`, which a federated object's column is not",
+  },
+  'owning-company-stamp.ts#derive :: owner_id': {
+    disposition: 'row-value',
+    why: 'the owner on the new row in hand',
+  },
+  'owning-company-stamp.ts#judgeNamedOwningCompany :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization on the previewed row in hand',
+  },
+  'owning-company-stamp.ts#assertOwningCompanyOnUpdate :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization on the stored rows the update has already read',
+  },
+  'owning-company-stamp.ts#sourcesOf :: referenceTargetOf()': {
+    disposition: 'author-declared',
+    why: "the target of a lookup the object's own `owningCompany.inheritFrom` names",
+  },
+  'owning-company-stamp.ts#unitScope :: organization_id': {
+    disposition: 'not-a-read',
+    why: 'scopes the read of `sys_business_unit`, a platform object, to the organization of the write; never a federated object',
+  },
+  'seed-owner-fill.ts#fillSeedOwner :: owner_id': {
+    disposition: 'writer',
+    why: "stamps a sample row a package's own seed load inserts, after returning on a federated (`external`) object; it reads nothing",
+  },
+  'seed-owner-fill.ts#fillSeedOwner :: created_by': {
+    disposition: 'writer',
+    why: "stamps a sample row a package's own seed load inserts, after returning on a federated (`external`) object; it reads nothing",
+  },
+  'seed-owner-fill.ts#fillSeedOwner :: organization_id': {
+    disposition: 'row-value',
+    why: 'the wall: the organization of the row in hand, not a storage read',
+  },
   'plugin.ts#registerAuditHooks :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: '[#42787] picks which timestamps a write may stamp: a table the platform makes has both, a federated one is asked per column; it reads no row',
@@ -460,6 +558,37 @@ const READERS: Record<string, Row> = {
   'engine-compatibility-api.ts#syncObjectSchema :: isFederatedObject()': { disposition: 'not-a-read', why: SYNC_ROUTE },
   'engine-compatibility-api.ts#syncSchemas :: isFederatedObject()': { disposition: 'not-a-read', why: SYNC_ROUTE },
   'engine-secret-internal-fields.ts#encryptSecretFields :: created_at': { disposition: 'not-a-read', why: PLATFORM_ROW },
+  // [ADR-0158 U7 R2] The base quantity recompute picks its columns in `resolveRun`, and the walk uses only those.
+  'base-quantity-recompute.ts#resolveRun :: isFederatedUnprovisionedInjectedColumn()': {
+    disposition: 'skips',
+    why: 'the recompute never selects an injected column a federated object does not provision',
+  },
+  'base-quantity-recompute.ts#resolveRun :: organization_id': {
+    disposition: 'skips',
+    why: 'leaves the column out of the read on a federated object, and refuses a run limited to one organization there',
+  },
+  'base-quantity-recompute.ts#resolveRun :: updated_at': {
+    disposition: 'skips',
+    why: 'leaves the stamp out of the read on a federated object',
+  },
+  'base-quantity-recompute.ts#recomputeBaseQuantities :: organization_id': {
+    disposition: 'skips',
+    via: 'resolveRun',
+    why: 'filters the walk only for a run limited to one organization, which resolveRun refuses where the column is not stored',
+  },
+  'base-quantity-recompute.ts#recomputeBaseQuantities :: updated_at': {
+    disposition: 'skips',
+    via: 'resolveRun',
+    why: 'keeps the stamp of a row it writes only when resolveRun put the column in the read',
+  },
+  'home-amount-projection.ts#namedAmountOf :: isFederatedUnprovisionedInjectedColumn()': {
+    disposition: 'skips',
+    why: 'the read of a record whose rate is taken over never selects an injected column a federated object does not provision',
+  },
+  'home-amount-projection.ts#namedAmountOf :: organization_id': {
+    disposition: 'skips',
+    why: 'the taken-over rate is refused across organizations, and the column is left out of the read on a federated object',
+  },
   'home-amount-recompute.ts#recomputeHomeAmounts :: isFederatedUnprovisionedInjectedColumn()': {
     disposition: 'skips',
     why: 'the recompute never selects an injected column a federated object does not provision',
@@ -523,9 +652,49 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'asks whether the remote key may be a number where the object declares no id; it reads and names no injected column',
   },
+  'held-read.ts#holdRecords :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'refuses to hold records of a remote table, which no transaction covers; it reads and names no injected column',
+  },
+  'predicate-write-rows.ts#reachOf :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'leaves the condition of a write alone on a remote table; it reads and names no injected column',
+  },
+  'predicate-write-rows.ts#writeMatchedRows :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the locked read of the ids off a remote table; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#readBeforeDelete :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the lock off a remote table before a delete looks for dependants; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#namedReferences :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'holds nothing for a write to a remote table; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#holdOf :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the lock off a remote table that a link names; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#missingReferences :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'names the target in the refusal of a link whose record is gone; it reads no row',
+  },
+  'stored-expression-fresh-row.ts#onFreshRow :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the lock off a remote table when a row is read again; it reads and names no injected column',
+  },
   'number-comparand-declared-type-door.ts#declaredFactsOf :: referenceTargetOf()': {
     disposition: 'not-a-read',
     why: 'asks how the related record is keyed, to judge the comparand the caller wrote; it reads no row and names no column of its own',
+  },
+  'engine-update-each.ts#isReferenceTo :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks whether a field refers to its own object, to decide if the entries of an updateEach run one by one; it reads no row',
+  },
+  'engine-update-each.ts#readsRelated :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks whether a condition the caller wrote reads a referenced record, for the same decision; it reads no row',
   },
   'engine-update.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'engine-update.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },
@@ -546,6 +715,18 @@ const READERS: Record<string, Row> = {
   'no-operator-object-door.ts#relationWords :: referenceTargetOf()': {
     disposition: 'not-a-read',
     why: 'names the related object in refusal text',
+  },
+  'roll-up-refusal.ts#referencedBy :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks which object a written relationshipField refers to, when a declaration is judged; it reads no row',
+  },
+  'roll-up-refusal.ts#rollUpRefusal :: summaryRelationOf()': {
+    disposition: 'not-a-read',
+    why: 'asks which reference the engine would read through where none is written, when a declaration is judged; it reads no row',
+  },
+  'roll-up-refusal.ts#comparableFieldsOf :: resolveTenantFieldName()': {
+    disposition: 'not-a-read',
+    why: 'leaves the tenant column out of the columns a filter may compare with one another, when a declaration is judged; it reads no row',
   },
   'registry.ts#<module> :: organization_id': {
     disposition: 'not-a-read',
@@ -686,6 +867,20 @@ const READERS: Record<string, Row> = {
   'federated-object.ts#isStampableColumn :: isFederatedUnprovisionedInjectedColumn()': {
     disposition: 'definition',
     why: '[#42787] the write-side question: the general predicate, or a columnMap entry that names the remote column',
+  },
+
+  // [#44613] The upgrade plan resolves the references of a seed's match key.
+  'package-upgrade-seed-keys.ts#readSeedKeyReferences :: referenceTargetOf()': {
+    disposition: 'author-declared',
+    why: "answers the target of a relation the seed dataset's own externalId names, from the field declaration; it reads no row",
+  },
+  'package-upgrade-seed-keys.ts#readTargets :: isFederatedUnprovisionedInjectedColumn()': {
+    disposition: 'skips',
+    why: 'the plan never reads an injected organization column a federated target does not provision',
+  },
+  'package-upgrade-seed-keys.ts#readTargets :: resolveTenantFieldName()': {
+    disposition: 'skips',
+    why: 'the organization column of a target row is read only where the platform provisions it',
   },
 };
 
@@ -889,18 +1084,22 @@ describe('[#21918] every engine reader of an injected column has a disposition t
     }
   }, SCAN_BUDGET_MS);
 
-  it('the sites that skip are exactly the cascade scan, its plan, the organization-delete count, the lifecycle tenant partition, the home-amount recompute, the record-currency backfill, the stored-expression backfill and the unit code backfill', () => {
+  it('the sites that skip are exactly the cascade scan, its plan, the organization-delete count, the lifecycle tenant partition, the base quantity recompute, the read of a taken-over rate, the home-amount recompute, the seed keys of the upgrade plan, the record-currency backfill, the stored-expression backfill and the unit code backfill', () => {
     const skipping = new Set(
       Object.entries(READERS)
         .filter(([, row]) => row.disposition === 'skips')
         .map(([key]) => siteKeyOf(key)),
     );
     expect([...skipping].sort()).toEqual([
+      'base-quantity-recompute.ts#recomputeBaseQuantities',
+      'base-quantity-recompute.ts#resolveRun',
       'engine-cascade-planning.ts#cascadeRelationBehavior',
       'engine-cascade-planning.ts#organizationOwnedRowCounts',
       'engine-cascade-planning.ts#planCascadeAtomicity',
+      'home-amount-projection.ts#namedAmountOf',
       'home-amount-recompute.ts#recomputeHomeAmounts',
       'lifecycle/lifecycle-service.ts#tenantWindowsFor',
+      'package-upgrade-seed-keys.ts#readTargets',
       'record-currency-backfill.ts#resolveScope',
       'stored-expression-backfill.ts#backfillStoredExpressions',
       'unit-code-backfill.ts#resolveScope',

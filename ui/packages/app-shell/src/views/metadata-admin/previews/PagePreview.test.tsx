@@ -28,7 +28,12 @@ vi.mock('./PageBlockCanvas', () => ({
 // The source loads these lazily; pay that load at collection, not inside a
 // case's clocked window.
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { PagePreview } from './PagePreview';
+import { ZH_CN_SPEC_FORMS } from '../metadata-form-zh-cn';
 import { buildDefaultPageSchema } from '@object-ui/plugin-detail';
 import { deriveRecordDetailSections, MORE_DETAILS_DEFAULT_LABEL, UNGROUPED_SECTION_DEFAULT_LABEL } from '../../recordDetailSections';
 
@@ -78,6 +83,57 @@ describe('PagePreview — interface-page routing (ADR-0047)', () => {
     render(<PagePreview type="page" name={regionDraft.name} draft={regionDraft} />);
     expect(screen.queryByTestId('mock-interface-list')).not.toBeInTheDocument();
     expect(screen.getByTestId('mock-schema-renderer')).toBeInTheDocument();
+  });
+});
+
+describe('PagePreview — a list page with no data source yet', () => {
+  // What the New page flow stores for "List / Interface page" with no object picked.
+  const newListPage = { name: 'tickets', label: 'Tickets', type: 'list', kind: 'full', regions: [] };
+  const editor = { editing: true, onSelectionChange: () => {}, onPatch: () => {} };
+  const TITLE = 'No data source yet';
+
+  it('asks for the data source in design mode and offers no region', () => {
+    render(<PagePreview type="page" name="tickets" draft={newListPage} {...editor} />);
+    expect(screen.getByText(TITLE)).toBeInTheDocument();
+    expect(screen.queryByTestId('mock-page-canvas')).not.toBeInTheDocument();
+  });
+
+  it('asks for it in preview mode, where the host still hands over onPatch', () => {
+    render(<PagePreview type="page" name="tickets" draft={newListPage} {...editor} editing={false} />);
+    expect(screen.getByText(TITLE)).toBeInTheDocument();
+    expect(screen.getByText(/“Source”/)).toBeInTheDocument();
+    expect(screen.queryByTestId('mock-schema-renderer')).not.toBeInTheDocument();
+  });
+
+  it('names the control by the label the page form draws', async () => {
+    await loadStudioCatalogue('zh');
+    const label = ZH_CN_SPEC_FORMS.page.fields?.['interfaceConfig.source']?.label;
+    expect(label).toBeTruthy();
+    render(<PagePreview type="page" name="tickets" draft={newListPage} {...editor} locale="zh-CN" />);
+    expect(screen.getByText((text) => text.includes(`「${label}」`))).toBeInTheDocument();
+  });
+
+  it('tells a reader who may not edit nothing to choose', () => {
+    render(<PagePreview type="page" name="tickets" draft={newListPage} />);
+    expect(screen.getByText(TITLE)).toBeInTheDocument();
+    expect(screen.queryByText(/“Source”/)).not.toBeInTheDocument();
+  });
+
+  it('shows the live list once a source is chosen', () => {
+    render(
+      <PagePreview type="page" name="tickets" draft={{ ...newListPage, interfaceConfig: { source: 'task' } }} {...editor} />,
+    );
+    expect(screen.getByTestId('mock-interface-list')).toBeInTheDocument();
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a home page with no regions', { ...newListPage, type: 'home' }],
+    ['a list page authored with a region', { ...newListPage, regions: regionDraft.regions }],
+  ])('keeps the region canvas for %s', (_what, draft) => {
+    render(<PagePreview type="page" name="tickets" draft={draft} {...editor} />);
+    expect(screen.getByTestId('mock-page-canvas')).toBeInTheDocument();
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
   });
 });
 

@@ -128,7 +128,7 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
     if (reading.kind === 'empty') return <EmptyValue {...readonlyHostGroupProps} />;
     if (reading.kind === 'unreadable') {
       return (
-        <pre
+        <pre dir="ltr"
           {...readonlyHostGroupProps}
           data-testid="quiet-hours-unreadable"
           className={cn('text-xs bg-muted p-2 rounded border overflow-auto max-h-40', props.className)}
@@ -148,7 +148,7 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
   if (reading.kind === 'unreadable' && !replacing) {
     return (
       <div className="space-y-2" {...hostGroupProps} data-testid="quiet-hours-unreadable">
-        <pre className={cn('text-xs bg-muted p-2 rounded border overflow-auto max-h-40', props.className)}>
+        <pre dir="ltr" className={cn('text-xs bg-muted p-2 rounded border overflow-auto max-h-40', props.className)}>
           {JSON.stringify(value, null, 2)}
         </pre>
         <p className="text-xs text-muted-foreground">{t('fields.quietHours.unreadable')}</p>
@@ -222,7 +222,7 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
                 className={cn('w-full min-w-0 justify-between font-normal', props.className)}
               >
                 <span className="truncate">{zoneLabel(currentZone)}</span>
-                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                <ChevronsUpDown className="ms-2 h-4 w-4 shrink-0 opacity-50" />
               </Button>
             </PopoverTrigger>
             <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[220px] p-0">
@@ -247,7 +247,7 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
                             if (zone !== draft.tz) commit({ ...draft, tz: zone });
                           }}
                         >
-                          <Check className={cn('mr-2 h-4 w-4', zone === currentZone ? 'opacity-100' : 'opacity-0')} />
+                          <Check className={cn('me-2 h-4 w-4', zone === currentZone ? 'opacity-100' : 'opacity-0')} />
                           {zoneLabel(zone)}
                         </CommandItem>
                       ))}

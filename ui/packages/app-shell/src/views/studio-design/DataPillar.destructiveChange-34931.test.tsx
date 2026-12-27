@@ -35,15 +35,22 @@ const refused = (status: number, code: string, message: string) =>
 
 const puts: Array<{ url: string; body: { fields: Array<{ name: string }> } }> = [];
 let answers: Response[] = [];
+/** The Save's publish is refused 422 (objectstack#43060). */
+let refusePublish = false;
 const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
   // objectstack#36511 — the Save's own publish of the item, and a refused one's discard.
+  if (init?.method === 'POST' && refusePublish) return refused(422, 'INVALID_METADATA', 'The object is refused.');
   if (init?.method === 'POST' || init?.method === 'DELETE') return new Response('{"success":true}', { status: 200 });
   if (init?.method !== 'PUT') return json(404, null);
   puts.push({ url, body: JSON.parse(String(init.body)) });
   return answers.shift() ?? json(200, { success: true });
 });
 
-const client = new MetadataClient({ baseUrl: 'http://test.local', fetch: fetchImpl as unknown as typeof fetch });
+const client = new MetadataClient({
+  baseUrl: 'http://test.local',
+  fetch: fetchImpl as unknown as typeof fetch,
+  onSaveAdvisory: (ev) => emitSaveAdvisories(ev, advisoryT, toast),
+});
 Object.assign(client, {
   list: vi.fn(async () => [{ name: 'showcase_task', label: 'Task' }]),
   listDrafts: vi.fn(async () => []),
@@ -81,12 +88,23 @@ vi.mock('@object-ui/react', async (importOriginal) => {
   return { ...mod, useAdapter: () => dataSource };
 });
 
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), message: vi.fn(), dismiss: vi.fn() },
+  Toaster: () => null,
+}));
+
+import { toast } from 'sonner';
+import { emitSaveAdvisories } from '../../providers/saveAdvisoryToast';
+import { DRAFT_ADVISORY, advisoryT } from './__tests__/draftAdvisory-43060';
 import { DataPillar } from './StudioDesignSurface';
 import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarness';
 import { createEmptyDataSource } from './__tests__/emptyDataSource';
 import { registerBuiltinInspectors } from '../metadata-admin/inspectors';
 // The source reaches a dynamic import of it: its first load is paid at collection (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@object-ui/plugin-detail';
 
 const dataSource = createEmptyDataSource();
@@ -96,6 +114,8 @@ afterEach(() => {
   cleanup();
   puts.length = 0;
   answers = [];
+  refusePublish = false;
+  vi.mocked(toast.warning).mockClear();
 });
 
 const card = (label: string) => screen.queryByText(label)?.closest('.cursor-grab') ?? null;
@@ -154,5 +174,19 @@ describe('Data pillar — a destructive object draft save is confirmed, not dead
     expect(await screen.findByTestId('studio-refusal')).toBeInTheDocument();
     expect(screen.queryByTestId('object-destructive-confirm')).toBeNull();
     expect(puts).toHaveLength(1);
+  });
+
+  // objectstack#43060 — the forced save is a save of its own: its draft's finding waits for its publish.
+  it.each([
+    ['refused', true, []],
+    ['landed', false, ['Published — the authoring check raised 1 advisory finding(s)']],
+  ])('Force save, publish %s: a finding on the draft is never told as "Saved"', async (_case, refuse, expected) => {
+    await removePlace(refused(409, 'DESTRUCTIVE_CHANGE', LOST));
+    refusePublish = refuse;
+    answers = [json(200, { success: true, advisories: [DRAFT_ADVISORY] })];
+    fireEvent.click(within(await screen.findByTestId('object-destructive-confirm')).getByTestId('object-destructive-force'));
+    await waitFor(() => expect(screen.queryByTestId('object-destructive-confirm')).toBeNull(), { timeout: 4000 });
+    if (refuse) expect(await screen.findByTestId('studio-refusal')).toBeInTheDocument();
+    await waitFor(() => expect(vi.mocked(toast.warning).mock.calls.map(([title]) => title)).toEqual(expected));
   });
 });

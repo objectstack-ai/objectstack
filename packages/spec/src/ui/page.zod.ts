@@ -376,6 +376,32 @@ const ELEMENT_API_RESPONSE_PATH_RE = API_RESPONSE_PATH_RE;
 const ELEMENT_API_NO_CREDENTIALS = API_READ_NO_CREDENTIALS;
 
 /**
+ * What an `api` data source answers for a key it does not declare. One table for
+ * both doors, {@link ElementApiDataSourceSchema} and
+ * {@link NavItemApiDataSourceSchema}, so the same mistake reads the same at each.
+ */
+const API_DATA_SOURCE_AUTHORING = {
+  surface: 'this `api` data source',
+  history: 'A key an `api` data source does not declare would otherwise be dropped in silence, '
+    + 'and the endpoint would be read without the setting.',
+  aliases: { response: 'path', select: 'path', dataPath: 'path', responsePath: 'path', fetch: 'read', request: 'read' },
+  guidance: {
+    url: 'Set the URL inside the read block: `read: { url }`.',
+    method: 'Set the method inside the read block: `read: { url, method }`.',
+    write: 'An `api` data source only reads: it declares `read` and no `write`.',
+    object: 'An `api` data source reads an API endpoint, not an object: to read the endpoint, drop '
+      + '`object`. Where the `dataSource` also takes the object binding (a page element\'s does), bind '
+      + 'the object with that instead: drop `provider` and `read` and keep `object`.',
+    headers: ELEMENT_API_NO_CREDENTIALS,
+    credentials: ELEMENT_API_NO_CREDENTIALS,
+    auth: ELEMENT_API_NO_CREDENTIALS,
+    authorization: ELEMENT_API_NO_CREDENTIALS,
+    token: ELEMENT_API_NO_CREDENTIALS,
+    apiKey: ELEMENT_API_NO_CREDENTIALS,
+  },
+};
+
+/**
  * Element API Data Source Schema — the second shape of a page element's
  * `dataSource`, beside {@link ElementDataSourceSchema}'s object binding: the
  * element binds the answer of one same-origin API endpoint instead of the rows
@@ -451,10 +477,11 @@ const ELEMENT_API_NO_CREDENTIALS = API_READ_NO_CREDENTIALS;
  * pending, and on a refused binding or a failed read it stays withheld, because
  * the binding never answers.
  *
- * The one other door that takes this schema by reference, a navigation
- * entry's `dataSource` (`app.zod.ts`), draws nothing for its binding: it reads
- * `data` in its `visible` alone, so `face` changes nothing there, and the key
- * says so.
+ * A navigation entry's `dataSource` (`app.zod.ts`) is the one other door that
+ * takes this binding, and it does not take `face`: an entry is hidden until its
+ * read answers, so there is no place for a face to be drawn. That door declares
+ * {@link NavItemApiDataSourceSchema}, this shape without the key, and refuses it
+ * at parse (#41811).
  *
  * ## Why `ElementDataSourceSchema` is unchanged
  *
@@ -467,26 +494,7 @@ const ELEMENT_API_NO_CREDENTIALS = API_READ_NO_CREDENTIALS;
  * component door, which now arrives as one `invalid_union` whose closest branch
  * the shared union-branch policy renders.
  */
-export const ElementApiDataSourceSchema = lazySchema(() => strictObject({
-  surface: 'this `api` data source',
-  history: 'A key an `api` data source does not declare would otherwise be dropped in silence, '
-    + 'and the endpoint would be read without the setting.',
-  aliases: { response: 'path', select: 'path', dataPath: 'path', responsePath: 'path', fetch: 'read', request: 'read' },
-  guidance: {
-    url: 'Set the URL inside the read block: `read: { url }`.',
-    method: 'Set the method inside the read block: `read: { url, method }`.',
-    write: 'An `api` data source only reads: it declares `read` and no `write`.',
-    object: 'An `api` data source reads an API endpoint, not an object: to read the endpoint, drop '
-      + '`object`. Where the `dataSource` also takes the object binding (a page element\'s does), bind '
-      + 'the object with that instead: drop `provider` and `read` and keep `object`.',
-    headers: ELEMENT_API_NO_CREDENTIALS,
-    credentials: ELEMENT_API_NO_CREDENTIALS,
-    auth: ELEMENT_API_NO_CREDENTIALS,
-    authorization: ELEMENT_API_NO_CREDENTIALS,
-    token: ELEMENT_API_NO_CREDENTIALS,
-    apiKey: ELEMENT_API_NO_CREDENTIALS,
-  },
-}, {
+export const ElementApiDataSourceSchema = lazySchema(() => strictObject(API_DATA_SOURCE_AUTHORING, {
   provider: z.literal('api').describe('Binds one same-origin API endpoint — the discriminator of an `api` data source'),
   read: strictObject({
     surface: 'the `read` request of this `api` data source',
@@ -522,7 +530,7 @@ export const ElementApiDataSourceSchema = lazySchema(() => strictObject({
     .describe('Dotted path selecting the sub-tree of the response the binding takes, e.g. `data.environments` in a `{ success, data }` envelope; omitted, the binding takes the whole response'),
   face: z.enum(['panel', 'quiet'])
     .optional()
-    .describe('What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text (a `stat` keeps its label and hint and draws only its value as the dash); the failure is not dropped, it is the dash\'s hover title and its screen-reader text, in the page\'s language. Either way the element\'s `visibleWhen` is decided once the read answers. A navigation entry draws no face for its binding, so this key changes nothing there.'),
+    .describe('What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text (a `stat` keeps its label and hint and draws only its value as the dash); the failure is not dropped, it is the dash\'s hover title and its screen-reader text, in the page\'s language. Either way the element\'s `visibleWhen` is decided once the read answers. A navigation entry\'s `dataSource` does not declare this key and refuses it: the entry is hidden until its read answers.'),
 }).describe('API binding of a page element: `{ provider: \'api\', read: { url }, path?, face? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the selected value, which the element reads as `data` in its expression holes and its `visibleWhen`. The console renders it on every page element: the value is `data` on that element and on every element nested inside it, the element\'s `visibleWhen` is decided once the read answers, and while the read is in flight, or when the binding is refused or the read fails, the element draws a loading or error panel instead, or an inline dash with `face: \'quiet\'`. The console\'s generic `stat`, `usage-bar` and `checklist` blocks are built to take it.'));
 
 /**
@@ -614,13 +622,26 @@ export const PageComponentSchema = lazySchema(() => strictObject({
   // was the real reason record/home/app pages couldn't be created in Studio.
   properties: z.record(z.string(), z.unknown()).optional().default({}).describe('Component props passed to the widget. See component.zod.ts for schemas.'),
   
-  /** 
-   * Event Handlers 
-   * Map event names to Action expressions.
-   * "onClick": "set_variable('userId', $event.id)"
-   * "onRowSelect": "navigate_to('page_detail', { id: $event.id })"
-   */
-  events: z.record(z.string(), z.string()).optional().describe('Event handlers map'),
+  // `events` REMOVED (#44412, ADR-0049 enforce-or-remove): an open map of event
+  // names to action expressions (`{ onClick: "navigate_to(…)" }`) that no block
+  // the platform ships reads, whose expression functions no evaluator defines.
+  // A click belongs to the block that has one: a chart's `drillDown`, an
+  // object's action named in `record:quick_actions`, a link in `element:text`,
+  // an `element:button`'s inline `action`. The `events` input of a widget
+  // registered under a type of its own goes in `properties`, which reaches the
+  // widget. Stored rows and existing sources are stripped by the
+  // `page-component-events-removed` conversion (ADR-0087 D2).
+  events: retiredKey(
+    '`page.components[].events` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — no block '
+    + 'the platform ships reads it, so a handler written on one was saved and did nothing on the page. Delete the key and '
+    + 'write what the click should do on a block that has one: on a chart, `drillDown`; on a record page, an '
+    + 'action declared on the object and named in `actionNames` of a `record:quick_actions` block; to go to '
+    + 'another page, a link in an `element:text` (`[Orders](/apps/sales/page/orders)`) or an `element:button` '
+    + 'whose `action` is `{ type: \'url\', target: \'/apps/sales/page/orders\' }`. '
+    + 'On a widget registered by your project or a package under a type of its own, if it reads `events` as its own '
+    + 'input, move the value into `properties`: the widget receives it from there. '
+    + 'Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
+  ),
 
   /** Appearance */
   style: z.record(z.string(), z.string()).optional().describe('Inline styles or utility classes'),
@@ -782,6 +803,33 @@ export const PageComponentSchema = lazySchema(() => strictObject({
   /** ARIA accessibility attributes */
   aria: AriaPropsSchema.optional().describe('ARIA accessibility attributes'),
 }));
+
+/**
+ * The API binding of a navigation entry (`dataSource` on the shared nav base,
+ * `app.zod.ts`): {@link ElementApiDataSourceSchema} without `face` (#41811).
+ *
+ * `face` says what a page element draws in its own place before the binding
+ * answers. A navigation entry draws nothing for its binding: it is hidden until
+ * the read answers, and its `visible` and `recordId` then read the value. Accepting the key
+ * there would be a declaration nothing enforces (ADR-0049), so this door refuses
+ * it, with the reason.
+ *
+ * The rest is DERIVED, never restated: every other key is the page element's own
+ * schema node, so both doors take and refuse the same `provider`, `read` and
+ * `path`, and a key added to the element's binding flows in here. A key only a
+ * page element can honour is dropped here as `face` is. The error map is rebuilt
+ * over the narrowed shape, because the one `.omit()` inherits would still offer
+ * `face` as a suggestion (`ObjectUserFiltersSchema` in `view.zod.ts` does the same).
+ */
+export const NavItemApiDataSourceSchema = lazySchema(() => strictObject({
+  ...API_DATA_SOURCE_AUTHORING,
+  guidance: {
+    ...API_DATA_SOURCE_AUTHORING.guidance,
+    face: '`face` says what a page element draws while its binding loads or after it fails. A navigation '
+      + 'entry draws nothing for its binding: it stays hidden until the read answers. Delete `face`.',
+  },
+}, ElementApiDataSourceSchema.omit({ face: true }).shape)
+  .describe('API binding of a navigation entry: `{ provider: \'api\', read: { url }, path? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the selected value, which the entry\'s `visible` reads as `data` and an `object` entry\'s `recordId` reads as `{data}`. The page element\'s API binding without `face`: the entry is hidden while the read is pending, after it fails, or when `path` selects nothing, so it draws no face.'));
 
 /**
  * The ONE row an app page is about — {@link PageSchema}'s `record` key.
@@ -975,7 +1023,7 @@ const RECORD_ACTION_RETIRED = {
     + 'page where the page declares `page`, so a centred dialog was a third surface for the same record. '
     + 'Delete the value — `drawer` is the default; write `page` only where the record should open as a '
     + 'full page, and `none` where rows are not clickable. '
-    + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
+    + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
 } as const;
 
 /**
@@ -1057,7 +1105,7 @@ export const InterfacePageConfigSchema = lazySchema(() => strictObject({
     .describe("How clicking a record opens its detail (drawer | page | none). Default: drawer"),
 
   /** Record count */
-  showRecordCount: z.boolean().optional().describe('Show record count at page bottom'),
+  showRecordCount: z.boolean().optional().meta({ default: true }).describe('Show record count at page bottom'),
 
   /**
    * [#23005] What the list page draws in place of rows when it has none to
@@ -1278,7 +1326,7 @@ const PAGE_SLOTS_TABS_RETIRED =
   + 'the platform composes from the object were dropped unless re-added by hand, and the page stayed '
   + 'tabbed at every width instead of taking the record page\'s columns. Delete the key. '
   + PAGE_SLOTS_TABS_REMEDY
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
  * The answer `related` / `relatedLists` now carry on the slot map. They were
@@ -2273,6 +2321,8 @@ export type PageRecordBindingParsed = z.infer<typeof PageRecordBindingSchema>;
  * ADR-0122).
  */
 export type ElementApiDataSource = z.input<typeof ElementApiDataSourceSchema>;
+/** The API binding of a navigation entry: {@link ElementApiDataSource} without `face`. One shape, as that one is. */
+export type NavItemApiDataSource = z.input<typeof NavItemApiDataSourceSchema>;
 export type InterfacePageConfig = z.input<typeof InterfacePageConfigSchema>;
 /** Post-parse shape of {@link InterfacePageConfig} — defaults applied, transforms run (ADR-0122). */
 export type InterfacePageConfigParsed = z.infer<typeof InterfacePageConfigSchema>;

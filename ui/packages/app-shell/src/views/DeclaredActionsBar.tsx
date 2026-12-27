@@ -39,6 +39,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  RecordHeaderStateContext,
   Separator,
   cn,
   hasDeclaredVisibilityGate,
@@ -46,6 +47,7 @@ import {
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
+  useReportDrawnHeaderActions,
 } from '@object-ui/components';
 import type { RecordHeaderGroupParts } from '@object-ui/components';
 import {
@@ -57,8 +59,9 @@ import {
   toPredicateInput,
   usePredicateRecordContext,
   useActionTextLocalizer,
+  useRecordActionHold,
 } from '@object-ui/react';
-import { isActionSwitchedOff, type ActionDef } from '@object-ui/core';
+import { asksBeforeRunning, isActionSwitchedOff, statedActionRecord, type ActionDef } from '@object-ui/core';
 import { actionRendersAt, type ActionLocation } from '@object-ui/types';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -230,6 +233,18 @@ function approvalRouteVerb(action: ActionDef): ApprovalRouteVerb | undefined {
 }
 
 /**
+ * Does a lever's run put a dialog in front of the person, judged on its
+ * declaration: a confirmation or a param dialog (`asksBeforeRunning`, the
+ * runner's own test), a declared result dialog, or a flow or modal launch.
+ * The decide levers' per-request decision outputs are added at the call site,
+ * which reads the record (objectstack#42907).
+ */
+function leverOpensDialog(action: ActionDef): boolean {
+  const type = action.type ?? (action as { actionType?: unknown }).actionType;
+  return type === 'flow' || type === 'modal' || action.resultDialog != null || asksBeforeRunning(action);
+}
+
+/**
  * Is this declared action SHOWN to the viewer? The one evaluation of its
  * `visible` gate, shared by the button and by the visibility probe the folded
  * override menu reports through (objectstack#25877), so the two cannot reach
@@ -330,6 +345,16 @@ const DeclaredActionButton: React.FC<{
   /** The toolbar's drawn-set reporter (objectstack#25877). */
   onDrawn?: (name: string, drawn: boolean) => void;
   /**
+   * Report the lever to the record header's host at this place among the
+   * header's entries (`RecordHeaderState.drawnActions`, objectstack#43809).
+   */
+  reportOrder?: number;
+  /**
+   * Draw nothing and report only: a folded lever, whose menu item is mounted
+   * only while its menu is open (objectstack#43809).
+   */
+  headless?: boolean;
+  /**
    * Share the row's width below `sm` (objectstack#34361): the approver band's
    * decisions sit side by side at equal width on a phone.
    */
@@ -351,7 +376,7 @@ const DeclaredActionButton: React.FC<{
   outlineDanger?: boolean;
   /** The reject dialog requires its `comment` (`requireRejectReason`). */
   requireReason?: boolean;
-}> = ({ action, objectName, record, asMenuItem = false, onDrawn, fill = false, headerTone, outlineDanger = false, requireReason = false }) => {
+}> = ({ action, objectName, record, asMenuItem = false, onDrawn, reportOrder, headless = false, fill = false, headerTone, outlineDanger = false, requireReason = false }) => {
   const { execute } = useAction();
   const [loading, setLoading] = useState(false);
   // Localize the SERVER-DECLARED strings through the `_actions.<name>.*`
@@ -644,40 +669,16 @@ const DeclaredActionButton: React.FC<{
       if (staticParams.length > 0 || outputParams.length > 0) {
         dispatch.actionParams = [...staticParams, ...outputParams];
       }
-      await execute(dispatch);
+      // The bar's runtime names the object and no record: the page a modal
+      // opens is told the bar's (objectstack#45410).
+      const stated = statedActionRecord(dispatch, objectName, record);
+      await (stated ? execute(dispatch, stated) : execute(dispatch));
     } finally {
       setLoading(false);
     }
   }, [action, execute, loading, objectName, record, localizeActionTexts, t, overrideNotice, overrideLabel, requireReason]);
 
-  // The declared `visible` gate (`useDeclaredActionShown` above).
-  if (!shown) return null;
-
   const iconName = typeof (action as any).icon === 'string' ? (action as any).icon as string : undefined;
-  // Map the spec's action `variant` enum (primary|secondary|danger|ghost|link)
-  // onto the Button's variants. `primary` → the filled default, `danger` →
-  // `destructive` (the two names the enum and the Button component spell
-  // differently); the rest pass through, and an undeclared variant stays
-  // `outline` so a plain declared action still reads as a secondary button.
-  const declaredVariant = (action as any).variant;
-  // objectui#5178 — an override decision does NOT wear its declared variant.
-  // The declared enum describes the action for the approver it was designed
-  // for: `approval_approve` is `primary` (a filled Approve) and
-  // `approval_reject` is `danger`. Rendering those to a viewer who holds no
-  // slot is the defect: the privileged branch looked exactly like the ordinary
-  // one. Overrides take one warning treatment instead, the SAME for approve /
-  // reject / reassign — the point being that it reads as "override", not as
-  // "the decision you were assigned".
-  const secondaryDanger = declaredVariant === 'danger' && (headerTone === 'secondary' || outlineDanger);
-  const variant = isOverride
-    ? 'outline'
-    : headerTone === 'secondary' || secondaryDanger
-      ? 'outline'
-      : declaredVariant === 'primary'
-        ? 'default'
-        : declaredVariant === 'danger'
-          ? 'destructive'
-          : (declaredVariant || 'outline');
   // Same resolver as the dispatch above, so the button text and the confirm
   // dialog body can never come from different bundle reads (objectui#4265).
   const label = isOverride ? overrideLabel : declaredLabel;
@@ -703,28 +704,85 @@ const DeclaredActionButton: React.FC<{
   // a fact about the record, so only it earns the "not available" reason. A
   // button greyed out while its own action runs already says why — the spinner.
   const disabledByPredicate = hasDeclaredVisibilityGate(action.disabled) ? isDisabledPred : false;
+  // objectstack#44855 — on a record page it waits while the page holds unsaved
+  // changes or a save is under way. No page around it (the inbox), no hold.
+  const heldReason = useRecordActionHold()(action);
+  const isDisabled = disabledByPredicate || heldReason !== undefined || loading;
   // The action's declared `disabledReason` (objectstack#26619), localized
   // above, else the generic reason (objectui#11811).
   const disabledReason = disabledByPredicate
     ? (declaredReason.trim() !== ''
       ? declaredReason
       : String(t('actions.notAvailableForRecord', { defaultValue: 'Not available for this record' })))
-    : undefined;
+    : heldReason;
+
+  // objectstack#43809 — the lever as the header draws it, for the ⌘K palette:
+  // the same label, icon, verdict, reason and click as the control below.
+  const headerSink = React.useContext(RecordHeaderStateContext)?.drawnActions;
+  const reported = shown && !asMenuItem && reportOrder !== undefined;
+  useReportDrawnHeaderActions(
+    reported ? headerSink : undefined,
+    reported
+      ? [{
+          key: String(action.name ?? action.label ?? ''),
+          label,
+          icon: isOverride ? 'shield-alert' : iconName,
+          destructive: !isOverride && action.variant === 'danger',
+          disabled: isDisabled,
+          disabledReason,
+          run: () => { void handleClick(); },
+        }]
+      : null,
+    reportOrder ?? 0,
+  );
+
+  // The declared `visible` gate (`useDeclaredActionShown` above).
+  if (!shown || headless) return null;
+
+  // Map the spec's action `variant` enum (primary|secondary|danger|ghost|link)
+  // onto the Button's variants. `primary` → the filled default, `danger` →
+  // `destructive` (the two names the enum and the Button component spell
+  // differently); the rest pass through, and an undeclared variant stays
+  // `outline` so a plain declared action still reads as a secondary button.
+  const declaredVariant = (action as any).variant;
+  // objectui#5178 — an override decision does NOT wear its declared variant.
+  // The declared enum describes the action for the approver it was designed
+  // for: `approval_approve` is `primary` (a filled Approve) and
+  // `approval_reject` is `danger`. Rendering those to a viewer who holds no
+  // slot is the defect: the privileged branch looked exactly like the ordinary
+  // one. Overrides take one warning treatment instead, the SAME for approve /
+  // reject / reassign — the point being that it reads as "override", not as
+  // "the decision you were assigned".
+  const secondaryDanger = declaredVariant === 'danger' && (headerTone === 'secondary' || outlineDanger);
+  const variant = isOverride
+    ? 'outline'
+    : headerTone === 'secondary' || secondaryDanger
+      ? 'outline'
+      : declaredVariant === 'primary'
+        ? 'default'
+        : declaredVariant === 'danger'
+          ? 'destructive'
+          : (declaredVariant || 'outline');
 
   if (asMenuItem) {
     // The menu form of the same lever (objectstack#25877). Shaped like the
-    // page header's overflow items (`PageHeaderActions`): `preventDefault` on
-    // select keeps the menu mounted while the action's own dialog takes over,
-    // and a disabled item states its reason as a visible second line, because
-    // a tooltip inside a menu is unreachable from the keyboard (a disabled
-    // item is skipped by arrow-key focus).
+    // page header's overflow items (`PageHeaderActions`): a run that opens a
+    // dialog closes the menu on select, which kept open stayed behind the
+    // dialog (objectstack#42907); a run with no dialog keeps it open, its row
+    // busy, until it settles (`preventDefault`). A disabled item states its
+    // reason as a visible second line, because a tooltip inside a menu is
+    // unreachable from the keyboard (a disabled item is skipped by arrow-key
+    // focus).
+    const routeVerb = approvalRouteVerb(action);
+    const opensDialog = leverOpensDialog(action)
+      || ((routeVerb === 'approve' || routeVerb === 'reject') && decisionOutputDefs(recordData).length > 0);
     return (
       <DropdownMenuItem
-        disabled={disabledByPredicate || loading}
+        disabled={isDisabled}
         aria-labelledby={disabledReason ? labelId : undefined}
         aria-describedby={disabledReason ? reasonId : undefined}
         onSelect={(event) => {
-          event.preventDefault();
+          if (!opensDialog) event.preventDefault();
           void handleClick();
         }}
         className={cn(
@@ -758,7 +816,7 @@ const DeclaredActionButton: React.FC<{
       type="button"
       size="sm"
       variant={variant as any}
-      disabled={disabledByPredicate || loading}
+      disabled={isDisabled}
       aria-describedby={disabledReason ? reasonId : undefined}
       aria-pressed={pressed}
       onClick={handleClick}
@@ -783,18 +841,18 @@ const DeclaredActionButton: React.FC<{
       data-override-decision={isOverride ? 'true' : undefined}
       data-header-tone={headerTone}
     >
-      {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+      {loading && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
       {/* An override replaces the declared icon: the declared one describes the
           ordinary decision (a check for approve), which is precisely the
           resemblance objectui#5178 is about. */}
       {!loading && isOverride
-        ? <ShieldAlert className={cn('h-4 w-4', label && 'mr-2')} />
+        ? <ShieldAlert className={cn('h-4 w-4', label && 'me-2')} />
         : null}
       {/* `getIcon` returns a (memoised) component — instantiate it via
           createElement so it is not a component "created during render" in JSX
           position (react-hooks/static-components), mirroring ObjectDataPage. */}
       {!loading && !isOverride && iconName
-        ? React.createElement(getIcon(iconName), { className: cn('h-4 w-4', label && 'mr-2') })
+        ? React.createElement(getIcon(iconName), { className: cn('h-4 w-4', label && 'me-2') })
         : null}
       {label}
     </Button>
@@ -1116,8 +1174,26 @@ const DeclaredActionsToolbar: React.FC<
   const overrideItems = folded.filter((action) => !handOn.includes(action));
   const overrideItemsDrawn = overrideItems.some((action) => !!action.name && drawnByName[action.name] === true);
 
+  // objectstack#43809 — the levers the header draws, in its order, ahead of
+  // the record's own entries (order 0).
+  const headerLevers = headerParts ? [...handOn, ...overrideItems, ...headerLeads, ...headerOthers] : [];
+  const leverOrder = (action: ActionDef) => headerLevers.indexOf(action) - headerLevers.length;
+
   if (headerParts) {
     const barFace = headerParts.face === 'bar';
+    // A folded lever: its verdict and its report, while its menu is closed.
+    const foldedLever = (action: ActionDef) => (
+      <DeclaredActionButton
+        key={action.name}
+        action={action}
+        objectName={objectName}
+        record={record}
+        onDrawn={reportDrawn}
+        reportOrder={leverOrder(action)}
+        requireReason={requireRejectReason}
+        headless
+      />
+    );
     const overrideMenuLabel = String(t('approvalsInbox.viaOverrideChip', { defaultValue: 'Admin override' }));
     const overrideMenu = folded.length > 0 ? (
       <>
@@ -1128,13 +1204,12 @@ const DeclaredActionsToolbar: React.FC<
             objectName={objectName}
             record={record}
             onDrawn={reportDrawn}
+            reportOrder={leverOrder(action)}
             headerTone="secondary"
             fill={barFace}
           />
         ))}
-        {overrideItems.map((action) => (
-          <DeclaredActionVisibilityProbe key={action.name} action={action} record={record} onDrawn={reportDrawn} />
-        ))}
+        {overrideItems.map(foldedLever)}
         {overrideItemsDrawn && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -1185,16 +1260,16 @@ const DeclaredActionsToolbar: React.FC<
             objectName={objectName}
             record={record}
             onDrawn={reportDrawn}
+            reportOrder={leverOrder(action)}
             headerTone={action.variant === 'primary' ? 'primary' : 'secondary'}
             requireReason={requireRejectReason}
             fill={barFace}
           />
         ))}
-        {headerOthers.map((action) => (
-          <DeclaredActionVisibilityProbe key={action.name} action={action} record={record} onDrawn={reportDrawn} />
-        ))}
+        {headerOthers.map(foldedLever)}
         {(headerOthersDrawn || hasRecordItems) && (
-          <DropdownMenu>
+          // The header's one `⋯`: open here when the reader opened the record's.
+          <DropdownMenu {...headerParts.moreMenu}>
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
@@ -1244,7 +1319,7 @@ const DeclaredActionsToolbar: React.FC<
           <div
             role="toolbar"
             aria-label={label || t('common.actions')}
-            className="flex w-full flex-row flex-wrap items-center gap-2 sm:ml-auto sm:w-auto"
+            className="flex w-full flex-row flex-wrap items-center gap-2 sm:ms-auto sm:w-auto"
           >
             {decisionLeads.map((action) => (
               <DeclaredActionButton
@@ -1335,7 +1410,7 @@ const DeclaredActionsToolbar: React.FC<
           <div
             role="toolbar"
             aria-label={label || t('common.actions')}
-            className="ml-auto flex flex-row flex-wrap items-center gap-2"
+            className="ms-auto flex flex-row flex-wrap items-center gap-2"
           >
             {inline.map((action) => (
               <DeclaredActionButton

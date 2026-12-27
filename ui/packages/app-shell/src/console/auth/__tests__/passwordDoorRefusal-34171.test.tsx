@@ -109,6 +109,7 @@ describe('passwordDoorRefusalMessages — the reset doors carry the managed sent
       'PASSWORD_TOO_SHORT',
       'PASSWORD_TOO_LONG',
       'PASSWORD_POLICY_VIOLATION:dev_seed_password',
+      'PASSWORD_POLICY_VIOLATION:password_complexity',
     ]);
     // The sign-in map's two-factor sentence must not reach a reset door.
     expect(map.INVALID_CODE).toBeUndefined();

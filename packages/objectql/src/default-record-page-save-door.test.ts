@@ -164,8 +164,20 @@ async function boot(topology: Topology) {
     for (const o of [SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) {
         engine.registry.registerObject(o as any, 'test-package');
     }
-    engine.registerApp({ id: PKG, name: 'auth', pages: [recordPage('acme_org_detail', 'acme_org')] });
-    engine.registry.installPackage({ id: ENV_PKG, name: ENV_PKG, version: '1.0.0' } as any, 'authored');
+    // The platform object the app-scoped pages below show.
+    engine.registry.registerObject(
+        { name: 'sys_user', label: 'User', fields: { name: { type: 'text', label: 'Name' } } } as any, 'test-package',
+    );
+    // [#44031] A page saved into a package may name only an object its closure
+    // holds, so the shipped package carries the objects and ENV_PKG declares it.
+    engine.registerApp({
+        id: PKG, name: 'auth',
+        objects: ['acme_org', 'acme_env', 'acme_task'].map((name) => ({ name, label: name, fields: { name: { type: 'text', label: 'Name' } } })),
+        pages: [recordPage('acme_org_detail', 'acme_org')],
+    } as any);
+    engine.registry.installPackage(
+        { id: ENV_PKG, name: ENV_PKG, version: '1.0.0', dependencies: { [PKG]: '^1.0.0' } } as any, 'authored',
+    );
     const protocol = new ObjectStackProtocolImplementation(
         engine,
         () => new Map(),

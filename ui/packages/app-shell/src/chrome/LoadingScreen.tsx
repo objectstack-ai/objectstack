@@ -4,7 +4,7 @@ import { Spinner, Button } from '@object-ui/components';
 import { Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { useAuth } from '@object-ui/auth';
 import { getProductName, getLogoUrl } from '../runtime-config.js';
-import { useBootConnection } from '../providers/bootConnection.js';
+import { bootFailureText, useBootConnection } from '../providers/bootConnection.js';
 import { en as enLocale, getLoadedBuiltInLocales, resolveBuiltInLanguage, useObjectTranslation } from '@object-ui/i18n';
 
 interface LoadingScreenProps {
@@ -26,7 +26,7 @@ interface LoadingScreenProps {
 //
 // THE COLD-START FRAME (objectstack#39928). The product's mark, centred, 40 px:
 // the deployment's `branding.logoUrl` when one is configured, else the
-// ObjectOS mark. Nothing is written under it. 18 px below it a short progress
+// ObjectOS mark. 18 px below it a short progress
 // bar (100 x 3 px, round ends, a faint track) that shows only once the frame
 // has been on screen 300 ms (the pre-React frame's clock carries over), so a
 // fast boot never draws it, and that moves only when a real
@@ -34,14 +34,22 @@ interface LoadingScreenProps {
 // the gate that decides where the boot goes, which fills it in the commit
 // before the destination draws. No step is invented on a timer. The
 // pre-React frame in `apps/console/index.html` draws the same pixels from the
-// same progress slot, so React taking over changes nothing on screen. Only the
-// error and `message` states draw text.
+// same progress slot, so React taking over changes nothing on screen.
+//
+// THE WAKING LINE (objectstack#42717). A boot that is still at step 0 when the
+// frame has been up 5 s is most likely waiting for a sleeping environment, so
+// one muted line says so, 16 px under the bar. A boot that has moved by then
+// never shows it, so a fast boot shows no text; once shown it stays until the
+// destination draws, whatever step lands. It takes no height, so the mark and
+// the bar do not move. Both frames count from the slot's `shownAt` and share
+// its `waking`, so the line neither restarts nor jumps when React takes over.
+// Apart from it, only the error and `message` states draw text.
 //
 // ONE LINE, NO STEPS (objectui#12187). This screen used to walk three steps on
 // a 1200 ms timer that tracked no real work, under a line about "setting up a
 // new environment" that was never one. Both are gone. The product name and the
-// one line are still in the tree for a screen reader, out of sight
-// (objectstack#39928 draws no text under the mark).
+// one line (`console.initializing`) are still in the tree for a screen reader,
+// out of sight (objectstack#39928).
 //
 // WHICH LANGUAGE. The I18nProvider's, read through `useObjectTranslation()`.
 // This used to read `document.documentElement.lang`, which the provider writes
@@ -94,11 +102,13 @@ type ConsoleStrings = typeof enLocale.console;
 interface StartupStrings {
   /** The one status line, or `null` while the active language's pack is not resident. */
   line: string | null;
+  /** The waking line, `null` under the same rule. */
+  waking: string | null;
   error: ConsoleStrings['error'];
   actions: ConsoleStrings['actions'];
 }
 
-function getStartupStrings(language: string): StartupStrings {
+export function getStartupStrings(language: string): StartupStrings {
   // The snapshot is keyed by table tag, so the language is read as the tag it
   // means first — the registry's own resolution (`zh-CN` and `zh` → `zh-Hans`,
   // `zh-TW` → `zh-Hant`, `fr-CA` → `fr`). An empty language has resolved
@@ -112,6 +122,7 @@ function getStartupStrings(language: string): StartupStrings {
   const pack = catalogue?.console;
   return {
     line: pack?.initializing ?? null,
+    waking: pack?.wakingEnvironment ?? null,
     error: { ...enLocale.console.error, ...pack?.error },
     actions: { ...enLocale.console.actions, ...pack?.actions },
   };
@@ -140,6 +151,8 @@ interface BootProgressSlot {
   step: number;
   /** When the pre-React frame first painted (`performance.now()`), set by `index.html`. */
   shownAt?: number;
+  /** The waking line is on screen: kept here so the next frame draws it at once. */
+  waking?: boolean;
   mark: (step: number) => void;
   subscribe: (listener: () => void) => () => void;
 }
@@ -177,6 +190,9 @@ const PROGRESS_FILL = ['w-[12%]', 'w-[40%]', 'w-[72%]', 'w-full'] as const;
 /** How long the frame is on screen, in ms, before the bar is drawn. */
 export const BOOT_PROGRESS_REVEAL_MS = 300;
 
+/** How long the frame is on screen, in ms, before a boot still at step 0 says the environment is waking. */
+export const BOOT_WAKING_LINE_MS = 5_000;
+
 function now(): number {
   return typeof performance === 'undefined' ? 0 : performance.now();
 }
@@ -190,21 +206,29 @@ let barsMounted = 0;
  * while that frame is still on screen, which React's first commit replaces,
  * and a bar's clock while another bar is still mounted, which a re-mount under
  * a new parent replaces in the same commit. A frame drawn when neither is up
- * (later in the session) starts its own clock.
+ * (later in the session) starts its own clock, with no waking line yet.
  */
 function frameShownAt(slot: BootProgressSlot): number {
   const staticFrameUp = typeof document !== 'undefined' && document.getElementById('boot-splash') !== null;
   if ((staticFrameUp || barsMounted > 0) && slot.shownAt !== undefined) return slot.shownAt;
   slot.shownAt = now();
+  slot.waking = false;
   return slot.shownAt;
 }
 
-/** The bar: absent until the frame has been up {@link BOOT_PROGRESS_REVEAL_MS}, then the step reached. */
-function BootProgressBar() {
+/**
+ * The bar, absent until the frame has been up {@link BOOT_PROGRESS_REVEAL_MS},
+ * then at the step reached; and under it the waking line, once a boot is still
+ * at step 0 after {@link BOOT_WAKING_LINE_MS}.
+ */
+function BootProgress({ wakingLine }: { wakingLine: string | null }) {
   const slot = bootProgressSlot();
   const step = useSyncExternalStore(slot.subscribe, () => slot.step, () => slot.step);
-  const [revealAt] = useState(() => frameShownAt(slot) + BOOT_PROGRESS_REVEAL_MS);
+  const [shownAt] = useState(() => frameShownAt(slot));
+  const revealAt = shownAt + BOOT_PROGRESS_REVEAL_MS;
+  const wakingAt = shownAt + BOOT_WAKING_LINE_MS;
   const [shown, setShown] = useState(() => now() >= revealAt);
+  const [waking, setWaking] = useState(() => slot.waking === true || (slot.step === 0 && now() >= wakingAt));
   useEffect(() => {
     barsMounted += 1;
     return () => {
@@ -216,14 +240,36 @@ function BootProgressBar() {
     const timer = setTimeout(() => setShown(true), Math.max(0, revealAt - now()));
     return () => clearTimeout(timer);
   }, [shown, revealAt]);
+  useEffect(() => {
+    if (waking) {
+      slot.waking = true;
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      if (slot.step === 0) setWaking(true);
+    }, Math.max(0, wakingAt - now()));
+    return () => clearTimeout(timer);
+  }, [slot, waking, wakingAt]);
   const fill = PROGRESS_FILL[Math.min(Math.max(step, 0), PROGRESS_FILL.length - 1)];
   return (
-    <div
-      data-boot-progress={step}
-      className={`mt-[18px] h-[3px] w-[100px] overflow-hidden rounded-full bg-muted ${shown ? 'opacity-100' : 'opacity-0'}`}
-    >
-      <div className={`h-full rounded-full bg-primary transition-[width] duration-300 ease-out ${fill}`} />
-    </div>
+    <>
+      <div
+        data-boot-progress={step}
+        className={`mt-[18px] h-[3px] w-[100px] overflow-hidden rounded-full bg-muted ${shown ? 'opacity-100' : 'opacity-0'}`}
+      >
+        <div className={`h-full rounded-full bg-primary transition-[width] duration-300 ease-out ${fill}`} />
+      </div>
+      {/* No height of its own: the line appearing moves neither the mark nor the bar. */}
+      <div className="h-0">
+        <p
+          role="status"
+          data-boot-waking={waking}
+          className={`mt-4 text-balance px-6 text-center text-sm text-muted-foreground transition-opacity duration-300 ease-out ${waking ? 'opacity-100' : 'opacity-0'}`}
+        >
+          {waking ? wakingLine : null}
+        </p>
+      </div>
+    </>
   );
 }
 
@@ -263,17 +309,17 @@ function useBootStepsFromAuth() {
 
 export function LoadingScreen({ message, error: ownError, onRetry: ownRetry, retrying }: LoadingScreenProps) {
   const connection = useBootConnection();
-  const error = ownError || connection?.error;
-  const onRetry = ownError ? ownRetry : connection?.retry;
   const { language } = useObjectTranslation();
   const strings = getStartupStrings(language);
+  const error = ownError || (connection?.error && bootFailureText(connection.error, strings));
+  const onRetry = ownError ? ownRetry : connection?.retry;
   useBootStepsFromAuth();
   const logoUrl = getLogoUrl();
   const productName = getProductName();
 
   return (
     <div data-boot-splash="" className="flex flex-col items-center justify-center h-screen bg-background">
-      {/* For a screen reader only: the frame draws no text under the mark. */}
+      {/* For a screen reader only: the frame draws neither. */}
       <h1 className="sr-only">{productName}</h1>
       <p role="status" className="sr-only">{strings.line}</p>
       <div className="flex flex-col items-center">
@@ -328,7 +374,7 @@ export function LoadingScreen({ message, error: ownError, onRetry: ownRetry, ret
             <span className="text-sm text-muted-foreground">{message}</span>
           </div>
         ) : (
-          <BootProgressBar />
+          <BootProgress wakingLine={strings.waking} />
         )}
       </div>
     </div>

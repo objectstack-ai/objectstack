@@ -31,13 +31,14 @@
  *
  * ## Which rows are this mapping's, and which the run read
  *
- * A row is this mapping's when its `_sync_source` holds the mapping's name
- * (ADR-0153 D4's column). Two mappings on one target object: each marks and
- * clears only the rows whose `_sync_source` is its own, and a second mapping is
- * not refused (decided in this child, as ADR-0153 asks). Two packages may each
- * hold a mapping of one name (ADR-0150 D3); their rows on one target share a
- * `_sync_source`, so each marks and clears the other's rows: that residual is
- * carried to triage (#36743). The read and write of every step run under the
+ * A row is this mapping's when `_sync_source` holds the mapping's name and
+ * `_sync_source_package` its holder (ADR-0153 D4's columns,
+ * `./sync-source-identity.ts`). Two mappings on one target object: each marks
+ * and clears only the rows that name it, and a second mapping is not refused
+ * (decided in this child, as ADR-0153 asks), also where two packages each hold
+ * a mapping of one name (ADR-0150 D3). A row with no package, last written
+ * before the column existed, is this mapping's only when its run record says
+ * so ({@link SyncSourceRows}). The read and write of every step run under the
  * pull's context, so a job's organization scopes them (`{ isSystem, tenantId }`).
  *
  * A row the run read was written by it, so its `_sync_pulled_at` is at or
@@ -62,6 +63,17 @@
  * is JavaScript's truthiness: the text `'false'` or `'0'` marks the row, and a
  * field the source does not send reads as falsy on every row.
  *
+ * ## A source that no longer has `deletedField`
+ *
+ * Every row then reads as not deleted, and clearing on that shows each row the
+ * source deleted as live again. Where the source can say that the field is gone
+ * (a remote table's columns, an OpenAPI document), the pull is refused before
+ * anything is written (`./source-drift.ts`). Where it cannot, the run clears as
+ * usual: many sources send the flag on deleted records only, and there a run in
+ * which no record carries it is the ordinary one. Such a run says
+ * `unjudged, deletedField not seen` ({@link SyncDeleteMarker.noteOf}), beside how
+ * many marks it cleared (`sys_sync_run.cleared_deleted_count`).
+ *
  * ## How it writes
  *
  * Each mark or clear is an update of one row by id, through the protocol's data
@@ -76,10 +88,11 @@
 
 import { SYNC_PROVENANCE_COLUMNS } from '@objectstack/spec/data';
 import type { ConnectorPullProtocol } from './connector-pull.js';
+import { syncSourceColumns, type SyncSourceRows } from './sync-source-identity.js';
 
 type Rec = Record<string, unknown>;
 
-const [SYNC_SOURCE, SYNC_EXTERNAL_ID, SYNC_PULLED_AT, , SYNC_DELETED_AT] = SYNC_PROVENANCE_COLUMNS;
+const [, SYNC_EXTERNAL_ID, SYNC_PULLED_AT, , SYNC_DELETED_AT] = SYNC_PROVENANCE_COLUMNS;
 
 /**
  * What a run did about deletes, as its `sys_sync_run.deletes` says it.
@@ -90,9 +103,11 @@ const [SYNC_SOURCE, SYNC_EXTERNAL_ID, SYNC_PULLED_AT, , SYNC_DELETED_AT] = SYNC_
  * - `unjudged, …`: a full pull that marks nothing by absence, and why — a
  *   NULL watermark on the source (a row whose watermark became NULL would read
  *   as absent), a connector source with no `paging` declared (one response is
- *   not known to be the whole set), or more refused rows than the exclusion
- *   holds. (Runs recorded before the pull followed pages may also hold
- *   `unjudged, pages not followed`.)
+ *   not known to be the whole set), one whose first answer held nothing at
+ *   `paging.nextPath` (`next page marker not found`: a misspelt path reads one
+ *   page of many), or more refused rows than the exclusion holds; or, on any pull that declares `deletedField`, `deletedField not
+ *   seen`: no record it read carried the field. (Runs recorded before the
+ *   pull followed pages may also hold `unjudged, pages not followed`.)
  */
 export type SyncDeletesNote =
     | 'judged'
@@ -100,7 +115,9 @@ export type SyncDeletesNote =
     | 'ignored'
     | 'unjudged, null watermark'
     | 'unjudged, no paging declared'
-    | 'unjudged, rows refused';
+    | 'unjudged, next page marker not found'
+    | 'unjudged, rows refused'
+    | 'unjudged, deletedField not seen';
 
 /** The most refused-row keys the absence mark excludes by name. */
 export const REFUSED_KEY_LIMIT = 1000;
@@ -139,7 +156,8 @@ export function syncDeletePolicyOf(block: unknown): SyncDeletePolicy {
 export interface SyncDeleteMarkerInit {
     protocol: ConnectorPullProtocol;
     environmentId?: string;
-    mapping: string;
+    /** Which rows of the target are this mapping's. */
+    rows: SyncSourceRows;
     targetObject: string;
     policy: SyncDeletePolicy;
     /** The pull's read context: a job's `{ isSystem, tenantId }` scopes every find to its organization. */
@@ -148,6 +166,13 @@ export interface SyncDeleteMarkerInit {
     writeContext: unknown;
     /** ISO 8601, taken before the run's first write: every row the run writes is stamped at or after it. */
     runStartedAt: string;
+    /**
+     * [ADR-0153 D2] Do one page's find and writes with no other sync run
+     * writing the target (`./sync-lease.ts`): the absence mark runs outside a
+     * batch, and a row another mapping writes between its find and its mark
+     * would be marked although that mapping's source holds it.
+     */
+    exclusively: <T>(work: () => Promise<T>) => Promise<T>;
 }
 
 /** The absence mark's range on a datasource source: rows whose copied watermark is non-NULL and at or above `start`. */
@@ -172,8 +197,28 @@ export class SyncDeleteMarker {
     private readonly unwritten = new Set<string>();
     /** Read rows with no key (a blank match key, refused by the runner): one makes the absence unjudgeable. */
     private unnamed = 0;
+    /** Whether the source is known to have `deletedField`; with none declared there is nothing to know. */
+    private fieldSeen: boolean;
+    private readAny = false;
 
-    constructor(private readonly init: SyncDeleteMarkerInit) {}
+    constructor(private readonly init: SyncDeleteMarkerInit) {
+        this.fieldSeen = init.policy.deletedField === undefined;
+    }
+
+    /** The source has `deletedField`: a record carries it, or the caller judged it to be there. Once is enough. */
+    sawDeletedField(): void {
+        this.fieldSeen = true;
+    }
+
+    /**
+     * What the run says, `note` being what it did otherwise: a run that read rows
+     * and never saw `deletedField` cannot tell a source that dropped the field
+     * from one that has nothing deleted to say.
+     */
+    noteOf(note: SyncDeletesNote): SyncDeletesNote {
+        const unseen = this.policy === 'mark' && this.readAny && !this.fieldSeen;
+        return unseen && (note === 'judged' || note === 'by deletedField') ? 'unjudged, deletedField not seen' : note;
+    }
 
     get policy(): SyncDeletePolicy['policy'] {
         return this.init.policy.policy;
@@ -201,6 +246,7 @@ export class SyncDeleteMarker {
             if (deletedField !== undefined && Boolean(sourceRows[i]?.[deletedField])) toMark.push(key);
             else toClear.push(key);
         });
+        if (sourceRows.length > 0) this.readAny = true;
         const markedAt = new Date().toISOString();
         for (let i = 0; i < toMark.length; i += KEYS_PER_FILTER) {
             await this.stamp(
@@ -242,7 +288,7 @@ export class SyncDeleteMarker {
         const scoped = range
             ? { $and: [where, { [range.field]: { $null: false } }, { [range.field]: { $gte: range.start } }] }
             : where;
-        await this.stamp(scoped, new Date().toISOString());
+        await this.stamp(scoped, new Date().toISOString(), this.init.exclusively);
     }
 
     /** Is any row of this mapping marked? Read once; a mark this run makes keeps it true. */
@@ -257,40 +303,50 @@ export class SyncDeleteMarker {
      * Set `_sync_deleted_at` to `value` on every row of this mapping `where`
      * matches, counting each row in {@link marked} or {@link cleared} as it is
      * written, so a run that fails part-way is closed with the rows it changed.
+     * A row with no package yet takes it in the same write. `eachPage` wraps
+     * one page's find and writes; within a batch the batch already holds the lease.
      */
-    private async stamp(where: Rec, value: string | null): Promise<void> {
+    private async stamp(
+        where: Rec, value: string | null, eachPage: SyncDeleteMarkerInit['exclusively'] = (work) => work(),
+    ): Promise<void> {
         let after: unknown;
         for (;;) {
-            const page = await this.find(where, after, MARK_PAGE_SIZE);
-            for (const row of page) {
-                await this.init.protocol.updateData({
-                    object: this.init.targetObject,
-                    id: String(row.id),
-                    data: { [SYNC_DELETED_AT]: value },
-                    context: this.init.writeContext,
-                    ...(this.init.environmentId ? { environmentId: this.init.environmentId } : {}),
-                } as never);
-                if (value === null) this.cleared++;
-                else {
-                    this.marked++;
-                    this.mayCarryMark = true;
+            const page = await eachPage(async () => {
+                const found = await this.find(where, after, MARK_PAGE_SIZE);
+                for (const row of await this.init.rows.own(found)) {
+                    await this.init.protocol.updateData({
+                        object: this.init.targetObject,
+                        id: String(row.id),
+                        data: {
+                            [SYNC_DELETED_AT]: value,
+                            ...(this.init.rows.lacksPackage(row) ? syncSourceColumns(this.init.rows.source) : {}),
+                        },
+                        context: this.init.writeContext,
+                        ...(this.init.environmentId ? { environmentId: this.init.environmentId } : {}),
+                    } as never);
+                    if (value === null) this.cleared++;
+                    else {
+                        this.marked++;
+                        this.mayCarryMark = true;
+                    }
                 }
-            }
+                return found;
+            });
             if (page.length < MARK_PAGE_SIZE) break;
             after = page[page.length - 1].id;
         }
     }
 
-    /** The ids of this mapping's rows `where` matches, after `after` in id order. */
+    /** The rows `where` matches that may be this mapping's ({@link SyncSourceRows.own} decides), after `after` in id order. */
     private async find(where: Rec, after: unknown, limit: number): Promise<Rec[]> {
-        const parts: Rec[] = [{ [SYNC_SOURCE]: this.init.mapping }, where];
+        const parts: Rec[] = [this.init.rows.where, where];
         if (after !== undefined) parts.push({ id: { $gt: after } });
         const res = await this.init.protocol.findData({
             object: this.init.targetObject,
             query: {
                 object: this.init.targetObject,
                 where: { $and: parts },
-                fields: ['id'],
+                fields: ['id', ...this.init.rows.fields],
                 orderBy: [{ field: 'id', order: 'asc' }],
                 limit,
                 count: false,

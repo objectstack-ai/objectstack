@@ -21,7 +21,8 @@ export { isFederatedObject };
  * `applySystemFields` injects the platform's columns into every object it
  * registers, ADR-0015 `external` ones included (the #7865 ruling, direction
  * B): the tenant anchor `organization_id`, the ADR-0117 D1 anchor
- * `owning_business_unit_id`, the owner `owner_id`, and the audit columns
+ * `owning_business_unit_id`, the company `owning_company_id`, the owner
+ * `owner_id`, and the audit columns
  * `created_by` / `updated_by` / `created_at` / `updated_at`. The platform
  * provisions no storage for a federated object, so on one, each such column
  * exists in the registered schema and nowhere else. A lookup among them is

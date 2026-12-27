@@ -10,7 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { I18nProvider } from '@object-ui/i18n';
 
 let served: Record<string, unknown> = {};
-const changePassword = vi.fn(async (_current: string, _next: string) => {});
+const changePassword = vi.fn(async (_current: string, _next: string, _options?: unknown) => {});
 // The rule hook stands in as the real reader over `served`; its own read of
 // `getAuthConfig()` is pinned in `@object-ui/auth`.
 vi.mock('@object-ui/auth', async (importOriginal) => {
@@ -58,7 +58,7 @@ describe('RemediationOverlay — the served password length rule', () => {
     expect(screen.queryByText('Password too short')).toBeNull();
     // The cached minimum is stale now: the field states no number.
     expect(screen.queryByText('Use at least 12 characters.')).toBeNull();
-    expect(changePassword).toHaveBeenCalledWith('old-password-1', 'a'.repeat(12));
+    expect(changePassword).toHaveBeenCalledWith('old-password-1', 'a'.repeat(12), { revokeOtherSessions: true });
   });
 
   it('a default password reads its own sentence, and the stated rule stays (objectstack#43177)', async () => {
@@ -77,6 +77,6 @@ describe('RemediationOverlay — the served password length rule', () => {
     await submitWith('abc', null);
     expect(screen.queryByText(/Use at least/)).toBeNull();
     expect(screen.getByLabelText('New password').hasAttribute('aria-describedby')).toBe(false);
-    await waitFor(() => expect(changePassword).toHaveBeenCalledWith('old-password-1', 'abc'));
+    await waitFor(() => expect(changePassword).toHaveBeenCalledWith('old-password-1', 'abc', { revokeOtherSessions: true }));
   });
 });

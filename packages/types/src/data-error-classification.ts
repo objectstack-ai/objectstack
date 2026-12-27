@@ -35,9 +35,11 @@ import {
     declaredRefusalMessage,
     declaredRefusalLines,
     packageScopedRefusalCandidates,
+    relationFilterRefusal,
     UNDECLARED_HOOK_REFUSAL_CODE,
 } from './thrown-http-error.js';
 import { isScriptFaultMessage, sandboxBusinessMessage } from './sandbox-business-message.js';
+import { declaredNotReady } from './not-ready-answer.js';
 import { unevaluableHookConditionRefusal } from './hook-condition-refusal.js';
 import { refusalHeadOf } from '@objectstack/spec/api';
 
@@ -517,6 +519,7 @@ export function declaredServerFaultAnswer(
             ...(declaresServerFault({ status: declaredStatus, code: error?.code })
                 ? thrownCodeFields(error, declaredStatus)
                 : {}),
+            ...declaredNotReady(error),
         },
     };
 }
@@ -1187,6 +1190,11 @@ function structuredCodeAnswer(
             body: {
                 error: armSentence(error) ?? 'Validation failed',
                 code: 'VALIDATION_FAILED',
+                // [#44987] The author's half of a refusal whose `error` is the
+                // caller's, as on the `DELETE_RESTRICTED` arm above.
+                ...(typeof error?.developerMessage === 'string' && error.developerMessage.length > 0
+                    ? { developerMessage: error.developerMessage }
+                    : {}),
                 fields: Array.isArray(error?.fields) ? error.fields : [],
                 ...(object ? { object } : {}),
             },
@@ -1362,26 +1370,35 @@ function structuredCodeAnswer(
             },
         };
     }
-    // [#22737] The data door's two exposure codes, refusing a SECOND object: the
-    // error names an object other than the one the route addressed (a
-    // nested-relation condition's target, `metadata-protocol`'s
-    // `refuseUnservedRelationTarget`). The generic passthrough would stamp the
-    // ROUTE's object beside a code saying that object is switched off, so this
-    // names the error's own object and relays `allowed`, the body the REST door
-    // sends for these codes itself (`apiAccessDenialFromEnable`). An error naming
-    // the route's own object, or a door given none, keeps the passthrough's
-    // answer byte for byte.
-    if ((error?.code === 'OBJECT_API_DISABLED' || error?.code === 'OBJECT_API_METHOD_NOT_ALLOWED')
-        && typeof error?.object === 'string' && error.object.length > 0
-        && typeof object === 'string' && object.length > 0 && error.object !== object) {
-        const disabled = error.code === 'OBJECT_API_DISABLED';
+    // [#22737] The data door refusing a SECOND object: the error names an object
+    // other than the one the route addressed (a nested-relation condition's
+    // target, `metadata-protocol`'s `refuseUnservedRelationTarget`), under one of
+    // the two exposure codes or, [#44992], as an object of a disabled package.
+    // The generic passthrough would stamp the ROUTE's object beside a code saying
+    // that object is switched off, so this names the error's own object and
+    // relays `allowed`, the body the REST door sends for the exposure codes itself
+    // (`apiAccessDenialFromEnable`). An error naming the route's own object keeps
+    // the passthrough's answer byte for byte.
+    //
+    // [#44992] A door given no route object (`@objectstack/plugin-hono-server`'s
+    // `declaredArmContext`) cannot compare, so it reads the producer's `param`,
+    // the position in the request at which the caller wrote that condition: only
+    // the refusal of a condition's target states one. Without it nothing says the
+    // caller named the object (a dataset's join, say), and the answer stays as it was.
+    const namesSecondObject = typeof object === 'string' && object.length > 0
+        ? error?.object !== object
+        : typeof error?.param === 'string' && error.param.length > 0;
+    if ((error?.code === 'OBJECT_API_DISABLED' || error?.code === 'OBJECT_API_METHOD_NOT_ALLOWED'
+            || error?.code === 'OBJECT_PACKAGE_DISABLED')
+        && typeof error?.object === 'string' && error.object.length > 0 && namesSecondObject) {
+        const notAllowed = error.code === 'OBJECT_API_METHOD_NOT_ALLOWED';
         return {
-            status: disabled ? 404 : 405,
+            status: notAllowed ? 405 : 404,
             body: {
                 error: armSentence(error) ?? `The API does not serve object '${error.object}'`,
                 code: error.code,
                 object: error.object,
-                ...(!disabled && Array.isArray(error.allowed) ? { allowed: error.allowed } : {}),
+                ...(notAllowed && Array.isArray(error.allowed) ? { allowed: error.allowed } : {}),
             },
         };
     }
@@ -1718,15 +1735,17 @@ function classifyDataError(error: any, object?: string): { status: number; body:
         // grant naming a set two packages ship) names its holders as
         // `details.candidates`, the member the `/actions` and `/meta` doors
         // answer; appended last, so every key this body carried keeps its
-        // position. Every other declared refusal answers as it did.
+        // position. [#43834] So does a refused condition on a related record's
+        // field, with its reason. Every other declared refusal answers as it did.
         const candidates = packageScopedRefusalCandidates(error);
+        const relation = relationFilterRefusal(error);
         return {
             status: declaredStatus,
             body: {
                 error: msg,
                 ...thrownCodeFields(error, declaredStatus),
                 ...(object ? { object } : {}),
-                ...(candidates ? { details: { candidates } } : {}),
+                ...(candidates ? { details: { candidates } } : relation ? { details: relation } : {}),
             },
         };
     }

@@ -217,10 +217,10 @@ Complete, production-grade integration with external systems. Includes authentic
 > per page, as `connectorSource.paging` declares (once in all without it). For each page
 > it takes the array at `recordsPath`, projects it through `fieldMapping` and writes it
 > with the import door's runner — same coercion, same `mode` / `upsertKey` matching, same
-> per-row verdicts. A failure of the binding itself (a plugin-registered connector, an
-> `update` / `upsert` with no `upsertKey`, an unmapped `watermark.field`, a `paging` or a
-> `watermark` on an `insert` mapping, which would write every re-read record twice) is
-> refused before anything is read. A page that fails (an `ok: false` answer, a non-array
+> per-row verdicts. A failure of the binding itself (a plugin-registered connector, a
+> target not declared `managedBy: 'synced'`, an `update` / `upsert` with no `upsertKey`,
+> an unmapped `watermark.field`, a `paging` or a `watermark` on an `insert` mapping, which
+> would write every re-read record twice) is refused before anything is read. A page that fails (an `ok: false` answer, a non-array
 > at `recordsPath`) stops the pull there: the pages before it stay written, and no read
 > position is committed.
 > The input the call would send, the watermark parameter included, is judged against
@@ -236,7 +236,8 @@ Complete, production-grade integration with external systems. Includes authentic
 >   page, so a refused or stopped pull commits nothing and the next one reads the same
 >   records again, which the upsert writes again harmlessly. On a `datetime` or `date`
 >   target the position is never past the instant the read began, so a record changed
->   while the pages are read is read by the next pull. Two limits remain. A source whose
+>   while the pages are read is read by the next pull. Two limits remain, and a re-read
+>   stretch (below) covers them only for a record stamped within it. A source whose
 >   clock runs behind the server's can lose a change made inside that difference. A number
 >   or text watermark has no clock to compare with: whatever the paging style, `cursor`
 >   included, a record changed after its page was read is lost to every later incremental
@@ -255,6 +256,25 @@ Complete, production-grade integration with external systems. Includes authentic
 >   `apiKey` security scheme fills do not count. An unresolved `$ref` parameter leaves
 >   every parameter location open, so the watermark passes undeclared there. An
 >   operation with none of these is not judged until it gains one.
+>   A row the target refused below the committed position is not asked for again, unless it
+>   lies in the stretch the mapping reads again: it
+>   stays listed on the run that holds the position, by key and reason, and every pull
+>   of the mapping that does not fail is `degraded` until a pull writes the row or a
+>   full pull ends without refusing it. A full pull with no `paging` declared is not
+>   known to be complete, so it removes only the rows it wrote; nor is one whose first
+>   answer held no next-page marker (below).
+> - **Re-read stretch — for records that show up late.** `watermark.rereadSeconds` (a
+>   `datetime` or `date` position; whole days on a date, rounded up) or
+>   `watermark.rereadAmount` (a number, in its own units) makes each incremental pull start
+>   that far below the committed position, on both source blocks. A record stamped before
+>   the position and visible only after the read is then still found, if it shows up within
+>   the stretch. The committed position never moves back, and a pull that wrote only rows
+>   below it commits none. A record read again is matched by `upsertKey` and updates its one copy,
+>   and the target's automation runs for it again, on every pull. A full pull remains the
+>   repair for anything older. A stretch no pull could honour is refused, at the build, at a
+>   save and at the pull (`reread_unhonourable`): both keys together, either beside
+>   `full: true`, the key of the other kind of position, or either on a position that is
+>   kept as text.
 > - **Paging — every page, then one commit.** `paging.style` says what each call sends as
 >   `query[paging.param]`: `page` 1, 2, …; `offset` the count of records read so far;
 >   `cursor` the value at `paging.nextPath` in the response before, and nothing on the
@@ -265,24 +285,50 @@ Complete, production-grade integration with external systems. Includes authentic
 >   (`paging_cursor_repeated`), or an earlier page answered again
 >   (`paging_not_advancing`, which is what an endpoint that ignores the parameter or
 >   repeats its last page does; declare `nextPath` for the latter).
+> - ⚠️ **A marker that is not there at all may be a misspelt `nextPath`.** When the first
+>   page of a read from the source's start has records and its response has no key at
+>   `nextPath`, the rows it read are written, but the pull cannot tell whether the source
+>   has more. The run ends `degraded` with a warning naming the path, marks no row deleted
+>   for being absent (a full pull under `deletePolicy: 'mark'` records
+>   `deletes: unjudged, next page marker not found`) and commits no read position, so
+>   nothing is lost once the path is corrected. A key that is there, `null`, `false` or
+>   empty text included, ends the read as complete. A source that leaves the key out when
+>   everything fits on one page reads as a misspelt path until it has a second page. An
+>   incremental pull that starts from a committed position is not judged this way.
 > - ⚠️ **Prefer `cursor`.** It is the safe style: a `page` / `offset` list can shift while
 >   its pages are read. A record that moves onto a page already read is not read, the
 >   position is committed past it, and no later incremental pull asks for it. A full pull
 >   can mark that record deleted (`_sync_deleted_at`) although it is live, until the next
->   full pull reads it. Sorting newest first by the watermark field avoids this for a
->   record changed during the read. It does not for one **removed** at the source: every
->   later record moves up one, in any order.
+>   full pull reads it. For a record **changed** during the read, an incremental pull
+>   avoids this when the source sorts newest first by the watermark field, and a full
+>   pull when it sorts by a field that never changes, such as the id. No order avoids it
+>   for one **removed** at the source: every later record moves up one.
 > - ⚠️ **Without `paging`, one response per pull.** A paged endpoint then yields its first
 >   page only, and an incremental pull over a newest-first one commits a position past
->   the pages it never read. Declare `paging` for every endpoint that pages.
+>   the pages it never read. A pull that read records this way logs a warning. Declare
+>   `paging` for every endpoint that pages, and `style: 'none'` for one that does not.
+> - **Drift — a field the source dropped refuses the pull.** Every source field
+>   `fieldMapping` reads (each name a `join` lists; none for `constant`) is judged before
+>   the first write, and one that is gone refuses the whole pull (`source_column_missing`)
+>   with nothing written, marked or committed. An `openapi` operation is judged on every
+>   pull, before the call, by the response its document declares at `recordsPath`. A
+>   document that leaves the record's shape open there (an unresolved `$ref`, `allOf`,
+>   `anyOf`, `oneOf`, `additionalProperties`) is judged by its records instead, as a
+>   `rest` action is: on **full** pulls only, where a field no record carries is gone.
+>   `connector-openapi`'s `scripts/normalize-openapi.mts` writes a dereferenced document.
+>   Pages are held unwritten until every mapped field has been seen on a record. An
+>   incremental pull is not judged by its records, and its `sys_sync_run` row says
+>   `drift: unjudged, incremental pull`. The source field that fills `upsertKey` stays a
+>   row error on each record that lacks it.
 > - **A `job` drives the pull.** The binding alone moves no rows: a `job` whose
 >   `pull: { mapping }` names the mapping pulls it on the job's `schedule` — no code, a
 >   run form of its own, refused beside `body` or `handler`. `defineStack` (and so
 >   `os validate`) refuses a `pull` naming a mapping the stack does not declare, or one
 >   with no `connectorSource`. Each run calls the `automation` service's
 >   `pullConnectorSource`; a refused pull records the run `failed` (retried per the
->   job's `retryPolicy`), a pull whose rows the import runner refused records it
->   `degraded` with the counts.
+>   job's `retryPolicy`); one whose rows the import runner refused, or that leaves
+>   rows an earlier pull refused still not written, records it `degraded` with the
+>   counts.
 > - **The organization it writes as.** The pull runs as the job's declared
 >   `organization` (`{ isSystem: true, tenantId }`). Under the `isolated` and `group`
 >   tenancy postures a pull job must declare one: a boot with packaged scheduled work

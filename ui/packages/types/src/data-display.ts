@@ -679,6 +679,21 @@ export interface TableColumn {
    */
   cell?: (value: any, row: any) => any;
   /**
+   * Reads the column's value off a row, for a column whose value does not
+   * stand on the row under {@link TableColumn.accessorKey}: a field of the
+   * related record, which the row carries inside its lookup. `data-table` then
+   * hands this value to `cell` and reads it for the copied text, the client
+   * search, the CSV export and the width estimate. Absent, every one of them
+   * reads `row[accessorKey]`.
+   *
+   * It reads only. A column with it should set `editable: false`: an edit is
+   * still staged and saved under `accessorKey`.
+   *
+   * RUNTIME SLOT, like {@link TableColumn.cell}: a host-supplied function, so
+   * the zod twin refuses the key by name. `ObjectGrid` supplies it.
+   */
+  cellValue?: (row: any) => unknown;
+  /**
    * Icon node rendered into the header cell, before the header text (e.g. the
    * column-type icons `ObjectGrid` writes under `showColumnTypeIcons`). A
    * rendered React node — a runtime slot like {@link TableColumn.cell}, not
@@ -731,8 +746,13 @@ export interface TableColumn {
    * badge/dot appearance. Honoured by `object-data-table`'s cell pipeline
    * (`SelectCellRenderer`, after the per-option translation pass) ahead of
    * the object schema's own options; documented as an author override by
-   * `@object-ui/plugin-dashboard`'s README. The plain `data-table` renderer
-   * does not read it.
+   * `@object-ui/plugin-dashboard`'s README.
+   *
+   * The plain `data-table` renderer reads it for one thing (objectstack#43735):
+   * when it sorts rows it holds, the column follows the order of these options,
+   * not of the stored codes, with unlisted values and then blanks last in both
+   * directions. `ObjectGrid` and `object-data-table` put a `select` or `radio`
+   * field's declared options here, so the order is the server's.
    *
    * Declared by objectui#6425 (maintainer ruling 2026-08-27, per-key), same
    * stroke as {@link TableColumn.format}.
@@ -853,9 +873,8 @@ export interface TableColumn {
    * The column's raw value is a FOREIGN KEY: the id of a referenced record
    * (a `lookup`, `master_detail`, `tree` or `user` field), while its `cell`
    * renderer draws that record's name (for a lookup the viewer cannot read,
-   * "Restricted record"). The cell carries no `title` tooltip, which would show
-   * the raw id the drawn cell withholds. Absent or `false`, the tooltip is as
-   * before.
+   * "Restricted record"). The cell carries no `title` tooltip. Absent or
+   * `false`, the tooltip is the text the cell draws.
    *
    * Unlike {@link TableColumn.masked}, it withholds nothing else: copy, CSV
    * export, inline edit, search and sort are unchanged.
@@ -871,6 +890,17 @@ export interface TableColumn {
    * (objectui#13377).
    */
   foreignKey?: boolean;
+  /**
+   * Why the column cannot be sorted, in the reader's language. The column menu
+   * of a `sortable: false` column then keeps its two sort entries, disabled,
+   * with this line under them, so the reader learns the reason instead of
+   * looking for a missing entry. Absent, the menu offers no sort at all, as
+   * before. Never read on a column that sorts.
+   *
+   * Written by `ObjectGrid` on a column that shows a field of the related
+   * record.
+   */
+  sortDisabledReason?: string;
 }
 
 /**
@@ -955,6 +985,12 @@ export interface StaticTableColumn {
    */
   foreignKey?: never;
   /**
+   * NOT on the static `table` surface: declared on the rich {@link TableColumn}
+   * only. The static renderer has no column menu. Use `data-table`.
+   * @deprecated Not part of the static `table` renderer's contract.
+   */
+  sortDisabledReason?: never;
+  /**
    * RETIRED from the static `table` surface (objectui#5474, ADR-0049) — the
    * static renderer never read it; a right-aligned column authored here was
    * silently inert. Use `data-table`, or a Tailwind `cellClassName` such as
@@ -1004,6 +1040,12 @@ export interface StaticTableColumn {
    * @deprecated Not part of the static `table` renderer's contract.
    */
   cell?: never;
+  /**
+   * NOT on the static `table` surface: declared on the rich {@link TableColumn}
+   * only. The static renderer reads `row[accessorKey]`. Use `data-table`.
+   * @deprecated Not part of the static `table` renderer's contract.
+   */
+  cellValue?: never;
   /**
    * NOT on the static `table` surface (objectui#6424, under #5474's lockstep
    * rule: every rich key needs a deliberate static-side decision). Declared on
@@ -1567,6 +1609,16 @@ export interface DataTableSchema extends BaseSchema {
    */
   onColumnHide?: (columnKey: string) => void;
   /**
+   * "Filter by this column" in the column menu (objectstack#43834): the action
+   * for a column, by its `accessorKey`, or `undefined` for one the host offers
+   * no filter on, whose menu then has no such entry.
+   *
+   * RUNTIME SLOT, as {@link onColumnHide} is: the zod twin refuses the key by
+   * name. Called by `renderers/complex/data-table.tsx`; supplied by
+   * `ObjectGrid` (`@object-ui/plugin-grid`) from its `onColumnFilter` prop.
+   */
+  onColumnFilter?: (columnKey: string) => (() => void) | undefined;
+  /**
    * Enable inline cell editing
    * When true, a selected cell opens its editor on double-click, Enter, F2 or
    * typing, and each committed cell saves at once through {@link onRowSave}.
@@ -1679,6 +1731,21 @@ export interface DataTableSchema extends BaseSchema {
    * exactly as before. Selection, navigation and the row menu are untouched.
    */
   isRowEditable?: (row: any) => boolean;
+  /**
+   * Host-supplied per-row answer to "does this row offer the built-in Delete?"
+   * (ADR-0148 D2).
+   *
+   * RUNTIME SLOT (the objectui#6124 shape) — a host-supplied function, NOT
+   * authorable metadata: JSON has no function value, so the zod twin refuses
+   * this key by name. `data-table` reads `schema.isRowDeletable` and calls it;
+   * `RelatedList` (`@object-ui/plugin-detail`) supplies it for a caller who may
+   * delete only the rows they own.
+   *
+   * It only ever NARROWS {@link onRowDelete}: a row it answers `false` for has
+   * no Delete in its row menu or its context menu. Absent, every row follows
+   * `onRowDelete` and {@link rowDeletePredicates} exactly as before.
+   */
+  isRowDeletable?: (row: any) => boolean;
   /**
    * Host-drawn row context menu (objectstack#28434): the items a right-click,
    * the context-menu key or Shift+F10 on a row opens, at the pointer (or below
@@ -1800,8 +1867,12 @@ export interface DataTableSchema extends BaseSchema {
    * `rowIndex` is the row's global index when the call is made
    * (objectui#12310), or `-1` when the rows the table holds no longer include
    * the record.
+   *
+   * `startedOn` is handed over only when the table has taken a newer row for
+   * the record since the oldest of these edits began (objectstack#44385): the
+   * row as it was then, whose version guards the write.
    */
-  onRowSave?: (rowIndex: number, changes: Record<string, any>, row: any) => void | Promise<void>;
+  onRowSave?: (rowIndex: number, changes: Record<string, any>, row: any, startedOn?: any) => void | Promise<void>;
   /**
    * RETIRED (objectstack#35827, ADR-0049; the zod twin refuses it by name) —
    * the batch save handler of the staged editing model, which "Save All"
@@ -1960,7 +2031,7 @@ export interface DataTableSchema extends BaseSchema {
    * `packages/plugin-chatbot/src/renderer.tsx` is the kind of prefix hit grep
    * scores. Every read is filed under the TYPE of the object it is read from;
    * this declaration carries none. What the renderer DOES read off this node:
-   * `emptyAction`, `isRowEditable`, `onAddRecord`, `onCellChange`,
+   * `emptyAction`, `isRowDeletable`, `isRowEditable`, `onAddRecord`, `onCellChange`,
    * `onColumnResize`, `onColumnsReorder`, `onRowActionDef`, `onRowClick`,
    * `onRowDelete`, `onRowEdit`, `onRowSave`, `onSelectionChange`,
    * `renderCellEditor`, `renderRowContextMenu`, `rowActionDefs`,
@@ -1991,7 +2062,7 @@ export interface DataTableSchema extends BaseSchema {
    * `packages/plugin-chatbot/src/renderer.tsx` is the kind of prefix hit grep
    * scores. Every read is filed under the TYPE of the object it is read from;
    * this declaration carries none. What the renderer DOES read off this node:
-   * `emptyAction`, `isRowEditable`, `onAddRecord`, `onCellChange`,
+   * `emptyAction`, `isRowDeletable`, `isRowEditable`, `onAddRecord`, `onCellChange`,
    * `onColumnResize`, `onColumnsReorder`, `onRowActionDef`, `onRowClick`,
    * `onRowDelete`, `onRowEdit`, `onRowSave`, `onSelectionChange`,
    * `renderCellEditor`, `renderRowContextMenu`, `rowActionDefs`,
@@ -2816,9 +2887,9 @@ export interface DrillDownConfig {
    *   host that provides drill navigation (see `DrillNavigationContext`); falls
    *   back to `'drawer'` when none is available.
    *
-   * Independent of `target`, the in-place drawer also offers an "Open in list →"
-   * affordance when a host navigation handler is present, so users can escalate
-   * from a peek to the full list at any time.
+   * The drawer and the dialog can be maximized. The block `object-chart`
+   * draws a drawer of its own, which offers "Open in list →" instead when a host
+   * navigation handler is present.
    */
   target?: 'drawer' | 'dialog' | 'navigate';
   /**

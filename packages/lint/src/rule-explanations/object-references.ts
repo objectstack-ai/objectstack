@@ -66,7 +66,10 @@ export const OBJECT_REFERENCE_UNKNOWN_EXPLANATION: RuleExplanation = {
     'To fix it, point the reference at an object this stack or its artifact defines, or at a platform ' +
       'object by its full name (the platform user object is `sys_user`, not `user`). The verdict names ' +
       'the nearest defined object when one is close; a view container written with an object\'s short ' +
-      'name in a namespaced package is told the prefixed spelling.',
+      'name in a namespaced package is told the prefixed spelling. A `lookup` or `master_detail` whose ' +
+      'target another app package defines (a child list on that package\'s object) resolves on ' +
+      '`os validate`, `os build` and `os lint` only when the two packages are built as one artifact, ' +
+      '`composeStacks(stacks, { manifest: \'preserve\' })`; a `dependencies` entry does not resolve it there.',
     // [#27827] The closure case, so the explanation does not contradict the
     // fix line the save door prints under one (ADR-0141 D1).
     'A dataset written into a package at the runtime save door is judged against that package\'s ' +

@@ -39,8 +39,8 @@ import process from 'node:process';
 import { isEntrypoint } from '../invoked-as.mjs';
 import * as mod from './scheduled-full-run.mjs';
 
-/** The thin callbacks over the API that `fileOrRefreshCard` is wired with, for either card. */
-function cardCallbacks({ github, owner, repo }) {
+/** The thin callbacks over the API that `fileOrRefreshCard` is wired with, for every card (`./main-push-red.mjs` too). */
+export function cardCallbacks({ github, owner, repo }) {
   return {
     listPage: async (page) => {
       const res = await github.rest.issues.listForRepo({

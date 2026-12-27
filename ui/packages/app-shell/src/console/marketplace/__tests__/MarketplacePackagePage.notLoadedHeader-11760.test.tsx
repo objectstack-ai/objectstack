@@ -34,7 +34,8 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, interpolateNames } from '@object-ui/i18n';
+import '@objectstack/formula/eval-permissions';
 import { en, zh } from '@object-ui/i18n/locales';
 
 vi.mock('react-router-dom', () => {
@@ -61,7 +62,7 @@ const ZH = { defaultLanguage: 'zh', detectBrowserLanguage: false } as const;
 
 /** `{{name}}` interpolation, as i18next applies it to these keys (the console sets `escapeValue: false`). */
 const fill = (template: string, values: Record<string, string>) =>
-  template.replace(/\{\{(\w+)\}\}/g, (_, k: string) => values[k] ?? `{{${k}}}`);
+  interpolateNames(template, values);
 
 /** The refused entry as objectstack PR #21833's wire shape gives it: no `withSampleData` key, the marker in its place. */
 const REFUSED = {

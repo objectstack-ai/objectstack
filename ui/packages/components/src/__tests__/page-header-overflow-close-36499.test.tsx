@@ -11,7 +11,8 @@
  * (objectstack#36499). The record page's 「Configure tabs」 changes the page
  * in place; the menu, kept open, stayed over the page it had just changed. An
  * entry still running (it returned a pending promise) keeps the menu open with
- * its row busy until it settles, as before.
+ * its row busy until it settles, as before — unless it opens a dialog
+ * (objectstack#42907): then the menu closes, which kept open stayed behind it.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -82,6 +83,36 @@ describe('page:header — a ⋯ entry that finished on the click closes the menu
     await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Recompute' })).toHaveAttribute('aria-busy', 'true'));
     await act(async () => settle());
     await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Recompute' })).not.toHaveAttribute('aria-busy'));
+  });
+});
+
+describe('page:header — a ⋯ entry that opens a dialog closes the menu before it (objectstack#42907)', () => {
+  // Each run is still pending when the menu is read: its dialog waits on the
+  // person. Kept open, the menu stayed behind that dialog.
+  const pending = () => vi.fn(() => new Promise<void>(() => {}));
+
+  it.each([
+    ['a flow launch', { type: 'flow', target: 'escalate_case' }],
+    ['a modal launch', { type: 'modal', target: 'case_close_form' }],
+    ['a confirmation', { confirmText: 'Close this case?' }],
+    ['a param dialog', { params: [{ name: 'reason', label: 'Reason', type: 'text' }] }],
+    ['a result dialog', { resultDialog: { title: 'Token' } }],
+  ])('%s: the entry runs once and the menu closes', async (_kind, extra) => {
+    const run = pending();
+    renderHeader([{ name: 'escalate', label: 'Escalate', locations: ['record_page'], component: 'action:menu', onClick: run, ...extra }]);
+    await openMore();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Escalate' }));
+    expect(run).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  });
+
+  it('CONTROL: the same pending run with no dialog keeps the menu open, its row busy', async () => {
+    const run = pending();
+    renderHeader([{ name: 'escalate', label: 'Escalate', locations: ['record_page'], component: 'action:menu', onClick: run }]);
+    await openMore();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Escalate' }));
+    expect(screen.getByRole('menu')).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Escalate' })).toHaveAttribute('aria-busy', 'true'));
   });
 });
 

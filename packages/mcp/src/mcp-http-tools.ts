@@ -69,6 +69,7 @@ import {
   optionLabelsOf,
   pageWithOptionValueLabels,
   VALUE_LABEL_SUFFIX,
+  withNotAnOption,
   withOptionValueLabels,
 } from './option-value-labels.js';
 import { SystemFieldName } from '@objectstack/spec/system';
@@ -107,6 +108,7 @@ import {
   type AIActionConfirmation,
   type AIToolDefinition,
   type ActionConfirmationRequiredDetails,
+  type ImportObjectOpts,
   type ImportObjectResult,
   type Logger,
   type RemoteTable,
@@ -703,7 +705,12 @@ export interface RegisterObjectToolsOptions {
 /** One declared input parameter of a business action, LLM-facing. */
 export interface McpActionParamSummary {
   name: string;
-  type?: 'string' | 'number' | 'boolean' | 'array';
+  /**
+   * The JSON type of the value to send. `'object'` is only ever a flow input:
+   * a flow action that declares no params lists its flow's inputs. What an
+   * array or an object holds is not described.
+   */
+  type?: 'string' | 'number' | 'boolean' | 'array' | 'object';
   required?: boolean;
   description?: string;
   /** Allowed values, when the param (or its backing field) is an enum. */
@@ -747,6 +754,16 @@ export interface McpActionSummary {
   /** True when the action is destructive / an author flagged it for confirmation. */
   requiresConfirmation?: boolean;
   /**
+   * The conditions the action declares that only hide (`visible`) or grey
+   * (`disabled`) its button. `run_action` does not check them, so it runs the
+   * action on a record the button would be hidden or greyed for. An agent
+   * reads the record and decides, or asks its user, before running the action
+   * on such a record. Only the names are listed: a condition can read fields
+   * the caller is not shown. Absent when the action declares no such
+   * condition; a plain `true` / `false` is not one.
+   */
+  displayOnlyConditions?: Array<'visible' | 'disabled'>;
+  /**
    * True when the action's author opted it into the AI surface
    * (`ai: { exposed: true, description }`, ADR-0011), as the bridge read it off
    * the declaration. With `allowSystemObjects` off, an action on a `sys_*`
@@ -778,9 +795,10 @@ export interface McpActionSummary {
    * it; `code` is the error code `run_action` answers with (`UNAUTHENTICATED`
    * for the credential, `ACTION_CONFIRMATION_REQUIRED` for the account,
    * `PERMISSION_DENIED` for the membership role and the edit permission,
-   * `RESOURCE_CONFLICT` for the deployment), `reason` the sentence that says
-   * why, including what would let the action run or where the change is made
-   * instead. Absent when the action can be run.
+   * `RESOURCE_CONFLICT` for the deployment, `ACTION_DISABLED` for an action an
+   * administrator turned off), `reason` the sentence that says why, including
+   * what would let the action run or where the change is made instead. Absent
+   * when the action can be run.
    */
   unavailable?: McpActionUnavailable;
 }
@@ -860,6 +878,8 @@ export interface McpActionBridge {
   /**
    * [#15705] Continue a run that `runAction` answered with `status: 'paused'`
    * and a `screen`, submitting that screen's field values as `values`.
+   * `screenNodeId` names the screen they answer (`screen.nodeId`): the host
+   * refuses them, and moves nothing, when the run is on another one.
    *
    * The host admits the call only where `runAction` would admit starting the
    * same flow on the same record for this caller. That means the run was
@@ -880,7 +900,7 @@ export interface McpActionBridge {
    */
   resumeRun?(
     runId: string,
-    input: { values?: Record<string, unknown> } & AIActionConfirmation,
+    input: { values?: Record<string, unknown>; screenNodeId?: string } & AIActionConfirmation,
     door?: McpActionCallDoor,
     facts?: McpActionCallDoorFacts,
   ): Promise<unknown>;
@@ -909,7 +929,7 @@ export interface McpFederationBridge {
   importObject(
     datasource: string,
     remoteName: string,
-    opts: { name?: string; writable?: boolean },
+    opts: Pick<ImportObjectOpts, 'name' | 'writable' | 'organizationScope'>,
   ): Promise<ImportObjectResult>;
 }
 
@@ -2521,13 +2541,14 @@ const DELETE_RECORDS_TOOL = 'delete_records';
 /**
  * [#30891] The most records one `delete_records` call deletes.
  *
- * 200 is the bound the platform's other many-row delete door already applies
- * per request: REST `POST /data/:object/deleteMany` refuses more ids than
- * `RestServerConfig.batch.maxBatchSize`, whose default is 200. Like that
- * route, this tool deletes ONE ROW AT A TIME (each row its own engine delete,
- * so each row meets its own delete rules and cascade), so the cap also bounds
- * the length of one call. A selection that matches more answers how many
- * remain, and the next call continues.
+ * This door's own bound. The platform's other many-row delete door, REST
+ * `POST /data/:object/deleteMany`, is bounded by
+ * `RestServerConfig.batch.maxBatchSize`, whose default is higher (501, sized
+ * for a record saved with its lines). Like that route, this tool deletes ONE
+ * ROW AT A TIME (each row its own engine delete, so each row meets its own
+ * delete rules and cascade), so the cap also bounds the length of one call. A
+ * selection that matches more answers how many remain, and the next call
+ * continues.
  */
 export const DELETE_RECORDS_MAX_PER_CALL = 200;
 
@@ -4196,6 +4217,8 @@ export function registerFederationTools(
       description:
         'List the remote tables of a federated datasource — for an OData datasource, the entity sets its ' +
         '$metadata declares — with their column counts. Use import_object to turn one into an object. ' +
+        'organizationColumn, when a table has it, is its own organization column: tell the user before you ' +
+        'import that table with organizationScope "shared", which lets every organization read all its rows. ' +
         'Reads the live remote schema; requires the federation read capability.',
       inputSchema: strictToolInput(
         { surface: 'this list_remote_tables call', aliases: { name: 'datasource', datasourceName: 'datasource' } },
@@ -4248,15 +4271,27 @@ export function registerFederationTools(
             .boolean()
             .optional()
             .describe('Opt the object into writes. Default false: federated objects are read-only.'),
+          organizationScope: z
+            .union([z.literal('shared'), z.strictObject({ column: z.string().min(1) })])
+            .optional()
+            .describe(
+              'Whose rows the table holds. "shared": every organization reads the same rows. { column }: the ' +
+                'remote column that holds each row\'s organization id, so members read only their own ' +
+                'organization\'s rows. State one when the deployment keeps its organizations apart; do not ' +
+                'guess it, ask the user which one is true of the table.',
+            ),
         },
       ),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    async (args: { datasource: string; remoteName: string; name?: string; writable?: boolean }) => {
+    async (
+      args: { datasource: string; remoteName: string } & Pick<ImportObjectOpts, 'name' | 'writable' | 'organizationScope'>,
+    ) => {
       try {
         const result = await bridge.importObject(args.datasource, args.remoteName, {
           ...(args.name !== undefined ? { name: args.name } : {}),
           ...(args.writable !== undefined ? { writable: args.writable } : {}),
+          ...(args.organizationScope !== undefined ? { organizationScope: args.organizationScope } : {}),
         });
         return textResult({ object: result });
       } catch (err) {
@@ -4846,7 +4881,7 @@ export function registerObjectTools(
           // [#35138] …and the source of the page, composed from the read
           // that ran: object, filter, order, cut, expanded lookups, the
           // one-per-group reading, and the door's counted total.
-          const answer = withObjectQuerySource(withheld, await objectQuerySourceOf(bridge, {
+          const sourced = withObjectQuerySource(withheld, await objectQuerySourceOf(bridge, {
             object: objectName,
             where,
             orderBy,
@@ -4855,6 +4890,8 @@ export function registerObjectTools(
             ...(latestPer !== undefined ? { latestPer: { by: latestPer.by, orderBy: latestPer.orderBy } } : {}),
             records: countedTotalOf(result),
           }, labelDef));
+          // [#45413] …and the filter's values that are none of their field's options.
+          const answer = await withNotAnOption(sourced, [where], labelDef, () => sentenceLocalesOf(bridge));
           if (!diagnosed?.narrowed || !diagnosed.statement) return textResult(answer);
           return textResult(withDelegationNotice(answer, diagnosed.statement));
         } catch (err) {
@@ -5008,6 +5045,11 @@ export function registerObjectTools(
               aggregations,
               ...read,
             }, labelDef);
+            // [#45413] The answer with the values of its filters that are none
+            // of their field's options noted beside it.
+            const noted = (answer: unknown) => withNotAnOption(
+              answer, [where, ...aggregations.map((a) => a.filter)], labelDef, () => sentenceLocalesOf(bridge),
+            );
             // [#35138] Each lookup key's record named beside it, read as the
             // caller, for the groups served only: one rule for both paths,
             // applied after the cap or the cut.
@@ -5057,12 +5099,12 @@ export function registerObjectTools(
               // they cover are not stated; the cut is, beside the caller's
               // own order (an order the tool supplied is not the caller's).
               const source = await sourceOf({ orderBy, limit: cap });
-              return textResult(withObjectQuerySource({
+              return textResult(await noted(withObjectQuerySource({
                 rows: await labelServed(cut ? groups.slice(0, cap) : groups, fields),
                 totalGroups: answer.totalGroups,
                 ...(cut ? { truncated: true } : {}),
                 ...(Object.keys(currencies).length > 0 ? { currencies } : {}),
-              }, source));
+              }, source)));
             }
             const rows = (await aggregateFn(objectName, {
               where,
@@ -5080,12 +5122,12 @@ export function registerObjectTools(
             // Every group came back, so a bare count summed over them is the
             // records the figures cover, the groups past the cap included.
             const source = await sourceOf({ records: aggregateRecordsOf(rows, aggregations) });
-            return textResult(withObjectQuerySource({
+            return textResult(await noted(withObjectQuerySource({
               rows: await labelServed(servedGroups, fields),
               totalGroups: rows.length,
               ...(truncated ? { truncated: true } : {}),
               ...(Object.keys(currencies).length > 0 ? { currencies } : {}),
-            }, source));
+            }, source)));
           } catch (err) {
             // [#35138] …with what the call named that the caller's schema does not show.
             return recordReadErrorResult(
@@ -5491,10 +5533,21 @@ export function registerObjectTools(
                 objectName,
                 deleteRecordsRefusalMessage(objectName, resolved),
               );
+              // [#45413] A label in `where` selects other records than the
+              // person means, so the preview says so. The confirmed call reads
+              // no definition and carries no note.
+              const preview = where === undefined
+                ? deleteRecordsPreview(objectName, resolved)
+                : await withNotAnOption(
+                  deleteRecordsPreview(objectName, resolved),
+                  [where],
+                  (await localizedDefinitionOf(bridge, objectName, undefined)) ?? (await servedDefinitionOf(bridge, objectName)),
+                  () => sentenceLocalesOf(bridge),
+                );
               return {
                 content: [{
                   type: 'text' as const,
-                  text: jsonText({ error: refusal, preview: stated(deleteRecordsPreview(objectName, resolved)) }),
+                  text: jsonText({ error: refusal, preview: stated(preview as Record<string, unknown>) }),
                 }],
                 isError: true as const,
               };
@@ -5581,14 +5634,15 @@ export function registerActionTools(
       // An action's `visible` / `disabled` condition is display-only: no door
       // that runs the action reads it, so an agent must not take a hidden
       // button for a refusal (the lint advisory `action-visible-only-guard`
-      // tells the author the same). The object's validations and hooks, or the
+      // tells the author the same). `displayOnlyConditions` says it on the row
+      // of an action that declares one. The object's validations and hooks, or the
       // action's own body, are what refuse a call on a record's state.
       description:
-        'List the business actions you can invoke (those exposed to AI that your permissions ' +
-        'allow), with what run_action needs. A name on several objects gets a row per object: pass the row\'s ' +
-        'face as actionName. A row with "unavailable" would be refused: tell the user unavailable.reason instead ' +
-        'of calling it. An action\'s visible / disabled condition only hides or greys its button: ' +
-        'run_action does not check it. Validations (describe_object), hooks or the action itself refuse a record\'s state.',
+        'List the AI-exposed business actions your permissions allow, with what run_action needs. A name on ' +
+        'several objects gets a row each: pass its face as actionName. A row with unavailable is ' +
+        'refused: tell the user unavailable.reason instead of calling it. A visible / disabled condition only ' +
+        'hides or greys its button: run_action does not check it, so if displayOnlyConditions names one, read ' +
+        'the record first. Validations (describe_object), hooks or the action itself refuse a record\'s state.',
       inputSchema: strictToolInput({ surface: 'this list_actions call' }, {}),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
@@ -5786,7 +5840,7 @@ export function registerActionTools(
       {
         description:
           'Continue a flow run that run_action (or an earlier resume_run) answered with result.status ' +
-          '"paused" and a screen: submit the screen\'s field values, keyed by each screen.fields[].name. The result ' +
+          '"paused" and a screen: submit the screen\'s field values, keyed by each screen.fields[].name, and its screenNodeId. The result ' +
           'has run_action\'s shape: the run completes, or pauses on its next screen. Only the user whose call ' +
           'started the run can resume it, gated as run_action is: for an action declared ' +
           'ai.requiresConfirmation: true the person is asked (you are answered status "pending_confirmation") and ' +
@@ -5811,6 +5865,9 @@ export function registerActionTools(
               data: 'values',
               fields: 'values',
               answers: 'values',
+              screen: 'screenNodeId',
+              screenId: 'screenNodeId',
+              nodeId: 'screenNodeId',
             },
           },
           {
@@ -5824,6 +5881,15 @@ export function registerActionTools(
                 'The screen\'s field values, keyed by field name (the names in screen.fields). Omit only when '
                 + 'every field on the screen is optional.',
               ),
+            screenNodeId: z
+              .string()
+              .min(1)
+              .optional()
+              .describe(
+                'The screen.nodeId of the screen the values answer. Always send it: once the run is on another '
+                + 'screen the call is refused and nothing is submitted. Without it the values go to whichever '
+                + 'screen the run is on.',
+              ),
             // [#34209] No confirmation member, as on `run_action`: a call
             // carrying it is refused with the same prescription.
           },
@@ -5833,14 +5899,14 @@ export function registerActionTools(
         annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       },
       async (args, extra) => {
-        const { runId, values } = args;
+        const { runId, values, screenNodeId } = args;
         if (!runId || typeof runId !== 'string') {
           return errorResult('runId is required');
         }
         try {
-          // [#34209] `values` only: the retired confirmation member is refused
+          // [#34209] `values` and the screen they answer: the retired confirmation member is refused
           // at the closed input, as on `run_action`.
-          const request = { values };
+          const request = { values, ...(screenNodeId !== undefined ? { screenNodeId } : {}) };
           // [#33712] As `run_action`: asked in place where the client can be.
           // [#34325] And the same door facts for a no-service refusal.
           const { door, facts } = actionCallDoorFor(server, extra);

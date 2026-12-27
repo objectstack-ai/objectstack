@@ -33,6 +33,10 @@
  *     test draws no button, only a refusal notice above the list. This walk is
  *     therefore the one that resolves against an OBJECT rather than the whole
  *     stack, and the one that checks placement — see the scope note.
+ *   - page components — `row-table` → `properties.rowActions[]` entries of
+ *     `type: 'object_action'` (`object` + `action`), against the named object.
+ *     Its own module, `validate-row-table-action-refs.ts`, under this rule id:
+ *     it reads the stack's objects alone, so it can also judge a page save.
  *   - app navigation — `{ type: 'action', actionDef: { actionName } }`
  *   - app navigation deep-link open — `{ type: 'object', runAction }`
  *     (#4848 — the declared form of the `?runAction=<name>` URL contract)
@@ -176,7 +180,7 @@ const RELATED_LIST_PLACEMENTS = (() => {
  * the set the object's metadata serves to the renderer. An object this stack
  * does not define is absent from the map: its actions live in another package.
  */
-function indexObjectActions(stack: AnyRec): Map<string, Map<string, AnyRec>> {
+export function indexObjectActions(stack: AnyRec): Map<string, Map<string, AnyRec>> {
   const index = new Map<string, Map<string, AnyRec>>();
   for (const obj of recordsOf(stack.objects)) {
     const objectName = strName(obj.name);
@@ -198,7 +202,7 @@ function indexObjectActions(stack: AnyRec): Map<string, Map<string, AnyRec>> {
 }
 
 /** Where an action name IS defined in the stack: `on object "x"` per owner, or `as a global action`. */
-function actionOwners(stack: AnyRec, name: string): string[] {
+export function actionOwners(stack: AnyRec, name: string): string[] {
   const owners = new Set<string>();
   for (const obj of recordsOf(stack.objects)) {
     if (recordsOf(obj.actions).some((a) => a.name === name)) {
@@ -217,7 +221,7 @@ function actionOwners(stack: AnyRec, name: string): string[] {
  * At most three entries of a list, then `(and N more)` — so a verdict that
  * names where an id is defined stays one line however many places define it.
  */
-function atMostThree(items: readonly string[], separator: string): string {
+export function atMostThree(items: readonly string[], separator: string): string {
   const shown = items.slice(0, 3).join(separator);
   return items.length > 3 ? `${shown} (and ${items.length - 3} more)` : shown;
 }

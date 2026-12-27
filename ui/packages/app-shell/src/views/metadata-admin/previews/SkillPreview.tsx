@@ -99,7 +99,7 @@ export function SkillPreview({ name, draft, locale }: MetadataPreviewProps) {
           {/* Instructions */}
           <Section title={tr('engine.skillPreview.instructions', locale)} icon={BookOpen}>
             {instructions ? (
-              <pre className="rounded border bg-background p-2.5 text-xs font-mono whitespace-pre-wrap break-words max-h-64 overflow-auto">
+              <pre dir="auto" className="rounded border bg-background p-2.5 text-xs font-mono whitespace-pre-wrap break-words max-h-64 overflow-auto">
                 {instructions}
               </pre>
             ) : (
@@ -147,7 +147,7 @@ export function SkillPreview({ name, draft, locale }: MetadataPreviewProps) {
               <div className="rounded border bg-background overflow-hidden">
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="bg-muted/30 text-left text-[10px] uppercase tracking-wider text-muted-foreground">
+                    <tr className="bg-muted/30 text-left rtl:text-right text-[10px] uppercase tracking-wider text-muted-foreground">
                       <th className="px-2.5 py-1.5 font-medium">{tr('engine.skillPreview.col.field', locale)}</th>
                       <th className="px-2.5 py-1.5 font-medium">{tr('engine.skillPreview.col.operator', locale)}</th>
                       <th className="px-2.5 py-1.5 font-medium">{tr('engine.skillPreview.col.value', locale)}</th>

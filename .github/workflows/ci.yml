@@ -30,7 +30,14 @@ on:
   # per-branch, not per-PR: unfiltering it would run this workflow on every
   # push to every agent branch in the repo, which is a different and far larger
   # population than the 6 PRs measured here.
+  #
+  # `ready_for_review` starts the run that carries Test Core and Test UI (A
+  # DRAFT DOES NOT RUN TEST CORE OR TEST UI, below). `types:` REPLACES GitHub's
+  # default set, so the three defaults are named too. ⛔ None of the four may
+  # go: without the fourth, a pull request marked ready waits for the two
+  # required checks forever. check:required-contexts pins all four.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   # Merge queue: the queue builds each PR as speculatively merged onto the
   # current main and only lands it if this workflow is green on that result —
   # the race-free version of the "pull main and re-verify before merging"
@@ -40,7 +47,8 @@ on:
   merge_group:
   # ── THE SCHEDULED FULL RUN (#16467), every 4 hours since #25771 ──────────
   # `push` above now computes the Test Core package set with `--affected`
-  # against `github.event.before`, so a merge no longer re-tests the whole
+  # against the last commit a push run tested (the push base, see the
+  # concurrency block below), so a merge no longer re-tests the whole
   # workspace it just tested in the queue. Something still has to run the FULL
   # battery on `main`, on a clock, or "main is green" stops being a statement
   # about the workspace and becomes a statement about the last diff.
@@ -68,58 +76,74 @@ on:
   workflow_dispatch:
 
 # Superseded runs on the same PR waste runners and delay feedback; cancel them.
-# A push to `main` is the opposite case, and gets a group of its OWN (#25373).
+# A push to `main` is a different case, with a group of its own.
 #
-# ⭐ `github.event.after` IS LOAD-BEARING IN THIS KEY. A push run is the only
-# run that tests ITS OWN merge: Test Core computes `--affected` against
-# `github.event.before` (see `on.schedule` above), so a push run that does not
-# finish leaves that merge's diff with no Test Core verdict on `main` until the
-# next scheduled full run. (Since #31519 a push run whose every commit has a
-# green queue run BORROWS that verdict, see `queue-verdict` below: its own
-# verdict is then the jobs it runs plus the queue runs it names, and it still
-# has to finish for its record and its seeds to land.) Main merges land every ~9–16 min and a push run takes ~27,
-# so under the old shared key `ci-CI-push-refs/heads/main` the next merge
-# cancelled it: 31 of 40 push runs on 2026-10-23 01:03Z–11:03Z, most of them
-# inside "Run this shard's tests". (The Turbo seed is NOT what was lost: the
-# "Save Turbo cache (main only)" steps are `if: always()` and run on a
-# cancelled job too.) `cancel-in-progress: false` alone does NOT fix it:
-# GitHub keeps ONE pending run per group and cancels it when a third arrives;
-# replayed on the same 40 arrivals, 18 still die. So the push segment is the
-# pushed commit. `github.event.after` is set on a push and absent on
-# `schedule`, `workflow_dispatch` and `merge_group`, which still fall through
-# to `github.ref`; on `pull_request` the PR number wins before it is reached.
-# Two push runs never share a group, so every one runs to completion. The seed
-# key carries `github.sha`, so two overlapping main runs never write the same
-# key.
+# ⭐ PUSH RUNS ON `main` RUN ONE AT A TIME, AND THE NEWEST PUSH WAITS (the
+# maintainer's order of 2026-12-23). The first attempt of every push run lands
+# in ONE group, `ci-CI-push-main`. `cancel-in-progress` is false on push, so the
+# run in progress always finishes. GitHub keeps one waiting run per group and
+# replaces it when a newer push arrives, so a burst of merges costs two runs,
+# not one each.
+#
+# This replaced #25373, which gave every pushed commit its own group so that
+# every push run finished. That held while a merge landed every 9 to 16 minutes.
+# On 2026-12-22 `main` took 333 merges in 182 pushes, each push run cost about
+# 414 runner minutes here (it is the only run of every affected package's Test
+# Core, and of Test UI, on the merged tree since #43502) and 117 in lint.yml, and the 500 concurrent jobs the
+# account is allowed were full: 451 running and 313 waiting at 04:55Z the next
+# morning, every job starting 6 to 10 minutes late.
+#
+# ⛔ A REPLACED PUSH IS NOT LEFT UNTESTED, and that is the half #25373's shared
+# key did not have (31 of 40 push runs died under it and their merges had no
+# Test Core verdict). The run that does start does not diff from
+# `github.event.before`, the previous PUSH. It diffs from the nearest commit
+# whose push run reached a verdict: `scripts/ci/scheduled-full-run.mjs
+# --push-base` (HALF 5), run by `filter` and by `queue-verdict`. The paths
+# filter, Test Core's affected set and the queue probe all read that base, so a
+# run covers every merge since the last run that ran. No base means run
+# everything. ⛔ Never read `github.event.before` in this file again:
+# `pushBaseWiring` in that script reds on it.
+#
+# ⭐ A RE-RUN KEEPS A GROUP OF ITS OWN, which is what `github.run_attempt == 1`
+# is for. `scheduled-full-run-card.yml` re-runs the failed jobs of a red push
+# run once and files the card on the second red. In the shared group that
+# re-run would wait, the next push would replace it, it would end `cancelled`,
+# and a red `main` would go unread. So a later attempt falls through to
+# `github.event.after` and keys on its own commit, as every push did before.
 #
 # ⭐ `github.event_name` IS LOAD-BEARING TOO (#16467). A `schedule` and a
 # `workflow_dispatch` run on `main` both fall through to `refs/heads/main`;
-# without the event name they share one group and an on-demand run cancels the
-# scheduled one (and, under any key that drops `github.event.after`, the next
-# merge cancels both, which is how 36 of 60 hourly-era push runs died).
+# without the event name they share one group with each other and an on-demand
+# run cancels the scheduled one.
 #
-# ⛔ Do not "simplify" either segment away. `scripts/ci/scheduled-full-run.mjs
-# --check-concurrency` evaluates this expression against push, schedule,
-# dispatch, PR and queue contexts on two different commits. It reds when two
-# pushes share a group, when a push shares one with a schedule or dispatch run,
-# or when two schedule, dispatch or same-PR runs stop sharing one (a run-unique
-# key such as `github.sha` or `github.run_id` would switch cancellation off for
-# those events too).
+# ⛔ Do not "simplify" any segment away. `scripts/ci/scheduled-full-run.mjs
+# --check-concurrency` evaluates this expression and `cancel-in-progress`
+# against push, push re-run, schedule, dispatch, PR and queue contexts on two
+# different commits. It reds when two first push attempts land in two groups,
+# when a push re-run shares the pushes' group, when a push shares one with a
+# schedule or dispatch run, when `cancel-in-progress` is not false on push and
+# true elsewhere, or when two schedule, dispatch or same-PR runs stop sharing
+# one (a run-unique key such as `github.sha` or `github.run_id` would switch
+# cancellation off for those events too).
 #
-# `cancel-in-progress` stays `true`: with a per-commit push group it never
-# fires on a push, and for everything else it is the policy. Two scheduled
-# runs overlapping means one of them is over 4 hours old, and a 4-hour-old
-# measurement of `main` is strictly the worse of the two. Test Core's wall clock
-# is well inside the cadence (~39 shard-minutes across the shards), so this is
-# the exceptional path, not the normal one.
+# `cancel-in-progress` stays true off push. Two scheduled runs overlapping
+# means one of them is over 4 hours old, and a 4-hour-old measurement of `main`
+# is strictly the worse of the two.
+#
+# COST, stated: a red on `main` is read later. A push that arrives just after a
+# run started waits for that run, about 30 to 45 minutes, before its own tests
+# begin. And one run now covers several merges, so `main-push-red.mjs` names
+# every pull request in the run's range, not one push's.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.after || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == 1 && 'main' || github.event.after || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 # ── THE TWO SPEEDS (#22998) ──────────────────────────────────────────────────
-# A `pull_request` run carries the FAST SET: `Build Core`, `Test Core`
-# (affected-only) and `Build Docs`. A `merge_group` run carries the fast set
-# plus the `dogfood` shards (#30461, ruling record 6663883327, letter B),
+# A `pull_request` run carries the FAST SET: `Build Core`, `Test Core` and
+# `Test UI` (both affected-only, and neither on a draft: the section after
+# next) and `Build Docs`. A `merge_group` run carries
+# the fast set WITHOUT the tests of `Test UI`, with one package's tests of
+# `Test Core` (next section) and with the `dogfood` shards (#30461, ruling record 6663883327, letter B),
 # whose job alone spells
 #
 #     github.event_name != 'pull_request'
@@ -138,7 +162,9 @@ concurrency:
 # also runs on a `merge_group` entry whose diff hits the filter's
 # `temporal_live` paths (never on `pull_request`). It is in the required set
 # again (ruling record 7238262118), so a red on that queue run ejects the
-# entry instead of landing on `main`. Nothing is deleted: the jobs moved off the per-PR
+# entry instead of landing on `main`. `dogfood-live-databases` (#45972) runs
+# on the same events by the `live_packages` paths; no required context counts
+# it, so its red shows on the queue build and ejects nothing. Nothing is deleted: the jobs moved off the per-PR
 # path, `ui-published-artifacts` never had one (#26717). A red in one of them is a main-red
 # for the owning lane, and the publish lane reads the full battery before its
 # approval (release.yml's `full-battery` job,
@@ -157,8 +183,83 @@ concurrency:
 # never a full battery that silently stopped running. `dogfood-gate` keeps
 # `if: always()` (check:shard-attestation pins it): with both legs skipped (a
 # pull request) it counts zero expected attestations and concludes success,
-# exactly as on a filter-skipped diff; on a queue build it counts the three
+# exactly as on a filter-skipped diff; on a queue build it counts the
 # shards' credentials and `dogfood-verify`'s skip as zero expected.
+#
+# ── THE QUEUE RUNS ONE PACKAGE OF TEST CORE AND NO TEST UI (#43502, a trial) ──
+# The maintainer's order of 2026-12-22. Over 58 groups of that day the other
+# required checks were green at 25.4 min (median) while `Test Core` ended at
+# 27.7 and `Test UI` at 26.1, and the two took 55 % of a group's machine
+# minutes. Of the 83 queue reds they caused in a week, about 10 were real. The
+# first day of the trial left `main` red from 10:49Z on: three times two pull
+# requests, green alone, were red together, each time in the tests of
+# `@objectstack/runtime`. So the maintainer put that package back (ruling of
+# 2026-12-23, comment 7994413674):
+#
+#   pull request  runs both suites, on the affected set, once it is ready (next
+#                 section). They stop a red pull request only while `main`'s
+#                 branch protection requires both contexts;
+#   merge queue   Test Core: the tests of `@objectstack/runtime`, when the
+#                 group's affected set holds it, and no other package's. The two
+#                 steps that select packages (`test-plan`, `test`) hand its NAME
+#                 to scripts/ci/select-shard-packages.sh as `OS_SHARD_ONLY`; the
+#                 plan then starts the shards that hold it, two today (it is cut
+#                 in 2), or none. A set that cannot be read is the full list,
+#                 which holds the package, so its tests run.
+#                 Test UI: nothing. `test-ui-plan` and `test-ui` both spell
+#                 `github.event_name != 'merge_group'`. ⛔ Both: a skipped plan
+#                 alone publishes no shard list, and the matrix then falls back
+#                 to every shard. The aggregate `Test UI` still reports `success`
+#                 over the skip, because a required context that never reports
+#                 holds the queue forever. `Test Core` counts what the plan
+#                 started: a red, cancelled or missing shard is red
+#                 (`OS_TESTS_OWED`), an empty plan is green;
+#   push to main  runs both for the packages touched since the last push run
+#                 that ran (Test UI: the whole suite), whatever the queue ran.
+#                 It never borrows them.
+#
+# A real break in any other package can still reach `main`, and a red push is on
+# no pull request. `scheduled-full-run-card.yml` is its reader: it runs the
+# failed jobs once more, and a second red files the card with the pushed pull
+# requests and the failing files (scripts/ci/main-push-red.mjs). ⛔ Do not keep
+# this section's skip without that reader. #43502 holds the trial's keep and
+# go-back rule.
+#
+# ── A DRAFT DOES NOT RUN TEST CORE OR TEST UI (#43281) ────────────────────────
+# The maintainer's order (comment 7979753281): the two suites run when the pull
+# request is marked ready, not on every push of a draft. `test-plan`, `test`,
+# `test-ui-plan` and `test-ui` add `!github.event.pull_request.draft` to their `if:`; on every event that is not
+# a pull request the field is null, so the term is true there.
+#
+# ⛔ On a draft NOTHING may publish the names `Test Core` and `Test UI`. A
+# skipped required check counts as PASSED, and the queue runs only one package of
+# these suites, so a green there would let an untested change land. So the two
+# aggregates do two things on a draft, and each needs the other:
+#
+#   the job skips        (its `if:`), so it takes no runner;
+#   its `name:` differs  GitHub publishes a skipped job's name as the bare
+#                        expression (measured on PR #43796, run 51269464603),
+#                        and an evaluated one would read `Test Core (not run
+#                        on a draft)`. Neither is the required name, so a
+#                        merge waits for it.
+#
+# ⛔ And a CANCELLED pull-request run is never a pass of `Test Core` when the
+# diff owes these tests (`OS_TESTS_OWED` below; a queue run is held to the
+# same). Before `ready_for_review` a newer run of a pull request meant a newer
+# head; now two runs can share one head (ready, draft, ready), and the first,
+# cancelled one read green over zero tests. `Test UI` always read a cancelled
+# run red.
+#
+# ⚠ The ready run tests the merge GitHub made at the last push, not one with
+# today's `main` (measured on 11 ready clicks: 69 to 175 commits behind).
+# scripts/pm/landing-k.mjs reads that distance before a landing.
+#
+# The price: `ready_for_review` starts this whole workflow again on the same
+# head. ⛔ Do not skip its other jobs there: a skipped required check would
+# cover a red. Pins: `DRAFT_SKIPPED_IF_PREFIX` and `QUEUE_SKIPPED_IF_PREFIX`
+# (scheduled-full-run.mjs) for the four `if:`s, check:required-contexts for the
+# names and `types:`, check:shard-attestation for the aggregates' `if:` and the
+# owed flag.
 #
 # ── A PUSH RUN BORROWS WHAT THE QUEUE RAN (#31519) ────────────────────────────
 # Every commit the merge queue lands was tested there on the SAME sha, so on
@@ -170,41 +271,43 @@ concurrency:
 # carries the rules). Only when EVERY commit is covered does the push borrow:
 #
 #   still runs   filter, the probe and its record (`Borrowed queue verdict`),
-#                the three main-only jobs above, Type Check UI and Lint UI
-#                (wider on push; Lint UI also seeds its Turbo cache on push
-#                only), Build Core and Build UI Deps (their seeds), and the
-#                Test Core and dogfood shards as SEED-ONLY legs: the plan and
-#                the closure build (replayed from the remote cache the queue
+#                the three main-only jobs above, Test Core and Test UI with
+#                their plans and aggregates (the queue ran one package of the
+#                first and none of the second, #43502),
+#                Type Check UI and Lint UI (wider on push; Lint UI also seeds
+#                its Turbo cache on push only), Build Core and Build UI Deps
+#                (their seeds), and the dogfood shards as SEED-ONLY legs: the
+#                closure build (replayed from the remote cache the queue
 #                wrote), the prune and the save; no tests, no attestation;
-#   Test UI      runs unless the head's queue run ran the whole suite green on
-#                all sixteen shards (`borrowed-verdict` decides, #31519 Q2 = B);
-#   skips        Build Docs, Build & E2E UI, Live E2E UI, and the three
-#                aggregates (`Test Core`, `Dogfood Regression Gate`, `Test
-#                UI`), which would otherwise read green over legs that never
-#                ran. A push run gates no merge, so no required context is lost.
+#   skips        Build Docs, Build & E2E UI, Live E2E UI, and the
+#                `Dogfood Regression Gate` aggregate, which would otherwise
+#                read green over legs that never ran. A push run gates no
+#                merge, so no required context is lost.
 #
 # Every job spells it `needs.queue-verdict.outputs.covered != 'true'`, so a
 # probe that is skipped (every other event) or dies leaves the empty string
 # and the job runs exactly as before: the probe fails toward running.
 # `borrowedVerdictWiring` in that script pins the spellings, the record job's
-# name (the release gate reads it to re-check the queue run) and that no
-# main-only job reads the probe. The 4-hourly `schedule` run is untouched: it
+# name (the release gate reads it to re-check the queue run), that no job a
+# push must never borrow reads the probe (`MAIN_ONLY_JOBS`: the main-only jobs,
+# and Test Core's and Test UI's plan, shards and aggregate), that Test UI's two
+# jobs skip on `merge_group` (`QUEUE_SKIPPED_JOBS`) and that Test Core's two hand
+# the selection the queue's one package (`QUEUE_TEST_CORE_PACKAGE`). The 4-hourly `schedule` run is untouched: it
 # is the full battery.
 
 # ⭐ EVERY GIT TRANSFER IN THIS FILE IS BOUNDED BY ITS BYTE RATE (#34994).
-# A git HTTP request that moves under 1000 bytes/s for 120 s is aborted by curl
-# (exit 128, "curl 28 Operation too slow"), so the retry around it runs:
+# A git HTTP request that moves under 500000 bytes/s for 120 s is aborted by
+# curl (exit 128, "curl 28 Operation too slow"), so the retry around it runs:
 # actions/checkout's own fetch retry (3 attempts) and the "Fetch this commit's
-# history" step's (scripts/ci/fetch-history.sh, 3 attempts). On 2026-11-16/17,
-# 48 checkout or fetch steps here and in lint.yml ran to their 8-25 minute
-# budget with no index-pack running: the server never started the pack, while
-# its `remote:` progress kept the log moving, and siblings in the same run
-# took 51-65 s. The slowest healthy wait for the pack is ~15 s and a healthy
-# receive runs at MiB/s, so neither number cuts a slow transfer that moves.
-# The step budgets stay the outer wall. Same block in lint.yml; the script
-# sets the same defaults for a local run.
+# history" step's (scripts/ci/fetch-history.sh, 3 attempts). The number is a
+# speed floor (#45432): at 1000 it never cut the slow transfers that held these
+# steps for 5-30 minutes at ~190 KiB/s. Healthy ones never come near it: over
+# 280 green runs, p99 42 s for a checkout and 20 s for the history fetch. The
+# price: a slow one of either kind that would have ended is now cut too.
+# The step budgets stay the outer wall. Same block, with the reasons, in
+# lint.yml; the script sets the same defaults for a local run.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_LIMIT: '500000'
   GIT_HTTP_LOW_SPEED_TIME: '120'
 
 jobs:
@@ -216,15 +319,14 @@ jobs:
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # `actions: read` is the merge_group run listings and the head run's jobs;
-    # `contents: read` is the checkout and the compare of before...after.
+    # `actions: read` is the merge_group run listings; `contents: read` is the
+    # checkout and the compare of before...after.
     permissions:
       actions: read
       contents: read
     outputs:
       covered: ${{ steps.probe.outputs.covered }}
       runs: ${{ steps.probe.outputs.runs }}
-      ui_full_green: ${{ steps.probe.outputs.ui_full_green }}
     steps:
       # The script imports node builtins and its own siblings only (release.yml's
       # `full-battery` runs it the same way), so no install.
@@ -238,6 +340,20 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      # The commit this run diffs from: the last one a push run tested, which
+      # is not the previous push when that push's run was replaced while it
+      # waited (the concurrency block at the top). `filter` asks the same
+      # question for its own readers; two answers a few seconds apart can only
+      # differ by a run that finished in between, and both are tested commits.
+      # An empty base makes the probe below answer NOT COVERED.
+      - name: Find the last commit a push run tested
+        id: push-base
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OS_PUSH_AFTER: ${{ github.event.after }}
+        run: node scripts/ci/scheduled-full-run.mjs --push-base --after "$OS_PUSH_AFTER"
+
       # `continue-on-error`: a probe that crashes leaves `covered` empty, and
       # empty means the whole battery runs. It must never red the push run.
       - name: Ask the merge queue whether it ran every pushed commit green
@@ -245,7 +361,7 @@ jobs:
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          OS_PUSH_BEFORE: ${{ github.event.before }}
+          OS_PUSH_BEFORE: ${{ steps.push-base.outputs.base }}
           OS_PUSH_AFTER: ${{ github.event.after }}
         run: node scripts/ci/scheduled-full-run.mjs --queue-verdict --before "$OS_PUSH_BEFORE" --after "$OS_PUSH_AFTER"
 
@@ -258,23 +374,9 @@ jobs:
     # The pr-event terms are for check-expected-skips, as on queue-verdict.
     if: ${{ success() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.queue-verdict.outputs.covered == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    outputs:
-      test_ui: ${{ steps.test-ui.outputs.test_ui }}
+    timeout-minutes: 5
+    permissions: {}
     steps:
-      # Depth 2: the selector below diffs the head against its first parent.
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-
       - name: Name the queue runs this push borrows
         env:
           OS_QUEUE_RUNS: ${{ needs.queue-verdict.outputs.runs }}
@@ -289,47 +391,22 @@ jobs:
             done
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # #31519 Q2 = B. Test UI is borrowed only when the head's queue run ran
-      # all sixteen shards green (the probe's `ui_full_green`) AND that run
-      # selected the WHOLE suite. The second half is recomputed here with the
-      # queue's own selector on the same tree against the same base: the probe
-      # checked that the queue run was built on the head's first parent, which
-      # is the base its Test UI select step read. Anything else, a selector
-      # error included, runs the whole suite on this push.
-      - name: Decide whether Test UI runs on this push
-        id: test-ui
-        env:
-          OS_UI_FULL_GREEN: ${{ needs.queue-verdict.outputs.ui_full_green }}
-        run: |
-          decision=run
-          if [ "$OS_UI_FULL_GREEN" != 'true' ]; then
-            echo "The head's queue run did not run all sixteen Test UI shards green: Test UI runs on this push."
-          elif [ ! -f ui/package.json ]; then
-            echo 'No ui/ tree on this commit: nothing to borrow.'
-          else
-            status=0
-            parent=$(git rev-parse HEAD^1) || status=2
-            if [ "$status" -eq 0 ]; then
-              node ui/scripts/select-affected-tests.mjs --base "$parent" --out "$RUNNER_TEMP/affected-tests.txt" \
-                > "$RUNNER_TEMP/select.out" || status=$?
-              cat "$RUNNER_TEMP/select.out"
-            fi
-            if [ "$status" -eq 0 ] && [ "$(tail -n 1 "$RUNNER_TEMP/select.out")" = 'mode=full' ]; then
-              decision=skip
-              echo "The head's queue run ran the whole ui suite (base $parent) on sixteen green shards: Test UI is borrowed."
-            else
-              echo "The head's queue run ran the affected ui tests only, or the selector reached no verdict (exit $status): Test UI runs the whole suite on this push."
-            fi
-          fi
-          echo "test_ui=$decision" >> "$GITHUB_OUTPUT"
-
   filter:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      # `actions: read` is the push-base step's listing of this workflow's push
+      # runs on `main`.
+      actions: read
       contents: read
       pull-requests: read
     outputs:
+      # The commit a push run diffs from: the nearest ancestor whose push run
+      # reached a verdict (the concurrency block at the top says why it is not
+      # `github.event.before`). Empty on every other event, and on a push
+      # whose base could not be resolved, where empty means "run everything":
+      # the paths filter below is skipped and Test Core takes the full list.
+      push_base: ${{ steps.push-base.outputs.base }}
       # On the `schedule` / `workflow_dispatch` full runs (#16467) everything
       # counts as changed: dorny/paths-filter is skipped there (no diff to
       # resolve), a skipped step's output is the empty string (falsy), and
@@ -337,7 +414,7 @@ jobs:
       #
       # On merge_group the step RUNS (the diff is the queue base_sha against
       # the group head, see the step below), but only the three ui outputs
-      # and `temporal_live` (#37095) read it. `docs`, `core` and `crosspkg` stay 'true' there through the
+      # and the two live-database ones (#37095, #45972) read it. `docs`, `core` and `crosspkg` stay 'true' there through the
       # `github.event_name != 'merge_group' &&` guard: the queue build is the
       # last validation before main, and those jobs run on every entry, as
       # they did before the step ran on this event. On any other event the
@@ -347,7 +424,8 @@ jobs:
       # Read by `test-plan`, `test` (ORed with `crosspkg`) and `build-core`,
       # on merge_group / push / schedule by `dogfood`, and on push / schedule
       # by `dogfood-verify` and `temporal-conformance` (which on merge_group
-      # reads `temporal_live` instead, #37095) — see the `core` filter below
+      # reads `temporal_live` instead, #37095; `dogfood-live-databases` does the
+      # same with `live_packages`) — see the `core` filter below
       # and each job's `if:`.
       core: ${{ github.event_name != 'merge_group' && steps.changes.outputs.core || 'true' }}
       # Gates the `test` job ONLY, ORed with `core` — see the `crosspkg`
@@ -359,6 +437,8 @@ jobs:
       # #22998 for this one job). Every other event ignores it. Fail-open like
       # the ui outputs: a queue build whose step failed reads '' → 'true'.
       temporal_live: ${{ steps.changes.outputs.temporal_live || 'true' }}
+      # [#45972] The same, for `dogfood-live-databases`.
+      live_packages: ${{ steps.changes.outputs.live_packages || 'true' }}
       # The objectui tree under `ui/` (objectstack#25677). Three outputs, read
       # together by the five `* UI` jobs at the bottom of this file (Type Check
       # UI, Test UI, Lint UI, Build & E2E UI and Live E2E UI):
@@ -390,7 +470,11 @@ jobs:
       # fallback is reached only when this job died before it — and then THE
       # FILTER CONTRACT's "run everything" is the intended reading.
       ui: ${{ steps.changes.outputs.ui || 'true' }}
-      ui_consumers: ${{ steps.changes.outputs.ui_consumers || 'true' }}
+      # On a pull request `ui_consumers` is 'false' as well when the seven
+      # packages changed only in comments and test files that nothing under ui/
+      # reads (#44100): the `ui-consumers-code` step decides it, and writes
+      # nothing on any other answer, a failure included.
+      ui_consumers: ${{ steps.ui-consumers-code.outputs.ui_consumers || steps.changes.outputs.ui_consumers || 'true' }}
       ui_tree: ${{ steps.ui-tree.outputs.present || 'true' }}
       # ── THE FILTER CONTRACT, both halves (#4928) ──────────────────────────
       #
@@ -427,6 +511,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # Push only. The script imports node builtins and its own siblings, so
+      # no install (the `queue-verdict` job runs it the same way).
+      - name: Setup Node.js
+        if: github.event_name == 'push'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # `continue-on-error`, and the script never exits non-zero on a decided
+      # outcome: a resolver that cannot answer leaves `base` empty, and empty
+      # means everything runs. It must never red the push run.
+      - name: Find the last commit a push run tested
+        id: push-base
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OS_PUSH_AFTER: ${{ github.event.after }}
+        run: node scripts/ci/scheduled-full-run.mjs --push-base --after "$OS_PUSH_AFTER"
+
       # No `if:` on purpose: every event needs this answer, and a skipped step
       # would hand `ui_tree` the `|| 'true'` fallback on a tree without ui/.
       - name: Detect the imported ui/ tree
@@ -442,8 +546,9 @@ jobs:
 
       # ⭐ SPELLED AS AN ALLOW-LIST, never as a deny-list (#16467). This
       # action reads a diff, and only three events hand it one it can resolve
-      # unaided: `pull_request` (base vs head), `push` (`event.before` vs
-      # `after`) and `merge_group` (the payload's `base_sha` vs `head_sha`; at
+      # unaided: `pull_request` (base vs head), `push` (the push base the step
+      # above resolved vs `after`, through the `base:` input; the action reads
+      # a sha there as the commit to diff from) and `merge_group` (the payload's `base_sha` vs `head_sha`; at
       # the pinned v4.0.3, src/main.ts reads both when `base` / `ref` are
       # unset, and src/git.ts fetches the base sha at depth 1 and diffs the two
       # trees, `base..head`). `schedule` and `workflow_dispatch` hand it
@@ -465,11 +570,21 @@ jobs:
       # `continue-on-error` is the fail-open half there: a queue build whose
       # base cannot be fetched reads as "run every ui job", never as a red
       # `filter` job. On pull_request and push a failure stays red, as before.
+      #
+      # A push with NO resolved base skips the step, which is half 1 again:
+      # empty outputs, `|| 'true'`, everything runs. ⛔ It must not run without
+      # `base:` there, because the action would then diff from the previous
+      # push, and a push whose run was replaced while it waited would have its
+      # paths read by no run at all. `base:` is empty on the other two events,
+      # where the action resolves its own.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: changes
-        if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'merge_group'
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && steps.push-base.outputs.base != '') || github.event_name == 'merge_group'
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         with:
+          base: ${{ steps.push-base.outputs.base }}
+          # `<filter>_files`, read by the `ui-consumers-code` step below.
+          list-files: json
           filters: |
             docs:
               - 'apps/docs/**'
@@ -801,6 +916,9 @@ jobs:
               # imported ui module, which the gate's ui-test scan does not see,
               # so it is named here rather than in the group below.
               - 'scripts/check-cross-package-test-inputs.mjs'
+              # The rule that keeps a comment or test change in its own package,
+              # which the same selector imports the same way (#44100).
+              - 'scripts/ci/changed-code.mjs'
               # The browser-safe import guard's name list (#40029): the ui
               # eslint config derives it from this file at load, through
               # ui/scripts/browser-safe-value-names.mjs (a read inside an
@@ -889,7 +1007,23 @@ jobs:
             temporal_live:
               - 'packages/plugins/knowledge-pgvector/**'
               - 'packages/drivers/driver-sql/**'
-              - 'packages/runtime/src/**/cascade-delete-multivalue-lookup-real-driver*'
+              # [#45840] The runtime and plugin-sharing live files, and the
+              # packages only they load: through the dispatcher
+              # (`dispatcher-plugin.ts`, whose barrel reaches nearly all of
+              # `packages/runtime/src`), rest, plugin-security, the datasource
+              # service, the memory driver and four files of plugin-auth.
+              - 'packages/runtime/src/**'
+              - 'packages/runtime/package.json'
+              - 'packages/plugins/plugin-sharing/**'
+              - 'packages/plugins/plugin-security/src/**'
+              - 'packages/rest/src/**'
+              - 'packages/services/service-datasource/src/**'
+              - 'packages/drivers/driver-memory/src/**'
+              - 'packages/plugins/plugin-auth/src/client-address.ts'
+              - 'packages/plugins/plugin-auth/src/ip-range.ts'
+              - 'packages/plugins/plugin-auth/src/per-key-serial.ts'
+              - 'packages/plugins/plugin-auth/src/rate-limit-storage.ts'
+              - 'scripts/vitest-workspace-dist-maps.mjs'
               # [#37100] The adapter contract suite the pgvector store runs
               # against the live PostgreSQL (`src/testing.ts`), and [#38528]
               # the service it is a store of: every knowledge-pgvector live
@@ -904,6 +1038,27 @@ jobs:
               # [#21564] The live-PostgreSQL cells of service-analytics, and
               # [#38528] the service they test.
               - 'packages/services/service-analytics/src/**'
+              # [#32062] The pull family, which
+              # `pull-live-dialects.integration.test.ts` runs on both servers.
+              # The files, not `src/**`: the rest of the package (the flow
+              # engine) is outside that test's closure.
+              - 'packages/services/service-automation/src/connector-input-schema.ts'
+              - 'packages/services/service-automation/src/connector-page-read.ts'
+              - 'packages/services/service-automation/src/connector-pull.ts'
+              - 'packages/services/service-automation/src/connector-read-position.ts'
+              - 'packages/services/service-automation/src/datasource-pull.ts'
+              - 'packages/services/service-automation/src/datasource-window-read.ts'
+              - 'packages/services/service-automation/src/default-organization.testkit.ts'
+              - 'packages/services/service-automation/src/pull-live-dialects.integration.test.ts'
+              - 'packages/services/service-automation/src/pull-refusal.ts'
+              - 'packages/services/service-automation/src/refused-rows.ts'
+              - 'packages/services/service-automation/src/source-drift.ts'
+              - 'packages/services/service-automation/src/sync-*.ts'
+              - 'packages/services/service-automation/src/sys-sync-run.object.ts'
+              - 'packages/services/service-automation/src/thrown-cause-diagnostics.ts'
+              - 'packages/services/service-automation/vitest.config.ts'
+              # The cluster lock a pull's leases are held on, through its barrel.
+              - 'packages/services/service-cluster/src/**'
               # [#38528] The packages every live test loads through the alias
               # or the package link, each reached through its barrel:
               # `@objectstack/core` (capability-mount.live-postgres loads
@@ -922,10 +1077,11 @@ jobs:
               - 'packages/sdui-parser/src/**'
               - 'packages/observability/src/**'
               - 'packages/services/service-settings/src/**'
-              # [#38528] KnowledgeServicePlugin's default embedder and the
-              # `@objectstack/platform-objects/system` objects it registers.
+              # [#38528] KnowledgeServicePlugin's default embedder, and the
+              # platform objects: the `system` ones it registers, and (#45840)
+              # the rest, which the sharing plugin and the dispatcher load.
               - 'packages/plugins/embedder-openai/src/**'
-              - 'packages/platform-objects/src/system/**'
+              - 'packages/platform-objects/src/**'
               # [#38528] The analytics bucket-enumeration live file runs the
               # wasm SQLite driver beside PostgreSQL.
               - 'packages/drivers/driver-sqlite-wasm/src/**'
@@ -965,13 +1121,62 @@ jobs:
               - 'packages/runtime/vitest.config.ts'
               - 'packages/services/service-analytics/vitest.config.ts'
               - 'packages/qa/vitest-filter-preflight/src/**'
-              - 'packages/runtime/src/expected-read-refusal-noise.ts'
               - 'scripts/vitest-memory-tmp.mjs'
               - 'scripts/js-comment-mask.mjs'
               - 'scripts/invoked-as.mjs'
               # [#38528] The guard that holds this list to the closures.
               - 'scripts/check-temporal-live-filter.mjs'
               - '.github/workflows/ci.yml'
+            # [#45972] What makes the merge queue run `dogfood-live-databases`,
+            # held to its tests' closures by the same guard. The whole of
+            # `packages/`, not a list of sources: cli, verify and dogfood boot
+            # the platform, and between them those tests load a file of nearly
+            # every package. Over 400 merges the exact closure would have
+            # started the job 223 times and this row does 243.
+            live_packages:
+              - 'packages/**'
+              # What the tests' vitest configs and setup files load.
+              - 'scripts/nightly-tiers.mjs'
+              - 'scripts/vitest-memory-tmp.mjs'
+              - 'scripts/vitest-workspace-dist-maps.mjs'
+              - 'scripts/workspace-enumerator.mjs'
+              - 'scripts/js-comment-mask.mjs'
+              - 'scripts/invoked-as.mjs'
+              - 'scripts/check-temporal-live-filter.mjs'
+              - '.github/workflows/ci.yml'
+
+      # ── A COMMENT OR A TEST IS NOT WHAT THE CONSOLE READS (#44100) ──────
+      # The ui jobs start on `ui_consumers` because the Console compiles, builds
+      # and tests against seven packages: their built output, and the source of
+      # `@objectstack/sdui-parser`. Nothing imports a test file, and an ordinary
+      # comment compiles away. When those packages changed in nothing else, and
+      # no ui module names a changed file and no ui test lists or walks a
+      # directory above one, this step answers 'false' and the output above
+      # takes it. Live E2E UI still starts on `core`.
+      #
+      # Pull requests only: on push and merge_group the filter's answer stands.
+      # `continue-on-error`, and it writes nothing unless it decided, so every
+      # failure leaves the filter's own 'true' (THE FILTER CONTRACT). The commit
+      # a pull_request run checks out is the merge of its base and its head:
+      # its first parent is the base, one more commit of history away.
+      - name: Setup Node.js for the ui_consumers check
+        if: github.event_name == 'pull_request' && steps.changes.outputs.ui_consumers == 'true'
+        continue-on-error: true
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check whether the ui_consumers change is code
+        id: ui-consumers-code
+        if: github.event_name == 'pull_request' && steps.changes.outputs.ui_consumers == 'true'
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          OS_UI_CONSUMER_FILES: ${{ steps.changes.outputs.ui_consumers_files }}
+        run: |
+          git fetch --no-tags --quiet --depth=2 origin "$(git rev-parse HEAD)"
+          git rev-parse --verify --quiet 'HEAD^2' > /dev/null
+          node scripts/ci/changed-code.mjs --ui-consumers --base "$(git rev-parse 'HEAD^1')" --github-output "$GITHUB_OUTPUT"
 
   # ── WHICH TEST CORE SHARDS START (#26084) ─────────────────────────────
   # The `test` matrix used to be the literal 1..8, so every Test Core run
@@ -996,14 +1201,16 @@ jobs:
   # s later (the same checkout + install a shard pays before its selection,
   # measured on run 40426272873's shards), on every run that starts Test Core.
   #
-  # Same `if:` as `test`, so the plan exists exactly when the matrix could.
+  # Same `if:` as `test`, so the plan exists exactly when the matrix could:
+  # never on a draft (A DRAFT DOES NOT RUN above). On `merge_group` it plans the
+  # shards of one package, or none (THE QUEUE RUNS ONE PACKAGE above).
   # Fail-open both ways (THE FILTER CONTRACT): a plan job that dies publishes
   # no outputs, the matrix falls back to its full literal, and the gate counts
   # that same fallback.
   test-plan:
     name: Plan Test Core shards
     needs: filter
-    if: ${{ !cancelled() && (needs.filter.outputs.core != 'false' || needs.filter.outputs.crosspkg != 'false') }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && (needs.filter.outputs.core != 'false' || needs.filter.outputs.crosspkg != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -1039,8 +1246,15 @@ jobs:
       - name: Test Core shard planner self-test
         run: node scripts/ci/plan-test-core-shards.mjs --self-test
 
-      # The event fields are the `test` job's "Compute this shard's package
-      # set", verbatim: the plan is that step's answer, computed once.
+      # The rule behind `OS_SHARD_NARROW` below, and behind the `filter` job's
+      # `ui_consumers` step and Test UI's selector (#44100). Here because a diff
+      # confined to the script starts this job (`crosspkg` holds `scripts/**`).
+      - name: Comment and test change rule self-test
+        run: node scripts/ci/changed-code.mjs --self-test
+
+      # The event fields, `OS_SHARD_ONLY` and `OS_SHARD_NARROW` are the `test` job's
+      # "Compute this shard's package set", verbatim: the plan is that step's
+      # answer, computed once.
       - name: Plan this run's Test Core shards
         id: plan
         env:
@@ -1048,7 +1262,9 @@ jobs:
           OS_SHARD_PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           OS_SHARD_PR_PINNED_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           OS_SHARD_MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          OS_SHARD_PUSH_BEFORE_SHA: ${{ github.event.before }}
+          OS_SHARD_PUSH_BEFORE_SHA: ${{ needs.filter.outputs.push_base }}
+          OS_SHARD_ONLY: ${{ github.event_name == 'merge_group' && '@objectstack/runtime' || '' }}
+          OS_SHARD_NARROW: ${{ github.event_name == 'pull_request' && 'true' || '' }}
         run: |
           bash scripts/ci/select-shard-packages.sh
           node scripts/ci/plan-test-core-shards.mjs "$RUNNER_TEMP/turbo-ls.json" \
@@ -1200,7 +1416,7 @@ jobs:
     # can never publish again — the test-gate job below carries that name
     # (the #3622 lesson; see dogfood-gate).
     name: Test Core (${{ matrix.shard }}/14)
-    needs: [filter, test-plan, queue-verdict]
+    needs: [filter, test-plan]
     # "Skip only when the filter EXPLICITLY said no core paths changed" — see
     # THE FILTER CONTRACT on the filter job's outputs (#4928). `scripts` is ORed
     # in, never ANDed: two independent reasons to run this job, and it skips only
@@ -1211,7 +1427,11 @@ jobs:
     # positive statement that the package set is empty, and only that literal
     # skips. A plan job that died publishes nothing, `'' != '[]'` holds, and the
     # matrix below falls back to all fourteen shards: half 1 of the contract again.
-    if: ${{ !cancelled() && (needs.filter.outputs.core != 'false' || needs.filter.outputs.crosspkg != 'false') && needs.test-plan.outputs.shards != '[]' }}
+    #
+    # A draft is excluded here AND on `test-plan` (#43281): the plan's skip alone
+    # publishes nothing, which is exactly that fall back. `merge_group` is in
+    # neither: the plan answers there, with one package's shards or `[]` (#43502).
+    if: ${{ !cancelled() && !github.event.pull_request.draft && (needs.filter.outputs.core != 'false' || needs.filter.outputs.crosspkg != 'false') && needs.test-plan.outputs.shards != '[]' }}
     runs-on: ubuntu-latest
     # Backstop only — the stall guard on the test steps is the primary
     # detector for a #4250-style hang and fires well before this. 30 min was
@@ -1294,6 +1514,7 @@ jobs:
     # reads this same expression, so the two cannot count different rosters.
     #
     # ⭐ FAIL-FAST IN THE MERGE QUEUE ONLY (#31517, ruling record 6730013883).
+    # Since #43502 the queue's matrix is one package's shards, two today.
     # On a `merge_group` run the first shard to go red cancels its siblings,
     # so `Test Core` reads red when that shard ends instead of when the
     # slowest shard ends, and the queue ejects the entry and rebuilds the
@@ -1358,12 +1579,12 @@ jobs:
       # group and retried (#34561): on 2026-11-16/17 a stalled transfer held
       # attempt 1 silent until this budget killed it, four times, so the retry
       # never ran, while sibling shards fetched the same history in 47-96 s.
-      # That bound missed the next stalls: a server that never starts the pack
-      # keeps printing `remote:` progress, so the log never went silent. Each
-      # attempt is now also cut by its byte rate, under 1000 bytes/s for 120 s
-      # (the workflow `env:` block above, #34994), and the script prints each
-      # phase as it starts, so a step that still hits this budget names it.
-      # A fetch that keeps moving is never cut. The script's header has the
+      # That bound misses a slow transfer, whose progress keeps the log moving.
+      # Each attempt is now also cut by its byte rate, under 500000 bytes/s for
+      # 120 s (the workflow `env:` block above, #34994, #45432), and the script
+      # prints each phase as it starts, so a step that still hits this budget
+      # names it. A fetch above that rate is never cut; a slower one is, even one
+      # that would have ended inside this budget. The script's header has the
       # reading; its self-test runs in lint.yml.
       #
       # FETCH BUDGET: the one line that differs between the five steps. Each
@@ -1381,15 +1602,18 @@ jobs:
       #     sleeps (300 s); the blobless pack is about a seventh of that size
       #     (#40432's probe), and the budgets were not lowered with it.
       #   - The 2026-11-03 tail: full-history checkouts of 1063-1799 s
-      #     cancelled 19 Test UI shards at their wall. This step pulls the
-      #     whole ancestry, blobless, and its tail is still assumed no shorter
-      #     (no tail reading since #40432). 20 minutes holds
-      #     the tail's low end (1063 s), not its top. In `test-ui` neither end
-      #     fits beside the body inside the 30-minute wall, so its budget only
-      #     ends the red sooner and names the step. A red `test-plan` falls
-      #     back to all fourteen shards, and each fetches for itself.
-      # A fetch that stalls is retried after 60 s of silence; one that keeps
-      # stalling ends red here, named, instead of eating the wall.
+      #     cancelled 19 Test UI shards at their wall, and these budgets were
+      #     sized against it. The speed floor has replaced that sizing: this
+      #     step's blobless pack is about 123 MiB, so a fetch that took 1063 s
+      #     would move at about 120 KB/s, and is cut after 120 s. Just above
+      #     the floor the pack takes about 4 minutes. The budgets are unchanged.
+      #   - Three cut attempts and their two waits take about 440 s, inside even
+      #     the smallest budget (480 s); two cuts and a healthy third, about
+      #     330 s. A red `test-plan` falls back to all fourteen shards, and each
+      #     fetches for itself.
+      # A fetch that stalls is retried after 60 s of silence, a slow one after
+      # 120 s under the floor; one that fails three times ends red here, named,
+      # instead of eating the wall.
       - name: Fetch this commit's history and the base branch
         timeout-minutes: 20
         env:
@@ -1489,17 +1713,21 @@ jobs:
       # environment in, `$RUNNER_TEMP/turbo-ls.json` out. This step only
       # exports the event's fields, so the same script -- every branch of
       # it -- runs locally and under its self-test (#16453). Per event:
-      #   pull_request  affected set against merge-base(origin/<base>, HEAD)
+      #   pull_request  affected set against merge-base(origin/<base>, HEAD),
+      #                 where a comment-only or test-file change selects its own
+      #                 package and the scans that declare it, not its
+      #                 dependents (`OS_SHARD_NARROW`, #44100)
       #   merge_group   affected set against the group's `base_sha`, unioned
-      #                 with the same cross-package scans. An EMPTY set is a
-      #                 legitimate docs-only group: it reaches the "No packages
-      #                 on this shard" exit below, every shard still attests,
-      #                 and Test Core is an honest green. It is NOT the #10057
-      #                 case, which is pull_request-only (the script says why).
-      #   push          affected set against `github.event.before`, the commit
-      #                 `main` was on before this merge landed (#16467). A zero
-      #                 sha -- a first push, or a force-push that rewrote
-      #                 history -- falls back to the FULL list, loudly.
+      #                 with the same cross-package scans, then cut down to the
+      #                 one package `OS_SHARD_ONLY` names (#43502). An EMPTY set
+      #                 is a group that does not reach that package: the plan is
+      #                 `[]`, no shard starts, and Test Core is an honest green.
+      #                 It is NOT the #10057 case, which is pull_request-only
+      #                 (the script says why).
+      #   push          affected set against the push base `filter` resolved,
+      #                 the last commit a push run tested (#16467, and the
+      #                 concurrency block at the top). No base -- the resolver
+      #                 could not answer -- falls back to the FULL list, loudly.
       #   schedule      the FULL list: the 4-hourly run IS the full battery, and
       #   workflow_     the on-demand rerun of it. Neither carries a diff base,
       #     dispatch    and neither should: they are the run that says whether
@@ -1510,7 +1738,11 @@ jobs:
           OS_SHARD_PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           OS_SHARD_PR_PINNED_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           OS_SHARD_MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          OS_SHARD_PUSH_BEFORE_SHA: ${{ github.event.before }}
+          OS_SHARD_PUSH_BEFORE_SHA: ${{ needs.filter.outputs.push_base }}
+          # The queue tests this one package (#43502). ⛔ The test-plan job's line,
+          # byte for byte: two different sets red every started shard on `--verify`.
+          OS_SHARD_ONLY: ${{ github.event_name == 'merge_group' && '@objectstack/runtime' || '' }}
+          OS_SHARD_NARROW: ${{ github.event_name == 'pull_request' && 'true' || '' }}
           # No fallback on purpose: empty means the plan job published nothing
           # and the matrix is the full roster, which `--verify` says and passes.
           OS_SHARD_PLAN_DIGEST: ${{ needs.test-plan.outputs.digest }}
@@ -1701,27 +1933,10 @@ jobs:
       # which prints its decision in "Compute this shard's package set"), so
       # each shard carrying a slice runs one iteration. Every shard still
       # reaches the step, so its name is a stable site for those two gates.
-      # ── A SEED-ONLY LEG (#31519 Q1 = A) ──────────────────────────────────
-      # On a push whose every commit the queue ran green (`queue-verdict`), this
-      # shard keeps its seed and runs no test: the plan and the closure build
-      # above (replayed from the remote cache the queue wrote under the same
-      # task hashes), then the prune and the save. This slice build (its own
-      # build is not in the closure seed) and the tests exit at their top on
-      # `OS_SEED_ONLY`, as an empty shard does, and the attestation pair is
-      # skipped, so no credential says a test ran. The report steps between
-      # them find no test log and no run summary and say so. `Test Core` skips
-      # on that push too, so nothing counts the missing credential. An exit
-      # rather than a step `if:`, so the step stays the one CI and the gate
-      # derivation read for this shard's suite.
       - name: Build the sliced package's dependency closure
         env:
-          OS_SEED_ONLY: ${{ needs.queue-verdict.outputs.covered == 'true' }}
           NODE_OPTIONS: --report-on-signal --report-signal=SIGUSR2 --report-directory=${{ runner.temp }}/stall-reports
         run: |
-          if [ "$OS_SEED_ONLY" = 'true' ]; then
-            echo "Seed-only leg (#31519): the queue ran this push's tests green — no slice build."
-            exit 0
-          fi
           if [ ! -s "$RUNNER_TEMP/shard-packages.txt" ]; then
             echo "No packages on this shard — nothing to build."
             exit 0
@@ -1787,7 +2002,6 @@ jobs:
       # branch), so attribution survives.
       - name: Run this shard's tests
         env:
-          OS_SEED_ONLY: ${{ needs.queue-verdict.outputs.covered == 'true' }}
           NODE_OPTIONS: --report-on-signal --report-signal=SIGUSR2 --report-directory=${{ runner.temp }}/stall-reports
           # The `e2e` and `live` filename tiers run NIGHTLY on main
           # (test-nightly-tiers.yml), not here: `queue` is the per-PR and
@@ -1798,10 +2012,6 @@ jobs:
           # it reach vitest under strict env mode at all.
           OS_TEST_TIERS: queue
         run: |
-          if [ "$OS_SEED_ONLY" = 'true' ]; then
-            echo "Seed-only leg (#31519): the queue ran this push's tests green — nothing to test."
-            exit 0
-          fi
           if [ ! -s "$RUNNER_TEMP/shard-packages.txt" ]; then
             echo "No packages on this shard — nothing to test."
             exit 0
@@ -2330,24 +2540,13 @@ jobs:
       # empty shard -- means no save: such a run has no test results to seed,
       # and the previous seed stays the newest. Exits 0 on every run-time path,
       # so it cannot withhold the attestation below.
-      #
-      # A seed-only leg (#31519) has no test step summary, so its closure
-      # build's summary is the run the seed is FOR: the seed keeps the closure
-      # and carries no test results, the price of not re-running the tests.
       - name: Prune the Turbo cache to this run's tasks (main only)
         id: prune-turbo-cache
         if: always() && github.event_name == 'push'
-        env:
-          OS_SEED_ONLY: ${{ needs.queue-verdict.outputs.covered == 'true' }}
         run: |
-          if [ "$OS_SEED_ONLY" = 'true' ]; then
-            node scripts/ci/prune-turbo-cache.mjs --site 'Test Core (${{ matrix.shard }}/14) seed-only' \
-              --cache .turbo/cache --run-summaries "$RUNNER_TEMP/turbo-remote-cache"
-          else
-            node scripts/ci/prune-turbo-cache.mjs --site 'Test Core (${{ matrix.shard }}/14)' \
-              --cache .turbo/cache --run-summaries .turbo/runs \
-              --extra-summaries "$RUNNER_TEMP/turbo-remote-cache"
-          fi
+          node scripts/ci/prune-turbo-cache.mjs --site 'Test Core (${{ matrix.shard }}/14)' \
+            --cache .turbo/cache --run-summaries .turbo/runs \
+            --extra-summaries "$RUNNER_TEMP/turbo-remote-cache"
 
       # Seed the shared Turbo cache from main only (see the restore step
       # above). always(): keep the seed fresh even when a test fails, matching
@@ -2368,20 +2567,15 @@ jobs:
       # job while the credential already counts as a pass.
       # check:shard-attestation enforces both properties statically, so a step
       # appended below here, or any other `if:` added to either, is a red lint
-      # job rather than a silently weakened credential. The ONE `if:` it admits
-      # is `needs.queue-verdict.outputs.covered != 'true'` (#31519): it names no
-      # status function, so GitHub still wraps it in the implicit success()
-      # that makes the credential true, and it only withholds the pair on a
-      # seed-only leg, which ran no test.
+      # job rather than a silently weakened credential. (The dogfood pair below
+      # carries the one `if:` it admits, #31519; this one has no seed-only leg.)
       - name: Attest this shard ran and passed
-        if: needs.queue-verdict.outputs.covered != 'true'
         run: |
           node scripts/check-shard-attestation.mjs --emit \
             --job test --shard ${{ matrix.shard }} --total 14 \
             --out "$RUNNER_TEMP/shard-attestation"
 
       - name: Publish this shard's attestation
-        if: needs.queue-verdict.outputs.covered != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: shard-attest-test-${{ matrix.shard }}-of-14
@@ -2399,7 +2593,7 @@ jobs:
     # `if: always()` are therefore both load-bearing: this must not become
     # `if: !cancelled()` (see dogfood-gate), and it must not be renamed.
     # Both halves are now asserted rather than only written down: the `name:`
-    # literal by `check:required-contexts` (#6865), the `if: always()` and the
+    # expression by `check:required-contexts` (#6865), the `if:` and the
     # attestation roster by `check:shard-attestation` (#6082).
     #
     # ── It COUNTS credentials; it does not read one aggregate word (#6082) ──
@@ -2431,8 +2625,11 @@ jobs:
     # those, read from the same expression the matrix reads (`OS_TEST_PLAN`
     # below; check:shard-attestation holds the two byte-identical). A plan of
     # `[]` skips the matrix and expects zero credentials, as a filter skip does.
-    name: Test Core
-    needs: [test, filter, test-plan, queue-verdict]
+    # ⛔ The `name:` below is the bare `Test Core` on every event but a draft
+    # pull request, where this job must not carry it (A DRAFT DOES NOT RUN TEST
+    # CORE OR TEST UI, above `jobs:`). It and the `if:` change together.
+    name: ${{ github.event.pull_request.draft && 'Test Core (not run on a draft)' || 'Test Core' }}
+    needs: [test, filter, test-plan]
     # ── ROSTER DECLARATION (#10490) ───────────────────────────────────────
     # What this required aggregate stands in for, stated rather than inferred.
     # `node scripts/check-aggregator-roster.mjs` asserts MEMBERS + NON_MEMBERS
@@ -2449,12 +2646,11 @@ jobs:
     # check:shard-attestation counts.
     env:
       OS_AGGREGATOR_MEMBERS: test
-      OS_AGGREGATOR_NON_MEMBERS: filter test-plan queue-verdict
-    # `always()`, and skipped on a push that borrowed the queue's verdict
-    # (#31519): its shards were seed-only legs and attest nothing, and this
-    # context gates no merge on a push. `queue-verdict` is a non-member: it
-    # decides whether this gate runs, it carries no verdict here.
-    if: always() && needs.queue-verdict.outputs.covered != 'true'
+      OS_AGGREGATOR_NON_MEMBERS: filter test-plan
+    # On `merge_group` the plan holds one package's shards or none (#43502): this
+    # counts the planned ones, and an empty plan expects zero credentials and
+    # reports `success`. `OS_TESTS_OWED` below makes every other skip red there.
+    if: always() && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # `actions: read` + `checks: read` (#22653) pay for ONE question, asked
@@ -2503,6 +2699,11 @@ jobs:
           # matrix on 1..14, and the gate then counts 1..14 too (#26084).
           OS_TEST_PLAN: ${{ needs.test-plan.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]' }}
           OS_TEST_PLAN_RESULT: ${{ needs.test-plan.result }}
+          # 'true' on a pull request or a queue build whose diff the `test`
+          # job's own filter term runs: there a cancelled run, or a skip no plan
+          # explains, is red. On a pull request the same head can carry a second
+          # run (#43281); in the queue this verdict is what lands the group (#43502).
+          OS_TESTS_OWED: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && (needs.filter.outputs.core != 'false' || needs.filter.outputs.crosspkg != 'false') }}
           # Read ONLY on the partially-attested-cancelled path above, never
           # otherwise; without it that path fails closed (red, naming the
           # missing token).
@@ -2515,7 +2716,8 @@ jobs:
             --download-outcome "$OS_DOWNLOAD_OUTCOME" \
             --leg "test/14:$OS_TEST_RESULT" \
             --planned "test=$OS_TEST_PLAN" \
-            --plan-result "$OS_TEST_PLAN_RESULT"
+            --plan-result "$OS_TEST_PLAN_RESULT" \
+            --tests-owed "$OS_TESTS_OWED"
 
       # ── The timing table this gate publishes (#16454) ─────────────────────
       #
@@ -2955,12 +3157,17 @@ jobs:
         run: |
           pnpm --filter @objectstack/metadata-protocol exec vitest run live-mysql live-postgres
 
-      # ── The cascade-delete multi-value lookup pin, on the live PostgreSQL ──
+      # ── The runtime package's live cells, on both servers ─────────────────
       #
       # `packages/runtime` rides this job for the same reason metadata-protocol
-      # above does: this is where a live PostgreSQL already exists. Only the
-      # matrix file runs here — the rest of that package's suite has no server
-      # axis and runs in Test Core.
+      # above does: this is where the live servers already exist. Only the files
+      # with a live cell run here — the rest of that package's suite has no
+      # server axis and runs in Test Core.
+      #
+      # [#45840] Every such file, on PostgreSQL and MySQL. It was the two
+      # cascade-delete files on PostgreSQL alone; the others (what a hook, job
+      # or action body does inside a transaction, the version compare, the
+      # analytics doors) skipped in every job.
       #
       # WHY (#18734). #18172 was a p1 that reached TWO published releases and
       # was found by a customer rather than by CI: every DELETE of an object
@@ -2986,9 +3193,11 @@ jobs:
       # server is ever dropped. No stall guard, matching the metadata-protocol
       # leg — the two legs that carry one are the two that actually hit #4331.
       #
-      # ⛔ THE POSITIONAL IS A SUBSTRING, NOT A GLOB — the same reading the
+      # ⛔ EACH POSITIONAL IS A SUBSTRING, NOT A GLOB — the same reading the
       # metadata-protocol step records above, where the glob form matched zero
-      # files. ⛔ Do NOT "improve" it into `src/cascade-delete-*.test.ts`: that
+      # files. A new live file is added to the list by hand;
+      # `check-temporal-live-filter` (Build Core) reds while one is missing.
+      # ⛔ Do NOT "improve" one into `src/cascade-delete-*.test.ts`: that
       # selects nothing, and a test that cannot fail reports success, which is
       # the exact defect class this step exists to close. (`packages/runtime`'s
       # vitest config also runs `runFilterPreflight` (#17853/#17978), which
@@ -3002,13 +3211,65 @@ jobs:
           TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ (github.event_name == 'merge_group' || github.ref == 'refs/heads/main') && secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY || '' }}
         run: pnpm exec turbo run build --filter=@objectstack/runtime... --concurrency=4
 
-      - name: Run the runtime cascade-delete matrix against live PostgreSQL
+      # `${VAR:?}` ends the step when a URL is gone: most of these files read a
+      # missing one as a named skip and do not know the flag.
+      - name: Run the runtime live cells against live PostgreSQL and MySQL
         env:
           OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
           OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
         run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
           pnpm --filter @objectstack/runtime exec vitest run --project local \
-            cascade-delete-multivalue-lookup-real-driver
+            analytics-cube-measure-field-type-door \
+            analytics-json-dimension-door \
+            analytics-query-window-validity \
+            cascade-delete-multivalue-lookup-real-driver \
+            commit-outcome-save-real-driver \
+            data-bulk-expected-version-atomic \
+            data-expected-version-atomic \
+            hook-write-unit-real-driver \
+            sandbox/action-body-increment \
+            sandbox/action-body-transaction-rollup-child \
+            sandbox/action-text \
+            sandbox/body-held-read \
+            sandbox/body-update-each \
+            sandbox/hook-result-column-types \
+            sandbox/job-body-transaction \
+            sandbox/job-relation-condition
+
+      # ── Record sharing's live cells, on both servers (#45840) ─────────────
+      #
+      # ADR-0170 D5 asks for the order between a pass of a sharing rule and
+      # another writer to be proved per database: the two servers make a writer
+      # wait where SQLite refuses it, so the SQLite cells alone prove neither.
+      # Two servers on one database, the interleavings forced, plus the read
+      # side of a unit's rows and the grant writes that race. Each live cell
+      # owns a schema or a database it names itself. The rest of the package has
+      # no server axis and runs in Test Core.
+      #
+      # The build has no remote-cache credentials: every task in it is already
+      # built by this job's steps above, so it only answers from the local
+      # cache, and stays here so the step does not lean on their order in
+      # silence. The positionals are SUBSTRINGS, held complete as for runtime.
+      - name: Build what plugin-sharing's tests load
+        run: pnpm exec turbo run build --filter=@objectstack/plugin-sharing^... --concurrency=4
+
+      - name: Run the record-sharing live cells against live PostgreSQL and MySQL
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm --filter @objectstack/plugin-sharing exec vitest run \
+            one-row-per-grant \
+            rule-pass-second-reading \
+            shared-record-ids-switch \
+            unit-row-upgrade \
+            unit-rule-boot \
+            unit-rule-pass \
+            unit-rule-record-write \
+            unit-share-arms-dialects
 
       # ── The pgvector knowledge store, on the live PostgreSQL (#37100) ──
       #
@@ -3036,18 +3297,287 @@ jobs:
         run: |
           pnpm --filter @objectstack/knowledge-pgvector exec vitest run live-postgres
 
+      # ── The pull family, on both live servers (#32062) ──
+      #
+      # A pull's read position is a timestamp stored and compared by the server,
+      # its field check reads what a missing column answers, and its run record
+      # keeps JSON lists: three answers that differ by dialect. One file runs one
+      # pass of each on SQLite, PostgreSQL and MySQL, source and target alike, in
+      # schemas named from its own path. The package's other live cells run in
+      # `dogfood-live-databases`. The positional is a SUBSTRING, not a glob.
+      - name: Build service-automation and its dependencies
+        env:
+          TURBO_CACHE: ${{ (github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')) && 'local:rw,remote:rw' || 'local:rw,remote:r' }}
+          TURBO_TOKEN: ${{ (github.event_name == 'merge_group' || github.ref == 'refs/heads/main') && secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY != '' && secrets.TURBO_TOKEN || '' }}
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ (github.event_name == 'merge_group' || github.ref == 'refs/heads/main') && secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY || '' }}
+        run: pnpm exec turbo run build --filter=@objectstack/service-automation... --concurrency=4
+
+      - name: Run the pull family against live PostgreSQL and MySQL
+        env:
+          TZ: America/New_York
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          pnpm --filter @objectstack/service-automation exec vitest run pull-live-dialects
+
+  # ── THE OTHER LIVE-DATABASE TESTS (#45972) ─────────────────────────────────
+  #
+  # The live PostgreSQL and MySQL cells of the packages `temporal-conformance`
+  # does not run. Without a server each is a named skip, so in Test Core they
+  # are green and prove nothing. A second job, not more steps of that one: they
+  # add about ten minutes to a job that takes up to 20 of its 30.
+  #
+  # No required context counts this job: a red shows on the queue build and is a
+  # main-red on `main`, and ejects no queue entry. Counting it is a second step,
+  # taken on a reading of its runs and a ruling, as for the dogfood shards
+  # (ruling record 6669982756) and `temporal-conformance` (7238262118).
+  dogfood-live-databases:
+    name: Live Database Tests (PostgreSQL + MySQL)
+    needs: filter
+    # See THE FILTER CONTRACT on the filter job's outputs (#4928). The events of
+    # `temporal-conformance`, by its own path list.
+    if: ${{ !cancelled() && needs.filter.outputs.core != 'false' && github.event_name != 'pull_request' && (github.event_name != 'merge_group' || needs.filter.outputs.live_packages != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    # The two servers of `temporal-conformance`, image for image: its comments
+    # hold the reasons for the registry, the digest and the health checks.
+    services:
+      postgres:
+        image: mirror.gcr.io/pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+      mysql:
+        image: mirror.gcr.io/library/mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: conformance
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=24
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Point both servers at a non-UTC timezone
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET timezone='Asia/Shanghai'"
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "SELECT pg_reload_conf()"
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -tAc "SHOW timezone"
+          docker exec ${{ job.services.mysql.id }} mysql -uroot -proot -e "SET GLOBAL time_zone = '+08:00'"
+          docker exec ${{ job.services.mysql.id }} mysql -uroot -proot -N -e "SELECT @@global.time_zone"
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      # Restore-only, as in `temporal-conformance`.
+      - name: Restore Turbo cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .turbo/cache
+          key: ${{ runner.os }}-turbo-${{ github.job }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-${{ github.job }}-
+            ${{ runner.os }}-turbo-build-core-${{ github.ref_name }}-
+            ${{ runner.os }}-turbo-build-core-
+
+      # The four TURBO_* lines are Build Core's, verbatim (#22077); its "Turbo
+      # remote cache (#21186)" comment holds the write rule and the signing.
+      - name: Build what these tests load
+        env:
+          TURBO_CACHE: ${{ (github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')) && 'local:rw,remote:rw' || 'local:rw,remote:r' }}
+          TURBO_TOKEN: ${{ (github.event_name == 'merge_group' || github.ref == 'refs/heads/main') && secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY != '' && secrets.TURBO_TOKEN || '' }}
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ (github.event_name == 'merge_group' || github.ref == 'refs/heads/main') && secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY || '' }}
+        run: |
+          pnpm exec turbo run build \
+            --filter=@objectstack/cli... \
+            --filter=@objectstack/dogfood... \
+            --filter=@objectstack/plugin-approvals... \
+            --filter=@objectstack/plugin-auth... \
+            --filter=@objectstack/plugin-security... \
+            --filter=@objectstack/rest... \
+            --filter=@objectstack/service-automation... \
+            --filter=@objectstack/service-datasource... \
+            --filter=@objectstack/service-messaging... \
+            --filter=@objectstack/trigger-record-change... \
+            --filter=@objectstack/verify... \
+            --concurrency=4
+
+      # Every step below: the positionals are SUBSTRINGS of the test path, held
+      # complete by `check-temporal-live-filter` (Build Core), which also reds
+      # when a step stops setting an address its tests read. `${VAR:?}` ends
+      # the step when one is empty: most of these files read a missing address as
+      # a named skip and do not know the flag. The rest of each package runs in
+      # Test Core.
+      - name: Run the REST live cells
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm --filter @objectstack/rest exec vitest run --project local \
+            aggregation-filter-array-membership \
+            aggregation-filter-json-column-refusal \
+            analytics-contains-membership-door \
+            analytics-dataset-aggregate-policies-door \
+            analytics-dataset-json-dimension-door \
+            analytics-dataset-measure-number-door \
+            analytics-dataset-multi-value-door \
+            cross-object-batch-version-lock \
+            data-aggregate-field-type-door \
+            data-bigint-key \
+            data-boolean-comparand-door \
+            data-date-read-year-below-100 \
+            data-date-write-iso-only \
+            data-door-missing-relation-registered-object \
+            data-group-by-json-door \
+            data-json-stored-group-distinct-door \
+            data-nested-object-door \
+            data-no-operator-object-door \
+            data-number-comparand-door \
+            data-query-calendar-day-last-day \
+            data-query-calendar-day-year-below-100 \
+            data-search-multi-valued-membership \
+            data-temporal-write-real-day-iso \
+            data-temporal-year-range \
+            engine-unit-isolation-dialects \
+            import-database-made-key \
+            import-inexact-match-key \
+            import-time-cell-fraction \
+            rest-aggregate-numeric-having \
+            stored-expression-fresh-row-dialects \
+            stored-expression-predicate-fresh-rows-dialects \
+            update-each-dialects \
+            update-increment-dialects
+
+      - name: Run the permission live cells
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm --filter @objectstack/plugin-security exec vitest run \
+            comment-read-scope-semi-join \
+            controlled-by-parent-leaf-switch \
+            explain-cross-class-refusal \
+            explain-json-column-refusal \
+            query-declared-names \
+            rls-boolean-comparand-door \
+            rls-check-cross-class-field-refused
+
+      - name: Run the flow live cells
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm --filter @objectstack/service-automation exec vitest run \
+            answered-in-another-process-44951 \
+            builtin/create-record-list \
+            builtin/notify-dedup-key-44393 \
+            builtin/notify-dedup-key-open-unit-44573 \
+            consumed-suspension-put-back-once \
+            failed-by-own-id-45098
+
+      - name: Run the approval, sign-in, datasource, messaging and trigger live cells
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm \
+            --filter @objectstack/plugin-approvals \
+            --filter @objectstack/plugin-auth \
+            --filter @objectstack/service-datasource \
+            --filter @objectstack/service-messaging \
+            --filter @objectstack/trigger-record-change \
+            exec vitest run \
+            approval-transition-race-42744 \
+            driver-fault-auth-log-carriers \
+            external-same-name-other-schema \
+            inbox-exactly-once \
+            concurrent-predicate-write
+
+      - name: Run the verify live cells
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm --filter @objectstack/verify exec vitest run \
+            locked-record-action \
+            postgres-store
+
+      - name: Run the dogfood live cells
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm --filter @objectstack/dogfood exec vitest run \
+            actor-name-read-in-transaction \
+            base-quantity-projection \
+            base-quantity-recompute \
+            comment-threads-query \
+            external-import-digits-45055 \
+            federated-writes-stamp-only-real-columns \
+            home-amount-added-to-existing-object \
+            home-amount-projection \
+            import-documents-44963 \
+            raw-statement-fault-redaction \
+            record-currency-backfill-organizations \
+            rollup-grouped-recompute-33795 \
+            set-null-clear-without-holder-rights
+
+      - name: Run the CLI live cells
+        env:
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
+          pnpm --filter @objectstack/cli exec vitest run \
+            src/commands/migrate/preview-read-only \
+            src/utils/schema-migrate.text-collation-drift \
+            src/utils/schema-migration-lock \
+            test/installed-app-drift-report-45343
+
   dogfood:
-    # Sharded 4-way: the suite is ~60 independent test files, each booting its
-    # own in-process app; a single 4-vCPU runner needed ~7½ minutes for the
-    # lot, and at 2 shards each half still ran ~7 min — the longest pole left
-    # once Test Core went 3-way (#4859). vitest partitions the file list
-    # deterministically across shards; all shards must pass. The bare
-    # "Dogfood Regression Gate" context is carried by the dogfood-gate job
-    # below — the shard count can change without touching it. Four since
-    # #36646: on the merge queue the three shard jobs ran ~18 min each (p50)
-    # and, after Test Core, set the run's end; a fourth shard cuts each one's
-    # file list by a quarter.
-    name: Dogfood Regression Gate (${{ matrix.shard }}/4)
+    # Sharded 6-way: vitest sorts the test files by the sha1 of their path and
+    # cuts the list in equal counts, so each file runs on exactly one shard; all
+    # shards must pass. The bare "Dogfood Regression Gate" context is carried by
+    # the dogfood-gate job below, so the shard count can change without touching
+    # it. Six since #44261. At four, over 100 green queue runs of 2026-12-23, a
+    # shard job took 16.2 min median, 22.2 p90 and 25.9 max; in run 51395273873
+    # one on a slow machine was killed at the budget below with no test red. On a
+    # machine of half speed the slowest shard is projected to end after 24 min at
+    # six, 27 at five and 32 at four, with the bundled platform build of #44097.
+    # No single file sets the floor: the longest took 136 s. The readings are on
+    # #43503.
+    name: Dogfood Regression Gate (${{ matrix.shard }}/6)
     needs: [filter, queue-verdict]
     # See THE FILTER CONTRACT on the filter job's outputs (#4928). The queue
     # build and the full battery, never a pull request: see THE TWO SPEEDS
@@ -3056,9 +3586,9 @@ jobs:
     if: ${{ !cancelled() && needs.filter.outputs.core != 'false' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     # Backstop only — the stall guard on the test step is the primary detector
-    # for a #4250-style hang (see Test Core). 30 min is ~6× a shard (~5 min;
-    # the verify-CLI pass that used to ride shard 1 is its own parallel job
-    # now — dogfood-verify below).
+    # for a #4250-style hang (see Test Core). It is what the shard count is
+    # sized against (above). ⛔ Do not raise it when shards come near it: that
+    # is how the battery's growth shows (#16886). Add a shard.
     timeout-minutes: 30
     permissions:
       contents: read
@@ -3070,7 +3600,7 @@ jobs:
     strategy:
       fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
 
     steps:
       - name: Checkout repository
@@ -3146,6 +3676,16 @@ jobs:
       # (63 with a command), each with Build Core's hash (measured). ⛔ They stay on THIS step: the
       # test step below runs `dogfood#test`, which must never read the remote,
       # and replays this closure from the local cache this step fills.
+      #
+      # ── A SEED-ONLY LEG (#31519 Q1 = A) ──────────────────────────────────
+      # On a push whose every commit the queue ran green (`queue-verdict`), this
+      # shard keeps its seed and runs no test: this closure build (replayed from
+      # the remote cache the queue wrote under the same task hashes), then the
+      # prune and the save. The test step exits at its top on `OS_SEED_ONLY`,
+      # and the attestation pair is skipped, so no credential says a test ran.
+      # `Dogfood Regression Gate` skips on that push too, so nothing counts the
+      # missing credential. An exit rather than a step `if:`, so the step stays
+      # the one CI and the gate derivation read for this shard's suite.
       - name: Build the dogfood package's dependency closure
         env:
           OS_SEED_ONLY: ${{ needs.queue-verdict.outputs.covered == 'true' }}
@@ -3156,7 +3696,7 @@ jobs:
           TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ (github.event_name == 'merge_group' || github.ref == 'refs/heads/main') && secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY || '' }}
         run: |
           mkdir -p "$RUNNER_TEMP/stall-reports"
-          # A seed-only leg (#31519 Q1 = A, see Test Core's) runs no test step,
+          # A seed-only leg (#31519 Q1 = A, above) runs no test step,
           # so this build writes the run summary its prune keeps. `--summarize`
           # moves no task hash.
           SUMMARIZE=''
@@ -3192,7 +3732,7 @@ jobs:
       # Dogfood boots real engines in-process — exactly the population #4250's
       # stalls came from. NODE_OPTIONS + --report-dir arm the stall forensics
       # (SIGUSR2 stack harvest) — see the Test Core comment.
-      # Exits at its top on a seed-only leg (#31519); see Test Core's.
+      # Exits at its top on a seed-only leg (#31519); see the step above.
       - name: Boot example apps and exercise real user flows
         env:
           OS_SEED_ONLY: ${{ needs.queue-verdict.outputs.covered == 'true' }}
@@ -3217,7 +3757,7 @@ jobs:
           # `--summarize` writes `.turbo/runs/<id>.json` and moves no task hash;
           # it names the closure's `build` tasks and `dogfood#test` alike, and
           # the prune before the seed save keeps exactly those entries.
-          export OS_TEST_SHARD="${{ matrix.shard }}/4"
+          export OS_TEST_SHARD="${{ matrix.shard }}/6"
           node scripts/run-with-stall-guard.mjs --log "$RUNNER_TEMP/dogfood.log" --stall-minutes 10 \
             --report-dir "$RUNNER_TEMP/stall-reports" -- \
             pnpm turbo run test --filter=@objectstack/dogfood --summarize --log-order=stream
@@ -3230,7 +3770,7 @@ jobs:
         run: |
           node scripts/ci/report-test-leftovers.mjs report \
             --before "$RUNNER_TEMP/test-leftovers/before.json" \
-            --label "Dogfood Regression Gate (${{ matrix.shard }}/4)"
+            --label "Dogfood Regression Gate (${{ matrix.shard }}/6)"
 
       # Dogfood boots real apps in-process, so a native/OOM abort is likelier
       # here than in the unit suites — and a shard that dies silently looks like
@@ -3245,7 +3785,7 @@ jobs:
           node scripts/check-test-completeness.mjs "$RUNNER_TEMP/dogfood.log"
 
       # Same offline-forensics artifact as Test Core; shard-scoped name so the
-      # two matrix jobs don't collide.
+      # matrix jobs don't collide.
       - name: Upload stall diagnostic reports
         if: failure()
         uses: actions/upload-artifact@v7
@@ -3270,11 +3810,11 @@ jobs:
         id: prune-turbo-cache
         if: always() && github.event_name == 'push'
         run: |
-          node scripts/ci/prune-turbo-cache.mjs --site 'Dogfood Regression Gate (${{ matrix.shard }}/4)' \
+          node scripts/ci/prune-turbo-cache.mjs --site 'Dogfood Regression Gate (${{ matrix.shard }}/6)' \
             --cache .turbo/cache --run-summaries .turbo/runs
 
       # Seed the shared Turbo cache from main only (see the restore step
-      # above); shard-scoped key so the two matrix jobs don't collide.
+      # above); shard-scoped key so the matrix jobs don't collide.
       - name: Save Turbo cache (main only)
         if: always() && github.event_name == 'push' && steps.prune-turbo-cache.outputs.save == 'true'
         uses: actions/cache/save@v6
@@ -3290,14 +3830,14 @@ jobs:
         if: needs.queue-verdict.outputs.covered != 'true'
         run: |
           node scripts/check-shard-attestation.mjs --emit \
-            --job dogfood --shard ${{ matrix.shard }} --total 4 \
+            --job dogfood --shard ${{ matrix.shard }} --total 6 \
             --out "$RUNNER_TEMP/shard-attestation"
 
       - name: Publish this shard's attestation
         if: needs.queue-verdict.outputs.covered != 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: shard-attest-dogfood-${{ matrix.shard }}-of-4
+          name: shard-attest-dogfood-${{ matrix.shard }}-of-6
           path: ${{ runner.temp }}/shard-attestation/
           if-no-files-found: error
           retention-days: 1
@@ -3389,7 +3929,7 @@ jobs:
     # Stable check name for a SHARDED job (#3622 follow-up), a required
     # context again since #30461 (THE TWO SPEEDS above `jobs:`). On a PR both
     # legs skip and this gate counts zero expected attestations; on a
-    # queue build (since #30461) the four dogfood shards run and are counted,
+    # queue build (since #30461) the dogfood shards run and are counted,
     # while `dogfood-verify` skips and is judged with zero expected; the full
     # battery runs and counts both. The history below is why the name and the
     # `if: always()` stay.
@@ -3422,9 +3962,9 @@ jobs:
     # three shards' verdicts, so any run-lifecycle value in it — the
     # undocumented `abandoned` that runner starvation produces, in both of
     # those runs — either paints a false red or, once whitelisted, swallows a
-    # sibling's real `failure`. Each of the FOUR legs this context covers
-    # (4 dogfood shards + the CLI pass) now publishes its own "I ran and
-    # passed" artifact, and this gate passes only when it counts all four.
+    # sibling's real `failure`. Every leg this context covers (each dogfood
+    # shard and the CLI pass) publishes its own "I ran and passed" artifact,
+    # and this gate passes only when it counts one from each.
     #
     # `cancelled` still passes without counting, for #3668's reason: it is a
     # run-lifecycle state, not a shard verdict — with cancel-in-progress on,
@@ -3450,8 +3990,8 @@ jobs:
     env:
       OS_AGGREGATOR_MEMBERS: dogfood dogfood-verify
       OS_AGGREGATOR_NON_MEMBERS: filter queue-verdict
-    # Skipped on a push that borrowed the queue's verdict (#31519), as `Test
-    # Core` is: the shards were seed-only. `Dogfood Verify CLI` still runs on
+    # Skipped on a push that borrowed the queue's verdict (#31519): the
+    # shards were seed-only. `Dogfood Verify CLI` still runs on
     # that push, and its own job conclusion is the push run's verdict on it.
     if: always() && needs.queue-verdict.outputs.covered != 'true'
     runs-on: ubuntu-latest
@@ -3473,8 +4013,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # One pattern covers both legs: `shard-attest-dogfood-*` matches the four
-      # `…-dogfood-<n>-of-4` shard credentials and `…-dogfood-verify-1-of-1`
+      # One pattern covers both legs: `shard-attest-dogfood-*` matches the
+      # `…-dogfood-<n>-of-6` shard credentials and `…-dogfood-verify-1-of-1`
       # alike. See test-gate for why continue-on-error and why no new
       # permission is needed.
       - name: Download dogfood attestations
@@ -3502,7 +4042,7 @@ jobs:
             --dir "$OS_ATTEST_DIR" \
             --filter-result "$OS_FILTER_RESULT" \
             --download-outcome "$OS_DOWNLOAD_OUTCOME" \
-            --leg "dogfood/4:$OS_DOGFOOD_RESULT" \
+            --leg "dogfood/6:$OS_DOGFOOD_RESULT" \
             --leg "dogfood-verify/1:$OS_VERIFY_RESULT"
 
   build-core:
@@ -3562,16 +4102,18 @@ jobs:
       - name: prune-turbo-cache self-test
         run: node scripts/ci/prune-turbo-cache.mjs --self-test
 
-      # [#38528] The `temporal_live` filter above must hold every workspace
-      # source the live-server tests of `temporal-conformance` load, or a queue
-      # entry changing only that source skips the live job and goes red first on
-      # `main`. This gate walks those tests' import closures and reds on a file
-      # no row matches (its header is the authority). Here because Build Core
+      # [#38528] The `temporal_live` and `live_packages` filters above must hold
+      # every workspace source the live-server tests of their job load, or a
+      # queue entry changing only that source skips the live job and goes red
+      # first on `main`. This gate walks those tests' import closures and reds on
+      # a file no row matches, on a live test no step selects, and on a step that
+      # sets no address for a server its tests read (its header is the
+      # authority). Here because Build Core
       # starts on every diff that can move a closure or the list (`packages/**`,
       # this file, the gate itself are `core` rows) and installs the workspace
       # the gate reads vitest configs with; it reads no `dist/`, so it runs
       # before the build, like the self-tests above.
-      - name: temporal_live covers every source a live test loads
+      - name: every live-database test is selected, and its sources are on the job's path list
         run: node scripts/check-temporal-live-filter.mjs --self-test && node scripts/check-temporal-live-filter.mjs
 
       # [#40122] The skill eval gate's own-answer walk over the WHOLE catalog
@@ -3912,6 +4454,9 @@ jobs:
           # PRODUCTION side, where nothing forces a rebuild, is a separate
           # defect and is filed separately - this env var fixes the gate only.
           TURBO_FORCE: 'true'
+          # The production command names no version: whoever starts a build does,
+          # and a build without one fails. This tree is the development version.
+          OS_DOCS_CHANNEL: next
         run: |
           set -euo pipefail
           BUILD_COMMAND="$(node -p "JSON.parse(require('node:fs').readFileSync('vercel.json','utf8')).buildCommand || ''")"
@@ -4486,13 +5031,15 @@ jobs:
   # costs runners, never coverage. A started leg keeps its name `Test UI
   # (k/16)`; only the aggregate `Test UI` is a required context.
   # Same `if:` as `test-ui`, which adds only its own `[]` clause; not required.
+  # Never on `merge_group` or on a draft, both jobs (THE QUEUE RUNS ONE PACKAGE
+  # and A DRAFT DOES NOT RUN above `jobs:`).
   # The select step is the leg's own, verbatim but for its name:
   # ui/scripts/__tests__/select-affected-tests-wiring.test.ts holds the two
   # equal, and runs both this job's plan step and the leg's slot step.
   test-ui-plan:
     name: Plan Test UI shards
-    needs: [filter, borrowed-verdict]
-    if: ${{ !cancelled() && needs.filter.outputs.ui_tree != 'false' && (needs.filter.outputs.ui != 'false' || needs.filter.outputs.ui_consumers != 'false') && needs.borrowed-verdict.outputs.test_ui != 'skip' }}
+    needs: filter
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && !github.event.pull_request.draft && needs.filter.outputs.ui_tree != 'false' && (needs.filter.outputs.ui != 'false' || needs.filter.outputs.ui_consumers != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -4624,7 +5171,8 @@ jobs:
   #
   # ── Test UI: the two speeds (#25868) ────────────────────────────────────
   # `push`, `schedule` and `workflow_dispatch` run the whole suite: the full
-  # battery. `pull_request` and `merge_group` run the files
+  # battery. `merge_group` runs none of it (#43502), nor does a draft (#43281).
+  # `pull_request` runs the files
   # ui/scripts/select-affected-tests.mjs selects -- the ui packages the change
   # sits in and their dependents, plus the tests the package graph cannot
   # place, which run on every change -- or the whole suite when the change
@@ -4649,13 +5197,12 @@ jobs:
   # such diff. Lint UI keeps `ui` alone: its eslint reads none of the seven.
   test-ui:
     name: Test UI (${{ matrix.shard }}/16)
-    needs: [filter, ui-deps, borrowed-verdict, test-ui-plan]
-    # On a push that borrowed the queue's verdict, skipped only when
-    # `borrowed-verdict` found the head's queue run ran the whole suite green
-    # (#31519 Q2 = B); `!= 'skip'`, so its absence runs the suite. Skipped
-    # too when the plan started no slot (`[]`, an empty selection), as Test
-    # Core is; a plan job that failed publishes '' and the legs run.
-    if: ${{ !cancelled() && needs.filter.outputs.ui_tree != 'false' && (needs.filter.outputs.ui != 'false' || needs.filter.outputs.ui_consumers != 'false') && needs.borrowed-verdict.outputs.test_ui != 'skip' && needs.test-ui-plan.outputs.shards != '[]' }}
+    needs: [filter, ui-deps, test-ui-plan]
+    # Never on `merge_group` (#43502), so a push always runs the suite and
+    # borrows nothing, and never on a draft (#43281). Skipped too when the plan
+    # started no slot (`[]`, an empty selection), as Test Core is; a plan job
+    # that failed publishes '' and the legs run.
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && !github.event.pull_request.draft && needs.filter.outputs.ui_tree != 'false' && (needs.filter.outputs.ui != 'false' || needs.filter.outputs.ui_consumers != 'false') && needs.test-ui-plan.outputs.shards != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -4665,9 +5212,8 @@ jobs:
     # event runs every started shard to its end. The `Test UI` aggregate
     # passes only `success` or a skip it can explain, and counts a credential
     # from every planned slot, so the matrix of a red shard and the siblings
-    # it cancelled reads red there. A fail-fast queue run is red, so a push never
-    # borrows it: `queue-verdict` takes only a `success` queue run, and
-    # `ui_full_green` counts only shards that concluded `success`.
+    # it cancelled reads red there. Dormant while #43502 keeps this job out of
+    # the queue.
     # The slots are the plan's (`test-ui-plan` above): every one on a full
     # run, the first N on an affected one, all sixteen when the plan is dead.
     strategy:
@@ -4940,14 +5486,14 @@ jobs:
     # none of the 16 shards was required and the queue landed PRs whose Test UI
     # was red (#26419 → #26421).
     #
-    # `name:` and `if: always()` are both load-bearing, as on test-gate. The
-    # name IS the required context (`check:required-contexts` pins the
-    # literal), and a gate that skips because a dependency failed publishes no
-    # context at all, which leaves the PR permanently pending (#3622). ⛔ Never
+    # `name:` and `if: always()` are both load-bearing, as on test-gate, and so
+    # is what a draft changes in both. The name IS the required context
+    # (`check:required-contexts` pins the expression), and a gate that skips
+    # because a dependency failed publishes no context at all, which leaves the PR permanently pending (#3622). ⛔ Never
     # `if: !cancelled()` here.
     #
     # The verdict reads the matrix rollup `needs.test-ui.result`, and only
-    # `success` passes, with one exception: `skipped`, when `filter` concluded
+    # `success` passes, except a `skipped` it can explain: `filter` concluded
     # `success` AND said the diff reaches no ui path and none of the seven
     # packages ui consumes (the shards' own `if:`, objectstack#28220).
     # That is #4928's skipped-only-when-filter-succeeded guard, and it makes a
@@ -4959,8 +5505,10 @@ jobs:
     # `timeout-minutes` reads (on a superseded push this paints the OLD sha
     # red, which no required check reads); a `skipped` that `filter` does not
     # explain; and any lifecycle value such as the `abandoned` test-gate met
-    # (run 31120902911). A third skip passes too: `test-ui-plan` succeeded
-    # and planned no slot (`[]`, an empty selection), Test Core's reading.
+    # (run 31120902911). Two more skips pass: `test-ui-plan` succeeded and
+    # planned no slot (`[]`, an empty selection), Test Core's reading; and a
+    # `merge_group` run, where these shards never start (#43502). That one
+    # wants `filter` green, so a dead filter is red on the queue.
     #
     # Then it counts credentials, as test-gate does (objectstack#31914): one
     # `shard-attest-test-ui-k-of-16` from every slot the plan started, read
@@ -4969,19 +5517,16 @@ jobs:
     # when the rollup reads `success`. With the plan's own invariant (its
     # slots partition vitest's collection) and each leg's ran-set check, that
     # is "every selected file ran in exactly one slot".
-    name: Test UI
-    needs: [test-ui, filter, test-ui-plan, queue-verdict]
+    name: ${{ github.event.pull_request.draft && 'Test UI (not run on a draft)' || 'Test UI' }}
+    needs: [test-ui, filter, test-ui-plan]
     # ── ROSTER DECLARATION (#10490) ───────────────────────────────────────
     # `check:aggregator-roster` holds this equal to `needs:` in both
     # directions. `filter` is the #4928 input and `test-ui-plan` the roster
     # input, as `test-plan` is test-gate's; neither is a lane.
     env:
       OS_AGGREGATOR_MEMBERS: test-ui
-      OS_AGGREGATOR_NON_MEMBERS: filter test-ui-plan queue-verdict
-    # Skipped on a push that borrowed the queue's verdict (#31519), as `Test
-    # Core` is. When Test UI still runs on that push, its shards' own
-    # conclusions are the push run's verdict on it.
-    if: always() && needs.queue-verdict.outputs.covered != 'true'
+      OS_AGGREGATOR_NON_MEMBERS: filter test-ui-plan
+    if: always() && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # `actions` and `checks` read for the cancel-cause read of a cancelled
@@ -4995,6 +5540,7 @@ jobs:
         env:
           OS_TEST_UI_RESULT: ${{ needs['test-ui'].result }}
           OS_FILTER_RESULT: ${{ needs.filter.result }}
+          OS_EVENT: ${{ github.event_name }}
           OS_UI_TREE: ${{ needs.filter.outputs.ui_tree }}
           OS_UI: ${{ needs.filter.outputs.ui }}
           OS_UI_CONSUMERS: ${{ needs.filter.outputs.ui_consumers }}
@@ -5007,12 +5553,14 @@ jobs:
               echo "✓ Test UI: every started shard concluded success; the credentials are counted below."
               ;;
             skipped)
-              if [ "$OS_FILTER_RESULT" = 'success' ] && { [ "$OS_UI_TREE" = 'false' ] || { [ "$OS_UI" = 'false' ] && [ "$OS_UI_CONSUMERS" = 'false' ]; }; }; then
-                echo "✓ Test UI: the shards were skipped because filter found no ui path and no ui-consumed package in this diff."
+              if [ "$OS_FILTER_RESULT" = 'success' ] && [ "$OS_EVENT" = 'merge_group' ]; then
+                echo "✓ Test UI: the shards do not run in the merge queue (#43502). The pull request ran them, and the push to main runs them."
+              elif [ "$OS_FILTER_RESULT" = 'success' ] && { [ "$OS_UI_TREE" = 'false' ] || { [ "$OS_UI" = 'false' ] && [ "$OS_UI_CONSUMERS" = 'false' ]; }; }; then
+                echo "✓ Test UI: the shards were skipped because filter found no ui path in this diff, and no ui-consumed package changed in more than comments and test files."
               elif [ "$OS_PLAN_RESULT" = 'success' ] && [ "$OS_PLAN_SHARDS" = '[]' ]; then
                 echo "✓ Test UI: the shards were skipped because Plan Test UI shards selected no test file."
               else
-                echo "::error title=Test UI::the Test UI shards were skipped, but filter (result '$OS_FILTER_RESULT', ui_tree='$OS_UI_TREE', ui='$OS_UI', ui_consumers='$OS_UI_CONSUMERS') does not explain the skip. A skip passes only when filter succeeded and said the diff reaches no ui path and none of the seven packages ui consumes (#4928)."
+                echo "::error title=Test UI::the Test UI shards were skipped, but filter (result '$OS_FILTER_RESULT', ui_tree='$OS_UI_TREE', ui='$OS_UI', ui_consumers='$OS_UI_CONSUMERS') does not explain the skip. A skip passes only when filter succeeded and said the diff reaches no ui path, and none of the seven packages ui consumes in more than comments and test files (#4928, #44100)."
                 exit 1
               fi
               ;;

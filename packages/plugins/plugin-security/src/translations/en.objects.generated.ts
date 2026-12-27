@@ -108,7 +108,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "Business Unit",
-        help: "Assignment-level BU anchor: where this position assignment applies. Depth anchor for readScope/writeScope, delegated-admin boundary, and audit fact. Null = unanchored (legacy/tenant-wide); delegated admins MUST anchor assignments inside their subtree. A business unit that still anchors an assignment cannot be deleted until the assignment is moved to another unit or removed."
+        help: "Assignment-level BU anchor: where this position assignment applies. Depth anchor for readScope/writeScope, delegated-admin boundary, and audit fact. Null = no unit: the depth applies in the business units the person belongs to; delegated admins MUST anchor assignments inside their subtree. A business unit that still anchors an assignment cannot be deleted until the assignment is moved to another unit or removed."
       },
       organization_id: {
         label: "Organization",
@@ -152,6 +152,64 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     _validations: {
       reserved_identity_position: {
         message: "'position' cannot spell a framework-reserved built-in identity name (platform_admin, org_owner, org_admin, org_member, org_external). These names are built-in identities: the platform projects them into current_user.positions from their own sources of truth, and a row spelling one is not an assignment of that identity. Choose a different name."
+      }
+    }
+  },
+  sys_audience_binding_suggestion: {
+    label: "Audience Binding Suggestion",
+    pluralLabel: "Audience Binding Suggestions",
+    description: "A package's suggestion to give one of its permission sets to everyone who signs in, and the decision taken on it.",
+    fields: {
+      id: {
+        label: "Suggestion ID",
+        help: "UUID of the suggestion row."
+      },
+      package_id: {
+        label: "Package",
+        help: "Owning package that ships the suggested permission set."
+      },
+      permission_set_name: {
+        label: "Permission Set",
+        help: "Name of the suggested permission set (resolved in the security catalog at confirm time)."
+      },
+      permission_set_package: {
+        label: "Permission Set Package",
+        help: "The app the suggested permission set comes from. Filled in by the platform."
+      },
+      anchor: {
+        label: "Audience Anchor",
+        help: "Audience anchor position the package suggests binding to.",
+        options: {
+          everyone: "Everyone",
+          guest: "Guest"
+        }
+      },
+      status: {
+        label: "Status",
+        help: "pending = awaiting a decision; confirmed = the everyone definition carries the set (accepted, or observed in the baseline); dismissed = declined or revoked.",
+        options: {
+          pending: "Pending",
+          confirmed: "Confirmed",
+          dismissed: "Dismissed"
+        }
+      },
+      deployment_decision: {
+        label: "Deployment Decision",
+        help: "True when a manage_metadata holder accepted or dismissed the suggestion for the whole deployment. Only an accepted row with this flag widens the everyone anchor; a row resolved without it was observed, or decided by a tenant administrator before the acceptance was deployment-level, and is re-opened unless the baseline already names the set."
+      },
+      resolved_by: {
+        label: "Resolved By",
+        help: "Who accepted or dismissed. Empty on a confirmed row means the set was observed in the everyone definition (the deployment baseline), not accepted through the prompt."
+      },
+      resolved_at: {
+        label: "Resolved At",
+        help: "When the suggestion left the pending state."
+      },
+      created_at: {
+        label: "Created At"
+      },
+      updated_at: {
+        label: "Updated At"
       }
     }
   }

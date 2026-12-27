@@ -24,8 +24,16 @@
 
 import { anchorForbiddenBitOf, highPrivilegeBitOf, type AnchorForbiddenBit } from '@objectstack/spec/security';
 import { EVERYONE_POSITION, GUEST_POSITION } from '@objectstack/spec/identity';
-import { isEditableSource, type PositionSource, type ServedPermissionSet } from '../positions/positionsModel.js';
+import {
+  adjustmentOf,
+  declaredSetsOf,
+  isEditableSource,
+  type PositionSource,
+  type ServedPermissionSet,
+  type ServedPosition,
+} from '../positions/positionsModel.js';
 import { readFieldRow } from '../../metadata-admin/field-row-bits.js';
+import { setOwnDelete } from '../../metadata-admin/permission-slice.js';
 
 export type { ServedPermissionSet };
 
@@ -41,6 +49,24 @@ export function usedByPositionsOf(set: ServedPermissionSetUsage): string[] | nul
   const value = set._usedByPositions;
   if (!Array.isArray(value)) return null;
   return value.filter((v): v is string => typeof v === 'string' && v !== '');
+}
+
+/**
+ * May a position hand the set out, in force or not? The delete door counts a
+ * switched-off position too, which `_usedByPositions` leaves out, so each
+ * position's own list is read beside it: what its definition names, less what
+ * the customer removed, plus what they added. Unknown (no usage served, or no
+ * position list) answers `true`, and so does a position naming another
+ * package's set of the name: this only holds an offer back.
+ */
+export function mayBeHandedOut(set: ServedPermissionSetUsage, positions: readonly ServedPosition[]): boolean {
+  const used = usedByPositionsOf(set);
+  if (used === null || used.length > 0 || positions.length === 0) return true;
+  return positions.some((position) => {
+    const adjustment = adjustmentOf(position);
+    if (adjustment?.addedSets.some((added) => added.name === set.name)) return true;
+    return declaredSetsOf(position).includes(set.name) && !adjustment?.removedSets.includes(set.name);
+  });
 }
 
 /** The served count of distinct people, or `null` when no count is a fact (never 0). */
@@ -143,6 +169,8 @@ export type ObjectGrant = Record<string, unknown> & {
   allowCreate?: boolean;
   allowEdit?: boolean;
   allowDelete?: boolean;
+  allowDeleteOwn?: boolean;
+  allowRestoreOwnDeleted?: boolean;
   allowExport?: boolean;
   allowTransfer?: boolean;
   viewAllRecords?: boolean;
@@ -157,6 +185,7 @@ export const OBJECT_FLAG_COLUMNS = [
   'allowCreate',
   'allowEdit',
   'allowDelete',
+  'allowDeleteOwn',
 ] as const;
 export const OBJECT_EXTRA_COLUMNS = ['allowExport', 'allowTransfer', 'viewAllRecords', 'modifyAllRecords'] as const;
 export type ObjectFlag = (typeof OBJECT_FLAG_COLUMNS)[number] | (typeof OBJECT_EXTRA_COLUMNS)[number];
@@ -206,15 +235,26 @@ export function objectGrantsOf(def: SetDefinition): Array<[string, ObjectGrant]>
  * One object column toggled. The implications the schema refuses otherwise are
  * kept: edit and delete need read; turning read off clears what needs it;
  * Modify All implies View All and delete (an explicit `allowDelete: false`
- * beside it is refused by the schema).
+ * beside it is refused by the schema). What the Modify All tick turned on goes
+ * back when Modify All goes off, by its own box or by View All's or Delete's.
+ * "Delete their own" needs read too, and gives and withdraws its restore with
+ * it ({@link setOwnDelete}); the all-objects entry has no such cell.
  */
 export function withObjectFlag(def: SetDefinition, object: string, flag: ObjectFlag, on: boolean): SetDefinition {
+  if (flag === 'allowDeleteOwn' && object === '*') return def;
   const objects = { ...(def.objects ?? {}) };
-  const row: ObjectGrant = { ...(objects[object] ?? {}) };
+  const before: ObjectGrant = objects[object] ?? {};
+  const row: ObjectGrant = { ...before };
   row[flag] = on;
-  if (on && (flag === 'allowEdit' || flag === 'allowDelete' || flag === 'allowExport' || flag === 'allowTransfer')) row.allowRead = true;
+  if (on) keepAsOwnGrant(row, flag);
+  if (flag === 'allowDeleteOwn') setOwnDelete(row, on);
+  if (on && (flag === 'allowEdit' || flag === 'allowDelete' || flag === 'allowDeleteOwn' || flag === 'allowExport' || flag === 'allowTransfer')) {
+    row.allowRead = true;
+    keepAsOwnGrant(row, 'allowRead');
+  }
   if (!on && flag === 'allowRead') {
     for (const dependent of ['allowEdit', 'allowDelete', 'allowExport', 'allowTransfer'] as const) row[dependent] = false;
+    if (row.allowDeleteOwn) setOwnDelete(row, false);
   }
   if (on && flag === 'modifyAllRecords') {
     row.viewAllRecords = true;
@@ -223,12 +263,50 @@ export function withObjectFlag(def: SetDefinition, object: string, flag: ObjectF
   }
   if (!on && flag === 'viewAllRecords') row.modifyAllRecords = false;
   if (!on && flag === 'allowDelete') row.modifyAllRecords = false;
+  if (before.modifyAllRecords !== true && row.modifyAllRecords === true) stashFlagsBeforeModifyAll(row, before);
+  if (before.modifyAllRecords === true && row.modifyAllRecords !== true) restoreFlagsBeforeModifyAll(row);
   // A depth beside View All / Modify All is never consulted (the schema refuses it): drop it,
   // and bring it back when the box is unticked in the same edit.
   stashOrRestoreDepth(row, 'readScope', row.viewAllRecords === true);
   stashOrRestoreDepth(row, 'writeScope', row.modifyAllRecords === true);
   objects[object] = row;
   return { ...def, objects };
+}
+
+/** A shortcut over a whole object row. Export is a grant of its own: only its own box turns it on. */
+export type ObjectBulkAction = 'all' | 'read' | 'crud' | 'none';
+const BULK_GRANTS: Record<Exclude<ObjectBulkAction, 'none'>, readonly ObjectFlag[]> = {
+  read: ['allowRead'],
+  crud: ['allowRead', 'allowCreate', 'allowEdit', 'allowDelete'],
+  all: ['allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowTransfer', 'viewAllRecords', 'modifyAllRecords'],
+};
+/** What a shortcut clears, in an order in which no box brings back one already cleared. */
+const BULK_CLEARS: readonly ObjectFlag[] = [
+  'modifyAllRecords',
+  'viewAllRecords',
+  'allowTransfer',
+  'allowDelete',
+  'allowEdit',
+  'allowCreate',
+];
+
+/**
+ * One object row set by a shortcut, box by box, so it holds what the boxes
+ * would: a depth goes only where View All or Modify All is ticked, and every
+ * key the table does not draw stays. `none` leaves an empty row, since nothing
+ * is granted that a depth or Export could narrow.
+ */
+export function withObjectBulk(def: SetDefinition, object: string, action: ObjectBulkAction): SetDefinition {
+  if (action === 'none') return { ...def, objects: { ...(def.objects ?? {}), [object]: {} } };
+  const grants = BULK_GRANTS[action];
+  let next = def;
+  for (const flag of BULK_CLEARS) {
+    if (!grants.includes(flag) && next.objects?.[object]?.[flag] === true) next = withObjectFlag(next, object, flag, false);
+  }
+  for (const flag of grants) next = withObjectFlag(next, object, flag, true);
+  // Delete covers "delete their own", so only `read` withdraws it.
+  if (action === 'read' && next.objects?.[object]?.allowDeleteOwn) next = withObjectFlag(next, object, 'allowDeleteOwn', false);
+  return next;
 }
 
 /**
@@ -255,6 +333,42 @@ function stashOrRestoreDepth(row: ObjectGrant, key: 'readScope' | 'writeScope', 
   }
   if (next && Object.keys(next).length > 0) (row as Record<symbol, DroppedDepths>)[DROPPED_DEPTHS] = next;
   else delete (row as Record<symbol, DroppedDepths | undefined>)[DROPPED_DEPTHS];
+}
+
+/**
+ * The flags the Modify All tick changed, each with the value it had before
+ * (`undefined`: the key was left out), kept on the row as {@link DROPPED_DEPTHS}
+ * is. A flag that was already on is not in it, so it stays on after the untick.
+ */
+const FLAGS_BEFORE_MODIFY_ALL: unique symbol = Symbol('permissionSets.flagsBeforeModifyAll');
+const MODIFY_ALL_FLAGS = ['modifyAllRecords', 'viewAllRecords', 'allowRead', 'allowDelete'] as const;
+type FlagsBeforeModifyAll = Partial<Record<ObjectFlag, boolean | undefined>>;
+type RowWithFlagStash = { [FLAGS_BEFORE_MODIFY_ALL]?: FlagsBeforeModifyAll };
+
+function stashFlagsBeforeModifyAll(row: ObjectGrant, before: ObjectGrant): void {
+  const stash: FlagsBeforeModifyAll = {};
+  for (const flag of MODIFY_ALL_FLAGS) if (before[flag] !== true) stash[flag] = before[flag];
+  (row as RowWithFlagStash)[FLAGS_BEFORE_MODIFY_ALL] = stash;
+}
+
+/** A flag the administrator turns on while Modify All is on is their own grant: the untick leaves it. */
+function keepAsOwnGrant(row: ObjectGrant, flag: ObjectFlag): void {
+  const stash = (row as RowWithFlagStash)[FLAGS_BEFORE_MODIFY_ALL];
+  if (!stash || !(flag in stash)) return;
+  const next = { ...stash };
+  delete next[flag];
+  (row as RowWithFlagStash)[FLAGS_BEFORE_MODIFY_ALL] = next;
+}
+
+function restoreFlagsBeforeModifyAll(row: ObjectGrant): void {
+  const stash = (row as RowWithFlagStash)[FLAGS_BEFORE_MODIFY_ALL];
+  if (!stash) return;
+  for (const flag of MODIFY_ALL_FLAGS) {
+    if (!(flag in stash)) continue;
+    if (stash[flag] === undefined) delete row[flag];
+    else row[flag] = stash[flag];
+  }
+  delete (row as RowWithFlagStash)[FLAGS_BEFORE_MODIFY_ALL];
 }
 
 /** One record depth set (`undefined`: the object's default, the key left out). */
@@ -315,6 +429,39 @@ export function withFieldAccess(
   if (access === 'edit') delete fields[key];
   else fields[key] = { ...(fields[key] ?? {}), readable: access === 'read', editable: false };
   return { ...def, fields };
+}
+
+/** The row condition of one field entry; `''` when it has none. */
+export function fieldConditionOf(def: SetDefinition, object: string, field: string): string {
+  const when = def.fields?.[`${object}.${field}`]?.when;
+  return typeof when === 'string' ? when : '';
+}
+
+/** One field entry's row condition, on a row the set already names. A blank one is taken off: the spec refuses it. */
+export function withFieldCondition(def: SetDefinition, object: string, field: string, when: string): SetDefinition {
+  const key = `${object}.${field}`;
+  const row = def.fields?.[key];
+  if (!row) return def;
+  const { when: _dropped, ...rest } = row;
+  return { ...def, fields: { ...def.fields, [key]: when.trim() === '' ? rest : { ...rest, when } } };
+}
+
+/**
+ * {@link withFieldAccess} where the table draws the condition too: Edit ticked
+ * on a conditional row keeps the row, which now grants the edit on the records
+ * the condition matches, and Read taken off takes the condition with it (the
+ * spec refuses one beside Read off).
+ */
+export function withConditionalFieldAccess(
+  def: SetDefinition,
+  object: string,
+  field: string,
+  access: 'edit' | 'read' | 'none',
+): SetDefinition {
+  if (fieldConditionOf(def, object, field) === '' || access === 'read') return withFieldAccess(def, object, field, access);
+  if (access === 'none') return withFieldAccess(withFieldCondition(def, object, field, ''), object, field, access);
+  const key = `${object}.${field}`;
+  return { ...def, fields: { ...def.fields, [key]: { ...def.fields?.[key], readable: true, editable: true } } };
 }
 
 /** The system functions granted, as a set of names. */

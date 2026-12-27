@@ -34,12 +34,15 @@
 
 import {
   SHARED_RECORD_IDS_BRAND,
+  UNIT_SHARED_RECORD_IDS_BRAND,
   fixedReadLeafNameOf,
   isComposedReadableIds,
   isFixedReadLeaf,
   type FixedReadLeaf,
   type FixedReadLeafBrand,
   type FixedReadLeafName,
+  type SharedRecordIds,
+  type UnitSharedRecordIds,
 } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { describeFixedReadLeaf, fixedReadLeafRefusal, type FixedReadLeafRefusalError } from '@objectstack/core';
@@ -50,7 +53,10 @@ import { describeFixedReadLeaf, fixedReadLeafRefusal, type FixedReadLeafRefusalE
  * flag per brand. ADR-0147's leaf joins it on the card that adds that leaf to
  * the seam, with its row in {@link LEAF_RULES}.
  */
-export const ENGINE_FIXED_READ_LEAF_BRANDS: readonly FixedReadLeafBrand[] = Object.freeze([SHARED_RECORD_IDS_BRAND]);
+export const ENGINE_FIXED_READ_LEAF_BRANDS: readonly FixedReadLeafBrand[] = Object.freeze([
+  SHARED_RECORD_IDS_BRAND,
+  UNIT_SHARED_RECORD_IDS_BRAND,
+]);
 
 /** The evaluator the seam names in its own refusals. */
 export const FIXED_READ_LEAF_SEAM = 'objectql';
@@ -63,29 +69,49 @@ const READ_VERBS: ReadonlySet<string> = new Set(['find', 'findOne', 'count', 'ag
  * the leaf's own (ADR-0155 D4: per leaf, never shared), and the seam applies
  * one rule over all of them.
  */
-export interface FixedReadLeafRules {
+export interface FixedReadLeafRules<Leaf extends FixedReadLeaf = FixedReadLeaf> {
   /** The field and object the leaf's `$in` must sit on. */
-  readonly position: (leaf: FixedReadLeaf) => { readonly field: string; readonly object: string };
+  readonly position: (leaf: Leaf) => { readonly field: string; readonly object: string };
   /** `write` for the form a predicate update carries, `read` for every other. */
-  readonly form: (leaf: FixedReadLeaf) => 'read' | 'write';
+  readonly form: (leaf: Leaf) => 'read' | 'write';
   /** Does the context the operation runs under admit every identity the leaf names (a system context aside)? */
-  readonly principalAdmitted: (leaf: FixedReadLeaf, context: ExecutionContext | undefined) => boolean;
+  readonly principalAdmitted: (leaf: Leaf, context: ExecutionContext | undefined) => boolean;
 }
 
-const LEAF_RULES: Readonly<Record<FixedReadLeafName, FixedReadLeafRules>> = Object.freeze({
+/** Is `user` the context's own user, or its delegator? */
+const isContextIdentity = (user: string, context: ExecutionContext | undefined): boolean =>
+  user === context?.userId || user === context?.onBehalfOf?.userId;
+
+/** Where a share-grant leaf sits, and its form: one reading for both leaves over `sys_record_share`. */
+const shareGrantPosition = (leaf: SharedRecordIds | UnitSharedRecordIds) => ({ field: 'id', object: leaf.object });
+const shareGrantForm = (leaf: SharedRecordIds | UnitSharedRecordIds) => (leaf.accessLevels === undefined ? 'read' : 'write');
+
+/** One row per leaf name, each typed to its own leaf. */
+const LEAF_RULES: {
+  readonly SharedRecordIds: FixedReadLeafRules<SharedRecordIds>;
+  readonly UnitSharedRecordIds: FixedReadLeafRules<UnitSharedRecordIds>;
+} & Readonly<Record<FixedReadLeafName, unknown>> = Object.freeze({
   SharedRecordIds: Object.freeze({
-    position: (leaf: FixedReadLeaf) => ({ field: 'id', object: leaf.object }),
-    form: (leaf: FixedReadLeaf) => (leaf.accessLevels === undefined ? 'read' : 'write'),
-    // Its one identity, the recipient: the context's user, or its delegator.
-    principalAdmitted: (leaf: FixedReadLeaf, context: ExecutionContext | undefined) =>
-      leaf.recipient === context?.userId || leaf.recipient === context?.onBehalfOf?.userId,
+    position: shareGrantPosition,
+    form: shareGrantForm,
+    // Its one identity, the recipient.
+    principalAdmitted: (leaf: SharedRecordIds, context: ExecutionContext | undefined) => isContextIdentity(leaf.recipient, context),
+  }),
+  UnitSharedRecordIds: Object.freeze({
+    position: shareGrantPosition,
+    form: shareGrantForm,
+    // [ADR-0170 D3] Its one identity, the person its units were read for. The
+    // units and the organization are the producer's statement: the seam cannot
+    // derive them, so it does not judge them.
+    principalAdmitted: (leaf: UnitSharedRecordIds, context: ExecutionContext | undefined) => isContextIdentity(leaf.user, context),
   }),
 });
 
 /** The rules of the leaf `leaf` is. */
 export function fixedReadLeafRulesOf(leaf: FixedReadLeaf): FixedReadLeafRules {
   // `isFixedReadLeaf` vouched for the brand, so the name is one of the table's keys.
-  return LEAF_RULES[fixedReadLeafNameOf(leaf) as FixedReadLeafName];
+  // The row is that leaf's own, so handing it `leaf` hands it the type it names.
+  return LEAF_RULES[fixedReadLeafNameOf(leaf) as FixedReadLeafName] as FixedReadLeafRules;
 }
 
 /** One fixed-read leaf the seam may hand to a driver: the comparand of the `$in` at `at`. */

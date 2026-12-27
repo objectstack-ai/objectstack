@@ -5,7 +5,8 @@
  * changes: Ban on a user who is not banned and Unban on one who is, Revoke on
  * a live key and Restore on a revoked one, Unlock on an account that can hold
  * a lock. Each pair used to judge the caller's standing alone, so both halves
- * were offered on every row.
+ * were offered on every row. Set Active on an organization follows the same
+ * rule: it is offered on every organization but the one already active.
  *
  * The predicates are EVALUATED through the canonical engine the console
  * delegates to (`@objectstack/formula`), on the parsed object, so the stored
@@ -19,8 +20,9 @@ import { describe, expect, it } from 'vitest';
 import { celEngine } from '@objectstack/formula';
 import { SysUser } from './sys-user.object.js';
 import { SysApiKey } from './sys-api-key.object.js';
+import { SysOrganization } from './sys-organization.object.js';
 
-type Principal = { id: string; email: string; positions: string[]; isPlatformAdmin: boolean };
+type Principal = { id: string; email: string; positions: string[]; isPlatformAdmin: boolean; organizationId?: string | null };
 
 const ADMIN: Principal = { id: 'u_admin', email: 'admin@example.com', positions: [], isPlatformAdmin: true };
 const MEMBER: Principal = { id: 'u_member', email: 'member@example.com', positions: ['org_owner'], isPlatformAdmin: false };
@@ -226,5 +228,33 @@ describe('sys_api_key Revoke / Restore switch with `revoked`', () => {
   it('a row that does not carry `revoked` offers neither, and never both', () => {
     expect(offered(revoke, {})).toBe(false);
     expect(offered(restore, {})).toBe(false);
+  });
+});
+
+describe('sys_organization Set Active is offered on every organization but the active one', () => {
+  const setActive = visibleOf(SysOrganization, 'set_active_organization');
+  const MULTI_ORG = { multiOrgEnabled: true };
+  /** The caller as the console binds it: `organizationId` is the active organization's id, or `null`. */
+  const activeIn = (organizationId: string | null): Principal => ({ ...MEMBER, organizationId });
+
+  it('the active organization is not offered it, another one is', () => {
+    expect(offered(setActive, { id: 'org_a' }, activeIn('org_a'), MULTI_ORG)).toBe(false);
+    expect(offered(setActive, { id: 'org_b' }, activeIn('org_a'), MULTI_ORG)).toBe(true);
+  });
+
+  it('a caller with no active organization is offered it on every organization', () => {
+    for (const id of ['org_a', 'org_b']) {
+      expect(offered(setActive, { id }, activeIn(null), MULTI_ORG), id).toBe(true);
+    }
+  });
+
+  it('the multi-organization gate stays: with it off no organization is offered it', () => {
+    for (const active of ['org_a', null]) {
+      expect(offered(setActive, { id: 'org_b' }, activeIn(active), { multiOrgEnabled: false }), String(active)).toBe(false);
+    }
+  });
+
+  it('a row that does not carry `id` is not offered it', () => {
+    expect(offered(setActive, {}, activeIn('org_a'), MULTI_ORG)).toBe(false);
   });
 });

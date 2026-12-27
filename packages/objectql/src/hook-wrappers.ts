@@ -16,6 +16,8 @@
 import type { Hook, HookContext } from '@objectstack/spec/data';
 import { HookSchema } from '@objectstack/spec/data';
 import type { Expression } from '@objectstack/spec';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
+import type { AppAutomationOwner } from '@objectstack/core';
 import type { Logger } from '@objectstack/spec/contracts';
 import type { HookHandler } from './engine.js';
 import { ExpressionEngine } from '@objectstack/formula';
@@ -24,6 +26,8 @@ import { materializeDeclaredFields } from './declared-fields.js';
 import { describeCelFault, type CelFault } from './cel-fault.js';
 import { nullPreviousReadDetail, ruleScope, type PreviousBinding } from './validation/rule-validator.js';
 import { hookRunAs, deriveHookApi, deriveAppAuthoredHookApi, seedHookUserGrants, seedHookUnreadMembership, type HookRunAs } from './hook-run-as.js';
+import { batchHookRows, keepBatchRows, openBatchContext, reportBatchRefusal } from './batch-hooks.js';
+import { markHookTimeLimit } from './hook-time-limit.js';
 import { runDetachedHook, UNIT_ROLLED_BACK, waitsForUnitCommit } from './unit-detach.js';
 
 /**
@@ -70,6 +74,12 @@ export interface WrapDeclarativeOptions {
    * audit builtins), whose api is handed through as before.
    */
   appAuthored?: boolean;
+  /**
+   * Whose hook it is, for an app-authored one: carried by the derived `ctx.api`
+   * (`app-automation-owner.ts`, `@objectstack/core`). Absent where the binder
+   * could not establish it.
+   */
+  owner?: AppAutomationOwner;
 }
 
 const noopLogger: HookDiagnosticsLogger = {
@@ -262,6 +272,36 @@ export function declaredHookCondition(meta: Pick<Hook, 'condition'>): (Expressio
 }
 
 /**
+ * The mark a hook body's run leaves on its error when the body finished and its
+ * change to `ctx.result` cannot be carried back
+ * (`packages/runtime/src/sandbox/body-runner.ts`, which spells the same
+ * registered symbol). It holds the context of that run.
+ */
+const HOOK_RESULT_NOT_CARRIED = Symbol.for('objectstack.hookResultNotCarried');
+
+/**
+ * Did THIS run end that way? `onError` governs a handler that failed; here the
+ * handler finished and changed the answer, so logging and going on would give
+ * the caller an answer without the change. It is not retried either: the body's
+ * other effects have already happened. Asked against `ctx`, so an error a nested
+ * operation's hook raised stays an ordinary failure of the outer handler.
+ */
+function isResultNotCarried(err: unknown, ctx: HookContext): boolean {
+  return typeof err === 'object' && err !== null
+    && (err as Record<symbol, unknown>)[HOOK_RESULT_NOT_CARRIED] === ctx;
+}
+
+/**
+ * Where a handler's run finds out whether its hook still waits for it: an
+ * `{ over }` object, on the context for the synchronous start of the call only.
+ * Once a body has run out of time, nothing it does counts: a run that goes on
+ * after its hook's `timeoutMs` reads `over` and changes neither `ctx.input` nor
+ * `ctx.result`. Read by `packages/runtime/src/sandbox/body-runner.ts`, which
+ * spells the same registered symbol.
+ */
+const HOOK_RUN_WAIT = Symbol.for('objectstack.hookRunWait');
+
+/**
  * Wrap a hook handler so it honours the declarative fields defined on
  * `HookSchema`. The wrapping order, from outermost to innermost, is:
  *
@@ -271,7 +311,8 @@ export function declaredHookCondition(meta: Pick<Hook, 'condition'>): (Expressio
  *                   the unit it fires in, never on its rollback (#33760)
  *   3. retry      → repeat on throw with backoff
  *   4. timeout    → abort if handler runs too long
- *   5. onError    → swallow when set to 'log'
+ *   5. onError    → swallow when set to 'log', except a change to `ctx.result`
+ *                   that could not be carried back ({@link isResultNotCarried})
  *
  * Step 1 sits OUTSIDE steps 2–5 on purpose. `async`, `retryPolicy`, `timeout`
  * and `onError` are all about running the HANDLER; the condition decides
@@ -329,10 +370,11 @@ export function wrapDeclarativeHook(
         // `ruleScope`: `previous` is `null` on an insert event, the prior row
         // on any other write that carries one, and OMITTED from the CEL scope
         // (`undefined`, see `buildScope` in @objectstack/formula) when an
-        // existing row's prior state is not in hand — never invented.
+        // existing row's prior state is not in hand — never invented. The zone
+        // is the triggering operation's ({@link triggeringTimezone}).
         const record = pickRecordPayload(ctx);
         const previous = pickPreviousPayload(ctx);
-        const r = ExpressionEngine.evaluate<boolean>(expr, ruleScope(record ?? {}, previous));
+        const r = ExpressionEngine.evaluate<boolean>(expr, ruleScope(record ?? {}, previous, triggeringTimezone(ctx)));
         if (!r.ok) {
           // [#4775] Fail LOUD. Not `false` — see `HookConditionError`.
           throw unevaluableConditionError(meta, ctx, source, r.error, previous);
@@ -384,7 +426,8 @@ export function wrapDeclarativeHook(
   const onError = meta.onError ?? 'abort';
   // `async` is only meaningful for after* events; ignore on before* (we must
   // wait for the handler to potentially mutate ctx.input).
-  const fireAndForget = Boolean(meta.async) && isAfterEvent;
+  const isBatch = meta.batch === true;
+  const fireAndForget = Boolean(meta.async) && isAfterEvent && !isBatch;
   // [#14010] Read ONCE at wrap time, and refused here for a non-member so the
   // binder skips (or, under `strict`, fails) the hook instead of running it
   // under an identity it never declared. `undefined` is the schema default.
@@ -397,16 +440,29 @@ export function wrapDeclarativeHook(
       return;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // One per attempt. Set in the timer itself, so a handler that finishes in
+    // the same tick already reads it, and again however else the wait ends.
+    const wait = { over: false };
+    const start = () => {
+      Reflect.defineProperty(ctx, HOOK_RUN_WAIT, { value: wait, configurable: true });
+      try {
+        return handler(ctx);
+      } finally {
+        Reflect.deleteProperty(ctx, HOOK_RUN_WAIT);
+      }
+    };
     try {
       await Promise.race([
-        Promise.resolve().then(() => handler(ctx)),
+        Promise.resolve().then(start),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
-            reject(new Error(`Hook '${meta.name}' timed out after ${timeoutMs}ms`));
+            wait.over = true;
+            reject(markHookTimeLimit(new Error(`Hook '${meta.name}' timed out after ${timeoutMs}ms`)));
           }, timeoutMs);
         }),
       ]);
     } finally {
+      wait.over = true;
       if (timer) clearTimeout(timer);
     }
   };
@@ -420,6 +476,7 @@ export function wrapDeclarativeHook(
         await runWithTimeout(ctx);
         return;
       } catch (err) {
+        if (isResultNotCarried(err, ctx)) throw err;
         lastErr = err;
         attempt += 1;
         if (attempt > retryMax) break;
@@ -442,7 +499,7 @@ export function wrapDeclarativeHook(
     try {
       await runWithRetry(ctx);
     } catch (err) {
-      if (onError === 'log') {
+      if (onError === 'log' && !isResultNotCarried(err, ctx)) {
         // Contract arg order (#5637). `err` is `unknown` — a hook handler may
         // throw anything — so it is not put in the `Error` slot; its message
         // is already carried in the meta bag, which is the third parameter.
@@ -458,12 +515,16 @@ export function wrapDeclarativeHook(
     }
   };
 
-  return async (ctx: HookContext): Promise<void> => {
+  return async (dispatched: HookContext): Promise<void> => {
+    // [#46004] A hook with `batch: true` gets the records of the insert, not a
+    // record: the context the dispatch made for all of them, or one over the
+    // single record it was dispatched for.
+    const ctx = isBatch && !batchHookRows(dispatched) ? openBatchContext(dispatched.event, [dispatched]) : dispatched;
     // 1. Condition gate. Throws (#4775) when the condition cannot be
     //    evaluated — deliberately OUTSIDE `runWithErrorPolicy`, so `onError`
     //    never sees it and cannot soften it back into a silent skip.
     if (conditionFn) {
-      if (!conditionFn(ctx)) {
+      if (isBatch ? keepBatchRows(ctx, conditionFn) === 0 : !conditionFn(ctx)) {
         logger.debug('[hook] skipped by condition', {
           hook: meta.name,
           object: ctx.object,
@@ -474,7 +535,8 @@ export function wrapDeclarativeHook(
       }
     }
 
-    const restore = installFlatInput(ctx);
+    const restores = (batchHookRows(ctx) ?? [ctx]).map(installFlatInput);
+    const restore = () => { for (const undo of restores) undo(); };
     // [#33760] The engine-built api, held before a `runAs` install replaces it:
     // the unit an `async` run waits for is the one the TRIGGERING write is in,
     // and only this api knows it. A derived api need not — the unscoped one a
@@ -492,7 +554,7 @@ export function wrapDeclarativeHook(
     // its inherited elevation and its `sudo()` carry the app-automation mark.
     const installed = runAs === 'inherit' && !appAuthored
       ? noRestore
-      : installRunAsApi(ctx, runAs, meta.name, logger, appAuthored);
+      : installRunAsApi(ctx, runAs, meta.name, logger, appAuthored, opts.owner);
     const restoreApi = typeof installed === 'function' ? installed : await installed;
     const startedAt = Date.now();
 
@@ -563,6 +625,7 @@ export function wrapDeclarativeHook(
         recordOutcome();
       } catch (err) {
         recordOutcome(err);
+        if (isBatch) reportBatchRefusal(ctx, err);
         throw err;
       }
     } finally {
@@ -594,12 +657,13 @@ function installRunAsApi(
   hookName: string,
   logger: HookDiagnosticsLogger,
   appAuthored = false,
+  owner?: AppAutomationOwner,
 ): (() => void) | Promise<() => void> {
   const original = ctx.api;
   // [#25653] App-authored: derive the api that carries the hook's provenance
   // BEFORE the `runAs` derivation, which keeps it. Synchronous, and the only
   // step an `'inherit'` hook takes.
-  const base = appAuthored ? deriveAppAuthoredHookApi(original) : original;
+  const base = appAuthored ? deriveAppAuthoredHookApi(original, owner) : original;
   const install = (api: unknown) => {
     if (api === original) return noRestore;
     ctx.api = api as HookContext['api'];
@@ -1319,4 +1383,20 @@ function pickPreviousPayload(ctx: HookContext): PreviousBinding {
   const prior = ctx.previous;
   if (!prior || typeof prior !== 'object' || Array.isArray(prior)) return undefined;
   return materializeDeclaredFields({ ...(prior as Record<string, unknown>) }, declaredFieldsFor(ctx));
+}
+
+/**
+ * [ADR-0053 item 6] The reference time zone of the operation that fired the
+ * hook, so a condition's `today()` names the day a validation rule on the same
+ * write names; `undefined`, the UTC day, when the operation has none.
+ *
+ * Read off `ctx.api`: the engine builds it over the operation's own
+ * `ExecutionContext` for every event (`buildHookApi`), and it is the only
+ * member that carries the whole of it (`ctx.session` is a projection of WHO is
+ * calling, and has no zone). The gate runs before any `runAs` replaces the api.
+ * A context assembled by hand may carry no api, or one built over no context.
+ */
+function triggeringTimezone(ctx: HookContext): string | undefined {
+  const api = ctx.api as unknown as { executionContext?: Pick<ExecutionContext, 'timezone'> } | undefined;
+  return api?.executionContext?.timezone;
 }

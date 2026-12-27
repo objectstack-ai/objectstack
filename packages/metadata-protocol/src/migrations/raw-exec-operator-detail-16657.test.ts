@@ -85,6 +85,7 @@ import {
     SEQUENCES_TABLE,
 } from './seed-tenancy-backfill.js';
 import { readTablePresence } from './read-probe.js';
+import { ensureNotificationPreferenceIdentityIndex } from './notification-preference-identity-index.js';
 import { ensureSysSettingIdentityIndex } from './sys-setting-identity-index.js';
 import { TABLE_IS_PRESENT_ROWS, isTablePresenceCatalogSql } from './read-probe.testkit.js';
 
@@ -665,6 +666,38 @@ describe('[#21418] a bound sentinel reaches no carrier at any site in this packa
         expect(reports).toHaveLength(1);
         expect(reports[0]).toContain('cannot drop index because constraint requires it');
         expect(`${reports[0]} ${inspect(result)}`).not.toContain(SENTINEL);
+    });
+
+    /**
+     * [#43181] The MariaDB guard's one site, the refused `ALTER TABLE`, and what
+     * it feeds: the migration's `detail`, its degradation line and the line's
+     * `Error`, through both migrations that build a guard.
+     */
+    it('partial-index-probe — the MariaDB guard, and the line both callers report', async () => {
+        const exec: IndexExec = async (sql: string) => {
+            if (/VERSION\(\)/.test(sql)) return [[{ version: '10.11.14-MariaDB' }], []];
+            if (/information_schema\.tables/.test(sql)) return [[{ 1: 1 }], []];
+            if (sql.startsWith('ALTER TABLE')) {
+                throw rawStatementFault(knexDump(`${sql} -- ?`, [SENTINEL], 'ALTER command denied to user'));
+            }
+            return [[], []];
+        };
+        for (const ensure of [ensureSysSettingIdentityIndex, ensureNotificationPreferenceIdentityIndex]) {
+            const reports: string[] = [];
+            const result = await ensure(
+                exec,
+                {
+                    warn: (message: string, meta?: unknown) => reports.push(`${message} ${inspect(meta, { depth: 8 })}`),
+                    error: (message: string, error?: Error) => reports.push(`${message} ${inspect(error)}`),
+                },
+                { client: 'mysql2' },
+            );
+            expect(result.status).toBe('failed');
+            expect(result.detail).toContain('ALTER command denied');
+            expect(reports).toHaveLength(1);
+            expect(reports[0]).toContain('ALTER command denied');
+            expect(`${reports[0]} ${inspect(result)}`).not.toContain(SENTINEL);
+        }
     });
 
     /**

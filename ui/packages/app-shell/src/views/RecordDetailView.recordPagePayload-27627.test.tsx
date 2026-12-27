@@ -456,7 +456,7 @@ describe('objectstack#27627 — one request opens a record page', () => {
 
 describe('objectstack#37773 — the record page reads its data lock off the one request', () => {
   const isLockRead = (h: Held) => h.method === 'GET' && /\/lock$/.test(h.path);
-  const CLOSED_SENTENCE = "This record is closed, so it can't be changed.";
+  const CLOSED_SENTENCE = "This record can't be changed or deleted in its current status.";
 
   function headerEdit(): HTMLButtonElement | null {
     const bar = document.querySelector('[role="toolbar"]');

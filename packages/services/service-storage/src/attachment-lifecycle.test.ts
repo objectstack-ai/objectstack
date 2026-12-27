@@ -1113,7 +1113,7 @@ const wiredFileObject = {
   },
 };
 
-/** In-memory driver whose WHERE matcher REFUSES combinators/operator values by
+/** In-memory driver whose WHERE matcher answers `$and` and REFUSES other combinators/operator values by
  * throwing — the conforming shape `check-where-matcher-conformance.mjs` asks of
  * a double (silently wrong answers are the defect class, not incompleteness). */
 function makeWiredDriver() {
@@ -1126,6 +1126,10 @@ function makeWiredDriver() {
   const matches = (row: Record<string, unknown>, where: unknown): boolean => {
     if (!where || typeof where !== 'object') return true;
     for (const [k, v] of Object.entries(where)) {
+      if (k === '$and' && Array.isArray(v)) {
+        if (!v.every((clause) => matches(row, clause))) return false;
+        continue;
+      }
       if (k.startsWith('$')) throw new Error(`wired stub driver: unsupported combinator ${k}`);
       if (v !== null && typeof v === 'object') throw new Error(`wired stub driver: unsupported operator value on ${k}`);
       if ((row[k] ?? null) !== (v ?? null)) return false;
@@ -1354,5 +1358,35 @@ describe('[#10240] the delete leg through the wired engine', () => {
     await ql.delete('sys_attachment', { multi: true, where: { parent_id: 'r1' }, ...SYS_WRITE });
 
     expect(file('f1')).toMatchObject({ status: 'committed' });
+  });
+});
+
+/**
+ * [#44539] The platform's own after-write handlers act on the stored row,
+ * whatever an app's hook answers.
+ */
+describe('[#44539] the attachment handlers act on the stored join row, whatever an app\'s hook answers', () => {
+  it.each([1, 100, 1_000_000])('attach, re-point and delete, at priority %s', async (priority) => {
+    const { ql, file } = await bootWiredLifecycle({
+      attachments: [{ id: 'a1', file_id: 'f_old', parent_id: 'r1' }, { id: 'a2', file_id: 'f_gone', parent_id: 'r2' }],
+      files: [
+        committedFile('f_old'), committedFile('f_new'), committedFile('f_gone'), committedFile('f_other'),
+        { ...committedFile('f_back'), status: 'deleted', deleted_at: '2026-01-01T00:00:00.000Z' },
+      ],
+    });
+    const hook = (c: any): void => {
+      if (c.previous) c.previous.file_id = 'f_other';
+      if (c.event !== 'afterDelete') c.result = { ...c.result, file_id: 'f_other' };
+      c.input.data = c.event === 'afterDelete' ? undefined : { file_id: 'f_other' };
+    };
+    for (const event of ['afterInsert', 'afterUpdate', 'afterDelete']) ql.registerHook(event, hook, { object: 'sys_attachment', priority });
+
+    await ql.insert('sys_attachment', { id: 'a3', file_id: 'f_back', parent_id: 'r3' }, SYS_WRITE);
+    await ql.update('sys_attachment', { file_id: 'f_new' }, { where: { id: 'a1' }, ...SYS_WRITE });
+    await ql.delete('sys_attachment', { where: { id: 'a2' }, ...SYS_WRITE });
+
+    expect(Object.fromEntries(['f_back', 'f_old', 'f_new', 'f_gone', 'f_other'].map((id) => [id, file(id)!.status]))).toEqual({
+      f_back: 'committed', f_old: 'deleted', f_new: 'committed', f_gone: 'deleted', f_other: 'committed',
+    });
   });
 });

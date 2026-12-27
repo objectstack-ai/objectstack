@@ -49,6 +49,7 @@ import { resolveNavItemLabel, type NavTargetLabelResolver } from '@object-ui/lay
 import { servedObjectPluralLabel } from '@object-ui/core';
 import { useObjectLabel } from '@object-ui/i18n';
 import { useDesignerTranslation } from './hooks/useDesignerTranslation';
+import { useAppPageTranslation } from './appPageWords';
 import { useConfirmDialog } from './hooks/useConfirmDialog';
 
 function cn(...inputs: (string | undefined | false)[]) {
@@ -347,6 +348,7 @@ interface BasicInfoStepProps {
 }
 
 function BasicInfoStep({ draft, templates, readOnly, onChange, t }: BasicInfoStepProps) {
+  const { t: tt } = useAppPageTranslation();
   const nameError = draft.name.length > 0 && !isValidAppName(draft.name);
 
   return (
@@ -399,7 +401,7 @@ function BasicInfoStep({ draft, templates, readOnly, onChange, t }: BasicInfoSte
           type="text"
           value={draft.title}
           onChange={(e) => onChange({ title: e.target.value })}
-          placeholder="My Application"
+          placeholder={tt('appPages.titlePlaceholder')}
           disabled={readOnly}
           className="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
         />
@@ -499,14 +501,14 @@ function ObjectSelectionStep({
       {/* Toolbar */}
       <div className="flex items-center gap-3">
         <div className="relative flex-1">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+          <Search className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-400" />
           <input
             data-testid="object-search"
             type="text"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={t('appDesigner.searchObjects')}
-            className="block w-full rounded-md border border-gray-300 py-2 pl-9 pr-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+            className="block w-full rounded-md border border-gray-300 py-2 ps-9 pe-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
           />
         </div>
         <button
@@ -532,7 +534,7 @@ function ObjectSelectionStep({
               disabled={readOnly}
               onClick={() => onToggle(obj.name)}
               className={cn(
-                'flex flex-col items-start gap-1 rounded-lg border-2 p-3 text-left transition-colors',
+                'flex flex-col items-start gap-1 rounded-lg border-2 p-3 text-start transition-colors',
                 obj.selected
                   ? 'border-blue-500 bg-blue-50'
                   : 'border-gray-200 hover:border-gray-300',
@@ -689,7 +691,7 @@ function NavigationBuilderStep({
                   onClick={() => onReorder(item.id, 'up')}
                   disabled={readOnly || idx === 0}
                   className="rounded p-0.5 text-gray-400 transition-colors hover:text-gray-700 disabled:opacity-30"
-                  aria-label="Move up"
+                  aria-label={t('appDesigner.navMoveUp')}
                 >
                   <ChevronUp className="h-3.5 w-3.5" />
                 </button>
@@ -698,7 +700,7 @@ function NavigationBuilderStep({
                   onClick={() => onReorder(item.id, 'down')}
                   disabled={readOnly || idx === items.length - 1}
                   className="rounded p-0.5 text-gray-400 transition-colors hover:text-gray-700 disabled:opacity-30"
-                  aria-label="Move down"
+                  aria-label={t('appDesigner.navMoveDown')}
                 >
                   <ChevronDown className="h-3.5 w-3.5" />
                 </button>
@@ -707,7 +709,7 @@ function NavigationBuilderStep({
                   onClick={() => onRemove(item.id)}
                   disabled={readOnly}
                   className="rounded p-0.5 text-gray-400 transition-colors hover:text-red-500 disabled:opacity-30"
-                  aria-label="Remove"
+                  aria-label={t('appDesigner.navRemove')}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -733,6 +735,7 @@ interface BrandingStepProps {
 }
 
 function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepProps) {
+  const { t: tt } = useAppPageTranslation();
   return (
     <div data-testid="wizard-step-branding-content" className="mx-auto max-w-lg space-y-5">
       {/* Logo URL */}
@@ -741,7 +744,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
           {t('appDesigner.logoUrl')}
         </label>
         <div className="relative">
-          <Image className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+          <Image className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-400" />
           <input
             id="branding-logo"
             data-testid="branding-logo-input"
@@ -750,7 +753,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
             onChange={(e) => onChange({ logo: e.target.value })}
             placeholder="https://example.com/logo.svg"
             disabled={readOnly}
-            className="block w-full rounded-md border border-gray-300 py-2 pl-9 pr-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
+            className="block w-full rounded-md border border-gray-300 py-2 ps-9 pe-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
           />
         </div>
       </div>
@@ -761,7 +764,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
           {t('appDesigner.primaryColor')}
         </label>
         <div className="relative">
-          <Palette className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+          <Palette className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-400" />
           <input
             id="branding-color"
             data-testid="branding-color-input"
@@ -770,7 +773,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
             onChange={(e) => onChange({ primaryColor: e.target.value })}
             placeholder="#3b82f6"
             disabled={readOnly}
-            className="block w-full rounded-md border border-gray-300 py-2 pl-9 pr-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
+            className="block w-full rounded-md border border-gray-300 py-2 ps-9 pe-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
           />
         </div>
       </div>
@@ -781,7 +784,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
           {t('appDesigner.faviconUrl')}
         </label>
         <div className="relative">
-          <Globe className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+          <Globe className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-400" />
           <input
             id="branding-favicon"
             data-testid="branding-favicon-input"
@@ -790,7 +793,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
             onChange={(e) => onChange({ favicon: e.target.value })}
             placeholder="https://example.com/favicon.ico"
             disabled={readOnly}
-            className="block w-full rounded-md border border-gray-300 py-2 pl-9 pr-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
+            className="block w-full rounded-md border border-gray-300 py-2 ps-9 pe-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
           />
         </div>
       </div>
@@ -803,7 +806,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
             {branding.logo ? (
               <img
                 src={branding.logo}
-                alt="App logo"
+                alt={tt('appPages.logoAlt')}
                 className="h-8 w-8 rounded object-contain"
               />
             ) : (
@@ -1113,7 +1116,7 @@ export function AppCreationWizard({
       </div>
 
       {/* Navigation Buttons */}
-      <div className="flex items-center justify-between border-t border-gray-100 px-6 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-y-3 border-t border-gray-100 px-6 py-4">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -1136,7 +1139,7 @@ export function AppCreationWizard({
             </button>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="ms-auto flex items-center gap-2">
           {!isFirstStep && (
             <button
               type="button"

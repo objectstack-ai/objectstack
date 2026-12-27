@@ -81,7 +81,7 @@ import { readSharePasswordHeader, SHARE_LINK_PUBLIC_VARY, type SharePasswordHead
 // [#26991] The resolve answer — redaction and the field display projection
 // included — from the ONE builder the plugin-sharing mount serves it with; it
 // lives in `@objectstack/types` for the same dependency reason.
-import { buildShareLinkResolveAnswer, type ShareLinkLabelI18n, type ShareLinkLabelProtocol } from '@objectstack/types';
+import { buildShareLinkResolveAnswer, readSharedRecordUnitLabels, type ShareLinkLabelI18n, type ShareLinkLabelProtocol } from '@objectstack/types';
 // The public answers' field shape — capped to what the link's owner may read,
 // shaped for a reader who holds nothing — from the ONE helper the
 // plugin-sharing mount reads and applies it with.
@@ -93,6 +93,7 @@ import {
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import { catalogNotImplemented } from './own-door-bridge.js';
+import { decodePathSegment } from '../path-segment.js';
 
 export function createShareLinksDomain(deps: DomainHandlerDeps): DomainRoute {
     return {
@@ -278,6 +279,20 @@ async function handleShareLinksRequestBody(
         if (served != null) return served as ShareLinkShapeSecurity;
         return ((await deps.resolveServiceOrLoud(context, 'security', context.environmentId)) ?? undefined) as ShareLinkShapeSecurity | undefined;
     };
+    // The link owner's context, resolved when asked; `null` only for an owner
+    // who cannot be found.
+    const ownerContextOf = async (engine: any, link: unknown) => {
+        const owner = shareLinkOwnerOf(link);
+        if (!owner || !engine) return null;
+        // A found owner caps the answer whatever they hold, read on the object
+        // included. The owner is resolved in the link's organization only while
+        // a current membership backs it (`vetMembership`), as a session's
+        // organization is.
+        return resolveFoundUserSecurityContext(
+            engine, owner.userId, owner.tenantId ? { tenantId: owner.tenantId, vetMembership: true } : {},
+        );
+    };
+
     /**
      * The field shape a public answer on `object` is served in, for the link
      * `link`: capped to what the link's owner may read, resolved now, and
@@ -301,25 +316,14 @@ async function handleShareLinksRequestBody(
             // The organization the owner is judged in: an owner the membership
             // rule no longer places there is served no field.
             organization: shareLinkOwnerOf(link)?.tenantId,
-            owner: async () => {
-                const owner = shareLinkOwnerOf(link);
-                if (!owner || !engine) return null;
-                // `null` only for an owner who cannot be found; a found owner
-                // caps the answer whatever they hold, read on the object included.
-                // The owner is resolved in the link's organization only while a
-                // current membership backs it (`vetMembership`), as a session's
-                // organization is.
-                return resolveFoundUserSecurityContext(
-                    engine, owner.userId, owner.tenantId ? { tenantId: owner.tenantId, vetMembership: true } : {},
-                );
-            },
+            owner: () => ownerContextOf(engine, link),
         });
     };
 
     try {
         // ── PUBLIC: resolve a token → record ──────────────────────────
         if (parts.length === 2 && parts[1] === 'resolve' && m === 'GET') {
-            const token = decodeURIComponent(parts[0]);
+            const token = decodePathSegment(parts[0], 'share link token');
             const signedInUserId = ec?.userId;
             const recipientEmail = typeof query?.email === 'string' ? query.email : undefined;
             const presented = presentedPassword();
@@ -447,21 +451,27 @@ async function handleShareLinksRequestBody(
                 protocol = undefined;
             }
             const shape = await fieldShapeOf(engine, resolved.link.object_name, resolved.link);
+            const schema = engine?.getSchema(resolved.link.object_name);
+            // The names of the organization's own units the record shows, read
+            // as the link's owner.
+            const unitLabels = await readSharedRecordUnitLabels({
+                record, resolved, schema, shape, engine, owner: () => ownerContextOf(engine, resolved.link),
+            });
             return {
                 handled: true,
                 response: deps.success(
-                    buildShareLinkResolveAnswer(record, resolved, engine?.getSchema(resolved.link.object_name), {
+                    buildShareLinkResolveAnswer(record, resolved, schema, {
                         acceptLanguage: headerOf('accept-language'),
                         i18n: (i18n ?? undefined) as ShareLinkLabelI18n | undefined,
                         protocol: (protocol ?? undefined) as ShareLinkLabelProtocol | undefined,
-                    }, shape),
+                    }, shape, unitLabels),
                 ),
             };
         }
 
         // ── PUBLIC: ai_conversations messages for a resolved token ────
         if (parts.length === 2 && parts[1] === 'messages' && m === 'GET') {
-            const token = decodeURIComponent(parts[0]);
+            const token = decodePathSegment(parts[0], 'share link token');
             // [#23371] Every audience input the resolve arm above passes, from
             // the same sources: the signed-in user off the envelope the
             // dispatcher already resolved, the recipient email off `?email=`.
@@ -545,7 +555,7 @@ async function handleShareLinksRequestBody(
 
         // DELETE /share-links/:idOrToken → revoke
         if (parts.length === 1 && m === 'DELETE') {
-            await svc.revokeLink(decodeURIComponent(parts[0]), ec);
+            await svc.revokeLink(decodePathSegment(parts[0], 'share link id or token'), ec);
             return { handled: true, response: deps.success({ ok: true }) };
         }
 

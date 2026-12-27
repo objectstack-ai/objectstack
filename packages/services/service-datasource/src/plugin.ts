@@ -45,6 +45,36 @@ interface MetadataServiceLike {
 /** The metadata door's save, as the `'protocol'` service declares it. */
 type MetadataSaveDoor = Pick<MetadataProtocol, 'saveMetaItem'>;
 
+/** The authoring gate's rule for an external object that states no organization scope (ADR-0015 §10). */
+const SCOPE_UNDECLARED_RULE = 'external-object-organization-scope-undeclared';
+const IMPORT_SCOPE_REMEDY =
+  "The import can state it: `organizationScope: 'shared'` when every organization reads the same rows, or " +
+  "`organizationScope: { column: '<remote column>' }` naming the column that holds each row's organization id.";
+
+/**
+ * The save door's refusal of an import, in words an importer can act on.
+ *
+ * The authoring gate's 422 says what is wrong in `issues[]` and keeps its
+ * message a headline (which path, which rule), because the metadata route
+ * answers both. The import route and the MCP `import_object` tool answer the
+ * message alone, so each refusing finding's own sentence and remedy are added
+ * to it here, and so is the import's own way to state an organization scope,
+ * which the remedy, written for every save door, does not name. Any other
+ * error, and one that carries no such finding, is returned as it is.
+ */
+function importRefusalWithFindings(err: unknown): unknown {
+  const issues = (err as { issues?: unknown } | null | undefined)?.issues;
+  if (!(err instanceof Error) || !Array.isArray(issues)) return err;
+  const sentences = issues.flatMap((issue: { rule?: unknown; severity?: unknown; message?: unknown; hint?: unknown } | null) =>
+    typeof issue?.rule === 'string' && issue.severity === 'error' && typeof issue.message === 'string'
+      ? [[issue.message, issue.hint, issue.rule === SCOPE_UNDECLARED_RULE ? IMPORT_SCOPE_REMEDY : '']
+          .filter((part) => typeof part === 'string' && part !== '').join(' ')]
+      : []);
+  if (sentences.length === 0) return err;
+  // The envelope (`code`, `status`, `issues`) is the save door's, unchanged.
+  return Object.assign(new Error(`${err.message}. ${sentences.join(' ')}`), err, { cause: err });
+}
+
 /**
  * The two members of the `'protocol'` service an import's landing asks
  * (ruling B on the placement of an imported object): the ADR-0070 writability
@@ -364,16 +394,20 @@ export class ExternalDatasourceServicePlugin implements Plugin {
         const door = metadataSaveDoor();
         if (!door) return undefined;
         return async (name: string, definition: Record<string, unknown>, packageId?: string) => {
-          await door.saveMetaItem({
-            type: 'object',
-            name,
-            item: definition,
-            writeFace: 'external-import',
-            // [#30469 item 2] The package `resolveImportLanding` chose; absent
-            // for a package-less row, so that request is byte-for-byte the one
-            // this door sent before.
-            ...(packageId ? { packageId } : {}),
-          });
+          try {
+            await door.saveMetaItem({
+              type: 'object',
+              name,
+              item: definition,
+              writeFace: 'external-import',
+              // [#30469 item 2] The package `resolveImportLanding` chose; absent
+              // for a package-less row, so that request is byte-for-byte the one
+              // this door sent before.
+              ...(packageId ? { packageId } : {}),
+            });
+          } catch (err) {
+            throw importRefusalWithFindings(err);
+          }
         };
       },
       /**

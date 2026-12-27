@@ -586,7 +586,7 @@ describe('validate-ai-tool-references', () => {
    */
   it('names an ask tool no MCP connection serves, on a skill MCP would project, as the reason it is withheld', () => {
     const askOnly = (PLATFORM_TOOLS_BY_PACKAGE['service-ai'] ?? []).filter((n) => !MCP_DOOR_TOOL_NAMES.includes(n));
-    expect(askOnly.sort()).toEqual(['aggregate_data', 'query_data', 'visualize_data']);
+    expect(askOnly.sort()).toEqual(['aggregate_data', 'query_data', 'search_conversation', 'visualize_data']);
     const playbook = { name: 'policy_inquiry', instructions: 'Answer from the policy clauses.' };
     const findings = validateAiToolReferences({
       skills: [{ ...playbook, tools: ['query_records', 'aggregate_data', 'search_knowledge'] }],

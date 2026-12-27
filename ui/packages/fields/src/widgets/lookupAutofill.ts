@@ -2,6 +2,7 @@ import type { Field as SpecField } from '@objectstack/spec/data';
 import { recordCurrencyField, recordCurrencyPath, resolveFieldCurrency, type FieldCurrencyConfig } from '@object-ui/i18n';
 import { formatCurrency } from './number-format.js';
 import { withFollowedParentObject } from '../currency.js';
+import { isEmptyValue, pickMayFill, sameValue } from './pickOverwriteRule.js';
 
 /**
  * One declared `{ target, source, overwrite? }` pair of `@objectstack/spec`'s
@@ -17,17 +18,6 @@ export type LookupAutofillPair = NonNullable<SpecField['lookupAutofill']>[number
 export type LookupAutofillByField = Readonly<Record<string, readonly LookupAutofillPair[]>>;
 
 type Values = Record<string, unknown>;
-
-/** A target holding nothing a person could have written. */
-function isEmptyValue(v: unknown): boolean {
-  return v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
-}
-
-function sameValue(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
-  return JSON.stringify(a) === JSON.stringify(b);
-}
 
 /**
  * The writes one pick in a lookup makes under its declared `lookupAutofill`
@@ -78,8 +68,7 @@ export function declaredPickWrites(
   for (const { target, source, overwrite } of pairs) {
     if (!(source in picked) || picked[source] === undefined) continue;
     const held = current?.[target];
-    const filledByEarlierPick = !!previous && source in previous && sameValue(held, previous[source]);
-    if (!(overwrite === true || isEmptyValue(held) || filledByEarlierPick)) continue;
+    if (overwrite !== true && !pickMayFill(held, source, previous)) continue;
     out.push({ target, source, value: picked[source], held });
   }
   return out;
@@ -354,7 +343,8 @@ function judgeCopy(
   { target, source, value, held }: PickWrite,
   writes: Readonly<Values>,
 ): { withheld?: WithheldAutofill; copied?: CopiedAutofill } {
-  if (!ctx) return {};
+  // An empty value takes an earlier pick's fill back out; it is no amount.
+  if (!ctx || isEmptyValue(value)) return {};
   const to = ctx.targetCurrency(target, writes);
   const refusal = crossCurrencyRefusal(ctx.sourceCurrency(source, value), to, ctx.home);
   if (!refusal) {

@@ -256,14 +256,14 @@ describe('`lookupAutofill` — source half (defineStack cross-reference)', () =>
 });
 
 describe('control: the grid column key `autofill` keeps its contract', () => {
-  it('a lookup column still takes `autofill` on and off, and its describe states the currency rule', () => {
+  it('a lookup column still takes `autofill` on and off, and its describe states the overwrite and the currency rule', () => {
     for (const autofill of [true, false]) {
       expect(InlineGridColumnSchema.safeParse({ name: 'crm_product', type: 'lookup', reference: 'crm_product', autofill }).success).toBe(true);
     }
     expect(InlineGridColumnSchema.safeParse({ name: 'crm_product' }).success).toBe(true);
     const shape = (InlineGridColumnSchema as unknown as { shape: Record<string, { description?: string }> }).shape;
     expect(shape.autofill!.description).toBe(
-      "For `lookup` columns: picking a record copies its same-named fields into sibling columns (a product's unit_price/description). On by default; set false to disable. An amount of money is copied only into a cell in the same currency: a picked amount in another currency than its cell (its child field's: a `fixed` code, the code the line or its header holds, or the home currency) is not copied, the cell stays empty and the grid says why. Nothing is converted.",
+      "For `lookup` columns: picking a record copies its same-named fields into sibling columns (a product's unit_price/description). On by default; set false to disable. It follows the overwrite rule of the field key `lookupAutofill`: a cell is filled only while it is empty or still holds the value an earlier pick filled in, so a value the user typed, or one the saved line already held, stays — change the product on a saved line and the old price stays. On a line not saved yet, a cell nobody has edited since the line started on its field's default is filled too. An amount of money is copied only into a cell in the same currency: a picked amount in another currency than its cell (its child field's: a `fixed` code, the code the line or its header holds, or the home currency) is not copied, the cell stays empty and the grid says why. Nothing is converted.",
     );
   });
 

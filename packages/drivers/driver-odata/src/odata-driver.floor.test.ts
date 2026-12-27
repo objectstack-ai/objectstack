@@ -40,13 +40,13 @@ const PERSON = {
   },
 };
 
-async function boot(exchanges: Exchange[]) {
+async function boot(exchanges: Exchange[], def: { name: string; driver: string; schemaMode?: string } = DEF, person: object = PERSON) {
   const service = recordedService([METADATA_EXCHANGE, ...exchanges]);
   const driver = new ODataDriver(parseODataDriverConfig({ name: DATASOURCE, serviceRoot: SERVICE_ROOT }), { fetch: service.fetch });
   const engine = new ObjectQL();
   engine.registerDriver(driver);
-  engine.registerDatasourceDef(DEF);
-  engine.registerApp({ id: 'trippin_pkg', name: 'TripPin', objects: [PERSON] } as never);
+  engine.registerDatasourceDef(def as never);
+  engine.registerApp({ id: 'trippin_pkg', name: 'TripPin', objects: [person] } as never);
   // The engine's DDL-free binding pass: it hands the driver each external object (`registerExternalObject`).
   await engine.syncSchemas();
   return { engine, requests: service.requests };
@@ -84,6 +84,32 @@ describe('driver-odata behind the engine floor', () => {
     ]);
     expect(await engine.count(OBJECT, { where: { last_name: { $startsWith: 'W' } }, context: { isSystem: true } } as never)).toBe(2);
     expect(sent(requests)).toEqual(["People?$filter=startswith(LastName,'W')&$orderby=UserName asc&$top=1001"]);
+  });
+
+  describe('[#43735] a sort by an option field, from the engine to the service', () => {
+    const OPTIONS = [{ label: 'Whyte', value: 'Whyte' }, { label: 'White', value: 'White' }];
+    /** `last_name` as a select whose declared order, Whyte then White, is not the alphabet's. */
+    const CHOICE = { ...PERSON, fields: { ...PERSON.fields, last_name: { type: 'select', options: OPTIONS } } };
+    const read = (engine: ObjectQL, order: 'asc' | 'desc') =>
+      engine.find(OBJECT, { orderBy: [{ field: 'last_name', order }], context: { isSystem: true } });
+
+    it.each([
+      ['asc', ['russellwhyte', 'williamwhite']],
+      ['desc', ['williamwhite', 'russellwhyte']],
+    ] as const)('schemaMode external, %s: the engine orders the rows as the options are declared', async (order, expected) => {
+      const { engine } = await boot([
+        { url: `People?$orderby=LastName ${order},UserName asc&$top=1001`, body: page(order === 'asc' ? [WHITE, PEOPLE[0]] : [PEOPLE[0], WHITE]) },
+      ], DEF, CHOICE);
+      expect((await read(engine, order)).map((r: Record<string, unknown>) => r.id)).toEqual(expected);
+    });
+
+    it.each([['managed'], [undefined]])('schemaMode %s: INVALID_SORT / 400 before any request', async (schemaMode) => {
+      const { engine, requests } = await boot([], { name: DATASOURCE, driver: DATASOURCE, schemaMode }, CHOICE);
+      const err = await read(engine, 'asc').then(() => undefined, (e: unknown) => e);
+      expect(err).toMatchObject({ code: 'INVALID_SORT', status: 400 });
+      expect((err as Error).message).toContain("sorts by 'last_name'");
+      expect(sent(requests)).toEqual([]);
+    });
   });
 
   it('a read the service refuses with 400 is INVALID_QUERY / 400 carrying the service\'s reason', async () => {

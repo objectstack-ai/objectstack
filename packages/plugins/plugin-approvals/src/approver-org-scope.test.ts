@@ -128,7 +128,7 @@ describe('resolveApproverDirectoryOrg — the guards', () => {
     // approvals; that is an audit event, not a config detail.
     const deps = makeDeps({ posture: () => 'isolated' });
     await expect(resolve(deps, '$root', 'o_plant')).rejects.toThrow(
-      /VALIDATION_FAILED.*requires the 'group' tenancy posture.*isolated/,
+      /VALIDATION_FAILED.*is not available.*'isolated' tenancy posture/,
     );
   });
 

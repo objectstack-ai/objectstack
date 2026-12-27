@@ -137,6 +137,10 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: '`from` names the slot being moved (the taken slot by default); outside the override it must also be one of actorAddresses(the named actor), the own-slot reader in READERS',
   },
+  'approval-service.ts · reassign · pending.filter((a) => !next.includes(a))': {
+    role: 'slot-vs-slot',
+    why: 'the slots the hand-off takes off the slate, old slate against new, whose snapshot entries move to the new approver — no caller identity involved',
+  },
   "approval-service.ts · remind · pending.filter(a => a && !a.includes(':'))": {
     role: 'slot-vs-slot',
     why: 'partitions the slate by shape for the reminder fan-out',
@@ -159,7 +163,7 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: 'server code names the slot a token is minted for; tokens bind a slot, not a caller',
   },
-  'approval-service.ts · resolveActionToken · (request.pending_approvers ?? []).includes(token.approver_id)': {
+  'approval-service.ts · linkStanding · (request.pending_approvers ?? []).includes(token.approver_id)': {
     role: 'slot-vs-slot',
     why: 'is the token\'s bound slot still on the slate (ADR-0043 invalidation)',
   },
@@ -235,6 +239,11 @@ const PERSON_SITES: Readonly<Record<string, { count: number; role: PersonRole; w
     role: 'display',
     why: 'resolves the step-taker\'s display name and avatar for the activity entry, no comparison',
   },
+  'approval-service.ts · decidersOf · r.actor_id': {
+    count: 1,
+    role: 'attribution',
+    why: 'the people who decided an approval, for the notice that its outcome was not written on the record',
+  },
   'approval-service.ts · deciderOf · rows[0]?.actor_id': {
     count: 1,
     role: 'attribution',
@@ -247,6 +256,12 @@ const PERSON_SITES: Readonly<Record<string, { count: number; role: PersonRole; w
     why: 'a presence test, no identity: only a row no person wrote can be the administrators\' routing note '
       + '(#25576), the submitter exclusion note (#25573), the no-approver note or the record-deleted '
       + 'cancellation (#37531) this renders in the reader\'s language',
+  },
+  'approval-service/superseded.ts · closedByNobody · recall.actor_id': {
+    count: 1,
+    role: 'attribution',
+    why: 'a presence test, no identity: a `recall` row that records no person is the platform\'s close of a request, '
+      + 'which was never a round (#42873)',
   },
   'action-slot-backfill.ts · backfillActionSlots · actor_id: { $contains: \':\' }': {
     count: 1,
@@ -460,7 +475,7 @@ describe('approver-address — the readers of the equivalence, and no comparison
     // And both read shapes of the gate — the door's id set and the schema-read
     // delegate's existence question — ask that one method (#33046).
     for (const shape of ['visibleRequestIds', 'servesAnyRequest']) {
-      expect(method(sf, shape).getText(sf), shape).toMatch(/this\.participantProbes\(who, tenantOrg\)/);
+      expect(method(sf, shape).getText(sf), shape).toMatch(/this\.participantProbes\(who, scope\)/);
     }
   });
 

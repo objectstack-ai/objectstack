@@ -26,6 +26,10 @@ import '@objectstack/lint';
 import { render, cleanup, act, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { ListViewSchema, ViewItemSchema } from '@objectstack/spec/ui';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 vi.mock('@object-ui/permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/permissions')>();
@@ -126,7 +130,7 @@ beforeEach(() => {
     vi.fn(async (input: RequestInfo | URL) =>
       new Response(
         JSON.stringify(
-          String(input) === '/api/v1/packages'
+          String(input) === '/api/v1/packages/summary'
             ? { success: true, data: { packages: [{ manifest: { id: 'demo', name: 'Demo' }, writable: true }] } }
             : { data: [] },
         ),

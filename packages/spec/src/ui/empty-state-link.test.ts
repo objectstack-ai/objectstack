@@ -31,6 +31,7 @@ import type { z } from 'zod';
 
 import { ActionSchema } from './action.zod';
 import { ComponentPropsMap } from './component.zod';
+import { DashboardWidgetSchema } from './dashboard.zod';
 import { EmptyStateSchema, ListViewSchema } from './view.zod';
 
 const LINK_SUBJECT = "An empty-state link's `url`";
@@ -218,6 +219,10 @@ describe('§5 an author reaching for a call to action is pointed at the link', (
 describe('§6 every door that carries EmptyStateSchema answers the link as it does', () => {
   const DOORS = [
     ['list view', (emptyState: unknown) => ListViewSchema.safeParse({ columns: ['name'], emptyState })],
+    ['dashboard widget', (emptyState: unknown) => DashboardWidgetSchema.safeParse({
+      id: 'count_again', dataset: 'counts', type: 'table', dimensions: ['item'], values: ['count'],
+      layout: { x: 0, y: 0, w: 6, h: 4 }, emptyState,
+    })],
     ['object-grid page block', (emptyState: unknown) => ComponentPropsMap['object-grid'].safeParse({ objectName: 'account', emptyState })],
   ] as const;
 

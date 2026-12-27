@@ -57,7 +57,9 @@ vi.mock('../../views/metadata-admin/useMetadata', async (importOriginal) => ({
 }));
 vi.mock('../../views/studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () =>
+}));
+vi.mock('../../views/studio-design/packageSummaryRead', () => ({
+  fetchListedPackageSummaries: async () =>
     new Map([['com.acme.crm', { id: 'com.acme.crm', name: 'CRM', writable: true, manifest: { version: '1.0.0' } }]]),
 }));
 

@@ -56,6 +56,12 @@ The other sets each demonstrate one axis:
 - `showcase_field_ops_delegate` — **delegated administration**
   (ADR-0090 D12): an `adminScope` bounded to the Field Operations subtree
   with an assignable-set allowlist; no self-escalation.
+- `showcase_employee_number_lock` and `showcase_people_admin` — **locking a
+  field this app adds to Users**. The first makes **Employee Number** read-only
+  for everyone, once an administrator accepts it on the Everyone position. The
+  second keeps it editable for whoever holds the People Administrator position.
+  Until the first is accepted, each person can edit the number on their own
+  record.
 
 ## Record baseline — OWD
 

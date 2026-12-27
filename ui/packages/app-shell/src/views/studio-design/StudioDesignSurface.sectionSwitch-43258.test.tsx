@@ -488,7 +488,7 @@ describe('Studio keeps its surface across a package\'s pages (objectstack#43258)
     const input = screen.getByLabelText('title');
     fireEvent.change(input, { target: { value: 'half a tit' } });
     await screen.findByTestId('studio-save');
-    const lists = sent('/api/v1/packages');
+    const lists = sent('/api/v1/packages/summary');
 
     let answerList = () => {};
     listHeld = new Promise((r) => {
@@ -497,7 +497,7 @@ describe('Studio keeps its surface across a package\'s pages (objectstack#43258)
     await act(async () => {
       window.dispatchEvent(new CustomEvent('objectui:packages-changed'));
     });
-    await waitFor(() => expect(sent('/api/v1/packages')).toBe(lists + 1));
+    await waitFor(() => expect(sent('/api/v1/packages/summary')).toBe(lists + 1));
     expect(screen.getByLabelText('title')).toBe(input);
     expect(input).toHaveValue('half a tit');
     expect(screen.getByTestId('studio-save')).toBeInTheDocument();
@@ -508,6 +508,16 @@ describe('Studio keeps its surface across a package\'s pages (objectstack#43258)
     });
     expect(screen.getByLabelText('title')).toBe(input);
     expect(input).toHaveValue('half a tit');
+  });
+
+  it('a package opened on a list, then an item, another list and a read-only package, never asks the full package list (objectstack#43261)', async () => {
+    open(list('flow'));
+    await page('list flow');
+    await go(`/studio/${PKG}/metadata/flow/approval?package=${PKG}`, 'flow approval');
+    await go(list('agent'), 'list agent');
+    await go(`/studio/${BASE}/metadata/picklist/industry?package=${BASE}`, 'picklist industry');
+    expect(sent('/api/v1/packages/summary')).toBeGreaterThan(0);
+    expect(sent('/api/v1/packages')).toBe(0);
   });
 
   it('on a phone, a panel left open on an item is closed on the next section and the next item', async () => {

@@ -145,7 +145,7 @@ export function signInRefusalMessages(
         'This is a default password meant for development only, so it cannot be used to sign in here. The person who runs this server can set a new password with the command "os user set-password".',
     }),
     // The same password chosen in the forced change this page continues into.
-    ...defaultPasswordChoiceMessages(t),
+    ...passwordPolicyRefusalMessages(t),
   };
 }
 
@@ -175,7 +175,7 @@ export function signInRefusalMessages(
  * (`auth.password_min_length` / `password_max_length`), which the profile
  * page's password change meets too (objectstack#40296); see
  * `passwordLengthRefusalMessages` for when they name a number. A default
- * password reads `defaultPasswordChoiceMessages`. Any other code keeps the
+ * password and one that is too simple read `passwordPolicyRefusalMessages`. Any other code keeps the
  * server's text.
  */
 export function passwordDoorRefusalMessages(
@@ -188,23 +188,28 @@ export function passwordDoorRefusalMessages(
         "This deployment signs you in through its identity provider, so no password is set or reset here. Sign in with the identity provider's button on the sign-in page.",
     }),
     ...passwordLengthRefusalMessages(t, rule),
-    ...defaultPasswordChoiceMessages(t),
+    ...passwordPolicyRefusalMessages(t),
   };
 }
 
 /**
- * The refusal of a default password (the development seed password) chosen on a
- * server outside development mode, shared by every door that sets a password
- * (objectstack#43177). It shares `PASSWORD_POLICY_VIOLATION` with the
- * password-class rule, so the entry is keyed by `CODE:cause` and read with
- * `refusalText` / `refusalSentence` from `@object-ui/auth`; the bare code keeps
- * the server's text, which names the classes that rule asks for.
+ * The refusals that share `PASSWORD_POLICY_VIOLATION`, read by every door that
+ * sets a password: a default password (the development seed password) chosen on
+ * a server outside development mode (objectstack#43177), and a password with
+ * too few kinds of character (objectstack#42983). Each needs its own advice, so
+ * the entries are keyed by `CODE:cause` and read with `refusalText` /
+ * `refusalSentence` from `@object-ui/auth`. The bare code keeps the server's
+ * text, for a cause this table does not know.
  */
-export function defaultPasswordChoiceMessages(t: TranslateFn): Record<string, string> {
+export function passwordPolicyRefusalMessages(t: TranslateFn): Record<string, string> {
   return {
     'PASSWORD_POLICY_VIOLATION:dev_seed_password': t('auth.login.errors.defaultPasswordChoice', {
       defaultValue:
         'This is a default password meant for development only, so this system does not accept it. Choose a different password.',
+    }),
+    'PASSWORD_POLICY_VIOLATION:password_complexity': t('auth.login.errors.passwordTooSimple', {
+      defaultValue:
+        'This password is too simple. Choose one that mixes uppercase letters, lowercase letters, digits and symbols.',
     }),
   };
 }

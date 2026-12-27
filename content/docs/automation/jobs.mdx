@@ -7,7 +7,8 @@ description: Run a sandboxed body, a connector pull, or a TypeScript function on
 A **job** runs work on a schedule. You declare the schedule as metadata; the
 platform's job service owns the timing, the retries, the per-attempt time limit,
 and the run history. The work is a sandboxed [`body`](#the-job-body) that travels
-with the metadata — the preferred form for code — a [`pull`](#pulling-a-mapping) of
+with the metadata — the preferred form for code, which the build can also write
+from a [function of `logic/`](/docs/automation/hook-bodies#shared-code--a-handler-from-logic) — a [`pull`](#pulling-a-mapping) of
 a mapping's connector source, which is no code at all, or, deprecated, the name of a
 function in your bundle (`handler`). A job runs as the
 [organization it declares](#the-organization-a-job-runs-as).
@@ -42,8 +43,8 @@ writes carry*:
 | | `job` | `schedule`-type flow |
 |:---|:---|:---|
 | What runs | a sandboxed `body`, a mapping `pull`, or (deprecated) one TypeScript function from `defineStack({ functions })` | a node graph — record operations, `notify`, `http`, approvals, subflows |
-| Changeable after deploy | **No.** `job` is `allowRuntimeCreate: false` and `allowEnvironmentOverlay: false` — there is no "create job" in Studio and no per-tenant fork | Yes — a new flow can be authored through Studio / `PUT /meta` (`allowRuntimeCreate: true`) |
-| Identity of its data writes | system, in the job's declared [`organization`](#the-organization-a-job-runs-as) | declared by [`runAs`](/docs/automation/flows) — and a `user` run that resolves no trigger user has its data operations **refused**, so a scheduled flow normally declares `runAs: 'system'` |
+| Changeable after deploy | **Only a `pull` job**, through `PUT /meta/job/<name>` — see [Adding a pull job to a running system](#adding-a-pull-job-to-a-running-system). A job that runs code changes with its package | Yes — a new flow can be authored through Studio / `PUT /meta` (`allowRuntimeCreate: true`) |
+| Identity of its data writes | system, in the job's declared [`organization`](#the-organization-a-job-runs-as), under [the rules of app automation](#what-a-job-may-not-write) | declared by [`runAs`](/docs/automation/flows) — and a `user` run that resolves no trigger user has its data operations **refused**, so a scheduled flow normally declares `runAs: 'system'` |
 | Retry / time limit | `retryPolicy` + `timeoutMs` on the job, honoured by the job adapter | the flow's own error handling |
 | Run history | `sys_job` + `sys_job_run` | `sys_automation_run` |
 
@@ -52,10 +53,10 @@ declare a job. If the work is a sequence of record operations that an
 administrator may reasonably need to re-sequence without a deploy, build a
 schedule-triggered flow.
 
-The "no runtime create" restriction is a consequence, not a policy preference:
-`handler` names a key in the compiled bundle's function table, so a job created
-through the runtime API could only ever name a function that the writer's process
-does not have. Both doors were closed rather than left to fail silently at boot.
+A job that runs code ships in a package, where it is reviewed with the package.
+A `handler` name is a key in the compiled bundle's function table, which a runtime
+writer cannot reach, and a `body` is code. Both are refused through the metadata
+API with `400 VALIDATION_ERROR`, never stored to fail later.
 
 ## Where a job lives
 
@@ -64,7 +65,7 @@ Two authoring doors, both first-class:
 - a `*.job.ts` (or `*.job.yml` / `*.job.json`) file anywhere in the package, or
 - an entry in the `jobs` collection of `defineStack()`.
 
-The handler is wired separately, by name, through `functions`:
+A deprecated `handler` name is wired separately, through `functions`:
 
 ```typescript
 export default defineStack({
@@ -149,7 +150,10 @@ between "no cron engine here" and a job that silently never runs.
 A job's `body` is the same sandboxed JavaScript body hooks and script actions
 carry — `{ language: 'js', source, capabilities }` — so the work travels with the
 metadata instead of living in a runtime module only some boots import. When a job
-declares both, `body` wins; `handler` is deprecated beside it. A job must declare
+declares both, `body` wins; a `handler` name is deprecated beside it. The build
+writes the `body` when `handler` is a
+[function of `logic/`](/docs/automation/hook-bodies#shared-code--a-handler-from-logic)
+with `capabilities` beside it, and such a job declares no `body`. A job must declare
 one of `body`, `handler` or [`pull`](#pulling-a-mapping), and `pull` is refused
 beside either of the other two.
 
@@ -219,9 +223,10 @@ What running in the sandbox means for the code in `source`:
   on a job: an expression performs no I/O, so its only effect would be a returned
   value, and a job runs for its effects.
 
-`objectstack build` does not write a job's `body` for you: write it as data. The
-build cannot read the source of a function a `handler` names — `defineStack`
-parses `functions` into wrappers — and a handler written against
+`objectstack build` writes a job's `body` from an exported
+[function of `logic/`](/docs/automation/hook-bodies#shared-code--a-handler-from-logic).
+It does not from a `handler` name: `defineStack` parses `functions` into wrappers,
+so the build cannot read their source, and a handler written against
 `JobHandlerContext` would not run in the sandbox as it stands.
 
 ### Time limit and long-running work
@@ -240,8 +245,8 @@ so each attempt finishes well inside its limit and a retry repeats one page
 rather than the whole sweep. Omit `timeoutMs` and a body run is still bounded by
 the sandbox's own default invocation limits, which are far shorter than a long
 sweep needs. A body also runs under the sandbox's per-run memory cap
-(`body.memoryMb`, at most 256), which is one more reason to page rather than load
-everything at once.
+(`body.memoryMb`, or `memoryMb` beside a `handler` function; 32 MB when absent, at
+most 256), which is one more reason to page rather than load everything at once.
 
 ## Pulling a mapping
 
@@ -279,17 +284,45 @@ export const OrdersPullJob = defineJob({
   package whose enabled job's `pull` fails that check, with `422 VALIDATION_ERROR`
   naming the job and the reason. A package an earlier version installed still
   loads after a restart; such a job of it is not scheduled, and a warning names it.
+- **The mapping is checked when you build and when you save it.** `defineStack`
+  and every metadata write that makes a mapping active (a save, a publish, a
+  rollback, a move into a package) refuse the same mapping in the same words, the
+  write with `422 INVALID_METADATA`: a target that is not `managedBy: 'synced'` or
+  that has an `external` binding, an `upsertKey` field that neither a
+  `fieldMapping` entry nor the pull itself writes, one query parameter for both
+  the watermark and the page, a source that is the target, and a federated source
+  with no key or no field to read it in windows on. An `id` of type `number`
+  and an integer watermark field declare `scale: 0` and a `precision` of 15 or
+  fewer: the build refuses a source that does not, and a write saves the mapping
+  with an advisory, since a run copies it until a value does not read back exactly. What a write cannot see yet,
+  such as a target object nobody has published, comes back on the `200` as an
+  advisory too. A mapping stored before a rule stays as it is until its next save,
+  and saving the job that pulls it says what is wrong with it.
+- **A customized packaged mapping does not change the package's pull.** A job of a
+  package pulls through the mapping its package ships. To pull differently, save a
+  mapping under its own name and a job that pulls it.
 - **It names its organization in a multi-organization deployment.** Under the
-  `group` and `isolated` tenancy postures a pull job must declare `organization`:
-  the boot, and an install of its package, are refused otherwise. See
-  [The organization a job runs as](#the-organization-a-job-runs-as).
+  `isolated` tenancy posture a pull job must declare `organization`:
+  the boot, and an install of its package, are refused otherwise, and so is a pull
+  that code starts with no organization (`job_organization_missing`). See
+  [The organization a job runs as](#the-organization-a-job-runs-as). That
+  organization is the one the pull writes into: where a mapping gives another one,
+  that row is refused with the code `ORGANIZATION_MISMATCH` and listed with the
+  other refused rows (below), and the rest are written. Declare one job for each
+  organization. `single` has no such rule.
 - **Each run is one pull, read the way its source is read.** Either way the
   records are written through the import runner with the mapping's `mode` and
   `upsertKey`.
   - A **`connectorSource`** run calls the connector's read action once per page,
     as the mapping's `paging` declares, and writes each page as it reads it.
-    With no `paging` it makes one call and reads one response, so declare it for
-    every endpoint that pages — see
+    With no `paging` it makes one call and reads one response, and logs a warning
+    when that response held records, so declare it for
+    every endpoint that pages, and `style: 'none'` for one that does not. When
+    the first page of a read from the source's start has records and nothing at
+    all at `paging.nextPath`, the path may be misspelt: the rows are written, and
+    the `sys_sync_run` row reads `degraded` (the job run itself does not say so).
+    A run that reads on from a stored position is not judged this way, so its
+    `completed` does not prove the path right. See
     [Data sync is defined on the target](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/SYNC_ARCHITECTURE.md#data-sync-is-defined-on-the-target)
     for the paging styles, what ends a read, and the watermark. The input it sends is judged
     against the action's `inputSchema` first, as a `connector_action` step's is:
@@ -325,6 +358,14 @@ export const OrdersPullJob = defineJob({
     every run of a mapping that declares `full: true`, and a run whose mapping
     now reads another source object or field, or writes another target, read
     from `watermark.start`; a run never reads below it.
+  - **A table with no change-time column can be pulled with `full: true`.** Its
+    `watermark.field` may then be an integer or date column that never changes and
+    is never empty, such as the table's own integer key (`watermark: { field: 'id',
+    start: 0 }`), with `start` at or below its lowest value. Every run reads the
+    whole table, and finds changed and deleted rows that way, so keep it to small
+    tables and declare an index on the target's `upsertKey` field. If the source is
+    emptied and loaded again, a run that reads it while it is empty marks every row
+    deleted; the next run that reads the rows clears the marks.
   - **A `connectorSource` run with a `watermark` reads on from there too.** It
     stores one position, after its last page: the highest watermark value it
     wrote, and on a date or date-time field never past the moment the run began
@@ -332,13 +373,47 @@ export const OrdersPullJob = defineJob({
     skipped that way is lost to every later incremental run, so use
     `paging: { style: 'cursor' }` where the source offers it. The next run sends that value as `watermark.param`. A run that is
     refused or stopped before its last page stores nothing, so the next one reads
-    the same records again, and the upsert writes them again harmlessly. The
+    the same records again, and the upsert writes them again harmlessly. A run
+    from the source's start whose first page has records and nothing at all at
+    `paging.nextPath` stores nothing either. The
     first run, and a run whose mapping now names another connector, watermark
     target field or target object, reads from the source's start. A record with
     no value in `watermark.field` is refused (`source_watermark_missing`).
     A mapping with `mode: 'insert'` that declares a `watermark` or a `paging`
     other than `none` is refused before it reads, since a repeated read would
     insert its records twice.
+  - **A record that shows up late can be read by reading a stretch again.** A
+    source may stamp a record and make it visible only later: a long transaction
+    that commits after the run read past its stamp, a sequence number handed out
+    early, a clock behind the server's. The stored position has passed such a
+    record, so no later incremental run reads it, and no run says so. Where that
+    can happen, declare in `watermark` how far below the stored position every
+    run starts:
+
+    ```ts
+    watermark: { field: 'updated_at', start: '2024-01-01', rereadSeconds: 600 }, // ten minutes
+    watermark: { field: 'change_seq', start: 0, rereadAmount: 500 },             // 500 of the number's own units
+    ```
+
+    Both source blocks take the keys. `rereadSeconds` is for a date-time or a date
+    (whole days there, rounded up: `600` starts one day lower) and `rereadAmount`
+    for a number. A position kept as text takes neither. The stored position never
+    moves back, and a record read again updates its one copy through `upsertKey`.
+    - **What it costs.** Every run reads and writes each record of the stretch
+      again, changed or not, counts it as updated, and runs the automations of the
+      target object for it. Keep the stretch as short as the longest delay you
+      expect, and no automation on the target that must not run twice.
+    - **What it does not cover.** A record that shows up later than the stretch is
+      still missed. A full pull stays the repair for anything older: take
+      `watermark` out of a `connectorSource` for one run, or, on a
+      `datasourceSource`, take the key out and add `full: true`, then put it back
+      when you take `full: true` out. The two together are refused, because a full
+      pull starts from `watermark.start` anyway.
+    - **Where a run starts.** The run record's `watermark_from` says where the read
+      began, with the stretch already taken off. A `datasourceSource` run never
+      starts below `watermark.start`. A `connectorSource` one has no such floor, so
+      while the position is still smaller than `rereadAmount` the number sent is
+      below zero.
 - **A row the source deleted is marked, never deleted.** Each source block
   carries `deletePolicy`: `'mark'` (the reading when the key is absent) or
   `'ignore'`, which leaves every row as it is. Under `'mark'` a pull stamps
@@ -350,10 +425,19 @@ export const OrdersPullJob = defineJob({
     in that source field is truthy (a soft-delete flag or a deleted-at column)
     has its copy marked, and every other read record's copy is cleared.
     Truthy is JavaScript's: the text `'false'` or `'0'` marks the row, so map a
-    real boolean or a deleted-at value; on a `connectorSource` a misspelt field
-    reads as falsy on every record and marks nothing, silently.
+    real boolean or a deleted-at value. A source that no longer has the field would
+    show every row it deleted as live again, so a run that can tell is refused
+    (`source_column_missing`, below): on a `datasourceSource`, except on a plugin
+    driver that cannot list the table's columns, and on an `openapi`
+    connector whose document declares the record. A `rest` connector cannot tell,
+    because many sources send the flag on deleted records only: the run clears the
+    marks of the rows it read, and where no record carried the field it records
+    `deletes: unjudged, deletedField not seen` with the number of marks it cleared
+    (`cleared_deleted_count`). A misspelt field reads the same way. To make a lost
+    field visible, have the source send the flag on every record, `false` included,
+    or declare it in an `openapi` document.
   - **Absence**, on a full run whose read was complete: every row of the
-    mapping (its `_sync_source`) the run did not read is marked. A
+    mapping (its `_sync_source` and `_sync_source_package`) the run did not read is marked. A
     `datasourceSource` run with `full: true` is complete when its windows read
     to their end and no source row in the job's organization has a NULL
     watermark (such a row is in no window and would read as absent); it marks
@@ -361,13 +445,36 @@ export const OrdersPullJob = defineJob({
     raising the start marks nothing below it. A `connectorSource` run without a
     `watermark` is complete when it declares `paging` and read to its last page
     (`paging: { style: 'none' }` says its one response is the whole set); with no
-    `paging` it marks nothing by absence. A run that is refused or stops part-way, one whose
+    `paging` it marks nothing by absence, and neither does a run whose first page
+    has nothing at all at `paging.nextPath`
+    (`deletes: unjudged, next page marker not found`). A run that is refused or stops part-way, one whose
     rows the import runner refused beyond a thousand, or one that read any
     record whose `upsertKey` value is blank (it names no row) marks nothing by
     absence (`deletes: unjudged, rows refused`). A row pulled before the
     provenance columns existed has no `_sync_source`, so no pull marks it.
   - **Two mappings on one target** each mark and clear only the rows whose
-    `_sync_source` is their own; a second mapping is not refused.
+    `_sync_source` and `_sync_source_package` are their own, two packages'
+    mappings of one name included; a second mapping is not refused.
+  - **Two mappings that fill one object by the same `upsertKey` write the same
+    rows.** No row is doubled, and each run stamps the rows it writes as its own.
+    So stopping one of them, or purging its rows, touches rows the other also
+    writes. Saving or publishing a job or mapping that makes such a pair says so
+    in `advisories`: `sync-records-shared`, or `sync-records-overwritten` where
+    the two sources are not set up alike and each run overwrites the other's
+    values. Switching one of the jobs off, or uninstalling its package through
+    `DELETE /api/v1/packages/:id`, says `sync-records-left-shared`: a row that job
+    wrote last can keep an old value, or stay after the source deleted it. Two
+    jobs on one mapping, and two jobs that name different organizations, are no
+    such pair.
+  - **Some changes say nothing about such a pair**: deleting one job or a
+    mapping; changing a connector; a rollback; enabling, disabling or installing a
+    package; uninstalling a package that was installed from a file or the
+    marketplace; and changing a mapping's `upsertKey` or a job's organization so
+    that the pair ends.
+  - **A duplicated package** makes such a pair when its mapping fills an object
+    outside the package: the copied job arrives switched off, and the answer's
+    note names the object in `sharedObject`. To keep the copy's rows apart, give
+    its mapping another `targetObject` before switching the job on.
 
   An incremental source (a `connectorSource` with a `watermark`, a
   `datasourceSource` without `full: true`) never sees an absent row, so under
@@ -377,45 +484,260 @@ export const OrdersPullJob = defineJob({
   mark, so its mapping declares `deletePolicy: 'ignore'`; `os validate` does not
   catch this one, only the pull refuses it (`mapping_target_refused`), so a
   stack that validates green still fails each run until it is fixed.
-- **Every row says where it came from.** A `synced` object carries five
+- **Every row says where it came from.** A `synced` object carries six
   hidden, read-only columns the platform adds to it, beside the tenant and audit
   columns, with an index on (`organization_id`, `_sync_source`,
   `_sync_external_id`). Every row a pull writes gets `_sync_source` (the
-  mapping's name), `_sync_external_id` (the row's `upsertKey` value as text; for
+  mapping's name), `_sync_source_package` (the package that holds the mapping,
+  below), `_sync_external_id` (the row's `upsertKey` value as text; for
   a key of several fields, a JSON array of their values in the order `upsertKey`
   lists them, such as `["10","A-1"]`), `_sync_pulled_at` (when it was written)
   and `_sync_run_id` (the pull's `sys_sync_run` row; not written when no run
-  record is kept). `_sync_deleted_at` is the delete mark (above). Nothing else writes these columns: a write that
+  record is kept). `_sync_deleted_at` is the delete mark (above). An `upsertKey`
+  that also names `_sync_source` or `_sync_source_package` matches rows, but
+  leaves `_sync_external_id` empty and marks no deletion: write
+  `deletePolicy: 'ignore'` on such a mapping (saving it says so).
+  Nothing else writes these columns: a write that
   names a `_sync_` column is refused with `400
   ERR_SYNC_PROVENANCE_WRITE_REFUSED`, a system-context one included, and so is
   a write whose `beforeInsert` or `beforeUpdate` hook assigns, changes or
   removes one, the pull's own write included. A mapping whose `fieldMapping`
   targets one is refused when it runs, and so is a connector pull whose target
   object's definition cannot be read (the refusal says whether the object is not
-  registered or the metadata read failed). A `synced`
+  registered or the metadata read failed). A target that is not declared
+  `managedBy: 'synced'` is refused too (`400`, `mapping_target_refused`), whichever
+  source the mapping has, before anything is read. So is an object with an
+  `external` binding: a pull copies into the platform, never into another
+  system's database. A `synced`
   target that declares `systemFields: false` has none of these columns, and its
   rows are written without them.
+  - **`_sync_source` and `_sync_source_package` go together**: the first is the
+    mapping's name, the second the id of the package that holds it
+    (`com.acme.erp`), or `_env` for a mapping the environment holds. Two packages
+    may each hold a mapping of one name, so a filter for one mapping's rows
+    compares both columns.
+  - **A row pulled before `_sync_source_package` existed** has it empty. The next
+    pull that reads the row fills it. Until then the row belongs to the mapping
+    whose holder ran the pull in its `_sync_run_id`, by that pull's
+    `sys_sync_run` row; once that record is gone it belongs to no mapping, and
+    no pull marks it deleted.
+- **Removing a mapping's rows: the purge.** Nobody can delete a `synced` row by
+  hand, an administrator included, and an organization that still owns such rows
+  cannot be deleted. `POST /api/v1/automation/_sync-purge` (SDK:
+  `client.automation.purgeSyncedRows`) removes the rows one mapping wrote into
+  one object:
+
+  ```json
+  { "object": "erp_order_copy", "mapping": "orders_pull", "package": "com.acme.erp" }
+  ```
+
+  **It cannot be undone.** The rows go for good, with no copy in the recycle bin.
+  - **Who and where.** It needs `setup.write`, from a signed-in person: an agent,
+    an OAuth token and an API key are refused. It removes rows of the caller's
+    current organization only, and the request cannot name another. A row's
+    organization is the one in the object's organization column: a declared
+    `tenancy.tenantField`, else `organization_id`. A row where that column is empty
+    is removed by no purge, and it never keeps an organization from being deleted.
+  - **What it does not purge.** An object with no organization column
+    (`tenancy.enabled: false`) is refused with `400 VALIDATION_ERROR`: its rows are
+    every organization's, and they never keep an organization from being deleted.
+    So is an object bound to an external table (`external`).
+  - **`mapping` and `package` are the rows' `_sync_source` and
+    `_sync_source_package`**, so the rows of a package that was uninstalled can
+    still be removed. `package` is `_env` for a mapping the environment holds.
+  - **It answers `202` and works in the background.** `runId` is its
+    `sys_sync_run` row: `status`, `purged_count`, and in `failure` why it stopped.
+    One that stopped half-way keeps what it removed; send the same request again
+    to remove the rest.
+  - **Refused, with nothing removed**, `409 RESOURCE_CONFLICT` while a pull of the
+    mapping or another purge of it is running, and `409 DELETE_RESTRICTED` when
+    another record still references a row through a field with
+    `deleteBehavior: 'restrict'`; the answer names the rows, and lists them in
+    `details.references`. Every refusal carries `details.reason`. Other references
+    follow their `deleteBehavior` as in any delete. When the synced rows reference
+    each other through such a field (a parent order, say), nobody can delete the
+    referencing row by hand: change that field's `deleteBehavior`, then purge.
+    This check covers records that reference the rows directly. A `restrict`
+    further down (on a record that a `cascade` would delete with a row) stops the
+    purge at that batch instead, and `failure` on its run row says so. The read
+    position is gone by then, so the next pull reads from the start even when no
+    row was removed. For the direct ones the run row names the referencing fields
+    and how many rows, and only the answer names the rows.
+  - **The count and that check run before the answer**, page by page: allow up to
+    20 seconds for each 100,000 rows. A caller that stops waiting does not stop the
+    purge; its `sys_sync_run` row says how it went.
+  - **The read position of every mapping that fills the object goes too**, in the
+    organization, so the next pull of each one reads from the start once and writes
+    the source's rows again. On a large source that one pull takes as long as the
+    first did. The answer's `jobs` lists the jobs that pull the purged mapping, and
+    `sharedWith` the enabled jobs that write the same rows through another mapping:
+    rows of theirs can be among the removed ones, and their next pull brings them
+    back. To remove the rows for good, disable all of these jobs first. The lists of
+    rows still refused (`open_refused_rows`, below) are cleared with the positions:
+    that next pull reads them again and lists the ones it still refuses.
+  - **A pull of another mapping can run beside the purge.** Rows it had read before
+    can be among the removed ones, so the position it reaches is recorded on its run
+    but not used (`holds_position` ends false), and its next pull reads from the
+    start. That goes by which purges had ended when the pull opened its run, not by
+    the servers' clocks. A purge that is refused has the same effect on a pull beside
+    it. The position an earlier pull stored stays, and the next pull starts from that
+    one, unless the pull beside the purge had already stored one of its own (a
+    `datasourceSource` pull stores one after each window): then the next pull reads
+    from the start.
+    While a purge row a stopped server left `running` is open, no pull into the
+    object keeps the position it reaches.
+  - **Links that pointed at a removed record stay empty.** A record the source still
+    sends comes back as a new record with a new id. The purge empties a lookup with
+    `deleteBehavior: 'set_null'` when it deletes the record, and no pull fills it again.
+  - **Old rows can stay.** `left` counts rows that carry the mapping's name with
+    no package (above) and belong to no mapping. To remove them, send
+    `{ "object": "erp_order_copy", "mapping": "orders_pull", "withoutPackage": true }`.
+    That removes every row of that name with no package, whichever package's
+    mapping wrote it.
+  - **Rows with no source.** `withoutSource` counts the object's rows whose
+    `_sync_source` is empty: rows pulled before the platform filled that column,
+    and rows a script or another system write created. They belong to no mapping,
+    and an organization that owns one cannot be deleted. To remove them, send
+    `{ "object": "erp_order_copy", "withoutSource": true }`. Nothing tells the two
+    kinds apart, so both go, and a pull brings back only what its source still
+    sends. It is refused while a pull or purge of any mapping into the object is
+    running.
+- **Two runs at the same moment.** A mapping runs once at a time in an
+  organization, and two mappings that fill one object take turns, so no row is
+  created twice.
+  - **The same mapping** (two jobs that pull it, or a manual run beside the
+    scheduled one): the second run is skipped. Its job run is `degraded`, with a
+    reason that starts `skipped:` and names the `sys_sync_run` in the way, which tells
+    it from a run that refused rows. It is not retried, moves no read position and
+    leaves no `sys_sync_run` row of its own; the job's next run is an ordinary one.
+    A pull during a purge of the mapping's rows is skipped the same way. During a
+    purge of rows with no package or no source, or behind a purge row that a stopped
+    server left `running`, the job is skipped too, but the pull leaves a `failed` row
+    (`sync_purge_running`).
+  - **Two mappings into one object** (an hourly one with a `watermark` beside a
+    nightly full one): both run. They write in turn, batch by batch, so runs that
+    overlap take longer. A run that waits five minutes for its turn ends `failed`.
+  - **It needs the cluster lock.** Several servers on one database keep runs apart
+    only with a shared cluster driver (see
+    [Running on more than one node](#running-on-more-than-one-node)). Without one,
+    each server has a lock of its own and a row can still be created twice. Say how
+    many servers there are (`OS_CLUSTER_REPLICAS`), and a server without a shared
+    driver refuses to start; left unsaid, nothing warns. When the lock does not
+    answer, a pull does not start; when a run loses it, the run stops before its next
+    batch. Both end `failed` with `sync_lease_unavailable`, and what was written
+    stays. After a server dies, its mappings can be pulled again within a minute.
+  - **What it does not cover.** A script that creates a row of the object as the
+    system, while a pull is writing the same key, can still make a second one.
+  - **Rows an earlier version wrote twice.** On a version without this rule, do not
+    let syncs that write one object run at the same moment. A doubled row is no
+    longer updated: each pull that reads it refuses it with `AMBIGUOUS_MATCH`, in
+    `refused_rows` (below). To find every one, group the object's rows by
+    organization and the `upsertKey` fields and keep the groups with more than one row:
+
+    ```sql
+    SELECT organization_id, external_no, COUNT(*) FROM erp_order_copy
+    GROUP BY organization_id, external_no HAVING COUNT(*) > 1;
+    ```
+
+    To repair them, purge the rows of the mapping their `_sync_source` names, then run
+    its job: it reads from the start and writes each row once. Where the two
+    copies name two mappings, purging one of them is enough. The rows come back with
+    new ids, so a record that references one loses the link, or is deleted, as its
+    field's `deleteBehavior` says.
+- **A field the source dropped refuses the whole run.** Every source field
+  `fieldMapping` reads is checked before the first write, and so is the
+  one `deletedField` names, except by a `rest` connector (above). One that is gone fails
+  the run with `source_column_missing`, naming the field: no row is written or
+  marked and the read position stays. Without the check the run would succeed and
+  every copied row would keep its old value. Restore the field or change the
+  mapping, and the next run carries on. What is checked depends on the source:
+  - **`datasourceSource`**: the remote table, a view included. A column that
+    is empty on every row of the first batch costs one more one-row read, to tell
+    an empty column from a missing one. Through a plugin driver that read proves
+    nothing, so the run asks the driver to list the tables' columns instead, once
+    per run; on a large warehouse that can take seconds, which counts on a job
+    that runs every few minutes.
+  - **`openapi` connector**: the response its document declares for the
+    operation, on every run and before the call. The document has to be
+    dereferenced: with a `$ref`, `allOf`, `anyOf` or `oneOf` on the way to a
+    record, or `additionalProperties`, the run is checked by its records instead,
+    as below. The connector's `scripts/normalize-openapi.mts` writes a
+    dereferenced document.
+  - **`rest` connector**: the records, on full runs only (no `watermark`, or no
+    read position stored yet). A field no record carries is gone; a field left out
+    of some records is ordinary data, and so is one sent as `null`. This is known
+    only after the last page, so pages are held in memory until every mapped field
+    has been seen, usually on the first one. At most 10,000 records are held (a
+    first page larger than that is held whole). Past them the run logs one warning naming the field and reads on without keeping the
+    pages. If a later record carries the field, the run reads the source a second
+    time from its start and writes it then. A source that leaves out empty fields
+    can cause that second read: have it send `null`. The field that fills `upsertKey` is not checked
+    here: records without it are refused one by one.
+
+  A run that could not check says so in its record (`drift`, below).
 - **How a run is recorded.** A pull the platform refuses — the mapping is gone,
   the job's package reaches no one mapping of that name, the connector is degraded, the input breaks the read action's declared
   `inputSchema`, the upstream answered `ok: false` — rejects, so the
   run is `failed` and the `retryPolicy` applies. A pull whose rows the import
   runner refused completes as `degraded`, with the counts as its reason; retrying
-  would refuse the same rows. Otherwise the run is `success`, including a pull
-  that found nothing new. Every pull also leaves one `sys_sync_run` row in the
+  would refuse the same rows. So does a pull that refused none while a row an
+  earlier pull refused is still not written (below), and a pull that was skipped
+  because another run was in its way (above). Otherwise the run is `success`, including a pull
+  that found nothing new. Every pull that started also leaves one `sys_sync_run` row in the
   job's organization: the mapping, the job run that drove it (`job_run_id`, the
   attempt's `sys_job_run` id, empty under a job service that keeps no run
   history; and `trigger`, `schedule` or `manual`. Both are empty for a pull no
-  job started), where it read from and from which position,
-  the rows read, created, updated, refused and marked deleted, what it did about
+  job started, and a pull started by hand has `manual` and no job run), where
+  it read from and from which position,
+  the rows read, created, updated, refused, marked deleted and cleared of that
+  mark, what it did about
   deletes (`deletes`: `judged`, `by deletedField`, `ignored`, or `unjudged, …`
-  with the reason), the source rows with a NULL watermark
+  with the reason), whether it checked the source's fields (`drift`: `judged`, or
+  `unjudged, …` with the reason), the source rows with a NULL watermark
   (`skipped_null_watermark`, a datasource source only), the position it
-  committed, and how it ended (`completed`, `degraded` or `failed` with the refusal's reason).
+  committed (none when it wrote only rows below the position it resumed from), and how it ended (`completed`, `degraded` or `failed` with the refusal's reason).
   A pull still `running` when the server stopped is closed `failed`
-  (`interrupted`) at the next start. Rows are kept 30 days, except the one
+  (`interrupted`) at the next start. In a cluster, a server that starts leaves the
+  pulls and purges the other servers are running, by the lock each of them holds
+  (above), and one that stopped is closed within a minute.
+  A purge leaves a row of the same object
+  (`operation`: `purge`, `purge_without_package` or `purge_without_source`, whose
+  `mapping` reads `(no source)`). Rows are kept 30 days, except the one
   holding each mapping's read position.
+- **Which rows were refused, and how to clear them.** A run that reads on from a
+  stored position does not ask the source again for a refused row the position has
+  passed, unless the row lies in the stretch the mapping reads again. The run record keeps such rows visible:
+  - `refused_rows`: the first 50 rows the run refused, each with its key in the
+    source, the reason code and the field. A key longer than 255 characters is cut
+    and ends in a short digest. `refused_count` is the total.
+  - `open_refused_rows`: the rows refused by this pull or an earlier one and not
+    written since, up to 200 (`more: true` says there were more), with the run
+    and time that refused each last. Only the run that holds the read position
+    keeps this list, and it is never aged out.
+  - `open_refused_count`: how many were still not written when the run ended.
+    Empty on a run that failed.
+
+  While rows are open, every run of the mapping that does not fail is `degraded`,
+  and its reason says how many. Fix the cause, then either change the row at the
+  source, so the next run reads it, or run a full pull: `full: true` on a
+  `datasourceSource`, or a run with `watermark` taken out of a `connectorSource`. A
+  row leaves the list when a pull writes it, or when a full pull ends without
+  refusing it. A row that the source deleted while it was refused, and a row with no
+  `upsertKey` value, leave only with a full pull. Rows refused before the platform
+  kept this list are not on it; one full pull finds them.
+
+  A full pull of a `connectorSource` clears the rows it did not write only when the
+  source declares `paging` (`style: 'none'` counts). Without it the one answer may be
+  a first page, so the rows it did not hold stay on the list. The same holds when its
+  first page has nothing at `paging.nextPath`.
+
+  A key is the row's `upsertKey` value, so it can be personal data, such as an
+  email address. The two lists are therefore shown only to users who hold
+  `setup.access`, such as an organization's administrators; other readers of the
+  run see the counts and the status. No other source value is stored: the reason is
+  a code and a field, not the message.
 - **Which mapping a name reads.** The pull reads its mapping from the package
-  that declares the job (ADR-0150 D3): that package's own mapping, else the one
+  that declares the job: that package's own mapping, else the one
   package that holds the name among the packages it depends on, directly or
   through their own dependencies, and `sys`. In an artifact of several packages
   a job a package body declares reads from that body, not from the artifact's
@@ -437,6 +759,183 @@ export const OrdersPullJob = defineJob({
   A disabled package's mapping is never pulled: when it is the one the job
   would read, the pull answers `404` as if the mapping did not exist, as every
   other read of it does.
+
+## Testing a source before you save the mapping
+
+A `connectorSource` written by hand can go wrong without an error: a source that
+pages, read with no `paging`, copies its first page and the run says `completed`.
+`POST /api/v1/automation/_source-trial` (SDK:
+`client.automation.trialConnectorSource`) reads the source once and says what a
+pull would find:
+
+```bash
+curl -X POST "$OS_URL/api/v1/automation/_source-trial" \
+  -H "Authorization: Bearer $OS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{ "package": "com.example.ops", "connector": "erp_api", "action": "request", "path": "/orders" }'
+```
+
+`package` is the one the mapping will belong to (`_env` for none), and the connector
+name is resolved from it, as the pull resolves it. On a `rest` connector `path` is the text
+after its base URL. On an `openapi` one `action` is an operation declared a read
+(`GET` or `HEAD`), and `path` holds the values of its path parameters by name. `query` holds fixed query parameters.
+
+- **It only reads.** A `rest` connector is asked with `GET`, and an `openapi`
+  action must be declared `effect: 'read'`. The body takes no method, header or
+  request body.
+- **It asks for little.** At most three calls and 45 seconds; the connector may send a
+  call again after a rate limit or an error, as it does for a pull. The answer
+  carries at most 20 records, with long values cut.
+- **It keeps nothing.** No record, no `sys_sync_run` row and no read position are
+  written. One log line says who tested which connector and path.
+- **Who may.** A signed-in person with both `manage_metadata` and `setup.write`,
+  who could save the mapping and start its job. Under a walled tenancy posture
+  that is the platform operator. An agent, an OAuth token and an API key are
+  refused (`403`).
+
+An answer of `200` means that the source was asked, and `outcome` says how it went:
+`records`, or for example `unauthorized` or `no_list`. An error means that it was
+not asked, and `error.details.reason` says why.
+
+| In the answer | What to do with it |
+| --- | --- |
+| `recordsPath`, `lists` | The list that was read, and the others the answer holds. Copy it to `connectorSource.recordsPath` |
+| `fields` | Each field with its type and how many records fill it. One with a `problem` cannot be copied: a field inside an object, say, or a date written as `/Date(…)/` |
+| `keys` | Fields that differ in every record of the page: candidates for the `upsertKey`. One page is no proof, so choose the source's own id |
+| `paging` | Whether every page can be read. `proven` means that the second page held new records; copy `style`, `param` and `nextPath` to `connectorSource.paging` |
+| `changeTimes` | Fields that can be the `watermark.field`, with the time to test a parameter from |
+
+**Trust `paging` only at `proven` or `complete`.** A test without `paging` that answers
+`complete` by `page` or `offset` after one call names a parameter that was not sent yet,
+and a pull sends it with its first request: send the test again with that `paging`. A
+`complete` with no `style` does not say how the source pages once it holds more. At any
+other `state` a pull would miss records, or that cannot be ruled out: `repeated` means
+that the source does not page by this parameter, `marker_missing` that no next page is
+named at `nextPath`, `second_page_empty` that the source says there is more and sent
+none, and `marker_is_link` that the next page is named by a link, which a pull cannot
+follow. Send the test again with the `paging` the source's own documentation names.
+
+**Records with no id** are told apart by their other fields, and a field that changes
+with every request can make the answer wrong either way: after the first sync, compare
+the number of records with the source's.
+
+**A source that counts its pages from 0** is named `zero_based`: a pull asks for page 1
+first, so it would leave out the first page. The test finds this in the answer, or by
+comparing page 1 with what the source sends when no page is named. If the source also
+takes a number of records to skip, use `offset`.
+
+With `paging` in the request, that comparison is the last call of the test. Where the
+source refuses the request without the parameter, or answers it with something other than
+this list, nothing is compared: the report stands on the pages the source did answer, and
+it does not say so. For such a source, check in its own documentation that it counts its
+pages from 1.
+
+Where that last call runs into a rate limit, a network failure, an error of the source or
+the time limit, `paging` answers `second_page_failed`: send the test again a little later. If the source
+always fails without the parameter, put page 0 in the fixed `query` too, such as
+`{ "page": 0 }` beside `param: "page"`: the test then compares page 1 with page 0. If
+page 0 fails as well, or the operation does not take 0, put page 1 there. The test then
+compares page 1 with itself, so check in the source's documentation that it counts its
+pages from 1. A pull sends its own page number in place of either.
+
+To test the parameter that asks for changed records, send `watermark` with the
+`field`, the parameter's name as `param`, and the `testFrom` of that field as
+`from`. The test then makes one call, and `watermark.state` answers `kept`,
+`ignored` or `unproven`. A source that ignores the parameter sends every record on
+every pull.
+
+## Adding a pull job to a running system
+
+A `pull` job is data, so it can be created, changed and deleted without a restart,
+as can the [mapping](#pulling-a-mapping) it names. In Studio, **New object → Sync
+external data** makes the synced object, the mapping and the job, publishes them
+and starts the first copy; the object's **Sync** tab shows its runs and starts
+another. The source is one table of a connected database, for which the external
+object is made too, or one address or operation of a web service that a `rest` or
+`openapi` [connector](/docs/automation/connectors) describes. For a web service the
+wizard sends the [test](#testing-a-source-before-you-save-the-mapping) above and
+goes on only when it shows a way to every page, or when the person says that the
+service does not page. Over HTTP:
+
+```bash
+curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops" \
+  -H "Authorization: Bearer $OS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{
+    "name": "orders_pull_hourly",
+    "label": "Pull orders",
+    "schedule": { "type": "cron", "expression": "0 * * * *", "timezone": "UTC" },
+    "pull": { "mapping": "orders_pull" }
+  }'
+```
+
+- **When it takes effect.** The answer comes back once the job service holds the
+  new schedule. A changed schedule replaces the old one, a delete or
+  `enabled: false` stops it, and a restart schedules it again. Saving a draft
+  changes nothing until it is published. In a cluster every node follows the write.
+- **What the answer says.** `projectionApplied` reports the scheduling half of the
+  write. `success: true` with a `notice` means the job is stored and the deployment
+  does not run it (packaged scheduled work is
+  [switched off](#does-this-deployment-run-packaged-jobs-at-all), say), or that it
+  is scheduled and its mapping is not there yet. `success: false` with an `error`
+  means the job is stored and may not run as it is written. Saving, publishing and
+  deleting one job answer it, about that job only. Publishing a package's drafts
+  answers it on the job's entry in `published`, as an advisory: `job-not-scheduled`
+  or `job-schedule-notice`. Restoring an older version of a job, or reverting a
+  package's commit, does not say why a job is not scheduled: read the server log.
+- **What is refused, and stores nothing.** A job that runs a `body` or a `handler`
+  (`400`; beside a `pull`, `422`). Under the `isolated` posture, a job that
+  declares no `organization`, and, except in a draft, one naming an organization
+  that does not exist (`422`). Any job, on a host that does not schedule stored jobs
+  (`501`): `os serve` and `os start` do, and a host that composes its own kernel adds
+  `StoredPullJobsPlugin` from `@objectstack/runtime`.
+- **Its name on the job service.** `sys_job` holds it as
+  `runtime:<packageId>:<name>`, or as `runtime:<name>` when it is bound to no package,
+  so it never replaces a packaged job of the same name.
+- **Two packages may each hold a job of one name.** They are two jobs with two
+  schedules. Name the package to read, delete or roll back such a job, or to read its
+  history or compare its versions (`?package=<packageId>`); without it, a name two
+  packages hold is refused (`409`), naming both. This holds for jobs that ship in packages too.
+- **One name in a package is one job.** Saving it with another `organization` moves
+  the job there, and `projectionApplied` carries a `notice` that it no longer runs in
+  the first. To pull into two organizations, save two jobs under two names.
+
+## Starting a pull by hand
+
+`POST /api/v1/automation/_sync-run` (SDK: `client.automation.runPullJob`) starts
+one pull job now. It names the job, by its package (`_env` for a job no package
+holds) and its name, and nothing else:
+
+```bash
+curl -X POST "$OS_URL/api/v1/automation/_sync-run" \
+  -H "Authorization: Bearer $OS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{ "package": "com.example.ops", "job": "orders_pull_hourly" }'
+```
+
+- **It answers `202` once the pull has started**: everything that can be checked
+  before the source is read has passed. The read goes on in the background, and the
+  `sys_sync_run` row of the answered `runId` says how it ends. That row keeps
+  `trigger: 'manual'` and who asked (`requested_by`). There is no `sys_job_run` row,
+  and the job's `retryPolicy` and `timeoutMs` do not apply.
+- **Who may.** A signed-in person with `setup.write`. An agent, an OAuth token and
+  an API key are refused (`403`).
+- **It runs where nothing is scheduled.** The deployment's
+  [switch](#does-this-deployment-run-packaged-jobs-at-all) is about load driven by a
+  clock, and does not govern a run a person asked for: to stop a sync, disable its
+  job. The answer then carries `scheduled: false`, and
+  `GET /api/v1/automation/_status` says the same beforehand in `scheduledWork`.
+  A host that turned scheduled work off for a reason of its own (a plan, say) turned
+  this off too: the answer is `409` with the host's reason, and `scheduledWork`
+  carries `hostDisabled: true`.
+- **Which organization.** The job's own, and it is judged first. It must be the
+  caller's current one, else `403`.
+- **What is refused, before anything is read.** The mapping is already being pulled
+  or purged (`409`, `details.reason` `pull_running` or `sync_purge_running`, with the
+  run in the way as `details.runId`). The job is switched off (`409`), runs code
+  (`400`), or is not served (`404`), as one of a disabled package is not. Whatever the
+  pull itself refuses, a connector that is not registered say, is answered here with
+  its own code, and leaves a `failed` row.
+- **When the server stops**, the run has ten seconds to finish. One that does not is
+  closed as interrupted at the next boot; what it committed stays, and the next pull
+  goes on from there.
 
 ## The organization a job runs as
 
@@ -469,24 +968,65 @@ A `body` or `handler` job follows the rule
 | Tenancy posture (with packaged scheduled work switched on) | A `body` or `handler` job that declares none | A `pull` job that declares none |
 |:---|:---|:---|
 | `single` | runs with none; the install's one organization is resolved beneath each write | the same |
-| `group` | is scheduled, and a tenant-scoped row it writes is **refused** — the boot names such jobs once, at `warn` | the **boot is refused**, naming the job |
 | `isolated` | is **not scheduled**, logged at `error` with the remedy | the **boot is refused**, naming the job |
+
+A boot that can arm no pull is not refused over one: a server with no job service, or
+whose automation service serves no pull, starts, and its log says the job does not run.
 
 A `pull` job is judged at two more places:
 
 - **Installing a package** (`os package install`, or from the marketplace) under
-  `group` or `isolated` answers `422 VALIDATION_ERROR` naming the job, and installs
+  `isolated` answers `422 VALIDATION_ERROR` naming the job, and installs
   nothing. This holds even while packaged scheduled work is switched off, so
   switching it on later does not break the next boot.
 - **Restarting with a package an earlier version installed**: the server starts, the
   job is not scheduled, and one `error` line names it.
 
-`os plugin install` does not judge it: a plugin that carries such a job installs, and
-the next boot is refused. Remove it with `os plugin uninstall <id>`, or install a
-version whose job declares its `organization`.
+`os plugin install` does not judge it: a plugin's jobs are in its code, which the install
+does not run. A plugin that carries such a job installs, and the next boot is refused. The error names the installed plugin and the ways out: install a version
+whose job declares its `organization`, remove the plugin with `os plugin uninstall <id>`,
+or keep it unloaded with `os plugin disable <id>`.
 
 No organization is ever chosen for a job that declares none. Work wanted in
 several organizations is one job per organization.
+
+## What a job may not write
+
+A job runs as system, so row and field permissions do not apply to it. What an
+app's job writes is judged as app automation: a job follows the same write rules
+as the app's other code (an [action body](/docs/ui/actions), a
+[hook](/docs/automation/hooks) and a [flow](/docs/automation/flows) that run as
+system). The rules hold for every write of a `body` and of a `pull`, and for every write
+a `handler` makes with the `executionContext` it is handed (its `ql` is the raw
+engine, so [pass that context on each call](#what-the-handler-is-given)), whether the clock
+or a person started the run. Two kinds of write are refused with
+`403 PERMISSION_DENIED`:
+
+| The write | Do this instead |
+|:---|:---|
+| An insert, update, delete, transfer, restore or purge of `sys_user_position` or `sys_user_permission_set` | A job acts for no user, so have a person make the grant. For example, use a flow with `runAs: 'user'` that an action of `type: 'flow'` runs as the invoking user: the [delegated-administration](/docs/permissions/delegated-administration) check then judges that user and records them as `granted_by`. |
+| The same on `sys_invitation` or `sys_member` | Change invitations and memberships through the organization endpoints (`POST /api/v1/auth/organization/invite-member` and its siblings; the refusal names each one). |
+| An update, delete, transfer, restore or purge of an object declared `managedBy: 'append-only'`, such as `sys_audit_log`, and a delete of a record that a row of one references | Keep a value the job has to change on an object of your own, and retire a referenced record (mark it inactive) instead of deleting it. From a `body`, send mail with `ctx.email.send` (capability `email.send`) and add a timeline entry with `ctx.activity.append` (capability `activity.append`). |
+
+In a `body` or a `handler` a refused write throws, so unless the job catches it the
+run is recorded `failed`, with the reason, and the job's `retryPolicy` applies.
+
+A `pull` writes only an object declared `managedBy: 'synced'`, so a mapping that
+targets one of the objects above is refused before the source is read, and the run is
+recorded `failed`. A pull can still set off a refused write, in a hook on the target for
+example:
+
+- **Set off by a row it writes**: that row is refused and the pull goes on. The run is
+  recorded `degraded`, with the counts as its reason, and is not retried.
+- **Set off by its mark on a row the source deleted, or by clearing that mark**: the
+  pull stops there, and the rows it already wrote stay. The run is recorded `failed`,
+  and the `retryPolicy` applies to a scheduled run.
+
+Reads are not judged, and neither is a write to any other object.
+
+`defineJob`, `defineStack` and `os validate` also refuse a job whose `body` names a
+write to one of the four `sys_` objects above, at `body.source`, so you learn it
+before the job runs.
 
 ## The handler, and the ways it can fail to be one
 
@@ -518,16 +1058,16 @@ At run time the handler is invoked with a `JobHandlerContext`
 | `bundle` | the application's metadata bundle — declarations, not a data handle |
 | `ql` | the live ObjectQL engine — the same handle `defineStack({ onEnable })` receives |
 | `logger` | the platform logger, so a job's diagnostics are not `console` output |
-| `executionContext` | the context the job runs as — `{ isSystem: true, tenantId }` for a job that declares an [`organization`](#the-organization-a-job-runs-as), else `{ isSystem: true }`. `ql` is the raw engine, so pass it as each call's `context` to write as that organization |
+| `executionContext` | the context the job runs as — `{ isSystem: true, tenantId }` for a job that declares an [`organization`](#the-organization-a-job-runs-as), else `{ isSystem: true }`, marked as the app's automation ([what a job may not write](#what-a-job-may-not-write)). `ql` is the raw engine, so pass this object as each call's `context`: a call with no `context` names no caller, and is refused where the security plugin is installed |
 | `trigger` | why this run started — `schedule` or `manual`; absent under a job service that sends none |
 | `runId` | the job service's run-history id for this attempt (a `sys_job_run` id under the database job adapter); absent under a job service that keeps no run history |
 
 ```typescript
 import type { JobHandlerContext } from '@objectstack/runtime';
 
-export async function sweepProjectHealth({ ql, jobId, logger }: JobHandlerContext) {
-  const stale = await ql.find('project', { where: { status: 'active' } });
-  for (const p of stale) await ql.update('project', { id: p.id, health: 'green' });
+export async function sweepProjectHealth({ ql, jobId, logger, executionContext }: JobHandlerContext) {
+  const stale = await ql.find('project', { where: { status: 'active' }, context: executionContext });
+  for (const p of stale) await ql.update('project', { id: p.id, health: 'green' }, { context: executionContext });
   logger.info('sweep complete', { job: jobId, scanned: stale.length });
 }
 ```
@@ -620,7 +1160,19 @@ from like any other:
   `completed_at`, `duration_ms`, `attempt` (`1` for the first run, higher for
   retries and replays), `trigger` (`schedule` | `manual` | `replay`), and `error`.
 - **`sys_job`** — the per-job summary an operator reads first: `last_run_at`,
-  `last_status`, `last_error`, `run_count`, `failure_count`.
+  `last_status`, `last_error`, `run_count`, `failure_count`, and
+  `failures_in_a_row` with `failing_since` (see
+  [When a job keeps failing](#when-a-job-keeps-failing)).
+
+An administrator opens the runs under **Setup → Audit & Data → Job Runs**.
+There and on the Background Jobs page, a job reads by the `label` it declares, or by its `name`
+when it declares none, and a job that a flow schedules reads by the label of the flow. The rows
+still store the name a job is scheduled under, and filters take that name. To give the label in
+another language, add the message `jobName_` followed by the stored name to the app's translations:
+
+```ts
+messages: { jobName_nightly_health_sweep: '每晚检查项目健康度' },
+```
 
 `status` and `last_status` are enforced select vocabularies — `running`,
 `success`, `failed`, `timeout`, `degraded`.
@@ -632,6 +1184,81 @@ operator note; gate on `status === 'degraded'` before treating it as a failure.
 
 Per-attempt rows can be switched off in the adapter's options, in which case
 `sys_job_run` stays empty while the `sys_job` summary counters keep updating.
+
+## When a job keeps failing
+
+After a job has failed three times in a row, the platform tells the
+administrators of the installation: an in-app message, and an email where email
+is set up. The message names the job, how often it failed, since when, and links
+to its runs. Nothing has to be declared on the job.
+
+- **One message, not one per run.** The next message about the same job comes
+  only after the job has succeeded and failed again as many times. When a job
+  works again, no message says so.
+- **What counts.** A whole run counts once, after its last retry
+  (`failure_count` counts every attempt). A run stopped by its `timeoutMs`
+  counts as failed. A `degraded` run and a run ended by a server shutdown
+  neither count nor start the count again.
+- **At most one message an hour**, on any number of servers. It lists every job
+  that is over the number and not told yet. A job that gets there later is in the
+  next message, which its own next failing run after that hour sends.
+- **Who gets it.** Every person who holds `admin_full_access` in the Default
+  Organization, and the addresses of `OS_PLATFORM_OWNER_EMAIL`. In an
+  installation that keeps its organizations apart, only those addresses, in the
+  organization that `OS_PLATFORM_OWNER_ORGANIZATION` names; without it, the
+  server's log. An administrator can mute the topic in their notification
+  preferences.
+
+**Setup → Audit & Data → Failing Jobs** switches the message off, or changes the
+number of failures.
+
+Two cases it does not see. A server that is killed in the middle of a run leaves
+that run at `running`, so it does not count as a failure. And the in-memory
+adapters (`interval`, `cron`) keep no `sys_job` rows, so they send nothing.
+
+## Running a failed job again
+
+A job run that is `failed`, `timeout` or `degraded` has a **Run Again** button
+under **Setup → Audit & Data → Job Runs**, on its page and in its row's menu.
+A job (`sys_job`) whose last run ended so has the same button. It is for people who
+hold `manage_platform_settings`; the message about a job that keeps failing
+leads there.
+
+- **The job runs as of now**, not for the day of the failed run. A failure of an
+  earlier day is not made up for.
+- **What is repeated.** A [flow that goes through records by
+  date](/docs/automation/flows#time-relative-flow-declarative-date-sweep) leaves out the records it
+  has already done. A flow with a `schedule`, and any other job, starts from the
+  beginning, so it may repeat what it did before it failed. A flow whose current
+  period is on record as done is not run again.
+- **Only the newest failure.** The job's last run must have failed, and the
+  button works on its newest run only. After a success there is nothing to run
+  again.
+- **Never beside a scheduled run or another press.** The press takes the same
+  lock as the job's timer and keeps it until the run ends. While a scheduled run
+  or a pressed one is going, on this server or on another, a press starts
+  nothing, and a tick of the schedule that comes during a pressed run is skipped.
+  As for scheduled runs, several servers are kept apart only by a [shared cluster
+  driver](#running-on-more-than-one-node). A run that code started with
+  `trigger()` or `replay()` takes no lock: a press beside it starts a second run.
+- **The answer comes at once**, with the new run; its result is on that run, with
+  `trigger` `replay`. The audit log says who pressed and for which job, also when
+  nothing was started.
+
+Some cases stay with a developer. A record whose earlier run left no result on
+record is not repeated by the button: the note on the run names it, and
+`replay(name, undefined, { force: true })` runs it. A run that a crash left at
+`running` offers no button. A handler that went over its `timeoutMs` may still be
+working when the job is run again.
+
+Behind the button is `POST /api/v1/jobs/run-again` with `{ "run": "<run id>" }`
+or `{ "job": "<job name>" }`, for a signed-in session only: an API key or an
+agent is refused with 403. It answers 202 with the run's id. A press that starts
+nothing is refused with 404, 409 or 503 and a `reason` in `error.details`; 501
+means that the job service cannot do it. The in-memory adapters (`interval`,
+`cron`) cannot. In code, use the job service's `runAgain()`, which has the same
+rules, or `replay()`, which has none of the checks on the last run and takes no
+lock.
 
 ## Related
 

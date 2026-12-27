@@ -87,6 +87,7 @@ import { logError } from './log.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { apiAccessDenialFromEnable, readDeclaredQueryNumber, wiredEngineOrLoud, zodIssuesToFields, type RestServer } from './rest-server.js';
+import { answerNotReady } from './not-ready-route-answer.js';
 
 /**
  * The `RestServer` members {@link registerRecycleBinEndpoints} reads — every
@@ -221,6 +222,7 @@ function restoreReceipt(report: any): Record<string, unknown> {
  *  - anything else is a server fault, its text withheld.
  */
 function answerThrown(res: any, error: any, fault: string): void {
+    if (answerNotReady(res, error)) return;
     if (isAuthzStoreUnavailableError(error)) {
         const mapped = mapDataError(error);
         logUnexpectedRouteError(error, mapped);

@@ -4,7 +4,7 @@
  * [ADR-0153 D4] The sync-in provenance columns on a `managedBy: 'synced'`
  * object, as the registry and the engine hold them:
  *
- *  - `applySystemFields` injects the five `_sync_` columns the spec's plan
+ *  - `applySystemFields` injects the six `_sync_` columns the spec's plan
  *    names, and the (`organization_id`, `_sync_source`, `_sync_external_id`)
  *    index after the tenant index; its write-side inverse takes the index off
  *    again so a served document round-trips;
@@ -113,7 +113,7 @@ function makeStubDriver() {
 }
 
 describe('[ADR-0153 D4] applySystemFields — the provenance columns and their index on a synced object', () => {
-  it('injects the five _sync_ columns, each the platform definition', () => {
+  it('injects the six _sync_ columns, each the platform definition', () => {
     const out: any = applySystemFields(SYNCED as any, { multiTenant: false });
     for (const name of SYNC_PROVENANCE_COLUMNS) {
       expect(out.fields[name]).toEqual(SYNC_PROVENANCE_FIELD_DEFS[name]);

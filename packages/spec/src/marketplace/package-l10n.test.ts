@@ -88,6 +88,70 @@ describe('resolvePackageL10nField', () => {
   });
 });
 
+/** A listing with one named entry per locale, in the given key order. */
+const listing = (...codes: string[]) => ({
+  display_name: 'base',
+  translations: Object.fromEntries(codes.map((code) => [code, { displayName: code }])),
+});
+
+/** [reader, listing keys in order, the entry the reader gets] */
+const LOCALE_CASES: ReadonlyArray<[string, string[], string]> = [
+  // Both scripts, both key orders: the reader's own script, never the first key.
+  ...(['zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant-TW', 'zh-Hant-US', 'zh-tw'] as const).flatMap(
+    (reader): Array<[string, string[], string]> => [
+      [reader, ['en', 'zh-Hans', 'zh-Hant'], 'zh-Hant'],
+      [reader, ['en', 'zh-Hant', 'zh-Hans'], 'zh-Hant'],
+    ],
+  ),
+  ...(['zh-CN', 'zh-SG', 'zh', 'zh-Hans-CN'] as const).flatMap(
+    (reader): Array<[string, string[], string]> => [
+      [reader, ['en', 'zh-Hans', 'zh-Hant'], 'zh-Hans'],
+      [reader, ['en', 'zh-Hant', 'zh-Hans'], 'zh-Hans'],
+    ],
+  ),
+  // Region-tagged keys, read by the table tags the console reports.
+  ['zh-Hant', ['zh-CN', 'zh-TW'], 'zh-TW'],
+  ['zh-HK', ['zh-CN', 'zh-TW'], 'zh-TW'],
+  ['zh-Hans', ['zh-TW', 'zh-CN'], 'zh-CN'],
+  // A bare `zh` entry is Simplified: it does not come before a Traditional one.
+  ['zh-TW', ['zh', 'zh-Hant'], 'zh-Hant'],
+  ['zh-SG', ['zh-CN', 'zh'], 'zh'],
+  // One Chinese entry only: it still answers every Chinese reader.
+  ['zh-TW', ['en', 'zh-Hans'], 'zh-Hans'],
+  ['zh-CN', ['en', 'zh-Hant'], 'zh-Hant'],
+  ['zh', ['en', 'zh-Hant'], 'zh-Hant'],
+  // Other languages: exact, bare language, key order, fallback, as before.
+  ['pt-PT', ['en', 'pt-BR'], 'pt-BR'],
+  ['pt-PT', ['pt-BR', 'pt'], 'pt'],
+  ['pt', ['pt-PT', 'pt-BR'], 'pt-PT'],
+  ['pt-BR', ['pt-PT', 'pt'], 'pt'],
+  ['en-GB', ['en-US', 'en'], 'en'],
+  ['es-MX', ['en', 'es-AR', 'es-ES'], 'es-AR'],
+  ['nl', ['en', 'nl-NL', 'nl-BE'], 'nl-NL'],
+  ['ko', ['en', 'zh-Hans'], 'en'],
+];
+
+describe('the listing entry a reader gets', () => {
+  it.each(LOCALE_CASES)('%s of %j reads %s', (locale, keys, expected) => {
+    expect(resolvePackageL10nField(listing(...keys), 'displayName', { locale })).toBe(expected);
+  });
+
+  it('an entry without the asked field falls through to the next one of the chain', () => {
+    const row = {
+      translations: {
+        en: { displayName: 'CRM', tagline: 'Deals', readme: '# CRM' },
+        'zh-Hans': { displayName: '客户管理', tagline: '商机' },
+        'zh-Hant': { displayName: '客戶管理' },
+      },
+    };
+    expect(resolvePackageL10n(row, { locale: 'zh-TW' })).toMatchObject({
+      displayName: '客戶管理', // zh-Hant
+      tagline: '商机', // zh-Hans, before English
+      readme: '# CRM', // no Chinese entry carries one
+    });
+  });
+});
+
 describe('resolvePackageL10n', () => {
   it('resolves every translatable field', () => {
     const result = resolvePackageL10n({
@@ -123,6 +187,31 @@ describe('resolveScreenshotCaptions', () => {
       '1': '收件箱',   // zh fills in
       '2': 'Settings', // en fallback fills in
     });
+  });
+
+  it.each([
+    [['en', 'zh-Hans', 'zh-Hant']],
+    [['zh-Hant', 'zh-Hans', 'en']],
+  ])('merges over the same chain as the other fields, key order %j', (keys) => {
+    const captions: Record<string, Record<string, string>> = {
+      en: { '0': 'Dashboard', '1': 'Inbox', '2': 'Settings' },
+      'zh-Hans': { '0': '仪表盘', '1': '收件箱' },
+      'zh-Hant': { '0': '儀表板' },
+    };
+    const row = { translations: Object.fromEntries(keys.map((k) => [k, { screenshotCaptions: captions[k] }])) };
+    expect(resolveScreenshotCaptions(row, { locale: 'zh-TW' }))
+      .toEqual({ '0': '儀表板', '1': '收件箱', '2': 'Settings' });
+    expect(resolveScreenshotCaptions(row, { locale: 'zh-CN' }))
+      .toEqual({ '0': '仪表盘', '1': '收件箱', '2': 'Settings' });
+  });
+
+  it('the requested locale wins over its bare language when it is also the fallback', () => {
+    expect(resolveScreenshotCaptions({
+      translations: {
+        'en-US': { screenshotCaptions: { '0': 'Color' } },
+        en: { screenshotCaptions: { '0': 'Colour' } },
+      },
+    }, { locale: 'en-US', fallbackLocale: 'en-US' })).toEqual({ '0': 'Color' });
   });
 
   it('returns undefined when no translation has captions', () => {

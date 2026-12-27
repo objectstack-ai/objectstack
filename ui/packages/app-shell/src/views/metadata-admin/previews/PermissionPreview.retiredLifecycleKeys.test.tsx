@@ -33,7 +33,7 @@ import { PermissionPreview } from './PermissionPreview';
 afterEach(cleanup);
 
 /** Capability columns, in matrix order — the whole set, not a sample. */
-const LIVE_CAPS = ['C', 'R', 'U', 'D', 'E', 'T', 'V*', 'M*'];
+const LIVE_CAPS = ['C', 'R', 'U', 'D', 'DO', 'E', 'T', 'V*', 'M*'];
 
 function renderPreview(objects: Record<string, unknown>) {
   return render(

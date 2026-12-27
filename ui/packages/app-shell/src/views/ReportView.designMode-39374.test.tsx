@@ -248,6 +248,7 @@ describe('a report is designed in place inside the design mode (objectstack#3937
     fireEvent.click(await screen.findByTestId('report-edit-button'));
     fireEvent.click(await screen.findByTestId('stub-builder-edit'));
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     await waitFor(() => expect(screen.queryByTestId('report-builder')).toBeNull());
     expect(screen.getByTestId('report-preview')).toHaveAttribute('data-label', 'Revenue by Month');
     expect(client.value.save).not.toHaveBeenCalled();

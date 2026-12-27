@@ -12,9 +12,10 @@
  * such entry an id by its place before the first edit, so an edit never
  * addresses an entry by a place that a previous edit moved.
  *
- * A group is an entry of `type: 'group'` holding `children`. Groups are not
- * added, removed or renamed here (out of the card); entries move within a
- * group, between groups and to the menu's top level.
+ * A group is an entry of `type: 'group'` holding `children`. A group is added
+ * here to hold an entry ({@link moveToNewGroup}, objectstack#43573), and is
+ * not removed or renamed; entries move within a group, between groups and to
+ * the menu's top level.
  *
  * The edits read a level's ARRAY order as its shown order. The sidebar sorts
  * each level by `order` (objectstack#36591), so the editor is seeded with each
@@ -268,6 +269,25 @@ export function moveEntry(menu: Menu, id: string, parentId: string | null, index
   const without = removeEntry(menu, id);
   if (!siblingsAt(without, parentId)) return menu;
   return insertEntry(without, parentId, index, entry);
+}
+
+/**
+ * `menu` with a new top-level group `groupId`, named `label`, holding the
+ * entry `id` alone (objectstack#43573). The group takes the place of a
+ * top-level entry; for an entry in a group it follows the top-level group
+ * that holds it.
+ */
+export function moveToNewGroup(menu: Menu, id: string, groupId: string, label: string): Menu {
+  const place = placeOf(menu, id);
+  if (!place) return menu;
+  let top = place;
+  while (top.parentId !== null) {
+    const holder = placeOf(menu, top.parentId);
+    if (!holder) return menu;
+    top = holder;
+  }
+  const at = place.parentId === null ? top.index : top.index + 1;
+  return moveEntry(insertEntry(menu, null, at, { id: groupId, type: 'group', label, children: [] }), id, groupId, 0);
 }
 
 /** `menu` with `patch` merged into the entry `id`; a key patched to `undefined` is removed. */
@@ -723,7 +743,9 @@ export function withOwnBeforeForeignRuns(menu: Menu, served: Menu, foreign: (id:
  * writes `stored` with the edits replayed on it:
  *
  * - an entry `edited` no longer holds is removed;
- * - an entry `edited` adds is put in its group after the entry before it;
+ * - an entry `edited` adds is put in its group after the entry before it; an
+ *   added group is put in empty, and what it holds follows it there, a stored
+ *   entry with its stored keys (objectstack#43573);
  * - an entry moved (to another group, or out of the order its group's other
  *   entries kept, `staysInOrder`) is taken out and put back after the entry
  *   before it in `edited`, its stored keys kept;
@@ -864,7 +886,8 @@ export function rebaseMenuEdits(
     let entry: MenuEntry;
     if (taken.has(id)) entry = taken.get(id)!;
     else if (!s.has(id)) {
-      entry = keyOf.alias(storedIds.has(id) ? { ...now.entry, id: freshId() } : now.entry, id);
+      const added = isGroup(now.entry) ? { ...now.entry, children: [] } : now.entry;
+      entry = keyOf.alias(storedIds.has(id) ? { ...added, id: freshId() } : added, id);
       if (entry.id !== id) writtenAs?.set(id, String(entry.id));
     }
     else continue;

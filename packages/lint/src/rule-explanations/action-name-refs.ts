@@ -14,7 +14,8 @@ export const ACTION_NAME_UNDEFINED_EXPLANATION: RuleExplanation = {
       '`bulkActionDefs` entry with `execution: \'aggregate\'` (on a view\'s default `list`, each ' +
       '`listViews` entry, and an object\'s own `listViews`); a `record:quick_actions` component\'s ' +
       '`actionNames`; a `record:alert` call-to-action (`action.actionName`); a `page:header`\'s ' +
-      '`actions`; a `record:related_list`\'s `actions`; an `action` nav entry\'s ' +
+      '`actions`; a `record:related_list`\'s `actions`; the `action` of a `row-table` `rowActions` ' +
+      'entry with `type: \'object_action\'`; an `action` nav entry\'s ' +
       '`actionDef.actionName`; and an `object` nav entry\'s deep-link `runAction`.',
     'A name resolves when any action in the stack carries it: a `stack.actions` entry or an entry ' +
       'of any object\'s `actions`. The runtime ships no built-in action names (`list` and ' +
@@ -39,8 +40,20 @@ export const ACTION_NAME_UNDEFINED_EXPLANATION: RuleExplanation = {
       'locations, or name one of the related object\'s own actions; ignore the error only if another ' +
       'installed package binds the action to that object. A related object this stack does not ' +
       'define is not judged: its actions live in another package.',
+    'A `row-table` row action of `type: \'object_action\'` resolves against the object it names in ' +
+      '`object`, in the same way: its own actions, or a `stack.actions` entry bound to it by ' +
+      '`objectName`, whatever their `locations`. A miss means no row offers the entry. On a ' +
+      'platform object the stack does not define, such as `sys_invitation`, the name resolves ' +
+      'against the actions the platform declares on it and those the stack binds to it; a miss is a ' +
+      'warning, because another installed package may bind an action to that object too. For any ' +
+      'other object this stack does not define, one the cloud runtime provides included, an ' +
+      'information line says the name was not checked: its actions live in a package this run ' +
+      'cannot see. That line fails no run, `--strict` ' +
+      'included. Saving a page over the metadata API checks this name too, against the objects the ' +
+      'server holds, and reports a miss as a warning: the action may be published in the same batch ' +
+      'as the page.',
     'Not judged elsewhere: whether a view\'s action belongs to the view\'s own object, and whether ' +
-      'it declares the location the surface filters on. Both are real but distinct questions, and ' +
-      'only the related list answers them itself.',
+      'it declares the location the surface filters on. Both are real but distinct questions: only ' +
+      'the related list answers both, and a `row-table` row action the first.',
   ],
 };

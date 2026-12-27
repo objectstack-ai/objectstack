@@ -290,6 +290,7 @@ export class ODataDriver implements IDataDriver {
   async find(object: string, query: DriverQuery = {}, _options?: DriverOptions): Promise<Row[]> {
     refuseReadableIds(query.where);
     refuseFixedReadLeaf(query.where);
+    refuseOptionOrder(object, query);
     const binding = await this.bind(object);
     const limit = typeof query.limit === 'number' ? query.limit : undefined;
     const offset = typeof query.offset === 'number' ? query.offset : undefined;
@@ -625,6 +626,30 @@ export class ODataDriver implements IDataDriver {
 function refuseReadableIds(where: unknown): void {
   const site = findMisplacedReadableIds(where, false);
   if (site) throw readableIdsDriverRefusal('driver-odata', site, 'an OData $filter has no form of the tenant-walled semi-join');
+}
+
+/** The query key the engine hands a sorted option field's declared codes on; `driver-sql` reads the same one. */
+const OPTION_ORDER_DIRECTIVE: unique symbol = Symbol.for('objectstack.driver.find.optionOrder');
+
+/**
+ * [#43735] A sort on a single-choice field follows the order its options are
+ * declared in (ruling 7986059903), and `$orderby` can only name a property. On
+ * an external datasource that never matters here: the engine's floor orders the
+ * rows itself and keeps the codes to itself. A datasource without the floor
+ * hands them to this driver, which refuses rather than answer the order of the
+ * stored codes.
+ */
+function refuseOptionOrder(object: string, query: DriverQuery): void {
+  const codes = (query as Record<symbol, unknown>)[OPTION_ORDER_DIRECTIVE] as ReadonlyMap<string, unknown> | undefined;
+  const field = query.orderBy?.find((key) => codes?.has(key.field))?.field;
+  if (field === undefined) return;
+  throw Object.assign(
+    refusal(
+      `a read of '${object}' sorts by '${field}', whose options have a declared order the service cannot sort by. `
+      + "Set the datasource's schemaMode to 'external', where the platform orders the rows, or sort by another field",
+    ),
+    { code: 'INVALID_SORT' },
+  );
 }
 
 /**

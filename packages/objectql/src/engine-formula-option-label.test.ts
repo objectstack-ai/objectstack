@@ -133,6 +133,26 @@ type Rec = Record<string, unknown>;
 const zhCN = { locale: 'zh-CN' } as never;
 const enUS = { locale: 'en-US' } as never;
 
+describe('[#43800] label() follows what the object\'s package declared', () => {
+  const nameRead = async (locale: string, declared: Record<string, string>) => {
+    const { engine } = await makeEngine(makeI18n({
+      getFallbackLocale: () => 'zh-CN',
+      getPackageSourceLocale: (id: string) => declared[id],
+    }));
+    const row = await engine.insert('ol_version', { version_no: 1, kind: 'clean' }, { context: { locale } } as never);
+    return (row as Record<string, unknown>).display_name;
+  };
+
+  it('no source language declared: a reader of a third language reads the authored option', async () => {
+    expect(await nameRead('ja', {})).toBe('v1 · Clean');
+    expect(await nameRead('zh-CN', {})).toBe('v1 · 清稿');
+  });
+
+  it('CONTROL: declared, the same reader walks to the deployment\'s fallback', async () => {
+    expect(await nameRead('ja', { test: 'en' })).toBe('v1 · 清稿');
+  });
+});
+
 describe('#26608 — label() reads the option label in the reader\'s locale', () => {
   let rig: Rig;
   beforeEach(async () => { rig = await makeEngine(); });
@@ -291,5 +311,36 @@ describe('label() over a multi-select reads each selected label, joined, in the 
     expect((await readIn(engine, empty.id, zhCN)).gaps_note).toBe('');
     const none = await engine.insert('ol_quote_line', { gaps: null }, { context: enUS }) as Rec;
     expect((await readIn(engine, none.id, enUS)).gaps_note).toBe('');
+  });
+});
+
+/**
+ * [#45687] The packaged object declares two options and its package translates
+ * both; an administrator renames one (a tenant overlay, ADR-0029 D9). The
+ * metadata route serves the renamed option as the customer wrote it, because
+ * the catalog translates the package's text, not theirs. So must `label()`.
+ */
+describe('[#45687] label() of an option the customer renamed', () => {
+  async function renamedEngine() {
+    const { engine } = await makeEngine();
+    const kind = { ...VERSION.fields.kind, options: [{ label: 'Signed off', value: 'clean' }, VERSION.fields.kind.options[1]] };
+    engine.registry.registerObject(
+      { ...VERSION, fields: { ...VERSION.fields, kind }, _provenance: 'org' } as never, 'test', undefined, 'overlay',
+    );
+    return engine;
+  }
+  const nameOf = async (engine: ObjectQL, kind: string, context: never) =>
+    ((await engine.insert('ol_version', { version_no: 2, kind }, { context } as never)) as Rec).display_name;
+
+  it('reads the customer\'s name, and an untouched option its translation', async () => {
+    const engine = await renamedEngine();
+    expect(await nameOf(engine, 'clean', zhCN)).toBe('v2 · Signed off');
+    expect(await nameOf(engine, 'redline', zhCN)).toBe('v2 · 修订稿');
+  });
+
+  it('CONTROL: a reader of the source language reads the labels as they stand', async () => {
+    const engine = await renamedEngine();
+    expect(await nameOf(engine, 'clean', enUS)).toBe('v2 · Signed off');
+    expect(await nameOf(engine, 'redline', enUS)).toBe('v2 · Redline');
   });
 });

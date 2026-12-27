@@ -126,9 +126,9 @@ characters you typed are what the reader sees.
 > **`dataSource` is not an expression root.** `SchemaRendererProvider`'s `dataSource` carries
 > the host's `DataSource` *adapter* — the object renderers call `find()` on. The renderer used
 > to publish that adapter under the name `data`; an adapter answers no `data.*` path, so the
-> root was constant for every conformant host, and objectui#9308 removed it. A `${data.…}`
+> root was constant for every conformant host, and it was removed. A `${data.…}`
 > expression now reads whatever *you* published under `data`, and nothing if you published
-> none. At the runtime layer the row is `record` (ADR-0089).
+> none. At the runtime layer the row is `record`.
 
 ### Accessing Data in Schemas
 
@@ -203,8 +203,8 @@ Schemas can be nested to create complex UIs:
 The chart's rows are written out on the node, and that is the spelling that plots. A
 `${…}` on node-level `data` is **not** one of the rows `SchemaRenderer` evaluates: the raw
 string reaches `ChartRenderer`, whose `Array.isArray(schema.data) ? schema.data : []` drops
-it, and the chart frame draws with nothing in it — no error, no warning. Since objectui#7113
-that node is also refused by name, `ChartSchema.data` being `z.array(z.record(…))`. `series`
+it, and the chart frame draws with nothing in it — no error, no warning.
+That node is also refused by name, `ChartSchema.data` being `z.array(z.record(…))`. `series`
 is required alongside it: `series[].name` picks the column to plot within each row, and
 `xAxisKey` names the category column. `chart` reads no `bind` either, so resolve the array in
 your own code and hand `SchemaRenderer` a schema whose rows are already on the node.
@@ -249,8 +249,8 @@ ObjectUI includes a powerful expression system for dynamic behavior:
 
 `record.status` rather than a bare `status`, because this example is about a row: `record` is
 the row a record surface is bound to, and it is the only spelling a row field has — the bare
-shorthand and the wrong-layer `data.status` were both retired on runtime record surfaces
-(objectui#5330 phase 2). A head name the host publishes itself stays bare; this one is not
+shorthand and the wrong-layer `data.status` were both retired on runtime record surfaces.
+A head name the host publishes itself stays bare; this one is not
 one of those.
 
 `card` here rather than `badge`, because an expression is evaluated only on a key the
@@ -421,6 +421,19 @@ The renderer includes built-in error boundaries:
   }}
 />
 ```
+
+### A type nothing registers
+
+A node whose `type` no component is registered for is replaced, and the rest of the page
+draws. What stands in its place depends on who reads it:
+
+| Where the page is drawn | What the node shows |
+| --- | --- |
+| A published page, in a production build | One sentence in the reader's language: this part of the page can't be shown. No type and no JSON, whoever is signed in |
+| A design or preview surface (inside `PreviewModeProvider`: the Studio page canvas and the page and dashboard previews) | The error panel: the type, the registered spelling when only the case differs, and the node's JSON |
+| A development build | The same error panel, with the hint about registering the component (`OBJUI-001`) |
+
+A plugin that registers the type but does not load is told the same way.
 
 ## Render is not a validation door
 

@@ -6,19 +6,17 @@
  * its addresses lands on the page that replaced it, and an old bookmark, a
  * test pin or a link an AI was handed keeps working.
  *
- *  - `?surface=permission:<name>` opens the set at its metadata address,
- *    `/studio/<package>/metadata/permission/<name>?package=<package>`, where
- *    the "All metadata" area draws the matrix full-screen;
+ *  - `?surface=permission:<name>` opens the set's page in the Access group,
+ *    `/studio/<package>/access-sets?set=<name>`;
  *  - `?surface=owd:overview` opens the organization-wide default sharing
  *    overview's own route, `/studio/<package>/owd` (decision 11: it sits in
  *    the menu's Access group);
  *  - anything else (no `?surface=`, or one naming another type) opens the
- *    package's list of permission sets.
+ *    package's list of permission sets there.
  *
  * Every other parameter is carried as it is (`?changes=review`, the
- * surface's own, is read on every Studio page). `?package=` is written for
- * the area's addresses, so the area does not redirect a second time
- * (`areaLocationRedirect`).
+ * surface's own, is read on every Studio page), but for `?package=`, which
+ * the path names.
  *
  * A set a read-only base's `.custom` pair adds (ADR-0146 D3) — every "New
  * similar" copy among them — was listed on the base's pillar and opened at the
@@ -30,7 +28,12 @@
  */
 
 import { DESIGNER_SURFACE_PARAM, parseSurfaceParam } from '../metadata-admin/nav-selection.js';
-import { studioMetadataAreaAddress, studioMetadataItemAddress, studioOwdOverviewPath } from './studioAddress.js';
+import {
+  STUDIO_ACCESS_SETS_SECTION,
+  STUDIO_ACCESS_SETS_TYPE,
+  studioAccessAreaAddress,
+} from './access/studioAccessAddress.js';
+import { studioOwdOverviewPath, studioPillarPath } from './studioAddress.js';
 
 /** The `?surface=` value the retired pillar opened its sharing overview on. */
 export const ACCESS_PILLAR_OWD_SURFACE = { type: 'owd', name: 'overview' } as const;
@@ -71,10 +74,8 @@ export function accessPillarRedirect(packageId: string, search: string, options:
   params.delete(DESIGNER_SURFACE_PARAM);
   if (surface?.type === ACCESS_PILLAR_OWD_SURFACE.type) return studioOwdOverviewPath(packageId, { query: params });
   if (surface?.type === 'permission' && surface.name) {
-    const holder = options.setHeldIn ?? packageId;
-    params.set('package', holder);
-    return studioMetadataItemAddress(holder, 'permission', surface.name, { query: params });
+    return studioAccessAreaAddress(options.setHeldIn ?? packageId, STUDIO_ACCESS_SETS_TYPE, surface.name, params);
   }
-  params.set('package', packageId);
-  return studioMetadataAreaAddress(packageId, 'permission', { query: params });
+  params.delete('package');
+  return studioPillarPath(packageId, STUDIO_ACCESS_SETS_SECTION, { query: params });
 }

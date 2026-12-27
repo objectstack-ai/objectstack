@@ -107,6 +107,25 @@
  * does not serve is exactly the "declared ≠ enforced" state this repo keeps
  * paying to remove. (#5040 design §1.3.)
  *
+ * ## The second source: the package registry
+ *
+ * The metadata service holds what the server booted with. The endpoints of a
+ * package installed on the running server are read from the package registry
+ * (`./package-endpoints.ts`, which judges them) into the SAME index, so there
+ * is still one judge of a route. The registry is in memory and counts its own
+ * changes: each match compares that counter with the one the index was built
+ * at, and only a move rebuilds. The metadata service's half is cached apart, so
+ * neither an unmatched request nor a package change reads a store.
+ *
+ * Between the two groups the name does not decide a contested route: a package
+ * the server booted with keeps it against an installed one, or an app could
+ * take over a route by choosing its endpoint's name. Inside each group the rule
+ * above stands. A disabled package's items are left out wherever they are held,
+ * so they claim nothing while it is disabled.
+ *
+ * Every finding is named once for as long as it holds, not once per rebuild:
+ * the counter moves for changes that touch no endpoint.
+ *
  * ## An outage is not a 404
  *
  * `undefined` means "no declaration owns this route". A store that cannot be
@@ -126,6 +145,13 @@ import {
 } from '@objectstack/spec/api';
 import type { ApiEndpointMatch } from '@objectstack/spec/contracts';
 import type { Logger } from '@objectstack/spec/contracts';
+import {
+  endpointSlot,
+  readPackageEndpoints,
+  type EndpointClaim,
+  type EndpointPackageRegistry,
+} from './package-endpoints.js';
+import { storedItemPackageId } from './package-slotted-store.js';
 import { peelStoredEnvelope, storedItemName } from './stored-envelope.js';
 
 /**
@@ -164,17 +190,28 @@ export interface EndpointMatcherDeps {
    * precisely what the contract forbids. See `MetadataManager.listForIndex`.
    */
   listApiItems(): Promise<unknown[]>;
+  /**
+   * The package registry of this kernel, or `undefined` when it has none. Asked
+   * on every match, because the engine may register after the metadata service.
+   */
+  packageRegistry?(): EndpointPackageRegistry | undefined;
   logger: Logger;
 }
 
 /**
- * Build the METHOD→path→endpoint index from raw stored items.
+ * Build the METHOD→path→endpoint index from raw stored items, and from the
+ * packages `registry` records when one is given.
  *
  * Exported for tests and for any future occupant of the `metadata` slot that
  * wants the same load-time discipline without inheriting `MetadataManager`.
  */
-export function buildEndpointIndex(items: readonly unknown[], logger: Logger): EndpointIndex {
-  const index = new Map<string, ApiEndpoint>();
+export function buildEndpointIndex(
+  items: readonly unknown[],
+  logger: Pick<Logger, 'error'>,
+  registry?: EndpointPackageRegistry,
+): EndpointIndex {
+  const claims = new Map<string, EndpointClaim>();
+  const held = new Set<string>();
 
   for (const item of items) {
     // [#5309] Envelope OFF before the body parse. A stored row carries the
@@ -183,6 +220,9 @@ export function buildEndpointIndex(items: readonly unknown[], logger: Logger): E
     // nothing else. See `stored-envelope.ts` for why this is the fix rather
     // than teaching the vocabulary two storage keys.
     const peeled = peelStoredEnvelope(item);
+    const packageId = storedItemPackageId(item);
+    held.add(endpointSlot(packageId, storedItemName(peeled)));
+    if (registry?.isPackageDisabled(packageId)) continue;
     const parsed = ApiEndpointSchema.safeParse(peeled.body);
     if (!parsed.success) {
       // LOUD skip (contract: "MUST skip (loudly) any stored item that fails to
@@ -218,48 +258,66 @@ export function buildEndpointIndex(items: readonly unknown[], logger: Logger): E
       continue;
     }
 
-    const key = endpointIndexKey(endpoint.method, endpoint.path);
-    const incumbent = index.get(key);
-
-    if (!incumbent) {
-      index.set(key, endpoint);
-      continue;
-    }
-
-    // Deterministic + loud: lexicographically-first `name` keeps the route.
-    // `<` (not `<=`) keeps the first-seen entry when names are equal, so the
-    // rule is total even in the degenerate case.
-    const challengerWins = endpoint.name < incumbent.name;
-    const winner = challengerWins ? endpoint : incumbent;
-    const loser = challengerWins ? incumbent : endpoint;
-    if (challengerWins) index.set(key, endpoint);
-
-    logger.error(
-      `[EndpointMatcher] duplicate endpoint claim on '${key}': api items '${incumbent.name}' and ` +
-        `'${endpoint.name}' both declare it. '${winner.name}' KEEPS the route and '${loser.name}' is ` +
-        `IGNORED — the rule is lexicographically-first \`name\` wins, chosen so every node and every ` +
-        `boot resolves it identically. Rename or repath '${loser.name}' to make it reachable.`,
-      undefined,
-      { key, winner: winner.name, ignored: loser.name },
-    );
+    claimRoute(claims, { endpoint, packageId, installed: false }, logger);
   }
 
-  return index;
+  if (registry) {
+    for (const claim of readPackageEndpoints(registry, held, logger)) claimRoute(claims, claim, logger);
+  }
+
+  return new Map([...claims].map(([key, claim]) => [key, claim.endpoint]));
+}
+
+/** Give `challenger` its route, or resolve it against the holder: see "Duplicate claims" in the module header. */
+function claimRoute(claims: Map<string, EndpointClaim>, challenger: EndpointClaim, logger: Pick<Logger, 'error'>): void {
+  const key = endpointIndexKey(challenger.endpoint.method, challenger.endpoint.path);
+  const incumbent = claims.get(key);
+  if (!incumbent) {
+    claims.set(key, challenger);
+    return;
+  }
+
+  // Deterministic + loud. Between the groups the booted package wins; inside
+  // one, the lexicographically-first `name`. `<` (not `<=`) keeps the
+  // first-seen entry when names are equal, so the rule is total even in the
+  // degenerate case.
+  const acrossGroups = challenger.installed !== incumbent.installed;
+  const challengerWins = acrossGroups
+    ? incumbent.installed
+    : challenger.endpoint.name < incumbent.endpoint.name;
+  const winner = challengerWins ? challenger : incumbent;
+  const loser = challengerWins ? incumbent : challenger;
+  if (challengerWins) claims.set(key, challenger);
+
+  const rule = acrossGroups
+    ? `the rule is that an installed package ('${loser.packageId}') never takes a route from what the server ` +
+      `booted with ('${winner.packageId ?? 'the server itself'}'), whatever the names`
+    : `the rule is lexicographically-first \`name\` wins, chosen so every node and every ` +
+      `boot resolves it identically`;
+  logger.error(
+    `[EndpointMatcher] duplicate endpoint claim on '${key}': api items '${incumbent.endpoint.name}' and ` +
+      `'${challenger.endpoint.name}' both declare it. '${winner.endpoint.name}' KEEPS the route and ` +
+      `'${loser.endpoint.name}' is IGNORED — ${rule}. Rename or repath '${loser.endpoint.name}' to make it reachable.`,
+    undefined,
+    { key, winner: winner.endpoint.name, ignored: loser.endpoint.name, winnerPackage: winner.packageId, ignoredPackage: loser.packageId },
+  );
 }
 
 /**
  * Lazy, invalidating endpoint index.
  *
  * Built on the first {@link match} call and rebuilt on the next call after any
- * {@link invalidate}. Endpoint counts are single- to triple-digit, so a whole
+ * {@link invalidate} or any change of the package registry. Endpoint counts are single- to triple-digit, so a whole
  * rebuild is cheaper than per-item bookkeeping and cannot drift from the store.
  */
 export class EndpointMatcher {
   private readonly deps: EndpointMatcherDeps;
-  /** Resolved index, or `undefined` while dirty. */
-  private index?: EndpointIndex;
-  /** In-flight build, so concurrent requests share one store read. */
-  private building?: Promise<EndpointIndex>;
+  /** Resolved index and the registry state it was built from, or `undefined` while dirty. */
+  private built?: { index: EndpointIndex; registry?: EndpointPackageRegistry; revision?: number };
+  /** The metadata service's half: read once per {@link invalidate}, shared by concurrent requests. */
+  private stored?: Promise<unknown[]>;
+  /** What the last build said, so a finding that still holds is not said again. */
+  private reported: ReadonlySet<string> = new Set();
 
   constructor(deps: EndpointMatcherDeps) {
     this.deps = deps;
@@ -267,8 +325,8 @@ export class EndpointMatcher {
 
   /** Mark the index stale; the next {@link match} rebuilds it. */
   invalidate(): void {
-    this.index = undefined;
-    this.building = undefined;
+    this.built = undefined;
+    this.stored = undefined;
   }
 
   /**
@@ -278,7 +336,7 @@ export class EndpointMatcher {
    * @throws whatever the store read threw — an outage is never a miss.
    */
   async match(query: { path: string; method: string }): Promise<ApiEndpointMatch | undefined> {
-    const index = await this.ensureIndex();
+    const index = this.currentIndex() ?? (await this.buildIndex());
     const endpoint = index.get(endpointIndexKey(query.method, query.path));
     if (!endpoint) return undefined;
     // `params` is always {} in 17.x — the frozen vocabulary defines no path
@@ -286,31 +344,44 @@ export class EndpointMatcher {
     return { endpoint, params: {} };
   }
 
-  private async ensureIndex(): Promise<EndpointIndex> {
-    if (this.index) return this.index;
-    if (this.building) return this.building;
+  /** The index, while neither half has moved since it was built. */
+  private currentIndex(): EndpointIndex | undefined {
+    if (!this.built) return undefined;
+    const registry = this.deps.packageRegistry?.();
+    return this.built.registry === registry && this.built.revision === registry?.revision ? this.built.index : undefined;
+  }
 
-    const build = (async () => {
-      // Deliberately NOT guarded: a store read failure propagates to the
-      // caller so an outage surfaces as an outage, never as a 404.
-      const items = await this.deps.listApiItems();
-      return buildEndpointIndex(items, this.deps.logger);
-    })();
-
-    this.building = build;
+  private async buildIndex(): Promise<EndpointIndex> {
+    const read = (this.stored ??= this.deps.listApiItems());
+    let items: unknown[];
     try {
-      const built = await build;
-      // Only publish the result if no invalidation raced us mid-build.
-      if (this.building === build) {
-        this.index = built;
-        this.building = undefined;
-      }
-      return built;
+      items = await read;
     } catch (error) {
-      // A failed build is never cached — the next request retries against a
-      // store that may have recovered.
-      if (this.building === build) this.building = undefined;
+      // Rethrown: a store read failure surfaces as an outage, never as a 404.
+      // And never cached: the next request retries against a store that may
+      // have recovered.
+      if (this.stored === read) this.stored = undefined;
       throw error;
     }
+
+    // Nothing below awaits, so an index is never built from half of a package
+    // change, and a request that is matching keeps the whole index it holds.
+    // A concurrent request may have built it while this one waited.
+    const current = this.currentIndex();
+    if (current) return current;
+
+    const registry = this.deps.packageRegistry?.();
+    const said = new Set<string>();
+    const logger: Pick<Logger, 'error'> = {
+      error: (message, error, meta) => {
+        said.add(message);
+        if (!this.reported.has(message)) this.deps.logger.error(message, error, meta);
+      },
+    };
+    const index = buildEndpointIndex(items, logger, registry);
+    this.reported = said;
+    // Only publish the result if no invalidation raced us mid-read.
+    if (this.stored === read) this.built = { index, registry, revision: registry?.revision };
+    return index;
   }
 }

@@ -17,16 +17,16 @@
  *
  *  - the bundle is every locale the `i18n` service holds, keyed by locale;
  *  - the options are the route's: the request's locale NEGOTIATED against
- *    those locales (`resolveBundleLocale`, the platform's one ladder), the
- *    deployment's declared fallback (`getFallbackLocale()`), and the language
- *    labels are authored in (`getSourceLocale()`, else `getDefaultLocale()`);
+ *    those locales (`resolveBundleLocale`, the platform's one ladder), then
+ *    what the package that owns the object declared (`itemTranslateOptions`,
+ *    objectstack#43800);
  *  - the translator is the spec's `translateObject`, handed the object's
  *    packaged declaration (`registry.getPackagedObjectBase`) so a renamed
  *    packaged object reads its rename, never the catalog's translation of its
  *    old label (ADR-0029 D9.2a).
  *
  * The same few lines of glue each server-side reader carries around that rule
- * (rest's `metaTranslateOptions`, objectql's `negotiatedMessageLocale`,
+ * (rest's `metaItemTranslateOptions`, objectql's `negotiatedMessageLocale`,
  * plugin-approvals' reader labels); none is reachable from this package without
  * a new export, so only the plumbing is repeated.
  *
@@ -35,7 +35,13 @@
  * label stands — the sentence the page showed before.
  */
 
-import { resolveBundleLocale, translateObject, type TranslationBundle } from '@objectstack/spec/system';
+import {
+  itemOwnerPackageId,
+  itemTranslateOptions,
+  resolveBundleLocale,
+  translateObject,
+  type TranslationBundle,
+} from '@objectstack/spec/system';
 
 /** An object's label in `locale`: the translated one, else `label` as authored. */
 export type CurrencyLockObjectLabel = (object: { name: string; label: string }, locale: string | undefined) => string;
@@ -47,11 +53,13 @@ interface I18nLike {
   getFallbackLocale?(): unknown;
   getSourceLocale?(): unknown;
   getDefaultLocale?(): unknown;
+  getPackageSourceLocale?(packageId: string): unknown;
 }
 
 /** The registry surface read here. */
 interface RegistryLike {
   getPackagedObjectBase?(name: string): unknown;
+  getObject?(name: string): unknown;
 }
 
 const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
@@ -68,22 +76,6 @@ function bundleOf(i18n: I18nLike): TranslationBundle | undefined {
     if (data && typeof data === 'object') bundle[code] = data;
   }
   return Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined;
-}
-
-/** The metadata route's translate options for `locale`, read off the service. */
-function optionsOf(i18n: I18nLike, bundle: TranslationBundle, locale: string) {
-  const fallback = typeof i18n.getFallbackLocale === 'function' ? i18n.getFallbackLocale() : undefined;
-  const source = typeof i18n.getSourceLocale === 'function' ? i18n.getSourceLocale() : undefined;
-  const def = nonEmpty(source)
-    ? source
-    : typeof i18n.getDefaultLocale === 'function'
-      ? i18n.getDefaultLocale()
-      : undefined;
-  return {
-    locale: resolveBundleLocale(bundle as Record<string, unknown>, locale) ?? locale,
-    ...(nonEmpty(fallback) ? { fallbackChain: [fallback] } : {}),
-    ...(nonEmpty(def) ? { defaultLocale: def } : {}),
-  };
 }
 
 /**
@@ -108,7 +100,11 @@ export function currencyLockObjectLabels(
           ? registry.getPackagedObjectBase(object.name)
           : undefined;
       const translated = translateObject({ name: object.name, label: object.label }, bundle, {
-        ...optionsOf(i18n, bundle, locale),
+        ...itemTranslateOptions(
+          i18n,
+          resolveBundleLocale(bundle as Record<string, unknown>, locale) ?? locale,
+          itemOwnerPackageId(base, registry?.getObject?.(object.name)),
+        ),
         ...(base && typeof base === 'object' ? { packagedBase: base } : {}),
       }).label;
       return nonEmpty(translated) ? translated : object.label;

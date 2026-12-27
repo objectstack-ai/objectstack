@@ -59,10 +59,17 @@ export const LIST_MEMO_PORTS: {
     },
     resolveAudienceSystemPermissions: { kinds: ['declines'], by: 'no counter; RestServer provides none, and a source that does declines' },
     resolveMessageTranslator: { kinds: ['not-read'], by: 'refusal text only' },
-    listMetaItems: { kinds: ['stamp'], by: 'the protocol readings (readServedAnswerStamp)' },
+    listMetaItems: {
+        kinds: ['stamp', 'declines'],
+        by: 'the protocol readings (readServedAnswerStamp); the flow list declines, because the automation engine\'s registrations beside its items have no counter',
+    },
     getObjectItem: { kinds: ['stamp'], by: 'the protocol readings (readServedAnswerStamp)' },
     serviceProbe: { kinds: ['witness'], by: 'no counter; each probed service name is asked again on a hit' },
     navPruneLogged: { kinds: ['not-read'], by: 'a log de-duplication set' },
+    navDatasetReads: {
+        kinds: ['key', 'stamp'],
+        by: 'the app gate\'s dataset arm: the caller (key), the protocol readings, and the security service with the engine write epoch (readings); a host\'s own analytics admission hook is asked about the caller, and whatever else it reads stands for the age cap at most',
+    },
     isItemOfDisabledPackage: { kinds: ['not-read'], by: 'read by the layered chain only, never by the list chain' },
     packagelessLayeredReadRefusal: { kinds: ['not-read'], by: 'read by the layered chain only, never by the list chain' },
     requestLocale: { kinds: ['key', 'stamp'], by: 'the Accept-Language header, ?locale= and the resolved locale (key); the i18n default locale under the i18n revision' },
@@ -81,11 +88,13 @@ export const LIST_MEMO_PORTS: {
 /**
  * Whether the list memo declines this request before any reading is taken:
  * an admitted `?preview=draft` (pending drafts are stored rows with no
- * counter this door reads), and the two `?include=` arms whose counts are
- * read from stored records (`position` grants, `permission` usage).
+ * counter this door reads), the `flow` list (its `registrations` are the
+ * automation service's live state, in the served body and in no reading, as
+ * `itemMemoDeclines` says of one flow), and the two `?include=` arms whose
+ * counts are read from stored records (`position` grants, `permission` usage).
  */
 export function listMemoDeclines(listType: string, query: unknown, previewDrafts: boolean): boolean {
-    if (previewDrafts) return true;
+    if (previewDrafts || listType === 'flow') return true;
     const include = (query as { include?: unknown } | null | undefined)?.include;
     if (listType === 'position' && include === 'grants') return true;
     if (listType === 'permission' && include === 'usage') return true;

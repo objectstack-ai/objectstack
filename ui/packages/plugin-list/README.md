@@ -30,7 +30,8 @@ The toolbar and cell renderers are tuned for low visual noise on dense tables:
   control saves what its own toolbar button saves; the panel stores nothing
   of its own. A view that sets `compactToolbar: false` gets one toolbar
   button per control instead (objectui#12423).
-- **Flat user-filter pills**: `userFilters` (dropdown mode) render as ghost
+- **Flat user-filter pills**: `userFilters` (dropdown mode, which a block
+  without an `element` takes too) render as ghost
   text + count. Active state is shown via `text-foreground font-medium`
   rather than a filled / bordered pill. A field with `showCount` lists each
   option's record count over the whole filtered set, as if the field itself
@@ -358,11 +359,19 @@ object the reader may read and the definition does not mark `hidden`, unticked.
 Ticking one calls `onAddedFieldsChange` with the whole new list of added names;
 the host keeps it as the reader's own and appends those fields to
 `schema.columns`, naming them in `addedFields`, so unticking an added column
-takes it off the list instead of hiding it. These are React props for the host
-app, not schema keys: list metadata cannot set them. Without
-`onAddedFieldsChange` the popover lists the view's columns alone. The console
-wires both on the object list page, where the added fields are part of the
-list's unsaved draft: Save keeps them in a view, Discard drops them.
+takes it off the list instead of hiding it.
+
+View settings → Add column also offers the fields of a record that a lookup
+points at. The callback then hands over a dotted name, the lookup and the
+related field: `account.industry`. It is not one of the object's own fields, so
+do not look it up among them. Append it to `schema.columns` and name it in
+`addedFields` like any other. The Hide Fields popover does not offer these
+fields.
+
+These are React props for the host app, not schema keys: list metadata cannot
+set them. Without `onAddedFieldsChange` the popover lists the view's columns
+alone. The console wires both on the object list page, where the added fields are
+part of the list's unsaved draft: Save keeps them in a view, Discard drops them.
 
 ```tsx
 import { ListView } from '@object-ui/plugin-list';
@@ -374,6 +383,71 @@ import { ListView } from '@object-ui/plugin-list';
   onAddedFieldsChange={(added) => console.log('Added:', added)}
 />
 ```
+
+When the related object no longer has such a field, a reader who holds
+`manage_metadata` sees the column with "(field no longer exists)" after its
+name, in its header and in the field lists, and can take it off. A reader the
+server says does not hold it is shown no such column: the server leaves a field
+they may not read out of the definition too, so the list cannot tell them which
+of the two it is. Where the server reports no capabilities, the column stays,
+empty and unmarked.
+
+A host with a field picker of its own draws those related fields with
+`useRelatedFieldGroups(groups, query, testId)`, the hook this list's picker uses:
+it holds which lookups are open and what a search finds, and gives the button
+that opens a lookup, the block under it and the heading over the search results.
+The host draws the rows. `useRelatedFieldChoices` of `@object-ui/plugin-grid`
+says which fields to offer.
+
+### Filtering by a field of a related record
+
+The filter panel offers the fields View settings → Add column offers for a
+lookup, by the same rule: one hop over a lookup that holds one record, and only
+fields the reader may read. It leaves out two kinds the server does not filter
+by: a formula field, and every field of an object whose `enable` closes its
+list. A formula field of the list's own object is left out as well; a condition
+already held on one keeps its chip and can be removed.
+
+The row the panel edits, and `onFilterChange` hands over, names the field by its
+path: `{ field: 'account.industry', operator: 'in', value: ['technology'] }`.
+The query sends the nested form the server reads,
+`['account', '=', { industry: { $in: ['technology'] } }]`; a dotted name on the
+wire is refused. A view's own filter is read in either spelling and shown in the
+same words.
+
+### A condition that compares two fields
+
+A condition's `value` can name another field of the record,
+`{ $field: 'on_order' }`. Its chip names both fields by their labels, "Left to
+deliver: Greater than On order", in the view's own filter and in the reader's.
+The panel shows the second field: the operator can change to another one that
+compares two fields, "Compare with a value" takes the second field out, and the
+condition can be removed. No control picks a second field.
+
+"Is not", "does not contain" and "is empty" leave out the records whose lookup
+is empty, so the panel says so and offers "Show only records with no Account" as
+a condition of its own. A condition whose related field was deleted, or is
+hidden from this reader, is marked and left out of the query, and the list says
+so. Both cases read the same. When the server refuses a condition because the
+related object is closed or its package is disabled, the list names the lookup
+whose condition to remove. When it refuses one on a field of the list's own
+object, a formula field in an old address or a stored view, the list names that
+field, also where a card or a block only shows it. If the list also sorts, groups
+or bounds its records by the field, it says that the query was refused. No
+refusal of a field the object has offers a retry: the same query would be
+refused again.
+
+A password or secret field is offered "Is empty" and "Is not empty" only: the
+server compares its value with nothing. A condition already held with another
+operator keeps its chip and can be removed.
+
+A column header's menu in the grid opens the panel on that column's field with
+"Filter by this column", a related column's included, exactly where the panel
+offers the field. It is there for the list's own columns too, and reads nothing
+until it is picked.
+
+`lowerRelatedConditions` in `@object-ui/core` is the function that turns the
+paths into the nested form, for a host that builds its own query from the rows.
 
 ### Host props: `page` and `onPageChange`
 
@@ -388,7 +462,7 @@ Only the paged grid reads it; the other views fetch one window and draw no
 pager. These are React props for the host app, not schema keys. Without `page`
 the list keeps its page itself and starts at 1, and `onPageChange` only reports
 the move. The console keeps the page in the address, so Back from a record
-opened as a full page, a reload and a copied link land on it.
+opened as a full page and a copied link land on it. A reload opens page 1.
 
 ```tsx
 import { useState } from 'react';
@@ -670,7 +744,8 @@ create route for an object whose `editMode` is `page`. With no such provider,
 for a viewer who may not create, or for a create the object greys, the button
 is not drawn, rather than drawn with no action. A host that passes `ListView`'s
 own `onAddRecord` prop keeps it; the console's object list passes its header
-New's create.
+New's create. `ListView` itself draws no Add button for a host that passes no
+`onAddRecord`.
 
 `sharing` does nothing on a page node yet: it draws a Share button with no
 action, because the spec declares none for it. It is not a published input.
@@ -826,6 +901,35 @@ the entry, since every `managedBy` bucket defaults it on. The setting hides the
 entry and is not a permission: who may export is the permission set's
 `allowExport`. It covers the download of the object's data only: a Gantt view's
 PNG and PDF export of the chart it draws is not gated by it.
+
+### Host prop: `exportGrantLink`
+
+A host that knows where the export right is given, and that this reader may give
+it, passes `exportGrantLink={{ href, onClick }}`. Where the view offers a format
+and only the caller's export grant is missing, the list then draws Export
+disabled, with the reason and that link. A host that draws the export itself
+reads the same link from `toolbarTrailing`'s `state.export.grantLink`, whose
+`formats` is then empty. It never appears for an object or view that switched
+export off, or for an object whose API serves no list. This is a React prop, not
+a schema key; without it such a reader gets no Export entry. The console passes
+Setup's permission sets to a user who may edit them.
+
+### Host prop: `fieldCreation`
+
+A host whose reader may create a field of the listed object passes `fieldCreation`:
+`label` and `note` for the fixed row that ends "Add column", `onStart()` asked when it
+is pressed (`false` keeps the reader where they are), and `renderForm({ close })`, the
+host's form, drawn in place of the column list. `atTableEnd` also draws a "+" after the
+table's last column, which opens the same list, and `columnMarks` is what a column's
+header carries after its label, by field name; such a column is also tinted. This is a React prop, not a schema key;
+without it nothing is offered, and a phone's list never offers it.
+
+### Host prop: `fieldEditing`
+
+Beside it, `fieldEditing` ends the menu of a column's header with an entry that edits the
+column's field: `label` and `note` for the entry, `offers(field)` for the columns it is on,
+`onStart()` asked when it is pressed (`false` opens nothing), `closeLabel` for its close button, and `renderForm({ field, close })`,
+the host's form, opened under the header. A phone's list never offers it.
 
 ## Sorting (and why relational columns are not offered)
 

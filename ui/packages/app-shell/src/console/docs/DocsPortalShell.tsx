@@ -38,8 +38,7 @@
  * @module
  */
 
-import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import type { ConnectionState } from '@object-ui/data-objectstack';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AppShell } from '@object-ui/layout';
 import { useAuth } from '@object-ui/auth';
@@ -61,6 +60,7 @@ import { ShellPageActionsScope, ShellSidebarExpandFallback } from '../../layout/
 import { primeConsoleSidebarOpen } from '../../layout/consoleSidebarRail.js';
 import { ChromeBannerHost } from '../../layout/chromeBannerHost.js';
 import { ConnectionBanner } from '../../layout/ConnectionBanner.js';
+import { useAdapterConnectionState } from '../../layout/useAdapterConnectionState.js';
 import { HomeCommandPalette, HomeLayout } from '../home/HomeLayout.js';
 
 /** Home's `app`, `data` and `features`: none (module constants, as Home's). */
@@ -70,24 +70,6 @@ export interface DocsPortalShellProps {
   children: React.ReactNode;
   /** Signed-in user id, for the AI drawer (as `HomeLayout` takes it). */
   userId?: string;
-}
-
-/**
- * The data adapter's connection state, as `AppContent` reads it for an app's
- * layout: its current answer, then each change it reports. `undefined` with no
- * adapter, or one that reports none.
- */
-function useAdapterConnectionState(dataSource: unknown): ConnectionState | undefined {
-  const adapter = dataSource as {
-    getConnectionState?: () => ConnectionState;
-    onConnectionStateChange?: (listener: (event: { state: ConnectionState }) => void) => () => void;
-  } | null;
-  const subscribe = useCallback(
-    (onChange: () => void) => adapter?.onConnectionStateChange?.(() => onChange()) ?? (() => {}),
-    [adapter],
-  );
-  const read = useCallback(() => adapter?.getConnectionState?.(), [adapter]);
-  return useSyncExternalStore(subscribe, read, read);
 }
 
 /** Inside the sidebar provider: the window's width decides the sidebar's start state, as in an app. */

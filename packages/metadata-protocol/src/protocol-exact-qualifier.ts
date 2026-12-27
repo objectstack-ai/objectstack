@@ -61,6 +61,7 @@ import {
     disabledHoldersOnlyRefusal,
     ENVIRONMENT_READ_REFUSAL,
     holdsOnlyThroughStoredRow,
+    shipsInCode,
     withEveryEnabledHolderNamed,
     type EnvironmentReadOutcome,
 } from './protocol-enabled-holders.js';
@@ -533,6 +534,9 @@ export function exactQualifierItem(
  * the strict draft read, `previewDrafts`, the layered read and its `draft`
  * layer. Only the five overlay types' package-less rows are a holder's
  * customization, judged by {@link packageLessRowOwners} (D4).
+ *
+ * A package-less action row is judged by its name alone too: on another object
+ * it is the environment's own item, which is not the holder's either.
  */
 export function declinesPackageLessRowAt(
     host: Pick<ProtocolHost, 'declinesStoredRow'>,
@@ -540,7 +544,9 @@ export function declinesPackageLessRowAt(
     name: string,
     row?: ServedOverrideRow,
 ): boolean {
-    return isPackageScopedType(type) && type !== 'flow' && host.declinesStoredRow(type, name, row);
+    return isPackageScopedType(type) && type !== 'flow'
+        && (host.declinesStoredRow(type, name, row)
+            || (type === 'action' && isPackageLessRow(row) && host.declinesStoredRow(type, name)));
 }
 
 /** Is `row` a stored row bound to no package (its `package_id` column empty)? */
@@ -700,6 +706,15 @@ export function judgesPackageLessRows(registry: { readsByPackage?(type: string):
  * spelling (the `auth.*` mails) resolves environment-wide, so its
  * package-less row stays the environment's: an empty answer. ⛔ Never a pick
  * between two.
+ *
+ * [#43283, ADR-0146 D8 items 1 and 2] Of a name one or more of the holders
+ * SHIP in code, the shippers alone: the name's address is the package that
+ * ships it, the package-less row is its customization, and another package's
+ * own stored item of the name is no candidate there. The registry holds that
+ * item only when it was hydrated before the shipper registered, so counting
+ * it answered one read `200` or `409` by the order of registration. Two
+ * shippers, or two holders by stored rows with no shipper, are two owners as
+ * before.
  */
 export function packageLessRowOwners(
     registry: {
@@ -708,6 +723,8 @@ export function packageLessRowOwners(
             type: string, name: string, callerPackageId?: string | null,
             options?: { includeDisabledPackages?: boolean },
         ): readonly string[] | undefined;
+        /** Absent, no holder is known to ship the name, and every holder counts. */
+        getArtifactItem?(type: string, name: string, currentPackageId?: string): unknown;
     },
     type: string,
     name: string,
@@ -722,9 +739,11 @@ export function packageLessRowOwners(
     // A durable report (`os migrate stored-references`) asks every holder
     // (`includeDisabledPackages`), so its listing never moves with a
     // reversible disable.
-    return [...((options === undefined
+    const holders = [...((options === undefined
         ? registry.packageScopedHoldersOf(type, name)
         : registry.packageScopedHoldersOf(type, name, null, options)) ?? [])];
+    const shippers = holders.filter((holder) => shipsInCode(registry, type, name, holder));
+    return shippers.length > 0 ? shippers : holders;
 }
 
 /**

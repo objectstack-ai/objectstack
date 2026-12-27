@@ -4,7 +4,7 @@ import { useHorizontalOverflow, HOVER_SCROLLBAR_CLASSES } from './use-horizontal
 
 export interface HorizontalOverflowBoxProps extends React.HTMLAttributes<HTMLDivElement> {
   /**
-   * Where the shadow is drawn: `edge` (default) overlays the box's right edge;
+   * Where the shadow is drawn: `edge` (default) overlays the box's end edge;
    * `pinned` leaves it to the right-pinned cells inside, which carry
    * `PINNED_RIGHT_SEAM_SHADOW_CLASSES` (`./use-horizontal-overflow`).
    */
@@ -42,7 +42,7 @@ export const HorizontalOverflowBox = React.forwardRef<HTMLDivElement, Horizontal
           <div
             aria-hidden="true"
             data-testid="horizontal-overflow-shadow"
-            className="pointer-events-none absolute inset-y-0 right-0 z-30 w-6 bg-gradient-to-l from-foreground/10 to-transparent"
+            className="pointer-events-none absolute inset-y-0 end-0 z-30 w-6 bg-gradient-to-l from-foreground/10 to-transparent rtl:bg-gradient-to-r"
           />
         )}
       </div>

@@ -68,9 +68,8 @@ const SERVED = [
 ];
 
 // The menu asks the package list whether the package has a pair (objectstack#43260); this deployment lists none.
-vi.mock('./packages-io', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./packages-io')>()),
-  fetchListedPackageIds: async () => new Set<string>(),
+vi.mock('./packageSummaryRead', () => ({
+  fetchListedPackageSummaries: async () => new Map(),
 }));
 
 vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
@@ -710,6 +709,22 @@ describe('drawn as the app\'s menu (objectstack#37452)', () => {
     setWidth(1280);
     renderAt(`/studio/${PKG}/data`);
     expect(groupLabel('studio-menu-group-data')).not.toHaveClass('min-h-[44px]');
+  });
+
+  it('in the phone drawer every row is a 44 px tap target too, 概览, 「高级」 and All types included; CONTROL: docked none is (objectstack#44350)', async () => {
+    const keys = ['overview', 'type:object', 'type:flow', 'type:hook', 'allTypes'];
+    setWidth(390);
+    renderAt(`/studio/${PKG}/data`);
+    fireEvent.click(toggle());
+    await screen.findByRole('dialog');
+    fireEvent.click(fold());
+    for (const key of keys) expect(entry(key), key).toHaveClass('min-h-[44px]');
+    expect(fold()).toHaveClass('min-h-[44px]');
+    cleanup();
+    setWidth(1280);
+    renderAt(`/studio/${PKG}/data`);
+    for (const key of keys) expect(entry(key), key).not.toHaveClass('min-h-[44px]');
+    expect(fold()).not.toHaveClass('min-h-[44px]');
   });
 
   it('an entry draws a bare line icon before its name, on the app menu\'s row', () => {

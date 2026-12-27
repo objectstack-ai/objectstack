@@ -756,6 +756,38 @@ export class ApprovalDisplay {
   }
 
   /**
+   * The labels of `fields` of `object`, joined for one sentence, for each of
+   * `recipients` who may read them there: the fields a notice to them may name.
+   * Someone who may read none, or whose answer cannot be had, is absent.
+   */
+  async fieldLabelsFor(
+    object: string, fields: readonly string[], recipients: readonly string[], organizationId: string | undefined,
+  ): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const labels = this.resolveFieldLabels(object);
+    const seam = this.fieldVisibilityAttachedSlot();
+    for (const recipient of recipients) {
+      try {
+        let answer: SnapshotFieldAnswer = UNNARROWED;
+        if (seam) {
+          const context = await this.recipientContext(recipient, organizationId);
+          if (!context) continue;
+          answer = (await this.servedFields([object], context)).get(object) ?? WITHHELD;
+        }
+        if (answer.kind === 'withheld') continue;
+        const readable = answer.kind === 'narrowed' ? answer.fields : fields;
+        const named = fields.filter((f) => readable.includes(f)).map((f) => labels[f] ?? f);
+        if (named.length) out.set(recipient, named.join(', '));
+      } catch (err: any) {
+        this.logger?.warn?.('[approvals] what a notification recipient may read could not be resolved — the notice names no field', {
+          object, recipient, error: err?.message ?? String(err),
+        });
+      }
+    }
+    return out;
+  }
+
+  /**
    * [#26181 ruling A′] The name each of `recipients` reads for the record
    * `about` names in a notification body, the `{{record}}` beside the object's
    * label: its display title (ADR-0079 `nameField`,

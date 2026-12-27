@@ -113,7 +113,7 @@ describe('console sign-in page — the temporary password is typed once (objects
     await user.click(screen.getByRole('button', { name: 'Change password & continue' }));
 
     await waitFor(() => expect(window.location.assign).toHaveBeenCalledWith(withConsoleBase('/')));
-    expect(client.changePassword).toHaveBeenCalledWith(TEMPORARY, CHOSEN, undefined);
+    expect(client.changePassword).toHaveBeenCalledWith(TEMPORARY, CHOSEN, { revokeOtherSessions: true });
     expect(client.signIn).toHaveBeenCalledTimes(1);
   });
 

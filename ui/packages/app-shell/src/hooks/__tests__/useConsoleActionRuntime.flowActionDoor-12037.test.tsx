@@ -25,6 +25,8 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+// Paid during collection, not inside a clocked case (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react';
 import React from 'react';
 
@@ -122,7 +124,7 @@ describe('objectui#12037 — a declared flow action is started through the actio
     expect(body).toEqual({ recordId: 'task-7', params: {} });
     expect(result).toEqual({ success: false, error: GATE_MESSAGE });
     // The runner's post-execution hook toasts the server's refusal.
-    expect((toast as any).error).toHaveBeenCalledWith(GATE_MESSAGE);
+    expect((toast as any).error).toHaveBeenCalledWith(GATE_MESSAGE, { duration: Infinity });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -212,6 +214,6 @@ describe('objectui#12037 — a flow start that names no declared action stays on
 
     expect(url).toBe('/api/v1/automation/nightly_sync/trigger');
     expect(result).toEqual({ success: false, error: ELEVATED_MESSAGE });
-    expect((toast as any).error).toHaveBeenCalledWith(ELEVATED_MESSAGE);
+    expect((toast as any).error).toHaveBeenCalledWith(ELEVATED_MESSAGE, { duration: Infinity });
   });
 });

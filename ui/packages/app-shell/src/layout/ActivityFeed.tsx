@@ -177,7 +177,7 @@ export function ActivityFeed({ activities = [], className }: ActivityFeedProps) 
               className="h-7 px-2"
               onClick={() => setShowFilters(!showFilters)}
             >
-              <Filter className="h-3.5 w-3.5 mr-1" />
+              <Filter className="h-3.5 w-3.5 me-1" />
               {t('layout.activityFeed.filter')}
             </Button>
           </SheetTitle>

@@ -143,6 +143,11 @@ describe('#37811 · 1 · the doors with no 501 fixture of their own', () => {
         for (const [locale, headers] of LANGS) {
             const d = dispatcherWith({ automation });
             expectLocalized501(await d.handleAutomation('/flow_a/runs', 'GET', undefined, ADMIN(headers), {}), locale, 'automation_runs_list_unsupported');
+            // [ADR-0093 D8.1] The run list for a member, on a service that cannot narrow its reads to their organizations.
+            const member = ADMIN(headers);
+            member.executionContext.accessible_org_ids = ['org_1'];
+            const listing = dispatcherWith({ automation: { ...automation, listRunsPage: vi.fn() } });
+            expectLocalized501(await listing.handleAutomation('/flow_a/runs', 'GET', undefined, member, {}), locale, 'automation_run_reads_within_unsupported');
             expectLocalized501(await d.handleAutomation('/flow_a/runs/run_1/resume', 'POST', {}, ADMIN(headers)), locale, 'automation_resume_unsupported');
             expectLocalized501(
                 await d.handleAutomation('/flow_a/clone', 'POST', { name: 'flow_b', label: 'Flow B' }, ADMIN(headers)),

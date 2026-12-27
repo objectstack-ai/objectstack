@@ -109,10 +109,13 @@ import { AUDIENCE_REQUIRED_PERMISSIONS_DESCRIPTION } from './audience-required-p
 import { navigationTargetRefusal } from './navigation-target';
 // The `columns` mix refusal, shared with the page and related-list declarations of the same key.
 import { listViewColumnsUnionError } from './list-columns-mix';
+import { LIST_VIEW_DEFAULT_PAGE_SIZE } from './list-view-default-page-size';
 import {
   VIEW_FILTER_OPERATORS,
   VIEW_FILTER_LIST_VALUE_OPERATORS,
   VIEW_FILTER_PAIR_VALUE_OPERATORS,
+  VIEW_FILTER_FIELD_COMPARISON_OPERATORS,
+  isViewFilterFieldReference,
   normalizeFilterOperator,
   type ViewFilterOperator,
 } from './view-filter-operators';
@@ -314,7 +317,9 @@ export {
   VIEW_FILTER_OPERATORS,
   VIEW_FILTER_LIST_VALUE_OPERATORS,
   VIEW_FILTER_PAIR_VALUE_OPERATORS,
+  VIEW_FILTER_FIELD_COMPARISON_OPERATORS,
   VIEW_FILTER_OPERATOR_ALIASES,
+  isViewFilterFieldReference,
   normalizeFilterOperator,
   type ViewFilterOperator,
 } from './view-filter-operators';
@@ -797,6 +802,98 @@ function checkViewFilterRuleValueShape(
   });
 }
 
+/** [#45477] What a `$field` that is no bare field name is told. */
+function viewFilterFieldReferenceNameIssue(input: unknown): string {
+  if (typeof input === 'string' && input.includes('.')) {
+    return `\`$field: "${input}"\` follows a relationship. A filter compares two fields of ONE record, and the query `
+      + 'engine reads no field through a relation here. Name a field of the view\'s own object that holds the value.';
+  }
+  return '`$field` names another field of the same record: write its name, e.g. `value: { $field: "on_order" }`.';
+}
+
+/**
+ * [#45477] A rule `value` that names ANOTHER FIELD of the same record, so the
+ * two are compared: `{ field: 'left_to_do_quantity', operator: 'greater_than',
+ * value: { $field: 'on_order_quantity' } }`.
+ *
+ * The query engine's own spelling (`FieldReferenceSchema`, `data/filter.zod.ts`)
+ * and narrower than it: `$field` only, never `addDays`, and a bare name, since
+ * the engine compiles columns of one table and refuses a dotted path on every
+ * read. Which fields may be compared is a question for the object's field map,
+ * so the build asks it (`filter-field-comparison-refused`, `@objectstack/lint`).
+ */
+export const ViewFilterFieldReferenceSchema = lazySchema(() => strictObject({
+  surface: 'this reference to another field',
+  history: 'This shape was closed from the day it was declared, so an unknown key here was never accepted.',
+  aliases: { field: '$field' },
+  guidance: {
+    addDays:
+      '`addDays` is not supported in a view filter: `value: { $field: "…" }` compares with the field as it is stored. '
+      + 'Store the shifted date in a field of its own and name that field.',
+  },
+}, {
+  // A pattern rather than a refinement, so the published JSON Schema carries it.
+  $field: z.string({ error: (issue) => viewFilterFieldReferenceNameIssue(issue.input) })
+    .regex(/^[^.]+$/, { error: (issue) => viewFilterFieldReferenceNameIssue(issue.input) })
+    .describe('The other field of the same record to compare with (a bare name, no dotted path)'),
+}).describe('Another field of the same record, compared instead of a value written in the rule'));
+
+export type ViewFilterFieldReference = z.input<typeof ViewFilterFieldReferenceSchema>;
+
+/**
+ * [#45477] What a rule's `value` answers when it tried to name another field
+ * and could not: the reference schema's own sentence (for any object, since no
+ * other branch takes one), or the one a list of fields gets. It sits on the `value` union because a union that fails says
+ * only "Invalid input" and buries the branch the author was writing for. Every
+ * other value keeps zod's answer.
+ */
+function viewFilterFieldReferenceIssue(input: unknown): string | undefined {
+  if (Array.isArray(input)) {
+    return input.some(isViewFilterFieldReference)
+      ? 'A list or a range holds values, never another field: no query compares a field with a list of fields. '
+        + 'Write one rule per field, e.g. `{ field: "left_to_do", operator: "greater_than", value: { $field: "on_order" } }`.'
+      : undefined;
+  }
+  if (typeof input !== 'object' || input === null) return undefined;
+  const verdict = ViewFilterFieldReferenceSchema.safeParse(input);
+  return verdict.success ? undefined : verdict.error.issues[0]?.message;
+}
+
+/**
+ * [#45477] Judge a rule whose `value` names another field: the operator must be
+ * one of {@link VIEW_FILTER_FIELD_COMPARISON_OPERATORS}, and the rule's own
+ * `field` a bare name too. Answers `true` when the value IS such a reference, so
+ * the two value checks below, which read a written value, are not asked.
+ */
+function checkViewFilterRuleFieldReference(
+  rule: { field?: unknown; operator?: unknown; value?: unknown },
+  ctx: z.RefinementCtx,
+): boolean {
+  if (!isViewFilterFieldReference(rule.value)) return false;
+  const operator = String(rule.operator);
+  const field = typeof rule.field === 'string' ? rule.field : '<field>';
+  if (!(VIEW_FILTER_FIELD_COMPARISON_OPERATORS as readonly string[]).includes(operator)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['value'],
+      message:
+        `Operator "${operator}" on field "${field}" cannot compare with another field (\`$field: "${rule.value.$field}"\`). `
+        + `Two fields are compared with "${VIEW_FILTER_FIELD_COMPARISON_OPERATORS.join('" / "')}". Use one of those, or `
+        + 'write the value itself.',
+    });
+  }
+  if (field.includes('.')) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['field'],
+      message:
+        `"${field}" follows a relationship, and \`value: { $field: "${rule.value.$field}" }\` compares two fields of ONE `
+        + 'record. Name a field of the view\'s own object on both sides.',
+    });
+  }
+  return true;
+}
+
 /**
  * [#19514] `icontains` takes the comparand `FILTER_TEXT_CASES` declares.
  *
@@ -969,8 +1066,13 @@ export const ViewFilterRuleSchema = lazySchema(() => strictObject({
    * The accepted SHAPE is coupled to `operator` by
    * {@link checkViewFilterRuleValueShape} (#6227, scalar arm #19514), and the
    * `icontains` COMPARAND by {@link checkViewFilterRuleTextComparand} (#19514).
+   * A value that names another field ({@link ViewFilterFieldReferenceSchema},
+   * #45477) is judged by {@link checkViewFilterRuleFieldReference} instead.
    */
-  value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.union([z.string(), z.number()]))])
+  value: z.union([
+    z.string(), z.number(), z.boolean(), z.null(), z.array(z.union([z.string(), z.number()])),
+    ViewFilterFieldReferenceSchema,
+  ], { error: (issue) => viewFilterFieldReferenceIssue(issue.input) })
     .optional().describe(
       'Filter value. The accepted SHAPE depends on the operator: `in` / `not_in` take an '
       + 'array (any length, including []), `between` takes exactly [min, max], every other '
@@ -979,13 +1081,18 @@ export const ViewFilterRuleSchema = lazySchema(() => strictObject({
       + 'One operator bounds the VALUE as well as the shape: `icontains` takes a NON-EMPTY '
       + 'STRING, the comparand the Filter Protocol conformance table declares for it — an '
       + 'empty comparand constrains nothing and a non-string one would answer a query nobody '
-      + 'wrote, and both are refused at the query path too.',
+      + 'wrote, and both are refused at the query path too. To compare the field with ANOTHER FIELD of the same '
+      + 'record instead of a value, write `{ $field: \'other_field\' }`: only on equals / not_equals / greater_than / '
+      + 'less_than / greater_than_or_equal / less_than_or_equal / before / after, and only between two fields of the '
+      + 'same kind (two numbers, two dates), never a formula. A record where either field is empty never matches '
+      + 'an ordering.',
     ),
 }).superRefine((rule, ctx) => {
   // ONE refinement calling two checks, rather than two chained `.superRefine`s:
   // zod runs every check in the chain even after one has added an issue, so a
   // chain would report an `icontains` array TWICE — once for its shape and once
   // for its comparand. The order is the order an author fixes them in.
+  if (checkViewFilterRuleFieldReference(rule, ctx)) return;
   checkViewFilterRuleValueShape(rule, ctx);
   checkViewFilterRuleTextComparand(rule, ctx);
 }).describe('View filter rule'));
@@ -1338,15 +1445,15 @@ export const SelectionConfigSchema = lazySchema(() => strictObject({
  * List View Pagination Configuration
  *
  * `pageSize` defaults to 50 — the platform's display page size, set by the
- * maintainer's ruling on objectui#9853 (「9853 默认页大小改为50」). This
- * declaration is the one place that number lives: a renderer reads the spec
- * default, it never keeps a page size of its own.
+ * maintainer's ruling on objectui#9853 (「9853 默认页大小改为50」). The
+ * number lives in one place, `LIST_VIEW_DEFAULT_PAGE_SIZE`: a renderer reads
+ * that spec default, it never keeps a page size of its own.
  */
 export const PaginationConfigSchema = lazySchema(() => strictObject({
   surface: 'this pagination configuration',
   history: VIEW_HISTORY,
 }, {
-  pageSize: z.number().int().positive().default(50).describe(
+  pageSize: z.number().int().positive().default(LIST_VIEW_DEFAULT_PAGE_SIZE).describe(
     'Number of records per page. On a view with no pager (kanban, gallery, timeline) it is the fetch '
     + 'ceiling, and the renderer owes two things: bound its fetch at this number, and, when the filtered '
     + 'set is larger than it, show a visible truncation signal saying what is on screen is not the whole set',
@@ -1762,7 +1869,7 @@ const VIEW_SHARING_TYPE_RETIRED =
   + 'described every view, so the key only ever drew a badge. Delete the key; `sharing.lockedBy` is unchanged. '
   + 'A view is visible to everyone who can read its object; personal named views are a user-owned record, '
   + 'not view metadata (ADR-0017). '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 // [#29037] The default the retired `sharing.type` emitted, captured as a
 // literal at retirement (`acceptRetiredDefaultResidue`, the #12840 rule for a
@@ -2068,7 +2175,7 @@ const ADD_RECORD_ENABLED_REQUIRED =
   + '`addRecord` block that omits it draws no Add button, so the '
   + 'block must say whether the entry point is on. Write `enabled: true` to show the Add button '
   + '(`position` places it: `top`, the default, `bottom` or `both`), or `enabled: false` to declare '
-  + 'it off. Run `os migrate meta --from 17` to list the mechanical edits for existing sources; '
+  + 'it off. Coming from 17.x, start from 17 instead of 18.0. Run `os migrate meta --from 18.0` to list the mechanical edits for existing sources; '
   + '`--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
@@ -2084,7 +2191,7 @@ const ADD_RECORD_MODE_RETIRED =
   '`addRecord.mode` was removed in @objectstack/spec 18.1.0 (ADR-0049 enforce-or-remove) — no '
   + 'renderer ever read it: the Add button always opens the create form, never an inline row or a '
   + 'mode of its own choosing. Delete the key; the create form opens the way the object list\'s New '
-  + 'opens it. Run `os migrate meta --from 17` to list the mechanical edits for existing sources; '
+  + 'opens it. Coming from 17.x, start from 17 instead of 18.0. Run `os migrate meta --from 18.0` to list the mechanical edits for existing sources; '
   + '`--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const ADD_RECORD_FORM_VIEW_RETIRED =
@@ -2092,7 +2199,7 @@ const ADD_RECORD_FORM_VIEW_RETIRED =
   + 'renderer ever read it: the Add button opens the object\'s create form, never a named form. '
   + 'Delete the key. The create form lays out by the object\'s `fieldGroups`; to leave a field out of '
   + 'it, set `showOnCreate: false` on that field. '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` '
+  + 'Coming from 17.x, start from 17 instead of 18.0. Run `os migrate meta --from 18.0` to list the mechanical edits for existing sources; `--write` '
   + 'applies the ones it can prove, and you apply the rest by hand.';
 
 /**
@@ -2430,8 +2537,16 @@ export const KanbanConfigSchema = lazySchema(() => strictObject({
    * objectstack#36370 — whether a card names each field beside its value.
    * Absent means `true`, the card as boards drew it before this key; `false`
    * leaves the values alone.
+   *
+   * `.meta({ default: true })` (objectstack#45858) is how a switch that is on
+   * while it is unset says so to a machine: the published JSON Schema carries
+   * `default: true`, and Studio draws the unset switch on by it. It is ⛔ not
+   * `.default(true)`: a parse would write the value into the view, and an unset
+   * key stays unset. The renderer still decides; a test beside each reader
+   * holds the value declared here equal to what it does without the key
+   * (`declaredSwitchDefaults-45858.test.tsx`).
    */
-  showFieldLabels: z.boolean().optional().describe(
+  showFieldLabels: z.boolean().optional().meta({ default: true }).describe(
     'Whether each card names its fields beside their values. Omit for true (names shown); false shows the values alone.',
   ),
   /**
@@ -2440,7 +2555,7 @@ export const KanbanConfigSchema = lazySchema(() => strictObject({
    * keeps the field's row with an empty value, so every card of the lane
    * lines up.
    */
-  hideEmptyFields: z.boolean().optional().describe(
+  hideEmptyFields: z.boolean().optional().meta({ default: true }).describe(
     'Whether a card leaves out a field that holds no value. Omit for true (left out); false keeps the field with an empty value.',
   ),
   /**
@@ -2676,8 +2791,8 @@ export const GanttQuickFilterSchema = lazySchema(() => strictObject({
   surface: 'this gantt quick filter',
   history: VIEW_HISTORY,
 }, {
-  field: z.string().describe('Record field / dot-path the dimension filters on'),
-  label: z.string().optional().describe('Trigger label (falls back to the field label)'),
+  field: z.string().describe('Record field / dot-path the dimension filters on').meta({ title: 'Field' }),
+  label: z.string().optional().describe('Trigger label (falls back to the field label)').meta({ title: 'Label' }),
   options: z.array(z.union([
     z.string(),
     strictObject({
@@ -2691,7 +2806,7 @@ export const GanttQuickFilterSchema = lazySchema(() => strictObject({
       value: z.union([z.string(), z.number()]),
       label: z.string().optional(),
     }),
-  ])).optional().describe('Explicit option override for fixed enums'),
+  ])).optional().describe('Explicit option override for fixed enums').meta({ title: 'Options' }),
 }));
 
 /**
@@ -2760,7 +2875,8 @@ export const GanttConfigSchema = lazySchema(() => strictObject({
     }, { field: z.string(), label: z.string().optional() }),
   ])).optional().describe('Fields to surface in the hover tooltip, in display order'),
   quickFilters: z.array(GanttQuickFilterSchema).optional().describe('Multi-select filter dropdowns rendered above the chart'),
-  autoZoomToFilter: z.boolean().optional().describe('When true (default), filtering zooms the range to the filtered tasks'),
+  // `.meta({ default: true })` here and below: on while unset, never written by a parse (see `showFieldLabels`).
+  autoZoomToFilter: z.boolean().optional().meta({ default: true }).describe('When true (default), filtering zooms the range to the filtered tasks'),
   // Timeline granularity. The member list is measured from the renderer
   // (objectui plugin-gantt GanttView.tsx: GanttViewMode / VIEW_MODES), not
   // invented here. No spec-side `.default()` on purpose: the renderer's
@@ -2779,7 +2895,7 @@ export const GanttConfigSchema = lazySchema(() => strictObject({
   objectField: z.string().optional().describe("Field carrying the row's OWN object API name, for mixed-object trees (a row set composing parent-object rows with child-object rows): the detail drawer and its full-page link follow each row's real object instead of the view's bound object. Empty or missing falls back to the bound object"),
   summaryExtent: z.enum(['children', 'self']).optional().describe("How a summary bar's span is computed. 'children' (renderer default) rolls the bar up from its children — min start, max end, duration-weighted progress — and ignores the record's own dates; 'self' renders the record's OWN start, end and progress and falls back to rollup only for records without dates (use it when the parent's schedule is authoritative, e.g. a shift plan whose work-order children are locked history)"),
   defaultCollapsedDepth: z.number().int().min(0).optional().describe('Auto-collapse tree nodes at or below this 0-indexed depth on first render (roots are depth 0): every node at that depth or deeper that has children starts folded; the user can still expand them. Omit to start fully expanded'),
-  dependencyTypes: z.boolean().optional().describe('Whether the backing store persists dependency link TYPES (fs, ss, ff, sf); renderer default true. Set false when dependencies are bare predecessor ids: the link menu hides the type switcher (a switch would be silently reverted on refetch) and drag-created links are always finish-to-start'),
+  dependencyTypes: z.boolean().optional().meta({ default: true }).describe('Whether the backing store persists dependency link TYPES (fs, ss, ff, sf); renderer default true. Set false when dependencies are bare predecessor ids: the link menu hides the type switcher (a switch would be silently reverted on refetch) and drag-created links are always finish-to-start'),
   timeZone: z.string().optional().describe("Business time zone, an IANA name such as 'Asia/Shanghai': the chart's calendar — shift bands, day columns, snapping, the today line, date labels — renders in this zone's wall time for every viewer. Omit it to use the zone the console displays datetimes in (the workspace's time zone); set it only when this chart must run on another zone's calendar. A datetime value is still written as the real instant, and a date value as the calendar day it was dropped on in this zone's calendar (YYYY-MM-DD). An invalid name falls back to the browser zone with a console warning"),
   exportFileName: z.string().optional().describe("Base name for exported PNG and PDF files (e.g. the view's display label — the host's view schema often reaches the renderer stripped of label); falls back to the object schema label, then the object API name. A timestamp suffix is always appended"),
   interactions: strictObject({
@@ -2787,10 +2903,10 @@ export const GanttConfigSchema = lazySchema(() => strictObject({
     history: VIEW_HISTORY,
     aliases: { drag: 'move', dependencies: 'link', links: 'link' },
   }, {
-    move: z.boolean().optional().describe('Bar and subtree dragging along the timeline (default true)'),
-    resize: z.boolean().optional().describe('Edge resize grips that change a duration (default true)'),
-    progress: z.boolean().optional().describe('The progress drag handle (default true)'),
-    link: z.boolean().optional().describe('Dependency UI — the drag-to-link dots and the create/delete menu entries (default true)'),
+    move: z.boolean().optional().meta({ default: true }).describe('Bar and subtree dragging along the timeline (default true)'),
+    resize: z.boolean().optional().meta({ default: true }).describe('Edge resize grips that change a duration (default true)'),
+    progress: z.boolean().optional().meta({ default: true }).describe('The progress drag handle (default true)'),
+    link: z.boolean().optional().meta({ default: true }).describe('Dependency UI — the drag-to-link dots and the create/delete menu entries (default true)'),
   }).optional().describe('Per-interaction switches, each defaulting to true: allow bar moves but pin durations (resize: false), or keep the dependency UI read-only (link: false). They only narrow what readOnly and row locks already allow'),
   timeSegments: strictObject({
     surface: 'this gantt time-segments block',
@@ -2803,13 +2919,13 @@ export const GanttConfigSchema = lazySchema(() => strictObject({
       history: VIEW_HISTORY,
       aliases: { name: 'label', title: 'label', from: 'start', to: 'end' },
     }, {
-      key: z.string().optional().describe("Stable band id (e.g. 'day', 'night'); the renderer defaults to band plus the index"),
-      label: z.string().describe('Display label for the band header (e.g. Day shift, Night shift)'),
-      start: z.string().describe("Band start, 'HH:mm' (24h)"),
-      end: z.string().describe("Band end, 'HH:mm'; when end is not after start the band crosses midnight"),
-      color: z.string().optional().describe('Accent color (any CSS color) for the column tint'),
+      key: z.string().optional().describe("Stable band id (e.g. 'day', 'night'); the renderer defaults to band plus the index").meta({ title: 'Key' }),
+      label: z.string().describe('Display label for the band header (e.g. Day shift, Night shift)').meta({ title: 'Label' }),
+      start: z.string().describe("Band start, 'HH:mm' (24h)").meta({ title: 'Start' }),
+      end: z.string().describe("Band end, 'HH:mm'; when end is not after start the band crosses midnight").meta({ title: 'End' }),
+      color: z.string().optional().describe('Accent color (any CSS color) for the column tint').meta({ title: 'Color' }),
     })).describe('Ordered bands covering the 24h shift-day, beginning at dayStart'),
-    showMidnight: z.boolean().optional().describe('Draw the dashed calendar-midnight (00:00) cue inside cross-midnight bands; renderer default true'),
+    showMidnight: z.boolean().optional().meta({ default: true }).describe('Draw the dashed calendar-midnight (00:00) cue inside cross-midnight bands; renderer default true'),
   }).optional().describe('Shift segmentation for the day-mode timeline: splits each shift-day (starting at dayStart) into the configured bands — a two-tier header (date over band), per-band tints and drag/resize snapping to band boundaries. No shift concept is hardcoded; bands are pure config. Off when omitted'),
 // Closed at #15469 (maintainer ruling A on the card, 2026-09-05): the
 // renderer-ahead `.passthrough()` window that used to end this block is shut —
@@ -2961,7 +3077,7 @@ const NAVIGATION_MODE_RETIRED_FIX =
   'Delete the value — an object\'s list opens a record one way for every reader: the record name '
   + 'opens the full page, and the icon beside it while the row is hovered opens the side panel; '
   + '`navigation.mode` itself is deprecated, so omit the key. '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const NAVIGATION_MODE_RETIRED = {
   modal:
@@ -3554,7 +3670,11 @@ const ListViewShapeSchema = lazySchema(() => strictObject({
     + 'baseline order; `hiddenFields` subtracts from it and `fieldOrder` orders what survives. '
     + '`hiddenFields` and `fieldOrder` cannot add a field omitted here. An empty list declares '
     + 'no projection, so neither of them applies: which columns show is then left to the '
-    + 'renderer (objectui\'s `ListView` grid derives the object\'s default columns).',
+    + 'renderer (objectui\'s `ListView` grid derives the object\'s default columns). '
+    + 'On a phone a table list draws each record as a card that follows the columns it shows, in '
+    + 'the same order: the first money column is the amount, the next three columns are the line '
+    + 'under the title, so order the columns to change the card. A list with no columns takes its '
+    + 'card from the object\'s `highlightFields`.',
   ),
   filter: z.array(ViewFilterElementSchema).optional().describe('Filter criteria (JSON Rules)'),
   /**
@@ -3647,9 +3767,9 @@ const ListViewShapeSchema = lazySchema(() => strictObject({
   userFilters: UserFiltersSchema.optional()
     .describe('End-user quick-filter bar: dropdown/toggle fields or tab presets. Omit to let the renderer derive filters from select/boolean fields'),
 
-  /** Grid Features */
-  resizable: z.boolean().optional().describe('Enable column resizing'),
-  compactToolbar: z.boolean().optional().describe('Collapse Group/Color/Density/Hide-fields into a single View settings popover. On by default: omitted or `true`, the renderer draws this compact toolbar; `false` draws the wide toolbar, one button per control. The compact toolbar draws no Refresh button, so `userActions.refresh` governs only the wide toolbar; pull-to-refresh is unaffected by either key.'),
+  /** Grid Features (`.meta({ default })`: see `KanbanConfigSchema.showFieldLabels`) */
+  resizable: z.boolean().optional().meta({ default: true }).describe('Enable column resizing'),
+  compactToolbar: z.boolean().optional().meta({ default: true }).describe('Collapse Group/Color/Density/Hide-fields into a single View settings popover. On by default: omitted or `true`, the renderer draws this compact toolbar; `false` draws the wide toolbar, one button per control. The compact toolbar draws no Refresh button, so `userActions.refresh` governs only the wide toolbar; pull-to-refresh is unaffected by either key.'),
 
   /** Selection */
   selection: SelectionConfigSchema.optional().describe('Row selection configuration'),
@@ -3878,7 +3998,7 @@ const ListViewShapeSchema = lazySchema(() => strictObject({
    * declares no `pagination` loads as it scrolls and then asks for no total
    * (objectstack#39270). Every other list still asks for it.
    */
-  showRecordCount: z.boolean().optional().describe(
+  showRecordCount: z.boolean().optional().meta({ default: true }).describe(
     'Show the record count (default true). `false` hides it. On an ungrouped grid view that declares no '
     + '`pagination` (it loads as it scrolls), `false` also stops the list asking for the total: no count query '
     + 'runs, so a large table opens at the speed of one window of rows. Everywhere else the list still asks for '
@@ -4185,7 +4305,7 @@ const FORM_SECTION_PANE_RETIRED =
   + 'in one pane of a `type: \'split\'` form, and `split` left the form view `type` in the same release, so '
   + 'no form view draws panes. Delete the key: a `tabbed` form gives each section its own tab, and a '
   + '`simple` form stacks them. '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const FormFieldBaseSchema = lazySchema(() => {
   const shape = {
@@ -5230,7 +5350,7 @@ function refineFormFieldFeaturesRoot(
 // retired member — the form lands on the `simple` default — and strips the
 // split-only keys beside it. Declared with `//` on purpose, as below.
 const FORM_VIEW_TYPE_RETIRED_FIX =
-  'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const FORM_VIEW_TYPE_RETIRED = {
   split:
@@ -6066,7 +6186,7 @@ export const ViewSchema = lazySchema(() => strictObject({
     // must be `crm_lead.<viewKey>`. Stated once in this module's header block.
     name: z.string().optional().describe('Item name — supplied by the metadata door; for an object-scoped container it is the object name.'),
     label: I18nLabelSchema.optional().describe('Human-readable label shown in metadata lists.'),
-    object: z.string().optional().describe('Object this container binds to — how a stack-level `views: [...]` entry says which object its views belong to; read by `getViewsByObject()` / `GET /meta/view?object=`.'),
+    object: z.string().optional().describe('Object this container binds to — how a stack-level `views: [...]` entry says which object its views belong to; read by `getViewsByObject()` / `GET /meta/view?object=`. Left out, the container binds to `list.data.object`, else its `name`, else the one object every `listViews` entry reads (`data.object`); with none of these the server registers none of its views.'),
     list: ObjectListViewSchema.optional(), // Default list view (views mode — dropdown userFilters allowed, no tabs; ADR-0047)
     // [ADR-0159 D7] RETIRED in protocol 19 — see {@link VIEW_FORM_RETIRED}.
     form: retiredKey(VIEW_FORM_RETIRED),
@@ -6177,7 +6297,7 @@ const VIEW_SCOPE_RETIRED = {
     + 'object, so a view marked personal was listed for every user who can read the object. Delete the value; '
     + 'a view item without `scope` from source is a `package` item, and a runtime-authored one is `shared`. '
     + 'Personal named views are a user-owned record, not a view item (ADR-0017). '
-    + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
+    + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
 } as const;
 
 /**
@@ -7364,7 +7484,7 @@ const LIST_OVERLAY_OPTIONS_REFUSED =
   + '`KIND` (for example `options.kanban` to `kanban`), keeping the top-level value where both set the '
   + 'same key, or remove `options`. A grid has no per-kind block: its settings (`columns`, `sort`, '
   + '`filter`, …) are top-level keys of the view. Stored views are folded on read. '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /** [#20186] The list type a flattened list overlay that names none parses to. */
 const LIST_OVERLAY_DEFAULT_TYPE = 'grid';

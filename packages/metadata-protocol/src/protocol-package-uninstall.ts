@@ -39,6 +39,8 @@ import { asObjectDefaultVisibilityWrite } from './protocol-object-default-visibi
 import { asPermissionSetAdjustmentWrite } from './protocol-permission-set-adjustment-judge.js';
 import { asPositionAdjustmentWrite } from './protocol-position-adjustment-judge.js';
 import { asOwnRowRemoval } from './protocol-environment-row-removal.js';
+import { captureSharedSyncs } from './protocol-shared-sync-notice.js';
+import { overlayMemberValue } from './migrations/overlay-index.js';
 import type { DeletePackageRequest, DeletePackageResponse, ObjectStackProtocolImplementation, PackageUninstallRecord } from './protocol.js';
 import { canonicalMetaType, captureUninstallDeclared, metadataReadFailureError, packagePersistFailureError, remainingRowsPhrase } from './protocol.js';
 
@@ -285,6 +287,9 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
     }
 
     const dropStorage = request.keepData !== true;
+    // [ADR-0153 D3] Which pull jobs write the same records, as served before
+    // the package's items go.
+    const sharedSyncs = captureSharedSyncs(this.engine, 'package');
     // Delete drafts before active so an object's table is dropped once (on
     // the active delete), not pre-empted by a draft delete.
     const ordered = [...rows].sort((a, b) => (a.state === 'draft' ? 0 : 1) - (b.state === 'draft' ? 0 : 1));
@@ -294,11 +299,16 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
 
     for (const row of ordered) {
         const state: 'active' | 'draft' = row.state === 'draft' ? 'draft' : 'active';
+        // [#43339] The row's own member of a bundled type. The canonical one
+        // is stored as null and named by omission; a type with no members
+        // answers `undefined`, whatever its row's column holds.
+        const member = overlayMemberValue(String(row.type), row.bundle_member);
         try {
-            await this.deleteMetaItem(asOwnRowRemoval(withPairUninstallPass(request.packageId, {
+            const removal = await this.deleteMetaItem(asOwnRowRemoval(withPairUninstallPass(request.packageId, {
                 type: row.type,
                 name: row.name,
                 state,
+                ...(member ? { member } : {}),
                 // [#23165, ADR-0048] The package being uninstalled
                 // owns this row, so the delete names it. Named no
                 // package, the delete of a name a second package also
@@ -309,7 +319,14 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
                 packageId: request.packageId,
                 ...(request.actor ? { actor: request.actor } : {}),
                 ...(dropStorage ? { dropStorage: true } : {}),
+                heldNameExemption: 'uninstall',
             })));
+            // [#43339] A delete that found nothing to remove is not itself a
+            // deletion: the receipt counts the row only when it is gone.
+            if (removal?.reset === false && await isRowStillStored(this, row)) {
+                reportRowLeftStored(request.packageId, row, state);
+                continue;
+            }
             deleted.push({ type: row.type, name: row.name, state });
         } catch (e: any) {
             // [#8136] NO filter here, deliberately, and this comment is why
@@ -410,6 +427,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
         });
     }
 
+    const advisories = sharedSyncs.notices(request.userTextLocales ?? []).map(({ issue }) => issue);
     return {
         success: failed.length === 0 && deleted.length > 0,
         deletedCount: deleted.length,
@@ -417,7 +435,38 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
         deleted,
         failed,
         cleanups,
+        ...(advisories.length > 0 ? { advisories } : {}),
     };
+}
+
+/**
+ * [#43339] Whether a row the uninstall read is still stored, asked only after
+ * its item delete answered `reset: false`. Not every such answer leaves a row:
+ * a `form` delete also removes the old-shape view row that carries the form
+ * (ADR-0159 D5), and the walk then meets that row already gone. A failed read
+ * is a failure of the item ({@link metadataReadFailureError}), never "gone".
+ */
+async function isRowStillStored(host: Pick<PackageUninstallHost, 'findEnvironmentRows'>, row: any): Promise<boolean> {
+    try {
+        const rows = await host.findEnvironmentRows('sys_metadata', { where: { id: row.id }, context: { isSystem: true } });
+        return (rows ?? []).length > 0;
+    } catch (e) {
+        throw metadataReadFailureError(e);
+    }
+}
+
+/**
+ * [#43339] A row no item delete reaches: one stored under a non-canonical
+ * spelling of its type, which every door folds before it looks. The receipt
+ * neither lists nor counts it. It is not put in `failed` either: that fails
+ * the whole uninstall, over a row no retry could remove. So it is said here.
+ */
+function reportRowLeftStored(packageId: string, row: any, state: 'active' | 'draft'): void {
+    console.error(
+        `[protocol.deletePackage] The uninstall of '${packageId}' left its ${state} row of ${row.type}/${row.name} stored `
+        + `(sys_metadata id '${row.id}'): the metadata delete finds no row at that address, so the `
+        + 'uninstall does not count it, and nothing else will report it. Remove the row from sys_metadata by its id.',
+    );
 }
 
 /** The Setup door's pass of each Setup-only row type of a pair, by canonical singular type. */

@@ -16,27 +16,16 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  *
  * ## The defect
  *
- * The matrix has a 1304 px floor, so a narrower pane scrolls sideways. The
- * field sub-table under an expanded object sits in one cell spanning the whole
- * matrix, and its name column was the table's flexible one: it took all the
- * width the other three columns left (697 px at the floor). objectstack#26846
- * pinned that column to the pane's left edge, so from a scroll of about 80 px
- * on it covered both boxes (`elementFromPoint` at a box centre answered the
- * name cell), and below 1304 px of pane the boxes could not be reached at all.
+ * The matrix has a floor (1304 px then, 1360 px now), so a narrower pane
+ * scrolls sideways. The field sub-table under an expanded object sits in one
+ * cell spanning the whole matrix, and its name column was the table's flexible
+ * one: it took all the width the other three columns left (697 px at the
+ * floor). objectstack#26846 pinned that column to the pane's left edge, so from
+ * a scroll of about 80 px on it covered both boxes (`elementFromPoint` at a box
+ * centre answered the name cell), and below the floor the boxes could not be
+ * reached at all.
  * The whole field panel is now pinned at the cell's inset and no wider than
  * the pane shows (`FIELD_PANEL` in `PermissionMatrixEditor.tsx`).
- *
- * objectstack#35061 (item 2): below the fold width the Studio rendering folds
- * to the four CRUD columns and drops the floor (`permissionMatrixFold.ts`), so
- * it no longer scrolls sideways there. The Studio 720 px case reads that
- * form: the matrix fits the pane and every box answers at scrollLeft 0. The
- * metadata-admin rendering does not fold and keeps its 720 px sweep.
- *
- * objectstack#36744: the fold width is the floor itself (it was 1000 px, so a
- * 1000–1304 px pane drew the flat form and overflowed, the right-pinned bulk
- * column covering the write-scope column). The Studio rendering therefore
- * never scrolls sideways: the 1200 px case (a 1440 px window) reads the folded
- * form, and the 1304 px case reads the flat form exactly filling the pane.
  *
  * ## Why a Playwright spec and not a vitest test
  *
@@ -47,7 +36,7 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * ## What is real here and what is a fixture
  *
  * REAL: `PermissionMatrixEditPage` and everything it imports (the scroll pane,
- * both matrix renderings, the field sub-table, `@object-ui/components`),
+ * the matrix, the field sub-table, `@object-ui/components`),
  * bundled by Vite from their source files and mounted in Chromium with React's
  * client renderer. The stylesheet is real Tailwind:
  * `packages/components/src/index.css` (its `@theme` included), compiled for
@@ -57,8 +46,7 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  *
  *   - The metadata client is a stub (`useMetadata` is replaced at bundle time,
  *     the way the jsdom tests `vi.mock` it): a writable set granting read on
- *     one object with eight fields, the Studio Access rendering
- *     (`studio`, package scope) and the metadata-admin one (environment scope).
+ *     one object with eight fields, in environment scope.
  *     `AssignedUsersSection` renders nothing.
  *   - The pane's width is set by the frame around the page, not by the
  *     console's rail and aside. Fonts are Chromium's fallbacks; the assertions
@@ -74,16 +62,13 @@ const THEME_CSS = source('packages/components/src/index.css');
 const OBJECT = 'a_project';
 /** Eight fields, so the sub-table's filter renders (it shows above six). */
 const FIELDS = ['amount', 'email', 'name', 'notes', 'phone', 'region', 'revenue', 'status'];
-/** The matrix floor (`min-w-[1304px]` on both tables). */
-const FLOOR = 1304;
+/** The matrix floor (`min-w-[1360px]`). */
+const FLOOR = 1360;
 /** The card's reading: scroll offsets around the one it broke at (80 px). */
 const OFFSETS = [0, 40, 57, 80, 120, 200, 320, 480];
 
-type Host = 'studio' | 'environment';
-
 interface Case {
   name: string;
-  host: Host;
   /** The frame's width: the pane's, the page having no rail or aside here. */
   width: number;
 }
@@ -185,8 +170,6 @@ createRoot(document.getElementById('root')).render(
       h(PermissionMatrixEditPage, {
         type: 'permission',
         name: 'project_editor',
-        packageId: c.host === 'studio' ? 'app.a' : undefined,
-        studio: c.host === 'studio' ? { tab: 'objects', onTabChange: () => {} } : undefined,
       }))),
 );
 `;
@@ -245,7 +228,7 @@ async function tailwindFor(candidates: string[]): Promise<string> {
   const css = compiler.build(candidates);
   // A stylesheet missing the rules under test would measure an unstyled matrix
   // and could pass for the wrong reason: the floor and the pins must be there.
-  for (const needle of ['min-width: 1304px', 'position: sticky', 'overflow: auto']) {
+  for (const needle of [`min-width: ${FLOOR}px`, 'position: sticky', 'overflow: auto']) {
     if (!css.includes(needle)) throw new Error(`Tailwind emitted nothing for ${needle}; the matrix would be unstyled.`);
   }
   return css;
@@ -289,11 +272,8 @@ async function mount(page: Page, c: Case): Promise<void> {
   }, c);
   await page.addScriptTag({ content: bundle, type: 'module' });
   const compiled = new Set<string>();
-  // The Studio row names the object by its label alone, the machine name being
-  // the button's tooltip (objectstack#34795); the environment table still
-  // prints the name beside the label.
-  const name = c.host === 'studio' ? /^Project$/ : new RegExp(`^Project\\W*${OBJECT}\\W*$`);
-  const expand = page.getByRole('button', { name });
+  // The row prints the machine name beside the label.
+  const expand = page.getByRole('button', { name: new RegExp(`^Project\\W*${OBJECT}\\W*$`) });
   await expand.waitFor({ state: 'attached', timeout: 30_000 });
   await styleUntilStable(page, compiled);
   await expand.click();
@@ -424,16 +404,9 @@ test.beforeAll(async () => {
 test.describe('an expanded object’s field boxes stay reachable while the matrix scrolls sideways (objectstack#29677)', () => {
   test.setTimeout(120_000);
 
-  // The Studio rendering under the floor is folded, not scrolled: its own cases below.
-  const scrolled = [
-    { host: 'environment', width: 1000 },
-    { host: 'environment', width: 720 },
-  ] as const;
-  for (const { host, width } of scrolled) {
-    test(`${host} rendering, ${width} px pane: every Read and Edit box answers at its centre at every scroll offset`, async ({
-      page,
-    }, testInfo) => {
-      const readings = await sweep(page, { name: `${host}-${width}`, host, width }, testInfo);
+  for (const width of [1000, 720]) {
+    test(`${width} px pane: every Read and Edit box answers at its centre at every scroll offset`, async ({ page }, testInfo) => {
+      const readings = await sweep(page, { name: `pane-${width}`, width }, testInfo);
       // The pane really scrolls, and far past the card's 80 px.
       expect(readings[0].pane.scrollWidth).toBeGreaterThanOrEqual(FLOOR);
       expect(readings.at(-1)!.scrollLeft).toBeGreaterThan(80);
@@ -444,48 +417,17 @@ test.describe('an expanded object’s field boxes stay reachable while the matri
     });
   }
 
-  // 720 px: a narrow pane (objectstack#35061). 1200 px: a 1440 px window, the
-  // band where the flat form used to overflow (objectstack#36744).
-  for (const width of [720, 1200]) {
-    test(`studio rendering, ${width} px pane: the matrix folds to fit the pane (objectstack#35061, #36744), nothing scrolls and every Read and Edit box answers`, async ({
-      page,
-    }, testInfo) => {
-      const readings = await sweep(page, { name: `studio-${width}`, host: 'studio', width }, testInfo);
-      // The folded form: the row's More permissions toggle is drawn, and the
-      // matrix is no wider than the pane, so there is no offset to sweep.
-      await expect(page.getByTestId(`perm-more-toggle-${OBJECT}`)).toBeVisible();
-      expect(readings).toHaveLength(1);
-      expect(readings[0].scrollLeft).toBe(0);
-      expect(readings[0].pane.scrollWidth).toBeLessThanOrEqual(readings[0].pane.clientWidth);
-      expectAllReachable(readings);
-    });
-  }
-
-  test('studio rendering, a pane exactly the floor wide: the flat form is drawn and fits, nothing scrolls (objectstack#36744)', async ({
+  test('CONTROL: where the pane holds the whole floor, nothing scrolls, every box answers at scrollLeft 0, and the panel spans the cell as the table did', async ({
     page,
   }, testInfo) => {
-    const readings = await sweep(page, { name: `studio-${FLOOR}`, host: 'studio', width: FLOOR }, testInfo);
-    await expect(page.getByTestId(`perm-more-toggle-${OBJECT}`)).toBeHidden();
+    const readings = await sweep(page, { name: 'pane-1600', width: 1600 }, testInfo);
     expect(readings).toHaveLength(1);
-    expect(readings[0].scrollLeft).toBe(0);
-    expect(readings[0].pane.scrollWidth).toBeLessThanOrEqual(readings[0].pane.clientWidth);
+    const [r] = readings;
+    expect(r.scrollLeft).toBe(0);
+    expect(r.pane.scrollWidth).toBeLessThanOrEqual(r.pane.clientWidth);
     expectAllReachable(readings);
-  });
-
-  test('CONTROL: where the pane holds the whole floor, nothing scrolls and every box answers at scrollLeft 0, as on main', async ({
-    page,
-  }, testInfo) => {
-    const readings = await sweep(page, { name: 'studio-1600', host: 'studio', width: 1600 }, testInfo);
-    expect(readings).toHaveLength(1);
-    expect(readings[0].scrollLeft).toBe(0);
-    expect(readings[0].pane.scrollWidth).toBeLessThanOrEqual(readings[0].pane.clientWidth);
-    expectAllReachable(readings);
-  });
-
-  test('where the pane holds the whole floor the pin does not bind: the panel spans the cell as the table did', async ({ page }, testInfo) => {
-    const [r] = await sweep(page, { name: 'environment-1600', host: 'environment', width: 1600 }, testInfo);
+    // The pin does not bind here. The cell's insets are both 48 px, the ones the panel reserves.
     expect(r.panel.width, 'no field panel on the page').toBeGreaterThan(0);
-    // The metadata-admin cell's insets are both 48 px, the ones the panel reserves.
     expect(Math.abs(r.cellContentWidth - r.panel.width)).toBeLessThanOrEqual(1);
   });
 });

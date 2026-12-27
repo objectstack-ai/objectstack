@@ -61,6 +61,10 @@ export { useCellClipboard } from './useCellClipboard';
 export { useGradientColor } from './useGradientColor';
 export { useGroupReorder } from './useGroupReorder';
 export { useColumnSummary } from './useColumnSummary';
+// How a column of the related record is drawn and whether the reader may see
+// it, for the list surfaces of `@object-ui/plugin-list`: one answer per column.
+export { useRelatedColumns, useRelatedFieldChoices, RelatedColumnCell, relatedCellValue, relatedRecordRefused } from './relatedColumns';
+export type { RelatedColumnFace, RelatedColumnResolver, RelatedFieldChoices } from './relatedColumns';
 export { FormulaBar } from './FormulaBar';
 export { SplitPaneGrid } from './SplitPaneGrid';
 export type { ObjectGridComponentProps, ObjectGridExternalPaginationProps, ObjectGridColumnState, ObjectGridRowOperations, ObjectGridFooterSummary } from './ObjectGrid';
@@ -83,7 +87,7 @@ export type { GroupEntry, UseGroupedDataResult, AggregationType, GroupAggregatio
 export type { GroupRowProps } from './GroupRow';
 export type { RowActionMenuProps } from './components/RowActionMenu';
 export type { BulkActionBarProps } from './components/SelectionBar';
-export type { BulkActionItems, LegacyBulkActionItem } from './components/BulkActionBar';
+export type { BulkActionItems, BulkRecordVerdicts, LegacyBulkActionItem } from './components/BulkActionBar';
 export type { ActionLabelResolver, NamedActionDef, SelectionBarActions } from './resolveBulkActions';
 export type {
   UndeclaredActionNameKey,

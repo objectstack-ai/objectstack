@@ -56,7 +56,7 @@ const baseSchema = {
     { header: 'Product', accessorKey: 'product', width: 140 },
     { header: 'Island', accessorKey: 'island', width: 120 },
     // The auto-pinned row-actions column, as `ObjectGrid` hands it down.
-    { header: 'Actions', accessorKey: 'act', className: 'sticky right-0 z-10 bg-background border-l', cellClassName: 'sticky right-0 z-10 bg-background border-l' },
+    { header: 'Actions', accessorKey: 'act', className: 'sticky end-0 z-10 bg-background border-s', cellClassName: 'sticky end-0 z-10 bg-background border-s' },
   ],
 };
 
@@ -100,11 +100,11 @@ describe('data-table scroll box, sticky columns and right-edge shadow (objectui#
     const cells = Array.from(container.querySelectorAll('tbody tr')[0].children) as HTMLElement[];
     expect(cells[0]).toHaveClass('sticky');
     expect(cells[1]).toHaveClass('sticky');
-    expect(cells[1].style.left).toBe('40px');
+    expect(cells[1].style.insetInlineStart).toBe('40px');
     expect(cells[2]).not.toHaveClass('sticky');
-    expect(cells[cells.length - 1]).toHaveClass('sticky', 'right-0');
+    expect(cells[cells.length - 1]).toHaveClass('sticky', 'end-0');
     const headCells = Array.from(container.querySelectorAll('thead th')) as HTMLElement[];
-    expect(headCells[headCells.length - 1]).toHaveClass('sticky', 'right-0');
+    expect(headCells[headCells.length - 1]).toHaveClass('sticky', 'end-0');
   });
 
   it('draws the shadow at the seam before the pinned column while columns remain, none at the end', () => {
@@ -119,7 +119,7 @@ describe('data-table scroll box, sticky columns and right-edge shadow (objectui#
     expect(shadow).toHaveAttribute('aria-hidden', 'true');
     // Clear of the box's 12px vertical scrollbar, plus the pinned actions
     // header (64): the seam where the content slides under the pinned column.
-    expect(shadow.style.right).toBe('76px');
+    expect(shadow.style.insetInlineEnd).toBe('76px');
     expect(shadow.style.bottom).toBe('0px');
     // A sibling of the box, not a child: it must not scroll with the content.
     expect(shadow.parentElement).toBe(box.parentElement);

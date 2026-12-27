@@ -482,7 +482,7 @@ export function FieldDesigner({
     ];
   }, [editingField, readOnly, t]);
 
-  // DrawerForm schema — right-side panel with Basic / Type-specific / Advanced sections
+  // DrawerForm schema — a panel at the end of the page with Basic / Type-specific / Advanced sections
   const drawerSchema = useMemo<DrawerFormSchema>(() => ({
     type: 'object-form',
     formType: 'drawer',
@@ -493,7 +493,6 @@ export function FieldDesigner({
       : t('appDesigner.fieldDesigner.addField'),
     open: formOpen,
     onOpenChange: handleFormClose,
-    drawerSide: 'right',
     drawerWidth: '480px',
     sections: [
       {

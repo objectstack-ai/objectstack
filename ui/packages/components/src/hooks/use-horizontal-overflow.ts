@@ -14,8 +14,9 @@ export type HorizontalOverflow = 'none' | 'start' | 'end' | 'both';
 /**
  * Where a horizontally scrolling element has content out of view, re-read on
  * scroll and on resize, so the element can draw a cue at each edge that hides
- * something. Measured in the element's own box: `scrollLeft` against
- * `scrollWidth - clientWidth`, with a one-pixel tolerance for sub-pixel
+ * something. Measured in the element's own box: the distance scrolled
+ * from the start (`scrollLeft` counts down from zero in a right-to-left page)
+ * against `scrollWidth - clientWidth`, with a one-pixel tolerance for sub-pixel
  * widths. Returns a callback ref and the current answer.
  */
 export function useHorizontalOverflow<T extends HTMLElement>(): [
@@ -29,8 +30,9 @@ export function useHorizontalOverflow<T extends HTMLElement>(): [
     if (!node) return;
     const measure = () => {
       const max = node.scrollWidth - node.clientWidth;
-      const start = node.scrollLeft > 1;
-      const end = max - node.scrollLeft > 1;
+      const scrolled = Math.abs(node.scrollLeft);
+      const start = scrolled > 1;
+      const end = max - scrolled > 1;
       setOverflow(start && end ? 'both' : start ? 'start' : end ? 'end' : 'none');
     };
     measure();

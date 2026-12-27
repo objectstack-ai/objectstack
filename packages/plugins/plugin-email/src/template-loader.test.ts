@@ -456,6 +456,24 @@ describe('createRegistryEmailTemplateLoader — the send resolves the name from 
     expect(protocol.requests[protocol.requests.length - 1]).toEqual({ type: 'email_template', packageId: ALPHA });
   });
 
+  it('a draft preview from a package reads that package\'s pending draft of a name only another package publishes; a send does not', async () => {
+    const items = [tpl(ALPHA)];
+    const draft = tpl(DELTA, { subject: 'delta draft', _draft: true });
+    const protocol = {
+      async getMetaItemsForExecution(request: { type: string; packageId?: string; previewDrafts?: boolean }) {
+        const list = request.previewDrafts === true ? [...items, draft] : items;
+        return { items: request.packageId === undefined ? list : list.filter((i) => i._packageId === request.packageId) };
+      },
+    };
+    const loader = createRegistryEmailTemplateLoader({ protocol, registry: registryOf([[ALPHA, []], [BETA, []], [DELTA, []]], items) });
+    const load = (options: { callerPackageId: string; previewDrafts?: boolean }) =>
+      loader.load('welcome', 'en-US', options).then((r) => r?.subject, (e: { code?: unknown }) => e.code);
+    expect(await load({ callerPackageId: DELTA, previewDrafts: true })).toBe('delta draft');
+    // No draft of its own: still refused, never another package's draft.
+    expect(await load({ callerPackageId: BETA, previewDrafts: true })).toBe('RESOURCE_CONFLICT');
+    expect(await load({ callerPackageId: DELTA })).toBe('RESOURCE_CONFLICT');
+  });
+
   it('with no protocol, the registry\'s own list is narrowed to the resolved holder alike', async () => {
     const items = [tpl(ALPHA), tpl(BETA)];
     const reg = registryOf([[ALPHA, []], [BETA, []]], items);

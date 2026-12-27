@@ -12,6 +12,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import STUDIO_ZH from '../namespaces/studio/zh.js';
+import SETUP_ACCESS_ZH from '../namespaces/setup-access/zh-Hans.js';
 
 const zh = STUDIO_ZH as unknown as Record<string, string>;
 
@@ -50,6 +51,10 @@ describe('the Studio zh pack names `label` 显示名 (objectstack#36749)', () =>
     expect(zh['designer.field.label']).toBe('显示名');
     expect(zh['engine.studio.data.addFieldNeedsLabel']).toBe('请先填写显示名。');
     expect(zh['engine.studio.data.addFieldApiNameNotDerived']).toMatch(/^显示名里没有/);
+  });
+
+  it('the Datasources page, which reads the setup-access words (objectstack#44832), says it too', () => {
+    expect(SETUP_ACCESS_ZH.setupAccess.datasources.label).toBe('显示名');
   });
 
   it.each(LABEL_ROWS)('%s says 显示名, never 标签 or 显示名称', (key) => {

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 110 — spawns the real producer once per single-cause fixture: one seed child and ten spawns of the source CLI over one upgraded fixture (unmapped-columns on four objects in its JSON and human faces, the misspelled object, the row cap, the platform object, and os migrate plan --json), every one a distinct triple; slowest CI reading 84.84 s (run 41255489006) of the five scheduled CI runs 41199450735, 41217827347, 41237094739, 41255489006, 41271604267, x 1.25, rounded up
+// test-budget: 60 — spawns the real producer once per single-cause fixture: one seed child and ten spawns of the built CLI over one upgraded fixture (unmapped-columns on four objects in its JSON and human faces, the misspelled object, the row cap, the platform object, and os migrate plan --json), every one a distinct triple; no CI reading of this shape yet: the 112 s median of ten full merge_group runs of 2026-12-22 x the local before/after ratio 74.4 s -> 28.6 s (best of three each) = 43 s, x 1.25, rounded up
 
 /**
  * `os migrate unmapped-columns` at the public door: the CLI spawned against a
@@ -50,7 +50,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,8 +58,14 @@ import Database from 'better-sqlite3';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
-/** The source entry, as `test/helpers/serve-process.ts` spawns it; `src/` cannot import that helper. */
-const CLI = resolve(HERE, '../../../bin/run-dev.js');
+/**
+ * `bin/run.js`, the SHIPPED entrypoint: the command compiled in `dist/`. The
+ * source entry answers the same over these fixtures and pays about three times
+ * the CPU per spawn, transpiling every module the command loads.
+ */
+const CLI = resolve(HERE, '../../../bin/run.js');
+/** What one build emits for the command; its absence means "never built". */
+const BUILT_COMMAND = resolve(HERE, '../../../dist/commands/migrate/unmapped-columns.js');
 
 const HOOK_TIMEOUT_MS = 480_000;
 const RUN_BUDGET_MS = 120_000;
@@ -197,6 +203,8 @@ function runCli(argv: string[]): Promise<Run> {
       cwd: dir,
       env: childEnv({
         NO_COLOR: '1',
+        // The shipped entry's own posture, whatever the runner exports.
+        NODE_ENV: undefined,
         OS_ARTIFACT_PATH: join(dir, 'dist', 'objectstack.json'),
         OS_SECRET_KEY: '0e2e'.repeat(16),
         // [#22506] Auth-enabled, as a serving deployment is: `os serve`'s auth
@@ -237,6 +245,12 @@ let bytesHuman: Run;
 let platformJson: Run;
 
 beforeAll(async () => {
+  if (!existsSync(BUILT_COMMAND)) {
+    throw new Error(
+      `packages/cli is not built: ${BUILT_COMMAND} does not exist. This file spawns bin/run.js with NODE_ENV unset, `
+        + 'which resolves the command from dist/. Run: pnpm exec turbo run build --filter=@objectstack/cli',
+    );
+  }
   dir = mkdtempSync(join(tmpdir(), 'os-21573-'));
   mkdirSync(join(dir, 'dist'), { recursive: true });
   mkdirSync(join(dir, 'data'), { recursive: true });

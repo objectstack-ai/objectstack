@@ -13,8 +13,8 @@
   ],
   "source": "built-tree",
   "generator": "scripts/gen-sdui-manifest-node.mjs",
-  "generatedAt": "2026-12-22",
-  "sha256": "227fb12c1f077e8003ec98259e4c4680eae42132ad7b2398ee79236d3ae5235f",
+  "generatedAt": "2026-12-26",
+  "sha256": "e476ccab8c3b1ec98f1f5fc32f7e54e0cbddf0fb5818f05a3ece6a78bfee2ca0",
   "components": 106,
   "inTree": {
     "modulesRoot": "ui/apps/console",

@@ -60,6 +60,14 @@ async function settle(log: ReturnType<typeof captureLog>, needle: string, ms = 5
 
 type Answer = { status: number; json: any };
 
+/**
+ * The limit of the case that waits 1.5 s for a line that must not come.
+ * Vitest's default is 5000 ms; in 10 green merge-queue builds of 2026-12-22
+ * it ran for 2914 to 3222 ms.
+ * It is a ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const SLOW_CASE_LIMIT_MS = 60_000;
+
 describe('records-forms.object-hook-lifecycle — the seeded showcase hooks over REST', () => {
   let stack: VerifyStack;
   let token = '';
@@ -126,7 +134,7 @@ describe('records-forms.object-hook-lifecycle — the seeded showcase hooks over
     } finally {
       log.restore();
     }
-  });
+  }, SLOW_CASE_LIMIT_MS);
 
   it('acceptance[4], acceptance[5]: a spent-only PATCH above budget logs the warn from the stored budget; under budget logs nothing', async () => {
     const name = uniq('ohl-budget');

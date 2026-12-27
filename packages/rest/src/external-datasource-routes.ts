@@ -32,6 +32,7 @@ import { nestedRefusalEnvelope, sandboxFaultAnswer } from './error-response.js';
 import { mountDirectRoutes, type DirectMountedRoute } from './direct-mount.js';
 import { tenancyPostureInForce } from './direct-mount-tenancy-posture.js';
 import { logError } from './log.js';
+import { answerNotReady } from './not-ready-route-answer.js';
 
 /**
  * External Datasource Federation REST routes (ADR-0015 §6.2).
@@ -616,6 +617,7 @@ export function registerExternalDatasourceRoutes(
     err: unknown,
     code: 'EXTERNAL_DATASOURCE_ERROR' | 'EXTERNAL_IMPORT_ERROR',
   ) => {
+    if (answerNotReady(res, err)) return;
     const fault = sandboxFaultAnswer(err);
     if (fault) {
       logError('[REST] external-datasource error:', err);

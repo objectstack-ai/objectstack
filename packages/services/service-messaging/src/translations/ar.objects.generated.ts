@@ -141,6 +141,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "المستخدم المستلِم",
         help: "المستخدم المقصود بالتسليم. يكون فارغًا حين يكون المستلِم عنوان بريد إلكتروني أو رقم هاتف لا يخصّ أي مستخدم."
       },
+      recipient_address: {
+        label: "عنوان المستلِم",
+        help: "عنوان البريد الإلكتروني أو رقم الهاتف الذي يُرسَل إليه التسليم. يكون فارغًا حين يكون المستلِم مستخدمًا (يُحسب عند القراءة)."
+      },
       channel: {
         label: "القناة"
       },
@@ -174,7 +178,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "تمت المطالبة بواسطة",
-        help: "معرّف العقدة أثناء in_flight"
+        help: "معرّف العقدة أثناء «قيد الإرسال»"
       },
       claimed_at: {
         label: "وقت المطالبة (مللي ثانية)"
@@ -187,6 +191,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "الخطأ"
+      },
+      record_change_chain: {
+        label: "سلسلة تغييرات السجلات",
+        help: "عدد عمليات تشغيل التدفقات الناتجة عن تغيير سجل التي أدّت إلى هذا التسليم، وأحدثها. فارغ إذا لم يكن هناك أي منها."
       },
       created_at: {
         label: "تاريخ الإنشاء"
@@ -431,6 +439,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "الخطأ",
         help: "سبب عدم كون هذا الصف استدعاءً مُسلَّمًا: آخر خطأ في النقل، أو — في صف بلا محاولات — سبب تعذّر تجهيز التسليم أصلًا."
+      },
+      record_change_chain: {
+        label: "سلسلة تغييرات السجلات",
+        help: "عدد عمليات تشغيل التدفقات الناتجة عن تغيير سجل التي أدّت إلى هذا التسليم، وأحدثها. فارغ إذا لم يكن هناك أي منها."
       },
       created_at: {
         label: "تاريخ الإنشاء"

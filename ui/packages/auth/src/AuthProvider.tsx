@@ -11,12 +11,14 @@ import { authGateEvents } from './auth-gate-events.js';
 import { readBootSession } from './bootSession.js';
 import { sessionEndEvents } from './session-end-events.js';
 import { keepSameUser, useServerOrganizationAdoption } from './useServerOrganizationAdoption.js';
+import { useOrganizationDetailsFollow } from './useOrganizationDetailsFollow.js';
 import { runBeforeSignOut } from './beforeSignOut.js';
 import type { AuthUser, AuthClient, AuthProviderOptions, PreviewModeOptions, AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig, SignInWithProviderOptions, SignOutOptions, SignInTwoFactorCodeKind, TwoFactorChallenge } from './types.js';
 import { TWO_FACTOR_CHALLENGE_ENDED_CODES } from './two-factor-codes.js';
 import { AuthCtx, type AuthContextValue } from './AuthContext.js';
 import { createAuthClient, sessionReadWasInconclusive, takePreflightSession, TokenStorage } from './createAuthClient.js';
 import { ActiveOrganizationStorage, SessionUserScope, purgeSignedOutUserClientState } from './ActiveOrganizationStorage.js';
+import { notifyActiveOrganizationMayHaveMoved } from './organization-change-events.js';
 import { clearSignOutRoundTrip, readSignOutReturnTo, readSignOutRoundTrip } from './signOutRoundTrip.js';
 
 /**
@@ -742,12 +744,34 @@ export function AuthProvider({
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string, options?: { revokeOtherSessions?: boolean }) => {
       setError(null);
+      // Ending the other sessions replaces this one too, and the server opens
+      // the new one in the account's default organization. The person stays in
+      // the one they are working in: it is set active again, then the new
+      // session is read. The held user stays, since only its stamps moved and
+      // a new object would mount the page again and drop its confirmation.
+      const keepOrgId = options?.revokeOtherSessions ? activeOrgIdRef.current : null;
+      const generation = keepOrgId ? ++sessionLoadGeneration.current : null;
+      if (keepOrgId) sessionLoadInFlight.current = true;
       try {
         await client.changePassword(currentPassword, newPassword, options);
       } catch (err) {
+        if (keepOrgId) sessionLoadInFlight.current = false;
         const authError = err instanceof Error ? err : new Error(String(err));
         setError(authError);
         throw authError;
+      }
+      if (!keepOrgId) return;
+      try {
+        await client.setActiveOrganization(keepOrgId);
+        const reading = await client.getSession();
+        if (reading && sessionLoadGeneration.current === generation) setSession(reading.session);
+        sessionLoadInFlight.current = false;
+      } catch {
+        // The password IS changed, so this is not its failure. Adopt the
+        // organization the server put the new session in instead; the flag is
+        // lowered first, for that re-read to hold it.
+        sessionLoadInFlight.current = false;
+        notifyActiveOrganizationMayHaveMoved();
       }
     },
     [client],
@@ -897,12 +921,15 @@ export function AuthProvider({
   // Refresh the active member row whenever the active org changes. Used by
   // role-gated UI (e.g. the marketplace install entries). Preview / no-auth
   // modes are treated as admin so dev/demo workflows keep all features.
+  // Keyed on the organization's id: a rename (objectstack#43980) is the same
+  // organization and the same member row.
+  const activeOrgId = activeOrganization?.id ?? null;
   const refreshActiveMember = useCallback(async () => {
     if (!enabled || isPreviewMode) {
       const role = isPreviewMode ? (previewMode?.simulatedRole ?? 'admin') : 'admin';
       setActiveMember({
         id: 'preview-member',
-        organizationId: activeOrganization?.id ?? 'preview-org',
+        organizationId: activeOrgId ?? 'preview-org',
         userId: 'preview-user',
         role,
       } as AuthOrganizationMember);
@@ -913,7 +940,7 @@ export function AuthProvider({
       setActiveMemberResolved(true);
       return;
     }
-    if (!activeOrganization) {
+    if (activeOrgId === null) {
       // "No active organization" is a real answer about the member row — but
       // only once the org list itself has come back, which is what
       // `organizationsResolved` below contributes. On mount this branch runs
@@ -928,7 +955,7 @@ export function AuthProvider({
     const boot = bootMemberRef.current;
     bootMemberRef.current = null;
     try {
-      const member = boot && boot.orgId === activeOrganization.id
+      const member = boot && boot.orgId === activeOrgId
         ? await boot.answer
         : await client.getActiveMember();
       setActiveMember(member);
@@ -938,7 +965,7 @@ export function AuthProvider({
     } finally {
       setActiveMemberResolved(true);
     }
-  }, [client, enabled, isPreviewMode, previewMode, activeOrganization]);
+  }, [client, enabled, isPreviewMode, previewMode, activeOrgId]);
 
   /**
    * objectui#5664 — the session-user-change invariant.
@@ -1094,6 +1121,15 @@ export function AuthProvider({
     setOrganizations,
     setActiveOrganization,
     setAdoptionPending,
+  });
+
+  // objectstack#43980 — follow a rename the server made (a metadata action's
+  // `organization/update`).
+  useOrganizationDetailsFollow({
+    active: enabled && !isPreviewMode && holdsSession,
+    client,
+    setOrganizations,
+    setActiveOrganization,
   });
 
   const createOrganization = useCallback(

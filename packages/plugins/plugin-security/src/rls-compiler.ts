@@ -685,11 +685,22 @@ function narrowPolicyComparands<T>(
  * bound to the drivers' own copies of the rule; those copies are deleted
  * (#20822), and a `using` filter is composed into the query after the
  * engine's seam has run, so nothing downstream would lower it.
+ *
+ * [ADR-0053 D-D1 items 13, 14 and 18] A bare day a policy writes against a
+ * declared `datetime` is the day of the context's zone, the organization's, as
+ * it is in a caller's own `where`, for `using` and `check` alike. Without a
+ * type set the zone is not applied: it is never applied type-blind.
  */
-function rlsLowering(fieldGuard: RlsFieldGuard | undefined): FilterLoweringOptions {
+function rlsLowering(
+  fieldGuard: RlsFieldGuard | undefined,
+  executionContext: ExecutionContext | undefined,
+): FilterLoweringOptions {
   const datetime = fieldGuard?.datetime;
   if (datetime === undefined) return {};
-  return { isDatetimeColumn: (column) => datetime.has(column) };
+  const isDatetimeColumn = (column: string): boolean => datetime.has(column);
+  const timezone = executionContext?.timezone;
+  if (!timezone) return { isDatetimeColumn };
+  return { isDatetimeColumn, dayZone: { timezone, isDeclaredDatetimeColumn: isDatetimeColumn } };
 }
 
 /**
@@ -1019,7 +1030,7 @@ export class RLSCompiler {
       const verdict = judgeCompiledFields(outcome.filter, fieldGuard);
       if (!verdict.ok) return { filter: null, cause: { reason: 'unknown-field', detail: verdict.detail } };
     }
-    const comparands = judgeCompiledComparands(outcome.filter, rlsLowering(fieldGuard), fieldGuard?.number, 'check');
+    const comparands = judgeCompiledComparands(outcome.filter, rlsLowering(fieldGuard, executionContext), fieldGuard?.number, 'check');
     if (!comparands.ok) return { filter: null, cause: { reason: 'refused-comparand', detail: comparands.detail } };
     return { filter: comparands.filter };
   }
@@ -1105,7 +1116,7 @@ export class RLSCompiler {
           // refusal joins `deniedBy` like the rows above — the per-request
           // fail-closed route a list under `==` already takes — so `using` and
           // `check` refuse together and a granting sibling still grants.
-          const comparands = judgeCompiledComparands(outcome.filter, rlsLowering(fieldGuard), fieldGuard?.number, clause);
+          const comparands = judgeCompiledComparands(outcome.filter, rlsLowering(fieldGuard, executionContext), fieldGuard?.number, clause);
           if (comparands.ok) {
             filters.push(comparands.filter);
             POLICY_OF_COMPILED_FILTER.set(comparands.filter, (policy as { name?: string }).name ?? '(unnamed)');

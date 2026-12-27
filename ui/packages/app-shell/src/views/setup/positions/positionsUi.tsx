@@ -20,6 +20,7 @@ import {
 import { Check, Minus } from 'lucide-react';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { usePositionsCopy, type PositionsCopyKey } from './positionsCopy.js';
+import { joinNames } from './setupAccessWords.js';
 import {
   adjustmentOf,
   appDefaultDifferences,
@@ -36,6 +37,7 @@ import {
 } from './positionsModel.js';
 import type { SetupPositionsData } from './useSetupPositions.js';
 import { submitPositionAdjustment, type AdjustIo } from './positionWrites.js';
+import { useAdjustmentAdvisories } from '../useAdjustmentAdvisories.js';
 import { ensureCustomizationPackage } from '../../studio-design/packages-io.js';
 
 export interface PositionsContextValue {
@@ -150,6 +152,7 @@ const OP_KEY: Record<SummaryOp, PositionsCopyKey> = {
   create: 'ops.create',
   edit: 'ops.edit',
   delete: 'ops.delete',
+  deleteOwn: 'ops.deleteOwn',
   export: 'ops.export',
 };
 
@@ -157,9 +160,10 @@ const OP_KEY: Record<SummaryOp, PositionsCopyKey> = {
  * A permission set's one-line summary: its authored description when it has
  * one, else what it grants on objects, grouped by capability
  * ("Account, Contact: read, create; Quote: read"), with the system functions
- * counted. One set's own grants — never a merge of several.
+ * counted. One set's own grants — never a merge of several. The description is
+ * its author's text in its author's language, so it takes its own direction.
  */
-export function useSetSummary(): (set: ServedPermissionSet | undefined) => string {
+export function useSetSummary(): (set: ServedPermissionSet | undefined) => React.ReactNode {
   const { c } = usePositionsCopy();
   const { items } = useMetadataType('object');
   const labels = React.useMemo(() => {
@@ -172,10 +176,10 @@ export function useSetSummary(): (set: ServedPermissionSet | undefined) => strin
   return React.useCallback(
     (set: ServedPermissionSet | undefined) => {
       if (!set) return '';
-      if (typeof set.description === 'string' && set.description.trim()) return set.description.trim();
+      if (typeof set.description === 'string' && set.description.trim()) return <span dir="auto">{set.description.trim()}</span>;
       const groups = objectGrantGroups(set).map(
         (g) =>
-          g.objects.map((o) => (o === '*' ? c('ops.allObjects') : labels.get(o) ?? o)).join(c('ops.objSep')) +
+          joinNames(g.objects.map((o) => (o === '*' ? c('ops.allObjects') : labels.get(o) ?? o)), c('ops.objSep')) +
           c('ops.colon') +
           g.ops.map((op) => c(OP_KEY[op])).join(c('ops.sep')),
       );
@@ -232,12 +236,23 @@ export function positionAdjustState(position: ServedPosition, source: PositionSo
 
 /**
  * The extension writes' IO: the pair, where the row is read, is the ensure
- * door's answer; the row's one write is the server's adjustment door.
+ * door's answer; the row's one write is the server's adjustment door, whose
+ * findings are announced as the write lands.
  */
-export const ADJUST_IO: AdjustIo = {
-  ensurePair: (appPackageId) => ensureCustomizationPackage(appPackageId),
-  submit: (position, request) => submitPositionAdjustment(position, request),
-};
+export function useAdjustIo(): AdjustIo {
+  const announceAdvisories = useAdjustmentAdvisories();
+  return React.useMemo(
+    () => ({
+      ensurePair: (appPackageId) => ensureCustomizationPackage(appPackageId),
+      submit: async (position, request) => {
+        const outcome = await submitPositionAdjustment(position, request);
+        if (outcome.kind === 'published') announceAdvisories('position_extension', position, outcome.advisories);
+        return outcome;
+      },
+    }),
+    [announceAdvisories],
+  );
+}
 
 /** The 「已调整」 mark of the list row and the page header. */
 export function AdjustedBadge({ className, testId = 'position-adjusted' }: { className?: string; testId?: string }): React.ReactElement {
@@ -276,7 +291,7 @@ export function CompareWithAppDefaultDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg" data-testid="position-compare-dialog">
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('compare.title', { position: positionLabel })}</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">{c('compare.intro', { app })}</p>
@@ -289,7 +304,7 @@ export function CompareWithAppDefaultDialog({
             <table className="w-full text-sm" data-testid="position-compare-table">
               <thead className="bg-muted/50 text-xs text-muted-foreground">
                 <tr>
-                  <th className="px-3 py-2 text-left font-medium">{c('compare.colSet')}</th>
+                  <th className="px-3 py-2 text-start font-medium">{c('compare.colSet')}</th>
                   <th className="px-3 py-2 text-center font-medium">{c('compare.colNow')}</th>
                   <th className="px-3 py-2 text-center font-medium">{c('compare.colDefault')}</th>
                 </tr>

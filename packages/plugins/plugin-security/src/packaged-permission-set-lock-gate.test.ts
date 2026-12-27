@@ -124,12 +124,14 @@ function makeFakeEngine(opts?: { listItemsThrows?: boolean }) {
           ? { name, _packageId: PKG }
           : undefined,
     },
-    async find(table: string, opts2?: { where?: Record<string, unknown>; limit?: number }) {
+    async find(table: string, opts2?: { where?: Record<string, unknown>; orderBy?: Array<{ field: string; order: 'asc' | 'desc' }>; limit?: number }) {
       // The table's own rows, narrowed by the where's scalar equalities (a batch
       // publish lists a package's drafts with one); operator clauses are not read.
       // The caller's bound applies after the filter, as ObjectQL applies it.
+      // [#44844] Newest first when the caller asks: the history counters read one row.
+      const [by] = opts2?.orderBy ?? [];
       const found = table === 'sys_metadata_history'
-        ? historyRows
+        ? [...historyRows].sort((a, b) => (by ? (Number(a[by.field]) - Number(b[by.field])) * (by.order === 'desc' ? -1 : 1) : 0))
         : Array.from(rows.values()).filter((r) => (r.__table ?? 'sys_metadata') === table && meetsScalars(r, opts2?.where));
       return typeof opts2?.limit === 'number' ? found.slice(0, opts2.limit) : found;
     },

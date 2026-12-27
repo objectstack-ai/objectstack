@@ -12,9 +12,9 @@
  * Measured through the real door (`ObjectStackProtocolImplementation`), the
  * real engine and the real SQL driver. The SQLite cell runs everywhere. The
  * PostgreSQL and MySQL cells run where `OS_TEST_POSTGRES_URL` /
- * `OS_TEST_MYSQL_URL` are set and are named skips otherwise; no CI job sets
- * them for this file. What CI measures on both servers is the statement itself,
- * in driver-sql's `sql-driver-42745-conditional-write-one-winner.test.ts`.
+ * `OS_TEST_MYSQL_URL` are set and are named skips otherwise; CI sets both in
+ * the `Temporal Conformance (live PG + MySQL)` job. The statement itself is
+ * driver-sql's `sql-driver-42745-conditional-write-one-winner.test.ts`.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';

@@ -198,8 +198,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         help: "附加內容的 JSON 序列化結果"
       },
       origin: {
-        label: "Origin",
-        help: "The app code that added this entry through the activity door, as \"<package>/<kind>:<name>\" (for example \"com.acme.crm/action:send_email\"). Empty on an entry not written through the activity door."
+        label: "來源",
+        help: "透過動態寫入入口新增此項目的應用程式碼，格式為 \"<package>/<kind>:<name>\"（例如 \"com.acme.crm/action:send_email\"）。不是透過該入口寫入的項目為空。"
       },
       changed_fields: {
         label: "變更欄位",
@@ -324,209 +324,209 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_audit_checkpoint: {
-    label: "Audit Checkpoint",
-    pluralLabel: "Audit Checkpoints",
-    description: "Signed Merkle checkpoints of the audit ledger. Written only by the platform sealer.",
+    label: "稽核檢查點",
+    pluralLabel: "稽核檢查點",
+    description: "稽核台帳的已簽章 Merkle 檢查點。只由平台密封程式寫入。",
     fields: {
       id: {
-        label: "Checkpoint ID"
+        label: "檢查點 ID"
       },
       sealed_object: {
-        label: "Sealed Object",
-        help: "The object whose rows this checkpoint seals"
+        label: "密封物件",
+        help: "此檢查點密封的是哪個物件的列"
       },
       chain_key: {
-        label: "Chain Key",
-        help: "`org:` and the organization id, or `deployment` for rows about no organization"
+        label: "鏈鍵",
+        help: "`org:` 加組織 ID；不涉及任何組織的列為 `deployment`"
       },
       tenant_id: {
-        label: "Organization",
-        help: "The organization this chain is about; empty for the deployment chain"
+        label: "組織",
+        help: "此鏈所涉及的組織；部署層級的鏈為空"
       },
       sequence: {
-        label: "Sequence",
-        help: "Position in the chain, from 0"
+        label: "序號",
+        help: "在鏈中的位置，從 0 開始"
       },
       kind: {
-        label: "Kind",
-        help: "A window sealed on time, or rows that arrived after their window was sealed",
+        label: "類型",
+        help: "按時密封的視窗，或在所屬視窗密封之後才到達的列",
         options: {
-          window: "Window",
-          late: "Late"
+          window: "時間視窗",
+          late: "延遲到達"
         }
       },
       part_index: {
-        label: "Part",
-        help: "Place among the consecutive checkpoints of at most 10,000 rows its window (or late sealing) is cut into, from 0"
+        label: "分段",
+        help: "一個視窗（或一次延遲密封）會切分為數個連續的檢查點，每個最多 10,000 列；此處為其中的位置，從 0 開始"
       },
       final_part: {
-        label: "Final Part",
-        help: "Whether this is the last part of its window (or late sealing)"
+        label: "最後分段",
+        help: "是否為所屬視窗（或延遲密封）的最後一個分段"
       },
       window_start: {
-        label: "Window Start"
+        label: "視窗開始時間"
       },
       window_end: {
-        label: "Window End"
+        label: "視窗結束時間"
       },
       sealed_through: {
-        label: "Sealed Through",
-        help: "The end of the last window the sealing pass had completed for every chain of the object"
+        label: "密封截至",
+        help: "密封程序已為該物件的每條鏈完成的最後一個視窗的結束時間"
       },
       leaf_count: {
-        label: "Leaf Count"
+        label: "葉節點數"
       },
       row_ids: {
-        label: "Row IDs",
-        help: "JSON array of the sealed row ids"
+        label: "列 ID 清單",
+        help: "已密封列的 ID 組成的 JSON 陣列"
       },
       leaf_hashes: {
-        label: "Leaf Hashes",
-        help: "JSON array of each sealed row's leaf hash, in the order of the row ids; checked against the signed root"
+        label: "葉節點雜湊",
+        help: "各已密封列的葉節點雜湊組成的 JSON 陣列，順序與列 ID 一致；對照已簽章的根進行驗證"
       },
       root: {
-        label: "Merkle Root"
+        label: "Merkle 根"
       },
       previous_digest: {
-        label: "Previous Digest",
-        help: "SHA-256 of the chain's previous checkpoint's signed body; empty for the first"
+        label: "上一個摘要",
+        help: "鏈中上一個檢查點已簽章內容的 SHA-256；第一個檢查點為空"
       },
       columns: {
-        label: "Columns",
-        help: "JSON: the columns sealed in clear and as commitments"
+        label: "欄",
+        help: "JSON：以明文密封的欄，以及以承諾值密封的欄"
       },
       canon_version: {
-        label: "Canonical Form Version"
+        label: "正規形式版本"
       },
       seed_handle: {
-        label: "Seed Handle",
-        help: "The sys_secret row holding the sealed seed that salts the value columns of this checkpoint"
+        label: "種子控制代碼",
+        help: "保存已密封種子的 sys_secret 列；該種子用於為此檢查點的值欄位加鹽"
       },
       fencing_token: {
-        label: "Fencing Token"
+        label: "隔離權杖"
       },
       sealed_at: {
-        label: "Sealed At"
+        label: "密封時間"
       },
       signing_key_id: {
-        label: "Signing Key"
+        label: "簽章金鑰"
       },
       signature: {
-        label: "Signature"
+        label: "簽章"
       }
     }
   },
   sys_audit_signing_key: {
-    label: "Audit Signing Key",
-    pluralLabel: "Audit Signing Keys",
-    description: "Public halves of the keys that sign audit checkpoints. Written only by the platform.",
+    label: "稽核簽章金鑰",
+    pluralLabel: "稽核簽章金鑰",
+    description: "用於簽署稽核檢查點的金鑰的公鑰部分。只由平台寫入。",
     fields: {
       id: {
-        label: "Key Row ID"
+        label: "金鑰列 ID"
       },
       fingerprint: {
-        label: "Fingerprint",
-        help: "The key id: lowercase hex SHA-256 of the raw public key"
+        label: "指紋",
+        help: "金鑰 ID：原始公鑰的 SHA-256，小寫十六進位"
       },
       public_key: {
-        label: "Public Key",
-        help: "Raw Ed25519 public key, base64"
+        label: "公鑰",
+        help: "原始 Ed25519 公鑰，base64 編碼"
       },
       status: {
-        label: "Status",
+        label: "狀態",
         options: {
-          active: "Active",
-          retired: "Retired"
+          active: "啟用",
+          retired: "已停用"
         }
       },
       created_at: {
-        label: "Created At"
+        label: "建立時間"
       },
       retired_at: {
-        label: "Retired At"
+        label: "停用時間"
       },
       private_handle: {
-        label: "Private Key Handle",
-        help: "The sys_secret row holding the wrapped private half"
+        label: "私鑰控制代碼",
+        help: "保存已包裹私鑰部分的 sys_secret 列"
       }
     }
   },
   sys_audit_amendment: {
-    label: "Audit Amendment",
-    pluralLabel: "Audit Amendments",
-    description: "Signed records of redactions and expiries of sealed audit rows. Written only by the platform.",
+    label: "稽核修訂",
+    pluralLabel: "稽核修訂",
+    description: "對已密封稽核列進行遮蔽和到期清理的已簽章記錄。只由平台寫入。",
     fields: {
       id: {
-        label: "Amendment ID"
+        label: "修訂 ID"
       },
       kind: {
-        label: "Kind",
+        label: "類型",
         options: {
-          redaction: "Redaction",
-          expiry: "Expiry"
+          redaction: "遮蔽",
+          expiry: "到期清理"
         }
       },
       sealed_object: {
-        label: "Sealed Object"
+        label: "密封物件"
       },
       chain_key: {
-        label: "Chain Key",
-        help: "`org:` and the organization id, or `deployment` for rows about no organization"
+        label: "鏈鍵",
+        help: "`org:` 加組織 ID；不涉及任何組織的列為 `deployment`"
       },
       tenant_id: {
-        label: "Organization",
-        help: "The organization of the amended chain; empty for the deployment chain"
+        label: "組織",
+        help: "被修訂的鏈所屬的組織；部署層級的鏈為空"
       },
       amended_at: {
-        label: "Amended At"
+        label: "修訂時間"
       },
       checkpoint_sequence: {
-        label: "Checkpoint Sequence",
-        help: "The sequence, in this chain, of the checkpoint that sealed the row"
+        label: "檢查點序號",
+        help: "密封該列的檢查點在此鏈中的序號"
       },
       row_id: {
-        label: "Row ID"
+        label: "列 ID"
       },
       column_name: {
-        label: "Column"
+        label: "欄"
       },
       sealed_commitment: {
-        label: "Sealed Commitment"
+        label: "密封時的承諾值"
       },
       rewritten_commitment: {
-        label: "Rewritten Commitment"
+        label: "改寫後的承諾值"
       },
       rewritten_by: {
-        label: "Rewritten By",
-        help: "The migration that rewrote the value"
+        label: "改寫來源",
+        help: "改寫該值的遷移"
       },
       first_sequence: {
-        label: "First Sequence"
+        label: "起始序號"
       },
       last_sequence: {
-        label: "Last Sequence"
+        label: "結束序號"
       },
       covered_from: {
-        label: "Covered From"
+        label: "涵蓋開始時間"
       },
       covered_to: {
-        label: "Covered To"
+        label: "涵蓋結束時間"
       },
       last_removed_digest: {
-        label: "Last Removed Digest"
+        label: "最後移除的摘要"
       },
       policy: {
-        label: "Policy",
-        help: "The retention policy that expired the range, e.g. archive.keep"
+        label: "策略",
+        help: "使該範圍到期的保留策略，例如 archive.keep"
       },
       policy_value: {
-        label: "Policy Value"
+        label: "策略值"
       },
       signing_key_id: {
-        label: "Signing Key"
+        label: "簽章金鑰"
       },
       signature: {
-        label: "Signature"
+        label: "簽章"
       }
     }
   }

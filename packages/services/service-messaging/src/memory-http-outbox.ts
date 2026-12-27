@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { randomUUID } from 'node:crypto';
+import { currentRecordChangeChain } from '@objectstack/core';
 import { hashPartition } from './backoff.js';
 import { assertBodylessPayloadAdmitted, deliveryBody, signBody } from './http-sender.js';
 import {
@@ -91,6 +92,7 @@ export class MemoryHttpOutbox implements IHttpOutbox {
             status: terminal.status,
             attempts: 0,
             error: terminal.error,
+            recordChangeChain: currentRecordChangeChain(),
             createdAt: now,
             updatedAt: now,
         };
@@ -274,6 +276,7 @@ export class MemoryHttpOutbox implements IHttpOutbox {
         row.error = undefined;
         row.responseCode = undefined;
         row.responseBody = undefined;
+        row.recordChangeChain = currentRecordChangeChain();
         row.updatedAt = now;
         return { ...row };
     }

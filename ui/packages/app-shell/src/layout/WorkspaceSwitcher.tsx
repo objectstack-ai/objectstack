@@ -73,7 +73,7 @@ export function WorkspaceSwitcher() {
   return (
     <button
       type="button"
-      className="ml-2 inline-flex max-w-[14rem] items-center gap-1.5 rounded-md px-1.5 py-1 text-sm font-medium text-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
+      className="ms-2 inline-flex max-w-[14rem] items-center gap-1.5 rounded-md px-1.5 py-1 text-sm font-medium text-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
       data-testid="workspace-switcher"
       data-native-switcher=""
       onClick={() => {
@@ -168,7 +168,7 @@ export function WorkspaceSwitcherMenu({ isGroupPosture }: { isGroupPosture: bool
             className="flex items-center text-xs font-medium text-muted-foreground"
             data-testid="header-switch-organization-label"
           >
-            <ArrowLeftRight className="mr-2 h-3.5 w-3.5" />
+            <ArrowLeftRight className="me-2 h-3.5 w-3.5" />
             {label}
           </DropdownMenuLabel>
           {groupHint}
@@ -182,7 +182,7 @@ export function WorkspaceSwitcherMenu({ isGroupPosture }: { isGroupPosture: bool
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger className="cursor-pointer" data-testid="header-switch-organization">
-        <ArrowLeftRight className="mr-2 h-4 w-4" />
+        <ArrowLeftRight className="me-2 h-4 w-4" />
         {label}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-60" data-testid="workspace-switcher-menu">

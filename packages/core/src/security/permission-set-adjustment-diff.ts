@@ -268,9 +268,9 @@ function objectWidenings(object: string, now: Definition, after: Definition | un
 function shapeRefusal(object: string, issue: { path: readonly PropertyKey[]; message: string } | undefined) {
   const at = issue?.path.map(String).filter((p) => p !== '') ?? [];
   const cell = at[0];
-  if ((cell === 'allowEdit' || cell === 'allowDelete') && /without read/.test(issue?.message ?? '')) {
+  if ((cell === 'allowEdit' || cell === 'allowDelete' || cell === 'allowDeleteOwn') && /without read/.test(issue?.message ?? '')) {
     return refusal('shape', `objects.${object}.allowRead`,
-      `Object '${object}': read is unticked while ${cell === 'allowEdit' ? 'edit' : 'delete'} stays ticked. A permission set `
+      `Object '${object}': read is unticked while ${cell === 'allowEdit' ? 'edit' : cell === 'allowDelete' ? 'delete' : 'delete of own records'} stays ticked. A permission set `
       + 'never edits or deletes records it cannot read, so the set\'s own check refuses the entry: untick edit as well '
       + '(and delete, if ticked), or keep read ticked. Nothing was saved.');
   }
@@ -314,6 +314,11 @@ export function derivePermissionSetAdjustment(input: {
     const parsed = ObjectPermissionSchema.safeParse(rawEntry);
     if (!parsed.success) return shapeRefusal(object, parsed.error.issues[0]);
     const want = parsed.data as Definition;
+    if (object === '*' && want.allowDeleteOwn === true) {
+      return refusal('shape', 'objects.*.allowDeleteOwn',
+        'Object \'*\': delete of own records is granted object by object, never on the \'*\' entry (ADR-0090 D5). '
+        + 'Tick it on each object whose owner may delete their own records. Nothing was saved.');
+    }
     const inApp = Object.prototype.hasOwnProperty.call(appObjects, object);
     const appValues = objectEntryValues(appObjects[object]);
     const nowValues = objectEntryValues(inForceObjects[object]);

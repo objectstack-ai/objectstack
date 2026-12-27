@@ -93,7 +93,7 @@ function optionOf(text: string): HTMLElement {
   return item as HTMLElement;
 }
 
-const ENV = 'Sales User (sales_user) · defined in this environment';
+const ENV = 'Sales User (sales_user) · defined in this system';
 const CRM = 'Sales User (sales_user) · package com.acme.crm';
 const HR = 'Sales User (sales_user) · package com.acme.hr';
 
@@ -129,7 +129,7 @@ describe('permission-ref — CONTROL: a name one holder serves (objectstack#3277
     const labels = Array.from(document.querySelectorAll('[cmdk-item]')).map((el) => el.textContent);
     expect(labels).toEqual(['auditor', 'Org Admin (org_admin)', 'Sales User (sales_user)']);
     expect(screen.queryByText(/package com\.acme\.crm/)).toBeNull();
-    expect(screen.queryByText(/defined in this environment/)).toBeNull();
+    expect(screen.queryByText(/defined in this system/)).toBeNull();
     expect(screen.queryByTestId('registry-ref-permission-holder-needs-package')).toBeNull();
 
     fireEvent.click(screen.getByText('Sales User (sales_user)'));

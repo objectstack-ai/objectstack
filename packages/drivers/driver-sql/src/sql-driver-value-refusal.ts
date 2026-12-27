@@ -35,6 +35,10 @@
  * error rides along as a non-enumerable `cause`, as on the other envelopes.
  *
  * SQL Server and Oracle are not read here; their refusals stay faults.
+ *
+ * One refusal is not about a value: a write that found its rows by a field of an
+ * external object that has no remote column
+ * ({@link rowsByFieldWithoutRemoteColumnRefusal}), on every dialect.
  */
 
 import type { FieldErrorCode } from '@objectstack/spec/api';
@@ -42,6 +46,7 @@ import type { ValueShapeFieldDef } from '@objectstack/spec/data';
 import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types';
 import type { SqlDriver } from './sql-driver.js';
 import { indexedKeyColumns } from './schema-drift.js';
+import { rowsByFieldWithoutRemoteColumnRefusal } from './sql-driver-field-mapping.js';
 import { lockConflictRefusal } from './sql-driver-lock-conflict.js';
 import { NUMERIC_SCALAR_TYPES, unsupportedFilterError } from './sql-driver-top-level.js';
 
@@ -269,6 +274,8 @@ export function writeValueRefusal(
   const { code, message } = e as { code: string; message: string };
   const conflict = lockConflictRefusal(error);
   if (conflict) return conflict;
+  const unmapped = rowsByFieldWithoutRemoteColumnRefusal(host, object, Object.keys(host.valueShapeFields[object] ?? {}), error);
+  if (unmapped) return withCause(unmapped, error);
 
   const written = new Set<string>();
   for (const row of rows) for (const column of Object.keys(row ?? {})) written.add(column);
@@ -310,7 +317,7 @@ export function writeValueRefusal(
   }
 
   // 22023 is a date or time whose zone PostgreSQL does not know (`time zone "x" not recognized`).
-  if (!/^(?:22001|22003|22007|22008|22021|22023|22P02)$/.test(code)) return undefined;
+  if (!/^(?:22001|22003|22007|22008|22021|22023|22026|22P02)$/.test(code)) return undefined;
   const nul = isNulCharacterRefusal(error);
   const parameter = refusedParameter(e);
   if (parameter !== undefined) {
@@ -346,6 +353,15 @@ export function writeValueRefusal(
     const exact = over.filter((c) => widthOf(c) === Number(limit));
     if (exact.length > 0) return refuse(exact, tooLong(limit));
     return refuse(over, tooLong(limit), over.length === 1);
+  }
+  // [#45794] Bits of another length than their `bit(n)` column takes: a true or
+  // false (bound as one bit) for a wider column. The error names no column, so
+  // one is named only when no other written value could have been refused.
+  if (code === '22026') {
+    const width = /does not match type bit\((\d+)\)\s*$/.exec(message)?.[1];
+    if (width === undefined) return undefined;
+    const other = [...written].filter((c) => valuesOf(c).some((v) => /^[01]+$/.test(String(v)) && String(v).length !== Number(width)));
+    return refuse(other, TYPE_REASON, other.length === 1);
   }
   if (code === '22003') {
     const digits = typeof e.detail === 'string' ? /absolute value less than (?:10\^(\d+)|1\b)/.exec(e.detail) : null;

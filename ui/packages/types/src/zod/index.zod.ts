@@ -475,6 +475,8 @@ export {
   RowTableColumnSchema,
   RowTableSecondaryPartSchema,
   RowTableRowActionSchema,
+  RowTableRequestRowActionSchema,
+  RowTableObjectRowActionSchema,
   RowTableRowActionParamSchema,
   RowTableBlockSchema,
   ProductBlockAvatarSchema,

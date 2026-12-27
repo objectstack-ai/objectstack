@@ -10,6 +10,7 @@
 import * as React from 'react';
 import { Play, StepForward, RotateCcw, ChevronRight, AlertTriangle, CircleAlert, Plus, Trash2 } from 'lucide-react';
 import { Button, EmptyDescription, Input, Label, cn } from '@object-ui/components';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { t as tr, tFormat } from '../i18n.js';
 import { FlowSimulator } from './simulator/flow-simulator.js';
 import { flowNodeDisplayName } from './flow-canvas-parts.js';
@@ -27,6 +28,11 @@ export interface FlowSimulatorPanelProps {
   nodes: SimNode[];
   edges: SimEdge[];
   variables: FlowVariableDecl[];
+  /**
+   * The flow's own `type` (objectstack#43807): a `schedule` or `api` flow is
+   * read as a run with no person even when its start node names no trigger.
+   */
+  flowType?: unknown;
   /** UI locale for the panel's labels and hints. */
   locale?: string;
   onRunStateChange?: (s: { activeNodeId: string | null; visitedNodeIds: string[]; traversedEdgeIds: string[] } | null) => void;
@@ -92,7 +98,9 @@ const STATUS_TONE: Record<SimStep['status'], string> = {
   error: 'bg-rose-100 text-rose-700',
 };
 
-export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunStateChange }: FlowSimulatorPanelProps) {
+export function FlowSimulatorPanel({ nodes, edges, variables, flowType, locale, onRunStateChange }: FlowSimulatorPanelProps) {
+  // Text, not an icon, so the page's style sheet does not turn it.
+  const onward = useObjectTranslation().direction === 'rtl' ? '←' : '→';
   const simRef = React.useRef<FlowSimulator | null>(null);
   const [snapshot, setSnapshot] = React.useState<SimState | null>(null);
   const [validation, setValidation] = React.useState<FlowValidation | null>(null);
@@ -153,12 +161,12 @@ export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunState
     return out;
   }, [mocks]);
 
-  const reset = React.useCallback(() => {
-    const sim = new FlowSimulator(nodes, edges, locale);
+  const reset = React.useCallback((opts?: { ignoreStartCondition?: boolean }) => {
+    const sim = new FlowSimulator(nodes, edges, locale, flowType);
     simRef.current = sim;
-    setValidation(sim.reset(buildSeed(), buildMocks()));
+    setValidation(sim.reset(buildSeed(), buildMocks(), opts));
     sync();
-  }, [nodes, edges, buildSeed, buildMocks, sync, locale]);
+  }, [nodes, edges, buildSeed, buildMocks, sync, locale, flowType]);
 
   const ensure = React.useCallback(() => {
     if (!simRef.current) reset();
@@ -181,6 +189,12 @@ export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunState
       sim = simRef.current!;
     }
     sim.runToEnd();
+    sync();
+  };
+  /** Run again past the start condition that stopped the last run (objectstack#43579). */
+  const onRunAnyway = () => {
+    reset({ ignoreStartCondition: true });
+    simRef.current!.runToEnd();
     sync();
   };
   const onStep = () => {
@@ -239,7 +253,7 @@ export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunState
         <Button size="sm" className="h-7 gap-1 px-2" onClick={onRun} disabled={blocked}>
           <Play className="h-3.5 w-3.5" /> {tr('engine.flowSim.run', locale)}
         </Button>
-        <Button size="sm" variant="outline" className="h-7 gap-1 px-2" onClick={onStep} disabled={blocked || status === 'done' || status === 'error'}>
+        <Button size="sm" variant="outline" className="h-7 gap-1 px-2" onClick={onStep} disabled={blocked || status === 'done' || status === 'error' || status === 'notStarted'}>
           <StepForward className="h-3.5 w-3.5" /> {tr('engine.flowSim.step', locale)}
         </Button>
         {status === 'paused' &&
@@ -263,10 +277,15 @@ export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunState
               <ChevronRight className="h-3.5 w-3.5" /> {tr('engine.flowSim.continue', locale)}
             </Button>
           ))}
+        {snapshot?.stoppedAtStart && (
+          <Button size="sm" variant="outline" className="h-7 gap-1 px-2" onClick={onRunAnyway}>
+            <ChevronRight className="h-3.5 w-3.5" /> {tr('engine.flowSim.runAnyway', locale)}
+          </Button>
+        )}
         <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-muted-foreground" onClick={onReset}>
           <RotateCcw className="h-3.5 w-3.5" /> {tr('engine.flowSim.reset', locale)}
         </Button>
-        <span className={cn('ml-auto rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase', STATUS_TONE[status === 'idle' || status === 'running' ? 'ok' : (status as SimStep['status'])] ?? 'bg-muted')}>
+        <span className={cn('ms-auto rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase', STATUS_TONE[status === 'idle' || status === 'running' ? 'ok' : status === 'notStarted' ? 'paused' : (status as SimStep['status'])] ?? 'bg-muted')}>
           {tr(`engine.flowSim.status.${status}`, locale)}
         </span>
       </div>
@@ -323,7 +342,7 @@ export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunState
             <span>{tr('engine.flowSim.setVariables', locale)}</span>
             <button
               type="button"
-              className="ml-auto inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted/50"
+              className="ms-auto inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted/50"
               onClick={() => setScratch((p) => [...p, { k: '', v: '' }])}
             >
               <Plus className="h-3 w-3" /> {tr('engine.flowSim.add', locale)}
@@ -370,7 +389,7 @@ export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunState
                   <span className="truncate font-medium">{m.label}</span>
                   <span className="text-[9px] uppercase text-muted-foreground">{m.type.replace(/_/g, ' ')}</span>
                   {m.outputs.length > 0 && (
-                    <span className="truncate font-mono text-[10px] text-violet-600">→ {m.outputs.join(', ')}</span>
+                    <span className="truncate font-mono text-[10px] text-violet-600">{onward} {m.outputs.join(', ')}</span>
                   )}
                 </Label>
                 <Input
@@ -416,7 +435,7 @@ export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunState
                     <span className="font-mono text-[10px] text-muted-foreground">{s.seq + 1}</span>
                     <span className="truncate font-medium">{s.label}</span>
                     <span className="text-[10px] uppercase text-muted-foreground">{s.type}</span>
-                    <span className={cn('ml-auto rounded px-1 py-0.5 text-[9px] font-semibold uppercase', STATUS_TONE[s.status])}>
+                    <span className={cn('ms-auto rounded px-1 py-0.5 text-[9px] font-semibold uppercase', STATUS_TONE[s.status])}>
                       {tr(`engine.flowSim.stepStatus.${s.status}`, locale)}
                     </span>
                   </div>
@@ -424,7 +443,7 @@ export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunState
                   {s.error && <div className="mt-0.5 text-[10px] text-rose-600">{s.error}</div>}
                   {s.wrote && (
                     <div className="mt-0.5 truncate font-mono text-[10px] text-violet-600">
-                      → {Object.keys(s.wrote).join(', ')}
+                      {onward} {Object.keys(s.wrote).join(', ')}
                     </div>
                   )}
                   {s.edges && s.edges.length > 0 && (
@@ -432,15 +451,15 @@ export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunState
                       {s.edges.map((ed) => (
                         <li key={ed.edgeId} className="space-y-0.5">
                           <div className={cn('flex items-center gap-1 font-mono text-[10px]', ed.selected ? 'text-sky-700' : 'text-muted-foreground')}>
-                            <span>{ed.selected ? '▶' : '·'}</span>
+                            <span className="rtl:-scale-x-100">{ed.selected ? '▶' : '·'}</span>
                             {/* An unguarded out-edge has no condition text: name it by its target (objectui#10692). */}
-                            <span className="truncate">{ed.isDefault ? 'else' : (ed.condition ?? `→ ${targetName(ed.target)}`)}</span>
+                            <span className="truncate">{ed.isDefault ? 'else' : (ed.condition ?? `${onward} ${targetName(ed.target)}`)}</span>
                             {/* `true` / `false` are the guard's CEL value, printed on the row's code line like the condition beside it. */}
-                            <span className={cn('ml-auto', ed.error && 'text-rose-600')}>
+                            <span className={cn('ms-auto', ed.error && 'text-rose-600')}>
                               {ed.error ? tr('engine.flowSim.edge.error', locale) : ed.result ? 'true' : 'false'}
                             </span>
                           </div>
-                          {ed.error && <div className="pl-3 text-[10px] text-rose-600">{ed.error}</div>}
+                          {ed.error && <div className="ps-3 text-[10px] text-rose-600">{ed.error}</div>}
                         </li>
                       ))}
                     </ul>

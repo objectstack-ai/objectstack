@@ -164,7 +164,7 @@ describe('the tint reaches the right-pinned actions column and the frozen column
     await waitFor(() => expect(screen.getAllByTestId('row-action-inline-open').length).toBe(2));
     const headers = Array.from(document.querySelectorAll('th'));
     const actionsHeader = headers[headers.length - 1];
-    expect(tokens(actionsHeader.className)).toContain('right-0');
+    expect(tokens(actionsHeader.className)).toContain('end-0');
     expect(tokens(actionsHeader.className)).not.toContain(STICKY_ROW_TINT);
   });
 });

@@ -44,6 +44,18 @@ export function servedMessagesFor(tables: ServedVocabulary, locale: string): Rec
   return table;
 }
 
+/**
+ * The five record-scope words, each served as a word no copy table could hold,
+ * so a page that spells a scope itself is caught (objectstack#43150).
+ */
+export const SCOPES_REWORDED: Record<string, string> = {
+  securityAccessValueScopeOwn: 'S1',
+  securityAccessValueScopeOwnAndReports: 'S2',
+  securityAccessValueScopeUnit: 'S3',
+  securityAccessValueScopeUnitAndBelow: 'S4',
+  securityAccessValueScopeOrg: 'S5',
+};
+
 /** The words Setup reads in `locale` from the served bundle, read without installing an instance. */
 export function servedWords(tables: ServedVocabulary, locale: string): AccessWords {
   const bundle = transformSpecTranslations({ messages: servedMessagesFor(tables, locale) });

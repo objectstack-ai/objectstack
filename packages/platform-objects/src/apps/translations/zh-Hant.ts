@@ -20,6 +20,7 @@ export const zhHant: TranslationData = {
         nav_workbench_tasks: { label: '任務' },
         nav_workbench_notes: { label: '備忘' },
         nav_workbench_approvals: { label: '審批' },
+        nav_workbench_people: { label: '通訊錄' },
       },
     },
     account: {
@@ -134,6 +135,8 @@ export const zhHant: TranslationData = {
         nav_search_terms: { label: '檢索詞條' },
         nav_settings_lifecycle: { label: '資料保留', keywords: ['資料生命週期'] },
         nav_recycle_bin: { label: '回收站' },
+        nav_job_runs: { label: '任務執行' },
+        nav_settings_failing_jobs: { label: '任務失敗提醒' },
         nav_public_forms: { label: '對外表單' },
         nav_notification_preferences: { label: '通知偏好設定' },
         nav_notification_templates: { label: '通知範本' },
@@ -180,7 +183,7 @@ export const zhHant: TranslationData = {
         group_automation: { label: '自動化' },
         nav_flows: { label: '流程' },
         group_ai: { label: 'AI' },
-        nav_agents: { label: 'AI 代理' },
+        nav_agents: { label: 'AI 智慧體' },
         nav_tools: { label: '工具' },
         nav_skills: { label: '技能' },
         group_developer: { label: '開發者' },
@@ -203,6 +206,11 @@ export const zhHant: TranslationData = {
     // objectstack#40333 — the deployment's organization customization package
     // (ADR-0146 D3), where Setup's positions and permission sets are saved.
     'com.objectstack.organization-customization': { name: '組織定製' },
+  },
+
+  books: {
+    setup_manual: { label: '系統設定手冊', groups: { all: { label: '文件' } } },
+    studio_manual: { label: '應用搭建手冊', groups: { all: { label: '文件' } } },
   },
 
   dashboards: {
@@ -231,6 +239,7 @@ export const zhHant: TranslationData = {
 
   datasets: {
     sys_user_metrics: {
+      label: '使用者指標',
       measures: {
         user_count: {
           label: '使用者',
@@ -239,6 +248,7 @@ export const zhHant: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: '組織指標',
       measures: {
         org_count: {
           label: '組織',
@@ -247,6 +257,7 @@ export const zhHant: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: '工作階段指標',
       measures: {
         session_count: {
           label: '工作階段',
@@ -255,6 +266,7 @@ export const zhHant: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: '套件安裝指標',
       measures: {
         package_count: {
           label: '安裝',
@@ -263,6 +275,7 @@ export const zhHant: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: '稽核日誌指標',
       dimensions: {
         action: {
           label: '操作',

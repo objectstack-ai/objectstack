@@ -1,0 +1,296 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#45071] A savepoint holds its own work and nothing else's.
+ *
+ * A savepoint covers every statement its connection runs until it ends, also
+ * those of other code that writes in the same transaction at the same moment.
+ * So a rollback to it undid writes that had been answered as done, and on
+ * PostgreSQL a statement that arrived between the refusal and the rollback was
+ * itself refused (`25P02`).
+ *
+ * So a statement waits while any savepoint open in its transaction is one it is
+ * not inside. It is inside the savepoint whose handle it names, and those its
+ * code was called in: that is told by the async context, for a hook a savepoint
+ * sets off may still hold the transaction's own handle, and must not wait for
+ * its caller. The handle alone does not answer, for a savepoint can be open
+ * inside the one it names.
+ *
+ * With no such savepoint open a statement passes with one property read. COMMIT
+ * and ROLLBACK never wait.
+ *
+ * ## Why a wait can end early
+ *
+ * The savepoint's body can wait for work that waits here: a read two callers
+ * share, a line in this process. Neither would ever go on. So a savepoint that
+ * has sent nothing for {@link SAVEPOINT_QUIET_MS} lets the others in. If it then
+ * rolls back over a write it let in, that write is gone although it was answered
+ * as done, so the transaction can no longer be committed
+ * ({@link lostBesideSavepoint}): the caller is told, and nothing is half stored.
+ *
+ * ## A body that catches a refused statement and returns (#44854)
+ *
+ * PostgreSQL then refuses the RELEASE too (`25P02`), and with nothing rolled
+ * back to the savepoint the whole transaction stayed aborted: its COMMIT stored
+ * nothing. So such a savepoint is rolled back, and its caller gets the error the
+ * statement was refused with, marked {@link SAVEPOINT_UNDONE}. The transaction
+ * around it goes on, without what the savepoint wrote. Any other error a
+ * savepoint ends in, a refused RELEASE or ROLLBACK included, carries no mark: the
+ * transaction may be gone.
+ *
+ * The mark is put on only when the database has answered the ROLLBACK (#45836).
+ * knex waits 5 seconds for that answer and then ends the savepoint in the same
+ * error as if it had come. So the answer itself is noted; without it there is no
+ * mark, and the transaction around the savepoint is rolled back as a whole.
+ */
+
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { StandardErrorCode } from '@objectstack/spec/api';
+import type { Knex } from 'knex';
+import { leaveEventLoopTurns, statementsGone, type EventLoopTurn } from './sqlite-event-loop-turn.js';
+
+/** How long an open savepoint may send nothing before the statements that wait for it go on. */
+export const SAVEPOINT_QUIET_MS = 1_000;
+
+interface Signal { readonly given: Promise<void>; give(): void }
+
+function signal(): Signal {
+  let give!: () => void;
+  const given = new Promise<void>((resolve) => { give = resolve; });
+  return { given, give };
+}
+
+/**
+ * On the error of a savepoint that was rolled back, as the database confirmed,
+ * because its body had caught a refused statement. `@objectstack/objectql` reads
+ * it by this registered name (`hook-write-unit.ts`): the transaction around the
+ * savepoint can go on.
+ */
+export const SAVEPOINT_UNDONE: unique symbol = Symbol.for('objectstack.driver.savepointUndone');
+
+/** One open savepoint. */
+interface Savepoint {
+  /** The savepoint whose handle it was opened on. */
+  readonly outer: Savepoint | undefined;
+  readonly ended: Signal;
+  /** Given when the savepoint ended, or when it went quiet and lets the others in (`shared`). */
+  readonly letIn: Signal;
+  shared: boolean;
+  /** A write of code outside it went into it. */
+  tookIn: boolean;
+  /** What it, or one inside it, has under way at the database now, and when the last of that was answered. */
+  running: number;
+  quietSince: number;
+  /** The first statement PostgreSQL refused in it: the savepoint can only be rolled back. */
+  refused?: { readonly error: unknown };
+  /** The database answered its ROLLBACK TO, and without an error. */
+  rolledBack: boolean;
+  /** Set once somebody waits, so a savepoint nobody waits for starts no timer. */
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+/** What the handles of one transaction share. */
+interface Whole {
+  readonly turn: EventLoopTurn;
+  /**
+   * The innermost open savepoint; the ones around it are its `outer`s. There is
+   * one such line at a time, as knex runs the savepoints of a handle in turn.
+   */
+  innermost: Savepoint | undefined;
+  /** A savepoint rolled back over a write it had let in. */
+  lost: boolean;
+}
+
+const wholes = new WeakMap<object, Whole>();
+
+/** The savepoints the running code was called in, of whichever transaction. */
+const calledIn = new AsyncLocalStorage<ReadonlySet<Savepoint>>();
+
+function* outwards(from: Savepoint | undefined): Generator<Savepoint> {
+  for (let at = from; at; at = at.outer) yield at;
+}
+
+/** The savepoints a statement on `handle`'s handle is inside, asked where it is made. */
+function insideOf(handle: Savepoint | undefined): ReadonlySet<Savepoint> {
+  return new Set([...(calledIn.getStore() ?? []), ...outwards(handle)]);
+}
+
+/** The step knex rolls a savepoint back with, sent on the savepoint's own handle. */
+const ROLLBACK_TO = /^rollback to savepoint\b/i;
+
+/** A read that takes no lock leaves nothing a rollback could undo. */
+const PLAIN_READ = /^\s*select\b(?![\s\S]*\bfor\s+(?:no\s+key\s+|key\s+)?(?:update|share)\b)/i;
+
+type Send = (connection: unknown, query: unknown, ...rest: unknown[]) => Promise<unknown>;
+type Nest = (body: (nested: Knex.Transaction) => Promise<unknown>, config?: unknown) => Promise<unknown>;
+
+/** Make the statements of `trx`, a transaction just opened, wait for its savepoints, and theirs for the ones inside them. */
+export function keepSavepointsApart(trx: Knex.Transaction): void {
+  const whole: Whole = { innermost: undefined, lost: false, turn: {} };
+  wholes.set(trx, whole);
+  guard(trx, whole, undefined);
+}
+
+/**
+ * The error `commit` ends in when a savepoint of `trx` rolled back over a write
+ * it had let in, or `undefined`. The transaction must then be rolled back.
+ */
+export function lostBesideSavepoint(trx: unknown): Error | undefined {
+  if (wholes.get(trx as object)?.lost !== true) return undefined;
+  const err = new Error(
+    'Two steps of this operation wrote at the same time, and undoing one of them undid the other too, ' +
+      'so nothing of the operation was stored. It can be sent again.',
+  ) as Error & { code?: string; status?: number };
+  err.code = StandardErrorCode.enum.LOCK_CONFLICT;
+  err.status = 409;
+  return err;
+}
+
+/** `own` is the savepoint `trx` is the handle of, or `undefined` for the transaction's own handle. */
+function guard(trx: Knex.Transaction, whole: Whole, own: Savepoint | undefined): void {
+  const client = trx.client as Record<'query' | 'stream', Send>;
+  const abortsOnRefusal = (trx.client as { dialect?: unknown }).dialect === 'postgresql';
+  /** Note a refusal on the savepoint the statement went into, before the caller can catch it. */
+  const noted = (sent: Promise<unknown>): Promise<unknown> => {
+    const at = whole.innermost;
+    if (!abortsOnRefusal || !at) return sent;
+    return sent.catch((error: unknown) => {
+      if (isServerRefusal(error)) at.refused ??= { error };
+      throw error;
+    });
+  };
+  // Below the counting, so a statement that waits for its turn is under way and its savepoint is not quiet.
+  leaveEventLoopTurns(trx, whole.turn);
+  for (const method of ['query', 'stream'] as const) {
+    const send = client[method];
+    const held: Send = async (connection, query, ...rest) => {
+      const inside = insideOf(own);
+      const inTheWay = () => [...outwards(whole.innermost)].find((at) => !at.shared && !inside.has(at));
+      for (let at = inTheWay(); at; at = inTheWay()) await quietOrEnded(at);
+      // Nothing may come between the look above and the sending.
+      if (!PLAIN_READ.test(String((query as { sql?: unknown }).sql))) {
+        for (const at of outwards(whole.innermost)) if (!inside.has(at)) at.tookIn = true;
+      }
+      return counted(inside, noted(send(connection, query, ...rest)));
+    };
+    client[method] = (connection, query, ...rest) => {
+      // knex sends its own steps (COMMIT, ROLLBACK, RELEASE …) as a bare string.
+      if (typeof query === 'string') {
+        const step = send(connection, query, ...rest);
+        if (!own || !ROLLBACK_TO.test(query)) return step;
+        return step.then((answer) => { own.rolledBack = true; return answer; });
+      }
+      if (whole.innermost !== own) return held(connection, query, ...rest);
+      const sent = send(connection, query, ...rest);
+      return own || calledIn.getStore() ? counted(insideOf(own), noted(sent)) : sent;
+    };
+  }
+
+  // The handle forwards to its context, which is where knex puts the nested form too.
+  const context = (trx as unknown as { context: { transaction: Nest } }).context;
+  const nest = context.transaction.bind(context);
+  context.transaction = async (body, config) => {
+    // Without a body the caller ends the savepoint by hand, and nothing says what runs in it.
+    if (typeof body !== 'function') return nest(body, config);
+    const inside = insideOf(own);
+    const inTheWay = () => [...outwards(whole.innermost)].find((at) => !inside.has(at));
+    const first = () => inTheWay()?.ended.given ?? statementsGone(trx);
+    for (let wait = first(); wait; wait = first()) await wait;
+    // Asked for on a handle from inside a savepoint of that handle: knex runs it after that one.
+    if (whole.innermost !== own) return nest(body, config);
+    const mine: Savepoint = {
+      outer: own, ended: signal(), letIn: signal(), shared: false, tookIn: false, running: 0, quietSince: 0,
+      rolledBack: false,
+    };
+    whole.innermost = mine;
+    // Opening and ending it are its own statements too: they may queue behind one already on its way.
+    const line = [...outwards(mine)];
+    begun(line);
+    /** The refusal the body caught before it returned. */
+    let caught: Savepoint['refused'];
+    try {
+      return await nest(async (nested) => {
+        answered(line);
+        try {
+          guard(nested, whole, mine);
+          const value = await calledIn.run(new Set([...inside, mine]), () => body(nested));
+          caught = mine.refused;
+          if (caught) throw caught.error;
+          return value;
+        } finally {
+          if (statementsGone(nested)) await statementsGone(nested);
+          begun(line);
+        }
+      }, config);
+    } catch (error) {
+      if (mine.tookIn) whole.lost = true;
+      if (caught && mine.rolledBack) throw undone(caught.error);
+      throw error;
+    } finally {
+      answered(line);
+      end(whole, mine);
+    }
+  };
+}
+
+/**
+ * Did the server refuse the statement? Its answer has an SQLSTATE and a severity.
+ * A failed socket has a code too, `EPIPE`, and no severity.
+ */
+function isServerRefusal(error: unknown): boolean {
+  const { code, severity } = (error ?? {}) as { code?: unknown; severity?: unknown };
+  return typeof severity === 'string' && /^[0-9A-Z]{5}$/.test(String(code));
+}
+
+/** Mark `error` with {@link SAVEPOINT_UNDONE}. */
+function undone(error: unknown): unknown {
+  Object.defineProperty(error, SAVEPOINT_UNDONE, { value: true, enumerable: false, configurable: true });
+  return error;
+}
+
+/** `savepoint` has ended, and with it any that was left open inside it. */
+function end(whole: Whole, savepoint: Savepoint): void {
+  const open = [...outwards(whole.innermost)];
+  const depth = open.indexOf(savepoint);
+  if (depth >= 0) whole.innermost = savepoint.outer;
+  for (const at of depth >= 0 ? open.slice(0, depth + 1) : [savepoint]) {
+    clearTimeout(at.timer);
+    at.letIn.give();
+    at.ended.give();
+  }
+}
+
+function begun(savepoints: Iterable<Savepoint>): void {
+  for (const at of savepoints) at.running += 1;
+}
+
+function answered(savepoints: Iterable<Savepoint>): void {
+  for (const at of savepoints) {
+    at.running -= 1;
+    at.quietSince = performance.now();
+  }
+}
+
+/** Count a statement as one of `savepoints` until it is answered. */
+async function counted<T>(savepoints: Iterable<Savepoint>, statement: Promise<T>): Promise<T> {
+  begun(savepoints);
+  try {
+    return await statement;
+  } finally {
+    answered(savepoints);
+  }
+}
+
+function quietOrEnded(savepoint: Savepoint): Promise<void> {
+  const look = (): void => {
+    const quietFor = savepoint.running > 0 ? 0 : performance.now() - savepoint.quietSince;
+    if (quietFor < SAVEPOINT_QUIET_MS) {
+      savepoint.timer = setTimeout(look, SAVEPOINT_QUIET_MS - quietFor);
+      return;
+    }
+    savepoint.shared = true;
+    savepoint.letIn.give();
+  };
+  if (savepoint.timer === undefined) look();
+  return savepoint.letIn.given;
+}

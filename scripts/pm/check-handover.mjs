@@ -544,7 +544,8 @@ export function surfaceTokens(value) {
   return { paths: [...paths], excluded: [...excluded] };
 }
 
-const GLOB_CHAR = /[*?[]/u;
+// Brackets are literal: a Next.js route is `app/[lang]/docs/[[...slug]]/page.tsx`, and no claim uses a bracket class.
+const GLOB_CHAR = /[*?]/u;
 const staticPrefix = (p) => {
   const i = p.search(GLOB_CHAR);
   if (i < 0) return p;
@@ -554,7 +555,7 @@ const staticPrefix = (p) => {
 const globRegex = (p) =>
   new RegExp(
     `^${p
-      .replace(/[.+^${}()|\\]/gu, '\\$&')
+      .replace(/[.+^${}()|[\]\\]/gu, '\\$&')
       .replace(/\*\*\/?|\*|\?/gu, (g) => (g.startsWith('**') ? (g.endsWith('/') ? '(?:.*/)?' : '.*') : g === '*' ? '[^/]*' : '[^/]'))}$`,
     'u',
   );
@@ -1617,6 +1618,14 @@ export function selfTest() {
   t('inflight: ⭐ S5 — ONE directory, two spellings, one answer: a fragment that starts inside `DIR` meets `DIR` and `DIR/**` alike; a deeper fragment meets neither, and the clear line says so', meetKind('.claude/skills/pm-dispatch/references', 'references/contract-review.md') === 'suffix' && meetKind('.claude/skills/pm-dispatch/references/**', 'references/contract-review.md') === 'suffix' && meetKind('.claude/skills/pm-dispatch/references/**', 'lanes/director.md') === null && meetKind('.claude/skills/pm-dispatch/references', 'lanes/director.md') === null && inflightText(inflightVerdict({ paths: ['x/y.md'], held: [] }), { repo: 'o/r', paths: ['x/y.md'], read: 'x' }).includes('deeper inside a dispatched directory'));
   t('inflight: ⭐ N12 — a glob under the directory a fragment starts inside answers as the bare `DIR/**` does: `references/**/*.md` meets `references/contract-review.md`, a remainder that does not match (`**/*.ts`) and a fragment that would sit deeper (`pm-dispatch/**/*.md`) do not, and the clear line names that deeper case', meetKind('.claude/skills/pm-dispatch/references/**/*.md', 'references/contract-review.md') === 'suffix' && meetKind('.claude/skills/pm-dispatch/references/**/*.md', 'references/lanes/director.md') === 'suffix' && meetKind('.claude/skills/pm-dispatch/references/**/*.ts', 'references/contract-review.md') === null && meetKind('.claude/skills/pm-dispatch/**/*.md', 'references/contract-review.md') === null && meetKind('.claude/skills/pm-dispatch/xreferences/**/*.md', 'references/contract-review.md') === null && inflightText(inflightVerdict({ paths: ['x/y.md'], held: [] }), { repo: 'o/r', paths: ['x/y.md'], read: 'x' }).includes('deeper inside a dispatched directory, spelled DIR, DIR/** or DIR/**/GLOB alike'));
   t('inflight: N8 — a single-segment dispatch directory (`scripts/`) lists a claimed bare name NOT COMPARED, like `scripts/pm/` and `scripts/**`', ['scripts/', 'scripts/pm/', 'scripts/**'].map((d) => inflightVerdict({ paths: [d], held: [{ issue: IF_CARD(), ...inflightSurface(IF_CARD(), [IF_CLAIM('File surface: `card-pick.mjs`.')]) }] }).notCompared.length).join() === '1,1,1');
+
+  // The bracket card (#45251): a route file's brackets are its name, on every side a path comes from.
+  const ROUTE = 'apps/docs/app/[lang]/docs/[[...slug]]/page.tsx';
+  t('inflight: ⭐ brackets in a path are literal — a route file meets itself, its directory and a glob over it; `[lang]` is no class for `l`, and a glob beside it compiles', meetKind(ROUTE, ROUTE) === 'path' && meetKind('apps/docs/app/[lang]', ROUTE) === 'path' && meetKind('apps/docs/app/**', ROUTE) === 'path' && meetKind('apps/docs/app/[lang]/**/*.tsx', ROUTE) === 'path' && meetKind(ROUTE, 'page.tsx') === 'name' && meetKind('apps/docs/app/[lang]/x.ts', 'apps/docs/app/l/x.ts') === null && meetKind('apps/docs/app/[lang]/*.ts', 'apps/docs/app/l/x.ts') === null);
+  t('inflight: ⭐ a claimed route file is a surface like any other — asked beside it, another path is clear, itself and its glob overlap, and it is one file wide', (() => {
+    const held = [{ issue: IF_CARD(), ...inflightSurface(IF_CARD(), [IF_CLAIM(`File surface: \`${ROUTE}\``)]) }];
+    return inflightVerdict({ paths: ['ui/packages/*/src/a.tsx'], held }).exit === 0 && [ROUTE, 'apps/docs/**/*.tsx'].every((p) => inflightVerdict({ paths: [p], held }).exit === EXIT_REFUSED) && surfaceWidth(ROUTE).width === 'file';
+  })());
 
   // The claim-surface card, PR A: the qualified key, each claim's width, and the reconciliation against its pull.
   const PR1 = inflightSurface(IF_CARD(), [IF_CLAIM('File surface (PR 1): `a.ts`')]);

@@ -128,6 +128,8 @@ export interface PeoplePickerProps {
    * `inline` does, and an Enter that picks a row stops there.
    */
   embedded?: boolean;
+  /** The host's `id`, `aria-*` and validation state, onto the search box. */
+  searchInputProps?: React.InputHTMLAttributes<HTMLInputElement>;
   /**
    * A search term the picker opens with (e.g. a code scanned into a lookup).
    * Applied each time `open` turns true while it is set; the user can edit it
@@ -160,6 +162,7 @@ export function PeoplePicker({
   onSelectRecords,
   inline = false,
   embedded = false,
+  searchInputProps,
   trigger,
   initialSearch,
 }: PeoplePickerProps) {
@@ -580,10 +583,11 @@ export function PeoplePicker({
       {/* Search */}
       <div className="relative">
         <Search
-          className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
           aria-hidden
         />
         <Input
+          {...searchInputProps}
           autoFocus={!isMobile}
           value={query.search}
           onChange={e => query.setSearch(e.target.value)}
@@ -597,7 +601,7 @@ export function PeoplePicker({
         />
         {query.loading && (
           <Loader2
-            className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
+            className="pointer-events-none absolute end-2.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
             aria-hidden
           />
         )}
@@ -613,7 +617,7 @@ export function PeoplePicker({
           id="people-picker-list"
           role="listbox"
           aria-busy={query.loading}
-          className={cn('flex flex-col gap-0.5 pr-2 transition-opacity', refetching && 'opacity-70')}
+          className={cn('flex flex-col gap-0.5 pe-2 transition-opacity', refetching && 'opacity-70')}
         >
           {candidateError ? (
             <div
@@ -718,7 +722,7 @@ export function PeoplePicker({
             className="flex h-[85vh] flex-col gap-3"
             data-testid="people-picker-sheet"
           >
-            <SheetHeader className="text-left">
+            <SheetHeader className="text-start">
               <SheetTitle>{titleText}</SheetTitle>
             </SheetHeader>
             {body}
@@ -753,7 +757,7 @@ export function PeoplePicker({
           className="flex h-[85vh] flex-col gap-3"
           data-testid="people-picker-sheet"
         >
-          <SheetHeader className="text-left">
+          <SheetHeader className="text-start">
             <SheetTitle>{titleText}</SheetTitle>
           </SheetHeader>
           {body}

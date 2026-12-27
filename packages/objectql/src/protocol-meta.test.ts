@@ -20,6 +20,8 @@ const PKG = 'test_pkg';
  */
 function answerLooseRow(engine: any, type: string, name: string, body: Record<string, unknown>) {
     const row = { id: `loose-${name}`, type, name, package_id: null, organization_id: null, state: 'active', metadata: JSON.stringify(body) };
+    // [#44844] One store: the read of one row answers what the read of many holds.
+    engine.findOne.mockImplementation(async (table: string, opts: any) => (await engine.find(table, opts))[0] ?? null);
     engine.find.mockImplementation(async (table: string, opts: any) => {
         const where = opts?.where ?? {};
         if (table !== 'sys_metadata' || where.name !== name) return [];
@@ -309,7 +311,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
         });
 
         it('should update an existing record in the database and increment version', async () => {
-            const existingRecord = { id: 'existing-uuid', version: 2 };
+            const existingRecord = { id: 'existing-uuid', type: 'app', name: 'test_app', state: 'active', package_id: PKG, version: 2 };
             mockEngine.findOne.mockResolvedValue(existingRecord);
 
             // parentVersion: null because the mock row has no checksum column
@@ -405,7 +407,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
         });
 
         it('should handle existing record with version=0 and increment to 1', async () => {
-            mockEngine.findOne.mockResolvedValue({ id: 'uuid', version: 0 });
+            mockEngine.findOne.mockResolvedValue({ id: 'uuid', type: 'app', name: 'test_app', state: 'active', package_id: PKG, version: 0 });
 
             // parentVersion: null because the mock row has no checksum column.
             await protocol.saveMetaItem({ packageId: PKG, type: 'app', name: 'test_app', item: sampleApp, parentVersion: null });
@@ -1559,8 +1561,6 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
             // CREATE is refused, ADR-0070 D1; this edit of it runs in place).
             answerLooseRow(mockEngine, 'hook', 'my_user_hook', { name: 'my_user_hook', object: 'case', events: ['beforeUpdate'], body: { language: 'js', source: 'return;' } });
 
-            mockEngine.findOne.mockResolvedValue(null);
-
             const result = await scoped.saveMetaItem({
                 type: 'hook',
                 name: 'my_user_hook',
@@ -1610,15 +1610,15 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
             expect(seedResult.success).toBe(true);
         });
 
-        it('rejects brand-new job with not_creatable (allowRuntimeCreate:false)', async () => {
-            // `job` has BOTH flags false (a code artifact, #4509) → no runtime
-            // authoring allowed. The specimen was `agent` until ADR-0164 D1 made
-            // it runtime-creatable; ADR-0088 retired the `function` kind before that.
+        it('rejects brand-new queue with not_creatable (allowRuntimeCreate:false)', async () => {
+            // `queue` has BOTH flags false → no runtime authoring allowed. The
+            // specimen was `agent`, then `job`, until ADR-0164 D1 and ADR-0153
+            // D11 made them runtime-creatable; ADR-0088 retired the `function` kind before that.
             await expect(
                 scoped.saveMetaItem({
-                    type: 'job',
-                    name: 'my_job',
-                    item: { name: 'my_job', label: 'My Job', schedule: { type: 'cron', expression: '0 0 * * *' }, handler: 'nope' },
+                    type: 'queue',
+                    name: 'my_queue',
+                    item: { name: 'my_queue', label: 'My Queue' },
                 }),
             ).rejects.toMatchObject({
                 code: 'NOT_CREATABLE',

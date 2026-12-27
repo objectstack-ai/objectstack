@@ -32,7 +32,13 @@
  *      pending `major` for `@objectstack/spec`; otherwise it is refused, naming
  *      the remedy. Read the block headed "The protocol lockstep evidence".
  *
- * The run exits with the WORST of the three verdicts and prints all of them,
+ *   4. THE IGNORE LIST (#45604) — a changeset may not name a package that
+ *      `ignore` in `.changeset/config.json` lists beside one it does not list.
+ *      Changesets refuses the whole version step over one such file, so no
+ *      version can be built from `main` until it is gone. Read the block headed
+ *      "The ignore list".
+ *
+ * The run exits with the WORST of the four verdicts and prints all of them,
  * because they are independent facts about one tree.
  *
  * Run:  node scripts/check-changeset-no-major.mjs --base <ref-or-sha> [--head <ref>]
@@ -560,11 +566,16 @@ export function mergeBase(base, head, cwd) {
  * never be computed against a different set of files, a different branch point
  * or a different frontmatter dialect than the major reading it sits beside.
  *
+ * `mixed` (#45604) is the same pass once more: the files this side of the fork
+ * made name an ignored package beside one that is not. `null` when the ignore
+ * list at `head` could not be read.
+ *
  * @param {{ cwd: string, base: string, head?: string }} opts
  * @returns {{
  *   introduced: { file: string, majors: string[] }[],
  *   levels: { file: string, entries: { pkg: string, bump: string }[] }[],
  *   exempt: string[],
+ *   mixed: { file: string, ignored: { pkg: string, bump: string }[] }[] | null,
  *   base: string,
  * }}
  * @throws when `base` and `head` have no merge base (#4690: not a pass)
@@ -584,6 +595,8 @@ export function scan({ cwd, base, head = 'HEAD' }) {
   const introduced = [];
   const levels = [];
   const exempt = [];
+  const ignore = ignorePatternsIn(showOrNull(head, CHANGESET_CONFIG, cwd));
+  const mixed = ignore === null ? null : [];
 
   for (const line of out.split('\n')) {
     if (!line.trim()) continue;
@@ -626,6 +639,11 @@ export function scan({ cwd, base, head = 'HEAD' }) {
     );
     if (introducedEntries.length) levels.push({ file, entries: introducedEntries });
 
+    // #45604. A file the branch point already carried mixed is stock, not this
+    // diff's doing.
+    const ignored = mixed === null ? [] : ignoredBesideReleased(headEntries, ignore);
+    if (ignored.length && ignoredBesideReleased(baseEntries, ignore).length === 0) mixed.push({ file, ignored });
+
     const majors = headEntries.filter((entry) => entry.bump === 'major').map((entry) => entry.pkg);
     if (majors.length === 0) continue;
     const already = baseEntries.filter((entry) => entry.bump === 'major').map((entry) => entry.pkg);
@@ -637,7 +655,7 @@ export function scan({ cwd, base, head = 'HEAD' }) {
     else exempt.push(file);
   }
 
-  return { introduced, levels, exempt, base: from };
+  return { introduced, levels, exempt, mixed, base: from };
 }
 
 // ── The judgement ────────────────────────────────────────────────────────────
@@ -2777,6 +2795,100 @@ export function renderProtocolLockstep(result) {
   }
 }
 
+// ── The ignore list (#45604) ─────────────────────────────────────────────────
+//
+// `changeset version` stops at the first changeset that names an ignored package
+// beside one that is not ignored ("Found mixed changeset"), and with it stops
+// every release, official or `next`. It happened twice (#40091, #45604) with
+// every pull-request check green, because the checks read a changeset's size and
+// its emptiness, never its packages against `ignore`.
+//
+// `ignore` is the whole of what Changesets skips here: `privatePackages.version`
+// is `true` in this repository, so a private package is not skipped for being
+// private.
+
+const CHANGESET_CONFIG = '.changeset/config.json';
+
+/**
+ * The `ignore` patterns in a `.changeset/config.json` text, or `null` when they
+ * cannot be read. An absent `ignore` key is an empty list, as in Changesets.
+ *
+ * Changesets matches these as globs; `*` is the only glob sign this reader
+ * knows. A pattern with any other one is unreadable rather than matched
+ * literally, which would let the file it covers through.
+ *
+ * @param {string | null} text
+ * @returns {string[] | null}
+ */
+export function ignorePatternsIn(text) {
+  let ignore;
+  try {
+    ignore = JSON.parse(text ?? '').ignore ?? [];
+  } catch {
+    return null;
+  }
+  const readable = Array.isArray(ignore) && ignore.every((p) => typeof p === 'string' && /^[\w@/.*-]+$/.test(p));
+  return readable ? ignore : null;
+}
+
+/**
+ * The entries of ONE changeset that `ignore` covers, when the same changeset
+ * also names a package it does not cover. Empty otherwise: a file that names
+ * only ignored packages is accepted, by Changesets and here.
+ *
+ * @param {{ pkg: string, bump: string }[]} entries
+ * @param {string[]} ignore
+ * @returns {{ pkg: string, bump: string }[]}
+ */
+export function ignoredBesideReleased(entries, ignore) {
+  const patterns = ignore.map((p) => new RegExp(`^${p.replace(/\./g, '\\.').replace(/\*/g, '[^/]*')}$`));
+  const ignored = entries.filter(({ pkg }) => patterns.some((pattern) => pattern.test(pkg)));
+  return ignored.length < entries.length ? ignored : [];
+}
+
+/**
+ * Render the ignore-list reading. Pure, like `render`; `mixed` is `scan()`'s.
+ *
+ * @param {ReturnType< typeof scan >['mixed']} mixed
+ * @returns {{ exitCode: number, stdout: string[], stderr: string[] }}
+ */
+export function renderMixed(mixed) {
+  if (mixed === null) {
+    const message =
+      `the \`ignore\` list in ${CHANGESET_CONFIG} could not be read (it must be JSON, and \`*\` is the only glob sign ` +
+      'this check knows), so no changeset was judged against it. Missing input is a failure, never a pass (#4690).';
+    return {
+      exitCode: 1,
+      stdout: [errorAnnotation({ title: 'Check Changeset: the ignore list could not be read', message })],
+      stderr: [`⛔ check-changeset-no-major: ${message}`],
+    };
+  }
+  if (mixed.length === 0) {
+    return { exitCode: 0, stdout: ['✓ No changeset in this diff names an ignored package beside a released one.'], stderr: [] };
+  }
+  const takeOut = mixed.flatMap(({ file, ignored }) =>
+    ignored.map(({ pkg, bump }) => `${file}: take out the line '${pkg}': ${bump}`),
+  );
+  const why =
+    `\`ignore\` in ${CHANGESET_CONFIG} lists the package, so it releases nothing, and Changesets refuses to build ANY ` +
+    'version while one changeset names an ignored package beside packages that are not ignored. The text of the ' +
+    'changeset can stay as it is.';
+  return {
+    exitCode: 1,
+    stdout: [
+      errorAnnotation({
+        title: 'Check Changeset: an ignored package beside released ones',
+        message: `${takeOut.join('\n')}\n${why}`,
+      }),
+    ],
+    stderr: [
+      '⛔ This PR introduces changeset(s) that name an ignored package beside released ones.\n',
+      ...takeOut.map((line) => `   ${line}`),
+      `\n${why}`,
+    ],
+  };
+}
+
 /**
  * `--list`: the whole pending `.changeset` directory, majors called out.
  *
@@ -2901,7 +3013,15 @@ function main(argv) {
   for (const line of lockstep.stdout) console.log(line);
   for (const line of lockstep.stderr) console.error(line);
 
-  process.exit(Math.max(exitCode, level.exitCode, lockstep.exitCode));
+  // ── The ignore list (#45604) ──────────────────────────────────────────────
+  //
+  // The fourth fact. With no scan there is no reading to print: the first
+  // verdict has already failed the run for it.
+  const ignoreList = scanned ? renderMixed(scanned.mixed) : { exitCode: 1, stdout: [], stderr: [] };
+  for (const line of ignoreList.stdout) console.log(line);
+  for (const line of ignoreList.stderr) console.error(line);
+
+  process.exit(Math.max(exitCode, level.exitCode, lockstep.exitCode, ignoreList.exitCode));
 }
 
 // ── Self-test ────────────────────────────────────────────────────────────────
@@ -2952,6 +3072,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '#19008: the level headline is the parsed declaration, not a literal': 30,
   'The protocol lockstep evidence, in BOTH directions (ruling 6056808625)': 39,
   'Ruling A: the metadata-protocol kind is the level axis (#25105)': 30,
+  'The ignore list: an ignored package beside a released one (#45604)': 12,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -2960,8 +3081,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // 5770886272 on #19061): the ordinary direction, one battery, one row. Raised
 // 19 → 20 with the protocol lockstep battery (ruling record 6056808625). Raised
 // 20 → 21 with the copy-leg battery (#15204). Raised 21 → 22 with the ruling A
-// battery (maintainer ruling A, 2026-10-21, on #25105).
-const SELF_TEST_BATTERY_FLOOR = 22;
+// battery (maintainer ruling A, 2026-10-21, on #25105). Raised 22 → 23 with the
+// ignore-list battery (#45604).
+const SELF_TEST_BATTERY_FLOOR = 23;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -3605,6 +3727,41 @@ function selfTest() {
       }
       assert(threw, '#4690: no merge base is a failure rather than a silent pass — scan throws rather than falling back to the raw base');
     }
+    // ── The ignore list (#45604) ─────────────────────────────────────────────
+    battery('The ignore list: an ignored package beside a released one (#45604)');
+    {
+      const FILE = '.changeset/arabic.md';
+      const naming = (...pkgs) => `---\n${pkgs.map((pkg) => `'${pkg}': patch\n`).join('')}---\n\nbody\n`;
+      const MIXED = naming('@object-ui/auth', '@object-ui/runner');
+      const CONFIG = { [CHANGESET_CONFIG]: JSON.stringify({ ignore: ['@object-ui/example-*', '@object-ui/runner'] }) };
+      const mixedIn = (baseFiles, headFiles) => {
+        const { dir, base } = makeRepo(baseFiles, headFiles);
+        return scan({ cwd: dir, base }).mixed;
+      };
+
+      const refused = mixedIn(CONFIG, { [FILE]: MIXED });
+      assert(refused?.length === 1 && refused[0].file === FILE, `ignore list: a changeset naming both kinds is found — got ${JSON.stringify(refused)}`);
+      const said = renderMixed(refused);
+      assert(said.exitCode === 1, 'ignore list: it is refused');
+      assert(said.stderr.join('\n').includes(`${FILE}: take out the line '@object-ui/runner': patch`), 'ignore list: the refusal names the file and the line to take out');
+      assert(!said.stderr.join('\n').includes('@object-ui/auth'), 'ignore list: the refusal does not name the released package as a line to take out');
+      assert(said.stdout.length === 1 && said.stdout[0].startsWith('::error '), 'ignore list: the refusal carries ONE annotation (#18263)');
+
+      const alone = mixedIn(CONFIG, { [FILE]: naming('@object-ui/runner', '@object-ui/example-todo') });
+      assert(alone?.length === 0 && renderMixed(alone).exitCode === 0, 'ignore list: a changeset naming only ignored packages is accepted');
+      assert(mixedIn(CONFIG, { [FILE]: naming('@object-ui/auth', '@object-ui/runner-kit') })?.length === 0, 'ignore list: a name that merely starts like an ignored one is not ignored');
+      assert(mixedIn(CONFIG, { [FILE]: naming('@object-ui/auth', '@object-ui/example-todo') })?.length === 1, 'ignore list: a `*` pattern covers its packages');
+
+      // Diffs, not stock (#7005), and the edit that brings the mix in.
+      assert(mixedIn({ ...CONFIG, [FILE]: MIXED }, { [FILE]: `${MIXED}more\n` })?.length === 0, 'ignore list: a file already mixed at the branch point is not this diff\'s doing');
+      assert(mixedIn({ ...CONFIG, [FILE]: naming('@object-ui/auth') }, { [FILE]: MIXED })?.length === 1, 'ignore list: an edit that adds the ignored package is');
+
+      // Missing input is a failure, never a pass (#4690).
+      const unread = mixedIn({}, { [FILE]: MIXED });
+      assert(unread === null && renderMixed(unread).exitCode === 1, 'ignore list: an unreadable config is a failure');
+      assert(ignorePatternsIn('{"ignore":["@object-ui/{a,b}"]}') === null, 'ignore list: a glob sign this reader does not know is unreadable, not a literal');
+    }
+
     // ── The LEVEL axis: #16044's two heads, one word apart (#16055) ──────────
     //
     // The acceptance condition the filing card sets, discharged with the real
@@ -5462,7 +5619,7 @@ function selfTest() {
       selfText.includes('renderProtocolLockstep(judgeProtocolLockstep(readProtocolLockstepInputs(REPO_ROOT)))'),
       'lockstep wiring: main() judges the live tree',
     );
-    assert(/process\.exit\(Math\.max\(exitCode, level\.exitCode, lockstep\.exitCode\)\)/.test(selfText), 'lockstep wiring: the verdict reaches the exit code');
+    assert(/process\.exit\(Math\.max\(exitCode, level\.exitCode, lockstep\.exitCode, ignoreList\.exitCode\)\)/.test(selfText), 'lockstep wiring: the verdict reaches the exit code');
     const handOffPath = join(REPO_ROOT, 'packages/spec/src/kernel/protocol-version.test.ts');
     const handOff = existsSync(handOffPath) ? readFileSync(handOffPath, 'utf8') : '';
     assert(handOff.includes('check-changeset-no-major.mjs'), 'lockstep wiring: the lockstep test hands the shape to THIS gate by name');

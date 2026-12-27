@@ -1,0 +1,149 @@
+# The test files a pull request adds or edits, five times each on a slowed
+# processor, before the merge queue meets them (#43499).
+#
+# Up to 45 of the queue's false reds in the week of 2026-12-15 came from test
+# files created or edited in the seven days before. One green run on a pull
+# request does not show such a test. This job repeats it while it is still in
+# its author's hands. `scripts/ci/touched-tests-under-load.mjs` does the work,
+# and its header says how the list is made, how a run is slowed, what is not
+# run and why, and what the cost limit is.
+#
+# ## Report-only
+#
+# The answer is the job summary, with the raw data in an artifact. No test
+# result reds the job: every step that depends on the pull request's code is
+# `continue-on-error` and has a time limit of its own, and the last step says at
+# the top of the summary which of them did not finish. Beside the checkout, only
+# the reporter's own self-test can red it: on a change to the script, to a module
+# it imports, or to the runner image's Node. ⛔ Not a
+# required context (`scripts/check-required-contexts.mjs`): with `paths:` it
+# does not report on every pull request.
+#
+# ## Triggers
+#
+# `pull_request` only. ⛔ Never `pull_request_target`: this runs the pull
+# request's code. ⛔ Never `merge_group` or `push`: it is there to answer before
+# the queue. `paths:` keeps a pull request without a touched test file (one in
+# six) from starting a runner at all.
+
+name: Touched Tests Under Load
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '**/*.test.*'
+      - '**/*.spec.*'
+      - '.github/workflows/touched-tests-under-load.yml'
+      - 'scripts/ci/touched-tests-under-load.mjs'
+
+permissions:
+  contents: read
+
+# A newer run for the same pull request supersedes this one.
+concurrency:
+  group: touched-tests-under-load-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  touched-tests-under-load:
+    name: Touched tests under load (report only)
+    runs-on: ubuntu-latest
+    # Above the sum of the step limits, so a step limit is what ends a slow step.
+    timeout-minutes: 65
+    steps:
+      # The merge preview, with its first parent: `HEAD^1` is the base branch, so
+      # `HEAD^1..HEAD` is this pull request's diff without any further history.
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Self-test the reporter
+        run: node scripts/ci/touched-tests-under-load.mjs --self-test
+
+      - name: List the test files this pull request adds or edits
+        id: plan
+        continue-on-error: true
+        timeout-minutes: 2
+        run: node scripts/ci/touched-tests-under-load.mjs plan --base 'HEAD^1' --out "$RUNNER_TEMP/touched-tests"
+
+      # Test Core and Test UI run with the whole history: some tests read it.
+      - name: Fetch this commit's history and the base branch
+        id: history
+        if: steps.plan.outcome == 'success' && steps.plan.outputs.files != '0'
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: bash scripts/ci/fetch-history.sh
+
+      - name: Setup workspace
+        id: setup
+        if: steps.history.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: ./.github/actions/setup-workspace
+
+      # Restore-only, from one Test Core shard's entries on `main`: that shard
+      # builds without declarations, as this job does unless a touched test reads
+      # them. A pull request never writes the cache.
+      - name: Restore Turbo cache
+        if: steps.setup.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/cache/restore@v6
+        with:
+          path: .turbo/cache
+          key: ${{ runner.os }}-turbo-test-2-main-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-test-2-main-
+            ${{ runner.os }}-turbo-test-
+
+      - name: Build what those test files need
+        id: build
+        if: steps.setup.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 20
+        run: node scripts/ci/touched-tests-under-load.mjs build --out "$RUNNER_TEMP/touched-tests"
+
+      # The script's own limit is 12 minutes; this one is the backstop.
+      - name: Run each file five times on a slowed processor
+        id: run
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 15
+        run: node scripts/ci/touched-tests-under-load.mjs run --out "$RUNNER_TEMP/touched-tests"
+
+      # `steps.*.outcome` is one of four words the runner writes. If the report
+      # itself fails, the summary still says that, in place of an empty page.
+      - name: Report
+        if: always()
+        env:
+          PLAN: ${{ steps.plan.outcome }}
+          HISTORY: ${{ steps.history.outcome }}
+          SETUP: ${{ steps.setup.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          RUN: ${{ steps.run.outcome }}
+        run: |
+          node scripts/ci/touched-tests-under-load.mjs report --out "$RUNNER_TEMP/touched-tests" \
+            --outcome "plan=$PLAN" --outcome "history=$HISTORY" \
+            --outcome "setup=$SETUP" --outcome "build=$BUILD" --outcome "run=$RUN" || {
+            echo '**Touched tests under load: the reporter crashed.** This is not a result; the log of the Report step has the error.' >> "$GITHUB_STEP_SUMMARY"
+            echo '::warning::The touched-tests reporter crashed; its job summary is not a result.'
+          }
+
+      # The counts and the logs of the runs, for telling a real flake from a
+      # test that is only too slow.
+      - name: Keep the results and the run logs
+        if: always() && steps.plan.outputs.files != '0'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: touched-tests-under-load
+          path: ${{ runner.temp }}/touched-tests/
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 10

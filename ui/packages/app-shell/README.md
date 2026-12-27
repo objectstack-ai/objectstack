@@ -460,11 +460,12 @@ breadcrumb on a dashboard or page route (objectui#12526).
 
 ### ConsolePageHeader
 
-The console's page header: an icon chip, the title, a secondary line beside the
-title from the `sm` breakpoint up, and actions on the right, in one row. Object
-lists and dashboards draw it, and a console page outside this package imports it
-to draw the same header. Below `sm` it draws the icon, the title and the actions;
-the secondary line is hidden there.
+The console's page header: an icon, the title and actions on the right, in one
+row. Object lists and dashboards draw it, and a console page outside this package
+imports it to draw the same header. The secondary line is read behind an info
+icon beside the title from 768px up. On a phone, below 768px, it is a line under
+that row, which wraps; one longer than four lines folds, with a button that opens
+it. Opened, it takes at most 40% of the screen's height and scrolls in it.
 
 Its props are the exported `ConsolePageHeaderProps`: `title` (required),
 `subtitle`, `icon` (a rendered element, sized by the chip), `iconTile` (an
@@ -509,14 +510,19 @@ param renders through the shared form field-widget renderer from
 field type — `select`, `lookup`, `date`, `file`, `image`, `richtext`, `color`,
 … — gets its real widget instead of a text-input fallback (ADR-0059). The pure
 `paramToField()` adapter owns the param → field translation, and a drift test
-pins param support ⊇ form support. `required` validation and `visible` CEL
+pins param support ⊇ form support. A param that borrows a field keeps the
+field's limits and formatting (`min`, `max`, `scale`, `currencyConfig`, …), and
+a value outside `min` / `max` / `minLength` / `maxLength` is marked on Confirm
+with the record form's message. `required` validation and `visible` CEL
 gating are applied by the dialog; file/image uploads use the ambient
 `UploadProvider`, lookup/user pickers the surrounding `SchemaRendererContext`.
 
 A param that declares the spec's `carryOver` (with the `defaultFromRow: true`
-the spec requires beside it) is **shown, never collected**: it renders as a
-collapsed read-only summary with no field widget at all, and its row value is
-submitted verbatim — `serializeParamValues` leaves it untouched even on an
+the spec requires beside it) is **shown, never collected**. It reads as a
+read-only field: the label, the value and a lock, with no control to edit it. A
+lookup shows the record's name; when the reader may not read the record, or its
+read fails, it says so without printing the id. JSON and text over 120
+characters are folded under the label. The row value is submitted verbatim — `serializeParamValues` leaves it untouched even on an
 upload field (objectui#6246). The permission-set Clone action declares it on
 its JSON permission facets, so a clone cannot be hand-edited into granting more
 than its base.
@@ -557,7 +563,7 @@ viewer's language.
 | `usage-bar` | how much of a limit is used | `label`, `used`, `limit?` (absent or `0` = unlimited: no bar), `unit?` |
 | `checklist` | steps that tick as they are done | `items: [{ label, done, action? }]`, `collapsedWhenDone?` (draw nothing once every step is done) |
 | `tile-grid` | the console home's launcher tiles | `items: [{ label, href, icon?, caption? }]` (a list, or a `${…}` hole naming one), `addTile?: { label, href }`, `columns?` (1–6, or counts by breakpoint), `fallback?` (`icon` · `letter`), `empty?` (a node or a string, drawn for an empty list) |
-| `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum?, tones?, secondary? }]`, `emptyLabel?`, `rowActions?: [{ name, label, visible?, type, target, values?, bodyExtra?, confirmText?, successMessage?, variant?, params? }]`, `rowActionsFallback?` |
+| `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum?, tones?, secondary? }]`, `emptyLabel?`, `rowActions?: [{ name, label, visible?, type, target, values?, bodyExtra?, confirmText?, successMessage?, resultMessage?, variant?, params? }]`, `rowActionsFallback?` |
 | `avatar-stack` | overlapping avatars, then a count of the rest | `items: [{ name, src? }]` (a list, or a `${…}` hole naming one), `maxVisible?` (5 when omitted), `total?`, `label?` (the stack's accessible name) |
 
 Any of them can carry the spec's API binding, and then read values from the
@@ -603,7 +609,7 @@ block cannot draw, draws the binding's error panel instead of an empty table:
 A `row-table` may declare `rowActions` (objectstack#40180): each row draws a
 trailing "⋮" menu of the actions it admits, the list view row menu's trigger
 and dropdown. An action is `{ name, label, visible?, type, target, values?,
-bodyExtra?, confirmText?, successMessage?, variant? }`: `name` a snake_case id, `visible` a
+bodyExtra?, confirmText?, successMessage?, resultMessage?, variant? }`: `name` a snake_case id, `visible` a
 CEL predicate over the row as `record` (a row it rejects does not offer the action), and `type` / `target`
 / `confirmText` the page button's `url` and `api` vocabulary, run through the
 page's action runner — `target` may carry `${ctx.record.FIELD}` tokens from the
@@ -620,7 +626,12 @@ again; a refusal shows the server's sentence. An `api` action's `successMessage`
 toast says in place of the line naming the action's `label`. Its
 `{{ record.FIELD }}` holes are filled from the row (a dotted path, such as
 `{{ record.owner.email }}`) and its `{{ result.FIELD }}` holes from the answer;
-a `${…}` token, `target`'s spelling, is refused there. A row that admits no
+a `${…}` token, `target`'s spelling, is refused there. When the answer itself may
+carry a sentence for the person, `resultMessage` (objectstack#41478) names its
+dotted path, rooted where `{{ result.FIELD }}` is (`adminAccessNote` reads
+`{ "success": true, "data": { "adminAccessNote": "…" } }`): a string there is
+the toast's text, shown as plain text exactly as sent; without one the toast
+says `successMessage`, else the line naming the `label`. A row that admits no
 action draws `rowActionsFallback`, or nothing. An action that destroys or revokes something
 declares `variant: 'danger'` (objectstack#41480), the object action's own key
 and value: its menu entry is drawn in the destructive colour and its
@@ -628,7 +639,7 @@ and value: its menu entry is drawn in the destructive colour and its
 asks. `danger` is the one value taken — every row action is a menu entry, so
 the button styles (`primary`, `secondary`, `ghost`, `link`) would draw nothing
 different. A key an action does not read, or a value it
-cannot use, draws the error panel naming it:
+cannot use, draws the error panel, its developer's line naming the key:
 
 ```json
 {
@@ -646,6 +657,40 @@ cannot use, draws the error panel naming it:
   "rowActionsFallback": { "en": "Managed in Studio" }
 }
 ```
+
+An `object_action` row action (objectstack#41401) runs an action an object
+declares, on the record whose id the row holds. It is `{ name, type, object,
+action, recordId, label?, visible? }` and nothing else: `object` and `action`
+name the declared action, `recordId` is a dotted path into the row, and `label`
+defaults to the declared action's own. The confirmation, inputs, result dialog,
+success message, `variant` and permissions are the declared action's, so they are
+the same here as on the object's own list:
+
+```json
+{
+  "rowActions": [
+    {
+      "name": "copy_link",
+      "type": "object_action",
+      "object": "sys_invitation",
+      "action": "copy_invitation_link",
+      "recordId": "id",
+      "visible": "record.status == 'pending'"
+    }
+  ]
+}
+```
+
+A row offers it when the page's `visible` admits the row, the row holds an id at
+`recordId`, the caller holds the action's `requiredPermissions` and no
+administrator has switched the action off. A caller who is not served the object,
+or the action, is not offered it, and the table stays. The record is read when the
+action is chosen, and the action's own `visible` and `disabled` are judged on it
+then: when either says no, a toast says why and nothing runs. `os validate`
+refuses an `action` the named object does not declare (`action-name-undefined`),
+but only for an object the stack itself defines. A platform object, such as
+`sys_invitation` above, is not judged there: saving the page to a running server
+reports the same miss as a warning.
 
 An `api` action may declare `params` (objectstack#41731): inputs the person
 fills in before it runs, drawn by the page's action runner in one dialog that
@@ -721,7 +766,11 @@ colour the letters by the name, on the launcher tiles' palette. Avatars are
 round; `"shape": "square"` on `hero`'s `avatar` draws a square with rounded
 corners instead, for a logo whose corners a circle would cut. A `tile-grid` or
 `avatar-stack` whose `items` hole resolves to anything but a list draws the
-binding's error panel, never the empty state:
+binding's error panel, never the empty state. That panel tells the person using
+the page only that the data could not be read, in the page's language; the line
+naming the key is a `console.warn`, and design and preview surfaces
+(`PreviewModeProvider`) also draw it. The same holds for every `row-table`
+refusal above:
 
 ```json
 {
@@ -822,6 +871,23 @@ and nothing behind it is read.
   picked files ride the same handoff, and the drawer's composer sends them with
   the thread's first message, the question or a chip's.
 
+### Workbench people directory
+
+`workbench:people` (`src/console/workbench/WorkbenchPeoplePage.tsx`) is the page
+the workbench's People menu entry mounts: a search field and a department filter
+over a table of colleagues, and a card beside it for the person picked.
+
+- **Server-side.** Search, sort and paging are the server's; the page holds only
+  the rows it has shown. `peopleDirectory.ts` (React-free and unit-tested) builds
+  every read and is the one place that says who is listed and which `sys_user`
+  fields are asked for.
+- **Who is listed.** Not a disabled account, an AI service account or an external
+  member (`sys_member.role`). The page reads the memberships it needs before it
+  lists anyone, and says it could not load when that read is refused.
+- **Address.** `?q=`, `?unit=` and `?person=` hold the search, the department and
+  the open card. *Assign a task* opens the record form over the page with
+  `?form=new&formObject=sys_task&formLink=assignee_id:<id>` (`urlParams.ts`).
+
 ### App → Studio reverse bridge
 
 Inside a running app, workspace admins get an "Edit app" button in the top bar
@@ -851,6 +917,14 @@ behind a pencil, or "View in Studio" behind an eye for a read-only package.
 Beside it, "Design mode" turns on the shell's design mode, which edits the
 app's layout (its menu, header pins and page arrangement) in place; the mode's
 bar carries the same name.
+
+A list's shared view is changed under the mode too (`useSharedViewStaging`):
+"Update view" and the view settings stage it, and the bar's "Save" publishes it
+for everyone. A view of a read-only package is written into that package's
+customization, as a dashboard and a report are (`openItemInPlace`). What is
+stored is the view as its author wrote it with the parts the edit changed
+(`sharedViewBody`), never the translated view on screen: a view whose stored
+body cannot be read is not changed, and its settings say so.
 
 The way back is the 「‹ Back to app」 link at the left end of Studio's top bar
 (`StudioBackToApp`), followed by the app's name and the "Studio" mark. Entered
@@ -1242,6 +1316,9 @@ Config keys come in three editable shapes so authors never hand-write JSON:
   stored as the CEL value envelope `{ dialect: 'cel', source }`, and a malformed
   envelope shows the spec's `AssignmentValueSchema` refusal inline
   (objectui#7588, `flow-value-envelope.ts`).
+  On a record node the key is picked from the target object's fields, by label;
+  a **Filter** also lists the record's own `id`, as **Record ID**
+  (objectstack#45137).
 - **String arrays** — a script's **Recipients** / **Output variables** — use a
   single-column **string-list editor** (`stringList` kind).
 - **Arrays of objects** — a `screen` node's **Fields** (a list of
@@ -1685,15 +1762,39 @@ list offers "New OBJECT" for the app's objects the query names and "Create
 "words" as OBJECT" for up to three of them, the page's own object first; each
 opens the object's create page (`/apps/APP/OBJECT/new`), the second with the
 words in its title field. An object is offered exactly where its list offers
-New. A footer names what Enter does to the selected entry.
+New. A footer names what Enter does to the selected entry and, from the `sm`
+width up, that the arrow keys select.
 
-With nothing typed, the palette leads with a "Current page" group: on an
-object's list, the list's favorites entry and "Add view"; on a record page, the
-record's star and "Edit". Each row runs the page's own control and is listed
-only while the page draws that control. "Add view" and "Edit" are published by
-the page beside the control (`usePublishPageCommand`, `chrome/paletteCommands.ts`)
-with the control's own handler and verdict, so an Edit the header draws off is
-listed off, with the header's reason.
+The palette leads with what the page behind it offers. For the record on screen
+that is one group, "This record": every action the record's header draws, its ⋯
+menu included, then the record's star. After Edit it offers "New Task" and "New
+Note", for a user who may create one, on an object whose `relatedLists` names
+`sys_task` or `sys_note`; each opens that object's form with the record linked.
+A record open in a drawer or a pane is the one on screen, not the page under it. On an object's list it is "Current view", "Add
+view" and the list's favorites entry; while rows are ticked, a group above it
+holds the actions of the list's selection bar, its More included, each with the
+number of ticked rows. A chip in the input says what these rows act on:
+the record's name, or how many rows are ticked. Typing filters them by their
+labels, ahead of the record hits.
+
+Each row runs the page's own control and is listed only while the page draws
+that control. "Add view" is published by the page beside the control
+(`usePublishPageCommand`, `chrome/paletteCommands.ts`). The record's actions are
+reported by its header (`RecordHeaderState.drawnActions` of
+`@object-ui/components`, kept for each record by `chrome/recordScopes.ts`), the ticked
+rows' by the selection bar of `@object-ui/plugin-grid` (`useReportListSelection`,
+read through `useListSelection`, both of `@object-ui/components`), with the
+order, label, icon, verdict and handler of the control itself. So an action drawn
+off is listed off, with its reason, and one that asks for a confirmation or for
+values asks the same way. A record drawn without its header lists no header
+actions, and a related list's or a page block's selection is not listed either.
+
+Three of these rows have a single key on the record itself: `E` edits, `T` opens
+a new task and `N` a new note (`views/RecordPageShortcuts.tsx`). A key acts on the
+topmost record, only while its row is offered and enabled, and under the guards of
+the record's `J` / `K` (`useRecordActionKeys` of `@object-ui/components`): no
+modifier, no text field, no open dialog, and no edit in progress. The key stands
+beside its row, except on a phone, and in the keyboard-shortcuts dialog.
 
 ```tsx
 import { useCommandPalette } from '@object-ui/app-shell';

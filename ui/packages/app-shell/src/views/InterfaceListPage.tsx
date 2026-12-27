@@ -11,6 +11,8 @@
  *     sort are inherited unless the page defines its own `columns` /
  *     `sort`; its base filter is always inherited, with the page's
  *     `filterBy` appended (ADR-0047 revised);
+ *   • a page that names NO `sourceView` borrows display defaults only from the
+ *     object's default view: never its filter, never its `userFilters`;
  *   • end users get exactly the `userFilters` the author enabled;
  *   • the visualization comes from `appearance.allowedVisualizations`
  *     (a single entry renders no switcher);
@@ -26,14 +28,14 @@
  */
 
 import * as React from 'react';
-import { useSearchParams, useNavigate, useParams } from 'react-router-dom';
+import { useSearchParams, useNavigate, useParams, useHref } from 'react-router-dom';
 import { ListView } from '@object-ui/plugin-list';
-import { useAdapter, SchemaRenderer, useNavigationOverlay } from '@object-ui/react';
+import { useAdapter, SchemaRenderer, useNavigationOverlay, useRowPredicate, RelatedRecordActionsProvider, type RelatedRecordActionsValue } from '@object-ui/react';
 import { Empty, EmptyTitle, EmptyDescription, NavigationOverlay } from '@object-ui/components';
 import { Database, FileText } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { isSystemManagedField } from '@object-ui/types';
-import { leadWithNameField } from '@object-ui/core';
+import { leadWithNameField, resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import type { ActionBarSchema, ListViewSchema } from '@object-ui/types';
 import { useMetadata } from '../providers/MetadataProvider.js';
@@ -43,10 +45,13 @@ import { usePreviewListDataSource } from '../preview/unpublishedObjectReads.js';
 import { recordPaneWidth, recordPreviewWidthKey } from './recordDrawerContext.js';
 import { useTenancyPosture } from '../hooks/useTenancyPosture.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
-import { matchAppBySegment } from '../utils/index.js';
+import { matchAppBySegment, resolveHostAppSegment } from '../utils/index.js';
+import { documentHref } from './documentHref.js';
 import { parseUserFilterParams, applyUserFilterParams } from './userFilterUrlState.js';
 import { RecordDetailView } from './RecordDetailView.js';
+import { useRecordFormOpener } from './useRecordFormOpener.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
+import type { RowCrudPredicates } from '../utils/crudAffordances.js';
 
 interface InterfaceListPageProps {
   page: any;
@@ -293,10 +298,12 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
   // reused rather than asked again; outside one it is the names-only scope. A
   // hand-rolled metadata context has no scope, and is read as it is.
   const metadata = useMetadata();
-  const { appName } = useParams();
+  const { appName, packageId } = useParams();
   const { currentAppName } = useNavigationContext();
   const dataSource = useAdapter();
   const navigate = useNavigate();
+  // The router's root href, basename included (`documentHref`).
+  const routerRootHref = useHref('/');
   const [searchParams, setSearchParams] = useSearchParams();
   // ADR-0105: group posture appends a trailing organization_id attribution
   // column to the object-derived default column set (reads span all orgs).
@@ -349,18 +356,50 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
   // so its records are not clickable whatever the page declares.
   const perms = usePermissions();
   const recordServed = servesRecordRead(cfg.source, perms);
+
+  // ── Add record (objectstack#43732) — the page's `addRecord` button opens the
+  // create form the object's own list opens, behind the verdict that list's New
+  // is drawn on (`ObjectView`, `ObjectDataPage`): the `listNew` affordance (the
+  // object's bucket, its served operations and the caller's create grant), then
+  // the object's toolbar-scope `userActions.create` predicates, with no record
+  // in scope. `ListView` draws no button without a handler, so a reader who may
+  // not create sees none; a create the object greys is withheld too, because
+  // `ListView` draws no greyed Add button.
+  const openRecordForm = useRecordFormOpener();
+  const newVerdict = objectDef
+    ? resolveAffordance('listNew', { objectSchema: objectDef as SchemaLike, objectName: objectDef.name, perms })
+    : { allowed: false };
+  const createPredicates: RowCrudPredicates | undefined = newVerdict.predicates;
+  const createVisible = useRowPredicate(createPredicates?.visibleWhen ?? true, null, {
+    fallback: false,
+    warnOnError: true,
+    label: 'builtin:create:visibleWhen',
+  });
+  const createDisabledPred = useRowPredicate(createPredicates?.disabledWhen, null, {
+    fallback: false,
+    warnOnError: true,
+    label: 'builtin:create:disabledWhen',
+  });
+  const createDisabled = createPredicates?.disabledWhen != null && createDisabledPred;
+  // Asked of the page's own switch too: a handler alone makes an empty
+  // `ListView` offer Create, and a page that never switched "Add record" on
+  // offers none.
+  const offersAddRecord =
+    cfg.addRecord?.enabled === true && newVerdict.allowed && createVisible && !createDisabled;
+
   const recordAction: 'drawer' | 'page' | 'none' = !recordServed
     ? 'none'
     : cfg.recordAction === 'page' || cfg.recordAction === 'none'
       ? cfg.recordAction
       : 'drawer';
+  // The router path of a record: `navigate` adds the basename itself, a new tab
+  // needs `documentHref`. Studio's preview has no app route; there the app of
+  // the edited package hosts the record, else the app last open.
+  const recordAppSegment = appName ?? resolveHostAppSegment(metadata.apps as any[], packageId ?? currentAppName);
   const recordUrl = React.useCallback(
-    (id: string | number) => {
-      const seg = window.location.pathname.split('/');
-      const appSeg = seg[2] || '';
-      return `/apps/${appSeg}/${cfg.source}/record/${encodeURIComponent(String(id))}`;
-    },
-    [cfg.source],
+    (id: string | number) =>
+      `/apps/${recordAppSegment}/${cfg.source}/record/${encodeURIComponent(String(id))}`,
+    [recordAppSegment, cfg.source],
   );
   const navOverlay = useNavigationOverlay({
     navigation: { mode: recordAction === 'none' ? 'none' : recordAction },
@@ -373,7 +412,7 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
       if (recordAction === 'none') return;
       const id = record?.id ?? record?._id;
       const isMod = !!(event && (event.metaKey || event.ctrlKey || event.button === 1));
-      if (isMod && id != null) { window.open(recordUrl(id), '_blank'); return; }
+      if (isMod && id != null) { window.open(documentHref(routerRootHref, recordUrl(id)), '_blank'); return; }
       // The drawer is URL-driven (?recordId=…) so it is shareable and
       // survives refresh — same convention as ObjectView.
       if (recordAction === 'drawer' && id != null) {
@@ -382,8 +421,19 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
       }
       navOverlay.handleClick(record, event);
     },
-    [recordAction, recordUrl, navOverlay, setSearchParams],
+    [recordAction, recordUrl, routerRootHref, navOverlay, setSearchParams],
   );
+  // The grid's record link is a real anchor only where a host publishes the
+  // record's address, and only an anchor opens in a new tab on a Ctrl, Cmd or
+  // middle click. The page's own object alone: a lookup keeps its plain value.
+  const recordLinks = React.useMemo<RelatedRecordActionsValue>(() => {
+    const opens = (objectName: string) => recordAction !== 'none' && objectName === cfg.source;
+    return {
+      resolve: () => ({}),
+      recordHref: (objectName, id) => (opens(objectName) ? documentHref(routerRootHref, recordUrl(id)) : null),
+      openRecord: (objectName, id) => { if (opens(objectName)) handleRecordClick({ id }); },
+    };
+  }, [recordAction, cfg.source, routerRootHref, recordUrl, handleRecordClick]);
   const closeRecordDrawer = React.useCallback(() => {
     setSearchParams((prev) => { const n = new URLSearchParams(prev); n.delete('recordId'); return n; });
   }, [setSearchParams]);
@@ -497,8 +547,15 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
     // Data semantics — ADR-0047 (revised): the PAGE owns its view metadata.
     // Precedence everywhere: the page's own config → legacy sourceView view
     // (back-compat) → a sensible default derived from the object.
+    //
+    // With no `sourceView`, `view` is a stand-in this page picked for display
+    // defaults, and nothing that narrows the records may come from it: the page
+    // would show part of them with no sign of a filter. Asked of `cfg`, not of
+    // `resolveSourceView`, so a filter the hydration read brings in is held
+    // back too.
+    const namesView = !!cfg.sourceView;
     const filters = [
-      ...(Array.isArray(view.filter) ? view.filter : []),
+      ...(namesView && Array.isArray(view.filter) ? view.filter : []),
       ...(Array.isArray(cfg.filterBy) ? cfg.filterBy : []),
     ];
 
@@ -581,7 +638,10 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
       ...(view.timesheet !== undefined ? { timesheet: view.timesheet } : {}),
 
       // Presentation policy — the page layer (ADR-0047).
-      userFilters: cfg.userFilters ?? view.userFilters,
+      // Quick filters can narrow the list on open (`defaultValues`, a default
+      // tab), so a view the page never named does not supply them; ADR-0047:
+      // none until the author configures `userFilters`.
+      userFilters: cfg.userFilters ?? (namesView ? view.userFilters : undefined),
       appearance,
       // The page author's INTENT, not the final predicate: `ListView` draws the
       // chrome only when this whitelist INTERSECTED with its capability gate
@@ -597,8 +657,9 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
       // key, so the source view's copy does not stand in for it.
       allowPrinting: cfg.allowPrinting,
       // Add-record entry point (ListView gates the button on addRecord.enabled,
-      // independent of the active visualization). Without forwarding this, the
-      // panel's "Add Record" config silently did nothing at runtime.
+      // independent of the active visualization, and on the `onAddRecord`
+      // handler this page passes below). Without forwarding this, the panel's
+      // "Add Record" config silently did nothing at runtime.
       addRecord: cfg.addRecord,
 
       // userActions passes straight through to the toolbar (#2890) — this used
@@ -698,7 +759,7 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
           ) : undefined}
         />
       ) : (
-        <div className={`pl-4 pt-4 pb-2 shrink-0 flex items-start justify-between gap-3 ${reserveEditAffordance ? 'pr-12' : 'pr-4'}`}>
+        <div className={`ps-4 pt-4 pb-2 shrink-0 flex items-start justify-between gap-3 ${reserveEditAffordance ? 'pe-12' : 'pe-4'}`}>
           <div className="min-w-0">
             <h1 className="text-lg font-semibold leading-tight">
               {pageLabel ?? page.name}
@@ -715,18 +776,24 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
         </div>
       )}
       <div className="flex-1 min-h-0 overflow-auto">
-        <ListView
-          schema={schema}
-          dataSource={listDataSource}
-          userFilterSelections={initialUfSelections}
-          onUserFilterSelectionsChange={handleUserFilterSelectionsChange}
-          onSortChange={onConfigChange ? (sort: any) => onConfigChange({ sort }) : undefined}
-          onColumnStateChange={onConfigChange ? (st: { order?: string[] }) => { if (st?.order?.length) onConfigChange({ columns: st.order }); } : undefined}
-          onRowClick={recordAction === 'none' ? undefined : handleRecordClick}
-          // objectstack#33317 — `none` (authored, or a list-only source)
-          // opens nothing, so the grid draws no record link and no Open.
-          rowOpensRecord={recordAction !== 'none'}
-        />
+        <RelatedRecordActionsProvider value={recordLinks}>
+          <ListView
+            schema={schema}
+            dataSource={listDataSource}
+            userFilterSelections={initialUfSelections}
+            onUserFilterSelectionsChange={handleUserFilterSelectionsChange}
+            onSortChange={onConfigChange ? (sort: any) => onConfigChange({ sort }) : undefined}
+            onColumnStateChange={onConfigChange ? (st: { order?: string[] }) => { if (st?.order?.length) onConfigChange({ columns: st.order }); } : undefined}
+            onRowClick={recordAction === 'none' ? undefined : handleRecordClick}
+            // objectstack#33317 — `none` (authored, or a list-only source)
+            // opens nothing, so the grid draws no record link and no Open.
+            rowOpensRecord={recordAction !== 'none'}
+            // Studio's preview has no form to open (`openRecordForm` absent):
+            // the button is drawn all the same, because it is what shows the
+            // author the switch and its position, and a click opens nothing.
+            onAddRecord={offersAddRecord ? () => openRecordForm?.(objectDef, null) : undefined}
+          />
+        </RelatedRecordActionsProvider>
       </div>
       {navOverlay.isOverlay && (
         <NavigationOverlay
@@ -739,7 +806,7 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
           width={recordPaneWidth(viewDef?.navigation, objectDef)}
           storageKey={recordPreviewWidthKey(cfg.source, viewDef?.navigation)}
           setIsOpen={(o: boolean) => { if (!o) closeRecordDrawer(); }}
-          title={pageLabel ?? (cfg.source || 'Record')}
+          title={pageLabel ?? (cfg.source || t('common.record', { defaultValue: 'Record' }))}
         >
           {(record: any) => (
             <RecordDetailView
@@ -751,7 +818,17 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
               // come from every object that points at the record. Read only
               // once a record is opened (objectui#12980).
               objects={metadata.objects}
-              onEdit={() => {}}
+              // The drawer's Edit, which the record view draws on the reader's
+              // edit right, opens the record form over the drawer. A record
+              // opened inside the drawer may be another object's. Studio's
+              // preview has no form to open, so its drawer offers no Edit
+              // (objectstack#43890).
+              onEdit={openRecordForm && ((rec, objectName, options) => {
+                const target = !objectName || objectName === objectDef.name
+                  ? objectDef
+                  : metadata.objects?.find((o: any) => o?.name === objectName);
+                if (target && rec?.id != null) openRecordForm(target, rec.id, options);
+              })}
             />
           )}
         </NavigationOverlay>

@@ -76,28 +76,34 @@ import { Button, cn } from '@object-ui/components';
 import { Check, X, Loader2 } from 'lucide-react';
 import {
   useInlineEdit,
+  useOpenRowEdit,
   usePredicateScope,
   useRecordContext,
   useSafeFieldLabel,
+  declaredUserMessage,
   extractFieldErrors,
   extractWriteErrorMessage,
+  notExecutedSaveMessage,
   isExternalWriteRefusal,
   apiMethodRefusalMessage,
   type WriteFieldError,
 } from '@object-ui/react';
 import { useObjectLabel } from '@object-ui/i18n';
-import { fieldReadOnlyByHand, getRecordDisplayName, resolveFieldAffordance } from '@object-ui/core';
+import { fieldReadOnlyByHand, getRecordDisplayName, resolveFieldAffordance, withObjectUnitCode } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   collectRequiredWhenPromptFields,
   hasFieldEditWidget,
   RequiredFieldsDialog,
+  UploadInFlightNotice,
   type RequiredFieldsDialogField,
   type RequiredWhenPromptField,
 } from '@object-ui/fields';
 import { isComputedDetailField } from './fieldEnrichment';
+import { draftToWrite } from './fieldPredicateVisibility';
 import { NON_EDITABLE_SYSTEM_FIELDS } from './systemFields';
 import { useDetailTranslation } from './useDetailTranslation';
+import { useInlineEditUploadGate } from './inlineEditUploadGate';
 import {
   ConcurrentUpdateDialog,
   isConcurrentUpdateError,
@@ -148,6 +154,13 @@ export interface InlineEditSaveBarProps {
    *   a value that makes other fields required.
    */
   face?: 'bar' | 'field';
+  /**
+   * For a `field` face host, which draws the session's `error` itself: told
+   * the line when a save met a starting environment that executed nothing
+   * (objectstack#43218), and `null` for any other refusal, so the host can
+   * draw it as a warning instead of a failure.
+   */
+  onNotExecuted?: (notice: string | null) => void;
   /**
    * Receives this bar's save, for a `field` face host to call when its editor
    * is done. Called with a draft, the save writes that draft instead of the
@@ -221,6 +234,15 @@ function cleanError(err: any): string {
 }
 
 /**
+ * The whole refusal as one sentence: the one the server marked for the person
+ * where it carries one (`declaredUserMessage`, the reader the New and Edit
+ * forms ask first), else {@link cleanError}'s text.
+ */
+function refusalSentence(err: unknown): string {
+  return declaredUserMessage(err) ?? cleanError(err);
+}
+
+/**
  * Attribute a rejected inline save to the FIELDS it is about, or answer `null`
  * when it is not field-scoped (objectui#6868 deliverable 2).
  *
@@ -261,7 +283,7 @@ function attributeInlineRefusal(
   // Field-scoped by the call shape, but the envelope carried no per-field text
   // — fall back to the envelope's top-level reason rather than marking an input
   // with no reason next to it (the rule `form.tsx` applies to the same case).
-  const message = extractWriteErrorMessage(err) || cleanError(err);
+  const message = declaredUserMessage(err) ?? (extractWriteErrorMessage(err) || cleanError(err));
   return [{ field: inFlightField, message }];
 }
 
@@ -373,10 +395,14 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
   lockedHint,
   className,
   face = 'bar',
+  onNotExecuted,
   saveRef,
 }) => {
   const { t } = useDetailTranslation();
   const inline = useInlineEdit();
+  // objectstack#44729 — a file still uploading is not in the draft yet.
+  const uploadGate = useInlineEditUploadGate();
+  const uploading = !!uploadGate?.uploading;
   const [conflict, setConflict] = React.useState<ConcurrentUpdateConflict | null>(null);
   const [conflictBusy, setConflictBusy] = React.useState(false);
 
@@ -445,6 +471,10 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
     messages: string[];
   } | null>(null);
 
+  // The "not submitted, the environment is starting" line (objectstack#43218),
+  // held and retired the same way; drawn as a warning, not as a failure.
+  const [notExecutedNotice, setNotExecutedNotice] = React.useState<string | null>(null);
+
   /**
    * Whether `name` is a field of the record this bar is editing — the only
    * names that may carry a label and a per-field hint (objectui#13292). It
@@ -476,8 +506,21 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
    * both slots, so a stale hint cannot reappear over a later edit.
    */
   const presentRefusal = React.useCallback(
-    (err: unknown, inFlightField?: string) => {
+    (err: unknown, inFlightField?: string, partlyWritten = false) => {
       if (!inline) return;
+      // The environment was still starting and executed nothing: the draft
+      // stays and the bar says the save was not submitted (objectstack#43218).
+      // Not said once a write of this save has landed. A field edited in place
+      // saves by itself, so its line points at no Save button.
+      const notExecuted = partlyWritten ? null : notExecutedSaveMessage(err, t, { button: face === 'field' ? null : undefined });
+      setNotExecutedNotice(notExecuted);
+      onNotExecuted?.(notExecuted);
+      if (notExecuted) {
+        setRecordRefusal(null);
+        inline.setFieldErrors(null);
+        inline.setError(notExecuted);
+        return;
+      }
       // A write the object's external datasource does not admit (ADR-0015,
       // `EXTERNAL_WRITE_FORBIDDEN`) is about the whole object, not a field:
       // it reads the read-only line and marks no input.
@@ -513,7 +556,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
       if (!attributed) {
         setRecordRefusal(null);
         inline.setFieldErrors(null);
-        inline.setError(cleanError(err));
+        inline.setError(refusalSentence(err));
         return;
       }
       const { fieldLevel, recordLevel } = splitRefusal(attributed, isRecordField);
@@ -523,14 +566,14 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
         ...fieldLevel.map((r) => `${labelForField(r.field)}: ${r.message}`),
         ...recordLevel,
       ];
-      const error = lines.length > 0 ? lines.join('; ') : cleanError(err);
+      const error = lines.length > 0 ? lines.join('; ') : refusalSentence(err);
       setRecordRefusal(recordLevel.length > 0 ? { error, messages: recordLevel } : null);
       inline.setFieldErrors(
         fieldLevel.length > 0 ? Object.fromEntries(fieldLevel.map((r) => [r.field, r.message])) : null,
       );
       inline.setError(error);
     },
-    [inline, labelForField, isRecordField, t, objectName, objectLabel, objectSchema],
+    [inline, labelForField, isRecordField, t, face, onNotExecuted, objectName, objectLabel, objectSchema],
   );
 
   /**
@@ -583,6 +626,9 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
   // list cell beside the drawer, another tab): the draft stays as typed and
   // Save writes it over the record as it is now, so the bar says so.
   const editing = !!inline?.editing;
+  // The page's own re-read waits for the session, its save included. A `field`
+  // face's host holds it itself: it outlives this bar, which its layers remount.
+  useOpenRowEdit(recordId, editing && face === 'bar' && canAtomic && !onFieldSave);
   const dataVersion = typeof data?.updated_at === 'string' ? (data.updated_at as string) : undefined;
   const [editBase, setEditBase] = React.useState<{ version: string | undefined } | null>(null);
   React.useEffect(() => {
@@ -593,9 +639,17 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
     setEditBase((prev) => prev ?? { version: dataVersion });
   }, [editing, dataVersion]);
 
+  /** The draft less what the edit itself hid again (objectstack#45513). */
+  const writable = React.useCallback(
+    (draft: Record<string, unknown>) => draftToWrite(draft, { saved: data, objectSchema, scope: predicateScope }),
+    [data, objectSchema, predicateScope],
+  );
+
   const handleSave = React.useCallback<InlineEditSave>(async (handed) => {
-    if (!inline) return;
-    const draft = handed ?? inline.draft;
+    // Refused here, not only on the button, so the keyboard and the in-place
+    // editor's save are refused too; the notice says why (objectstack#44729).
+    if (!inline || uploading) return;
+    const draft = writable(handed ?? inline.draft);
     const entries = Object.entries(draft);
     // No edits staged → just leave edit mode (matches the old empty-save path).
     if (entries.length === 0) {
@@ -622,6 +676,9 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
     // rejection is about. Stays `undefined` on the atomic path, where the write
     // carries every edited key at once and only the envelope can attribute it.
     let inFlightField: string | undefined;
+    // A write of this save has landed: a field of the callback mode's loop, or
+    // the whole draft before the re-read.
+    let written = false;
     try {
       if (onFieldSave) {
         // Callback mode (drawer): persist each edited field sequentially so a
@@ -630,6 +687,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
         for (const [field, value] of entries) {
           inFlightField = field;
           await onFieldSave(field, value);
+          written = true;
         }
         inFlightField = undefined;
       } else if (canAtomic) {
@@ -638,6 +696,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
         const ifMatch =
           typeof data?.updated_at === 'string' ? (data.updated_at as string) : undefined;
         await updateVia(dataSource, objectName!, recordId!, draft, ifMatch ? { ifMatch } : undefined);
+        written = true;
         await refresh?.();
       }
       inline.reset();
@@ -651,12 +710,12 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
       } else {
         // objectui#6868: the server is the validation authority here, so a
         // refusal is PRESENTED, never re-derived.
-        presentRefusal(err, inFlightField);
+        presentRefusal(err, inFlightField, written);
       }
     } finally {
       inline.setSaving(false);
     }
-  }, [inline, onFieldSave, canAtomic, data, dataSource, objectName, recordId, refresh, buildConflict, presentRefusal, objectFields, fillable, editBase, dataVersion]);
+  }, [inline, uploading, onFieldSave, canAtomic, data, dataSource, objectName, recordId, refresh, buildConflict, presentRefusal, objectFields, fillable, editBase, dataVersion, writable]);
 
   const closeConflict = React.useCallback(() => {
     conflictWriteRef.current = null;
@@ -682,12 +741,14 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
       return;
     }
     setConflictBusy(true);
+    let written = false;
     try {
       // Re-key the write against the version the server reported in the 409 —
       // "I've seen the newer record, apply my whole draft on top of it."
-      const draft = conflictWriteRef.current ?? inline?.draft ?? {};
+      const draft = conflictWriteRef.current ?? writable(inline?.draft ?? {});
       const opts = conflict.currentVersion ? { ifMatch: conflict.currentVersion } : undefined;
       await updateVia(dataSource, objectName!, recordId!, draft, opts);
+      written = true;
       setRequiredAsk(null);
       await refresh?.();
       inline?.reset();
@@ -696,11 +757,11 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
       // refuses on validation grounds gets per-field reasons, not a raw string.
       // They are drawn by the save bar, so a fill-in dialog above it closes.
       setRequiredAsk(null);
-      presentRefusal(err);
+      presentRefusal(err, undefined, written);
     } finally {
       closeConflict();
     }
-  }, [conflict, canAtomic, inline, dataSource, objectName, recordId, refresh, closeConflict, presentRefusal]);
+  }, [conflict, canAtomic, inline, dataSource, objectName, recordId, refresh, closeConflict, presentRefusal, writable]);
 
   // Record-level keyboard shortcuts for the shared edit session
   // (objectui#2572 item 5): Cmd/Ctrl+Enter commits the draft, Esc cancels.
@@ -774,7 +835,8 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
     const label = (f: RequiredWhenPromptField): RequiredFieldsDialogField => {
       const options = f.def.options;
       const localized = objectKey && Array.isArray(options) ? translateOptions(objectKey, f.name, options) : options;
-      return { ...f, def: { ...f.def, ...(localized ? { options: localized } : {}) }, label: labelForField(f.name) };
+      const def = withObjectUnitCode({ ...f.def, ...(localized ? { options: localized } : {}) }, f.name, objectFields);
+      return { ...f, def, label: labelForField(f.name) };
     };
     const shownValue = (name: string, value: unknown): string => {
       if (value === undefined || value === null || value === '') return '—';
@@ -899,7 +961,12 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
         {inline.error && (
           <div
             role="alert"
-            className="mr-auto max-w-md rounded-md border border-destructive/20 bg-destructive/10 px-2 py-1 text-xs text-destructive"
+            className={cn(
+              'me-auto max-w-md rounded-md border px-2 py-1 text-xs',
+              inline.error === notExecutedNotice
+                ? 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground'
+                : 'border-destructive/20 bg-destructive/10 text-destructive',
+            )}
           >
             {inline.fieldErrors || recordMessages.length > 0 ? (
               <ul className="space-y-0.5">
@@ -927,9 +994,14 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
           <div
             role="status"
             data-inline-record-changed=""
-            className="mr-auto max-w-md rounded-md border bg-muted px-2 py-1 text-xs text-muted-foreground"
+            className="me-auto max-w-md rounded-md border bg-muted px-2 py-1 text-xs text-muted-foreground"
           >
             {t('detail.inlineEditRecordChanged')}
+          </div>
+        )}
+        {uploadGate?.uploading && (
+          <div className="me-auto">
+            <UploadInFlightNotice gate={uploadGate} />
           </div>
         )}
         {/* The lock REASON is surfaced by DetailView's approval-lock band; here
@@ -948,16 +1020,16 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
           variant="default"
           size="sm"
           onClick={() => void handleSave()}
-          disabled={inline.saving || locked}
+          disabled={inline.saving || locked || uploading}
           className="h-11 gap-2 sm:h-9"
           title={locked ? lockedHint : undefined}
         >
-          {inline.saving ? (
+          {inline.saving || uploading ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
             <Check className="h-4 w-4" />
           )}
-          <span>{inline.saving ? t('detail.saving') : t('detail.save')}</span>
+          <span>{inline.saving ? t('detail.saving') : uploading ? uploadGate?.busyLabel : t('detail.save')}</span>
         </Button>
       </div>
       {requiredAsk && renderRequiredAsk(requiredAsk)}

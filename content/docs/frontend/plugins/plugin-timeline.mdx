@@ -64,7 +64,7 @@ key and the only one — it is `@objectstack/spec`'s `ui/TimelineConfig.json`
 spelling and the one the renderer reads.
 
 <Callout type="warn">
-`timeScale`, the pre-spec spelling of `scale`, is **retired** (objectui#6355).
+`timeScale`, the pre-spec spelling of `scale`, is **retired**.
 It is no longer read, and it is no longer authorable: the key is tombstoned on
 `TimelineSchema`, so writing it is a type error and a validation failure rather
 than a chart that quietly falls back to the `month` default. Rename the key to
@@ -72,7 +72,7 @@ than a chart that quietly falls back to the `month` default. Rename the key to
 </Callout>
 
 <Callout type="warn">
-`events`, `orientation` and `position` are **retired** (objectui#6170). Nothing
+`events`, `orientation` and `position` are **retired**. Nothing
 ever read them — a timeline authored with `events` rendered an empty rail — and
 they are no longer authorable: each is tombstoned on `TimelineSchema`, so
 writing one is a type error and a validation failure. Write `items` instead of

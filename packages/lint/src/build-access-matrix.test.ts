@@ -228,3 +228,15 @@ describe('[field-axis split, ruling 6912661484] the viewAllFields column', () =>
     expect(diffAccessMatrix(after, before)).toEqual(["'sales_user' loses View All Fields on 'crm_account'"]);
   });
 });
+
+describe('[ADR-0090 D5] the deleteOwn column', () => {
+  it('is written only when true, never read off allowDelete, and the diff names it', () => {
+    const plain = buildAccessMatrix(STACK);
+    for (const e of plain.entries) expect('deleteOwn' in e, `${e.permissionSet}/${e.object}`).toBe(false);
+    const withKey = JSON.parse(JSON.stringify(STACK));
+    withKey.permissions[0].objects.crm_account.allowDeleteOwn = true;
+    const after = buildAccessMatrix(withKey);
+    expect(after.entries.find((e) => e.permissionSet === 'sales_user' && e.object === 'crm_account')?.deleteOwn).toBe(true);
+    expect(diffAccessMatrix(plain, after)).toEqual(["'sales_user' gains delete of own records on 'crm_account'"]);
+  });
+});

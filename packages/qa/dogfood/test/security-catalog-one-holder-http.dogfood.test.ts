@@ -26,6 +26,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { afterBootSettled, type Plugin, type PluginContext } from '@objectstack/core';
 import { type VerifyStack } from '@objectstack/verify';
 import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
@@ -129,7 +130,16 @@ describe('the [security] catalog reference report at boot', () => {
     dir = mkdtempSync(join(tmpdir(), 'dogfood-catalog-report-'));
     const databaseFile = join(dir, 'report.db');
 
-    const first = await captureOutput(() => bootShowcase({ databaseFile }));
+    // The report runs after the boot, so the output is read until that queue has settled.
+    const bootWithReport = () => captureOutput(async () => {
+      let boot: PluginContext | undefined;
+      const contextOf: Plugin = { name: 'qa.after-boot-reader', version: '1.0.0', async init(ctx) { boot = ctx; } };
+      const booted = await bootShowcase({ databaseFile, extraPlugins: [contextOf] });
+      await afterBootSettled(boot!);
+      return booted;
+    });
+
+    const first = await bootWithReport();
     stack = first.value;
     clean = first.lines;
     await stack.signIn();
@@ -142,7 +152,7 @@ describe('the [security] catalog reference report at boot', () => {
     await stack.stop();
     stack = undefined;
 
-    const second = await captureOutput(() => bootShowcase({ databaseFile }));
+    const second = await bootWithReport();
     stack = second.value;
     planted = second.lines;
   }, 240_000);

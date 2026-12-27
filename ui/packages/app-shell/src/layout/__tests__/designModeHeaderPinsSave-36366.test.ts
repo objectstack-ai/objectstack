@@ -8,7 +8,7 @@
  * header cannot draw.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const emitMetadataRefresh = vi.hoisted(() => vi.fn());
 vi.mock('../../assistant/assistantBus', async (importOriginal) => ({
@@ -16,9 +16,19 @@ vi.mock('../../assistant/assistantBus', async (importOriginal) => ({
   emitMetadataRefresh,
 }));
 
-import { saveObjectPins, type ObjectPinsSaveDoors } from '../designModeHeaderPinsSave';
+import type { ObjectPinsSaveDoors } from '../designModeHeaderPinsSave';
 import type { ObjectPins } from '../designModeHeaderPinsModel';
 import { draftPublishDoor } from '../../views/__tests__/draftPublishDoor-37440';
+
+// The `unit` project runs `isolate: false`: a file that ran earlier in the same
+// worker and loaded `designModeHeaderPinsSave` leaves a cached copy bound to the
+// REAL `emitMetadataRefresh`, and a static import here would read that copy.
+// So the module is taken after `resetModules`, at module scope, where no
+// test or hook timeout covers the load. The reset at the end keeps the copy bound
+// to the mock from reaching the files that run after this one.
+vi.resetModules();
+const { saveObjectPins } = await import('../designModeHeaderPinsSave');
+afterAll(() => vi.resetModules());
 
 const TEXTS = {
   notListed: 'not listed',

@@ -34,13 +34,25 @@
  * the start field, and at most {@link CALENDAR_FEED_MAX_EVENTS} records are
  * served, earliest first. A record with no start is skipped.
  *
+ * A condition on a field of a related record (`account.industry`) is asked of
+ * the engine in the nested form the calendar on screen asks it in, so the
+ * related record is read as the owner too ({@link comparisonReader}).
+ *
  * The object's field types and name field shape every event, so a read of the
  * object's metadata that FAILED rejects, and the feed door answers its fault;
  * an object the metadata service does not hold is read without them.
  */
 
-import { parseFilterAST } from '@objectstack/spec/data';
-import { resolveFilterTokens, filterTokenContextFrom } from '@objectstack/core';
+import {
+  canServeApiOperation,
+  isMultiValueField,
+  parseFilterAST,
+  referenceTargetOf,
+  type EnableLike,
+  type ValueShapeFieldDef,
+} from '@objectstack/spec/data';
+import { SystemObjectName } from '@objectstack/spec/system';
+import { resolveThrownHttpError } from '@objectstack/types';
 
 import type { CalendarFeedEvent, CalendarFeedTime } from './calendar-feed-ics.js';
 
@@ -58,6 +70,15 @@ export type CalendarFeedViewSource = 'package' | 'personal';
 export interface CalendarFeedEngine {
   find(object: string, query: Record<string, unknown>): Promise<unknown>;
   findOne(object: string, query: Record<string, unknown>): Promise<unknown>;
+  /**
+   * The objects as the engine serves them, which is what it reads a filter
+   * by. Optional, because an engine double may have none: every comparison is
+   * then asked as it is written.
+   */
+  readonly registry?: {
+    getObject?(name: string): unknown;
+    isObjectPackageDisabled?(name: string): boolean;
+  };
 }
 
 /** The slice of the metadata service the feed reads views and objects through. */
@@ -81,9 +102,28 @@ export interface CalendarFeedServedRead {
   getMetaItem(ref: { type: string; name: string }): Promise<{ item?: unknown } | undefined>;
 }
 
+/**
+ * What a calendar view is named from: its label as the read answered it, and
+ * the document the console's translation of that label is made on.
+ * `calendarViewName` (`calendar-feed-words.ts`) reads the name out of it.
+ */
+export interface CalendarViewNaming {
+  /** The label: a string, an inline locale map, or nothing. */
+  readonly label: unknown;
+  /** The name of a view that has no label. */
+  readonly fallback: string;
+  /** Where the label is translated; absent for a personal view, whose label is its owner's own words. */
+  readonly translatedOn?: {
+    readonly type: 'view' | 'object';
+    readonly document: Record<string, any>;
+    /** The view's label on the document, once translated. */
+    labelOf(document: Record<string, any>): unknown;
+  };
+}
+
 /** A calendar view, as the feed reads it. */
 export interface ResolvedCalendarView {
-  readonly label: string;
+  readonly naming: CalendarViewNaming;
   readonly objectName: string;
   readonly startDateField: string;
   readonly endDateField?: string;
@@ -129,7 +169,7 @@ function holdsAudience(required: unknown, context: Record<string, any>): boolean
 export function calendarViewOf(
   config: unknown,
   objectName: string,
-  fallbackLabel: string,
+  naming: CalendarViewNaming,
   context: Record<string, any>,
 ): ResolvedCalendarView | undefined {
   const body = asRecord(config);
@@ -142,7 +182,7 @@ export function calendarViewOf(
   if (!holdsAudience(body.requiredPermissions, context)) return undefined;
   const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
   return {
-    label: labelText(body.label, fallbackLabel),
+    naming,
     objectName,
     startDateField,
     endDateField: str(calendar?.endDateField),
@@ -167,18 +207,25 @@ function packageViewReads(served: CalendarFeedServedRead | undefined, metadata: 
   }
   if (!metadata) return undefined;
   return {
-    view: (name) => metadata.get('view', name).catch(() => undefined),
+    view: (name) => metadata.get('view', name),
     object: (name) => (typeof metadata.getObject === 'function' ? metadata.getObject(name) : metadata.get('object', name)),
   };
+}
+
+/** Whether a read that rejected refused what it was asked (a 4xx), and did not fail. */
+function refusesName(err: unknown): boolean {
+  return resolveThrownHttpError(err, 500).status < 500;
 }
 
 /**
  * Resolve the calendar view a link names, as its owner reaches it now, or
  * `undefined` when it no longer serves a calendar.
  *
- * A served read that refuses (an ambiguous name) or fails answers no
- * view, and the object's own list views are not looked at in its place: one of
- * that name could state another audience than the view that could not be read.
+ * A read that refuses the name (a 4xx: two packages hold it) answers no view.
+ * A read that FAILS rejects, as the feed's other reads do, so the door answers
+ * a fault and not a link that is gone. After either, the object's own list
+ * views are not looked at in the view's place: one of that name could state
+ * another audience than the view that could not be read.
  */
 export async function resolveCalendarView(input: {
   source: CalendarFeedViewSource;
@@ -201,7 +248,7 @@ export async function resolveCalendarView(input: {
     if (typeof config === 'string') {
       try { config = JSON.parse(config); } catch { return undefined; }
     }
-    return calendarViewOf(config, objectName, labelText(row.label, viewName), ownerContext);
+    return calendarViewOf(config, objectName, { label: row.label, fallback: viewName }, ownerContext);
   }
   const reads = packageViewReads(served, metadata);
   if (!reads) return undefined;
@@ -210,8 +257,9 @@ export async function resolveCalendarView(input: {
   let item: Record<string, any> | undefined;
   try {
     item = asRecord(await reads.view(itemName));
-  } catch {
-    return undefined;
+  } catch (err) {
+    if (refusesName(err)) return undefined;
+    throw err;
   }
   if (item) {
     // The audience is asked at both positions a view item can state it, as the
@@ -219,25 +267,126 @@ export async function resolveCalendarView(input: {
     // in `calendarViewOf` on its body.
     if (!holdsAudience(item.requiredPermissions, ownerContext)) return undefined;
     const config = asRecord(item.config) ?? item;
-    return calendarViewOf(config, objectName, labelText(item.label ?? config.label, viewName), ownerContext);
+    // The item's own label names it, then its body's, as the console draws it.
+    const labelOf = (document: Record<string, any>): unknown => document.label ?? config.label;
+    return calendarViewOf(config, objectName, {
+      label: labelOf(item),
+      fallback: viewName,
+      // Under the name it was read by: the metadata service may hold it with none.
+      translatedOn: { type: 'view', document: { ...item, name: itemName, object: objectName }, labelOf },
+    }, ownerContext);
   }
-  const object = asRecord(await reads.object(objectName).catch(() => undefined));
+  let object: Record<string, any> | undefined;
+  try {
+    object = asRecord(await reads.object(objectName));
+  } catch (err) {
+    if (refusesName(err)) return undefined;
+    throw err;
+  }
   const listView = asRecord(asRecord(object?.listViews)?.[viewName]);
-  return listView ? calendarViewOf(listView, objectName, viewName, ownerContext) : undefined;
+  if (!object || !listView) return undefined;
+  const labelOf = (document: Record<string, any>): unknown => asRecord(asRecord(document.listViews)?.[viewName])?.label;
+  return calendarViewOf(listView, objectName, {
+    label: listView.label,
+    fallback: viewName,
+    translatedOn: { type: 'object', document: { ...object, name: objectName }, labelOf },
+  }, ownerContext);
+}
+
+/** The reference types a condition may follow to a related record, as the list reads one. */
+const RELATED_HEAD_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail']);
+
+/** What the data door judges the related object of a condition as: the condition is read over all its records. */
+const RELATED_CONDITION_OPERATION = 'list';
+
+/** One comparison of a view's rule, as the filter AST holds it. */
+type Comparison = [field: string, operator: string, value: unknown];
+
+/** A comparison as the engine is asked it, or `undefined` when it cannot be served. */
+type ComparisonReader = (comparison: Comparison) => unknown[] | undefined;
+
+/** The object a reference field points at; `undefined` when it names none that can be read. */
+function targetOf(def: unknown): string | undefined {
+  try {
+    return referenceTargetOf(def);
+  } catch {
+    return undefined; // a `reference` that is not a name: no condition can follow the field
+  }
+}
+
+/**
+ * A comparison on the field `def` declares, each part of it put by `leaf`. "Is
+ * any of" on a field that holds several values is membership: the engine
+ * refuses `in` there, and the list asks one `contains` per value.
+ */
+function askOf(def: unknown, operator: string, value: unknown, leaf: (operator: string, value: unknown) => unknown[]): unknown[] {
+  if (operator === 'in' && Array.isArray(value) && value.length > 0 && holdsSeveral(def)) {
+    return ['or', ...value.map((member) => leaf('contains', member))];
+  }
+  return leaf(operator, value);
+}
+
+function holdsSeveral(def: unknown): boolean {
+  return typeof asRecord(def)?.type === 'string' && isMultiValueField(def as ValueShapeFieldDef);
+}
+
+/**
+ * How the feed asks the engine a comparison on `objectName`: in the form the
+ * calendar on screen sends it.
+ *
+ * A saved view names a field of a related record by its path,
+ * `account.industry`, and the engine reads no path. The list sends such a
+ * condition in the nested form, `{ account: { industry: ... } }`, and so does
+ * the feed: the engine then reads the related object as the link's owner, whose
+ * row and field rules hold there as on a direct read. The form is the list's:
+ * one single-valued `lookup` or `master_detail` that does not point at a user,
+ * then one field. The list's own reader (`lowerRelatedConditions`) is in
+ * `@object-ui/core`, which no server package imports.
+ *
+ * `undefined`, so that the whole view is unservable, for a related object the
+ * data door does not list: its package is disabled, or its `enable` block
+ * closes it. The data door refuses the condition then; the engine does not.
+ *
+ * Every other name is asked as written, a dotted one included: it is a key of
+ * the object's own JSON field, or the engine refuses it.
+ */
+function comparisonReader(registry: CalendarFeedEngine['registry'], objectName: string): ComparisonReader {
+  const objectOf = (name: string) => asRecord(registry?.getObject?.(name));
+  const fieldOf = (object: Record<string, any> | undefined, name: string) => {
+    const fields = asRecord(object?.fields);
+    return fields && Object.prototype.hasOwnProperty.call(fields, name) ? asRecord(fields[name]) : undefined;
+  };
+  const listed = objectOf(objectName);
+  return ([name, operator, value]) => {
+    const own = fieldOf(listed, name);
+    const asWritten = () => askOf(own, operator, value, (op, comparand) => [name, op, comparand]);
+    const [lookup, field, ...deeper] = name.split('.');
+    if (own || !lookup || !field || deeper.length > 0) return asWritten();
+    const head = fieldOf(listed, lookup);
+    if (!head || !RELATED_HEAD_TYPES.has(head.type) || holdsSeveral(head)) return asWritten();
+    const target = targetOf(head);
+    if (target === undefined || target === SystemObjectName.USER) return asWritten();
+
+    const related = objectOf(target);
+    if (registry?.isObjectPackageDisabled?.(target) === true) return undefined;
+    if (!canServeApiOperation(related?.enable as EnableLike | undefined, RELATED_CONDITION_OPERATION)) return undefined;
+    return askOf(fieldOf(related, field), operator, value, (op, comparand) => [lookup, '=', parseFilterAST([field, op, comparand])]);
+  };
 }
 
 /**
  * A view filter (the rule array a `ListView.filter` holds: rules ANDed, an
  * `{ or: [...] }` element matching when any of its rules does) as the AST the
- * data engine reads. `undefined` for an element the feed cannot read, which
- * makes the whole view unservable rather than wider than its author wrote.
+ * data engine reads, each rule's comparison as `ask` puts it. `undefined` for
+ * an element the feed cannot read, which makes the whole view unservable rather
+ * than wider than its author wrote.
  */
-export function viewFilterToAst(filter: unknown): unknown[] | undefined {
+export function viewFilterToAst(filter: unknown, ask: ComparisonReader): unknown[] | undefined {
   if (!Array.isArray(filter)) return undefined;
   const rule = (r: unknown): unknown[] | undefined => {
     const rec = asRecord(r);
     if (!rec || typeof rec.field !== 'string' || typeof rec.operator !== 'string') return undefined;
-    return [rec.field, rec.operator, rec.value ?? null];
+    return ask([rec.field, rec.operator, rec.value ?? null]);
   };
   const out: unknown[] = ['and'];
   for (const element of filter) {
@@ -342,11 +491,14 @@ export async function readCalendarFeedEvents(input: {
 
   let ast: unknown[] = windowAst;
   if (view.filter !== undefined) {
-    const filterAst = viewFilterToAst(view.filter);
+    const filterAst = viewFilterToAst(view.filter, comparisonReader(engine.registry, view.objectName));
     if (!filterAst) return undefined;
     ast = ['and', filterAst, windowAst];
   }
-  const where = resolveFilterTokens(parseFilterAST(ast, `calendar feed (${view.objectName})`), filterTokenContextFrom(ownerContext as any, now));
+  // The engine names a `{today}` in the view's filter, in the owner's
+  // organization's zone, as it does for the list. ⛔ Not here: this context
+  // carries no zone, so the day would be named on the UTC calendar.
+  const where = parseFilterAST(ast, `calendar feed (${view.objectName})`);
 
   const rows = rowsOf(await engine.find(view.objectName, {
     where,

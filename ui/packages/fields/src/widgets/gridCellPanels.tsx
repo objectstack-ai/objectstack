@@ -9,8 +9,8 @@
 /**
  * The line-item grid's cell faces that open a panel under the cell
  * (objectstack#36023): a select cell's searchable option list, a date or
- * date-time cell's calendar, and a text cell that floats right over its
- * neighbours while its text is longer than the column. objectstack#36043 adds
+ * date-time cell's calendar, and a text cell that floats over the
+ * cells that follow it while its text is longer than the column. objectstack#36043 adds
  * the panel shell that hosts a widget's own in-cell face (multi-select, tags,
  * people) under the cell.
  *
@@ -55,6 +55,13 @@ export const GRID_CELL_CONTROL_CLASS =
 /** The panel's popper box: under the cell, at least as wide as it. */
 const PANEL_CLASS = 'w-auto min-w-[var(--radix-popover-trigger-width)] p-1';
 
+/** The tabbable controls inside `root`, in document order. */
+function tabbablesIn(root: HTMLElement): HTMLElement[] {
+  return Array.from(
+    root.querySelectorAll<HTMLElement>('input, button, select, textarea, [tabindex]:not([tabindex="-1"])'),
+  ).filter((el) => !(el as HTMLInputElement).disabled && el.tabIndex >= 0);
+}
+
 /**
  * The tabbable control after (or before) `from` in its table, so Tab pressed
  * inside a panel (which the popover portals out of the table) still moves to
@@ -63,21 +70,32 @@ const PANEL_CLASS = 'w-auto min-w-[var(--radix-popover-trigger-width)] p-1';
 function neighbourTabbable(from: HTMLElement, backwards: boolean): HTMLElement | null {
   const table = from.closest('table');
   if (!table) return null;
-  const all = Array.from(
-    table.querySelectorAll<HTMLElement>('input, button, select, textarea, [tabindex]:not([tabindex="-1"])'),
-  ).filter((el) => !(el as HTMLInputElement).disabled && el.tabIndex >= 0);
+  const all = tabbablesIn(table);
   const at = all.indexOf(from);
   if (at < 0) return null;
   return all[at + (backwards ? -1 : 1)] ?? null;
 }
 
-/** A key that types a character: it opens a select cell's list as its search. */
+/** A key that types a character: it opens a select or unit cell's list as its search. */
 function isTypedCharacter(e: React.KeyboardEvent): boolean {
   return e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey;
 }
 
+/** The panel's search box takes the caret, after any text it opened with, so the next letter is added to it. */
+function focusSearchBox(e: Event): void {
+  e.preventDefault();
+  const box = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement>('input');
+  if (!box) return;
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+}
+
 export interface GridSelectCellProps {
   options: readonly InCellOption[];
+  /** What the closed cell shows for a held value `options` does not offer on this line. */
+  valueLabel?: string;
+  /** Drawn in the panel instead of the list, where the line offers nothing yet and the reason can be said. */
+  empty?: React.ReactNode;
   value: unknown;
   onPick: (value: string) => void;
   disabled?: boolean;
@@ -97,6 +115,8 @@ export interface GridSelectCellProps {
  */
 export function GridSelectCell({
   options,
+  valueLabel,
+  empty,
   value,
   onPick,
   disabled,
@@ -109,7 +129,7 @@ export function GridSelectCell({
   const [initialQuery, setInitialQuery] = React.useState<string | undefined>(undefined);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const current = value == null || value === '' ? null : String(value);
-  const shown = current == null ? null : options.find((o) => o.value === current)?.label ?? current;
+  const shown = current == null ? null : options.find((o) => o.value === current)?.label ?? valueLabel ?? current;
 
   const openList = (query?: string) => {
     setInitialQuery(query);
@@ -151,7 +171,7 @@ export function GridSelectCell({
             PHONE_TOUCH_HEIGHT,
             // The ring on any focus, mouse included, as the Select trigger this replaces drew it.
             'focus:ring-1 focus:ring-ring/60',
-            'flex w-full items-center text-left text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50',
+            'flex w-full items-center text-start text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50',
           )}
         >
           <span className={cn('truncate', shown == null && 'text-muted-foreground')}>{shown ?? '—'}</span>
@@ -163,14 +183,7 @@ export function GridSelectCell({
         sideOffset={2}
         className={cn(PANEL_CLASS, 'max-w-[min(24rem,calc(100vw-2rem))]')}
         data-testid="line-items-select-panel"
-        onOpenAutoFocus={(e) => {
-          // The search box takes the caret, after any letter it opened with.
-          e.preventDefault();
-          const box = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement>('input');
-          if (!box) return;
-          box.focus();
-          box.setSelectionRange(box.value.length, box.value.length);
-        }}
+        onOpenAutoFocus={focusSearchBox}
         onKeyDown={(e) => {
           if (e.key !== 'Tab') return;
           // The panel lives outside the table, so Tab is moved on by hand.
@@ -181,17 +194,19 @@ export function GridSelectCell({
           (neighbourTabbable(trigger, e.shiftKey) ?? trigger).focus();
         }}
       >
-        <InCellOptionList
-          options={options}
-          selected={current == null ? [] : [current]}
-          multiple={false}
-          initialQuery={initialQuery}
-          inputProps={{ 'aria-label': label }}
-          onPick={(v) => {
-            onPick(v);
-            setOpen(false);
-          }}
-        />
+        {empty ?? (
+          <InCellOptionList
+            options={options}
+            selected={current == null ? [] : [current]}
+            multiple={false}
+            initialQuery={initialQuery}
+            inputProps={{ 'aria-label': label }}
+            onPick={(v) => {
+              onPick(v);
+              setOpen(false);
+            }}
+          />
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -205,6 +220,8 @@ export interface GridPanelFace<V> {
   setDraft: (next: V) => void;
   /** Write the value being edited and close the panel (a single pick ends the edit). */
   commit: () => void;
+  /** The text the panel was opened with ({@link GridPanelCellProps.onPasteText}); absent when it was opened without any. */
+  initialQuery: string | undefined;
 }
 
 export interface GridPanelCellProps<V> {
@@ -220,10 +237,33 @@ export interface GridPanelCellProps<V> {
   /** The grid's own key handler: the arrows move between lines. */
   onNavKeyDown: (e: React.KeyboardEvent) => void;
   'data-cell': string;
+  /**
+   * For a face that searches (the unit cell, objectstack#44333). Given, a typed
+   * letter opens the panel with that letter as the face's `initialQuery`, as a
+   * select cell's list opens, and text pasted into the closed cell is handed
+   * here: `true` when it was written, `false` to open the panel searching for
+   * it. Absent, the cell takes neither.
+   */
+  onPasteText?: (text: string) => boolean;
+  /**
+   * For a face of several inputs (the address cell): Tab moves between them,
+   * and leaves the panel only from the last (Shift+Tab, from the first).
+   * Absent, any Tab leaves.
+   */
+  tabWithinPanel?: boolean;
   /** The panel's test id. */
   panelTestId: string;
   /** The face drawn in the panel: a widget's own `inCell` face. */
   children: (face: GridPanelFace<V>) => React.ReactNode;
+}
+
+/**
+ * Draws a panel's face only where the panel is drawn. A closed cell renders
+ * nothing of it, so the face's own work (a unit cell names every unit of the
+ * catalog, objectstack#44856) is not done for each line of the grid.
+ */
+function PanelFace({ draw }: { draw: () => React.ReactNode }) {
+  return <>{draw()}</>;
 }
 
 /**
@@ -243,11 +283,14 @@ export function GridPanelCell<V>({
   label,
   onNavKeyDown,
   'data-cell': dataCell,
+  onPasteText,
+  tabWithinPanel,
   panelTestId,
   children,
 }: GridPanelCellProps<V>) {
   const [open, setOpen] = React.useState(false);
   const [draft, setDraftState] = React.useState<V>(value);
+  const [initialQuery, setInitialQuery] = React.useState<string | undefined>(undefined);
   // Read by `commit`, which a face may call in the same handler that set the draft.
   const draftRef = React.useRef<V>(value);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
@@ -256,8 +299,9 @@ export function GridPanelCell<V>({
     draftRef.current = next;
     setDraftState(next);
   };
-  const openPanel = () => {
+  const openPanel = (query?: string) => {
     setDraft(value);
+    setInitialQuery(query);
     setOpen(true);
   };
   const close = (write: boolean) => {
@@ -288,10 +332,22 @@ export function GridPanelCell<V>({
             if (e.key === 'Enter' || e.key === ' ' || e.key === 'F2' || (e.altKey && e.key === 'ArrowDown')) {
               e.preventDefault();
               openPanel();
+            } else if (onPasteText && isTypedCharacter(e)) {
+              e.preventDefault();
+              openPanel(e.key);
             } else {
               onNavKeyDown(e);
             }
           }}
+          onPaste={
+            onPasteText &&
+            ((e) => {
+              const text = e.clipboardData.getData('text/plain').trim();
+              if (open || !text) return;
+              e.preventDefault();
+              if (!onPasteText(text)) openPanel(text);
+            })
+          }
           onClick={(e) => {
             // The trigger's own toggle is replaced: a click always opens.
             e.preventDefault();
@@ -301,7 +357,7 @@ export function GridPanelCell<V>({
             GRID_CELL_CONTROL_CLASS,
             PHONE_TOUCH_HEIGHT,
             'focus:ring-1 focus:ring-ring/60',
-            'flex w-full items-center overflow-hidden text-left text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50',
+            'flex w-full items-center overflow-hidden text-start text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50',
           )}
         >
           {display}
@@ -311,8 +367,11 @@ export function GridPanelCell<V>({
         align="start"
         side="bottom"
         sideOffset={2}
+        // On a phone the panel is about as wide as the screen: keep it off the edges.
+        collisionPadding={16}
         className={cn(PANEL_CLASS, 'max-w-[min(24rem,calc(100vw-2rem))]')}
         data-testid={panelTestId}
+        onOpenAutoFocus={onPasteText && focusSearchBox}
         onEscapeKeyDown={(e) => {
           // Esc takes back what the panel changed.
           e.preventDefault();
@@ -321,6 +380,11 @@ export function GridPanelCell<V>({
         }}
         onKeyDown={(e) => {
           if (e.key !== 'Tab') return;
+          if (tabWithinPanel) {
+            const inside = tabbablesIn(e.currentTarget);
+            const at = inside.indexOf(e.target as HTMLElement);
+            if (at >= 0 && inside[at + (e.shiftKey ? -1 : 1)]) return;
+          }
           // The panel lives outside the table, so Tab is moved on by hand.
           e.preventDefault();
           close(true);
@@ -329,14 +393,19 @@ export function GridPanelCell<V>({
           (neighbourTabbable(trigger, e.shiftKey) ?? trigger).focus();
         }}
       >
-        {children({
-          draft,
-          setDraft,
-          commit: () => {
-            close(true);
-            triggerRef.current?.focus();
-          },
-        })}
+        <PanelFace
+          draw={() =>
+            children({
+              draft,
+              setDraft,
+              initialQuery,
+              commit: () => {
+                close(true);
+                triggerRef.current?.focus();
+              },
+            })
+          }
+        />
       </PopoverContent>
     </Popover>
   );
@@ -492,8 +561,8 @@ export function GridDateCell({ kind, nativeValue, onNativeChange, notice, classN
 
 /**
  * A text cell's input that, while it holds the focus and its text is longer
- * than the column, floats right over the neighbouring cells (as far as the
- * grid's own scroll box allows) instead of scrolling its text out of sight.
+ * than the column, floats over the cells that follow it (as far as the grid's
+ * own scroll box allows) instead of scrolling its text out of sight.
  * The column and the row keep their size: a spacer holds the cell's place.
  */
 export const GrowingCellInput = React.forwardRef<HTMLInputElement, React.ComponentProps<typeof Input>>(
@@ -531,7 +600,10 @@ export const GrowingCellInput = React.forwardRef<HTMLInputElement, React.Compone
         return;
       }
       const box = cell.closest('[data-line-items-scroll]') ?? cell.closest('table');
-      const room = box ? box.getBoundingClientRect().right - cell.getBoundingClientRect().left - 4 : needed;
+      // The input grows the way its line runs: to the right in English, to the left in Arabic.
+      const from = cell.getBoundingClientRect();
+      const to = box?.getBoundingClientRect();
+      const room = !to ? needed : (cs.direction === 'rtl' ? from.right - to.left : to.right - from.left) - 4;
       roomRef.current = Math.max(base, room);
       setWidth(Math.max(base, Math.min(needed, room)));
     };
@@ -561,7 +633,7 @@ export const GrowingCellInput = React.forwardRef<HTMLInputElement, React.Compone
           data-cell-grown={width != null || undefined}
           className={cn(
             className,
-            width != null && 'absolute left-0 top-0 z-20 bg-background shadow-md ring-1 ring-ring',
+            width != null && 'absolute start-0 top-0 z-20 bg-background shadow-md ring-1 ring-ring',
           )}
           // A measured width only: the one size utilities cannot know ahead.
           style={width != null ? { width } : undefined}

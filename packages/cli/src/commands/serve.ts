@@ -7,6 +7,7 @@ import net from 'net';
 import chalk, { chalkStderr } from 'chalk';
 import { stampDatasourceEnvCredentialsDefault } from '../utils/datasource-env-credentials-default.js';
 import { loadConfig, bundleConfigModule, stopConfigBundler } from '../utils/config.js';
+import { bundledBodyProblems, bundleHandlers, unbundledHandlers } from '../utils/bundle-handlers.js';
 import { mergeBootConfig } from '../utils/merge-boot-config.js';
 import { legacyTelemetrySiblingPath, provisionTelemetryDatasource, standaloneTelemetryPrimary } from '../utils/telemetry-datasource.js';
 import { describeLegacyTelemetryMerge, LegacyTelemetryMergeError, mergeLegacyTelemetrySibling } from '../utils/telemetry-merge-back.js';
@@ -37,7 +38,7 @@ import {
 // posture is the authoritative knob and `resolveTenancyPosture()` already folds
 // the legacy boolean in as its unset-fallback. serve's last direct reader of the
 // boolean was the banner, and that was exactly the drift #4801 fixed.
-import { readEnvWithDeprecation, resolveTenancyPosture, resolveAllowDegradedTenancy, isMcpServerEnabled, stampSearchPinyinEnabled, isModuleNotFoundError, DATASOURCE_SECRET_RESOLVER_SERVICE, CRYPTO_PROVIDER_SERVICE, type IDatasourceSecretResolver } from '@objectstack/types';
+import { readEnvWithDeprecation, isGroupPostureRequest, REQUESTABLE_TENANCY_POSTURES, resolveTenancyPosture, resolveAllowDegradedTenancy, isMcpServerEnabled, stampSearchPinyinEnabled, isModuleNotFoundError, DATASOURCE_SECRET_RESOLVER_SERVICE, CRYPTO_PROVIDER_SERVICE, type IDatasourceSecretResolver } from '@objectstack/types';
 import { PLATFORM_CAPABILITY_TOKENS, PLATFORM_ALWAYS_ON_CAPABILITIES, RETIRED_PLATFORM_CAPABILITY_GUIDANCE } from '@objectstack/spec/kernel';
 // [#22301] The `requires` token → provider table and its exact identity match,
 // shared with `@objectstack/verify`'s `bootStack` — see `Serve.CAPABILITY_PROVIDERS`
@@ -65,7 +66,7 @@ import {
 // The posture vocabulary, read from the package that DEFINES it (#5359) — the
 // boot gate's fix list enumerates the accepted values, and a second literal
 // list would be free to drift the day a posture is added.
-import { TENANCY_POSTURES, type TenancyPosture } from '@objectstack/spec/security';
+import type { TenancyPosture } from '@objectstack/spec/security';
 // #17329 — the PUBLISHED settlement contract, READ rather than re-derived, so
 // the `objectstack:seed-settled` announcement below asks the one component that
 // knows whether this boot's seeding has come to rest. The service is registered
@@ -137,6 +138,7 @@ import { graftAuthoredRuntimeMembers, isAppPluginLike, type RuntimeGraftResult }
 import {
   shouldAutoRegisterObjectQL,
   shouldAutoRegisterStorageDriver,
+  odataDriverNames,
   stackDeclaresMetadata,
   bundleDeclaresTranslations,
   resolveStackCollection,
@@ -172,6 +174,7 @@ import {
   printHeader,
   printKV,
   printSuccess,
+  printWarning,
   printError,
   printStep,
   printInfo,
@@ -2877,14 +2880,11 @@ export default class Serve extends Command {
       // intended for production where the config has been compiled to dist/.
       // --artifact-fallback: skip config loading entirely; the default-host
       // helper will synthesize a stack from the artifact JSON below.
-      const { mod } = useArtifactFallback
-        ? { mod: { default: {} as any } }
+      const { mod, logicExports } = useArtifactFallback
+        ? { mod: { default: {} as any }, logicExports: undefined }
         : flags.prebuilt
-          ? { mod: await import(absolutePath.startsWith('/') ? `file://${absolutePath}` : absolutePath) }
+          ? { mod: await import(absolutePath.startsWith('/') ? `file://${absolutePath}` : absolutePath), logicExports: undefined }
           : await bundleConfigModule(absolutePath);
-      // The bundler's service child would otherwise outlive this process and
-      // be found in `os start`'s process group after `start` exits (#34337).
-      if (!useArtifactFallback && !flags.prebuilt) await stopConfigBundler();
 
       let config = mod.default || mod;
 
@@ -2904,6 +2904,32 @@ export default class Serve extends Command {
           merged[key] = (mod as any)[key];
         }
         config = merged;
+      }
+
+      if (logicExports) {
+        // A `handler` that names a function of `logic/` runs as the `body` that
+        // `os build` writes for it, from a config as from an artifact. A
+        // function that cannot be bundled refuses the boot, as it refuses the
+        // build: running it in this process instead would be another program.
+        const { config: withBodies, bundling } = await bundleHandlers(config, absolutePath, logicExports);
+        // The bundler's service child would otherwise outlive this process and
+        // be found in `os start`'s process group after `start` exits (#34337).
+        await stopConfigBundler();
+        const problems = [...bundling.refusals.map((r) => r.message), ...bundledBodyProblems(bundling.bundled)];
+        if (problems.length > 0) {
+          throw new Error(`${problems.length} \`handler\` function problem(s):\n${problems.map((p) => `  • ${p}`).join('\n')}`);
+        }
+        for (const w of bundling.warnings) (w.severity === 'info' ? printInfo : printWarning)(w.message);
+        config = withBodies;
+      } else {
+        // A `--prebuilt` config has no `logic/` files left to bundle from. A
+        // hook of this form would run in this process, outside the sandbox and
+        // without its list, and an action or a job would do nothing.
+        const unbundled = unbundledHandlers(config);
+        if (unbundled.length > 0) {
+          throw new Error('`--prebuilt` cannot run `handler` functions that only a build turns into scripts: '
+            + `${unbundled.join(', ')}. Run \`os build\` and start what it wrote with \`os start\`.`);
+        }
       }
 
       // Package docs (ADR-0046): flat `src/docs/*.md` are collected into the
@@ -4546,6 +4572,25 @@ export default class Serve extends Command {
         }
       }
 
+      // 5c-bis′. [ADR-0153 D11, #32063] What runs a pull job saved through the
+      // metadata API. Composed on every served kernel, one with no code app
+      // included: an environment authored only in Studio is where such a job
+      // lives. A failed composition is not silent either way — the metadata
+      // save door refuses every `job` while this plugin is absent.
+      const hasStoredPullJobsPlugin = plugins.some(
+        (p: any) => p?.name === 'com.objectstack.stored-pull-jobs'
+          || p?.constructor?.name === 'StoredPullJobsPlugin'
+      );
+      if (!hasStoredPullJobsPlugin) {
+        try {
+          const { StoredPullJobsPlugin } = await import('@objectstack/runtime');
+          await kernel.use(new StoredPullJobsPlugin());
+          trackPlugin('StoredPullJobs');
+        } catch (err: any) {
+          console.warn(chalk.yellow(`  ⚠ StoredPullJobsPlugin auto-inject failed: ${err?.message ?? err}`));
+        }
+      }
+
       // 5c-ter. [ADR-0131 D10 item 5] The v18 boot refusal, beside the
       // recovery scan: it refuses to start a database still in the v17
       // organization-ownership shape whose ceremony marker is not verified,
@@ -6075,40 +6120,37 @@ export default class Serve extends Command {
       // skipped. Every other boot keeps the standing production policy
       // untouched (schema is never auto-altered under NODE_ENV=production).
       //
-      // Registered as a plugin whose `kernel:ready` hook runs the gate: Phase 3
-      // is after every plugin's start() — so ObjectQL's schema sync has already
-      // created tables and added columns — and before Phase 4 opens the HTTP
-      // socket. A throw from a boot-path hook propagates and fails the boot, so
-      // "refuse to boot" is literal: the port never binds.
+      // The gate is a plugin on `kernel:ready`: Phase 3 is after every plugin's
+      // start() — so ObjectQL's schema sync has already created tables and added
+      // columns — and before Phase 4 opens the HTTP socket. A throw from a
+      // boot-path hook propagates and fails the boot, so "refuse to boot" is
+      // literal: the port never binds.
+      //
+      // [#45343] The apps installed on the deployment register on `kernel:ready`
+      // too, behind the sync that reports the drift. What nothing declares yet is
+      // reported, and judged by the gate, once they are there. The report comes
+      // first, so a refusal is the last thing printed, as before.
+      const installDoor = plugins.find((p) => Serve.providesCapability([p], Serve.INSTALL_LOCAL_IDENTITIES));
+      const { createServedDriftReportPlugin } = await import('../utils/served-drift-report.js');
+      await kernel.use(createServedDriftReportPlugin(installDoor) as any);
       if (pinnedArtifact) {
-        const artifactDisplay = pinnedArtifact.display;
-        await kernel.use({
-          name: 'com.objectstack.cli.artifact-boot-migration-gate',
-          version: '1.0.0',
-          init: async (ctx: any) => {
-            ctx.hook('kernel:ready', async () => {
-              const { findSqlDriverForKernel } = await import('../utils/schema-migrate.js');
-              const { runArtifactBootMigrationGate } = await import('../utils/artifact-boot-migration.js');
-              const verdict = await runArtifactBootMigrationGate({
-                driver: findSqlDriverForKernel(kernel),
-                artifactDisplay,
-                info: (m) => printDiagnostic(chalk.dim(m)),
-                warn: (m) => console.warn(chalk.yellow(m)),
-              });
-              if (!verdict.ok) {
-                // Restore stdout before the refusal so the boot-quiet window
-                // cannot swallow the one message that explains the exit.
-                restoreOutput();
-                console.error('\n' + verdict.refusal);
-                throw new Error(
-                  `Refusing to boot: ${verdict.destructive.length} destructive schema change(s) `
-                  + `required by the artifact named by OS_ARTIFACT_URL. `
-                  + `Run 'os migrate apply --allow-destructive' deliberately, then restart.`,
-                );
-              }
-            });
+        const { createArtifactBootMigrationGatePlugin } = await import('../utils/artifact-boot-migration.js');
+        await kernel.use(createArtifactBootMigrationGatePlugin({
+          driver: async () => {
+            const { findSqlDriverForKernel } = await import('../utils/schema-migrate.js');
+            return findSqlDriverForKernel(kernel);
           },
-        } as any);
+          artifactDisplay: pinnedArtifact.display,
+          installDoor,
+          info: (m) => printDiagnostic(chalk.dim(m)),
+          warn: (m) => console.warn(chalk.yellow(m)),
+          onRefusal: (refusal) => {
+            // Restore stdout before the refusal so the boot-quiet window
+            // cannot swallow the one message that explains the exit.
+            restoreOutput();
+            console.error('\n' + refusal);
+          },
+        }) as any);
         trackPlugin('ArtifactBootMigrationGate');
       }
 
@@ -6201,7 +6243,10 @@ export default class Serve extends Command {
           init: async (ctx: any) => {
             const services: Map<string, any> = ctx.getServices();
             const engine = services.get('objectql');
-            const hasDriver = [...services.keys()].some((name) => name.startsWith('driver.'))
+            // An OData service's driver is not storage: it holds no platform table.
+            const odata = odataDriverNames(plugins);
+            const hasDriver = [...services.keys()]
+              .some((name) => name.startsWith('driver.') && !odata.has(name.slice('driver.'.length)))
               || (typeof engine?.getDefaultDriverName === 'function'
                 && engine.getDefaultDriverName() !== undefined);
             if (hasDriver) return;
@@ -7579,14 +7624,19 @@ export function resolveTenancyPostureOrRefusal(): TenancyPostureGateVerdict {
     const raw = (globalThis as { process?: { env?: Record<string, string | undefined> } })
       .process?.env?.OS_TENANCY_POSTURE;
     const cause = err instanceof Error ? err.message : String(err);
-    const fixes = TENANCY_POSTURES.map((posture) => {
+    // A deployment that asked for `group` holds several organizations: `single`,
+    // and an unset variable that derives to it, would draw no line between them.
+    const groupRequested = isGroupPostureRequest(raw);
+    const offered = groupRequested ? (['isolated'] as const) : REQUESTABLE_TENANCY_POSTURES;
+    const fixes = offered.map((posture) => {
       const hint = TENANCY_POSTURE_FIX_HINTS[posture];
       return `      • set OS_TENANCY_POSTURE=${posture}${hint ? ` — ${hint}` : ''}`;
     }).join('\n');
     return {
       ok: false,
       fatal: chalk.red(
-        `\n  ✖ FATAL: OS_TENANCY_POSTURE=${JSON.stringify(String(raw ?? ''))} is not a recognized tenancy posture.\n`
+        `\n  ✖ FATAL: OS_TENANCY_POSTURE=${JSON.stringify(String(raw ?? ''))} is ${
+          groupRequested ? 'no longer available' : 'not a recognized tenancy posture'}.\n`
         + '    Refusing to boot. Falling back to a default would silently drop the organization wall a\n'
         + '    walled deployment asked for — a posture typo must never be the thing that removes it\n'
         + '    (ADR-0105 D1; same refusal contract as ADR-0093 D5).\n\n'
@@ -7597,10 +7647,12 @@ export function resolveTenancyPostureOrRefusal(): TenancyPostureGateVerdict {
         // ran and nothing ever served a request.
         + '    No config has been loaded, no plugin has been mounted, and the HTTP server was\n'
         + '    never started — this deployment has not served a single request.\n\n'
-        + '    Fix one of:\n'
+        + (groupRequested ? '    Fix:\n' : '    Fix one of:\n')
         + `${fixes}\n`
-        + '      • unset OS_TENANCY_POSTURE entirely — the posture then derives from OS_MULTI_ORG_ENABLED\n'
-        + '        (true ⇒ isolated, anything else ⇒ single).\n\n'
+        + (groupRequested
+          ? '\n'
+          : '      • unset OS_TENANCY_POSTURE entirely — the posture then derives from OS_MULTI_ORG_ENABLED\n'
+            + '        (true ⇒ isolated, anything else ⇒ single).\n\n')
         + '    Checked the process environment and every .env file dotenv-flow loaded for this mode,\n'
         + '    so a stale value in a committed `.env*` is as likely a source as the shell.\n\n'
         + `    cause: ${cause}\n`,

@@ -25,6 +25,7 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { SaveNotConfirmedError } from '@object-ui/core';
 
 const NOW = Date.parse('2026-12-14T03:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -366,6 +367,21 @@ describe('adding an exception', () => {
     expect(adapter.delete).not.toHaveBeenCalled();
     expect(adapter.create).not.toHaveBeenCalled();
     expect(rows.find((r) => r.id === 'ups_4')).toEqual(ended);
+  });
+
+  // objectstack#44545 — the answer was lost: the rows are read again, and nothing says "refused".
+  it('a re-add nobody can confirm reads the exceptions again and says to check the list', async () => {
+    await openAdd();
+    fireEvent.click(screen.getAllByTestId('permission-set-exceptions-add-option').find((o) => o.getAttribute('data-user') === 'u_4')!);
+    fireEvent.change(screen.getByTestId('permission-set-exceptions-add-reason'), { target: { value: 'Back again' } });
+    writeRefusal = new SaveNotConfirmedError();
+    const reads = () => adapter.find.mock.calls.filter(([o]) => o === 'sys_user_permission_set').length;
+    const readsBefore = reads();
+    fireEvent.click(screen.getByTestId('permission-set-exceptions-add-submit'));
+    const error = await screen.findByTestId('permission-set-exceptions-add-error');
+    await waitFor(() => expect(error).toHaveTextContent('Check the list before you try again'));
+    expect(error).not.toHaveTextContent('Nothing was changed');
+    expect(reads()).toBeGreaterThan(readsBefore);
   });
 
   it('a create refused with no row removed is the plain refusal', async () => {

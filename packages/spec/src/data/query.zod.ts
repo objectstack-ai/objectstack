@@ -607,7 +607,9 @@ const BaseQuerySchema = z.object({
     .describe(`Narrow the search to these fields (server-intersected with the allowed searchable set — can only narrow, never widen; ADR-0061 D1) — ${SEARCH_FIELDS_ACCEPT_SET}`),
 
   /** Order By Clause (Sorting) */
-  orderBy: z.array(SortNodeSchema).optional().describe('Sorting instructions (ORDER BY)'),
+  orderBy: z.array(SortNodeSchema).optional().describe('Sorting instructions (ORDER BY). '
+    + 'A select or radio field holding one value sorts in the order its options are declared, not by its stored code, '
+    + 'on every built-in driver and on a plugin driver whose datasource has schemaMode external'),
   
   /** Pagination */
   limit: z.number().optional().describe('Max records to return (LIMIT)'),

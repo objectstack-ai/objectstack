@@ -3,9 +3,9 @@
 import { parseLifecycleDuration } from '@objectstack/objectql';
 import type { IAuditCheckpointSigner, ICryptoProvider } from '@objectstack/spec/contracts';
 import { isMissingTableError } from '@objectstack/types';
-import { canonicalDatetime, chainValueOf, leafHash, leafInput, rowIdOf, sealChainFieldOf, type SealedFieldTypes } from './canonical.js';
+import { CanonicalFormError, canonicalDatetime, canonicalValue, chainValueOf, leafHash, leafInput, rowIdOf, sealChainFieldOf, type SealedColumnSet, type SealedFieldTypes } from './canonical.js';
 import { AUDIT_AMENDMENT_OBJECT, AUDIT_CHECKPOINT_OBJECT, AUDIT_SIGNING_KEY_OBJECT, checkpointSeedContext, columnSaltsOf, decodeCheckpointSeed } from './seed.js';
-import { AUDIT_SEAL_WINDOW_MS } from './sealer.js';
+import { AUDIT_SEAL_OVERDUE_MS, AUDIT_SEAL_WINDOW_MS } from './sealer.js';
 import {
   amendmentBodyFromRow,
   chainKeyOf,
@@ -19,6 +19,7 @@ import {
 } from './signed-body.js';
 import { auditTrustedKeyOf, verifyAuditSignature, type AuditTrustedKey } from './signature.js';
 import { readAuditSealSecret, trustedSigningKey, type SealStorageDriver, type SealStorageReader } from './signer.js';
+import { isOrderedElsewhere } from './window-walk.js';
 
 /** Where a seed's and a signing key's wrapped handles are stored (`readAuditSealSecret`). */
 const SECRET_OBJECT = 'sys_secret';
@@ -55,9 +56,13 @@ const SECRET_OBJECT = 'sys_secret';
  *    it, it starts at or before the newest window such a checkpoint names
  *    (so a chain a fault left behind reads unsealed), or it ends at or before
  *    the object's highest trusted `sealed_through`.
+ *  - **Rows sealing is behind on.** A row past the last sealed window whose own
+ *    window ended more than {@link AUDIT_SEAL_OVERDUE_MS} ago is counted per
+ *    chain ({@link AuditUncoveredRows}). It has no verdict and fails nothing.
  *
  * The report passes ({@link AuditVerifyReport.ok}) when no chain fault was
- * found and no row is `modified`, `missing` or `late` unsealed. Nothing here
+ * found, no row is `modified`, `missing` or `late` unsealed, and every stored
+ * checkpoint in scope names an object the check knows. Nothing here
  * writes; every read is a driver read, below the hooks.
  *
  * The verdict machine — signatures under the trusted keys, the links, the D7
@@ -144,8 +149,34 @@ export interface AuditDanglingRedaction {
   readonly sequence: number;
 }
 
+/**
+ * Rows of one chain past their sealing time that no checkpoint covers: their
+ * window ended more than {@link AUDIT_SEAL_OVERDUE_MS} ago, and it is later
+ * than every sealed one. They have no verdict yet, because nothing was sealed
+ * to judge them against.
+ */
+export interface AuditUncoveredRows {
+  readonly object: string;
+  readonly chain: string;
+  readonly rows: number;
+  /** The start of the oldest window holding one. */
+  readonly oldest_window: string;
+}
+
+/**
+ * A count of one object's {@link AuditUncoveredRows} that could not finish: the
+ * rows from `from` on are not counted, `message` says why. The verdict on the
+ * sealed rows stands without it.
+ */
+export interface AuditUncoveredStop {
+  readonly object: string;
+  /** The start of the first window not counted; `null` where the count stopped at the object's first row. */
+  readonly from: string | null;
+  readonly message: string;
+}
+
 export interface AuditVerifyReport {
-  /** No chain fault, and no row `modified`, `missing` or `late` unsealed: exit 0 (D9). */
+  /** No chain fault, no row `modified`, `missing` or `late` unsealed, and nothing {@link unchecked} or {@link unnamed_checkpoints}: exit 0 (D9). */
   readonly ok: boolean;
   /** `false` when no object declares `seal` and no checkpoint is stored: there is nothing to check. */
   readonly sealed: boolean;
@@ -153,6 +184,19 @@ export interface AuditVerifyReport {
   readonly scope: { readonly orgs: readonly string[] | null; readonly from: string | null; readonly to: string | null };
   /** The sealed objects checked. */
   readonly objects: readonly string[];
+  /**
+   * The objects that stored checkpoints in scope name and that this engine does
+   * not register: the plugin that declares one is not composed, was removed, or
+   * its licence lapsed. Nothing of theirs was judged, so {@link ok} is `false`
+   * while one is listed: a check that skipped a ledger is not a pass.
+   */
+  readonly unchecked: readonly string[];
+  /**
+   * How many stored checkpoints in scope name no object: their `sealed_object`
+   * is not a non-empty text, which the sealer never writes. Nothing could be
+   * judged against them, so {@link ok} is `false` while there is one.
+   */
+  readonly unnamed_checkpoints: number;
   /** Fingerprints of the signing keys records named: those the anchor vouched for, and those it did not. */
   readonly keys: { readonly trusted: readonly string[]; readonly untrusted: readonly string[] };
   readonly totals: AuditVerdictCounts;
@@ -161,10 +205,26 @@ export interface AuditVerifyReport {
   readonly rows: readonly AuditRowFinding[];
   readonly faults: readonly AuditChainFault[];
   readonly dangling: readonly AuditDanglingRedaction[];
+  /**
+   * The rows sealing is behind on, by chain ({@link AuditUncoveredRows}), in
+   * the run's scope. They do not change {@link ok}. `null` from the offline
+   * check: a proof bundle does not carry them.
+   */
+  readonly uncovered: readonly AuditUncoveredRows[] | null;
+  /** The objects whose {@link uncovered} count could not finish, so it is a lower bound there. */
+  readonly uncovered_incomplete: readonly AuditUncoveredStop[];
 }
 
-/** The format of the proof bundle `os audit verify --out` writes (D9). */
+/** The format of the proof bundle `os audit verify --out` writes (D9), when the run checked every ledger in scope. */
 export const AUDIT_PROOF_BUNDLE_FORMAT = 'objectstack.audit.proof-bundle.v1';
+
+/**
+ * The format of the bundle of a run that left something unchecked
+ * ({@link AuditProofBundle.unchecked}, {@link AuditProofBundle.unnamed_checkpoints}).
+ * A number of its own, so a reader that does not know those two keys refuses
+ * the bundle instead of judging the rest as if it were everything.
+ */
+export const AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT = 'objectstack.audit.proof-bundle.v2';
 
 /**
  * One row a checkpoint lists, as the live check read it: its leaf input (the
@@ -203,9 +263,17 @@ export interface AuditProofBundleObject {
  * is an export of the ledger, handled as one (D9).
  */
 export interface AuditProofBundle {
-  readonly format: typeof AUDIT_PROOF_BUNDLE_FORMAT;
+  /** {@link AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT} exactly when the two last members are present. */
+  readonly format: typeof AUDIT_PROOF_BUNDLE_FORMAT | typeof AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT;
   /** When the live run that wrote it checked. */
   readonly checked_at: string;
+  /**
+   * Which signer vouched for the keys the live run trusted: the one its host
+   * registers, or the local signing key. Carried as that run's statement,
+   * under no signature. Absent from a bundle an earlier version wrote; a
+   * reader that does not know it passes over it, so the format stays the same.
+   */
+  readonly signer?: 'local' | 'registered';
   /** The live run's scope; the offline check judges the same. */
   readonly scope: AuditVerifyReport['scope'];
   /**
@@ -214,6 +282,15 @@ export interface AuditProofBundle {
    */
   readonly keys: ReadonlyArray<{ readonly fingerprint: string; readonly public_key: string }>;
   readonly objects: readonly AuditProofBundleObject[];
+  /**
+   * The live run's {@link AuditVerifyReport.unchecked}, carried as its
+   * statement: this bundle holds none of their records, and no signature
+   * covers the list. Present, with {@link unnamed_checkpoints}, only when the
+   * run left something unchecked.
+   */
+  readonly unchecked?: readonly string[];
+  /** The live run's {@link AuditVerifyReport.unnamed_checkpoints}, carried as {@link unchecked} is. */
+  readonly unnamed_checkpoints?: number;
 }
 
 /** The engine surface the verifier reads: the registry, a driver per object, the archive datasource. */
@@ -257,10 +334,39 @@ interface BundleDraft {
   readonly unsealed: Array<{ chain: string; row: string }>;
 }
 
+/** @internal The stored checkpoints a run judged nothing against: the unregistered objects they name, and how many name none. */
+export interface UnreadCheckpoints {
+  readonly unchecked: readonly string[];
+  readonly unnamed: number;
+}
+
 const PAGE_SIZE = 500;
+/** Whether a stored `sealed_object` names an object: the sealer writes a non-empty text, a store may hold anything. */
+const namesAnObject = (value: unknown): value is string => typeof value === 'string' && value !== '';
 const iso = (ms: number): string => new Date(ms).toISOString();
 const windowOf = (ms: number): number => Math.floor(ms / AUDIT_SEAL_WINDOW_MS) * AUDIT_SEAL_WINDOW_MS;
 const zero = (): AuditVerdictCounts => ({ unmodified: 0, modified: 0, missing: 0, late: 0, redacted: 0, expired: 0, unsealed: 0 });
+/** The refusal of a row its store orders in another hour than the one it names (`window-walk.ts`). */
+const orderedElsewhere = (id: string) => new CanonicalFormError(`${id}.created_at: its store orders it in another hour than the one it names`);
+/** Whether `row`, which its store places in window `start`, names another; a `created_at` that does not parse names none. */
+const namesAnotherHour = (row: Row, start: number): boolean => {
+  try {
+    return windowOf(Date.parse(canonicalDatetime(row.created_at, 'created_at'))) !== start;
+  } catch {
+    return false;
+  }
+};
+/** Whether two rows hold the same canonical value in each of `columns`; a value with no canonical form is compared as it stands. */
+const sameContent = (a: Row, b: Row, columns: SealedColumnSet, types: SealedFieldTypes): boolean => {
+  const valueOf = (row: Row, column: string): string => {
+    try {
+      return leafHash({ value: canonicalValue(row[column], types[column]) }).toString('hex');
+    } catch {
+      return `as stored: ${String(row[column])}`;
+    }
+  };
+  return [...columns.clear, ...columns.committed].every((column) => valueOf(a, column) === valueOf(b, column));
+};
 const messageOf = (err: unknown): string => String((err as Error)?.message ?? err);
 
 /** @internal A checkpoint as the link pass keeps it: its signed coordinates, not its row lists. */
@@ -300,6 +406,9 @@ export abstract class VerdictLedger {
   private readonly faults: AuditChainFault[] = [];
   private readonly findings: AuditRowFinding[] = [];
   private readonly dangling: AuditDanglingRedaction[] = [];
+  /** The rows no checkpoint covers yet; `null` where the check cannot see them. */
+  protected readonly uncovered: Map<string, { object: string; chain: string; rows: number; oldest: number }> | null = null;
+  protected readonly uncoveredStops: AuditUncoveredStop[] = [];
   private readonly chains = new Map<string, { object: string; chain: string; checkpoints: number; counts: AuditVerdictCounts }>();
 
   constructor(private readonly scope: { readonly orgs?: readonly string[]; readonly from?: Date; readonly to?: Date }, now: number) {
@@ -318,15 +427,15 @@ export abstract class VerdictLedger {
     return this.trust.keys;
   }
 
-  protected report(objects: readonly string[]): AuditVerifyReport {
+  protected report(objects: readonly string[], { unchecked, unnamed }: UnreadCheckpoints): AuditVerifyReport {
     const chains = [...this.chains.values()].sort((a, b) => (a.object === b.object ? cmp(a.chain, b.chain) : cmp(a.object, b.object)));
     const totals = zero();
     for (const chain of chains) for (const k of Object.keys(totals) as Array<keyof AuditVerdictCounts>) totals[k] += chain.counts[k];
     const trusted = [...this.keys].filter(([, key]) => key !== null).map(([id]) => id).sort();
     const untrusted = [...this.keys].filter(([, key]) => key === null).map(([id]) => id).sort();
     return {
-      ok: this.faults.length === 0 && totals.modified === 0 && totals.missing === 0 && totals.unsealed === 0,
-      sealed: objects.length > 0,
+      ok: this.faults.length === 0 && totals.modified === 0 && totals.missing === 0 && totals.unsealed === 0 && unchecked.length === 0 && unnamed === 0,
+      sealed: objects.length > 0 || unchecked.length > 0 || unnamed > 0,
       checked_at: iso(this.now),
       scope: {
         orgs: this.scope.orgs ? [...this.scope.orgs] : null,
@@ -334,12 +443,18 @@ export abstract class VerdictLedger {
         to: this.scope.to ? this.scope.to.toISOString() : null,
       },
       objects: [...objects],
+      unchecked: [...unchecked],
+      unnamed_checkpoints: unnamed,
       keys: { trusted, untrusted },
       totals,
       chains,
       rows: this.findings,
       faults: this.faults,
       dangling: this.dangling,
+      uncovered: this.uncovered && [...this.uncovered.values()]
+        .sort((a, b) => cmp(a.object, b.object) || cmp(a.chain, b.chain))
+        .map(({ object, chain, rows, oldest }) => ({ object, chain, rows, oldest_window: iso(oldest) })),
+      uncovered_incomplete: this.uncoveredStops,
     };
   }
 
@@ -456,6 +571,8 @@ export function anchoredPublicKeyOf(
 
 /** The live check: the ledger read from the hot store and the archive, keys vouched for by the anchor. */
 class LedgerCheck extends VerdictLedger {
+  protected override readonly uncovered = new Map<string, { object: string; chain: string; rows: number; oldest: number }>();
+
   constructor(private readonly options: AuditVerifyOptions) {
     super(options, (options.now ?? Date.now)());
   }
@@ -475,21 +592,37 @@ class LedgerCheck extends VerdictLedger {
       await new ObjectCheck(this, object, amendmentsRegistered, bundle).run();
       if (bundle) bundled.push(bundle as AuditProofBundleObject);
     }
-    const report = this.report(sealed);
+    const report = this.report(sealed, await this.unreadCheckpoints(new Set(objects.map((o) => o.name))));
+    const partial = report.unchecked.length > 0 || report.unnamed_checkpoints > 0;
     this.options.onProofBundle?.({
-      format: AUDIT_PROOF_BUNDLE_FORMAT,
+      format: partial ? AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT : AUDIT_PROOF_BUNDLE_FORMAT,
       checked_at: report.checked_at,
+      signer: this.options.trust ? 'registered' : 'local',
       scope: report.scope,
       keys: [...this.keys]
         .filter((entry): entry is [string, AuditTrustedKey] => entry[1] !== null)
         .map(([fingerprint, { publicKey }]) => ({ fingerprint, public_key: publicKey }))
         .sort((a, b) => cmp(a.fingerprint, b.fingerprint)),
       objects: bundled,
+      ...(partial ? { unchecked: report.unchecked, unnamed_checkpoints: report.unnamed_checkpoints } : {}),
     });
     return report;
   }
 
   // ── what only the live check reads ────────────────────────────────────────
+
+  /** Count one row of `chain` in window `start` that no checkpoint covers. Windows are walked oldest first. */
+  leaveUncovered(object: string, chain: string, start: number): void {
+    const key = `${object}\u0000${chain}`;
+    const entry = this.uncovered.get(key);
+    if (entry) entry.rows += 1;
+    else this.uncovered.set(key, { object, chain, rows: 1, oldest: start });
+  }
+
+  /** The count of `object`'s uncovered rows stopped before window `from`. */
+  stopUncovered(object: string, from: number, err: unknown): void {
+    this.uncoveredStops.push({ object, from: Number.isFinite(from) ? iso(from) : null, message: messageOf(err) });
+  }
 
   get engine(): AuditVerifierEngine {
     return this.options.engine;
@@ -521,13 +654,64 @@ class LedgerCheck extends VerdictLedger {
     return anchoredPublicKeyOf(this.options.engine, this.options.crypto, this.options.trust)(keyId);
   }
 
+  /**
+   * The checkpoints of the run's chains that nothing registered answers for:
+   * the objects they name that `registered` does not hold, and the count of
+   * those that name none. The window range does not narrow it: links are
+   * checked whole, whatever it says.
+   *
+   * One read per name, each from the name after the last one found, until one
+   * does not advance to another name. Then the checkpoints under those names are
+   * counted against all of them. When some are left, or the store cannot count,
+   * every checkpoint is read once, page by page. Both parts end whatever type
+   * the stored values have.
+   */
+  private async unreadCheckpoints(registered: ReadonlySet<string>): Promise<UnreadCheckpoints> {
+    const { orgs } = this.options;
+    const inScope: Row = orgs ? { chain_key: { $in: orgs.map((org) => chainKeyOf(org)) } } : {};
+    const names = new Set<string>();
+    const firstName = async (sealed_object: unknown): Promise<unknown> =>
+      (await this.checkpoints({ where: { ...inScope, sealed_object }, orderBy: [{ field: 'sealed_object', order: 'asc' }], limit: 1 }))[0]?.sealed_object;
+    // `$null: false` first: a store may order a row with no name ahead of every name.
+    for (let next = await firstName({ $null: false }); namesAnObject(next) && !names.has(next); next = await firstName({ $gt: next })) names.add(next);
+
+    let left = await this.countCheckpoints(inScope);
+    for (const name of names) left -= await this.countCheckpoints({ ...inScope, sealed_object: name });
+    let unnamed = 0;
+    for (let offset = 0; left !== 0;) {
+      const page = await this.checkpoints({ where: inScope, orderBy: [{ field: 'id', order: 'asc' }], limit: PAGE_SIZE, offset });
+      for (const { sealed_object: name } of page) {
+        if (namesAnObject(name)) names.add(name);
+        else unnamed += 1;
+      }
+      if (page.length < PAGE_SIZE) break;
+      offset += page.length;
+    }
+    return { unchecked: [...names].filter((name) => !registered.has(name)).sort(cmp), unnamed };
+  }
+
   private async hasCheckpoints(object: string): Promise<boolean> {
+    return (await this.checkpoints({ where: { sealed_object: object }, orderBy: [{ field: 'id', order: 'asc' }], limit: 1 })).length > 0;
+  }
+
+  /** The stored checkpoints `query` answers, by id and name alone. */
+  private checkpoints(query: Row): Promise<Row[]> {
+    return this.ofCheckpoints([], (driver) => driver.find(AUDIT_CHECKPOINT_OBJECT, { fields: ['id', 'sealed_object'], ...query }));
+  }
+
+  /** How many stored checkpoints `where` matches; not a number from a store that cannot count. */
+  private countCheckpoints(where: Row): Promise<number> {
+    return this.ofCheckpoints(0, async (driver) => driver.count?.(AUDIT_CHECKPOINT_OBJECT, { where }) ?? Number.NaN);
+  }
+
+  /** What `read` answers of the checkpoints' store; `none` where nothing was ever sealed. */
+  private async ofCheckpoints<T>(none: T, read: (driver: SealStorageDriver) => Promise<T>): Promise<T> {
     const driver = this.options.engine.getDriverForObject(AUDIT_CHECKPOINT_OBJECT);
-    if (!driver) return false;
+    if (!driver) return none;
     try {
-      return (await driver.find(AUDIT_CHECKPOINT_OBJECT, { where: { sealed_object: object }, orderBy: [{ field: 'id', order: 'asc' }], limit: 1 })).length > 0;
+      return await read(driver);
     } catch (err) {
-      if (isMissingTableError(err, AUDIT_CHECKPOINT_OBJECT)) return false;
+      if (isMissingTableError(err, AUDIT_CHECKPOINT_OBJECT)) return none;
       throw err;
     }
   }
@@ -567,13 +751,34 @@ export abstract class ChainCheck<C extends VerdictLedger = VerdictLedger> {
   private readonly honoured = new Map<string, ExpiryAmendmentBody[]>();
   /** Trusted redactions by chain, checkpoint sequence and row (D7). */
   private readonly redactions = new Map<string, Array<RedactionAmendmentBody & { id: string }>>();
-  /** Rows a checkpoint holds. */
-  protected readonly held = new Set<string>();
+  /** The ids a checkpoint holds, each with that checkpoint. */
+  protected readonly held = new Map<string, CheckpointHead>();
 
   constructor(protected readonly check: C, protected readonly name: string) {}
 
   private key(chain: string, sequence: number): string {
     return `${chain}\u0000${sequence}`;
+  }
+
+  /**
+   * The ids that trusted checkpoints among `rows` list for a window outside
+   * the run's range, each with its checkpoint. Such a row is left to that
+   * checkpoint, wherever a store places it now. A checkpoint of a chain out of scope takes no row from a
+   * chain in scope: that row reads `late` and unsealed (ADR-0154 D10 note).
+   */
+  protected listedOutsideRange(rows: Iterable<Row>): Map<string, CheckpointHead> {
+    const listed = new Map<string, CheckpointHead>();
+    for (const row of rows) {
+      const head = this.heads.get(String(row.id));
+      if (!head || !this.isOutsideRange(head)) continue;
+      for (const id of checkpointBodyFromRow(row).row_ids) listed.set(id, head);
+    }
+    return listed;
+  }
+
+  /** Whether `head` is a trusted checkpoint in scope that this run does not judge, because of its range. */
+  protected isOutsideRange(head: CheckpointHead): boolean {
+    return head.holds && this.check.inScope(head.chain) && !this.check.inRange(head.windowStart);
   }
 
   /** The rows `body` lists, now that it holds nothing: the subclass reads the present ones as `late` and unsealed. */
@@ -772,7 +977,7 @@ export abstract class ChainCheck<C extends VerdictLedger = VerdictLedger> {
     } else if (covering) {
       // D8: a row a checkpoint inside an honoured range lists is expired, gone or not yet gone.
       for (const id of body.row_ids) {
-        this.held.add(id);
+        this.held.set(id, head);
         this.check.judge({ ...at, row: id, verdict: 'expired', sealed: true, sequence: body.sequence });
       }
       return;
@@ -805,7 +1010,7 @@ export abstract class ChainCheck<C extends VerdictLedger = VerdictLedger> {
     const redactions = this.redactions.get(this.key(head.chain, body.sequence)) ?? [];
     for (const [i, id] of body.row_ids.entries()) {
       if (again.has(id)) continue;
-      this.held.add(id);
+      this.held.set(id, head);
       const leaf = leaves[i];
       if (leaf === null) {
         this.check.judge({ ...at, row: id, verdict: 'missing', sealed: true, sequence: body.sequence });
@@ -874,6 +1079,13 @@ function jsonColumn(value: unknown): unknown {
   }
 }
 
+/** A row where a store placed it. An id both stores hold is two of these. */
+interface PlacedRow {
+  readonly id: string;
+  readonly row: Row;
+  readonly store: SealStorageDriver;
+}
+
 /** One sealed object's chains and rows, read live. */
 class ObjectCheck extends ChainCheck<LedgerCheck> {
   private readonly types: SealedFieldTypes;
@@ -884,9 +1096,12 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
   /** The object's highest trusted `sealed_through`, and the windows a trusted `window` checkpoint names. */
   private watermark = Number.NEGATIVE_INFINITY;
   private readonly sealedWindows = new Set<number>();
-  /** Rows only a checkpoint holding nothing lists, and rows of a sealed window nothing holds. */
+  /** Rows only a checkpoint holding nothing lists. */
   private readonly listedByFaulted = new Set<string>();
-  private readonly unheld = new Map<string, { chain: string; windowStart: number }>();
+  /** Rows of a sealed window that no checkpoint of it answered for, by store and id. */
+  private readonly unheld = new Map<string, { readonly id: string; readonly chain: string; readonly store: SealStorageDriver }>();
+  /** {@link listedElsewhere}, once a row asked for it. */
+  private elsewhere: Promise<ReadonlyMap<string, CheckpointHead>> | null = null;
   /** The bundle entry of each checkpoint copied, by id: its `leaves` are added when its rows are read. */
   private readonly bundled = new Map<string, Row>();
 
@@ -947,6 +1162,13 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
     }
   }
 
+  /** The rows checkpoints outside the range list ({@link listedOutsideRange}): read again, and only when a row no checkpoint of the run holds asks. */
+  private listedElsewhere(): Promise<ReadonlyMap<string, CheckpointHead>> {
+    return this.elsewhere ??= [...this.heads.values()].some((h) => this.isOutsideRange(h))
+      ? readAll(this.checkpointDriver()!, AUDIT_CHECKPOINT_OBJECT, { sealed_object: this.name }).then((rows) => this.listedOutsideRange(rows))
+      : Promise.resolve(new Map<string, CheckpointHead>());
+  }
+
   private async readAmendments(): Promise<void> {
     // [P3] `sys_audit_amendment` is registered with its writers; until then there is none to read.
     if (!this.amendmentsRegistered) return;
@@ -994,32 +1216,81 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
     }
   }
 
+  /** The row `store` holds under `id`; with `window`, only when it places the row there. */
+  private async rowIn(store: SealStorageDriver, id: string, window?: number): Promise<Row | undefined> {
+    const where = window === undefined ? { id } : { id, created_at: { $gte: iso(window), $lt: iso(window + AUDIT_SEAL_WINDOW_MS) } };
+    // Ordered, so a driver that did not create the table (an archive) reads it deterministically.
+    return (await this.find(store, { where, orderBy: [{ field: 'id', order: 'asc' }], limit: 1 }))[0];
+  }
+
   private async rowById(id: string): Promise<Row | undefined> {
     for (const store of this.stores()) {
-      // Ordered, so a driver that did not create the table (an archive) reads it deterministically.
-      const [row] = await this.find(store, { where: { id }, orderBy: [{ field: 'id', order: 'asc' }], limit: 1 });
+      const row = await this.rowIn(store, id);
       if (row) return row;
     }
     return undefined;
   }
 
-  /** The earliest `created_at` in `[from, to)` across the stores, as epoch ms. */
-  private async firstRowAt(from: number, to: number): Promise<number | null> {
+  /**
+   * Whether a checkpoint answers for the row `store` holds under `id`. It
+   * answers for the one row it is judged against ({@link readLeaves}): the one
+   * a store places in its window, else the one of that id, the hot store first.
+   * The other store's row is answered for only when it holds the same content:
+   * the archiver copied it and has not deleted it yet.
+   */
+  private async isAnswered(id: string, store: SealStorageDriver): Promise<boolean> {
+    const head = this.held.get(id) ?? (await this.listedElsewhere()).get(id);
+    if (!head) return false;
+    const copies: PlacedRow[] = [];
+    for (const each of this.stores()) {
+      const row = await this.rowIn(each, id);
+      if (row) copies.push({ id, row, store: each });
+    }
+    const own = copies.find((copy) => copy.store === store);
+    if (!own || copies.length === 1) return true; // moved since it was read, or the only row of that id
+    let judged = copies[0];
+    for (const copy of [...copies].reverse()) if (await this.rowIn(copy.store, id, windowOf(head.windowStart))) judged = copy;
+    if (judged === own) return true;
+    const [checkpoint] = await this.checkpointDriver()!.find(AUDIT_CHECKPOINT_OBJECT, { where: { id: head.id }, orderBy: [{ field: 'id', order: 'asc' }], limit: 1 });
+    return checkpoint !== undefined && sameContent(own.row, judged.row, checkpointBodyFromRow(checkpoint).columns, this.types);
+  }
+
+  /**
+   * The earliest `created_at` in `[from, to)` across the stores, as epoch ms:
+   * where a walk over the windows goes next, never before `from`. At a row the
+   * store orders in another hour than the one it names (`window-walk.ts`), a
+   * walk that `steps` goes on at `from` itself, so it reaches every window, and
+   * so it does at a row whose `created_at` does not parse. One that does not
+   * step is refused with the row named.
+   */
+  private async firstRowAt(from: number, to: number, steps: boolean): Promise<number | null> {
     let first: number | null = null;
-    const range: Row = Number.isFinite(from) ? { $gte: iso(from), $lt: iso(to) } : { $lt: iso(to) };
+    const start = Number.isFinite(from) ? from : null;
+    const firstOf = async (store: SealStorageDriver, lo: number | null, hi: number): Promise<Row | undefined> => (await this.find(store, {
+      where: { created_at: lo === null ? { $lt: iso(hi) } : { $gte: iso(lo), $lt: iso(hi) } }, orderBy: [{ field: 'created_at', order: 'asc' }], limit: 1,
+    }))[0];
     for (const store of this.stores()) {
-      const [row] = await this.find(store, { where: { created_at: range }, orderBy: [{ field: 'created_at', order: 'asc' }], limit: 1 });
+      const row = await firstOf(store, start, to);
       if (!row) continue;
-      const at = Date.parse(canonicalDatetime(row.created_at, `${rowIdOf(row)}.created_at`));
+      let at: number;
+      try {
+        at = Date.parse(canonicalDatetime(row.created_at, `${rowIdOf(row)}.created_at`));
+      } catch (err) {
+        if (!steps) throw err;
+        at = from;
+      }
+      if (await isOrderedElsewhere(start, at, windowOf(at), async (lo, hi) => (await firstOf(store, lo, hi)) !== undefined)) {
+        if (!steps) throw orderedElsewhere(rowIdOf(row));
+        at = from;
+      }
       if (first === null || at < first) first = at;
     }
     return first;
   }
 
-  /** The rows of window `start` in the stores, each once, keyed by id; a row whose window is another is left out. */
-  private async windowRows(start: number): Promise<Map<string, Row>> {
-    const rows = new Map<string, Row>();
-    const range = { created_at: { $gte: iso(start), $lt: iso(start + AUDIT_SEAL_WINDOW_MS) } };
+  /** The rows the stores place in `[from, to)`, in their order, page by page; `from` may be `-Infinity`. A row both hold comes twice. */
+  private async *rowsPlacedIn(from: number, to: number): AsyncGenerator<PlacedRow> {
+    const range = { created_at: Number.isFinite(from) ? { $gte: iso(from), $lt: iso(to) } : { $lt: iso(to) } };
     for (const store of this.stores()) {
       // Keyset paging on (created_at, id), as the sealer reads (S2).
       for (let after: Row | undefined; ;) {
@@ -1031,53 +1302,101 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
           orderBy: [{ field: 'created_at', order: 'asc' }, { field: 'id', order: 'asc' }],
           limit: PAGE_SIZE,
         });
-        for (const row of page) {
-          const id = rowIdOf(row);
-          if (rows.has(id)) continue;
-          let window = start;
-          try {
-            window = windowOf(Date.parse(canonicalDatetime(row.created_at, `${id}.created_at`)));
-          } catch {
-            /* an unreadable created_at is judged in the window the store placed it in */
-          }
-          if (window === start) rows.set(id, row);
-        }
+        for (const row of page) yield { id: rowIdOf(row), row, store };
         if (page.length < PAGE_SIZE) break;
         after = page[page.length - 1];
       }
     }
-    return rows;
+  }
+
+  /** The rows the stores place in window `start`, whatever hour their `created_at` names. */
+  private async windowRows(start: number): Promise<PlacedRow[]> {
+    const placed: PlacedRow[] = [];
+    for await (const row of this.rowsPlacedIn(start, start + AUDIT_SEAL_WINDOW_MS)) placed.push(row);
+    return placed;
   }
 
   private async judgeRows(): Promise<void> {
     const inScopeWindows = [...new Set([...this.heads.values()]
       .filter((h) => this.check.inScope(h.chain) && this.check.inRange(h.windowStart))
       .map((h) => h.windowStart))].sort((a, b) => a - b);
-    // Rows are read up to the last window sealed; a row after it is not yet due, and has no verdict.
+    // Rows are judged up to the last window sealed; a row after it has no verdict (`countUncovered`).
     let sealedEnd = this.watermark;
-    for (const start of this.sealedWindows) sealedEnd = Math.max(sealedEnd, start + AUDIT_SEAL_WINDOW_MS);
+    let firstNamed = inScopeWindows[0] ?? Number.POSITIVE_INFINITY;
+    for (const start of this.sealedWindows) {
+      sealedEnd = Math.max(sealedEnd, start + AUDIT_SEAL_WINDOW_MS);
+      firstNamed = Math.min(firstNamed, start);
+    }
     const rowsTo = Math.min(sealedEnd, this.check.rowRangeHi);
     let cursor = this.check.rowRangeLo;
+    // Every row the stores place before the first window a checkpoint names is in a sealed window (D3), and no
+    // checkpoint names that window: it is read where it stands, whatever hour its `created_at` names or hides.
+    const firstWindow = Math.min(firstNamed, rowsTo);
+    if (cursor < firstWindow) {
+      for await (const placed of this.rowsPlacedIn(cursor, firstWindow)) this.leaveUnheld(placed);
+      cursor = firstWindow;
+    }
     let w = 0;
     for (;;) {
       while (w < inScopeWindows.length && inScopeWindows[w] < cursor) w += 1;
       const nextCheckpoint = w < inScopeWindows.length ? inScopeWindows[w] : null;
-      const nextRow = Number.isFinite(rowsTo) && cursor < rowsTo ? await this.firstRowAt(cursor, rowsTo) : null;
+      const nextRow = Number.isFinite(rowsTo) && cursor < rowsTo ? await this.firstRowAt(cursor, rowsTo, true) : null;
       const candidates = [nextCheckpoint, nextRow === null ? null : windowOf(nextRow)].filter((v): v is number => v !== null);
       if (candidates.length === 0) break;
       const start = Math.min(...candidates);
       await this.judgeWindow(start);
       cursor = start + AUDIT_SEAL_WINDOW_MS;
     }
-    for (const [id, { chain }] of this.unheld) {
-      if (this.held.has(id)) continue; // listed by a checkpoint of another window (its created_at moved)
+    const reported = new Set<string>();
+    for (const { id, chain, store } of this.unheld.values()) {
+      // A checkpoint of another window may answer for it (its created_at moved), in the run's range or outside it.
+      const key = `${chain}\u0000${id}`;
+      if (reported.has(key) || (await this.isAnswered(id, store))) continue;
+      reported.add(key);
       this.check.judge({ object: this.name, chain, row: id, verdict: 'late', sealed: false, sequence: null });
       this.bundle?.unsealed.push({ chain, row: id });
+    }
+    await this.countUncovered(sealedEnd);
+  }
+
+  /**
+   * The rows after the last window sealed whose own window is overdue: sealing
+   * is behind, or stopped. A row of a window still settling, or of a pass that
+   * is simply due, is not counted.
+   *
+   * It runs after every verdict is in, and never costs the run one: whatever
+   * stops it (a row whose `created_at` does not parse, or that its store orders
+   * in another hour than the one it names; a read that fails) is reported
+   * beside the rows counted so far.
+   */
+  private async countUncovered(sealedEnd: number): Promise<void> {
+    const to = Math.min(windowOf(this.check.checkTime - AUDIT_SEAL_OVERDUE_MS), this.check.rowRangeHi);
+    let cursor = Math.max(sealedEnd, this.check.rowRangeLo);
+    try {
+      while (cursor < to) {
+        const next = await this.firstRowAt(cursor, to, false);
+        if (next === null) return;
+        const start = windowOf(next);
+        const placed = await this.windowRows(start);
+        for (const { id, row } of placed) if (namesAnotherHour(row, start)) throw orderedElsewhere(id);
+        const counted = new Set<string>();
+        for (const { id, row, store } of placed) {
+          const chain = chainKeyOf(chainValueOf(row, this.chainField));
+          if (!this.check.inScope(chain) || counted.has(id) || this.unheld.has(this.keyIn(store, id)) || (await this.isAnswered(id, store))) continue;
+          counted.add(id);
+          this.check.leaveUncovered(this.name, chain, start);
+        }
+        cursor = start + AUDIT_SEAL_WINDOW_MS;
+      }
+    } catch (err) {
+      this.check.stopUncovered(this.name, cursor, err);
     }
   }
 
   private async judgeWindow(start: number): Promise<void> {
-    const rows = await this.windowRows(start);
+    const placed = await this.windowRows(start);
+    const rows = new Map<string, Row>();
+    for (const { id, row } of placed) if (!rows.has(id)) rows.set(id, row);
     const driver = this.checkpointDriver();
     let checkpoints: Row[] = [];
     if (driver) {
@@ -1097,11 +1416,21 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
     const sealedWindow = start + AUDIT_SEAL_WINDOW_MS <= this.watermark
       || this.sealedWindows.has(start)
       || start <= this.newestSealedWindow();
-    for (const [id, row] of rows) {
-      const chain = chainKeyOf(chainValueOf(row, this.chainField));
-      if (!this.check.inScope(chain) || this.held.has(id)) continue;
-      if (sealedWindow || this.listedByFaulted.has(id)) this.unheld.set(id, { chain, windowStart: start });
+    for (const each of placed) {
+      const holder = this.held.get(each.id);
+      if (holder && windowOf(holder.windowStart) === start && rows.get(each.id) === each.row) continue; // the row it was judged against
+      if (sealedWindow || this.listedByFaulted.has(each.id)) this.leaveUnheld(each);
     }
+  }
+
+  /** Keep a row of a sealed window until every checkpoint of the run is judged, unless its chain is out of scope. */
+  private leaveUnheld({ id, row, store }: PlacedRow): void {
+    const chain = chainKeyOf(chainValueOf(row, this.chainField));
+    if (this.check.inScope(chain)) this.unheld.set(this.keyIn(store, id), { id, chain, store });
+  }
+
+  private keyIn(store: SealStorageDriver, id: string): string {
+    return `${store === this.hot ? 'hot' : 'archive'}\u0000${id}`;
   }
 
   /**

@@ -66,6 +66,7 @@ const TRIGGER_KEY: Record<NonNullable<AiAgentRun['trigger']>, string> = {
   test_panel: 'engine.agentRun.runs.trigger.testPanel',
   record_create: 'engine.agentRun.runs.trigger.recordCreate',
   record_update: 'engine.agentRun.runs.trigger.recordUpdate',
+  batch: 'engine.agentRun.runs.trigger.batch',
 };
 
 /** The skip reasons a bound of ADR-0165 D6 gives: their rows link to the chain's first run. */
@@ -171,9 +172,11 @@ const SKIP_KEY: Record<AiAgentRunSkipReason, string> = {
   free_plan: 'engine.agentRun.skip.freePlan',
   no_seat: 'engine.agentRun.skip.noSeat',
   budget_exhausted: 'engine.agentRun.skip.budgetExhausted',
+  agent_credit_limit: 'engine.agentRun.skip.agentCreditLimit',
   agent_run_cap: 'engine.agentRun.skip.agentRunCap',
   web_search_unavailable: 'engine.agentRun.skip.webSearchUnavailable',
   check_unavailable: 'engine.agentRun.skip.checkUnavailable',
+  not_configured: 'engine.agentRun.skip.notConfigured',
 };
 
 /** Why a run was skipped, in words (the cap's number is the platform's constant). */
@@ -224,6 +227,18 @@ export function failureReasonText(reason: AiAgentRunFailureReason, locale?: stri
   return tr(FAILURE_KEY[reason], locale);
 }
 
+/** The words that name the save a run started on; a batch's run started on none (#42990). */
+const BATCH_SKIP_KEY: Partial<Record<AiAgentRunSkipReason, string>> = {
+  agent_changed: 'engine.agentBatch.reason.agentChanged',
+  expired: 'engine.agentBatch.reason.expired',
+};
+
+/** {@link skipReasonText} for a run a batch over existing records started. */
+export function batchSkipReasonText(reason: AiAgentRunSkipReason, locale?: string): string {
+  const key = BATCH_SKIP_KEY[reason];
+  return key ? tr(key, locale) : skipReasonText(reason, locale);
+}
+
 /**
  * The reason line under a failed or skipped run, or null. A failed run reads
  * its failure word in the display language; with no word (a producer that
@@ -231,7 +246,9 @@ export function failureReasonText(reason: AiAgentRunFailureReason, locale?: stri
  * producer's own sentence, `error.message`.
  */
 function reasonOf(run: AiAgentRun, locale?: string): string | null {
-  if (run.status === 'skipped' && run.skipReason) return skipReasonText(run.skipReason, locale);
+  if (run.status === 'skipped' && run.skipReason) {
+    return (run.trigger === 'batch' ? batchSkipReasonText : skipReasonText)(run.skipReason, locale);
+  }
   if (run.status === 'failed' && run.error?.reason) return failureReasonText(run.error.reason, locale);
   if (run.status === 'failed' && run.error?.message) return run.error.message;
   return null;
@@ -354,7 +371,7 @@ export function AgentRunsPanel({
         {state.nextCursor && (
           <div>
             <Button type="button" variant="outline" size="sm" onClick={onLoadMore} disabled={state.loadingMore}>
-              {state.loadingMore && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+              {state.loadingMore && <Loader2 className="me-1 h-3 w-3 animate-spin" />}
               {tr('engine.agentRun.runs.loadMore', locale)}
             </Button>
           </div>
@@ -404,7 +421,7 @@ export function AgentRunsPanel({
           })}
           {selection.chainRootRunId && (
             <span
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-foreground bg-foreground pl-3 pr-1.5 text-xs text-background"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-foreground bg-foreground ps-3 pe-1.5 text-xs text-background"
               data-testid="agent-runs-chain-filter"
             >
               <Link2 aria-hidden className="h-3 w-3" />
@@ -472,7 +489,7 @@ function RunsTable({
   locale?: string;
 }) {
   const displayLocale = useDisplayLocale();
-  const th = 'px-3 py-2.5 text-left text-xs font-medium text-muted-foreground';
+  const th = 'px-3 py-2.5 text-start text-xs font-medium text-muted-foreground';
   return (
     <div className="overflow-x-auto rounded-xl border bg-card">
       <table className="w-full min-w-[820px] border-separate border-spacing-0 text-[13px]" data-testid="agent-runs-table">

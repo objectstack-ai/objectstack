@@ -194,8 +194,29 @@ export function evalGuard(condition: unknown, variables: Record<string, unknown>
 }
 
 /**
+ * Evaluate the start node's `config.condition` the way the runtime's one start
+ * gate does (`startConditionHolds` in `@objectstack/service-automation`,
+ * objectstack#43579), through {@link evalGuard}:
+ *
+ * - `undefined`, `null` and `''` are "no condition": the flow starts.
+ * - `previous` is `null` unless the author set it. The runtime always binds it,
+ *   to `null` when there is no earlier record, so `previous == null` evaluates.
+ * - An envelope with a `source` and no `dialect` is CEL. The start node's
+ *   `config` has no schema that asks for `dialect`, as an edge's has, so the
+ *   runtime registers it and the gate runs its source.
+ * - A condition that cannot be evaluated is a fault, never a pass.
+ */
+export function evalStartCondition(condition: unknown, variables: Record<string, unknown>, locale?: string): GuardEvaluation {
+  if (condition === undefined || condition === null || condition === '') return { kind: 'absent' };
+  const sourceOnly =
+    typeof condition === 'object' && !('dialect' in condition) && typeof (condition as { source?: unknown }).source === 'string';
+  return evalGuard(sourceOnly ? { dialect: 'cel', ...condition } : condition, { previous: null, ...variables }, locale);
+}
+
+/**
  * The one CEL call every predicate the simulator evaluates goes through: an
- * edge guard ({@link evalGuard}) and a decision branch's `expression`
+ * edge guard ({@link evalGuard}), the start condition
+ * ({@link evalStartCondition}) and a decision branch's `expression`
  * ({@link evalBranchPredicate}). There is no second evaluator (objectui#10692).
  * A screen field's `visibleWhen` is not evaluated by the simulator at all: the
  * screen renderer decides it live over the screen's declared fields

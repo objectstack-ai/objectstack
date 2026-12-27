@@ -53,6 +53,8 @@ const { permsStub } = vi.hoisted(() => ({
     // alike (objectui#12082).
     checkField: (_object: string, field: string, op: string) => !(field === 'salary' && op !== 'read'),
     can: () => true,
+    // As the real hook answers when the server reported no capabilities.
+    hasCapabilities: () => true,
     getObjectApiOperations: () => undefined,
   },
 }));

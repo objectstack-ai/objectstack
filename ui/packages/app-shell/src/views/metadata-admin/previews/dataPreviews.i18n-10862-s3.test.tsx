@@ -625,12 +625,9 @@ describe('PageBlockCanvas reads the locale PagePreview threads to it (objectui#1
       const types = TYPES_BY_CATEGORY.flatMap((g) => g.types);
       expectSites(lang, [
         { key: 'engine.pageBlockCanvas.searchTypes', in: 'placeholder' },
-        ...categories.filter((c) => c !== 'ai').map((c) => ({ key: categoryKey(c) })),
+        ...categories.map((c) => ({ key: categoryKey(c) })),
         ...types.map((id) => ({ key: typeKey(id) })),
       ]);
-      // The `AI` heading reads the same in every locale.
-      expectAsWritten(['AI']);
-      expect(t(categoryKey('ai'), 'zh-CN')).toBe('AI');
 
       fireEvent.change(search, { target: { value: 'zzz_no_such_block' } });
       expectSites(lang, [{ key: 'engine.pageBlockCanvas.noMatch' }]);

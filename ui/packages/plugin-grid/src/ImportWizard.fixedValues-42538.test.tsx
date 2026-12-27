@@ -244,10 +244,6 @@ describe('ImportWizard with a fixed parent: saved mappings', () => {
       mode: 'upsert', upsertKey: ['name'],
       fieldMapping: [{ source: ['First', 'Last'], target: 'name', transform: 'join' }, COMPANY],
     }, 'First\tLast\nAda\tLovelace', ['name', 'account']],
-    ['read from a column the file does not have', {
-      mode: 'upsert', upsertKey: ['email'],
-      fieldMapping: [{ source: 'Who', target: 'name' }, { source: 'Mail', target: 'email' }, COMPANY],
-    }, 'Who\nAda', ['email', 'account']],
     ['not stated at all', {
       mode: 'update', fieldMapping: [{ source: 'Who', target: 'name' }, COMPANY],
     }, 'Who\nAda', undefined],
@@ -259,6 +255,18 @@ describe('ImportWizard with a fixed parent: saved mappings', () => {
     await waitFor(() => expect(onComplete).toHaveBeenCalled());
     expect(sent[0].mappingName).toBe('m');
     expect(sent[0].matchFields).toEqual(matchFields);
+  });
+
+  // The parent is filled for every row, so it cannot hold Next; the key the file
+  // lacks does (objectstack#43731).
+  it('holds Next when the mapping’s own key is read from a column the file does not have', async () => {
+    open({ savedMappings: [HUBSPOT] });
+    pasteRows('Who\nAda');
+    await userEvent.click(await screen.findByTestId('import-saved-mapping-select'));
+    await userEvent.click(await screen.findByTestId('import-saved-mapping-option-hubspot'));
+    expect(screen.getByTestId('import-next-btn')).toBeDisabled();
+    expect(screen.getByTestId('import-missing-required')).toHaveTextContent('Email');
+    expect(screen.queryAllByTestId(/^import-source-missing-/).map((el) => el.textContent?.trim())).toEqual(['no Mail column']);
   });
 
   it('adds the mapping’s header when the file has no such column', async () => {

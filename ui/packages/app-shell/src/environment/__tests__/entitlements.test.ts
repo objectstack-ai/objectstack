@@ -71,8 +71,8 @@ describe('entitlementDialogFromError', () => {
       },
     });
     expect(spec!.code).toBe('PRODUCTION_ENV_LIMIT');
-    expect(spec!.title).toBe('You already have your production environment');
-    expect(spec!.message).toContain('Each organization includes exactly one production environment');
+    expect(spec!.title).toBe('Your organization already has a system');
+    expect(spec!.message).toContain('Each organization has exactly one system');
     expect(spec!.cta).toEqual({ label: 'Contact sales', url: 'mailto:sales@objectos.ai' });
     expect(spec!.secondaryCta).toBeUndefined();
   });
@@ -147,7 +147,7 @@ describe('entitlementDialogFromError', () => {
   describe('no server contact_url ⇒ no CTA (objectui#10437)', () => {
     it('PRODUCTION_ENV_LIMIT without contact_url keeps its copy and drops the CTA', () => {
       const spec = entitlementDialogFromError({ error: { code: 'PRODUCTION_ENV_LIMIT', details: { current: 1, limit: 1 } } });
-      expect(spec!.title).toBe('You already have your production environment');
+      expect(spec!.title).toBe('Your organization already has a system');
       expect(spec!.cta).toBeUndefined();
     });
 

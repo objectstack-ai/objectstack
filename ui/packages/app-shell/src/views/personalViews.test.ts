@@ -9,8 +9,11 @@
  */
 
 import { describe, expect, it } from 'vitest';
+// The source under test loads these on demand: pay it at collection, never
+// inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
 import { ListViewSchema } from '@objectstack/spec/ui';
-import { buildPersonalViewConfig, personalViewEntry, personalViewPanelFilters, readPersonalViewRows } from './personalViews';
+import { buildPersonalViewConfig, layListStateOverView, personalViewEntry, personalViewPanelFilters, readPersonalViewRows } from './personalViews';
 
 const row = (extra: Record<string, unknown> = {}) => ({
   id: 'pv_1',
@@ -176,5 +179,71 @@ describe('buildPersonalViewConfig — a view whose conditions the panel holds', 
     const nested = { logic: 'and', conditions: [{ logic: 'or', conditions: [{ field: 'city', operator: 'equals', value: 'Paris' }] }] };
     expect(buildPersonalViewConfig('crm_lead', VIEW, { url: { filters: nested as never }, panelFilters }))
       .toEqual({ ok: false, reason: 'nested_group' });
+  });
+});
+
+describe('the toolbar\'s quick filters and a removed grouping (objectstack#43728)', () => {
+  const chip = { conditions: [['status', 'in', ['done', 'open']]], chipsChanged: true };
+  const SHARED = {
+    id: 'crm_lead.open', type: 'grid', columns: ['name', 'status'],
+    filter: [{ field: 'status', operator: 'not_equals', value: 'lost' }],
+    grouping: { fields: [{ field: 'status', order: 'asc', collapsed: false }] },
+    userFilters: { element: 'dropdown', fields: [{ field: 'status', defaultValues: ['open'] }] },
+  };
+  const panel = { id: 'root', logic: 'and' as const, conditions: [{ id: 'c1', field: 'status', operator: 'not_equals' as const, value: 'open' }] };
+  const saved = (view: Record<string, unknown>, state: Parameters<typeof buildPersonalViewConfig>[2]) => {
+    const built = buildPersonalViewConfig('crm_lead', view, state);
+    if (!built.ok) throw new Error(built.reason);
+    expect(ListViewSchema.safeParse(built.config).error?.issues ?? []).toEqual([]);
+    return built.config;
+  };
+
+  it('the view\'s own, the panel\'s and the chip\'s condition on ONE field are all kept, and the panel can show them', () => {
+    const config = saved(SHARED, { url: { filters: panel }, toolbarFilters: chip });
+    expect(config.filter).toEqual([
+      { field: 'status', operator: 'not_equals', value: 'lost' },
+      { field: 'status', operator: 'not_equals', value: 'open' },
+      { field: 'status', operator: 'in', value: ['done', 'open'] },
+    ]);
+    expect(personalViewPanelFilters(config, () => true)?.conditions).toHaveLength(3);
+    expect(config.userFilters).toEqual({ element: 'dropdown', fields: [{ field: 'status' }] });
+  });
+
+  it('beside an any-of panel the chip stays ANDed: the group is one condition of the list', () => {
+    const or = { ...panel, logic: 'or' as const, conditions: [...panel.conditions, { id: 'c2', field: 'name', operator: 'contains' as const, value: 'a' }] };
+    expect(saved({ ...SHARED, filter: undefined }, { url: { filters: or }, toolbarFilters: chip }).filter).toEqual([
+      { or: [{ field: 'status', operator: 'not_equals', value: 'open' }, { field: 'name', operator: 'contains', value: 'a' }] },
+      { field: 'status', operator: 'in', value: ['done', 'open'] },
+    ]);
+  });
+
+  it('on a view whose panel holds its own conditions, untouched, the chip joins them once', () => {
+    const own = [{ field: 'status', operator: 'in', value: ['done', 'open'] }];
+    const panelFilters = personalViewPanelFilters({ filter: own }, () => true);
+    expect(saved({ ...SHARED, filter: own }, { url: {}, panelFilters, toolbarFilters: chip }).filter).toEqual(own);
+  });
+
+  it('chips as the view turns them on write nothing into a shared view', () => {
+    const laid = layListStateOverView(SHARED, { url: {}, toolbarFilters: { conditions: [], chipsChanged: false } });
+    if (!laid.ok) throw new Error(laid.reason);
+    expect(laid.view.filter).toEqual(SHARED.filter);
+    expect(laid.view.userFilters).toBe(SHARED.userFilters);
+    expect(laid.view.grouping).toBe(SHARED.grouping);
+  });
+
+  it('a default chip the reader cleared is not turned on again', () => {
+    const config = saved(SHARED, { url: {}, toolbarFilters: { conditions: [], chipsChanged: true } });
+    expect(config.filter).toEqual(SHARED.filter);
+    expect(config.userFilters).toEqual({ element: 'dropdown', fields: [{ field: 'status' }] });
+  });
+
+  it('a condition with no lossless rule refuses the save', () => {
+    expect(buildPersonalViewConfig('crm_lead', SHARED, { url: {}, toolbarFilters: { conditions: [{ $or: [] }], chipsChanged: true } }))
+      .toEqual({ ok: false, reason: 'nested_group' });
+  });
+
+  it('a removed grouping stays removed; an untouched one is the view\'s', () => {
+    expect(saved(SHARED, { url: { grouping: null } }).grouping).toBeUndefined();
+    expect(saved(SHARED, { url: {} }).grouping).toEqual(SHARED.grouping);
   });
 });

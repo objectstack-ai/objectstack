@@ -1,0 +1,8 @@
+{
+  "file": "packages/plugins/plugin-sharing/src/own-share-read.ts",
+  "adrs": [
+    "ADR-0111",
+    "ADR-0170"
+  ],
+  "invariant": "ADR-0111 D5 with ADR-0170 D4: a caller without a sharing capability reads the sys_record_share rows that name them, the rows they granted, and a rule's rows for their own business units. Only a conjunct the caller wrote that pins their own id as the recipient is answered with their unit rows too; a policy's scope, another id and a disjunct stay as written."
+}

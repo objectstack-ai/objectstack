@@ -126,6 +126,23 @@ describe('a key comparand past 2^53', () => {
     expect(err!.message).toContain("filter on 'id' compares a declared number field");
   });
 
+  it('[#43013] a refused text says how to declare a table keyed by text, and a refused number does not', async () => {
+    const remedy = "declare the object's `id` with `type: 'text'`";
+    const TEXT_KEY = '12e45678';
+    for (const run of [
+      () => engine.find(SILENT, { where: { id: TEXT_KEY } }),
+      () => engine.find(CHILD, { where: { silent: TEXT_KEY } }),
+      () => engine.insert(SILENT, { id: TEXT_KEY, title: 'x' }),
+      () => engine.update(SILENT, { id: TEXT_KEY, title: 'x' }),
+    ]) expect((await refusal(run()))!.message).toContain(remedy);
+    for (const run of [
+      () => engine.find(SILENT, { where: { id: INEXACT } }),
+      () => engine.insert(SILENT, { id: INEXACT, title: 'x' }),
+    ]) expect((await refusal(run()))!.message).not.toContain(remedy);
+    // Declared so, the same key is taken as written.
+    expect(await engine.insert(CHILD, { id: TEXT_KEY })).toMatchObject({ id: TEXT_KEY });
+  });
+
   describe('[#42994] a create names its row by a key no number holds exactly', () => {
     const FRACTION = `${ODD}.0`;
     it.each([

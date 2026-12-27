@@ -81,7 +81,7 @@ const declaredTree = withDeclaredFlowsFallback(
 const undeclaredTree = withDeclaredFlowsFallback({ app: { flows: FR_FLOWS } }, undefined);
 
 function consoleLabels(i18n: TranslationResourceReader, language: string) {
-  return flowLabelTranslations(activeFlowsBundle(i18n, language, FLOW), FLOW, language, flowsResolveOptions(i18n, language));
+  return flowLabelTranslations(activeFlowsBundle(i18n, language, FLOW), FLOW, language, flowsResolveOptions(i18n, language, FLOW));
 }
 
 describe('console flow labels follow a declared fallback chain (objectstack#36809)', () => {
@@ -120,6 +120,62 @@ describe('console flow labels follow a declared fallback chain (objectstack#3680
     instance.addResourceBundle('fr', 'translation', declaredTree, true, true);
     expect(flowsResolveOptions(instance, 'fr')).toEqual(SERVER_OPTIONS);
     expect(consoleLabels(instance, 'fr')?.flowLabel).toBe('Deal review');
+  });
+});
+
+describe('the flows that read the chain are the ones the server names (objectstack#43800)', () => {
+  const treeNaming = (flowNames: string[] | undefined) =>
+    reader({ fr: withDeclaredFlowsFallback(
+      { app: { flows: FR_FLOWS } },
+      { fallbackChain: ['en'], defaultLocale: 'zh-CN', ...(flowNames ? { flowNames } : {}), bundles: { en: { flows: EN_FLOWS } } },
+    ) });
+
+  it('a flow not named reads the active language, then nothing, as the server does', () => {
+    const i18n = treeNaming(['another_flow']);
+    expect(activeFlowsBundle(i18n, 'fr', FLOW)).toEqual({ fr: { flows: FR_FLOWS } });
+    const t = consoleLabels(i18n, 'fr');
+    expect(t?.flowLabel).toBeUndefined();
+    expect(t?.stepLabel(approval)).toBeUndefined();
+    expect(t?.stepLabel(plainNode)).toBe('Noter');
+  });
+
+  it('a flow named, or a server that names none, reads the chain', () => {
+    expect(consoleLabels(treeNaming([FLOW]), 'fr')?.flowLabel).toBe('Deal review');
+    expect(consoleLabels(treeNaming(undefined), 'fr')?.flowLabel).toBe('Deal review');
+  });
+});
+
+describe('a flow is compared with the language its own package is written in (objectstack#44225)', () => {
+  // The deployment is written in French, this flow's package in Japanese, and
+  // the reader's bundle does not name the flow's label.
+  const treeOf = (flowSourceLocales: Record<string, string> | undefined, locale = 'fr') =>
+    reader({ [locale]: withDeclaredFlowsFallback(
+      { app: { flows: FR_FLOWS } },
+      { fallbackChain: ['en'], defaultLocale: 'fr', ...(flowSourceLocales ? { flowSourceLocales } : {}), bundles: { en: { flows: EN_FLOWS } } },
+    ) });
+
+  it.each(['fr', 'fr-CA'])('a %s reader of the Japanese flow reads the fallback text, as the server does', (locale) => {
+    const i18n = treeOf({ [FLOW]: 'ja' }, locale);
+    const options = flowsResolveOptions(i18n, locale, FLOW);
+    expect(options).toEqual({ locale, fallbackChain: ['en'], defaultLocale: 'ja' });
+    const t = flowLabelTranslations(activeFlowsBundle(i18n, locale, FLOW), FLOW, locale, options);
+    expect(t?.flowLabel).toBe('Deal review');
+    expect(t?.stepLabel(approval)).toBe('Manager approval');
+    expect(t?.stepLabel(untitledScreen)).toBe('Collect notes');
+  });
+
+  it('a ja reader of that flow reads the authored copy, not the fallback', () => {
+    const i18n = treeOf({ [FLOW]: 'ja' }, 'ja');
+    const t = flowLabelTranslations(activeFlowsBundle(i18n, 'ja', FLOW), FLOW, 'ja', flowsResolveOptions(i18n, 'ja', FLOW));
+    expect(t?.flowLabel).toBeUndefined();
+  });
+
+  it('a flow the map leaves out, and a server that serves no map, keep the deployment\'s language', () => {
+    for (const map of [{ another_flow: 'ja' }, undefined]) {
+      expect(flowsResolveOptions(treeOf(map), 'fr', FLOW)).toEqual({ locale: 'fr', fallbackChain: ['en'], defaultLocale: 'fr' });
+    }
+    // A flow named like an inherited member is not one the map names.
+    expect(flowsResolveOptions(treeOf({ another_flow: 'ja' }), 'fr', 'constructor').defaultLocale).toBe('fr');
   });
 });
 
@@ -166,6 +222,10 @@ describe('flowsLocaleChain visits the locales the spec resolvers visit (objectst
     ['a two-entry chain', { locale: 'fr', fallbackChain: ['de', 'en'] }, ['en', 'de']],
     ['the authored request', { locale: 'fr', fallbackChain: ['en'], defaultLocale: 'FR' }, ['en']],
     ['a chain naming the request', { locale: 'en', fallbackChain: ['en'] }, ['en']],
+    ['the authored request, another spelling', { locale: 'zh-Hans', fallbackChain: ['zh-HK', 'en'], defaultLocale: 'zh-CN' }, ['en']],
+    ['the authored language in another script (objectstack#43803)', { locale: 'zh-TW', fallbackChain: ['en'], defaultLocale: 'zh-CN' }, ['en']],
+    ['the authored language in another region', { locale: 'fr-CA', fallbackChain: ['en'], defaultLocale: 'fr' }, ['en']],
+    ['the same, with a fallback of that language', { locale: 'pt-PT', fallbackChain: ['en', 'pt-BR'], defaultLocale: 'pt-BR' }, ['en', 'pt-BR']],
   ];
   it.each(cases)('%s', (_label, options, rows) => {
     const bundle = Object.fromEntries(

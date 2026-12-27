@@ -4,8 +4,10 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { AutomationEngine } from '../engine.js';
 import type { NodeExecutionResult, NodeExecutor } from '../engine.js';
 import { InMemorySuspendedRunStore } from '../suspended-run-store.js';
+import { registerSubflowNode } from './subflow-node.js';
 import { registerWaitNode, parseIsoDuration, rearmSuspendedWaitTimers } from './wait-node.js';
-import type { AutomationResult, IJobService, JobHandler, JobSchedule } from '@objectstack/spec/contracts';
+import { RESUME_OPERATOR_ADMISSION } from '@objectstack/spec/contracts';
+import type { AutomationResult, IJobService, JobHandler, JobSchedule, ResumeSignal } from '@objectstack/spec/contracts';
 // #6758 — the wait tombstone's prescription is checked against BOTH gates an
 // author's value must clear: the spec schema and `parseIsoDuration` above.
 import { FlowNodeSchema } from '@objectstack/spec/automation';
@@ -43,6 +45,9 @@ function fakeJobCtx(opts: { scheduleThrows?: boolean } = {}) {
   const ctx = { logger: silentLogger(), getService: (id: string) => (id === 'job' ? job : undefined) } as any;
   return { ctx, scheduled, cancelled };
 }
+
+/** The signal of an operator, who may continue a timed wait before its time. */
+const operatorSignal = (): ResumeSignal => ({ [RESUME_OPERATOR_ADMISSION]: async () => true });
 
 /** A marker executor that records the order it ran, to prove traversal resumed. */
 function markerExecutor(ran: string[]): NodeExecutor {
@@ -185,7 +190,7 @@ describe('wait node executor', () => {
     engine.registerNodeExecutor(markerExecutor(ran));
   });
 
-  it('suspends the run on entry and resumes downstream via resume(runId)', async () => {
+  it('suspends the run on entry; an operator continues it downstream before its time', async () => {
     registerWaitNode(engine, ctxNoJob());
     engine.registerFlow('wait_flow', waitFlow({ eventType: 'timer', timerDuration: 'PT1H' }));
 
@@ -198,7 +203,7 @@ describe('wait node executor', () => {
     expect(suspended).toHaveLength(1);
     expect(suspended[0]).toMatchObject({ nodeId: 'pause', flowName: 'wait_flow' });
 
-    const resumed = await engine.resume(paused.runId!);
+    const resumed = await engine.resume(paused.runId!, operatorSignal());
     expect(resumed.success).toBe(true);
     expect(resumed.status).toBeUndefined(); // ran to completion
     expect(ran).toEqual(['after']); // traversal continued past the wait
@@ -246,9 +251,8 @@ describe('wait node executor', () => {
  * whichever route it leaves by.
  *
  * The reported symptom: a `wait P1D` pause resumed early through the REST resume
- * endpoint (a door the #3801 gate deliberately leaves open for `wait`) ran to
- * completion while its `flow-wait:<runId>:<nodeId>` one-shot stayed `active` in
- * `sys_job` with tomorrow's deadline — for 24h it read as "a run is still waiting
+ * endpoint ran to completion while its `flow-wait:<runId>:<nodeId>` one-shot
+ * stayed `active` in `sys_job` with tomorrow's deadline — for 24h it read as "a run is still waiting
  * to be woken", and then fired a ghost `resume` at a run that had completed the
  * day before. Only the timer's OWN callback dropped its job.
  *
@@ -265,7 +269,7 @@ describe('wait timer teardown when the pause ends another way (#5512)', () => {
     engine.registerNodeExecutor(markerExecutor(ran));
   });
 
-  it('cancels the one-shot when an external resume cuts a timer wait short', async () => {
+  it('cancels the one-shot when an operator cuts a timer wait short', async () => {
     const { ctx, scheduled, cancelled } = fakeJobCtx();
     registerWaitNode(engine, ctx);
     engine.registerFlow('wait_flow', waitFlow({ eventType: 'timer', timerDuration: 'P1D' }));
@@ -275,8 +279,8 @@ describe('wait timer teardown when the pause ends another way (#5512)', () => {
     expect(scheduled).toHaveLength(1); // armed for +24h
     expect(cancelled).toEqual([]);
 
-    // The REST resume door: no signal, no job involvement — exactly the repro.
-    const resumed = await engine.resume(paused.runId!);
+    // The REST resume door, as an operator uses it: no job involvement.
+    const resumed = await engine.resume(paused.runId!, operatorSignal());
     expect(resumed.success).toBe(true);
     expect(ran).toEqual(['after']); // the run completed
     expect(engine.listSuspendedRuns()).toEqual([]);
@@ -298,7 +302,7 @@ describe('wait timer teardown when the pause ends another way (#5512)', () => {
     expect(ran).toEqual([]); // cancelled, not continued
   });
 
-  it('cancels the re-armed one-shot too (cold boot, then an external resume)', async () => {
+  it('cancels the re-armed one-shot too (cold boot, then an operator resume)', async () => {
     const store = new InMemorySuspendedRunStore();
     const config = { eventType: 'timer', timerDuration: 'P1D' };
 
@@ -311,7 +315,7 @@ describe('wait timer teardown when the pause ends another way (#5512)', () => {
     e1.registerFlow('wait_flow', waitFlow(config));
     const paused = await e1.execute('wait_flow');
 
-    // Process 2: cold boot + re-arm, then someone resumes the run by hand.
+    // Process 2: cold boot + re-arm, then an operator resumes the run by hand.
     const boot2 = fakeJobCtx();
     registerWaitNode(engine, boot2.ctx);
     engine.setSuspendedRunStore(store);
@@ -320,7 +324,7 @@ describe('wait timer teardown when the pause ends another way (#5512)', () => {
     expect(await rearmSuspendedWaitTimers(engine, store, job, silentLogger())).toBe(1);
     expect(boot2.scheduled).toHaveLength(1);
 
-    const resumed = await engine.resume(paused.runId!);
+    const resumed = await engine.resume(paused.runId!, operatorSignal());
     expect(resumed.success).toBe(true);
     expect(ran).toEqual(['after']);
     // The re-armed job carries the same name, so the same teardown reaches it.
@@ -366,7 +370,7 @@ describe('wait timer teardown when the pause ends another way (#5512)', () => {
     expect(scheduled).toEqual([]); // the arming call threw, so no job was recorded
     expect(engine.listSuspendedRuns()[0]).toMatchObject({ correlation: 'timer:pause' });
 
-    const resumed = await engine.resume(paused.runId!);
+    const resumed = await engine.resume(paused.runId!, operatorSignal());
     expect(resumed.success).toBe(true);
     expect(cancelled).toEqual([]);
   });
@@ -806,7 +810,7 @@ describe('wait timer one-shot vs. a shot that never consumed the pause (#5529)',
     const paused = await engine.execute('wait_flow');
 
     // A concurrent resume claims the pause and parks inside the next node.
-    const inFlight = engine.resume(paused.runId!);
+    const inFlight = engine.resume(paused.runId!, operatorSignal());
     await new Promise((r) => setTimeout(r, 10));
     expect(ran).toEqual(['after']); // it really is mid-flight, holding the guard
 
@@ -1022,5 +1026,184 @@ describe('rearmSuspendedWaitTimers (cold-boot timer re-arm)', () => {
     expect(rearmed).toBe(0);
     expect(b.ran).toEqual([]);
     expect(await store.list()).toHaveLength(1); // resumable externally later
+  });
+});
+
+/**
+ * A timed wait ends when its time comes: the timer's own wake continues the run,
+ * an operator may continue it before, and whoever may resume it may once the
+ * time has come. A refused resume consumes nothing.
+ */
+describe('a timed wait ends when its time comes', () => {
+  /** What a door sends for a caller who is no operator. */
+  const callerSignal = (): ResumeSignal => ({ [RESUME_OPERATOR_ADMISSION]: async () => false });
+  const TIMER = { eventType: 'timer', timerDuration: 'PT1H' };
+  const store = () => new InMemorySuspendedRunStore();
+
+  /** One process over `durable`: its engine, what ran behind the wait, and the jobs armed. */
+  function boot(durable: InMemorySuspendedRunStore, job: 'fake' | 'throws' | 'none' = 'fake', waitConfig: Record<string, unknown> = TIMER) {
+    const ran: string[] = [];
+    const engine = new AutomationEngine(silentLogger(), durable);
+    engine.registerNodeExecutor(markerExecutor(ran));
+    const made = fakeJobCtx({ scheduleThrows: job === 'throws' });
+    registerWaitNode(engine, job === 'none' ? ctxNoJob() : made.ctx);
+    engine.registerFlow('wait_flow', waitFlow(waitConfig));
+    return { engine, ran, scheduled: made.scheduled, job: made.ctx.getService('job') as IJobService };
+  }
+  const refusal = async (engine: AutomationEngine, runId: string, signal?: ResumeSignal) => {
+    const refused = await engine.resume(runId, signal);
+    expect(refused).toMatchObject({ success: false, code: 'PERMISSION_DENIED' });
+    expect(await engine.hasSuspendedRun(runId)).toBe(true);
+    return refused.error!;
+  };
+
+  it.each(['fake', 'throws', 'none'] as const)('before its time a caller is refused and told when it ends (job service: %s)', async (job) => {
+    const { engine, ran } = boot(store(), job);
+    const { runId } = await engine.execute('wait_flow');
+    for (const signal of [undefined, callerSignal(), { output: { done: true } }, { branchLabel: 'next' }, { variables: {} }]) {
+      expect(await refusal(engine, runId!, signal)).toMatch(/waits at step 'pause' until \d{4}-\d\d-\d\dT[\d:.]+Z/);
+    }
+    expect(ran).toEqual([]);
+
+    // The refusals took nothing: an operator continues the same run.
+    expect((await engine.resume(runId!, operatorSignal())).success).toBe(true);
+    expect(ran).toEqual(['after']);
+  });
+
+  it('the timer’s own wake continues the run after a refused resume', async () => {
+    const { engine, ran, scheduled } = boot(store());
+    const { runId } = await engine.execute('wait_flow');
+    await refusal(engine, runId!, callerSignal());
+
+    await scheduled[0].handler({ jobId: scheduled[0].name });
+    expect(ran).toEqual(['after']);
+    expect(await engine.hasSuspendedRun(runId!)).toBe(false);
+  });
+
+  it('a signal cannot say it is the wake: not by the pause’s correlation, not by a name', async () => {
+    const { engine, scheduled } = boot(store());
+    const { runId } = await engine.execute('wait_flow');
+    for (const forged of [
+      { correlation: scheduled[0].name },
+      { timerWake: true, engineBuilt: true, 'objectstack.automation.resume.timerWake': true, 'objectstack.automation.resume.operatorAdmission': true },
+      { [Symbol('objectstack.automation.resume.timerWake')]: true },
+      { [Symbol.for('objectstack.automation.resume.timerWake')]: true },
+    ]) await refusal(engine, runId!, forged as ResumeSignal);
+  });
+
+  it('the wake of one wait takes no later one', async () => {
+    const { engine, ran, scheduled } = boot(store());
+    const flow = waitFlow(TIMER);
+    flow.nodes.splice(2, 0, { id: 'second', type: 'wait', label: 'Second', waitEventConfig: TIMER } as never);
+    flow.edges.splice(1, 1, { id: 'e2', source: 'pause', target: 'second' }, { id: 'e2b', source: 'second', target: 'after' });
+    engine.registerFlow('wait_flow', flow);
+    const { runId } = await engine.execute('wait_flow');
+    const [first] = scheduled;
+    await first.handler({ jobId: first.name });
+    expect(engine.listSuspendedRuns()[0]).toMatchObject({ nodeId: 'second' });
+
+    await first.handler({ jobId: first.name });
+    expect(engine.listSuspendedRuns()[0], 'the first timer’s late second shot').toMatchObject({ nodeId: 'second' });
+    expect(ran).toEqual([]);
+
+    await scheduled[1].handler({ jobId: scheduled[1].name });
+    expect(ran).toEqual(['after']);
+    expect(await engine.hasSuspendedRun(runId!)).toBe(false);
+  });
+
+  it('once its time has come, whoever may resume the run may continue it', async () => {
+    const { engine, ran } = boot(store(), 'none', { eventType: 'timer', timerDuration: '30' });
+    const { runId } = await engine.execute('wait_flow');
+    await refusal(engine, runId!, callerSignal());
+    await new Promise((r) => setTimeout(r, 40));
+    expect((await engine.resume(runId!, callerSignal())).success).toBe(true);
+    expect(ran).toEqual(['after']);
+  });
+
+  it('after a restart the wait is still timed, and the re-armed timer wakes the run', async () => {
+    const durable = store();
+    const { runId } = await boot(durable).engine.execute('wait_flow');
+
+    const second = boot(durable);
+    await refusal(second.engine, runId!, callerSignal());
+    expect(await rearmSuspendedWaitTimers(second.engine, durable, second.job, silentLogger())).toBe(1);
+    await refusal(second.engine, runId!, callerSignal());
+    await second.scheduled[0].handler({ jobId: second.scheduled[0].name });
+    expect(second.ran).toEqual(['after']);
+  });
+
+  it('a wait no job was armed for is armed by the next start that has a job service, and wakes', async () => {
+    const durable = store();
+    const { runId } = await boot(durable, 'none').engine.execute('wait_flow');
+
+    const second = boot(durable);
+    expect(await rearmSuspendedWaitTimers(second.engine, durable, second.job, silentLogger())).toBe(1);
+    await refusal(second.engine, runId!, callerSignal());
+    await second.scheduled[0].handler({ jobId: second.scheduled[0].name });
+    expect(second.ran).toEqual(['after']);
+  });
+
+  it('a start after the time has passed continues the run itself, with no job service at all', async () => {
+    const durable = store();
+    const config = { eventType: 'timer', timerDuration: '20' };
+    await boot(durable, 'none', config).engine.execute('wait_flow');
+    await new Promise((r) => setTimeout(r, 30));
+
+    const second = boot(durable, 'none', config);
+    expect(await rearmSuspendedWaitTimers(second.engine, durable, undefined, silentLogger())).toBe(1);
+    expect(second.ran).toEqual(['after']);
+  });
+
+  it('after a restart with no job service an operator continues the run', async () => {
+    const durable = store();
+    const { runId } = await boot(durable).engine.execute('wait_flow');
+
+    const second = boot(durable, 'none');
+    expect(await rearmSuspendedWaitTimers(second.engine, durable, undefined, silentLogger())).toBe(0);
+    await refusal(second.engine, runId!, callerSignal());
+    expect((await second.engine.resume(runId!, operatorSignal())).success).toBe(true);
+    expect(second.ran).toEqual(['after']);
+  });
+
+  it('a run waiting inside a called run is judged at its own step, through either run', async () => {
+    const { engine, ran, scheduled } = boot(store());
+    registerSubflowNode(engine, ctxNoJob());
+    engine.registerFlow('parent', {
+      name: 'parent', label: 'Parent', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'wait_flow' } },
+        { id: 'last', type: 'mark', label: 'Last' },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'p1', source: 'start', target: 'call' },
+        { id: 'p2', source: 'call', target: 'last' },
+        { id: 'p3', source: 'last', target: 'end' },
+      ],
+    } as never);
+    const { runId } = await engine.execute('parent');
+    const child = engine.listSuspendedRuns().find((run) => run.flowName === 'wait_flow')!;
+
+    for (const id of [runId!, child.runId]) {
+      expect(await refusal(engine, id, callerSignal())).toContain("waits at step 'pause' until ");
+    }
+    await scheduled[0].handler({ jobId: scheduled[0].name });
+    expect(ran).toEqual(['after', 'last']);
+    expect(engine.listSuspendedRuns()).toEqual([]);
+
+    // An operator's word reaches the called run too.
+    const again = await engine.execute('parent');
+    expect((await engine.resume(again.runId!, operatorSignal())).success).toBe(true);
+    expect(ran).toEqual(['after', 'last', 'after', 'last']);
+  });
+
+  it('a signal wait is continued as before, also under a signal named like a timer', async () => {
+    for (const signalName of ['contract.renewed', 'timer:pause']) {
+      const { engine, ran } = boot(store(), 'fake', { eventType: 'signal', signalName });
+      const { runId } = await engine.execute('wait_flow');
+      expect((await engine.resume(runId!, callerSignal())).success).toBe(true);
+      expect(ran).toEqual(['after']);
+    }
   });
 });

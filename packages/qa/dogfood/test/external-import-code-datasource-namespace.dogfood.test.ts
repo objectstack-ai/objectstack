@@ -79,6 +79,14 @@ interface Envelope {
   records?: Array<Record<string, unknown>>;
 }
 
+/**
+ * The limit of the case that imports a table and exports the packages.
+ * Vitest's default is 5000 ms; in 10 green merge-queue builds of 2026-12-22
+ * it ran for 1508 to 2512 ms.
+ * It is a ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const SLOW_CASE_LIMIT_MS = 60_000;
+
 describe('an import over a code-defined datasource is held to its package\'s namespace (showcase)', () => {
   let stack: VerifyStack;
   let token: string;
@@ -249,7 +257,7 @@ describe('an import over a code-defined datasource is held to its package\'s nam
       .find((i) => (i as { name?: string }).name === LEGACY) as { _packageId?: string } | undefined;
     expect(kept?._packageId).toBe('sys_metadata');
     expect(JSON.stringify(pairExport.json)).not.toContain(`"${LEGACY}"`);
-  });
+  }, SLOW_CASE_LIMIT_MS);
 });
 
 // [#30469 item 2, ruling B] Under a walled posture the platform operator
@@ -257,7 +265,7 @@ describe('an import over a code-defined datasource is held to its package\'s nam
 // ADR-0131 D3). The import never creates one: while the pair is absent the
 // import is refused, naming the operator and that door, and nothing is saved
 // anywhere; once the pair exists the import lands in it.
-describe('group: an import never creates the customization package (showcase)', () => {
+describe('isolated: an import never creates the customization package (showcase)', () => {
   let stack: VerifyStack;
   let token: string;
   let prevCwd: string;
@@ -274,7 +282,7 @@ describe('group: an import never creates the customization package (showcase)', 
     prevCwd = process.cwd();
     dir = mkdtempSync(join(tmpdir(), 'dogfood-30469-'));
     process.chdir(dir);
-    process.env.OS_TENANCY_POSTURE = 'group';
+    process.env.OS_TENANCY_POSTURE = 'isolated';
     await onEnable({ logger: { info() {}, warn() {} } } as never);
     stack = await bootShowcase({
       databaseFile: join(dir, 'showcase.db'),
@@ -295,7 +303,7 @@ describe('group: an import never creates the customization package (showcase)', 
 
   it('guard the guard: a real, non-degraded walled posture', async () => {
     const tenancy = await stack.kernel.getServiceAsync<{ posture: string; degraded: boolean }>('tenancy');
-    expect(tenancy.posture).toBe('group');
+    expect(tenancy.posture).toBe('isolated');
     expect(tenancy.degraded).toBe(false);
   });
 
@@ -316,7 +324,9 @@ describe('group: an import never creates the customization package (showcase)', 
     const ensured = await call('POST', `/packages/${PACKAGE_ID}/ensure-customization`, {});
     expect(ensured.status, JSON.stringify(ensured.json)).toBe(201);
 
-    const imported = await call('POST', `${ext}/tables/customers/import`, {});
+    // Under a wall an external object states its organization scope (ADR-0015
+    // §10): this one is walled by the remote column mapped onto the wall's.
+    const imported = await call('POST', `${ext}/tables/customers/import`, { rename: { region: 'organization_id' } });
     expect(imported.status, JSON.stringify(imported.json)).toBe(201);
     expect((imported.json.data as { object?: { name?: string } }).object?.name).toBe(LANDED);
 

@@ -154,6 +154,9 @@ describe('MasterDetailForm — a save that closes the header writes it last (obj
     await act(async () => {
       fireEvent.change(qtyInputs()[0], { target: { value: '5' } });
     });
+    await act(async () => {
+      fireEvent.change(container.querySelector('input[name="ref"]') as HTMLInputElement, { target: { value: 'INV-2' } });
+    });
     const ops = await save(batch);
     expect(ops.map((op) => `${op.action} ${op.object}`)).toEqual(['update invoice', 'update invoice_line']);
   });

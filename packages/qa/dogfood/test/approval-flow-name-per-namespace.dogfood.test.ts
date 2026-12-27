@@ -76,6 +76,14 @@ const iota = {
   },
 };
 
+/**
+ * The limit of the two cases that install or uninstall packages around open requests.
+ * Vitest's default is 5000 ms; in 10 green merge-queue builds of 2026-12-22
+ * they ran for 1694 to 3112 ms and 1589 to 2980 ms.
+ * It is a ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const SLOW_CASE_LIMIT_MS = 60_000;
+
 describe('an approval request reads its flow from its own slot once a second namespace installs the name (ADR-0150 D8 R7, #31696)', () => {
   let stack: VerifyStack;
   let admin: string;
@@ -154,7 +162,7 @@ describe('an approval request reads its flow from its own slot once a second nam
     const unread = await call('GET', `/approvals/requests/${control.id}`);
     const unreadRow = unread.body?.data ?? unread.body;
     expect([unread.status, unreadRow?.status, unreadRow?.flow_route, unreadRow?.flow_steps], JSON.stringify(unread.body)).toEqual([200, 'pending', undefined, undefined]);
-  });
+  }, SLOW_CASE_LIMIT_MS);
 });
 
 const WD_HOST = 'com.qa.appr.wdhost';
@@ -266,5 +274,5 @@ describe('a request whose stamped package was uninstalled never reads another na
     const moved = await doors(request.id);
     expect([moved.read, moved.revise, moved.status], JSON.stringify(moved)).toEqual([[200, undefined, undefined], [409, 'RESOURCE_CONFLICT'], 'pending']);
     expect([moved.message.includes(WD_ALPHA), moved.message.includes(WD_IOTA)], moved.message).toEqual([true, true]);
-  });
+  }, SLOW_CASE_LIMIT_MS);
 });

@@ -543,6 +543,12 @@ const LEDGER: readonly LedgerRow[] = [
         method: 'analytics.query', receiver: 'service', count: 2, verdict: 'NOT_SDK',
         why: 'the real AnalyticsService that AnalyticsServicePlugin registers over a live engine, called directly (no HTTP, no dispatcher envelope) to read the one statement the native face ran, its dialect quoting, and the rows and echoed `sql` it answers',
     },
+    // ── [#43343] a rating compared with a decimal, in every filter a report takes: producer reads only ──
+    {
+        file: 'packages/services/service-analytics/src/__tests__/native-sql-rating-fraction-43343.test.ts',
+        method: 'analytics.query', receiver: 'service', count: 1, verdict: 'NOT_SDK',
+        why: 'the real AnalyticsService that AnalyticsServicePlugin registers over a live engine, called directly (no HTTP, no dispatcher envelope) to read the count a cube query answers for a decimal on a rating',
+    },
     {
         file: 'packages/client/src/analytics-automation-json-erasure.test.ts',
         method: 'analytics.meta', receiver: 'sdk', count: 2, verdict: 'PAYLOAD_DEPENDENT',
@@ -800,12 +806,15 @@ describe('#13079 §2 — positive controls on the matcher itself', () => {
         // filter the ObjectQL strategy now serves, compared with the engine's.
         // [#41875] Two more: the native face's identifier-quoting pin calls the
         // same plugin-registered AnalyticsService to read the statement it ran.
-        expect(service.length, literalNote()).toBe(23);
+        // [#43343] One more: the pin for a rating compared with a decimal calls
+        // the same plugin-registered AnalyticsService to read a cube query's count.
+        expect(service.length, literalNote()).toBe(24);
         expect([...new Set(service.map((s) => s.file))].sort()).toEqual([
             'packages/client/src/analytics-automation-json-erasure.test.ts',
             'packages/drivers/driver-memory/src/memory-exists-non-boolean-refusal.test.ts',
             'packages/rest/src/analytics-nested-relation-filter.test.ts',
             'packages/services/service-analytics/src/__tests__/native-sql-mysql-identifier-quote.test.ts',
+            'packages/services/service-analytics/src/__tests__/native-sql-rating-fraction-43343.test.ts',
             'packages/services/service-analytics/src/__tests__/objectql-echo-bucket-enumeration.test.ts',
             'packages/services/service-analytics/src/__tests__/objectql-echo-column-twice.test.ts',
             'packages/services/service-analytics/src/__tests__/objectql-echo-date-bucket.test.ts',
@@ -856,7 +865,7 @@ describe('#13079 §3 — every call site is classified', () => {
         expect(production, literalNote()).toEqual([]);
     });
 
-    it('records the split: 18 payload pins, 13 result-insensitive, 23 not-SDK', () => {
+    it('records the split: 18 payload pins, 13 result-insensitive, 24 not-SDK', () => {
         expect(verdictTotal('PAYLOAD_DEPENDENT')).toBe(18);
         // [#31695] 10 -> 13: the package-address pins' three trigger calls (§3).
         expect(verdictTotal('RESULT_INSENSITIVE')).toBe(13);
@@ -868,7 +877,8 @@ describe('#13079 §3 — every call site is classified', () => {
         // [#29304] 17 -> 19: the same file's route pin, two producer calls (§2).
         // [#33335] 19 -> 21: the nested-relation pin's two dotted-filter producer calls (§2).
         // [#41875] 21 -> 23: the native face's identifier-quoting pin, two producer calls (§2).
-        expect(verdictTotal('NOT_SDK')).toBe(23);
+        // [#43343] 23 -> 24: the pin for a rating compared with a decimal reads a cube query's count.
+        expect(verdictTotal('NOT_SDK')).toBe(24);
         // The three above are LEDGER sums and cannot move on a census reading;
         // this one is census-derived, so it carries the note. [#13874]
         // [#31695] 28 -> 31: the package-address pins' three trigger calls.

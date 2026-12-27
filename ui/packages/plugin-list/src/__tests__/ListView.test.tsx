@@ -1643,8 +1643,75 @@ describe('ListView', () => {
         addRecord: { enabled: true },
       };
 
-      renderWithProvider(<ListView schema={schema} />);
+      renderWithProvider(<ListView schema={schema} onAddRecord={vi.fn()} />);
       expect(screen.getByTestId('add-record-button')).toBeInTheDocument();
+    });
+
+    // objectstack#43732 — a button whose host passes no handler does nothing,
+    // so it is not drawn, in either slot or in the empty state.
+    it('should not render add record button when the host passes no onAddRecord', async () => {
+      const schema: ListViewSchema = {
+        type: 'list-view',
+        objectName: 'contacts',
+        viewType: 'grid',
+        fields: ['name', 'email'],
+        addRecord: { enabled: true, position: 'both' },
+      };
+
+      renderWithProvider(<ListView schema={schema} />);
+      await vi.waitFor(() => expect(screen.getByTestId('empty-state')).toBeInTheDocument());
+      expect(screen.queryByTestId('add-record-button')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add record' })).not.toBeInTheDocument();
+    });
+
+    it('should call onAddRecord when the button is clicked', () => {
+      const schema: ListViewSchema = {
+        type: 'list-view',
+        objectName: 'contacts',
+        viewType: 'grid',
+        fields: ['name', 'email'],
+        addRecord: { enabled: true },
+      };
+      const onAddRecord = vi.fn();
+
+      renderWithProvider(<ListView schema={schema} onAddRecord={onAddRecord} />);
+      fireEvent.click(screen.getByTestId('add-record-button'));
+      expect(onAddRecord).toHaveBeenCalledTimes(1);
+    });
+
+    // objectstack#43732 — below `sm` one row of chips replaces the toolbar; the
+    // button is one of them, on the host's handler as above.
+    it('should draw the add record button as a chip of the phone toolbar', () => {
+      vi.stubGlobal('matchMedia', vi.fn().mockImplementation((q: string) => ({
+        matches: q === '(max-width: 639.98px)',
+        media: q,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+      })));
+      try {
+        const schema: ListViewSchema = {
+          type: 'list-view',
+          objectName: 'contacts',
+          viewType: 'grid',
+          fields: ['name', 'email'],
+          addRecord: { enabled: true },
+        };
+        const onAddRecord = vi.fn();
+
+        const { unmount } = renderWithProvider(<ListView schema={schema} onAddRecord={onAddRecord} />);
+        const chip = within(screen.getByTestId('phone-list-toolbar')).getByRole('button', { name: 'Add record' });
+        fireEvent.click(chip);
+        expect(onAddRecord).toHaveBeenCalledTimes(1);
+        unmount();
+
+        renderWithProvider(<ListView schema={schema} />);
+        expect(screen.getByTestId('phone-list-toolbar')).toBeInTheDocument();
+        expect(screen.queryByTestId('add-record-button')).not.toBeInTheDocument();
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     it('should not render add record button when addRecord.enabled is false', () => {
@@ -1656,7 +1723,7 @@ describe('ListView', () => {
         addRecord: { enabled: false },
       };
 
-      renderWithProvider(<ListView schema={schema} />);
+      renderWithProvider(<ListView schema={schema} onAddRecord={vi.fn()} />);
       expect(screen.queryByTestId('add-record-button')).not.toBeInTheDocument();
     });
 
@@ -1668,7 +1735,7 @@ describe('ListView', () => {
         fields: ['name', 'email'],
       };
 
-      renderWithProvider(<ListView schema={schema} />);
+      renderWithProvider(<ListView schema={schema} onAddRecord={vi.fn()} />);
       expect(screen.queryByTestId('add-record-button')).not.toBeInTheDocument();
     });
 
@@ -1682,7 +1749,7 @@ describe('ListView', () => {
         userActions: { addRecordForm: false },
       };
 
-      renderWithProvider(<ListView schema={schema} />);
+      renderWithProvider(<ListView schema={schema} onAddRecord={vi.fn()} />);
       expect(screen.queryByTestId('add-record-button')).not.toBeInTheDocument();
     });
 
@@ -1695,7 +1762,7 @@ describe('ListView', () => {
         addRecord: { enabled: true, position: 'bottom' },
       };
 
-      renderWithProvider(<ListView schema={schema} />);
+      renderWithProvider(<ListView schema={schema} onAddRecord={vi.fn()} />);
       const btn = screen.getByTestId('add-record-button');
       expect(btn).toBeInTheDocument();
       // The bottom button is wrapped in a border-t div outside the toolbar
@@ -1711,7 +1778,7 @@ describe('ListView', () => {
         addRecord: { enabled: true, position: 'top' },
       };
 
-      renderWithProvider(<ListView schema={schema} />);
+      renderWithProvider(<ListView schema={schema} onAddRecord={vi.fn()} />);
       const btn = screen.getByTestId('add-record-button');
       expect(btn).toBeInTheDocument();
       // The top button is inside the toolbar border-b div

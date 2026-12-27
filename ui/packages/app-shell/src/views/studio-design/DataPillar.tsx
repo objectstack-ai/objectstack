@@ -52,6 +52,7 @@ import {
   useObjectDesignerTab,
   type ObjectDesignerView,
 } from './objectDesignerTabs.js';
+import { SyncRunsPanel } from '../sync-wizard/SyncRunsPanel.js';
 import { RECORDS_SCROLLBAR_VISIBLE, revealColumn } from './recordsGridChrome.js';
 import { StudioRefusalStrip } from './StudioRefusalStrip.js';
 import { pairIdOf } from './AutomationsFlowRail.js';
@@ -135,6 +136,7 @@ import {
   type StudioHeld,
   type StudioRefusal,
 } from './metadataError.js';
+import { refusedRules, refusedSaveOf, standingDraftVerdict, standingRefusal, type RefusedSave } from './refusedPublishVerdict.js';
 import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
 import { type Surface } from './navSurface.js';
 import { useSurfaceActionDeepLink } from './useSurfaceDeepLink.js';
@@ -191,6 +193,7 @@ import {
   BaseFieldDisplayPatchContext,
 } from './StudioCustomizeControls.js';
 import { SavedToCustomizationNote } from '../../preview/savedToCustomization.js';
+import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js';
 import {
   FieldDisplayTranslationContext,
   useFieldDisplayTranslationBuffer,
@@ -365,6 +368,10 @@ export function DataPillar({
   const extLoadedRef = React.useRef<string | null>(null);
   // objectstack#36726 — the pair the open extension buffer was read at (`null`: none was listed).
   const extReadAtRef = React.useRef<{ name: string; pair: string | null } | null>(null);
+  // objectstack#45312 — the extension that is live for the open buffer (as
+  // loaded, or as last saved; `null`: none): what a Save's field changes are
+  // judged against.
+  const extLiveRef = React.useRef<ObjectExtensionBody | null>(null);
   const extOpen = extendsBase && ext !== null && ext.for === current?.name ? ext : null;
   // Adding a field asks the ensure door for the pair once per base: its
   // answer names every write, ⛔ never a `<base>.custom` spelled here.
@@ -373,7 +380,10 @@ export function DataPillar({
   // objectstack#36505 (ADR-0146 D10) — an installed object's field layout is
   // arranged in its pair's extension: the 「字段布局」 tab is editable where
   // that extension is (not walled), and stays read-only where it is not.
-  const layoutWritable = extendsBase && extWritable;
+  // objectstack#44452 — of what a pair takes, the organization customization
+  // package takes the extension alone: no layout, action or translation.
+  const intoPair = extendsBase && customization.organization !== true;
+  const layoutWritable = intoPair && extWritable;
   const shownDraft = React.useMemo(
     () => (extOpen ? foldObjectExtension(objDraft, extOpen.body, extOpen.published) : objDraft),
     [objDraft, extOpen],
@@ -601,11 +611,28 @@ export function DataPillar({
     Record<string, { tab: CelPanelTab; item: string; count: number; stamp: string | null }>
   >({});
   const livePanel = isCelPanelTab(viewMode) && livePanelVerdicts.key === panelKey ? livePanelVerdicts.verdicts : null;
+  // objectstack#42818 — what the last refused Save's publish said of the body
+  // it judged (the object's, or an installed object's extension): its draft was
+  // taken back, so no draft read carries it. It shows at the rules it names and
+  // holds the next Save while they read as judged, whatever tab is open.
+  const [objRefused, setObjRefused] = React.useState<RefusedSave | null>(null);
+  const [extRefused, setExtRefused] = React.useState<RefusedSave | null>(null);
+  const extBody = pairRules ? (extOpen?.body ?? null) : null;
+  const { refusalStanding, refusedRuleFindings } = React.useMemo(() => {
+    const buffer = extBody ? extensionBodyForSave(extBody) : dropServedPicklistOptions(objDraft);
+    const standing = standingRefusal(extBody ? extRefused : objRefused, buffer);
+    return { refusalStanding: standing, refusedRuleFindings: refusedRules(standing, buffer) };
+  }, [extBody, extRefused, objRefused, objDraft]);
+  const refusedRulesKey = JSON.stringify([...refusedRuleFindings]);
   React.useEffect(() => {
     if (livePanel === null || !isCelPanelTab(viewMode)) return;
+    // A refusal's findings hold on their own, above: kept here too, they would
+    // outlive the edit of a field that ends them.
+    const refused = new Map(viewMode === 'rules' ? (JSON.parse(refusedRulesKey) as Array<[string, number]>) : []);
     setPanelCelVerdicts((prev) => {
       let next = prev;
-      for (const [item, count] of Object.entries(livePanel)) {
+      for (const [item, reported] of Object.entries(livePanel)) {
+        const count = Math.max(0, reported - (refused.get(item) ?? 0));
         const kept = { tab: viewMode, item, count, stamp: panelItemCelStamp(objDraft, viewMode, item) };
         const key = `${panelKey}:${item}`;
         const was = prev[key];
@@ -615,10 +642,12 @@ export function DataPillar({
       }
       return next;
     });
-  }, [livePanel, viewMode, panelKey, objDraft]);
+  }, [livePanel, viewMode, panelKey, objDraft, refusedRulesKey]);
   // The open object's panel items whose verdict holds, and their summed count.
   const celHeldPanelItems: Array<{ tab: CelPanelTab; item: string }> = [];
   let panelCelBlocking = 0;
+  // The part of that count a standing refusal does not account for.
+  let panelCelOwn = 0;
   const celPanelPrefix = `${current?.name ?? ''}:`;
   for (const [key, kept] of Object.entries(panelCelVerdicts)) {
     if (!key.startsWith(celPanelPrefix)) continue;
@@ -626,6 +655,7 @@ export function DataPillar({
     if (kept.count > 0 && kept.stamp !== null && kept.stamp === panelItemCelStamp(objDraft, kept.tab, kept.item)) {
       celHeldPanelItems.push({ tab: kept.tab, item: kept.item });
       panelCelBlocking += kept.count;
+      panelCelOwn += kept.count;
     }
   }
   if (livePanel !== null && isCelPanelTab(viewMode)) {
@@ -633,7 +663,13 @@ export function DataPillar({
       if (count <= 0) continue;
       celHeldPanelItems.push({ tab: viewMode, item });
       panelCelBlocking += count;
+      panelCelOwn += Math.max(0, count - (viewMode === 'rules' ? (refusedRuleFindings.get(item) ?? 0) : 0));
     }
+  }
+  for (const [item, count] of refusedRuleFindings) {
+    if (celHeldPanelItems.some((held) => held.tab === 'rules' && held.item === item)) continue;
+    celHeldPanelItems.push({ tab: 'rules', item });
+    panelCelBlocking += count;
   }
   // objectstack#27644 — the open object's served verdict (the draft read's
   // `_diagnostics`, else the layered read's) and the body it judged, for the
@@ -642,6 +678,17 @@ export function DataPillar({
   // Each load and each save's re-read replaces both; the later one wins.
   const [objVerdict, setObjVerdict] = React.useState<ServerDiagnostics | undefined>(undefined);
   const [objVerdictBody, setObjVerdictBody] = React.useState<unknown>(undefined);
+  // objectstack#44267 — and the buffer that load installed, to see what was
+  // edited since; the panel is handed the verdict with every rule at its position.
+  const [objVerdictLoaded, setObjVerdictLoaded] = React.useState<Record<string, unknown> | null>(null);
+  const draftStanding = React.useMemo(
+    () => standingDraftVerdict(objVerdict, objVerdictBody, objVerdictLoaded, objDraft),
+    [objVerdict, objVerdictBody, objVerdictLoaded, objDraft],
+  );
+  // objectstack#42818 — a refused Save's own findings come first: they judged
+  // what is on the page. objectstack#39471 — the object's served verdict is on
+  // its served rules, not the extension's, so an extension is handed none.
+  const rulesStanding = refusalStanding ?? (pairRules ? null : draftStanding);
   const objVerdictSeq = React.useRef(0);
   // Either source closes the door: a malformed field formula and a malformed
   // rule guard are both unsaveable, and neither excuses the other.
@@ -758,6 +805,8 @@ export function DataPillar({
       objVerdictSeq.current += 1;
       setObjVerdict(undefined);
       setObjVerdictBody(undefined);
+      setObjVerdictLoaded(null);
+      setObjRefused(null);
       setDirty(false);
     };
     // objectstack#36648 — a re-read on the pulse alone drops nothing until it
@@ -829,6 +878,7 @@ export function DataPillar({
         const draftVerdict = draftEnvelopeDiagnostics(draftRead.answer);
         setObjVerdict(editedItemDiagnostics({ hasDraft: !!draftBody, draftDiagnostics: draftVerdict, layered: lay }));
         setObjVerdictBody(draftBody && draftVerdict ? draftBody : lay.effective);
+        setObjVerdictLoaded(authored.body);
         setObjDraftFor(`object:${current.name}`);
         // objectstack#36904 — the header's label, icon and colour: the draft
         // when there is one (a draft-only object's own label, objectui#11843),
@@ -946,6 +996,8 @@ export function DataPillar({
         }
         if (refreshOnly) refreshInstalledRef.current = true;
         extReadAtRef.current = { name, pair };
+        extLiveRef.current = published;
+        setExtRefused(null);
         setExt({
           for: name,
           body: draft ?? published ?? { extend: name },
@@ -1211,16 +1263,19 @@ export function DataPillar({
           setHasDraft(false);
           recordObjRead('object', name, to, { ifNoneMatch: '*' });
         }
+        const failure = publishFailureOf('object', name, live.error);
+        setObjRefused(refusedSaveOf(failure, body));
         // The published row moved and the author kept editing: read as the draft conflict's "not saved".
         const refusal = isPublishConflictKeptEditing(live.error)
           ? objectSaveRefusal(live.error, body, locale)
-          : publishRefusal(publishFailureOf('object', name, live.error), 'object', body, locale);
+          : publishRefusal(failure, 'object', body, locale);
         setError(refusal);
         return { kind: 'refused', reason: refusal.message };
       }
       // Live: no draft is left, so the next save asserts none. The pulse the
       // publish sent re-reads the object once this save has settled.
       setHasDraft(false);
+      setObjRefused(null);
       recordObjRead('object', name, to, { ifNoneMatch: '*' });
       if (JSON.stringify(objDraftRef.current) === JSON.stringify(draft)) setDirty(false);
       return { kind: 'saved' };
@@ -1306,6 +1361,19 @@ export function DataPillar({
   const doSaveExt = React.useCallback(async (): Promise<StudioSaveResult> => {
     if (!extOpen || !customization) return { kind: 'declined' };
     const { for: name, body } = extOpen;
+    // objectstack#45312 — a live field of the extension removed or retyped is
+    // asked about before anything is sent, as the object's Save asks. Judged on
+    // the live extension, not on a pending draft: this Save makes a draft that
+    // dropped a live field live too. A base field is never here to lose: the
+    // extension only patches how it is shown.
+    const liveExt = extLiveRef.current;
+    const changes = irreversibleFieldChanges(liveExt, body, new Set(extensionFieldNames(liveExt)), locale);
+    if (
+      changes.length > 0 &&
+      !window.confirm(tFormat('engine.studio.save.confirmIrreversible', locale, { changes: changes.join('\n') }))
+    ) {
+      return { kind: 'declined' };
+    }
     setSaving('draft');
     setError(null);
     const hadDraft = extHasDraft;
@@ -1323,6 +1391,10 @@ export function DataPillar({
         mode: 'draft',
         packageId: pair,
         surface: 'studio',
+        // The save door refuses a lost live field unless `force` says the author
+        // agreed (objectstack#45355). They did, above. ⛔ Never sent unasked: a
+        // loss this page did not see (its copy is stale) is the door's to refuse.
+        ...(changes.length > 0 ? { force: true } : {}),
       });
       if (outcome === 'reloaded') return { kind: 'declined' };
       setExtHasDraft(true);
@@ -1342,19 +1414,19 @@ export function DataPillar({
           setExtHasDraft(false);
           recordExtRead(OBJECT_EXTENSION_TYPE, name, pair, { ifNoneMatch: '*' });
         }
+        const failure = publishFailureOf(OBJECT_EXTENSION_TYPE, name, live.error);
+        const sent = extensionBodyForSave(body);
+        setExtRefused(refusedSaveOf(failure, sent));
         // The published row moved and the author kept editing: read as the draft conflict's "not saved".
         const refusal = isPublishConflictKeptEditing(live.error)
           ? plainRefusal(live.error)
-          : publishRefusal(
-              publishFailureOf(OBJECT_EXTENSION_TYPE, name, live.error),
-              OBJECT_EXTENSION_TYPE,
-              extensionBodyForSave(body),
-              locale,
-            );
+          : publishRefusal(failure, OBJECT_EXTENSION_TYPE, sent, locale);
         setError(refusal);
         return { kind: 'refused', reason: refusal.message };
       }
+      extLiveRef.current = body;
       setExtHasDraft(false);
+      setExtRefused(null);
       recordExtRead(OBJECT_EXTENSION_TYPE, name, pair, { ifNoneMatch: '*' });
       if (JSON.stringify(extBodyRef.current) === JSON.stringify(body)) setExtDirty(false);
       return { kind: 'saved' };
@@ -1458,6 +1530,15 @@ export function DataPillar({
   }, [dirty, celHeldField, celHeldLabel, celHeldPanelTab, celHeldPanelItem, celHeldPanelLabel, locale]);
   // Only the open object's own buffer is held (objectui#11272).
   const objHeld = objLoaded ? (objIncomplete ?? objCelHeld) : null;
+  // objectstack#42818 — one fault, one strip: a rule held by nothing but the
+  // refusal is already named by the refusal's own strip.
+  const heldByShownRefusal =
+    objHeld !== null &&
+    objHeld === objCelHeld &&
+    celHeldField === null &&
+    panelCelOwn === 0 &&
+    error?.target?.kind === 'rule' &&
+    error.target.id === objHeld.target.id;
   // objectui#12725 — the copilot's mark on the selected field: its key path is
   // `["fields", NAME]` in the object body, and only a `copilot` write answers —
   // or, objectstack#27176, an `mcp` one: an agent through the MCP build door.
@@ -1577,13 +1658,24 @@ export function DataPillar({
         }
       : null,
   );
+  // objectstack#42818 — a refused rule of the extension is named, as the object's own is.
+  const extRefusedRule = pairRules ? ([...refusedRuleFindings.keys()][0] ?? null) : null;
+  const extRefusedRuleLabel =
+    pairRules && extRefusedRule !== null ? panelItemOf(pairRules.draft, 'rules', extRefusedRule)?.label : undefined;
   useStudioSaveEntry(
     current && extOpen !== null && extWritable
       ? {
           label: current.label || current.name,
           order: 1,
           dirty: extDirty,
-          held: saveBlocking > 0 ? tFormat('engine.studio.held.inspectorInvalid', locale, { item: current.label || current.name }) : null,
+          held:
+            extRefusedRule !== null
+              ? tFormat('engine.studio.held.celInvalidRule', locale, {
+                  rule: (typeof extRefusedRuleLabel === 'string' && extRefusedRuleLabel.trim()) || extRefusedRule,
+                })
+              : saveBlocking > 0
+                ? tFormat('engine.studio.held.inspectorInvalid', locale, { item: current.label || current.name })
+                : null,
           save: () => doSaveExt(),
           cancel: reloadExt,
         }
@@ -1593,7 +1685,7 @@ export function DataPillar({
   // language, staged as that language's translation in the pair and written
   // by the same Save, after the extension.
   const fieldTranslations = useFieldDisplayTranslationBuffer({
-    active: !!current && extendsBase && extWritable,
+    active: !!current && intoPair && extWritable,
     label: current ? current.label || current.name : '',
     order: 2,
     pairFor: () => (customization ? extPairFor(customization) : Promise.reject(new Error('no customization pair'))),
@@ -1612,7 +1704,7 @@ export function DataPillar({
   // objectstack#30088 — a base object's new actions are items of the pair;
   // objectstack#36511 — read and buffered here, as the hooks are.
   const pairDoor: PairActionsDoor | null =
-    extendsBase && customization
+    intoPair && customization
       ? {
           pairId: railPairId,
           ensure: customization.ensure,
@@ -1820,7 +1912,8 @@ export function DataPillar({
   // the five power panels are flat tabs beside them when the content column
   // has room, and fold into "More" when it does not, Hooks and API first
   // (the rule lives in `dataTabsFold.ts`).
-  const dataTabs = OBJECT_DESIGNER_VIEWS.map((v) => ({ key: v.view, label: t(v.label, locale) }));
+  const dataTabs = OBJECT_DESIGNER_VIEWS.filter((v) => v.view !== 'sync' || (objDraft as { managedBy?: unknown } | null)?.managedBy === 'synced')
+    .map((v) => ({ key: v.view, label: t(v.label, locale) }));
   const advancedDataTabs = dataTabs.filter((tab) => !OBJECT_DESIGNER_ALWAYS_FLAT.includes(tab.key));
   const foldFirstTabs = advancedDataTabs.filter((tab) => OBJECT_DESIGNER_FOLD_FIRST.includes(tab.key));
   // objectui#12450 — the Records grid draws flush with the content column.
@@ -2000,7 +2093,7 @@ export function DataPillar({
           </AlertDialogHeader>
           <ul className="max-h-64 space-y-1 overflow-auto text-sm">
             {destructive?.findings.map((f, i) => (
-              <li key={i} className="border-l-2 border-amber-500 pl-2">
+              <li key={i} className="border-s-2 border-amber-500 ps-2">
                 {f.message}
               </li>
             ))}
@@ -2016,7 +2109,7 @@ export function DataPillar({
                 if (!destructive) return;
                 setDestructive(null);
                 const label = current?.label || destructive.name;
-                void doSave(destructive).then((result) => {
+                void withAdvisoriesHeldPerItem(() => doSave(destructive)).then((result) => {
                   if (result.kind === 'saved') toast.success(tFormat('engine.studio.save.done', locale, { items: label }));
                 });
               }}
@@ -2057,7 +2150,7 @@ export function DataPillar({
             note={
               customization !== null && extOpen !== null && (extOpen.published.size > 0 || extHasDraft || extDirty) ? (
                 <SavedToCustomizationNote
-                  baseLabel={customization.baseLabel}
+                  baseLabel={customization.organization === true ? null : customization.baseLabel}
                   pairId={customization.pairId ?? pairIdOf(customization.base)}
                   testId="data-object-saved-to"
                 />
@@ -2164,7 +2257,7 @@ export function DataPillar({
                   className={cn('mb-2 px-3 py-1.5 text-[11px]', bodyFlush && 'mx-6 mt-3')}
                 />
               )}
-              {objHeld && (
+              {objHeld && !heldByShownRefusal && (
                 <StudioHeldNotice
                   held={objHeld}
                   locale={locale}
@@ -2209,7 +2302,7 @@ export function DataPillar({
                       {t('engine.studio.aiDraft.notice', locale)}
                     </span>
                   )}
-                  <span className="ml-auto inline-flex items-center gap-3">
+                  <span className="ms-auto inline-flex items-center gap-3">
                     {!readOnly && (
                       <button
                         type="button"
@@ -2264,10 +2357,8 @@ export function DataPillar({
                   <span className="font-mono text-xs">{current.name}</span>
                 </div>
               ) : viewMode === 'rules' ? (
-                // objectstack#39471 — the object's served verdict indexes its
-                // served rules, not the extension's, so none is handed down there.
-                <DraftVerdictContext.Provider value={pairRules ? undefined : objVerdict}>
-                  <DraftVerdictBodyContext.Provider value={pairRules ? undefined : objVerdictBody}>
+                <DraftVerdictContext.Provider value={rulesStanding?.verdict}>
+                  <DraftVerdictBodyContext.Provider value={rulesStanding?.judged}>
                     <ObjectValidationsPanel
                       draft={pairRules ? pairRules.draft : objDraft}
                       onPatch={pairRules ? pairRules.onPatch : onPatch}
@@ -2279,6 +2370,8 @@ export function DataPillar({
                     />
                   </DraftVerdictBodyContext.Provider>
                 </DraftVerdictContext.Provider>
+              ) : viewMode === 'sync' ? (
+                <SyncRunsPanel objectName={current.name} locale={locale} />
               ) : viewMode === 'settings' ? (
                 <ObjectSettingsPanel
                   name={current.name}
@@ -2385,7 +2478,7 @@ export function DataPillar({
                     returnFocusTo={() => gridAddFieldButton.current}
                     extensionField={extendsBase}
                   >
-                    <span aria-hidden="true" className="pointer-events-none absolute right-4 top-2 h-0 w-0" />
+                    <span aria-hidden="true" className="pointer-events-none absolute end-4 top-2 h-0 w-0" />
                   </AddFieldPopover>
                 )}
                 <GridFieldAuthoringProvider
@@ -2625,7 +2718,7 @@ export function DataPillar({
         {current && fieldSel && objLoaded && hostFieldRail(
           <StudioInspector
             testId="data-field-inspector"
-            className={inSlot ? 'w-full flex-1 border-l-0' : undefined}
+            className={inSlot ? 'w-full flex-1 border-s-0' : undefined}
             eyebrow={t(fieldSel.kind === 'group' ? 'engine.studio.data.groupProps' : 'engine.studio.data.fieldProps', locale)}
             eyebrowId={fieldRailTitleId}
             title={fieldRailHosted || groupRail ? fieldRailTitle : undefined}
@@ -2636,7 +2729,7 @@ export function DataPillar({
             actions={
               fieldAgentMark || fieldRailHosted ? (
                 <>
-                  {fieldAgentMark && <DraftChip locale={locale} className="mr-1" />}
+                  {fieldAgentMark && <DraftChip locale={locale} className="me-1" />}
                   {fieldRailHosted && (
                     <span ref={setFieldHeaderSlot} data-testid="data-field-header-actions" className="flex shrink-0 items-center" />
                   )}

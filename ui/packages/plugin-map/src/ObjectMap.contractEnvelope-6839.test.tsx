@@ -145,7 +145,7 @@ async function markersThrough(envelope: Envelope): Promise<number> {
   // bug — the refusal case below still PASSED (objectui#8709 leg B). It does
   // not survive this line.
   expect(
-    screen.getByText('Loading map...'),
+    screen.getByText('Loading map…'),
     'the loading panel must be on screen BEFORE the absence wait — an absence nothing entered is satisfied by never having started',
   ).toBeInTheDocument();
   await waitFor(() => expect(find).toHaveBeenCalled());
@@ -156,7 +156,7 @@ async function markersThrough(envelope: Envelope): Promise<number> {
   // The loading panel clears on EVERY arm, refused or not — a settle signal
   // rather than a rows signal, which is exactly what makes it usable as the
   // one wait shared by the live cases and the refusal case.
-  await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
   const atPanelClear = screen.queryAllByTestId('map-marker').length;
   // ② The unstated precondition the line above STANDS ON, now pinned:
   // `setData(capped.rows)` and `setLoading(false)` reach the DOM in ONE commit.
@@ -173,7 +173,7 @@ async function markersThrough(envelope: Envelope): Promise<number> {
   // A dependency landing mid-window (`objectSchema`, `perms`) re-runs the fetch
   // effect and re-raises the panel, so re-settle before re-reading: the claim is
   // about the SETTLED count, not about a moment inside a refetch.
-  await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
   const settled = screen.queryAllByTestId('map-marker').length;
   expect(
     settled,

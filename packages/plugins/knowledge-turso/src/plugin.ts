@@ -8,7 +8,11 @@ import type { Client } from '@libsql/client';
 import type { Plugin, PluginContext } from '@objectstack/core';
 import type { IEmbedder, IKnowledgeService } from '@objectstack/spec/contracts';
 import { EMBEDDER_SERVICE, KNOWLEDGE_SERVICE } from '@objectstack/spec/contracts';
-import { contributeKnowledgeTursoSettings } from './settings-contribution.js';
+import {
+  CREDENTIAL_BELONGS_IN_TOKEN_FIELD,
+  contributeKnowledgeTursoSettings,
+  isAddressOnly,
+} from './settings-contribution.js';
 import { TursoKnowledgeAdapter } from './turso-adapter.js';
 
 /** The store's file name when no `url` is given, beside the platform's own database. */
@@ -341,6 +345,9 @@ interface StoreSettingsReader {
   get(namespace: string, key: string): Promise<{ value?: unknown; source?: string } | undefined>;
 }
 
+/** The environment variable that overrides the `knowledge.turso_url` setting. */
+const TURSO_URL_ENV = 'OS_KNOWLEDGE_TURSO_URL';
+
 /** The settings service's code for a namespace or key nothing declares: nothing is saved there. */
 const UNDECLARED_SETTING = new Set(['SETTINGS_UNKNOWN_NAMESPACE', 'SETTINGS_UNKNOWN_KEY']);
 
@@ -349,10 +356,13 @@ const UNDECLARED_SETTING = new Set(['SETTINGS_UNKNOWN_NAMESPACE', 'SETTINGS_UNKN
  * saved (any layer but the manifest's default, an `OS_*` override included).
  * Nothing saved, no settings service, or no `knowledge` namespace: `{}`. A
  * read that fails otherwise is a reason: a store must not open a file other
- * than the one an operator may have named.
+ * than the one an operator may have named. So is an override the settings
+ * service holds out of force because it is not an address alone: the read
+ * then answers the next layer, which is not the database the operator named.
  */
 async function readStoreSettings(
   ctx: PluginContext,
+  env: Record<string, string | undefined>,
 ): Promise<{ url?: string; authToken?: string } | { reason: string }> {
   let settings: StoreSettingsReader | undefined;
   try {
@@ -361,6 +371,7 @@ async function readStoreSettings(
     return {};
   }
   if (typeof settings?.get !== 'function') return {};
+  let overrideOutOfForce = false;
   const saved = async (key: string): Promise<string | undefined> => {
     let resolved: { value?: unknown; source?: string } | undefined;
     try {
@@ -370,12 +381,18 @@ async function readStoreSettings(
       if (typeof code === 'string' && UNDECLARED_SETTING.has(code)) return undefined;
       throw err;
     }
+    if (key === 'turso_url' && resolved?.source !== 'env' && !isAddressOnly(env[TURSO_URL_ENV] ?? '')) {
+      overrideOutOfForce = true;
+    }
     if (!resolved || (resolved.source ?? 'default') === 'default') return undefined;
     const { value } = resolved;
     return typeof value === 'string' && value.trim() !== '' ? value : undefined;
   };
   try {
     const url = await saved('turso_url');
+    if (overrideOutOfForce) {
+      return { reason: `${TURSO_URL_ENV} is not in force. ${CREDENTIAL_BELONGS_IN_TOKEN_FIELD}` };
+    }
     const authToken = url === undefined ? undefined : await saved('turso_auth_token');
     return { ...(url === undefined ? {} : { url }), ...(authToken === undefined ? {} : { authToken }) };
   } catch (err) {
@@ -493,10 +510,18 @@ export class KnowledgeTursoPlugin implements Plugin {
   private async openFromSettings(ctx: PluginContext): Promise<void> {
     const svc = this.knowledgeService(ctx);
     if (!svc) return; // start() said so
-    const saved = await readStoreSettings(ctx);
+    const saved = await readStoreSettings(ctx, this.opts.env ?? process.env);
     if ('reason' in saved) {
       await this.open(ctx, svc, { reason: saved.reason }, undefined);
     } else if (saved.url !== undefined) {
+      // A row saved before the field took an address alone still opens, so an
+      // upgrade takes no store away; the operator is told to save it again.
+      if (!isAddressOnly(saved.url)) {
+        ctx.logger.warn?.(
+          'KnowledgeTursoPlugin: the saved knowledge setting `turso_url` is not an address alone. ' +
+            `${CREDENTIAL_BELONGS_IN_TOKEN_FIELD} Save both fields again and restart; until then the row is kept as it was saved.`,
+        );
+      }
       await this.open(ctx, svc, resolveSettingsStoreUrl(saved.url, this.opts), saved.authToken);
     } else {
       await this.open(ctx, svc, resolveStoreUrl(this.opts), this.opts.authToken);

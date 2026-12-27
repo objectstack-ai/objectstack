@@ -53,6 +53,7 @@ import { History, Loader2 } from 'lucide-react';
 import { useDisplayLocale, useSafeTranslate } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource } from '@object-ui/types';
+import { formatDateTime, toDisplayDate } from '@object-ui/core';
 import { resolveFieldHistory } from '@objectstack/spec/browser-safe';
 import { FieldChangeItem } from './FieldChangeItem';
 import { useFieldChangeWording } from './fieldChangeText';
@@ -67,6 +68,7 @@ import {
   type ActivityFieldChange,
   type SysActivityRow,
 } from './renderers/recordActivityFeed';
+import { CONNECTED_APP_ACTOR_FALLBACK, CONNECTED_APP_FALLBACK } from './renderers/connectedAppActor';
 import { NON_EDITABLE_SYSTEM_FIELDS } from './systemFields';
 import { useDetailTranslation } from './useDetailTranslation';
 
@@ -150,6 +152,9 @@ export function useFieldHistory({ dataSource, objectName, recordId, field }: Use
   // language, by the templates `record:activity` fills (objectstack#41776).
   const agentActorTemplate = tt('detail.agentActor', AGENT_ACTOR_FALLBACK);
   const agentRunTemplate = tt('detail.agentRun', AGENT_RUN_FALLBACK);
+  // A connected application's write names the application (objectstack#42850).
+  const connectedAppActorTemplate = tt('detail.connectedAppActor', CONNECTED_APP_ACTOR_FALLBACK);
+  const connectedAppLabel = tt('detail.connectedApp', CONNECTED_APP_FALLBACK);
 
   const [wanted, setWanted] = React.useState(FIELD_HISTORY_PAGE_SIZE);
   const [entries, setEntries] = React.useState<FieldHistoryEntry[]>([]);
@@ -208,6 +213,8 @@ export function useFieldHistory({ dataSource, objectName, recordId, field }: Use
           const actor = activityActorLine(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, {
             actor: agentActorTemplate,
             run: agentRunTemplate,
+            app: connectedAppActorTemplate,
+            unnamedApp: connectedAppLabel,
           });
           const at = activityTimestamp(row);
           if (row.type === 'created') {
@@ -241,7 +248,7 @@ export function useFieldHistory({ dataSource, objectName, recordId, field }: Use
     return () => {
       cancelled = true;
     };
-  }, [needsRead, dataSource, objectName, id, field, scanned, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplate, agentRunTemplate]);
+  }, [needsRead, dataSource, objectName, id, field, scanned, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplate, agentRunTemplate, connectedAppActorTemplate, connectedAppLabel]);
 
   // One more page to show, and a fresh budget of batches to find it with.
   const loadMore = React.useCallback(() => {
@@ -313,14 +320,10 @@ export function fieldHistoryOffered(
   return true;
 }
 
+/** When, in the face a `datetime` cell of the same record draws: the display zone, the declared locale. */
 function formatWhen(at: string, locale: string): string {
-  const date = new Date(at);
-  if (Number.isNaN(date.getTime())) return at;
-  try {
-    return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
-  } catch {
-    return date.toISOString();
-  }
+  const date = toDisplayDate(at);
+  return Number.isNaN(date.getTime()) ? at : formatDateTime(date, { locale, style: 'compact' });
 }
 
 export interface FieldHistoryCardProps {

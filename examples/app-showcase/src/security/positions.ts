@@ -89,6 +89,18 @@ export const ClientLiaisonPosition = definePosition({
 });
 
 /**
+ * People administrator: keeps the employee number that this app adds to Users
+ * editable once the lock on it is accepted. Give it to the administrators who
+ * maintain that number.
+ */
+export const PeopleAdminPosition = definePosition({
+  name: 'showcase_people_admin',
+  label: 'People Administrator',
+  description: 'Keeps employee numbers up to date.',
+  permissionSets: ['showcase_people_admin'],
+});
+
+/**
  * External client audience — a position for external client principals.
  * External principals reach explicitly shared rows only (the ADR-0095
  * `EXTERNAL` rung, never an org-wide default); this position is how the admin
@@ -133,6 +145,7 @@ export const allPositions = [
   OpsPosition,
   FieldOpsDelegatePosition,
   ClientLiaisonPosition,
+  PeopleAdminPosition,
   ClientPortalUserPosition,
   FinancePosition,
   LegalPosition,

@@ -16,6 +16,10 @@
  * failure reads as before, and that a host fetch answering a Response-like
  * without a `body` still fails the same way.
  *
+ * An answer that declares JSON is read instead, for the sentence the producer
+ * marked for the person (`userMessage`), which rides on the rejection
+ * (objectstack#44049).
+ *
  * Each case uses its own URL: `readElementApi` shares a pending request per URL
  * for the life of the module.
  */
@@ -62,6 +66,30 @@ describe('readElementApi releases a refused body (objectstack#40113)', () => {
     const doFetch: ApiFetch = async () => ({ ok: false, status: 404 }) as unknown as Response;
 
     await expect(readElementApi(url, doFetch)).rejects.toThrow(`GET ${url} answered 404.`);
+  });
+
+  const json = (body: unknown, type = 'application/json') =>
+    new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: 422, headers: { 'Content-Type': type } });
+  const rejection = async (response: Response) => {
+    const url = freshUrl();
+    const error = await readElementApi(url, async () => response).then(() => null, (e: unknown) => e as Error);
+    expect(error?.message).toBe(`GET ${url} answered 422.`);
+    return error;
+  };
+
+  it('carries a refused JSON answer\'s `userMessage`, from the error envelope or a flat body (objectstack#44049)', async () => {
+    const enveloped = json({ success: false, error: { code: 'X', message: 'diag', userMessage: 'Install it first.' } });
+    expect(await rejection(enveloped)).toHaveProperty('userMessage', 'Install it first.');
+    // Read to its end, so the connection is free.
+    expect(enveloped.bodyUsed).toBe(true);
+    expect(await rejection(json({ code: 'X', message: 'diag', userMessage: 'Flat.' }, 'application/problem+json; charset=utf-8')))
+      .toHaveProperty('userMessage', 'Flat.');
+  });
+
+  it('CONTROL: an unmarked, blank or unreadable JSON refusal carries none', async () => {
+    for (const body of [{ error: { message: 'diag' } }, { error: { userMessage: '  ' } }, { error: 'boom' }, null, '{not json']) {
+      expect(await rejection(json(body))).not.toHaveProperty('userMessage');
+    }
   });
 
   it('still reads a 2xx body as JSON', async () => {

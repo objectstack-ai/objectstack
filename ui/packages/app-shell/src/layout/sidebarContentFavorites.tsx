@@ -369,7 +369,7 @@ export function AllFavoritesEntry({
         : t('sidebar.favoritesUnowned', { defaultValue: 'Other' });
 
   const header = (titleNode: React.ReactNode) => (
-    <div className={cn('flex items-baseline gap-2 border-b px-3 py-2', isMobile && 'pr-12')}>
+    <div className={cn('flex items-baseline gap-2 border-b px-3 py-2', isMobile && 'pe-12')}>
       {titleNode}
       <span
         data-testid="all-favorites-count"
@@ -471,7 +471,7 @@ function AllFavoritesRow({
       </span>
     </>
   );
-  const rowClass = 'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm';
+  const rowClass = 'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm';
   return (
     <li
       data-testid="all-favorites-row"

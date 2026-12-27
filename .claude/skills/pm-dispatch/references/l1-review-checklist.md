@@ -40,7 +40,7 @@
 - 每个被触及的包,`private: false` 即已发布 ⇒ 读 `package.json` 核 changeset 在不在。
 - ⛔ 判据不是改动大小,也不是用户可见的感觉判断;⛔ 缺了不入队。
 - 一次性 codegen/codemod/迁移脚本,产物即本 PR 自身 diff ⇒ ⛔ 不入仓,head diff 含它即判 REWORK。
-- 它住 PR 分支历史或附件,审核人亲跑;证明读数(逐字节相同、导出相等)写进 PR 正文。
+- 它住 PR 分支历史或附件,审核人亲跑;证明读数写进 PR 正文。
 - 不在此列:合并后还会再跑的工具,如门禁、regen 步骤、客户照迁移指南跑的 codemod。
 - 移动/拆分重构净增远超纯移动:逐文件点清多出各块用途,记进 ACCEPT 评论;点不清判 REWORK。
 - 非测试源文件已超 2,000 行又净增 >300 行:ACCEPT 点名为何进不了新模块,无理由 ⇒ REWORK。
@@ -54,9 +54,9 @@
 - 对 barrel 已转发符号的形状恒无效:`export *` 与 `export type { X } from` 都不复述形状。
 - 判据是同块点名声明该符号的模块那份移动了的产物,或具名探针;缺则记 INCONCLUSIVE。
 - 报告证据里有 git 本可回答的 API 读吗:`list_issues`/`search_issues` 一类,或重跑去重读数。
-- ⛔ 不因此判 REWORK,ACCEPT 照给,但把这条记进 ACCEPT 评论。
+- ⛔ 不因此判 REWORK,但把这条记进 ACCEPT 评论。
 - 翻 ready、挂 auto-merge 或入队前,亲核 Lint & Repo Gates 与 TypeScript Type Check 皆 `success`。
-- 两 job 只是 required 地板,入队另要求全 check 绿(第三种情形见 SKILL.md);跑法见 `true-green.md`。
+- 两 job 只是 required 地板,入队另要求全 check 绿(draft 缺 `Test Core`/`Test UI`,ready 才跑;第三种情形见 SKILL.md);跑法见 `true-green.md`。
 - 收敛期转红走补丁轮续派原 dev,⛔ 不作 REWORK 的理由;重量级卡可在派发令写本单等 CI。
 - 门禁读数钉当前 head:run `head_sha` 或 dev 所抄短 sha 不符 `head.sha`、或没抄 ⇒ 双向不入账。
 - ⛔ 非当前 head 上的 `cancelled` 零动作、永不重跑:新推送自带全套 run。

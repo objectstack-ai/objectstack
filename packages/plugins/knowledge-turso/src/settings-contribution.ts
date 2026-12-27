@@ -48,6 +48,32 @@ export const KNOWLEDGE_SETTINGS_NAMESPACE = 'knowledge';
 export const KNOWLEDGE_TURSO_TEST_ACTION = 'test';
 
 /**
+ * What `turso_url` holds: an address, never a credential, which has a field of
+ * its own (`turso_auth_token`, held as a secret). So a value has no userinfo
+ * before its host, no fragment, and no query parameter but the two that name
+ * none and that libSQL reads: `tls` (`0`, `1`) and `cache` (`shared`,
+ * `private`). libSQL itself refuses a fragment and every other parameter but
+ * `authToken`, so nothing else that opens a store is refused.
+ *
+ * Declared as the field's `pattern`, so the settings service judges it at its
+ * two doors, a save and an `OS_*` override, and never a row already stored.
+ */
+const TURSO_URL_PATTERN =
+  '^(?!\\s*[A-Za-z][A-Za-z0-9+.\\-]*://[^/?#]*@)[^?#]*' +
+  '(?:\\?(?:(?:tls=[01]|cache=(?:shared|private))(?:&(?:tls=[01]|cache=(?:shared|private)))*)?)?\\s*$';
+
+const TURSO_URL = new RegExp(TURSO_URL_PATTERN);
+
+/** Whether `url` is an address alone ({@link TURSO_URL_PATTERN}): it carries no credential. */
+export function isAddressOnly(url: string): boolean {
+  return TURSO_URL.test(url);
+}
+
+/** What to do about a `turso_url` that is not: said by the field, the check and the store alike. */
+export const CREDENTIAL_BELONGS_IN_TOKEN_FIELD =
+  'The URL holds the address alone: a token goes in the Auth token field (turso_auth_token), never in the URL.';
+
+/**
  * The Turso group, its two fields and the "Test connection" action that
  * checks them, ahead of the page's other groups.
  */
@@ -61,7 +87,10 @@ export const knowledgeTursoSettingsSpecifiers: SettingsManifest['specifiers'] = 
       'by default a file of its own. Works against managed Turso (libsql://…), local file (file:./knowledge.db), ' +
       'or in-memory (:memory:). Leave blank to use knowledge.db in the data directory.' },
   { type: 'text', key: 'turso_url', label: 'Connection URL', required: false,
-    description: 'Examples: libsql://your-tenant.turso.io · file:./.objectstack/data/knowledge.db · :memory:' },
+    pattern: TURSO_URL_PATTERN,
+    description:
+      'Examples: libsql://your-tenant.turso.io · file:./.objectstack/data/knowledge.db · :memory:. ' +
+      CREDENTIAL_BELONGS_IN_TOKEN_FIELD },
   { type: 'password', key: 'turso_auth_token', label: 'Auth token',
     required: false, encrypted: true,
     description: 'Only required for managed Turso URLs. Leave blank for local file / :memory:.' },
@@ -125,77 +154,77 @@ export const knowledgeTursoSettingsTranslations: Readonly<Record<string, TursoGr
   en: copy(
     { title: 'Turso / libSQL',
       description: 'Used only when the platform database is not PostgreSQL. Works against managed Turso, local file, or in-memory. Leave blank to use knowledge.db in the data directory.' },
-    { label: 'Connection URL', help: `Examples: ${URL_EXAMPLES}` },
+    { label: 'Connection URL', help: `Examples: ${URL_EXAMPLES}. A token goes in the Auth token field, never in the URL.` },
     { label: 'Auth token', help: 'Only required for managed Turso URLs.' },
     { label: 'Test connection' },
   ),
   'zh-CN': copy(
     { title: 'Turso / libSQL',
       description: '仅在平台数据库不是 PostgreSQL 时使用。支持托管 Turso、本地文件、内存三种模式。留空则使用数据目录中的 knowledge.db。' },
-    { label: '连接 URL', help: `示例:${URL_EXAMPLES}` },
+    { label: '连接 URL', help: `示例:${URL_EXAMPLES}。令牌请填写在 Auth Token 字段中，不要写在 URL 里。` },
     { label: 'Auth Token', help: '仅托管 Turso URL 需要。' },
     { label: '测试连接' },
   ),
   'ja-JP': copy(
     { title: 'Turso / libSQL',
       description: 'プラットフォームのデータベースが PostgreSQL でない場合にのみ使用されます。マネージド Turso、ローカルファイル、インメモリのいずれでも動作します。空欄の場合は、データディレクトリ内の knowledge.db を使用します。' },
-    { label: '接続 URL', help: `例: ${URL_EXAMPLES}` },
+    { label: '接続 URL', help: `例: ${URL_EXAMPLES}。トークンは URL に含めず、「認証トークン」欄に入力してください。` },
     { label: '認証トークン', help: 'マネージド Turso URL の場合のみ必要です。' },
     { label: '接続テスト' },
   ),
   'es-ES': copy(
     { title: 'Turso / libSQL',
       description: 'Solo se usa cuando la base de datos de la plataforma no es PostgreSQL. Funciona con Turso gestionado, archivo local o en memoria. Déjelo en blanco para usar knowledge.db en el directorio de datos.' },
-    { label: 'URL de conexión', help: `Ejemplos: ${URL_EXAMPLES}` },
+    { label: 'URL de conexión', help: `Ejemplos: ${URL_EXAMPLES}. El token va en el campo Token de autenticación, nunca en la URL.` },
     { label: 'Token de autenticación', help: 'Solo se requiere para URLs de Turso gestionado.' },
     { label: 'Probar conexión' },
   ),
   'zh-Hant': copy(
     { title: 'Turso / libSQL',
       description: '僅在平台資料庫不是 PostgreSQL 時使用。可搭配託管 Turso、本機檔案或記憶體使用。留空則使用資料目錄中的 knowledge.db。' },
-    { label: '連線 URL', help: `範例：${URL_EXAMPLES}` },
+    { label: '連線 URL', help: `範例：${URL_EXAMPLES}。權杖請填在「驗證權杖」欄位，不要寫在 URL 中。` },
     { label: '驗證權杖', help: '僅託管 Turso URL 需要。' },
     { label: '測試連線' },
   ),
   ar: copy(
     { title: 'Turso / libSQL',
       description: 'يُستخدم فقط عندما لا تكون قاعدة بيانات المنصة PostgreSQL. يعمل مع Turso المُدار أو ملف محلي أو في الذاكرة. اتركه فارغًا لاستخدام knowledge.db في دليل البيانات.' },
-    { label: 'عنوان URL للاتصال', help: `أمثلة: ${URL_EXAMPLES}` },
+    { label: 'عنوان URL للاتصال', help: `أمثلة: ${URL_EXAMPLES}. يوضع الرمز في حقل رمز المصادقة، وليس في عنوان URL أبدًا.` },
     { label: 'رمز المصادقة', help: 'مطلوب فقط لعناوين Turso المُدارة.' },
     { label: 'اختبار الاتصال' },
   ),
   fr: copy(
     { title: 'Turso / libSQL',
       description: 'Utilisé uniquement lorsque la base de données de la plateforme n’est pas PostgreSQL. Fonctionne avec Turso géré, un fichier local ou en mémoire. Laissez vide pour utiliser knowledge.db dans le répertoire de données.' },
-    { label: 'URL de connexion', help: `Exemples : ${URL_EXAMPLES}` },
+    { label: 'URL de connexion', help: `Exemples : ${URL_EXAMPLES}. Le jeton se saisit dans le champ Jeton d’authentification, jamais dans l’URL.` },
     { label: 'Jeton d’authentification', help: 'Nécessaire uniquement pour les URL Turso gérées.' },
     { label: 'Tester la connexion' },
   ),
   'pt-BR': copy(
     { title: 'Turso / libSQL',
       description: 'Usado apenas quando o banco de dados da plataforma não é PostgreSQL. Funciona com Turso gerenciado, arquivo local ou em memória. Deixe em branco para usar knowledge.db no diretório de dados.' },
-    { label: 'URL de conexão', help: `Exemplos: ${URL_EXAMPLES}` },
+    { label: 'URL de conexão', help: `Exemplos: ${URL_EXAMPLES}. O token vai no campo Token de autenticação, nunca na URL.` },
     { label: 'Token de autenticação', help: 'Necessário apenas para URLs do Turso gerenciado.' },
     { label: 'Testar conexão' },
   ),
   ru: copy(
     { title: 'Turso / libSQL',
       description: 'Используется, только если база данных платформы — не PostgreSQL. Работает с управляемым Turso, локальным файлом или в памяти. Оставьте пустым, чтобы использовать knowledge.db в каталоге данных.' },
-    { label: 'URL подключения', help: `Примеры: ${URL_EXAMPLES}` },
+    { label: 'URL подключения', help: `Примеры: ${URL_EXAMPLES}. Токен указывается в поле «Токен авторизации», а не в URL.` },
     { label: 'Токен авторизации', help: 'Нужен только для URL управляемого Turso.' },
     { label: 'Проверить подключение' },
   ),
   de: copy(
     { title: 'Turso / libSQL',
       description: 'Wird nur verwendet, wenn die Plattformdatenbank nicht PostgreSQL ist. Funktioniert mit verwaltetem Turso, lokaler Datei oder im Arbeitsspeicher. Leer lassen, um knowledge.db im Datenverzeichnis zu verwenden.' },
-    { label: 'Verbindungs-URL', help: `Beispiele: ${URL_EXAMPLES}` },
+    { label: 'Verbindungs-URL', help: `Beispiele: ${URL_EXAMPLES}. Das Token gehört in das Feld Auth-Token, nie in die URL.` },
     { label: 'Auth-Token', help: 'Nur für verwaltete Turso-URLs erforderlich.' },
     { label: 'Verbindung testen' },
   ),
   ko: copy(
     { title: 'Turso / libSQL',
       description: '플랫폼 데이터베이스가 PostgreSQL이 아닐 때만 사용됩니다. 관리형 Turso, 로컬 파일, 인메모리 모두에서 동작합니다. 비워 두면 데이터 디렉터리의 knowledge.db를 사용합니다.' },
-    { label: '연결 URL', help: `예: ${URL_EXAMPLES}` },
+    { label: '연결 URL', help: `예: ${URL_EXAMPLES}. 토큰은 URL이 아니라 인증 토큰 필드에 입력하세요.` },
     { label: '인증 토큰', help: '관리형 Turso URL에만 필요합니다.' },
     { label: '연결 테스트' },
   ),
@@ -231,8 +260,9 @@ const FORM_CHECK_ONLY = 'This checks the form only — no connection was attempt
  * it checks ({@link contributeKnowledgeTursoSettings}): a page without the two
  * fields has no button, and no handler.
  *
- * It checks the libSQL fields for completeness only — a Turso auth token
- * beside a managed `libsql://` URL — and opens NO connection. It reads
+ * It checks the libSQL fields' form only — a URL that is an address alone
+ * ({@link isAddressOnly}), and a Turso auth token beside a managed `libsql://`
+ * one — and opens NO connection. It reads
  * `turso_url` and `turso_auth_token` and nothing else: the page names no
  * adapter, so a payload or a stored row still carrying `adapter` (a value
  * saved before `@objectstack/service-settings`' manifest version 4) is not
@@ -258,6 +288,11 @@ export async function knowledgeTestActionHandler({
     };
   }
   const u = String(url);
+  // Before anything repeats the URL: it may be a row saved before the field
+  // had its pattern, or a form value no save has judged.
+  if (!isAddressOnly(u)) {
+    return { ok: false, severity: 'error', message: CREDENTIAL_BELONGS_IN_TOKEN_FIELD };
+  }
   if (u.startsWith('libsql://') && !merged.turso_auth_token) {
     return {
       ok: false,

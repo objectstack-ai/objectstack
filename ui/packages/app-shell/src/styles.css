@@ -15,6 +15,31 @@
  * in-app theme toggle fully controls light/dark UI under Tailwind v4. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* In a right-to-left page, forward is to the left (objectstack#44399): the
+   chevrons and arrows for back, forward, closed and "from, to" turn round. One
+   rule for every icon, so a call site needs no `rtl:` class of its own.
+
+   - The base layer: a state of the icon's own (`rotate-90` while open) still
+     wins, and `rtl:rotate-180` sets the same property, so it turns once. A
+     mirror (`-scale-x-100`) would turn it back; do not add one.
+   - Read from the parent, because `:dir()` is defined for HTML elements only.
+   - Not in a carousel: its buttons turn their own arrows, and only where it moves sideways.
+   - Icons that name a side of the screen (align, panel) are not listed.
+
+   The same rule stands in `@object-ui/components` index.css. */
+@layer base {
+  :where(:dir(rtl)) > :is(
+      .lucide-chevron-left,
+      .lucide-chevron-right,
+      .lucide-chevrons-left,
+      .lucide-chevrons-right,
+      .lucide-arrow-left,
+      .lucide-arrow-right
+    ):not([aria-roledescription='carousel'] *) {
+    rotate: 180deg;
+  }
+}
+
 /* Shimmer keyframe + utility for skeleton loading placeholders.
  *
  * Usage:   <div class="animate-shimmer ...">
@@ -220,5 +245,62 @@
    *    its dark scheme; this rule is inside `@media print`. */
   .dark {
     color-scheme: light;
+  }
+
+  /* 8. A field's value prints whole (objectstack#44975). On screen a value
+   *    cell is one line cut with an ellipsis, and a hover shows the rest;
+   *    paper has no hover. `[data-detail-field]` is the row the record
+   *    detail block draws for each field (`DetailSection` in
+   *    `@object-ui/plugin-detail`), so its label and every value type wrap
+   *    here, while a data table outside such a row keeps the breaks its own
+   *    sheet gives it. `anywhere` also breaks a value with no space in it,
+   *    such as a URL or an e-mail address. */
+  [data-detail-field] .truncate {
+    overflow: visible !important;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal !important;
+  }
+
+  /* 9. An action's answer (objectstack#45170). `ActionResultPaper` draws it
+   *    as a direct child of <body>, hidden on screen; while it is there it is
+   *    the only thing printed, so neither the page nor the dialog in front of
+   *    it is. The rules for tables in rule 5 are scoped to `main`, which this
+   *    is not in: here too the header row repeats on every sheet and a row
+   *    stays whole, and a long value wraps instead of leaving the sheet. */
+  body:has(> [data-action-result-paper]) > :not([data-action-result-paper]) {
+    display: none !important;
+  }
+
+  [data-action-result-paper] {
+    display: block !important;
+    overflow-wrap: anywhere;
+  }
+
+  [data-action-result-paper] table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  [data-action-result-paper] thead {
+    display: table-header-group;
+  }
+
+  [data-action-result-paper] tr {
+    break-inside: avoid;
+  }
+
+  [data-action-result-paper] th,
+  [data-action-result-paper] td {
+    border: 1px solid #ccc;
+    padding: 1mm 2mm;
+    text-align: start;
+    vertical-align: top;
+    white-space: pre-line;
+  }
+
+  [data-action-result-paper] h2,
+  [data-action-result-paper] h3 {
+    break-after: avoid;
   }
 }

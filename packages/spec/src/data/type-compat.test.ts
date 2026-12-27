@@ -390,6 +390,31 @@ describe('the oracle dialect (ADR-0015 §4.6)', () => {
     expect(suggestFieldTypeForSqlType('NUMBER(1)', 'oracle')).toBe('number');
   });
 
+  it('[#43516] reads a MySQL BINARY(16) as a UUID kept as bytes, and other bytes as binary', () => {
+    for (const spelled of ['binary(16)', 'BINARY(16)', 'binary (16)', '\tbinary(16)\n']) {
+      expect(canonicalizeSqlType(spelled, 'mysql'), spelled).toBe('uuid');
+      expect(suggestFieldTypeForSqlType(spelled, 'mysql'), spelled).toBe('text');
+      expect(isCompatible(spelled, 'text', 'mysql'), spelled).toBe('lossy');
+      for (const field of ['lookup', 'master_detail', 'user'] as const) {
+        expect(isCompatible(spelled, field, 'mysql'), `${spelled} ${field}`).toBe(true);
+      }
+      // What an import drafted before: a warning, never the mismatch that stops a start.
+      for (const field of ['file', 'image', 'signature'] as const) {
+        expect(isCompatible(spelled, field, 'mysql'), `${spelled} ${field}`).toBe('lossy');
+      }
+      expect(isCompatible(spelled, 'number', 'mysql'), spelled).toBe(false);
+    }
+    for (const bytes of ['binary', 'binary(32)', 'varbinary(16)', 'varbinary', 'blob']) {
+      expect(suggestFieldTypeForSqlType(bytes, 'mysql'), bytes).toBe('file');
+      expect(isCompatible(bytes, 'file', 'mysql'), bytes).toBe(true);
+      expect(isCompatible(bytes, 'lookup', 'mysql'), bytes).toBe(false);
+    }
+    // MariaDB's own UUID type keeps its answers, and so does the same spelling elsewhere.
+    expect(isCompatible('uuid', 'text', 'mysql')).toBe(true);
+    expect(isCompatible('uuid', 'file', 'mysql')).toBe(false);
+    expect(canonicalizeSqlType('binary(16)', 'mssql')).toBe('binary');
+  });
+
   it('reads RAW(16) as a UUID and every other RAW width as binary', () => {
     expect(canonicalizeSqlType('RAW(16)', 'oracle')).toBe('uuid');
     // The driver filters, writes and keys a RAW(16) column by the UUID string

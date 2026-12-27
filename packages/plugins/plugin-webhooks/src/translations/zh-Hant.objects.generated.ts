@@ -47,7 +47,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "目標 URL",
-        help: "接收每次投遞的外部系統位址。"
+        help: "接收每次傳送的外部系統位址。"
       },
       method: {
         label: "HTTP 方法",
@@ -72,11 +72,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       headers_secret: {
         label: "自訂標頭",
-        help: "隨每次投遞傳送的額外 HTTP 標頭，以 JSON 填寫，例如 {\"Authorization\": \"Bearer …\"}。加密儲存，儲存後不再顯示；保持遮罩值不變即保留目前的標頭。"
+        help: "每次傳送時附帶的額外 HTTP 標頭，以 JSON 填寫，例如 {\"Authorization\": \"Bearer …\"}。加密儲存，儲存後不再顯示；保持遮罩值不變即保留目前的標頭。"
       },
       signing_secret: {
         label: "簽章密鑰",
-        help: "用於為每次投遞簽章的共用密鑰，接收端系統可據此確認請求來自你。加密儲存，儲存後不再顯示；保持遮罩值不變即保留目前的密鑰。"
+        help: "用於為每次傳送簽章的共用密鑰，接收端系統可據此確認請求來自你。加密儲存，儲存後不再顯示；保持遮罩值不變即保留目前的密鑰。"
       },
       managed_by: {
         label: "管理來源",
@@ -123,9 +123,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _validations: {
+      active_webhook_has_trigger: {
+        message: "請至少選擇一個觸發條件。啟用中的 Webhook 沒有觸發條件就永遠不會傳送任何內容。若要先不選觸發條件，請關閉「啟用」。"
+      }
+    },
     _relatedLists: {
       "sys_http_delivery.webhook_id": {
-        label: "最近投遞"
+        label: "最近傳送"
       }
     }
   },

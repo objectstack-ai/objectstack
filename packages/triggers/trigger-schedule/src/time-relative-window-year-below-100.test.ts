@@ -2,14 +2,14 @@
 
 /**
  * [#20599] A time-relative window that lands in 0001..0099 is that day's
- * window. `startOfUtcDay` / `endOfUtcDay` built both bounds with
- * `Date.UTC(year, …)`, which reads a year from 0 to 99 as 1900 + year, so an
- * offset reaching 0050-09-30 swept 1950-09-30 instead. They build through
- * core's `wallClockToUtcMs` now.
+ * window. Both bounds were built with `Date.UTC(year, …)`, which reads a year
+ * from 0 to 99 as 1900 + year, so an offset reaching 0050-09-30 swept
+ * 1950-09-30 instead. The sweep's day is built through core's
+ * `wallClockToUtcMs` now.
  *
  * Pins: 0001, 0050 and 0099, with 0100 (the first year `Date.UTC` reads as
- * written) and a 2026 control. The window is UTC calendar arithmetic by
- * contract, with no reference zone to vary.
+ * written) and a 2026 control. The window is calendar arithmetic over the UTC
+ * day of `now`; the sweep names its organization's day in that form.
  */
 
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
@@ -45,13 +45,13 @@ describe.each(HOSTS)('on a %s host', (host) => {
     describe('[#20599] a time-relative window in 0001..0099 keeps its year', () => {
         it.each(CASES)('offsetDays [%i] sweeps %s, and its claim scope names that day', (offset, day) => {
             const desc = { object: 'c', dateField: 'd', offsetDays: [offset] };
-            expect(computeDateWindows(desc, NOW)).toEqual([{ gte: `${day}T00:00:00.000Z`, lte: `${day}T23:59:59.999Z` }]);
+            expect(computeDateWindows(desc, NOW)).toEqual([{ gte: day, lte: day }]);
             expect(computeWindowClaimScopes(desc, NOW)[0]?.scope).toBe(`${day}:offset${offset}`);
         });
 
         it.each(CASES)('withinDays %i opens the lookback at %s', (within, day) => {
             expect(computeDateWindows({ object: 'c', dateField: 'd', withinDays: within }, NOW)).toEqual([
-                { gte: `${day}T00:00:00.000Z`, lte: '2026-09-30T23:59:59.999Z' },
+                { gte: day, lte: '2026-09-30' },
             ]);
         });
     });

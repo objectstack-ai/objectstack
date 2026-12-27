@@ -15,6 +15,7 @@ export {
   wireAuthoredTranslationSync,
   readAuthoredTranslationLayer,
 } from './authored-translation-sync.js';
+export { recordPackageSourceLocales } from './package-source-locale.js';
 
 /**
  * Map of core-criticality service names to their in-memory fallback factories.

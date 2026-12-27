@@ -702,6 +702,9 @@ const OPTIMIZE_DEPS_INCLUDE = [
 const WORKSPACE_CHUNK_TESTS = workspaceChunkTests(frameworkPackagesDir(import.meta.dirname));
 const VENDOR_OBJECTSTACK_TEST = WORKSPACE_CHUNK_TESTS.vendor;
 
+/** A package's lazily loaded spec schema module, `packages/<pkg>/src/spec*Schemas.ts` (objectstack#40029). */
+const SPEC_SCHEMAS_MODULE_RE = /[\\/]packages[\\/]([a-z-]+)[\\/]src[\\/](spec[A-Za-z]*Schemas)\.ts$/;
+
 // "This module id IS `@objectstack/spec`" — the subject of the counter-probe in
 // `assertLazyLinterStaysLazy` above, kept separate from the group test on
 // purpose. `VENDOR_OBJECTSTACK_TEST` is the whole vendor scope minus the linter,
@@ -1354,6 +1357,132 @@ export default defineConfig({
             { name: 'i18n-ns-calendar-subscription-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ja\.ts$/, priority: 84 },
             { name: 'i18n-ns-calendar-subscription-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ko\.ts$/, priority: 84 },
             //
+            // The `grid-import` namespace: `grid.import.*`, the import wizard's strings,
+            // moved out of the packs. Every catalogue is `import()`ed by
+            // `packages/i18n/src/namespaces/grid-import/index.ts` when the wizard opens,
+            // one group per catalogue. The loader module takes no group of its own, as
+            // `organization`'s does not: it is eager and sits in `i18n-runtime` below.
+            { name: 'i18n-ns-grid-import-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]ko\.ts$/, priority: 84 },
+            //
+            // The `grid-range` namespace: `grid.range.*`, what a list says of a paste
+            // or a clear, fetched by `packages/i18n/src/namespaces/grid-range/index.ts`
+            // once a list's cells can be selected. Its loader is eager as well.
+            { name: 'i18n-ns-grid-range-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-range-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-range[\\/]ko\.ts$/, priority: 84 },
+            //
+            // The `list-fields` namespace: `list.newField.*`, what a list says while an
+            // administrator creates a field on it, fetched by
+            // `packages/i18n/src/namespaces/list-fields/index.ts` when a list that offers
+            // it mounts. Its loader is eager as well.
+            { name: 'i18n-ns-list-fields-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-list-fields-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]list-fields[\\/]ko\.ts$/, priority: 84 },
+            //
+            // The `settings-pages` namespace (objectstack#43743): the pack groups single settings
+            // pages read (`SETTINGS_PAGES_NAMESPACE_GROUPS` names them),
+            // moved out of the packs for the same reason. Every catalogue is
+            // `import()`ed by `packages/i18n/src/namespaces/settings-pages/index.ts`
+            // when one of those pages mounts, one group per catalogue. The loader
+            // module gets a group too, for the marketplace loader's reason above:
+            // its only importers are those pages, all loaded by route
+            // (app-shell's `services/builtinComponents.tsx`), so it stays lazy with
+            // them instead of falling to the eager `i18n-runtime`.
+            { name: 'i18n-ns-settings-pages', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]index\.ts$/, priority: 84, includeDependenciesRecursively: false },
+            { name: 'i18n-ns-settings-pages-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]ko\.ts$/, priority: 84 },
+            //
+            // The `setup-access` namespace (objectstack#44832): the words of Setup's
+            // access pages, one group per catalogue, `import()`ed by
+            // `packages/i18n/src/namespaces/setup-access/index.ts` when one of those
+            // pages mounts. `en` and `zh-Hans` are also static imports of the reader
+            // (app-shell's `views/setup/positions/setupAccessWords.tsx`), whose
+            // importers are all lazy, so they load with those chunks. The loader
+            // module gets a group for the reason above.
+            { name: 'i18n-ns-setup-access', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]index\.ts$/, priority: 84, includeDependenciesRecursively: false },
+            { name: 'i18n-ns-setup-access-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-setup-access-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]setup-access[\\/]ko\.ts$/, priority: 84 },
+            //
+            // The `chart-notes` namespace (objectstack#44828): what a chart says
+            // when it cannot draw all it was given, one group per catalogue,
+            // `import()`ed by `packages/i18n/src/namespaces/chart-notes/index.ts`
+            // when a chart has such a note. The loader module gets a group for the
+            // reason above.
+            { name: 'i18n-ns-chart-notes', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]index\.ts$/, priority: 84, includeDependenciesRecursively: false },
+            { name: 'i18n-ns-chart-notes-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-chart-notes-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-chart-notes-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-chart-notes-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-chart-notes-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-chart-notes-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-chart-notes-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-chart-notes-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-chart-notes-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-chart-notes-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-chart-notes-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]ko\.ts$/, priority: 84 },
+            //
+            // The `block-words` namespace (objectstack#44828): what the assistant,
+            // the create and edit app pages and the embeddable form say, one group
+            // per catalogue, `import()`ed by
+            // `packages/i18n/src/namespaces/block-words/index.ts` when one of them is
+            // on the page. The loader module gets a group for the reason above.
+            { name: 'i18n-ns-block-words', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]index\.ts$/, priority: 84, includeDependenciesRecursively: false },
+            { name: 'i18n-ns-block-words-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-block-words-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]ko\.ts$/, priority: 84 },
+            //
             // ⛔ `i18n-runtime` takes `includeDependenciesRecursively: false`
             // for the reason `data-adapter` below does (objectui#9345, read out
             // there in full): it outranks `framework` (83 over 80), and since
@@ -1465,7 +1594,23 @@ export default defineConfig({
             // #40029): 1,923,290 gzipped bytes with the module in `data-adapter`.
             // This group, one tier above, gives the module a chunk of its own,
             // so the `import()` stays a real load.
-            { name: 'data-adapter-spec-schemas', test: /[\\/]packages[\\/]data-objectstack[\\/]src[\\/]specApiSchemas\.ts$/, priority: 85, includeDependenciesRecursively: false },
+            //
+            // It covers every `packages/<pkg>/src/spec*Schemas.ts`, the name each
+            // package gives its one lazily loaded schema module, because the same
+            // thing happened to the others one layer down (objectstack#42813):
+            // `plugins-views` claimed `plugin-detail/src/specApiSchemas.ts` by its
+            // directory, so every list page loaded the api schemas (137 KB,
+            // brotli) before it drew. Each module gets its own chunk: one shared
+            // chunk would load every package's schemas for any one of them.
+            {
+              name: (id: string) => {
+                const m = SPEC_SCHEMAS_MODULE_RE.exec(id);
+                return m ? `spec-schemas-${m[1]}-${m[2]}` : null;
+              },
+              test: SPEC_SCHEMAS_MODULE_RE,
+              priority: 85,
+              includeDependenciesRecursively: false,
+            },
             { name: 'data-adapter', test: /[\\/]packages[\\/]data-objectstack[\\/]/, priority: 84, includeDependenciesRecursively: false },
             //
             // ## The zod validators leave the eager line (objectui#10065)
@@ -1700,7 +1845,30 @@ export default defineConfig({
             // on `vendor-react` above: with `includeDependenciesRecursively:
             // false` a tail module's own npm dependencies fall back to a
             // `plugin-*` group's capture, and the cycle returns one layer down.
-            { name: 'framework-lazy', test: /[\\/]packages[\\/](core|react|types)[\\/]/, priority: 79 },
+            //
+            // ## The protocol packages have a lazy tail too (objectstack#42813)
+            //
+            // `vendor-objectstack` is tagged `$initial`, so a schema the first
+            // screen does not reach is unclaimed as well. While that chunk held
+            // the whole schema graph nothing was left over; once objectstack#40029
+            // took the graph off the first load, the recursive capture of the
+            // groups below picked it up, whole, by whichever of its modules each
+            // reached: 366 KB (brotli) of schemas in `framework-lazy` and 175 KB
+            // in `ui-components-lazy`, two chunks every list and record page
+            // loads before it draws.
+            //
+            // `vendor-objectstack-lazy` claims those modules first (priority 81,
+            // over every lazy tail), and `entriesAware` splits them by the
+            // `import()`s that reach them, so a page loads the schemas its own
+            // code reaches and no others. `framework-lazy` is split the same way,
+            // because one of its modules (`types/src/spec-report.ts`) imports a
+            // report schema, and as one chunk it handed that to every page.
+            //
+            // ⛔ No `entriesAwareMergeThreshold`: merging the small pieces by size
+            // (40,000) put a module the entry chunk imports beside one that
+            // imports the entry chunk, a new chunk cycle.
+            { name: 'vendor-objectstack-lazy', test: VENDOR_OBJECTSTACK_TEST, priority: 81, entriesAware: true },
+            { name: 'framework-lazy', test: /[\\/]packages[\\/](core|react|types)[\\/]/, priority: 79, entriesAware: true },
             { name: 'ui-components-lazy', test: /[\\/]packages[\\/](components|fields)[\\/]/, priority: 79 },
             { name: 'infrastructure-lazy', test: /[\\/]packages[\\/](auth|permissions|tenant)[\\/]/, priority: 79 },
             // Plugins — one chunk per plugin so dynamic imports cleave cleanly.
@@ -1746,7 +1914,7 @@ export default defineConfig({
             },
             {
               name: 'plugin-detail-core',
-              test: /[\\/]packages[\\/]plugin-detail[\\/]src[\\/](core|autoLayout|relatedListCompact|relatedListSort|relatedParentScope|queueClaim|ConcurrentUpdateDialog|useDetailTranslation|recordFieldAccess|useRecordEditable|useRelatedCounts|fieldChangeText|renderers[\\/](recordActivityFeed|fieldValuePlainText)|synth[\\/](relatedListEntry|relatedArrangement|buildDefaultPageSchema))\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-detail[\\/]src[\\/](core|autoLayout|relatedListCompact|relatedListSort|relatedParentScope|queueClaim|ConcurrentUpdateDialog|useDetailTranslation|recordFieldAccess|useRecordEditable|useRelatedCounts|fieldChangeText|renderers[\\/](recordActivityFeed|connectedAppActor|fieldValuePlainText)|synth[\\/](relatedListEntry|relatedArrangement|buildDefaultPageSchema))\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },

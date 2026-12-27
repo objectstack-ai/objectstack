@@ -181,6 +181,9 @@ describe('objectui#10528 — grid and renderer compose the same object-data-tabl
     const gridAdapter = renderGrid(widget);
     await waitFor(() => expect(nodesOfType('object-data-table').length).toBeGreaterThan(0));
     const gridNode = nodesOfType('object-data-table')[0];
+    // The node is composed before the widget asks for its rows: an unmount in
+    // between would leave the last assertion below without its request.
+    await waitFor(() => expect(gridAdapter.find).toHaveBeenCalled());
     cleanup();
     received.length = 0;
 

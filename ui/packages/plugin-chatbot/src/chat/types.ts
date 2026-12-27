@@ -93,6 +93,13 @@ export interface ChatbotEnhancedMessage {
    */
   turnEnd?: TurnEndParsed;
   /**
+   * objectstack#44703 — Continue added text to this answer in this session.
+   * The new text is at the answer's end, so a long answer stays unfolded when
+   * its stream ends, with the control to fold it. Live only: a reload draws
+   * each resumed part as an answer of its own.
+   */
+  continued?: boolean;
+  /**
    * objectstack#40047 — the person stopped this message's turn, and this is
    * the turn's last message: a stop the server answered as held stopped in
    * this session, or a stored turn end with `stopped: true`. Draws the
@@ -107,6 +114,18 @@ export interface ChatbotEnhancedMessage {
    * carried none. Absent or `null` ⇒ the answer cannot be rated.
    */
   turnId?: string | null;
+  /**
+   * The ids of the other stored rows this message was drawn from, on a message
+   * restored from history: the store keeps one answer as several rows, and
+   * `id` is the first one's. The conversation window can name any of them.
+   */
+  rowIds?: readonly string[];
+  /**
+   * The assistant sees the conversation from this message on, and not the
+   * messages before it directly. `useObjectChat` puts it on one message at
+   * most (`markWindowStart`); the chat draws the line above that message.
+   */
+  windowStart?: boolean;
   /**
    * The stored files a user turn carries, lifted from its `file` parts
    * (objectstack#39249): the bubble draws an image as a thumbnail and any
@@ -176,6 +195,15 @@ export interface ChatChart {
 export interface ChatTable {
   /** The object the query reads (object-name grammar). */
   object: string;
+  /**
+   * The list view the header opens, by name: the list link's `view`
+   * (`/list/OBJECT?view=NAME`, `parseListLink`) with its grammar and meaning.
+   * The producer names a view that adds no filter of its own, so the opened
+   * list holds the records the table counts. Absent: the list opens on the
+   * object's default view, whose own filter may hide some of them, so the
+   * header shows no count.
+   */
+  view?: string;
   /**
    * The query's conditions, in the list link's Filter panel envelope
    * (`uf__filter`: `{ logic, conditions }`, one spec `ViewFilterRule` per
@@ -478,6 +506,7 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    * own text, but restored whichever way it was sent: a suggestion chip the
    * host held comes back too, where the composer alone restores only typed
    * text. Absent = the text the composer last typed and submitted.
+   * Not read after a Retry, Regenerate or Continue, which sent no message.
    */
   unsentText?: string;
   showTimestamp?: boolean;
@@ -654,6 +683,12 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
   /** cloud#3565 — the label before the fields the server did not include (default "Not included"). */
   recordWriteDroppedLabel?: string;
   /**
+   * Why the server left a field out, as a person reads it, from its stable
+   * reason code; `undefined` for a code the host has no text for, which then
+   * reads as the server's own `detail`, else the code (default: no text).
+   */
+  recordWriteDropReasonLabel?: (reason: string) => string | undefined;
+  /**
    * What a file or image field on the record-write card reads for a file
    * nothing on the card names (default "Attached file") — a fresh attachment
    * the proposal holds only as an id. The raw id is never shown instead.
@@ -760,8 +795,19 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
  * pressed.
  */
 export type ToolDecisionState =
-  | { state: 'pending'; message?: string; decision?: 'approved' | 'rejected' }
-  | { state: 'success'; message?: string; decision?: 'approved' | 'rejected'; result?: unknown }
+  | {
+      state: 'pending';
+      message?: string;
+      decision?: 'approved' | 'rejected';
+      sentence?: ToolDecisionSentence;
+    }
+  | {
+      state: 'success';
+      message?: string;
+      decision?: 'approved' | 'rejected';
+      result?: unknown;
+      sentence?: ToolDecisionSentence;
+    }
   | { state: 'held'; message?: string; decision?: 'approved'; result?: unknown }
   | { state: 'expired'; message?: string; decision?: 'approved' | 'rejected' }
   | {
@@ -774,7 +820,32 @@ export type ToolDecisionState =
        * the reason draws its localized sentence in place of `message`.
        */
       reason?: string;
+      sentence?: ToolDecisionSentence;
     };
+
+/**
+ * Which of the card's own sentences a decision draws, in the reader's language,
+ * in place of `message` (objectstack#44828). `useHitlInChat` names one beside
+ * every English `message` it writes itself; a `message` with no `sentence` is
+ * somebody's own words (the server's, or a host's) and is drawn as it is.
+ *
+ * `reason` is what the person typed when they rejected; `status` the HTTP
+ * status of a refusal that said nothing, or the status word the card does not
+ * know.
+ */
+export type ToolDecisionSentence =
+  | {
+      say:
+        | 'submitting'
+        | 'approving'
+        | 'rejecting'
+        | 'executed'
+        | 'executionFailed'
+        | 'noPendingAction'
+        | 'failed';
+    }
+  | { say: 'rejected'; reason?: string }
+  | { say: 'approvalFailed' | 'rejectionFailed' | 'unexpectedStatus'; status: string };
 
 export interface ChatbotModelOption {
   id: string;

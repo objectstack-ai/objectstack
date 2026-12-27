@@ -88,8 +88,8 @@ describe('validateScreenInputs — the declared bound pair (#17306)', () => {
     }
   });
 
-  it('reads only the closed value-domain members as value domains — every other widget hint stays open', () => {
-    // The closure is a closed set of members of an open vocabulary (the
+  it('reads only the closed value-domain members as value domains — every other type stays unconstrained', () => {
+    // The closure is a subset of the types a screen field takes (the
     // numeric kinds — `number`, and since #30178 `currency` / `percent`, pinned
     // below — and since #25801 `file`, `screen-input-file-field.test.ts`), not a new
     // rule that every `type` constrains its value. A bound on a non-numeric

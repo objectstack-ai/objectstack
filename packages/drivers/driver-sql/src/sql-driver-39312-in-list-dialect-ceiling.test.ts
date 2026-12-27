@@ -134,7 +134,7 @@ describe('[#39312] every other dialect, and every list within the ceiling, compi
 });
 
 describe('[#39312] the split shape answers what the one long list answers (measured on SQLite)', () => {
-  const SPLIT = { isOracle: true, isMssql: false } as const;
+  const SPLIT = { isOracle: true, isMssql: false, isMysql: false } as const;
   const ROWS = 3_000;
   const withTable = async (run: (k: Knex) => Promise<void>): Promise<void> => {
     const k = knex(SQLITE as Knex.Config);

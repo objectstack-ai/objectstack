@@ -37,6 +37,7 @@ import { postureEnforcesWall } from '@objectstack/spec/security';
 import { provisionSearchCompanion } from './search-companion.js';
 import { provisionSyncProvenanceIndex, syncProvenanceColumnAdditions } from './sync-provenance-index.js';
 import type { ExtensionPlacementNote } from './registry-extension-placement.js';
+import { provisionOwningCompanyColumn } from './owning-company-declaration.js';
 import { ObjectStackManifest, InstalledPackage, type InstalledPackageSource, customizationBasePackageId, type NamespaceObjectNameClash } from '@objectstack/spec/kernel';
 import { applyProtection } from '@objectstack/spec/shared';
 // [ADR-0130 D1] The ONE derivation of the key a package is installed under
@@ -136,7 +137,7 @@ import {
   bareNameColdBootWarning, bareNameConflictLine, bareNameReasonFor, bundleBaseKey, carriesTenantScopeColumn,
   coldBootConflictMessage, collectBundle, declaresTenantIndex, mergeValidationsByName, overlaySlotEntriesOf,
   overlaySlotKey, packageBodySlot, parseOverlaySlotKey, parsePackageAction, picklistReferrerOf, sameActionDeclaration,
-  sameHolder, shadowedCodeArtifact, storedRowCollisionWarning, storesObjectLessPackagelessRow, withArrivingMembers, withDiscriminator,
+  packageActionSlotEntriesOf, packageActionsOf, packagelessActionOwnerKey, sameHolder, shadowedCodeArtifact, storedRowCollisionWarning, storesObjectLessPackagelessRow, withArrivingMembers, withDiscriminator,
 } from './registry-top-level.js';
 import type {
   ArtifactInstallScope, BareNameConflict, BoundActionCollision, BundleArrival, BundleEntry, CoOwnershipSource,
@@ -171,6 +172,7 @@ import { BareNamesFacet } from './registry-bare-names.js';
 import { ObjectRegistrationFacet } from './registry-object-registration.js';
 // [#33949 codemod] Platform-global declaration and uninstall checks: the methods of the same names below hand the bodies what they read (`PlatformGlobalHost`).
 import { PlatformGlobalFacet } from './registry-platform-global.js';
+import type { RollUpDeclaration, RollUpRefusal } from './roll-up-refusal.js';
 // [#33949 codemod] Generic metadata items and package bodies: the methods of the same names below hand the bodies what they read (`ItemsHost`).
 import { ItemsFacet } from './registry-items.js';
 // [#33949 codemod] Package-scoped addressing: the methods of the same names below hand the bodies what they read (`PackageAddressingHost`).
@@ -554,11 +556,11 @@ export function applySystemFields(
   //
   // The `sys_*` / `managedBy` ineligibility and the per-tier table
   //
-  //   ownership        owner_id   owning_business_unit_id
-  //   undefined/user      ✅              ✅
-  //   business_unit       ❌              ✅
-  //   org                 ❌              ❌
-  //   none                ❌              ❌
+  //   ownership        owner_id   owning_business_unit_id   owning_company_id
+  //   undefined/user      ✅              ✅                      ✅
+  //   business_unit       ❌              ✅                      ❌
+  //   org                 ❌              ❌                      ❌
+  //   none                ❌              ❌                      ❌
   //
   // all live in `resolveInjectedSystemColumns` now, so the author-time linter
   // reaches the same verdict instead of guessing (#5378).
@@ -692,9 +694,9 @@ export function applySystemFields(
   // D6) ships with the enterprise scope resolver. An index on a column nothing
   // writes and nothing filters is dead weight — the same reasoning that gates
   // `organization_id`'s index on `multiTenant`.
-  if (wantOwningBusinessUnit && !schema.fields?.[OWNING_BUSINESS_UNIT_FIELD]) {
-    additions[OWNING_BUSINESS_UNIT_FIELD] = { ...OWNING_BUSINESS_UNIT_FIELD_DEF };
-  }
+  if (wantOwningBusinessUnit && !schema.fields?.[OWNING_BUSINESS_UNIT_FIELD]) additions[OWNING_BUSINESS_UNIT_FIELD] = { ...OWNING_BUSINESS_UNIT_FIELD_DEF };
+  // [ADR-0117] The company a record belongs to rides with the owner anchor.
+  if (plan.owningCompany) provisionOwningCompanyColumn(schema, additions, overrides);
 
   // [ADR-0142 D3] The ownership-queue column: the queue machine name a record
   // with no owner SITS IN, and an owned record's home queue. Text, not a lookup
@@ -2016,17 +2018,14 @@ export class SchemaRegistry {
   set logLevel(level: RegistryLogLevel) { this._logLevel = level; }
 
   private log(msg: string): void {
-    // [#33949 codemod] The body moved to `registry-storage.ts` (see `StorageHost`).
     return StorageFacet.log.call(storageHost.of(this), msg);
   }
 
   private warn(msg: string): void {
-    // [#33949 codemod] The body moved to `registry-storage.ts`, its docblock with it (see `StorageHost`).
     return StorageFacet.warn.call(storageHost.of(this), msg);
   }
 
   private debug(msg: string): void {
-    // [#33949 codemod] The body moved to `registry-storage.ts`, its docblock with it (see `StorageHost`).
     return StorageFacet.debug.call(storageHost.of(this), msg);
   }
 
@@ -2072,12 +2071,10 @@ export class SchemaRegistry {
   private objectKeysByShortName = new Map<string, string[]>();
 
   private openObjectEntry(fqn: string): ObjectContributor[] {
-    // [#33949 codemod] The body moved to `registry-storage.ts`, its docblock with it (see `StorageHost`).
     return StorageFacet.openObjectEntry.call(storageHost.of(this), fqn);
   }
 
   private closeObjectEntry(fqn: string): void {
-    // [#33949 codemod] The body moved to `registry-storage.ts`, its docblock with it (see `StorageHost`).
     return StorageFacet.closeObjectEntry.call(storageHost.of(this), fqn);
   }
 
@@ -2170,7 +2167,6 @@ export class SchemaRegistry {
    * previously seeded set.
    */
   setInitialDisabledPackageIds(ids: Iterable<string>): void {
-    // [#33949 codemod] The body moved to `registry-storage.ts` (see `StorageHost`).
     return StorageFacet.setInitialDisabledPackageIds.call(storageHost.of(this), ids);
   }
 
@@ -2197,7 +2193,7 @@ export class SchemaRegistry {
     return StorageFacet.onPackageEnabled.call(storageHost.of(this), listener);
   }
 
-  /** [#40387] Be told that `ObjectQL.registerApp` (every install door: the artifact load, a reload, the `manifest` service, a marketplace install) has registered a package body (a first install, an upgrade or a re-install), at the end of its run (`StorageFacet.announcePackageInstalled`, whose docblock is the contract). Returns the unsubscribe. */ onPackageInstalled(listener: (packageId: string) => void): () => void { return StorageFacet.onPackageInstalled.call(this, listener); }
+  /** [#40387] Be told that `ObjectQL.registerApp` (every install door: the artifact load, a reload, the `manifest` service, a marketplace install) has registered a package body (a first install, an upgrade or a re-install), at the end of its run, and [#40984] that the `manifest` service has registered a stack's residual, by its owner id, which may have no package record (`StorageFacet.announcePackageInstalled`, whose docblock is the contract). Returns the unsubscribe. */ onPackageInstalled(listener: (packageId: string) => void): () => void { return StorageFacet.onPackageInstalled.call(this, listener); }
   /** [#40496] Be told that {@link disablePackage} has switched an ENABLED package off, after its served folds are dropped: never for one already disabled (`PackagesFacet.announcePackageDisabled`, whose docblock is the contract). Returns the unsubscribe. */ onPackageDisabled(listener: (packageId: string) => void): () => void { return PackagesFacet.onPackageDisabled.call(packagesHost.of(this), listener); }
   private announcePackageEnabled(id: string): void {
     // [#33949 codemod] The body moved to `registry-storage.ts`, its docblock with it (see `StorageHost`).
@@ -2367,36 +2363,34 @@ export class SchemaRegistry {
   // ==========================================
 
   /**
-   * Register a namespace for a package.
-   * Multiple packages can share the same namespace (e.g. 'sys').
+   * Register a namespace for a package. Multiple packages can share the same namespace (e.g. 'sys').
    */
   registerNamespace(namespace: string, packageId: string): void {
     // [#33949 codemod] The body moved to `registry-namespaces-and-claims.ts` (see `NamespacesAndClaimsHost`).
     return NamespacesAndClaimsFacet.registerNamespace.call(namespacesAndClaimsHost.of(this), namespace, packageId);
   }
 
-  /**
-   * Unregister a namespace when a package is uninstalled.
-   */
+  /** Unregister a namespace when a package is uninstalled. */
   unregisterNamespace(namespace: string, packageId: string): void {
     // [#33949 codemod] The body moved to `registry-namespaces-and-claims.ts` (see `NamespacesAndClaimsHost`).
     return NamespacesAndClaimsFacet.unregisterNamespace.call(namespacesAndClaimsHost.of(this), namespace, packageId);
   }
 
-  /**
-   * Get the packages that use a namespace.
-   */
+  /** Get the packages that use a namespace. */
   getNamespaceOwner(namespace: string): string | undefined {
     // [#33949 codemod] The body moved to `registry-namespaces-and-claims.ts` (see `NamespacesAndClaimsHost`).
     return NamespacesAndClaimsFacet.getNamespaceOwner.call(namespacesAndClaimsHost.of(this), namespace);
   }
 
-  /**
-   * Get all packages that share a namespace.
-   */
+  /** Get all packages that share a namespace. */
   getNamespaceOwners(namespace: string): string[] {
     // [#33949 codemod] The body moved to `registry-namespaces-and-claims.ts` (see `NamespacesAndClaimsHost`).
     return NamespacesAndClaimsFacet.getNamespaceOwners.call(namespacesAndClaimsHost.of(this), namespace);
+  }
+
+  /** [ADR-0150 D5] The ids an address in `namespace` reaches: its packages, then each `packages[]` stack that declares it for its own items; for one `item`, no stack where a package of the namespace holds the name. ⛔ An install rule reads {@link getNamespaceOwners}. */
+  getNamespaceAddressOwners(namespace: string, item?: { readonly type: string; readonly name: string }): string[] {
+    return BareNamesFacet.getNamespaceAddressOwners.call(bareNamesHost.of(this), namespace, item);
   }
 
   // ==========================================
@@ -3706,17 +3700,22 @@ export class SchemaRegistry {
     return PlatformGlobalFacet.getPackagedFieldPatchBases.call(platformGlobalHost.of(this), name);
   }
 
-  /**
-   * [#28574] {@link extendContributionRefusal}, asked of the registry by the
-   * metadata doors (which reach this registry through the engine and do not
-   * import this package).
-   */
+  /** [#28574] {@link extendContributionRefusal}, for the metadata doors, which reach this registry through the engine and do not import this package. */
   extendContributionRefusal(
     schema: { name?: unknown; defaultRowScope?: unknown; membershipKeys?: unknown },
     packageId: string | undefined,
   ): Error | undefined {
-    // [#33949 codemod] The body moved to `registry-platform-global.ts`.
     return PlatformGlobalFacet.extendContributionRefusal(schema, packageId);
+  }
+
+  /** [#44447] What an insert of `row` would be refused for, asked by the same doors. Its contract is on the facet's method. */
+  newRowRefusal(schema: { fields: Record<string, any>; validations?: unknown[] }, row: Record<string, unknown>): Error | undefined {
+    return PlatformGlobalFacet.newRowRefusal(schema, row);
+  }
+
+  /** [#44447] What a roll-up `summary` field would be refused for, asked by the same doors: `roll-up-refusal.ts`. */
+  rollUpRefusal(rollUp: RollUpDeclaration, schemaOf: (name: string) => unknown): RollUpRefusal | undefined {
+    return PlatformGlobalFacet.rollUpRefusal(rollUp, schemaOf);
   }
 
   /**
@@ -3996,9 +3995,10 @@ export class SchemaRegistry {
    *   (it is an overlay, never a package's declaration), and read by every
    *   overlay-slot reader ({@link bareSlotEntriesOf}) and by {@link getItem}'s
    *   overlay tier. Ignored with a `packageId`.
+   * @param options.run - The slots one run outside a package body wrote so far (`ItemsFacet.placePackageAction`).
    */
   registerItem<T>(type: string, item: T, keyField: keyof T = 'name' as keyof T, packageId?: string,
-    options?: { storedRowPackage?: string }) {
+    options?: { storedRowPackage?: string; run?: Set<string> }) {
     this.noteItemType(type);
     if (!this.metadata.has(type)) {
       this.metadata.set(type, new Map());
@@ -4068,7 +4068,7 @@ export class SchemaRegistry {
       const arriving = gateDisc ? new Set([discriminatorValue(item, gateDisc.field) || gateDisc.canonical]) : undefined;
       const holders = this.bareNameHoldersOtherThan(type, baseName, packageId, {
         builtIns: false,
-        incomingNamespace: this.bareNameHolderNamespace(packageId),
+        incomingNamespace: BareNamesFacet.bareNameHolderOrStackNamespace.call(bareNamesHost.of(this), packageId),
         // [#31699] The incoming holding: what the package already holds of the
         // bundle, and the member this registration adds.
         incomingHolding: () => {
@@ -4209,7 +4209,7 @@ export class SchemaRegistry {
       ? options.storedRowPackage
       : undefined;
     const storageKey = packageId
-      ? withDisc(`${packageId}:${baseName}`)
+      ? type === 'action' ? ItemsFacet.placePackageAction.call(itemsHost.of(this), collection, `${packageId}:${baseName}`, packageId, item, options?.run) : withDisc(`${packageId}:${baseName}`)
       : rowPackage !== undefined ? overlaySlotKey(rowPackage, bareKey) : bareKey;
 
     const unchanged = isUnchangedItemRegistration(collection, storageKey, item, { packagelessActionName: type === 'action' && !packageId && rowPackage === undefined ? bareKey : undefined, recordsPackageBody: packageId !== undefined && this.openPackageBody?.packageId === packageId });
@@ -4337,7 +4337,7 @@ export class SchemaRegistry {
       // [#32692] A row in its package's slot shadows that package's own definition, never the first holder's.
       const ownKey = rowPackage !== undefined ? withDisc(`${rowPackage}:${baseName}`) : undefined;
       const shadowed = shadowedCodeArtifact(collection, bareKey, ownKey);
-      if (shadowed) console.warn(storedRowCollisionWarning(type, baseName, shadowed, ownKey !== undefined && shadowed === collection.get(ownKey) ? rowPackage : undefined));
+      if (shadowed) console.warn(storedRowCollisionWarning(type, baseName, shadowed, rowPackage, ownKey !== undefined && shadowed === collection.get(ownKey)));
     }
 
     // [ADR-0150 D4] A package-less action never erases a package-less action
@@ -4347,19 +4347,18 @@ export class SchemaRegistry {
       this.keepPackagelessActionOwnerKeys(collection, bareKey, item);
     }
     this.noteItem(type, storageKey);
+    const replaced = collection.get(storageKey);
     collection.set(storageKey, item);
     // [#33050] A slot the package's own body registration writes is one its
     // new version ships ({@link replacingPackageBody}).
-    if (packageId !== undefined && this.openPackageBody?.packageId === packageId) {
-      this.openPackageBody.written.add(packageBodySlot(type, storageKey));
-    }
+    const written = packageId !== undefined && this.openPackageBody?.packageId === packageId ? this.openPackageBody.written : options?.run;
+    written?.add(packageBodySlot(type, storageKey));
     if (unchanged) return markWriteUnchanged(this); // [ADR-0156 D2] An equal body changed no answer (registry-revision.ts): no move, no cache drop.
     if (type === 'picklist') this.invalidateAll();
     // [#24400] A bound action is attached to its target on read
-    // ({@link attachBoundActions}); drop that object's cached fold.
+    // ({@link attachBoundActions}); drop that object's cached fold, and the replaced action's.
     if (type === 'action') {
-      const target = standaloneActionOwnerKey(item);
-      if (!isObjectLessActionKey(target)) this.invalidate(target);
+      for (const target of [item, replaced].map(standaloneActionOwnerKey)) if (!isObjectLessActionKey(target)) this.invalidate(target);
     }
     // [#28877] A flow can change whether an action launching it is withheld
     // ({@link isActionWithheldByDisabledPackage}), which only a disable makes
@@ -4468,6 +4467,7 @@ export class SchemaRegistry {
     // Scan composite keys
     for (const key of collection.keys()) {
       if (key.endsWith(`:${name}`)) {
+        if (type === 'action') for (const beside of packageActionSlotEntriesOf(collection, key)) collection.delete(beside.key); // [ADR-0150 D4]
         collection.delete(key);
         this.log(`[Registry] Unregistered ${type}: ${key}`);
         return;
@@ -4883,6 +4883,11 @@ export class SchemaRegistry {
     return (PackageAddressingFacet.getEnvironmentScopedActions<T>).call(packageAddressingHost.of(this), name);
   }
 
+  /** [ADR-0150 D4] Docblock and body: `ItemsFacet.getPackageOwnActions` in `registry-items.ts`. */
+  getPackageOwnActions<T>(name: string, packageId: string): T[] {
+    return (ItemsFacet.getPackageOwnActions<T>).call(itemsHost.of(this), name, packageId);
+  }
+
   /**
    * [ADR-0150 D3, #31680 child E8] Does a by-name read of `type` consult
    * `(package, name)` — is it one of `PACKAGE_SCOPED_READ_TYPES`
@@ -5144,12 +5149,11 @@ export class SchemaRegistry {
   }
 
   /**
-   * Whether a package has been explicitly disabled. Unknown packages and
-   * items with no owning package are treated as enabled.
+   * Whether a package is disabled; unknown and unowned read enabled. `onInstall`: as an
+   * install of it would leave it, by the boot seed where it has no row yet (#18877).
    */
-  isPackageDisabled(packageId?: string): boolean {
-    // [#33949 codemod] The body moved to `registry-package-addressing.ts` (see `PackageAddressingHost`).
-    return PackageAddressingFacet.isPackageDisabled.call(packageAddressingHost.of(this), packageId);
+  isPackageDisabled(packageId?: string, onInstall?: boolean): boolean {
+    return PackageAddressingFacet.isPackageDisabled.call(packageAddressingHost.of(this), packageId, onInstall);
   }
 
   /**
@@ -5338,26 +5342,25 @@ export class SchemaRegistry {
    */
   private readonly residualOwnerDependencies = new Map<string, readonly string[]>();
 
-  /**
-   * Record the dependencies residual owner `ownerId` declares on its stack's
-   * manifest, as the artifact door registers its residual. The latest record
-   * wins (a reinstall of the stack restates them).
-   */
+  /** Record the dependencies residual owner `ownerId` declares on its stack's manifest, as the artifact door registers its residual; the latest record wins. */
   recordResidualOwnerDependencies(ownerId: string, dependencies: readonly string[]): void {
     // [#33949 codemod] The body moved to `registry-packages.ts` (see `PackagesHost`).
     return PackagesFacet.recordResidualOwnerDependencies.call(packagesHost.of(this), ownerId, dependencies);
   }
 
   /**
-   * The dependencies residual owner `id` declared, or `undefined` for an id
-   * that is no recorded residual owner. The one closure walk
-   * (`packageDependencyClosure` in `@objectstack/metadata-core`) reads it for
-   * an id {@link getPackage} cannot produce, so a residual reaches what it
-   * declares through every reader of that walk.
+   * The dependencies residual owner `id` declared, or `undefined` for an id that is no recorded residual owner.
+   * The one closure walk (`packageDependencyClosure` in `@objectstack/metadata-core`) reads it for an id
+   * {@link getPackage} cannot produce, so a residual reaches what it declares through every reader of that walk.
    */
   residualOwnerDependenciesOf(id: string): readonly string[] | undefined {
     // [#33949 codemod] The body moved to `registry-packages.ts` (see `PackagesHost`).
     return PackagesFacet.residualOwnerDependenciesOf.call(packagesHost.of(this), id);
+  }
+
+  /** [ADR-0150 D2] The namespace residual owner `id` declared, or `undefined`: read for an id {@link getPackage} cannot produce. */
+  residualOwnerNamespaceOf(id: string): string | undefined {
+    return BareNamesFacet.residualOwnerNamespaceOf.call(bareNamesHost.of(this), id);
   }
 
   getAllPackages(): InstalledPackage[] {
@@ -6088,9 +6091,11 @@ export class SchemaRegistry {
       bareNameRenameFor: (...a) => registry.bareNameRenameFor(...a),
       declaredBundleHolding: (...a) => registry.declaredBundleHolding(...a),
       getAllPackages: (...a) => registry.getAllPackages(...a),
+      getNamespaceOwners: (...a) => registry.getNamespaceOwners(...a),
       getPackage: (...a) => registry.getPackage(...a),
       get metadata() { return registry.metadata; },
       noteBareNameClaim: (...a) => registry.noteBareNameClaim(...a),
+      packageScopedHoldersOf: (...a) => registry.packageScopedHoldersOf(...a),
       registeredBundleHolding: (...a) => registry.registeredBundleHolding(...a),
     }));
     itemsHost.install((registry) => ({
@@ -6214,6 +6219,7 @@ export class SchemaRegistry {
       getPackage: (...a) => registry.getPackage(...a),
       getPackageScopedItem: (...a) => registry.getPackageScopedItem(...a),
       hasDisabledPackage: (...a) => registry.hasDisabledPackage(...a),
+      get initialDisabledPackageIds() { return registry.initialDisabledPackageIds; },
       invalidateAll: (...a) => registry.invalidateAll(...a),
       isBundleAddition: (...a) => registry.isBundleAddition(...a),
       isFlowOfDisabledPackage: (...a) => registry.isFlowOfDisabledPackage(...a),
@@ -6397,21 +6403,15 @@ function pairRowDeclaresAnotherHolder(item: unknown, packageId: string, holders:
 
 /**
  * [ADR-0150 D4] The packages among `holders` whose own `action` item of `name`
- * (its composite slot) has the owner key of the package-less action `item`
+ * (any of its composite slots) has the owner key of the package-less action `item`
  * ({@link standaloneActionOwnerKey}; every object-less spelling is one key):
  * the holders that action can customize, in `holders`' order.
  */
 function actionHoldersOnOwnerKeyOf(item: unknown, name: string, collection: Map<string, any>,
   holders: ReadonlySet<string>): string[] {
-  const ownerKey = (action: unknown): string => {
-    const owner = standaloneActionOwnerKey(action);
-    return isObjectLessActionKey(owner) ? GLOBAL_ACTION_OBJECT_KEY : owner;
-  };
-  const key = ownerKey(item);
-  return [...holders].filter((holder) => {
-    const own = collection.get(`${holder}:${name}`);
-    return own !== null && typeof own === 'object' && ownerKey(own) === key;
-  });
+  const key = packagelessActionOwnerKey(item);
+  return [...holders].filter((holder) => packageActionsOf(collection, name, holder)
+    .some((own) => own !== null && typeof own === 'object' && packagelessActionOwnerKey(own) === key));
 }
 
 /** The base a row's body declares it customizes (`overrides.package`, ADR-0146 D2), or `undefined`. */

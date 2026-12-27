@@ -44,7 +44,7 @@ describe('HorizontalOverflowBox (objectui#12708)', () => {
 
     setGeometry(box, { scrollLeft: 0, scrollWidth: 1071, clientWidth: 718 });
     const shadow = getByTestId('horizontal-overflow-shadow');
-    expect(shadow).toHaveClass('pointer-events-none', 'absolute', 'right-0');
+    expect(shadow).toHaveClass('pointer-events-none', 'absolute', 'end-0');
     expect(shadow).toHaveAttribute('aria-hidden', 'true');
     // A sibling of the scrolling box, so it never scrolls away with the content.
     expect(shadow.parentElement).toBe(box.parentElement);
@@ -83,6 +83,15 @@ describe('HorizontalOverflowBox (objectui#12708)', () => {
   it('hasOverflowRight keeps one pixel of slack', () => {
     expect(hasOverflowRight({ scrollLeft: 0, clientWidth: 700, scrollWidth: 701 })).toBe(false);
     expect(hasOverflowRight({ scrollLeft: 0, clientWidth: 700, scrollWidth: 702 })).toBe(true);
+  });
+
+  it('a right-to-left box counts `scrollLeft` down from zero (objectstack#44399)', () => {
+    expect(hasOverflowRight({ scrollLeft: -200, clientWidth: 700, scrollWidth: 1400 })).toBe(true);
+    expect(hasOverflowRight({ scrollLeft: -700, clientWidth: 700, scrollWidth: 1400 })).toBe(false);
+    // The seam shadow stands on the pinned cell's start edge and fades away from it.
+    expect(PINNED_RIGHT_SEAM_SHADOW_CLASSES.split(' ')).toEqual(
+      expect.arrayContaining(['before:end-full', 'before:bg-gradient-to-l', 'rtl:before:bg-gradient-to-r']),
+    );
   });
 });
 

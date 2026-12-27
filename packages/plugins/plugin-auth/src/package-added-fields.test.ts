@@ -50,15 +50,16 @@ describe('packageAddedFields (ADR-0092 D2 Amendment)', () => {
   });
 
   it('leaves out a field the owner declares, also when an extension declares it again', () => {
-    extend('sys_user', { email: text('Email', { readonly: false }), acme_badge: text('Badge') });
-    // The trap: the MERGED field is writable now. The column is still the platform's.
-    expect(engine.getSchema('sys_user').fields.email.readonly).toBe(false);
+    extend('sys_user', { email: text('Contact email', { readonly: false }), acme_badge: text('Badge') });
+    // The trap: the MERGED field is the extension's. The column is still the
+    // platform's, and so is what protects it (ADR-0146 D10).
+    expect(engine.getSchema('sys_user').fields.email).toMatchObject({ label: 'Contact email', readonly: true });
     expect(added('sys_user')).toEqual(['acme_badge']);
   });
 
   it('leaves out the platform column names, which no owner declares on these tables', () => {
     const platform = [
-      'id', 'organization_id', 'tenant_id', 'owner_id', 'owning_business_unit_id', 'user_id', 'queue',
+      'id', 'organization_id', 'tenant_id', 'owner_id', 'owning_business_unit_id', 'owning_company_id', 'user_id', 'queue',
       'created_at', 'created_by', 'updated_at', 'updated_by', 'is_deleted', 'deleted_at',
     ];
     const fields = Object.fromEntries(platform.map((name) => [name, text(name)]));
@@ -68,7 +69,21 @@ describe('packageAddedFields (ADR-0092 D2 Amendment)', () => {
     expect(added('sys_organization')).toEqual(['acme_code']);
   });
 
-  it('leaves out a field added through the interface (a stored extension)', () => {
+  it('answers the fields an administrator adds: the stored extension of the organization customization package', () => {
+    const ORG = 'com.objectstack.organization-customization';
+    extend('sys_user', { acme_badge: text('Badge') });
+    extend('sys_user', { number__c: text('Number'), email: text('Mail'), owner_id: text('Owner'), emailVerified: text('Verified') }, ORG, { _provenance: 'org' });
+    extend('sys_organization', { region__c: text('Region') }, ORG, { _provenance: 'org' });
+    extend('sys_member', { note__c: text('Note') }, ORG, { _provenance: 'org' });
+    // `email` stays the owner's column, `owner_id` the platform's; no save admits a name without `__c`.
+    expect(added('sys_user')).toEqual(['acme_badge', 'number__c']);
+    expect(added('sys_organization')).toEqual(['region__c']);
+    expect(added('sys_member')).toEqual([]);
+    engine.registry.unregisterObjectsByPackage(ORG);
+    expect(added('sys_user')).toEqual(['acme_badge']);
+  });
+
+  it('leaves out a stored extension\'s field in any other package', () => {
     extend('sys_user', { zz_stored: text('Stored') }, 'com.acme.people.custom', { _provenance: 'org' });
     expect(engine.getSchema('sys_user').fields).toHaveProperty('zz_stored');
     expect(added('sys_user')).toEqual([]);

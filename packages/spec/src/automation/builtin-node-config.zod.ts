@@ -99,6 +99,9 @@ import { z } from 'zod';
 import { EvaluatedExpressionSchema } from '../shared/expression.zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
+import { dependentRequired } from '../shared/refinement-projection';
+import { FieldSchema } from '../data/field.zod';
+import { SortNodeSchema } from '../data/query.zod';
 import { transportProjectionArray } from '../data/projection-names-a-field';
 import { refuseCatchallProtoKey, refuseRecordProtoKey } from '../shared/record-proto-key-guard';
 import { flowFilterOperands, isExpressionEnvelopeShaped, isFlowTextEnvelopeShaped } from './flow-node-expression-paths';
@@ -122,6 +125,7 @@ import { flowAssignmentTargets, flowBoundVariableNameRefusal, flowBoundVariableN
 // The one key a screen field's option is addressed by as text — the option
 // collision refusal below reads it, as `translateFlow` and the extractor do.
 import { flowScreenFieldOptionKey } from './flow-screen-option-key';
+import { SCREEN_FIELD_TYPES, SCREEN_FIELD_TYPE_SYNONYMS } from './screen-field-types';
 import { SCREEN_FIELD_RECORD_LINK_TYPE } from './screen-field-record-link-type';
 
 /** What a rejected key on these contracts silently did before #4001 批 9. */
@@ -695,6 +699,27 @@ const FILTER_OPERAND_DESCRIPTION =
   + 'flow `{…}` template token is refused';
 
 /**
+ * The query's own name for the order, and the spelling next to it, on the one
+ * node that reads rows. The node pairs `filter` with `sort`, as a page data
+ * source does; `orderBy` is what the executor hands the data engine.
+ */
+const GET_RECORD_SORT_GUIDANCE =
+  'A `get_record` node orders its records with `sort`: `sort: [{ field: \'line_no\', order: \'asc\' }]`. '
+  + 'Rename the key; the list of `{ field, order }` entries is the same.';
+
+/**
+ * One entry of the node's `sort`: the query's own sort node
+ * ({@link SortNodeSchema}) whose `field` is one field name, judged by the
+ * spec's own rule for one (`FieldSchema`'s `name`), so every name a field can
+ * have sorts, a platform column's leading underscore included. A sort names one
+ * field of the object read, so any other string is refused here, at every door
+ * that parses a flow and by the executor before it reads anything.
+ */
+const getRecordSortEntrySchema = () => SortNodeSchema.extend({
+  field: FieldSchema.shape.name.unwrap().describe('One field of the object read, by its field name (lowercase snake_case)'),
+});
+
+/**
  * `get_record` node config — what the executor reads.
  *
  * `objectName` is execute-time required (the step is refused without it).
@@ -708,7 +733,12 @@ const FILTER_OPERAND_DESCRIPTION =
 export const GetRecordConfigSchema = lazySchema(() => strictObject({
   surface: 'this get_record node config',
   history: BUILTIN_NODE_CONFIG_HISTORY,
-  guidance: { ...CRUD_ALIAS_GUIDANCE, recordId: CRUD_RECORD_ID_GUIDANCE },
+  guidance: {
+    ...CRUD_ALIAS_GUIDANCE,
+    recordId: CRUD_RECORD_ID_GUIDANCE,
+    orderBy: GET_RECORD_SORT_GUIDANCE,
+    sortBy: GET_RECORD_SORT_GUIDANCE,
+  },
 }, {
   /** Object to query (execute-time required). */
   objectName: z.string().describe('Object to query'),
@@ -722,6 +752,24 @@ export const GetRecordConfigSchema = lazySchema(() => strictObject({
    */
   fields: transportProjectionArray(z.string()).optional()
     .describe('Field projection — only these fields are read; omit it to read all. An empty list or a blank name is refused'),
+  /**
+   * The order the records are read in: the query's own sort entries
+   * ({@link SortNodeSchema}), each naming one field of the object
+   * ({@link getRecordSortEntrySchema}), the first entry first and each later one deciding
+   * the ties before it. The executor hands it to `data.find` / `findOne` as
+   * `orderBy`, so it is applied BEFORE `limit` cuts and before a single-record
+   * read takes its row. Without it the order is the data engine's. At least one
+   * entry: an empty list orders nothing. That each name is a field of the
+   * object is judged where the object is known (`@objectstack/lint`,
+   * `flow-read-sort-field-unknown`), at every door that saves a flow.
+   */
+  sort: z.array(getRecordSortEntrySchema()).min(1).optional()
+    .describe(
+      'The order the records are read in: `{ field, order }` entries on the object\'s own stored fields, `order` `asc` (the '
+      + 'default) or `desc`, each later entry deciding the ties before it. Applied before `limit`, and it decides which '
+      + 'record a single-record read returns. Omit it for no particular order. An empty list, or an entry that does not '
+      + 'name one field, is refused',
+    ),
   /**
    * Max records — a positive integer; >1 returns a `records` list, otherwise a
    * single `record`. The executor hands it to `data.find` as the query's LIMIT
@@ -740,7 +788,25 @@ export const GetRecordConfigSchema = lazySchema(() => strictObject({
 export type GetRecordConfig = z.input<typeof GetRecordConfigSchema>;
 export type GetRecordConfigParsed = z.infer<typeof GetRecordConfigSchema>;
 
-/** `create_record` node config — what the executor reads. `objectName` is execute-time required. */
+/** The refusal of an item or index name on a `create_record` that declares no list. */
+function createRecordNameWithoutListMessage(key: string, names: string): string {
+  return `\`${key}\` names ${names} of \`collection\`, and this \`create_record\` declares no \`collection\`, `
+    + 'so nothing would be bound. Declare the list, or remove the name.';
+}
+
+/**
+ * `create_record` node config — what the executor reads. `objectName` is execute-time required.
+ *
+ * One record, or a list of them: with `collection` the node creates one record
+ * per item, its `fields` computed once for each with the item (and index)
+ * variable in scope. Whether it does is read off the PRESENCE of `collection`,
+ * never its value, so every reader of a saved flow knows which of the two
+ * results the node answers.
+ *
+ * `iteratorVariable` carries no schema default, unlike `loop`'s and `map`'s:
+ * one would add the key to every parsed single-record config, which the rule
+ * below would then refuse. The executor applies `item`.
+ */
 export const CreateRecordConfigSchema = lazySchema(() => strictObject({
   surface: 'this create_record node config',
   history: BUILTIN_NODE_CONFIG_HISTORY,
@@ -759,14 +825,46 @@ export const CreateRecordConfigSchema = lazySchema(() => strictObject({
    * there since #19939.
    */
   fields: z.record(z.string(), FlowRecordFieldValueSchema).optional()
-    .describe('Field values to write on the new record: each key is a field name, each value a CEL value envelope, a text envelope (a sentence written in the organization\'s language) or a literal'),
+    .describe('Field values to write on the new record: each key is a field name, each value a CEL value envelope, a text envelope (a sentence written in the organization\'s language) or a literal. With `collection`, computed once per item'),
+  /**
+   * The list to create records from, one record per item — the slot a `loop`
+   * and a `map` declare ({@link FlowCollectionSlotSchema}). At most 10,000
+   * items.
+   */
+  collection: FlowCollectionSlotSchema.optional()
+    .describe(
+      'Create one record per item of this list, at most 10,000: a CEL value envelope `{ dialect: \'cel\', source }` '
+      + 'evaluated in the run\'s scope to a list, or an inline array of the items. Omit it to create one record',
+    ),
+  /**
+   * Variable the current item is bound to while `fields` is computed (`item`
+   * when absent) — never a `$` name: those are the engine's. The name exists
+   * for `fields` alone: a variable of that name keeps its value.
+   */
+  iteratorVariable: flowBoundVariableNameSchema('iteratorVariable').optional()
+    .describe('With `collection`: variable holding the current item while `fields` is computed (default `item`) — a name without a leading `$` (the `$` names are the flow engine\'s own)'),
+  /** Variable the zero-based index is bound to, for the same time — never a `$` name. */
+  indexVariable: flowBoundVariableNameSchema('indexVariable').optional()
+    .describe('With `collection`: optional variable holding the current zero-based index while `fields` is computed — a name without a leading `$` (the `$` names are the flow engine\'s own)'),
   /**
    * Flow variable bound to the created record (`{var.id}` works even when the
-   * driver returns a bare id) — never a `$` name: those are the engine's (#22502).
+   * driver returns a bare id), or with `collection` to the list's result —
+   * never a `$` name: those are the engine's (#22502).
    */
   outputVariable: flowBoundVariableNameSchema('outputVariable').optional()
-    .describe('Flow variable bound to the created record — a name without a leading `$` (the `$` names are the flow engine\'s own), read as `{{ name }}`'),
-}));
+    .describe('Flow variable bound to the created record, or with `collection` to `{ total, created, refused, ids, refusals }` (`refusals` holds the first 200 as `{ index, message, code? }`, with `refusalsTruncated: true` when there were more) — a name without a leading `$` (the `$` names are the flow engine\'s own), read as `{{ name }}`'),
+})
+  // One rule per name, each with its issue at the name: the doors that judge a
+  // flow before it runs drop an issue that has no path, and leave one at
+  // `collection` to the judge of that value slot.
+  .refine(dependentRequired({ iteratorVariable: ['collection'] }), {
+    path: ['iteratorVariable'],
+    message: createRecordNameWithoutListMessage('iteratorVariable', 'the current item'),
+  })
+  .refine(dependentRequired({ indexVariable: ['collection'] }), {
+    path: ['indexVariable'],
+    message: createRecordNameWithoutListMessage('indexVariable', 'the position of the current item'),
+  }));
 
 export type CreateRecordConfig = z.input<typeof CreateRecordConfigSchema>;
 export type CreateRecordConfigParsed = z.infer<typeof CreateRecordConfigSchema>;
@@ -977,6 +1075,17 @@ function screenFieldOptionCollision(first: number, firstValue: unknown, second: 
   );
 }
 
+/** What a `type` outside {@link SCREEN_FIELD_TYPES} is answered with: the value, the types to pick from, the way back. */
+function screenFieldTypeRefusal(value: unknown): string {
+  const offered = SCREEN_FIELD_TYPES.filter((type) => !(SCREEN_FIELD_TYPE_SYNONYMS as readonly string[]).includes(type));
+  return (
+    `${quoteOptionValue(value)} is not a type a screen field can render. Write one of `
+    + `${offered.map((type) => `\`${type}\``).join(', ')} (the type's own name, not its display label), or delete `
+    + '`type` for a plain text input. @objectstack/spec 19.0.0 and earlier accepted any word, and an unknown one drew a text input. '
+    + 'Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.'
+  );
+}
+
 export const ScreenFieldConfigSchema = lazySchema(() => strictObject({
   surface: 'this screen field',
   history: BUILTIN_NODE_CONFIG_HISTORY,
@@ -1033,8 +1142,10 @@ export const ScreenFieldConfigSchema = lazySchema(() => strictObject({
   /** Display label. */
   label: z.string().optional().describe('Display label'),
   /**
-   * Input type — an open widget hint (`text`, `number`, `select`, …) the client
-   * maps to a control.
+   * Input type — one of {@link SCREEN_FIELD_TYPES}, the closed set of types the
+   * client has a control for; absent is `text`. A value outside the set is
+   * refused ({@link screenFieldTypeRefusal}) rather than drawn as a text box
+   * nobody asked for.
    *
    * Nine members are also VALUE domains, which the resume enforces
    * (`validateScreenInputs`): the three numeric kinds `'number'` (ruling A′),
@@ -1064,8 +1175,13 @@ export const ScreenFieldConfigSchema = lazySchema(() => strictObject({
    * never written back into a flow variable. It is how a screen flow ends on a
    * result screen that links the records the run created.
    */
-  type: z.string().optional().describe(
-    'Input type — an open widget hint (text, number, select, …); `number`, `currency` and `percent` take a finite '
+  type: z.enum(SCREEN_FIELD_TYPES, {
+    error: (issue) => (issue.input === undefined ? undefined : screenFieldTypeRefusal(issue.input)),
+  }).meta({
+    // Parsed, never offered: each draws another member's control.
+    xEnumDeprecated: [...SCREEN_FIELD_TYPE_SYNONYMS],
+  }).optional().describe(
+    'Input type — a closed set, the types a screen can render (`text` when absent); `number`, `currency` and `percent` take a finite '
     + 'number on resume (a numeric string is refused); `text`, `textarea`, `email`, `url` and `phone` take a string '
     + 'on resume (any other JSON type is refused, never coerced); `file` renders the platform upload widget and '
     + "the screen resumes with the uploaded file's id, which a later node writes into a `file` field; "
@@ -1122,8 +1238,7 @@ export const ScreenFieldConfigSchema = lazySchema(() => strictObject({
    * "a caller that skips the dialog is refused too" holds with no qualifier.
    *
    * Unconditioned on `type` in the SHAPE, exactly as `FieldSchema.min` /
-   * `.max` are: a screen field's `type` is an open widget hint, so this schema
-   * cannot judge which types a bound is meaningful on. A bound declared on a
+   * `.max` are. A bound declared on a
    * non-numeric field still constrains nothing the client renders — the shape
    * refusal above reads the three numeric kinds alone, not the presence of a
    * bound.
@@ -1203,8 +1318,8 @@ export const ScreenFieldConfigSchema = lazySchema(() => strictObject({
     return;
   }
   // Conditional requirement, not a shape change: the key set is unchanged and
-  // `.shape` still enumerates twelve keys. `type` is an open widget hint, so
-  // this reads ONE member of it — the member whose whole meaning is "resolve
+  // `.shape` still enumerates twelve keys. This reads ONE member of `type` —
+  // the member whose whole meaning is "resolve
   // records from another object", which cannot be done without naming one.
   if (field.type !== 'lookup') return;
   if (typeof field.reference === 'string' && field.reference.trim() !== '') return;
@@ -1283,7 +1398,8 @@ const ScreenRecordIdSlotSchema = z.union([z.string(), AssignmentExpressionValueS
  * `screen` node config — what the executor reads.
  *
  * Two mutually exclusive shapes share the key set: a FLAT screen (`fields`,
- * suspends when non-empty unless `waitForInput === false`) and an OBJECT-FORM
+ * suspends when non-empty unless `waitForInput === false`, and with no fields
+ * when it has a title or text on a run a person started) and an OBJECT-FORM
  * screen (`objectName` set → the object's full create/edit form; `mode`,
  * `recordId`, `defaults`, `idVariable` apply only there). `recordId` is what
  * makes `mode: 'edit'` usable — it names the record the form edits.
@@ -1327,9 +1443,15 @@ export const ScreenConfigSchema = lazySchema(() => strictObject({
   /** Input fields for a flat screen; empty means message-only. */
   fields: z.array(ScreenFieldConfigSchema).optional()
     .describe('Input fields collected on this screen'),
-  /** Force a pause with no fields (true) or a pass-through despite fields (false). */
+  /**
+   * Whether the screen stops for the user. Unset: a screen with fields stops,
+   * and so does a field-less one with a title or text on a run a person
+   * started (a record-change, schedule or webhook run passes through it).
+   * `true` always stops; on a flat screen `false` always passes through (an
+   * object form, `objectName`, stops whatever this says).
+   */
   waitForInput: z.boolean().optional()
-    .describe('Pause to show the screen even with no fields; false forces a server pass-through'),
+    .describe('Stop for the user to confirm. Unset, a screen with fields stops, and a field-less one with a title or text stops on a run a person started (a record-change, schedule or webhook run passes through); true always stops; false skips the screen'),
   /** Object-form screen: render this object's full create/edit form instead. */
   objectName: z.string().optional()
     .describe("Render this object's full create/edit form instead of a flat field list"),
@@ -1652,7 +1774,7 @@ export const MapConfigSchema = lazySchema(() => strictObject({
     ),
   /** Variable the ordered list of per-item outputs is bound to — never a `$` name: those are the engine's (#22502). */
   outputVariable: flowBoundVariableNameSchema('outputVariable').optional()
-    .describe("Each item's subflow output, collected in order — bound to a name without a leading `$` (the `$` names are the flow engine's own), read as `{{ name }}`. An item whose run was cancelled keeps its slot as the closed marker `{ $status: 'cancelled', $itemRunId }`: never an output, and not counted as a run"),
+    .describe("Each item's subflow output, collected in order — bound to a name without a leading `$` (the `$` names are the flow engine's own), read as `{{ name }}`. An item whose run was cancelled keeps its slot as the closed marker `{ $status: 'cancelled', $itemRunId }`: never an output, and not counted as a run. In a flow that goes on after a failed step (`errorHandling.strategy: 'continue_on_error'`) an item whose run failed keeps its slot the same way, as `{ $status: 'failed', $itemRunId }`"),
 }));
 
 export type MapConfig = z.input<typeof MapConfigSchema>;

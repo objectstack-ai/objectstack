@@ -36,11 +36,11 @@ describe('#29078 — the Sheet Close button on a phone', () => {
     );
     const close = screen.getByRole('button', { name: 'Close' });
     const cls = close.className.split(/\s+/);
-    for (const c of ['max-sm:size-11', 'max-sm:flex', 'max-sm:items-center', 'max-sm:justify-center', 'max-sm:right-1', 'max-sm:top-1']) {
+    for (const c of ['max-sm:size-11', 'max-sm:flex', 'max-sm:items-center', 'max-sm:justify-center', 'max-sm:end-1', 'max-sm:top-1']) {
       expect(cls).toContain(c);
     }
     // Desktop: unprefixed placement as before.
-    expect(cls).toContain('right-4');
+    expect(cls).toContain('end-4');
     expect(cls).toContain('top-4');
     // The glyph itself stays 16 px.
     expect(close.querySelector('svg')?.getAttribute('class')).toContain('h-4 w-4');

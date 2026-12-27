@@ -11,8 +11,9 @@
  * (`client.security.explain`), read through its structured fields — `allowed`,
  * each layer's `layer` and `verdict`, a contributor's `source` (with a
  * personal exception's `until`, #41642), the depth
- * layer's `scope` and the record baseline's `owd`. This dialog words them; it
- * never parses the report's English `detail`, and it decides nothing.
+ * layer's `scope`, the record baseline's `owd` and the published `readFilter`.
+ * This dialog words them; it never parses the report's English `detail`, and
+ * it decides nothing.
  *
  * (objectstack#41802, ADR-0168 phase 2) Where the answer comes from this
  * organization's adjustment of an installed app, the sentence says so and
@@ -26,7 +27,7 @@
 import * as React from 'react';
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, cn } from '@object-ui/components';
 import { useAuth } from '@object-ui/auth';
-import { useLocalization } from '@object-ui/i18n';
+import { useLocalization, useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter, useMetadata } from '@object-ui/react';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import type { ExplainDecision } from '@objectstack/spec/security';
@@ -34,25 +35,24 @@ import { membershipOrganization } from '../../metadata-admin/organization-member
 import { readCandidates, type MemberPerson } from '../positions/members/membersReads.js';
 import { calendarZone, endDayOf } from '../positions/members/membersModel.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
-import { useAccessOverviewCopy, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
-import { isWidening, visibilityWidth } from './accessOverviewModel.js';
+import { joinNames } from '../positions/setupAccessWords.js';
+import { useAccessOverviewCopy, type AccessOverviewC, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
+import { isWidening, sharingCopyKey, visibilityWidth } from './accessOverviewModel.js';
 
 /** The operations the dialog offers, in the mockup's order (导出 last, #41642). */
 export const EXPLAIN_OPERATIONS = ['read', 'create', 'update', 'delete', 'export'] as const;
 export type ExplainDialogOperation = (typeof EXPLAIN_OPERATIONS)[number];
 
-/** One object the picker offers: its label, under its app's name. */
+/** One object the picker offers: its label (told apart by the page when two share one), under its app's name. */
 export interface ExplainObjectOption {
   name: string;
   label: string;
   app: string;
 }
 
-type Copy = (key: AccessOverviewCopyKey, values?: Record<string, string | number>) => string;
-
 /** What the answer needs besides the decision: the words for the people and items it names. */
 export interface ExplainWording {
-  c: Copy;
+  c: AccessOverviewC;
   person: string;
   objectLabel: string;
   operation: ExplainDialogOperation;
@@ -115,7 +115,7 @@ function bareSourceSentence(contributor: Contributor, w: ExplainWording): string
     case 'direct': {
       const own = directSentence(source.until, set, w);
       return source.position
-        ? `${own}${w.c('explain.join')}${w.c('explain.src.position', { position: w.positionLabel(source.position), set })}`
+        ? `${own}${w.c('list.clause')}${w.c('explain.src.position', { position: w.positionLabel(source.position), set })}`
         : own;
     }
     case 'baseline':
@@ -143,49 +143,90 @@ function directSentence(until: string | null | undefined, set: string, w: Explai
  */
 function owdMark(owd: Owd | undefined, w: ExplainWording): string {
   if (!owd?.adjusted || !owd.appDefault) return '';
-  const app = w.c(`explain.owd.${owd.appDefault}` as AccessOverviewCopyKey);
+  const app = w.c(sharingCopyKey(owd.appDefault));
   const widened =
     owd.model !== null && visibilityWidth(owd.appDefault) >= 0 && isWidening(owd.appDefault, owd.model);
   return w.c(widened ? 'explain.adj.owdWidenedMark' : 'explain.adj.owdMark', { app });
 }
 
-/** "对象「商机」默认仅负责人可见（本组织已调整；应用默认：所有人可读写）。": an adjusted baseline, said on its own. */
+/** "对象「商机」的默认可见范围是「仅负责人」（本组织已调整；应用默认：所有人可编辑）。": an adjusted baseline, said on its own. */
 function owdAdjustedSentence(d: ExplainDecision, w: ExplainWording): string | null {
   const owd = layerOf(d, 'owd_baseline')?.owd;
   const mark = owdMark(owd, w);
   if (!mark || !owd?.model) return null;
-  return w.c('explain.adj.owd', { object: w.objectLabel, owd: w.c(`explain.owd.${owd.model}` as AccessOverviewCopyKey), mark });
+  return w.c('explain.adj.owd', { object: w.objectLabel, owd: w.c(sharingCopyKey(owd.model)), mark });
 }
 
-/** "能编辑哪些记录：…": the records an allowed operation reaches, from the bypass, a held set's row rule, the depth and the baseline. */
+/**
+ * Whether a composed filter holds nothing but the organization wall: every
+ * term is on `organization_id`, alone or under `$and`.
+ */
+function isOrganizationWallOnly(filter: unknown): boolean {
+  if (typeof filter !== 'object' || filter === null || Array.isArray(filter)) return false;
+  const terms = Object.entries(filter);
+  return (
+    terms.length > 0 &&
+    terms.every(([key, value]) => key === 'organization_id' || (key === '$and' && Array.isArray(value) && value.every(isOrganizationWallOnly)))
+  );
+}
+
+/**
+ * What the answer holds about row rules (objectstack#42846). The `rls` layer
+ * reads `narrows` for a row rule, for the organization wall, and on a write for
+ * the platform's ownership floor, which the record access can replace. So:
+ *
+ *  - `limits`: the layer names a set, or the published `readFilter` (read and
+ *    export) holds more than the organization wall. A View All bypass does not
+ *    change that: it is the filter the read runs under, the bypass included.
+ *  - `mayLimit`: the layer narrows an edit or a delete and names no set; their
+ *    answer carries no filter to tell what narrowed it.
+ *  - `none`: nothing narrows, or the organization wall alone does; and a create
+ *    with no set named, since "choose a specific record" cannot be followed for
+ *    a record that does not exist yet.
+ */
+function rowRulesOf(d: ExplainDecision): 'limits' | 'mayLimit' | 'none' {
+  const rls = layerOf(d, 'rls');
+  if ((rls?.contributors ?? []).some((c) => c.kind === 'permission_set')) return 'limits';
+  if (rls?.verdict !== 'narrows' || d.operation === 'create') return 'none';
+  // The report publishes the filter for a read and an export only.
+  if (d.operation !== 'read' && d.operation !== 'export') return 'mayLimit';
+  return d.readFilter == null || isOrganizationWallOnly(d.readFilter) ? 'none' : 'limits';
+}
+
+/** "能编辑哪些记录：…": the records an allowed operation reaches, from the row rules, the bypass, the depth and the baseline. */
 function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
   const verb = w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey);
-  if (layerOf(d, 'vama_bypass')?.verdict === 'widens') {
-    return w.c('explain.records', { op: verb, reach: w.c(w.operation === 'read' || w.operation === 'export' ? 'explain.reach.viewAll' : 'explain.reach.modifyAll') });
+  const bypassed = layerOf(d, 'vama_bypass')?.verdict === 'widens';
+  const reads = w.operation === 'read' || w.operation === 'export';
+  // A row rule narrows the rows beside View All too, so it is said first: whose
+  // it is where the answer names a set, never the default (#42596).
+  if (rowRulesOf(d) === 'limits') {
+    const ruled = (layerOf(d, 'rls')?.contributors ?? []).filter((c) => c.kind === 'permission_set');
+    const sets = ruled.map((c) => w.c('list.quoted', { name: w.setLabel(c.name) })).join(w.c('list.sep'));
+    const reach = sets ? w.c('explain.reach.rowRule', { sets }) : w.c('explain.reach.anyRowRule');
+    return w.c('explain.records', { op: verb, reach: bypassed && reads ? `${reach}${w.c('explain.reach.besideViewAll')}` : reach });
   }
-  // A held set's own row rule narrows the rows: say whose, never the default (#42596).
-  const ruled = (layerOf(d, 'rls')?.contributors ?? []).filter((c) => c.kind === 'permission_set');
-  if (ruled.length > 0) {
-    const sets = ruled.map((c) => w.c('explain.setName', { set: w.setLabel(c.name) })).join(w.c('explain.list'));
-    return w.c('explain.records', { op: verb, reach: w.c('explain.reach.rowRule', { sets }) });
+  if (bypassed) {
+    return w.c('explain.records', { op: verb, reach: w.c(reads ? 'explain.reach.viewAll' : 'explain.reach.modifyAll') });
   }
   const owd = layerOf(d, 'owd_baseline')?.owd;
   const depth = layerOf(d, 'depth');
   if (depth?.scope) {
     return w.c('explain.records', {
       op: verb,
-      reach: w.c('explain.reach.scope', { scope: w.c(`explain.scope.${depth.scope}` as AccessOverviewCopyKey) }),
+      reach: w.c(`explain.reach.${depth.scope}` as AccessOverviewCopyKey),
     });
   }
   if (!owd) return null;
-  const owdKey: AccessOverviewCopyKey =
+  const owdKey = sharingCopyKey(
     owd.effect === 'private'
-      ? 'owd.private'
+      ? 'private'
       : owd.effect === 'read'
-        ? 'owd.public_read'
+        ? 'public_read'
         : owd.model === 'controlled_by_parent'
-          ? 'owd.controlled_by_parent'
-          : 'owd.public_read_write';
+          ? 'controlled_by_parent'
+          : 'public_read_write',
+  );
   return w.c('explain.records', { op: verb, reach: `${w.c('explain.reach.default', { owd: w.c(owdKey) })}${owdMark(owd, w)}` });
 }
 
@@ -241,7 +282,7 @@ function refusalSentence(refusing: Layer | undefined, d: ExplainDecision, w: Exp
     case 'object_crud': {
       const positions = d.principal.positions ?? [];
       return positions.length > 0
-        ? w.c('explain.why.crud', { ...values, positions: positions.map(w.positionLabel).join(w.c('explain.list')) })
+        ? w.c('explain.why.crud', { ...values, positions: joinNames(positions.map(w.positionLabel), w.c('list.sep')) })
         : w.c('explain.why.crudNoPosition', values);
     }
     case 'rls':
@@ -252,7 +293,7 @@ function refusalSentence(refusing: Layer | undefined, d: ExplainDecision, w: Exp
 }
 
 /**
- * The answer to one decision, in the designer locale's words. Reads only the
+ * The answer to one decision, in the page's language. Reads only the
  * report's structured fields (module doc), so a decision the server answered
  * reads the same here as in the explain contract.
  */
@@ -277,14 +318,17 @@ export function explainAnswerOf(d: ExplainDecision, w: ExplainWording): ExplainA
   const lines: string[] = [];
   const granting = (layerOf(d, 'object_crud')?.contributors ?? []).filter((c) => c.kind === 'permission_set');
   if (granting.length > 0) {
-    lines.push(w.c('explain.from', { sources: granting.map((c) => sourceSentence(c, w)).join(w.c('explain.join')) }));
+    lines.push(w.c('explain.from', { sources: granting.map((c) => sourceSentence(c, w)).join(w.c('list.clause')) }));
   } else if (d.principal.posture === 'TENANT_ADMIN' || d.principal.posture === 'PLATFORM_ADMIN') {
     lines.push(w.c('explain.from', { sources: w.c('explain.src.admin') }));
   }
   if (!record) {
     const reach = reachSentence(d, w);
     if (reach) {
-      lines.push(layerOf(d, 'sharing')?.verdict === 'widens' ? `${reach}${w.c('explain.sharing')}` : reach);
+      const opens = layerOf(d, 'sharing')?.verdict === 'widens';
+      const narrows = rowRulesOf(d) === 'mayLimit';
+      const caveat = opens ? (narrows ? 'explain.sharingAndRules' : 'explain.sharing') : narrows ? 'explain.rules' : null;
+      lines.push(caveat ? `${reach}${w.c(caveat)}` : reach);
     }
   }
   return { allowed: true, headline: w.c(record ? 'explain.yesRecord' : 'explain.yes', values), lines };
@@ -331,6 +375,7 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
   const organization = membershipOrganization(auth.activeOrganization?.id ?? null, registered);
   const selfId = auth.user?.id ? String(auth.user.id) : '';
   const { timezone } = useLocalization();
+  const { t } = useObjectTranslation();
   const zone = calendarZone(timezone);
 
   const [people, setPeople] = React.useState<PeopleRead>({ state: 'loading' });
@@ -448,19 +493,19 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[560px]" data-testid="explain-access-dialog">
-        <DialogHeader>
-          <DialogTitle>{c('explain')}</DialogTitle>
+        <DialogHeader className="px-6 sm:ps-0">
+          <DialogTitle>{c('explain.title')}</DialogTitle>
         </DialogHeader>
         <div className="flex flex-wrap gap-1.5">
           <select
-            className={cn(SELECT, 'max-w-[10rem]')}
+            className={cn(SELECT, 'max-w-[11rem]')}
             value={personId}
             onChange={(e) => setPersonId(e.target.value)}
             aria-label={c('explain.person')}
             data-testid="explain-access-person"
             disabled={people.state !== 'ready'}
           >
-            <option value="">{people.state === 'loading' ? c('loading') : c('explain.person')}</option>
+            <option value="">{people.state === 'loading' ? t('common.loading', { defaultValue: 'Loading…' }) : c('explain.person')}</option>
             {options.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.text}
@@ -468,7 +513,7 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
             ))}
           </select>
           <select
-            className={cn(SELECT, 'max-w-[8rem]')}
+            className={cn(SELECT, 'max-w-[14rem]')}
             value={objectName}
             onChange={(e) => setObjectName(e.target.value)}
             aria-label={c('explain.object')}

@@ -26,6 +26,7 @@ import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
 // tombstone of its own, removed in the same 17.0.0 — #6756.) See the
 // tombstone below.
 import { I18nLabelSchema } from './i18n.zod';
+import { EmptyStateSchema } from './view.zod';
 // `ResponsiveConfigSchema` is no longer imported here: `widgets[].responsive`
 // was retired (#4876). At the time the shape survived on
 // `page.components[].responsive`; #11027 then measured THAT carrier dead too
@@ -391,12 +392,12 @@ const COMPARE_TO_OFFSET_RETIRED =
   + 'ADR-0049 enforce-or-remove) — the analytics executor never had an `offset` concept, so on the '
   + 'ADR-0021 dataset path this arm did not shift a window, it threw '
   + '(`compareTo requires a timeDimension "undefined"`) and took the whole widget down with it. '
-  + "Write the kind instead: `compareTo: { kind: 'previousPeriod' }` for the equal-length window "
-  + "immediately before, `compareTo: { kind: 'previousYear' }` for the same window a calendar year "
+  + "Write the kind instead: `compareTo: { kind: 'previousPeriod' }` for the window just "
+  + "before this one, `compareTo: { kind: 'previousYear' }` for the same window a calendar year "
   + "back — `{ offset: '1y' }` is exactly `previousYear`. For any other duration "
   + "(`'7d'`, `'1M'`, …) there is no faithful one-key rewrite: state the window you want on the "
-  + "widget's own `filter` and compare it with `previousPeriod`, which shifts by whatever length "
-  + 'that window resolves to. '
+  + "widget's own `filter` and compare it with `previousPeriod`, which steps whole calendar months "
+  + '(a month, a quarter, a year) back by that many months, and any other window back by its number of days. '
   + 'The `1y` case left `os migrate meta` with the protocol-16.x conversions: apply it by hand, or run the tool '
   + 'on a release that still carries the conversion — https://objectstack.ai/docs/protocol-upgrade; the other durations you re-state yourself.';
 
@@ -981,6 +982,57 @@ export function checkDashboardWidgetChartMeasureArity(
 }
 
 /**
+ * A widget declares an `emptyState` only where the renderer can draw it.
+ *
+ * A widget that draws one number has no empty state: with no records the number
+ * is `0`, which is a value. By type that is the metric family. By shape it is a
+ * widget with no `dimensions`, except two or more `values` on a type in
+ * {@link DASHBOARD_WIDGET_MULTI_MEASURE_TYPES}: that one is drawn as a table or
+ * a chart, and it is empty wherever the driver answers no totals row over no
+ * records (MongoDB groups nothing into nothing). A text on a one-number widget
+ * would parse and never be shown, the declared ≠ delivered shape ADR-0049 ends,
+ * so it is refused at the key. The renderer's own side of the line is
+ * `isMetric` in objectui's `DatasetWidget`.
+ *
+ * Attached by identifier and exported like the three checks above, for the
+ * mirror that rebuilds this object from its `.shape`; `?? WIDGET_TYPE_DEFAULT`
+ * is there for a mirror whose `type` carries no default. The shape half judges
+ * every `type`, a mirror's own `list` / `custom` too: with no dimension the
+ * renderer draws those as one number as well.
+ */
+export function checkDashboardWidgetEmptyState(
+  widget: { id?: unknown; type?: unknown; dimensions?: unknown; values?: unknown; emptyState?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  if (widget.emptyState === undefined) return;
+  const type = widget.type ?? WIDGET_TYPE_DEFAULT;
+  if (typeof type !== 'string') return;
+
+  const isMetricType = (SINGLE_MEASURE_WIDGET_TYPES as readonly string[]).includes(type);
+  const hasDimension = Array.isArray(widget.dimensions) && widget.dimensions.length > 0;
+  const drawsEveryMeasure = (DASHBOARD_WIDGET_MULTI_MEASURE_TYPES as readonly string[]).includes(type)
+    && Array.isArray(widget.values) && widget.values.length > 1;
+  if (!isMetricType && (hasDimension || drawsEveryMeasure)) return;
+
+  const widgetName = typeof widget.id === 'string' && widget.id.length > 0
+    ? '`' + widget.id + '`'
+    : 'this widget';
+  ctx.addIssue({
+    code: 'custom',
+    path: ['emptyState'],
+    message:
+      'Widget ' + widgetName + ' declares `emptyState`, and it is never empty: '
+      + (isMetricType ? "`type: '" + type + "'`" : 'with no `dimensions` it')
+      + ' draws one number, and that number is 0 when there are no records'
+      + ', so the text would never be shown. Delete `emptyState`, or show the records as a list or a chart: '
+      + "a `type` such as `'table'` or `'bar'` with at least one entry in `dimensions`."
+      + (type === WIDGET_TYPE_DEFAULT
+        ? ' (`' + WIDGET_TYPE_DEFAULT + '` is also what a widget that declares no `type` resolves to.)'
+        : ''),
+  });
+}
+
+/**
  * The prescription each structural `chartConfig` key carries on a dashboard
  * widget. One builder rather than four literals, because all four refusals say
  * the same thing and differ only in the key and in where the intent belongs —
@@ -1128,6 +1180,24 @@ export const DashboardWidgetSchema = lazySchema(() => strictObject({
 
   /** Widget Description (displayed below the title) */
   description: I18nLabelSchema.optional().describe('Widget description text below the header').meta({ title: 'Description' }),
+
+  /**
+   * What the widget says in place of its rows when its query answers none: the
+   * list view's own {@link EmptyStateSchema}, BY REFERENCE. It is for the widget
+   * where empty is the good answer ("Nothing has to be counted again"), which
+   * only the app knows; a widget that declares none shows the platform's
+   * default words. A failed query shows its error, never this text. Refused
+   * where the widget draws one number: {@link checkDashboardWidgetEmptyState}.
+   */
+  emptyState: EmptyStateSchema.optional()
+    .describe(
+      'What the widget shows in place of its rows when there are none: `{ title, message, icon, link }`, the list '
+      + 'view\'s own empty-state shape. For a list where empty is the good answer, such as overdue tasks. With none '
+      + 'declared, the widget shows the platform\'s default text. Refused on a widget that draws one number, which '
+      + 'is 0 and never empty: a metric-family `type`, or no `dimensions` (unless the widget draws two or more '
+      + '`values` as a table or a chart).',
+    )
+    .meta({ title: 'Empty State' }),
   
   /** Visualization Type */
   type: ChartTypeSchema.default(WIDGET_TYPE_DEFAULT).describe('Visualization type').meta({ title: 'Visualization Type' }),
@@ -1192,8 +1262,13 @@ export const DashboardWidgetSchema = lazySchema(() => strictObject({
    * widgets show a secondary value + arrow, chart widgets render a
    * muted/dashed overlay series.
    *
-   * - `kind: 'previousPeriod'` — the equal-length window immediately before
-   *   the resolved one.
+   * - `kind: 'previousPeriod'` — the window just before the resolved one. A
+   *   window of whole calendar months (a month, a quarter, a year) steps back by
+   *   that many months, so March is compared with February; any other window (a
+   *   week, the last 30 days, a hand-picked range) steps back by its number of
+   *   days. Only the days are read: a rolling window that covers exactly whole
+   *   months is compared as whole months. The rule is `previousWindow`
+   *   (`shared/previous-window.ts`).
    * - `kind: 'previousYear'` — the same window shifted back one calendar year.
    * - `dimension` — OPTIONAL. Which time dimension's window to shift; omit it
    *   and the executor resolves it (see below).
@@ -1279,7 +1354,7 @@ export const DashboardWidgetSchema = lazySchema(() => strictObject({
      * (`DatasetCompareTo.kind`).
      */
     kind: z.enum(['previousPeriod', 'previousYear'])
-      .describe('Comparison window: previousPeriod (equal-length, immediately before) or previousYear (−1 calendar year)'),
+      .describe('Comparison window: previousPeriod (just before this one: whole calendar months step back by that many months, any other window by its number of days) or previousYear (−1 calendar year)'),
     /**
      * The time dimension (by name) whose window is shifted. Omit it when the
      * selection has exactly one dated time dimension — the executor resolves it
@@ -1443,7 +1518,9 @@ export const DashboardWidgetSchema = lazySchema(() => strictObject({
   // `sankey`) takes one whatever its dimension. Three siblings decide it
   // (`dimensions`, `values`, `type`), so it too runs at the object, attached by
   // identifier.
-  .superRefine(checkDashboardWidgetChartMeasureArity));
+  .superRefine(checkDashboardWidgetChartMeasureArity)
+  // A widget that draws one number is never empty, so it takes no text for it.
+  .superRefine(checkDashboardWidgetEmptyState));
 
 /**
  * Dashboard date-range presets — the named windows a dashboard date filter may

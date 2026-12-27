@@ -29,8 +29,9 @@ import { Check, Minus } from 'lucide-react';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { overviewRows, type ServedObject } from '../accessOverview/accessOverviewModel.js';
 import { usePositionsCopy } from './positionsCopy.js';
+import { joinNames } from './setupAccessWords.js';
 import { isAudienceAnchor } from './positionsModel.js';
-import { ADJUST_IO, setLabelOf, usePositionAdjust, usePositionsContext } from './positionsUi.js';
+import { useAdjustIo, setLabelOf, usePositionAdjust, usePositionsContext } from './positionsUi.js';
 import { SinglePermissionFlow } from './AddPermissionSetDialog.js';
 import { refusalSentence, removeSinglePermission } from './positionWrites.js';
 import { singlePermissionsOf, supplementalSetName } from './positionsModel.js';
@@ -70,6 +71,7 @@ export function PositionWhatTab({ position, source }: PositionTabProps): React.R
   const [removingObject, setRemovingObject] = React.useState<string | null>(null);
   const adjust = usePositionAdjust(position, source);
   const metadataClient = useMetadataClient();
+  const adjustIo = useAdjustIo();
   const supplemental = supplementalSetName(position.name);
   const supplementalSet = data.setsByName.get(supplemental);
   const singles =
@@ -146,12 +148,12 @@ export function PositionWhatTab({ position, source }: PositionTabProps): React.R
         </label>
       ) : null}
       {adjust.adjustable ? (
-        <Button size="sm" variant="outline" className="sm:ml-auto" onClick={() => setAdding(true)} data-testid="position-single-add">
-          <Plus className="mr-1.5 h-4 w-4" />
+        <Button size="sm" variant="outline" className="sm:ms-auto" onClick={() => setAdding(true)} data-testid="position-single-add">
+          <Plus className="me-1.5 h-4 w-4" />
           {c('single.add')}
         </Button>
       ) : (
-        <span className="text-xs text-muted-foreground sm:ml-auto">{c('what.readOnlyHint')}</span>
+        <span className="text-xs text-muted-foreground sm:ms-auto">{c('what.readOnlyHint')}</span>
       )}
     </div>
   );
@@ -160,7 +162,7 @@ export function PositionWhatTab({ position, source }: PositionTabProps): React.R
     if (!adjust.appPackageId || !supplementalSet) return;
     setRemovingObject(object);
     try {
-      const outcome = await removeSinglePermission(metadataClient, ADJUST_IO, {
+      const outcome = await removeSinglePermission(metadataClient, adjustIo, {
         position: position.name,
         appPackageId: adjust.appPackageId,
         set: { name: supplemental, packageId: typeof supplementalSet._packageId === 'string' ? supplementalSet._packageId : '' },
@@ -313,7 +315,7 @@ function CapabilityList({
               · {capabilityLabel(cap.name)}{' '}
               <span className="text-xs text-muted-foreground">
                 {c('what.capabilityFrom', {
-                  sets: capabilitySourcesOf(cap, answer, setLabel, (label) => c('what.viaEveryone', { set: label })).join(c('ops.sep')),
+                  sets: joinNames(capabilitySourcesOf(cap, answer, setLabel, (label) => c('what.viaEveryone', { set: label })), c('ops.sep')),
                 })}
               </span>
             </li>
@@ -368,16 +370,16 @@ export function WhatTable({
         <table className={cn('w-full text-sm', fieldColumn ? 'min-w-[840px]' : 'min-w-[760px]')} data-testid="position-what-table">
           <thead className="bg-muted/50 text-xs text-muted-foreground">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">{c('what.colObject')}</th>
+              <th className="px-3 py-2 text-start font-medium">{c('what.colObject')}</th>
               {VERB_COLUMNS.map((col) => (
-                <th key={col.key} className="px-2 py-2 text-center font-medium">
+                <th key={col.key} className={cn('px-2 py-2 text-center font-medium', col.key === 'allowDeleteOwn' && 'w-px break-keep')}>
                   {c(col.label)}
                 </th>
               ))}
-              <th className="px-3 py-2 text-left font-medium">{c('what.colReadScope')}</th>
-              <th className="px-3 py-2 text-left font-medium">{c('what.colWriteScope')}</th>
-              {fieldColumn ? <th className="px-3 py-2 text-left font-medium">{c('what.colFields')}</th> : null}
-              <th className="px-3 py-2 text-left font-medium">{c('what.colFrom')}</th>
+              <th className="px-3 py-2 text-start font-medium">{c('what.colReadScope')}</th>
+              <th className="px-3 py-2 text-start font-medium">{c('what.colWriteScope')}</th>
+              {fieldColumn ? <th className="px-3 py-2 text-start font-medium">{c('what.colFields')}</th> : null}
+              <th className="px-3 py-2 text-start font-medium">{c('what.colFrom')}</th>
             </tr>
           </thead>
           <tbody>
@@ -404,7 +406,7 @@ export function WhatTable({
                 <td className="px-3 py-2">{scopeCell(row, 'write')}</td>
                 {fieldColumn ? <FieldsCell row={row} /> : null}
                 <td className="px-3 py-2 text-xs text-muted-foreground" data-testid="position-what-from">
-                  {sourcesOf(row, answer, setLabel, (label) => c('what.viaEveryone', { set: label })).join(c('ops.sep'))}
+                  {joinNames(sourcesOf(row, answer, setLabel, (label) => c('what.viaEveryone', { set: label })), c('ops.sep'))}
                 </td>
               </tr>
             ))}

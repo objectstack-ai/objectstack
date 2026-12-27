@@ -10,6 +10,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RECORD_CHANGE_CHAIN_WINDOW_MS } from '@objectstack/core';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult } from '@objectstack/spec/contracts';
 import { AutomationEngine } from './engine.js';
@@ -19,7 +20,6 @@ import type { SuspendedRunStore } from './engine-resume.js';
 import {
     DEFAULT_MAX_RECORD_CHANGE_CHAIN_DEPTH,
     RECORD_CHANGE_CHAIN_CONTEXT_KEY,
-    RECORD_CHANGE_CHAIN_WINDOW_MS,
 } from './record-change-chain.js';
 
 type Armed = { flowName: string; object?: string; refuseWrite?: () => string | undefined; fire: (ctx: AutomationContext) => Promise<unknown> };

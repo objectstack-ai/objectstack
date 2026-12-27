@@ -47,6 +47,9 @@ import { installDefaultOrganization } from './default-organization.testkit.js';
 
 const OBJECT = 'rest_an_mask_ledger';
 const OWNER = 'rest_an_mask_owner';
+/** Lookup targets titled by a formula, by what the formula reads beside `first_name`. */
+const TITLED = { plain: 'last_name', masked: 'masked_name', hidden: 'hidden_name' } as const;
+const titledObject = (reads: string) => `rest_an_mask_titled_${reads}`;
 const AUTHORED = 'rest_an_mask_authored';
 const CAPABILITY = 'view_masked_codes';
 
@@ -73,8 +76,9 @@ const OWNERS = [
   { id: 'u1', region: 'r1', masked_region: 'north' },
   { id: 'u2', region: 'r2', masked_region: 'south' },
 ];
+const PERSON = { id: 'p1', first_name: 'Ada', last_name: 'King', masked_name: 'Lovelace', hidden_name: 'Byron' };
 const ROWS = [
-  { id: 'd1', title: 't1', masked_code: 'AA11', owner: 'u1', [OWNER]: 'u1' },
+  { id: 'd1', title: 't1', masked_code: 'AA11', owner: 'u1', [OWNER]: 'u1', by_plain: 'p1', by_masked: 'p1', by_hidden: 'p1' },
   { id: 'd2', title: 't2', masked_code: 'BB22', owner: 'u2', [OWNER]: 'u2' },
   { id: 'd3', title: 't3', masked_code: 'AA11', owner: 'u1', [OWNER]: 'u1' },
 ];
@@ -102,6 +106,7 @@ const DATASET = {
   dimensions: [
     { name: 'title_dim', field: 'title', type: 'string' },
     { name: 'code_dim', field: 'masked_code', type: 'string' },
+    ...Object.keys(TITLED).map((reads) => ({ name: `by_${reads}`, field: `by_${reads}`, type: 'lookup' })),
   ],
   measures: [{ name: 'row_count', aggregate: 'count' }],
 };
@@ -161,6 +166,23 @@ async function boot(strategy: 'native' | 'objectql'): Promise<Harness> {
     type: 'plugin',
     scope: 'system',
     objects: [
+      ...Object.entries(TITLED).map(([reads, field]) => ({
+        name: titledObject(reads),
+        label: 'Titled',
+        sharingModel: 'public_read_write',
+        nameField: 'full_name',
+        fields: {
+          first_name: { name: 'first_name', type: 'text' },
+          last_name: { name: 'last_name', type: 'text' },
+          masked_name: {
+            name: 'masked_name', type: 'text', maskingRule: { keepHead: 1, keepTail: 1 }, requiredPermissions: [CAPABILITY],
+          },
+          hidden_name: { name: 'hidden_name', type: 'text', requiredPermissions: [CAPABILITY] },
+          full_name: {
+            name: 'full_name', type: 'formula', returnType: 'text', expression: `record.first_name + ' ' + record.${field}`,
+          },
+        },
+      })),
       {
         name: OWNER,
         label: 'Owner',
@@ -185,6 +207,8 @@ async function boot(strategy: 'native' | 'objectql'): Promise<Harness> {
           // The same relationship under a field named after its target object:
           // the spelling an inferred cube joins through (`<field>.<column>`).
           [OWNER]: { name: OWNER, type: 'lookup', reference: OWNER },
+          ...Object.fromEntries(Object.keys(TITLED).map((reads) =>
+            [`by_${reads}`, { name: `by_${reads}`, type: 'lookup', reference: titledObject(reads) }])),
         },
       },
     ],
@@ -220,6 +244,7 @@ async function boot(strategy: 'native' | 'objectql'): Promise<Harness> {
   await security.start(ctx);
   vi.spyOn((engine as unknown as { logger: { warn: () => void } }).logger, 'warn').mockImplementation(() => undefined);
 
+  for (const reads of Object.keys(TITLED)) await engine.insert(titledObject(reads), { ...PERSON }, { context: SYS_CTX } as never);
   await engine.insert(OWNER, OWNERS.map((r) => ({ ...r })), { context: SYS_CTX } as never);
   await engine.insert(OBJECT, ROWS.map((r) => ({ ...r })), { context: SYS_CTX } as never);
 
@@ -355,6 +380,28 @@ for (const strategy of ['native', 'objectql'] as const) {
       const ds = await h.dataset(UNMASKER_CTX, { measures: ['row_count'], dimensions: ['code_dim'] });
       expect(ds.status, JSON.stringify(ds.body)).toBe(200);
       expect(ds.body.rows.length).toBeGreaterThan(0);
+    });
+
+    it('a lookup titled by a formula is labelled only for a caller the record itself shows that title', async () => {
+      const label = async (reads: string, as: Ctx, order?: 'asc') => {
+        const dim = `by_${reads}`;
+        const ds = await h.dataset(as, {
+          measures: ['row_count'], dimensions: [dim], runtimeFilter: { title: 't1' }, ...(order ? { order: { [dim]: order } } : {}),
+        });
+        expect(ds.status, JSON.stringify(ds.body)).toBe(200);
+        return ds.body.rows[0][dim];
+      };
+      const onRecord = async (reads: string, as: Ctx) =>
+        (await h.engine.find(titledObject(reads), { where: { id: 'p1' }, context: as } as never))[0]?.full_name;
+
+      expect(await onRecord('plain', MEMBER_CTX)).toBe('Ada King');
+      expect(await label('plain', MEMBER_CTX)).toBe('Ada King');
+      for (const [reads, title] of [['masked', 'Ada Lovelace'], ['hidden', 'Ada Byron']] as const) {
+        expect(await onRecord(reads, MEMBER_CTX), `${reads}: the member's record`).toBeUndefined();
+        expect(await label(reads, MEMBER_CTX), `${reads}: the member`).toBe('p1');
+        expect(await label(reads, MEMBER_CTX, 'asc'), `${reads}: the member, sorted`).toBe('p1');
+        expect(await label(reads, UNMASKER_CTX), `${reads}: the unmasker`).toBe(title);
+      }
     });
 
     it('the control: the member is answered for the fields it may query on', async () => {

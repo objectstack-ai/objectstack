@@ -58,6 +58,7 @@ vi.mock('sonner', async (importOriginal) => {
 const { SetupPage } = await import('../SetupPage');
 const { LoginPage } = await import('../LoginPage');
 const { RegisterPage } = await import('../RegisterPage');
+const { SetPasswordPage } = await import('../SetPasswordPage');
 
 // ---------------------------------------------------------------------------
 // Mount harness
@@ -357,5 +358,83 @@ describe('RegisterPage — redirect behaviour is unchanged by the lift', () => {
     postLoginAuth();
     renderAt(mount.basename, <RegisterPage />);
     expect(await exitTarget()).toBe('/');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Every sign-in page goes on only to a path inside this app (`isInAppPath`)
+// ---------------------------------------------------------------------------
+
+describe('the sign-in pages go on only to a path inside this app', () => {
+  const OUTSIDE = [
+    'https://elsewhere.example/x',
+    '//elsewhere.example/x',
+    '/\\elsewhere.example/x',
+    '/\t/elsewhere.example/x',
+    '/\n/elsewhere.example/x',
+  ];
+  const INSIDE = '/apps/crm/account/acc_1?tab=a%2Fb#top';
+  /** Where the browser ends up: the origin too, which `lands` leaves out. */
+  const destination = (target: string) => new URL(target, document.baseURI).href;
+
+  describe.each([
+    ['LoginPage', '/login', LoginPage],
+    ['RegisterPage', '/register', RegisterPage],
+  ] as const)('%s', (_name, route, Page) => {
+    async function exitWith(redirect: string, overrides: Record<string, unknown> = {}) {
+      const mount = mountConsole('standalone', `${route}?redirect=${encodeURIComponent(redirect)}`);
+      postLoginAuth(overrides);
+      renderAt(mount.basename, <Page />);
+      return exitTarget();
+    }
+
+    it.each(OUTSIDE)('an address outside the app lands on the console root (%#)', async (redirect) => {
+      expect(destination(await exitWith(redirect))).toBe(`${window.location.origin}/`);
+    });
+
+    it('the same rule holds for a person with no organization yet', async () => {
+      const target = await exitWith(OUTSIDE[2], { activeOrganization: null, organizations: [] });
+      expect(destination(target)).toBe(`${window.location.origin}/`);
+    });
+
+    it('CONTROL: a path inside the app is kept whole', async () => {
+      expect(await exitWith(INSIDE)).toBe(INSIDE);
+    });
+
+    it('CONTROL: a long path inside the app is kept', async () => {
+      const long = `/apps/crm/account?filter=${'a'.repeat(3000)}`;
+      expect(await exitWith(long)).toBe(long);
+    });
+  });
+
+  describe('SetPasswordPage (`?next=`)', () => {
+    async function setPasswordWith(next: string) {
+      const mount = mountConsole('standalone', `/set-password?next=${encodeURIComponent(next)}`);
+      const setInitialPassword = vi.fn(async () => undefined);
+      authState = {
+        user: { id: 'u1', email: 'ada@example.com' },
+        isLoading: false,
+        setInitialPassword,
+        getAuthConfig: vi.fn(async () => ({})),
+      };
+      const { container } = renderAt(mount.basename, <SetPasswordPage />);
+      for (const field of Array.from(container.querySelectorAll('input[type="password"]'))) {
+        await userEvent.type(field, 'hunter2hunter2');
+      }
+      await userEvent.click(container.querySelector('button[type="submit"]')!);
+      await waitFor(() => expect(setInitialPassword).toHaveBeenCalled());
+      await waitFor(() => expect(window.location.pathname).not.toBe('/set-password'));
+    }
+
+    it.each(OUTSIDE)('an address outside the app lands on the console root (%#)', async (next) => {
+      await setPasswordWith(next);
+      expect(window.location.href).toBe(`${window.location.origin}/`);
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it('CONTROL: a path inside the app is kept whole', async () => {
+      await setPasswordWith(INSIDE);
+      expect(window.location.href).toBe(`${window.location.origin}${INSIDE}`);
+    });
   });
 });

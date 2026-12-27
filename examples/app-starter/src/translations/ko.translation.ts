@@ -11,7 +11,7 @@ import type { TranslationData } from '@objectstack/spec/system';
  */
 export const ko: TranslationData = {
   packages: {
-    'com.example.starter': { name: '스타터', description: '회사, 연락처, 도움말 문서와 함께 메뉴에 플랫폼의 작업과 메모가 있습니다.' },
+    'com.example.starter': { name: '입문 앱', description: '회사, 연락처, 도움말 문서와 함께 메뉴에 플랫폼의 작업과 메모가 있습니다.' },
   },
   objects: {
     biz_company: {
@@ -147,7 +147,7 @@ export const ko: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: '스타터 구성원', description: '회사, 연락처, 도움말 문서를 조회하고 만들고 편집합니다.' },
-    biz_staff: { label: '스타터 직원', description: '회사, 연락처, 도움말 문서를 조회하고 내보냅니다.' },
+    biz_member: { label: '입문 앱 구성원', description: '회사, 연락처, 도움말 문서를 조회하고 만들고 편집합니다.' },
+    biz_staff: { label: '입문 앱 직원', description: '회사, 연락처, 도움말 문서를 조회하고 내보냅니다.' },
   },
 };

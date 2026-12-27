@@ -32,6 +32,10 @@ import '@object-ui/plugin-detail';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { MetadataClient } from '@object-ui/data-objectstack';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 const server = {
   puts: [] as Array<{ name: string; mode: string | null; packageId: string | null; ifNoneMatch: string | null }>,
@@ -83,9 +87,8 @@ vi.mock('./useMetadata', async (importOriginal) => {
 });
 
 /** The package list the create ask reads (objectstack#38149). */
-vi.mock('../studio-design/packages-io', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchPackages: async () => [{ id: 'app.alpha', name: 'Alpha', writable: true, namespace: 'alpha' }],
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [{ id: 'app.alpha', name: 'Alpha', writable: true, namespace: 'alpha' }],
 }));
 
 import { MetadataResourceEditPage } from './ResourceEditPage';

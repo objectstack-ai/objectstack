@@ -123,6 +123,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _validations: {
+      active_webhook_has_trigger: {
+        message: "Choisissez au moins un déclencheur. Un webhook actif sans déclencheur n’envoie jamais rien. Pour le conserver sans déclencheur, désactivez « Actif »."
+      }
+    },
     _relatedLists: {
       "sys_http_delivery.webhook_id": {
         label: "Livraisons récentes"

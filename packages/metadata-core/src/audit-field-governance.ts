@@ -58,7 +58,8 @@
  *   layered read reports as "customised". An absent field does not claim
  *   `readonly: false`, so it is not the lie #4513 names.
  * - **It governs only the audit family.** A declared `organization_id` /
- *   `owner_id` / `owning_business_unit_id` is the author's field and the
+ *   `owner_id` / `owning_business_unit_id` / `owning_company_id` (where the
+ *   object may declare that one, ADR-0117) is the author's field and the
  *   registry lets it win (those are `additions`, not `overrides`), so reporting
  *   the author's value for them already agrees with what the write path
  *   enforces. Forcing them here would create the mismatch in the other

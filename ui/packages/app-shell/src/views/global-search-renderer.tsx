@@ -138,12 +138,12 @@ export const GlobalSearchRenderer: React.FC<GlobalSearchRendererProps> = ({
     >
       <div className="relative">
         <Search
-          className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
           aria-hidden
         />
         <Input
           type="search"
-          className="pl-8"
+          className="ps-8"
           value={query}
           aria-label={ariaLabel}
           placeholder={placeholder}

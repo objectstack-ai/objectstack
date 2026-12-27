@@ -163,7 +163,8 @@ const CODE_ONLY_TYPES: readonly string[] = SEALED_TYPES.filter(isCodeOnly);
 
 /** A spec-valid body per type, over the create seed where the type has one. */
 const BODY: Record<string, Row> = {
-  page: { type: 'record', regions: [{ name: 'main', components: [{ type: 'record:details' }] }] },
+  // Names no object: the create seed's placeholder object is one no package here ships.
+  page: { type: 'home', object: undefined, regions: [{ name: 'main', components: [{ type: 'element:text', properties: { content: 'Hello' } }] }] },
   action: { type: 'script', body: { language: 'expression', source: '1 + 1' } },
   dataset: { object: 'sys_user', dimensions: [], measures: [] },
   book: { groups: [] },
@@ -178,6 +179,8 @@ const BODY: Record<string, Row> = {
   ai_context: { object: 'sys_user', fields: ['name'] },
   knowledge_source: { source: { kind: 'object', object: 'hr_kb', content: ['title'] } },
   agent: { instructions: 'do it', skills: [] },
+  // [ADR-0153 D11] The one run form a stored job has.
+  job: { schedule: { type: 'interval', intervalMs: 60_000 }, pull: { mapping: 'qa_probe_mapping' } },
 };
 const bodyOf = (type: string, name: string, caption: string): Row => {
   const body: Row = { ...((getMetadataCreateSeed(type) as Row | undefined) ?? {}), ...(BODY[type] ?? {}), name };
@@ -205,6 +208,10 @@ type Proto = {
   publishPackageDrafts(req: { packageId: string }): Promise<{ outcome: string; failed: Array<{ name: string; code?: string }> }>;
   revertCommit(req: { commitId: string; packageId?: string }): Promise<{ reverted: Array<{ type: string; name: string; action: string }>; failed: Array<{ type: string; name: string; code?: string }> }>;
 };
+
+/** [ADR-0153 D11] The host schedules stored jobs: without this projector the save door answers a `job` 501. */
+const schedulesJobs = (protocol: unknown) =>
+  (protocol as ObjectStackProtocolImplementation).registerMutationProjector('job', async () => undefined);
 
 /** The composition: `shippers` ship X of `type` (its body carrying `shipExtra`), every package of {@link NS} installed, in `order`, on an environment kernel. */
 function composition(type: string, order: Order, shippers: readonly string[] = [CRM], shipExtra: Row = {}) {
@@ -239,6 +246,7 @@ function composition(type: string, order: Order, shippers: readonly string[] = [
   }
   const engine = makeFakeEngine(registry);
   const protocol = new ObjectStackProtocolImplementation(engine as never, () => new Map(), ENV) as unknown as Proto;
+  schedulesJobs(protocol);
   return { registry, engine, protocol };
 }
 
@@ -462,8 +470,8 @@ describe('[#34402] restoring, undoing and deleting a package\'s own X beside ano
 
       it(`${order} · ${type}: rolling back hr's own X to v1 restores v1 (FROM NOT_OVERRIDABLE)`, async () => {
         const { engine, registry, protocol } = await savedTwice();
-        // A `page` is not stored per package: its history is the name's alone, so the rollback names none.
-        expect(await settle(protocol.rollbackMetaItem({ type, name: X, toVersion: 1, ...(type === 'flow' ? { packageId: HR } : {}) }))).toBeNull();
+        // Two packages hold X, so the rollback names hr; named bare it is refused naming both (#42948).
+        expect(await settle(protocol.rollbackMetaItem({ type, name: X, toVersion: 1, packageId: HR }))).toBeNull();
         expect(stored(engine)).toEqual([{ name: X, package_id: HR, state: 'active', caption: 'hr v1' }]);
         expect(crmShipped(registry, type)).toBe('Shipped by crm');
       }, 30_000);
@@ -473,7 +481,7 @@ describe('[#34402] restoring, undoing and deleting a package\'s own X beside ano
         // Rows stored for crm, as a row stored before the seal would be bound.
         for (const [key, row] of engine.rows) if (row.__table === 'sys_metadata') engine.rows.set(key, { ...row, package_id: CRM });
         for (const h of engine.historyRows) h.package_id = CRM;
-        const err = await settle(protocol.rollbackMetaItem({ type, name: X, toVersion: 1, ...(type === 'flow' ? { packageId: CRM } : {}) }));
+        const err = await settle(protocol.rollbackMetaItem({ type, name: X, toVersion: 1, packageId: CRM }));
         expect(envelope(err)).toEqual(['NOT_OVERRIDABLE', 403]);
         expect(stored(engine).map((r) => r.caption)).toEqual(['hr v2']);
       }, 30_000);

@@ -23,6 +23,7 @@ import {
   usePasswordLengthRule,
 } from '@object-ui/auth';
 import type { AuthInvitation, AuthInvitationPreview } from '@object-ui/auth';
+import { formatDate } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { Loader2, Building2, CheckCircle, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
@@ -36,7 +37,7 @@ import {
   type JoinedOrganization,
 } from '../orgErrorMessage.js';
 import { resolveRootUrl } from '../resolveHomeUrl.js';
-import { defaultPasswordChoiceMessages, passwordLengthRefusalMessages } from '../../auth/signInRefusalMessages.js';
+import { passwordPolicyRefusalMessages, passwordLengthRefusalMessages } from '../../auth/signInRefusalMessages.js';
 import { servedAuthBrandPrimaryProps } from '../../auth/authBrandPrimary.js';
 import { useOrganizationNamespace } from '@object-ui/i18n/namespaces/organization';
 import { I18nNamespaceGate } from '../../../components/I18nNamespaceGate.js';
@@ -259,7 +260,8 @@ function AcceptInvitationPageBody() {
     };
   }, [invitationId, invitation, notRecipient, getInvitationPreview]);
 
-  // Fetch invitation details
+  // Fetch invitation details. After a provider return this waits for the
+  // redemption above, and runs when that did not settle the page (objectstack#43301).
   useEffect(() => {
     if (!invitationId || !isAuthenticated || providerReturn) return;
     let cancelled = false;
@@ -291,7 +293,7 @@ function AcceptInvitationPageBody() {
     return () => {
       cancelled = true;
     };
-  }, [invitationId, isAuthenticated, getInvitation, t]);
+  }, [invitationId, isAuthenticated, providerReturn, getInvitation, t]);
 
   // The verification-mail screen for this account's address, whose link
   // brings the person back to this page to answer the invitation.
@@ -523,7 +525,7 @@ function AcceptInvitationPageBody() {
               </p>
             </div>
             <Button className="w-full" onClick={handleOpenJoined} disabled={isOpening} autoFocus>
-              {isOpening && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isOpening && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
               {t('organization.accept.openOrganization', { defaultValue: 'Open organization' })}
             </Button>
           </div>
@@ -559,7 +561,7 @@ function AcceptInvitationPageBody() {
                   data-testid="accept-invitation-sign-out"
                   autoFocus
                 >
-                  {isSigningOut && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isSigningOut && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                   {t('organization.accept.signOutToSwitch', { defaultValue: 'Sign out and switch account' })}
                 </Button>
               </>
@@ -614,7 +616,7 @@ function AcceptInvitationPageBody() {
               </p>
             </div>
 
-            <div className="w-full rounded-lg border bg-muted/50 p-4 text-left space-y-2">
+            <div className="w-full rounded-lg border bg-muted/50 p-4 text-start space-y-2">
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">
                   {t('organization.accept.organization', { defaultValue: 'Organization' })}
@@ -651,7 +653,8 @@ function AcceptInvitationPageBody() {
                     {t('organization.accept.expiresAt', { defaultValue: 'Expires' })}
                   </span>
                   <span className="font-medium">
-                    {new Date(invitation.expiresAt).toLocaleDateString(displayLocale)}
+                    {/* No workspace is known yet, so this is the browser's day (objectstack#43356). */}
+                    {formatDate(invitation.expiresAt, undefined, { locale: displayLocale, alwaysShowYear: true })}
                   </span>
                 </div>
               )}
@@ -664,7 +667,7 @@ function AcceptInvitationPageBody() {
                 onClick={handleDecline}
                 disabled={isDeclining || isAccepting}
               >
-                {isDeclining && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {isDeclining && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                 {t('organization.accept.decline', { defaultValue: 'Decline' })}
               </Button>
               <Button
@@ -672,8 +675,8 @@ function AcceptInvitationPageBody() {
                 onClick={handleAccept}
                 disabled={isAccepting || isDeclining}
               >
-                {isAccepting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                <CheckCircle className="mr-2 h-4 w-4" />
+                {isAccepting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
+                <CheckCircle className="me-2 h-4 w-4" />
                 {t('organization.accept.accept', { defaultValue: 'Accept invitation' })}
               </Button>
             </div>
@@ -762,7 +765,7 @@ function OneStepJoinForm({ invitationId, proof, acceptInvitationOneStep, onJoine
       setFailure(
         code === 'INVALID_TOKEN'
           ? invalidMessage
-          : lengthRefusal ?? refusalSentence(err, defaultPasswordChoiceMessages(t)) ?? resolveOrgErrorMessage(err, t, {
+          : lengthRefusal ?? refusalSentence(err, passwordPolicyRefusalMessages(t)) ?? resolveOrgErrorMessage(err, t, {
               key: 'organization.accept.acceptFailed',
               defaultValue: 'Failed to accept invitation',
             }),
@@ -856,7 +859,7 @@ function OneStepJoinForm({ invitationId, proof, acceptInvitationOneStep, onJoine
           ) : null}
         </div>
         <Button type="submit" className="w-full" disabled={submitting || !name.trim() || !password}>
-          {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          {submitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
           {t('organization.accept.proofSubmit', { defaultValue: 'Create account and join' })}
         </Button>
         <Button type="button" variant="ghost" className="w-full" onClick={onSignIn} disabled={submitting}>

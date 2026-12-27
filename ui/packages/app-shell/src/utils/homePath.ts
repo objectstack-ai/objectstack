@@ -40,7 +40,7 @@
  * @module
  */
 
-import { appAddressSegment } from './appRoute.js';
+import { appAddressSegment, matchAppBySegment } from './appRoute.js';
 import { isPlatformBuiltinApp } from './platformApp.js';
 import { SETUP_APP_NAME, SETUP_APP_PACKAGE_ID } from '../console/setupApp.js';
 // The workbench is matched by its package id alone (ADR-0048: one app per
@@ -135,7 +135,9 @@ export type LandingPreference = 'workbench' | 'last_app';
  *      `default_on` (the maintainer's ruling on #39408 item 2: the value is
  *      that set's holders' first-landing app), in the list's order;
  *   3. else the app this person last had open, while it is still an active,
- *      visible app (existing users keep landing where they worked);
+ *      visible app (existing users keep landing where they worked): the record
+ *      holds its name, or its address where another app shares that name
+ *      (`appIdentityKey`, objectstack#43614);
  *   4. else the workbench (`com.objectstack.workbench`), while the list
  *      carries it visible — new users, and anyone with no last app;
  *
@@ -175,7 +177,7 @@ export function resolveHomePath(
     ? list.find((a) => isVisible(a) && tabPermissions[a.name] === 'default_on')
     : undefined;
   if (defaultOn) return `/apps/${appAddressSegment(apps, defaultOn)}`;
-  const last = lastApp ? list.find((a) => a.name === lastApp && isVisible(a)) : undefined;
+  const last = lastApp ? matchAppBySegment(list.filter(isVisible), lastApp) : undefined;
   const workbench = list.find((a) => isVisible(a) && a._packageId === WORKBENCH_APP_PACKAGE_ID);
   const ordered = landing === 'workbench' ? [workbench, last] : [last, workbench];
   const next = ordered.find((a): a is DeclaredHomeApp & { name: string } => Boolean(a));

@@ -879,3 +879,68 @@ describe('[#31698] one package\'s save never moves, drops or deletes another pac
     expect([...metadata.slots.keys()].sort()).toEqual([A, B]);
   });
 });
+
+/**
+ * [#44489] A duplicate withdraws the copy of a position whose permission set
+ * failed to copy. The copy's save echoed it here, and on an environment kernel
+ * the echo is all the catalog reads, so the withdrawal has to reach the echo.
+ */
+describe('#44489 — a position a duplicate withdraws leaves the security catalog', () => {
+  const COPY_PKG = 'app.crm-workspace-copy';
+
+  /** Duplicate a package holding a set and a position that names it; `failSet` refuses the set's copy. */
+  async function duplicate(failSet: boolean, earlier?: Row) {
+    const booted = boot();
+    const { engine, protocol } = booted;
+    const installed = [RUNTIME_PKG, COPY_PKG];
+    engine.registry.getPackage = ((id: string) =>
+      (installed.includes(id) ? { manifest: { id, name: id, version: '1.0.0', namespace: id === COPY_PKG ? 'wsb' : 'wsa' } } : undefined)) as never;
+    await publishThroughPackageDoor(protocol, RUNTIME_PKG, { name: 'wsa_desk', label: 'Desk', objects: {} });
+    await protocol.saveMetaItem({
+      type: 'position', name: 'wsa_agent', packageId: RUNTIME_PKG,
+      item: { name: 'wsa_agent', label: 'Agent', permissionSets: ['wsa_desk'] },
+    });
+
+    if (earlier) await protocol.saveMetaItem({ type: 'position', name: 'wsb_agent', packageId: COPY_PKG, item: earlier });
+
+    const save = protocol.saveMetaItem.bind(protocol);
+    const echoedDuringCopy: unknown[] = [];
+    protocol.saveMetaItem = async (request: any) => {
+      if (failSet && request.type === 'permission' && request.packageId === COPY_PKG) throw new Error('refused for the test');
+      const saved = await save(request);
+      if (request.type === 'position' && request.packageId === COPY_PKG) echoedDuringCopy.push(booted.metadata.of('position').get('wsb_agent')?.label);
+      return saved;
+    };
+    const report = await protocol.duplicatePackage({ sourcePackageId: RUNTIME_PKG, targetPackageId: COPY_PKG, targetNamespace: 'wsb' });
+    return { ...booted, report, echoedDuringCopy };
+  }
+
+  it('the withdrawn copy is served by neither the store nor the catalog, and the source stays', async () => {
+    const { engine, catalog, report, echoedDuringCopy } = await duplicate(true);
+
+    expect(report.failed.map((f: Row) => `${f.type}/${f.name}`).sort(), JSON.stringify(report)).toEqual(['permission/wsa_desk', 'position/wsa_agent']);
+    // Anti-vacuity: the copy was written and echoed before it was withdrawn.
+    expect(echoedDuringCopy).toEqual(['Agent']);
+    expect(engine.tables.sys_metadata.filter((r) => r.name === 'wsb_agent' && r.state === 'active')).toEqual([]);
+    expect(await catalog.resolve('position', 'wsb_agent')).toBeUndefined();
+    expect((await catalog.list('position')).map((entry) => entry.name)).not.toContain('wsb_agent');
+    expect(await catalog.resolve('position', 'wsa_agent')).toMatchObject({ source: 'metadata', packageId: RUNTIME_PKG });
+  });
+
+  it('a copy written over an earlier version is taken back to it, in the catalog too', async () => {
+    const { catalog, report, echoedDuringCopy } = await duplicate(true, { name: 'wsb_agent', label: 'Earlier', permissionSets: [] });
+
+    expect(report.failed.map((f: Row) => `${f.type}/${f.name}`).sort(), JSON.stringify(report)).toEqual(['permission/wsa_desk', 'position/wsa_agent']);
+    expect(echoedDuringCopy).toEqual(['Agent']);
+    expect(await catalog.resolve('position', 'wsb_agent')).toMatchObject({ source: 'metadata', packageId: COPY_PKG, definition: { label: 'Earlier' } });
+  });
+
+  it('control: with the set copied, the catalog serves the copy, naming the copied set', async () => {
+    const { catalog, report } = await duplicate(false);
+
+    expect(report.failed, JSON.stringify(report)).toEqual([]);
+    expect(await catalog.resolve('position', 'wsb_agent')).toMatchObject({
+      source: 'metadata', packageId: COPY_PKG, definition: { permissionSets: ['wsb_desk'] },
+    });
+  });
+});

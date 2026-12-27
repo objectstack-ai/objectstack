@@ -32,9 +32,15 @@
  * server now names. The report is a hint, never the verdict: the server's
  * answer decides, so a create that kept the current organization changes
  * nothing, and a leave, delete or removal of another organization (or of
- * another member) moves nothing either. Every other organization call (rename,
- * invitations sent, role changes) leaves the active organization where it is
+ * another member) moves nothing either. Every other organization call
+ * (invitations sent, role changes) leaves the active organization where it is
  * and is not reported.
+ *
+ * `organization/update` moves nothing but changes what an organization is
+ * called (objectstack#43980: after 「重命名组织」 the account row kept the old
+ * name until a reload). It has a report of its own, `organizationDetailsEvents`,
+ * which `useOrganizationDetailsFollow` answers with one read of the
+ * organization list: no session and no member row.
  *
  * Same module-level emitter shape as `session-end-events.ts`, which keeps the
  * plain fetch wrapper free of React.
@@ -72,22 +78,42 @@ export function movesActiveOrganization(url: string, method: string | undefined)
   return MOVING_PATH.test(path);
 }
 
-type Listener = () => void;
-const listeners = new Set<Listener>();
+const DETAILS_PATH = /\/auth\/organization\/update\/?$/i;
 
-export const organizationChangeEvents = {
-  /** Report that a call which may move the active organization succeeded. */
-  emit(): void {
-    for (const l of Array.from(listeners)) {
-      try { l(); } catch { /* a listener throwing must not break others */ }
-    }
-  },
-  /** Subscribe; returns an unsubscribe fn. */
-  subscribe(listener: Listener): () => void {
-    listeners.add(listener);
-    return () => { listeners.delete(listener); };
-  },
-};
+/**
+ * Whether a request to `url` with `method` is the call that changes an
+ * organization's own details (name, slug, logo): better-auth's
+ * `organization/update`, the one door for the three. Read as
+ * {@link movesActiveOrganization} reads a URL.
+ */
+export function changesOrganizationDetails(url: string, method: string | undefined): boolean {
+  if (!MUTATING_METHODS.has((method ?? 'GET').toUpperCase())) return false;
+  return DETAILS_PATH.test(url.split(/[?#]/, 1)[0]);
+}
+
+type Listener = () => void;
+
+function createEmitter() {
+  const listeners = new Set<Listener>();
+  return {
+    emit(): void {
+      for (const l of Array.from(listeners)) {
+        try { l(); } catch { /* a listener throwing must not break others */ }
+      }
+    },
+    /** Subscribe; returns an unsubscribe fn. */
+    subscribe(listener: Listener): () => void {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+}
+
+/** `emit` reports that a call which may move the active organization succeeded. */
+export const organizationChangeEvents = createEmitter();
+
+/** `emit` reports that a call which changes an organization's details succeeded. */
+export const organizationDetailsEvents = createEmitter();
 
 /**
  * Report that a call which may have moved the session's active organization
@@ -99,4 +125,13 @@ export const organizationChangeEvents = {
  */
 export function notifyActiveOrganizationMayHaveMoved(): void {
   organizationChangeEvents.emit();
+}
+
+/**
+ * Report that a call which changes an organization's details succeeded, for the
+ * same outside caller and under the same rule: emit-only, a hint. `AuthProvider`
+ * reads the organization list and takes what the server now says.
+ */
+export function notifyOrganizationDetailsMayHaveChanged(): void {
+  organizationDetailsEvents.emit();
 }

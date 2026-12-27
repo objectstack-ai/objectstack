@@ -12,6 +12,7 @@ import {
     openRequestSessionRead,
     withRequestSessionRead,
     withoutRequestSessionRead,
+    withRequestGrantRows,
     type RequestSessionReadHandle,
 } from '@objectstack/core';
 import type {
@@ -69,6 +70,10 @@ import { ErrorCode, HttpStatusErrorCodeMap } from '@objectstack/spec/api';
 // (#3867 / #8086). Both are CALLED, never restated — a second ladder here is
 // how the `/api/v1/packages` two-door divergence arose in the first place.
 import {
+    applyRetryAfter,
+    declaredNotReady,
+    declaredRefusalMessage,
+    demotedDeclaredCode,
     resolveThrownHttpError,
     looksLikeInternalErrorLeak,
     INTERNAL_ERROR_MESSAGE,
@@ -104,6 +109,7 @@ import {
  * the only way a password with a character above U+00FF can be sent from a
  * browser; without it here a cross-origin client could send only the
  * passwords a raw header can carry.
+ * `Idempotency-Key` names a batch that may be sent twice (#44544).
  */
 export const DEFAULT_CORS_ALLOW_HEADERS: readonly string[] = Object.freeze([
     'Content-Type',
@@ -115,6 +121,7 @@ export const DEFAULT_CORS_ALLOW_HEADERS: readonly string[] = Object.freeze([
     'If-None-Match',
     'X-Share-Password',
     'X-Share-Password-Encoding',
+    'Idempotency-Key',
 ]);
 
 /**
@@ -127,12 +134,14 @@ export const DEFAULT_CORS_ALLOW_HEADERS: readonly string[] = Object.freeze([
  * channel remains the primary, cross-origin-safe surface. `ETag` is the version
  * the metadata reads answer, which a cached read sends back as `If-None-Match`
  * and a save can pin as `If-Match` — without it here cross-origin JS reads it
- * as `null` (#28970).
+ * as `null` (#28970). `Idempotent-Replayed` marks the answer to a batch that
+ * was stored before (#44544).
  */
 export const DEFAULT_CORS_EXPOSE_HEADERS: readonly string[] = Object.freeze([
     'set-auth-token',
     'x-objectstack-dropped-fields',
     'ETag',
+    'idempotent-replayed',
 ]);
 
 /**
@@ -390,8 +399,10 @@ function toLoggableError(thrown: unknown): Error {
  * precisely how two doors start disagreeing — so it is accepted and recorded,
  * not carved out.
  *
- * ⛔ `declaredCode` is deliberately NOT forwarded. Under this gate the
- * producer's spelling IS a registered member, so `demotedDeclaredCode`
+ * ⛔ `declaredCode` rides only on a not-ready answer whose producer spelled a
+ * code outside the vocabulary, the one throw this gate admits without a
+ * registered code. Everywhere else the producer's spelling IS a registered
+ * member, so `demotedDeclaredCode`
  * returns `undefined` by construction — forwarding it would put two
  * spellings of one fact on every envelope this seam renders. That holds for
  * the one throw whose `code` is translated below as well: `DUPLICATE_RECORD`
@@ -454,8 +465,13 @@ export function declaredEnvelopeForThrow(thrown: unknown): {
         return undefined;
     }
     // Condition 2 — the producer's OWN code is a member of the closed union.
-    if (resolved.declaredCode === undefined) return undefined;
-    if (!ErrorCode.safeParse(resolved.declaredCode).success) return undefined;
+    // One declaration needs no code: "the environment is still starting"
+    // (`declaredNotReady`, `@objectstack/types`), which is a complete answer by
+    // its status and its wait. Its `code` is the one the status derives, as at
+    // every other door.
+    const notReady = declaredNotReady(thrown);
+    const speaksCatalog = resolved.declaredCode !== undefined && ErrorCode.safeParse(resolved.declaredCode).success;
+    if (!speaksCatalog && notReady === undefined) return undefined;
 
     // The 5xx disclosure filter every door emitting a thrown message runs
     // (`HttpDispatcher.error` since #3867, `packages/rest`'s registrars since
@@ -464,9 +480,16 @@ export function declaredEnvelopeForThrow(thrown: unknown): {
     // 5xx would newly travel to the client, where the old bare 500 disclosed
     // nothing. Scoped to 5xx, like the twins: a 4xx message is a
     // caller-facing answer by design.
-    const message = resolved.status >= 500 && looksLikeInternalErrorLeak(resolved.message)
-        ? INTERNAL_ERROR_MESSAGE
-        : resolved.message;
+    //
+    // A not-ready throw without a catalog code was a generic 500 here, so its
+    // prose starts out withheld, as the dispatcher and REST doors withhold it,
+    // unless the producer declared the sentence to be for the caller.
+    const message = !speaksCatalog
+        ? declaredRefusalMessage(thrown) ?? INTERNAL_ERROR_MESSAGE
+        : resolved.status >= 500 && looksLikeInternalErrorLeak(resolved.message)
+            ? INTERNAL_ERROR_MESSAGE
+            : resolved.message;
+    const declaredCode = demotedDeclaredCode(resolved);
 
     // [#23587] The envelope's code: the producer's own, except the engine's
     // unique-constraint envelope, which crosses HTTP as the one ruled wire
@@ -503,6 +526,8 @@ export function declaredEnvelopeForThrow(thrown: unknown): {
                 // keys it always did.
                 ...(details ? { details } : {}),
                 ...(resolved.userMessage !== undefined ? { userMessage: resolved.userMessage } : {}),
+                ...(declaredCode !== undefined ? { declaredCode } : {}),
+                ...notReady,
             },
         },
     };
@@ -900,9 +925,13 @@ export class HonoHttpServer implements IHttpServer {
      * object: the seam and the route each get a request object of their own,
      * built from the same request, so nothing held on either could carry the
      * limiter's read to the route.
+     *
+     * The request's grant rows (`withRequestGrantRows`) are opened here for the
+     * whole request, every route included: who reads them, and behind which
+     * door, does not change them.
      */
     private installSessionReadIsolationSeam(): void {
-        this.app.use('*', (_c, next) => withoutRequestSessionRead(() => next()));
+        this.app.use('*', (_c, next) => withoutRequestSessionRead(() => withRequestGrantRows(() => next())));
     }
 
     /**
@@ -1250,12 +1279,16 @@ export class HonoHttpServer implements IHttpServer {
         if (outcome.failed && response === null && opts.renderDeclaredEnvelope) {
             const envelope = declaredEnvelopeForThrow(outcome.thrown);
             if (envelope) {
+                applyRetryAfter(c, envelope.body);
                 response = c.json(envelope.body, envelope.status);
                 rendered = { status: envelope.status, code: envelope.body.error.code };
             }
         }
 
-        if (outcome.failed) this.reportHandlerFailure(c, outcome.thrown, rendered);
+        if (outcome.failed) {
+            this.reportHandlerFailure(c, outcome.thrown, rendered,
+                rendered === undefined ? (response as Response | null)?.status : undefined);
+        }
 
         return { response, failed: outcome.failed };
     }
@@ -1320,6 +1353,12 @@ export class HonoHttpServer implements IHttpServer {
          * debugging the seam instead of the outage.
          */
         rendered?: { status: number; code: unknown },
+        /**
+         * [#45725] The status of the answer the handler had captured before it
+         * threw. An export whose read fails after rows were written ends so on
+         * purpose: its envelope is the answer, and the rows are dropped.
+         */
+        captured?: number,
     ): void {
         try {
             const method = typeof c?.req?.method === 'string' ? c.req.method : undefined;
@@ -1332,11 +1371,13 @@ export class HonoHttpServer implements IHttpServer {
             this.logger.error(
                 rendered
                     ? '[hono] route handler threw — request answered with the throw\'s declared ADR-0112 envelope'
-                    : '[hono] route handler threw — request answered 500 with no cause in the body',
+                    : captured !== undefined
+                        ? '[hono] route handler threw — request answered with what the handler had set'
+                        : '[hono] route handler threw — request answered 500 with no cause in the body',
                 toLoggableError(thrown),
                 rendered
                     ? { method, path, status: rendered.status, code: rendered.code }
-                    : { method, path },
+                    : { method, path, ...(captured !== undefined ? { status: captured } : {}) },
             );
         } catch {
             // Reporting the failure must never become a second failure: a
@@ -1484,6 +1525,7 @@ export class HonoHttpServer implements IHttpServer {
                 envelope ? { status: envelope.status, code: envelope.body.error.code } : undefined,
             );
 
+            if (envelope) applyRetryAfter(c, envelope.body);
             return envelope
                 ? c.json(envelope.body, envelope.status)
                 : c.json(

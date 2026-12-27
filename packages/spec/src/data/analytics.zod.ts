@@ -20,6 +20,7 @@ import { DateGranularity } from './query.zod';
 
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
+import { isValueDomainMember } from '../shared/value-domain-membership';
 import { enumWithRetiredValues, retiredKey } from '../shared/retired-key';
 import {
   ANALYTICS_BASE_COLUMN,
@@ -418,6 +419,7 @@ export const MetricSchema = lazySchema(() => strictObject(
      */
     format: z.string().optional().describe(
       'Display format for this measure\'s result column: a numeral pattern such as "$0,0.00" or "0.0%". '
+      + 'Decimals in brackets show only when the number has them: "0,0.[00]" draws none to two. '
       + 'Relayed verbatim as fields[].format on POST /analytics/query results, and on the measure by GET /analytics/meta.',
     ),
   },
@@ -1109,8 +1111,16 @@ export const AnalyticsQuerySchema = lazySchema(() => strictObject(
    * the org-timezone resolution chain (#1982/#2018). The `.default('UTC')`
    * this field used to carry declared a boundary the runtime refused to
    * enforce.
+   *
+   * [#42847] A name that is no IANA zone is refused here: every reader falls
+   * back to UTC for one, so `Asia/Shangai` answered 200 with the days of
+   * another calendar. The membership is `Specifier.valueDomain`'s
+   * (`iana_time_zone`), the one the workspace's own time zone is held to.
    */
-  timezone: z.string().optional(),
+  timezone: z.string().refine(
+    (zone) => isValueDomainMember('iana_time_zone', zone),
+    { error: '`timezone` is an IANA time zone name, such as `UTC` or `Asia/Shanghai`. Omit it to use the workspace\'s time zone.' },
+  ).optional(),
   },
 ));
 

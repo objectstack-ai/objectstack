@@ -60,6 +60,11 @@
  * implementation the moment any other column is legitimately empty).
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
+// First loads of the page's dynamic imports, paid at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { render, cleanup, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import * as React from 'react';
@@ -81,13 +86,13 @@ const mockItems: Record<string, unknown>[] = [
  * exists, while the stats strip already reads "Filtered 2".
  */
 const CLIENT = {
-  list: async (type: string) =>
-    type === 'package'
-      ? [{ manifest: { id: PKG, scope: 'project', name: 'Project' } }]
-      : type === TYPE
-        ? mockItems
-        : [],
+  list: async (type: string) => (type === TYPE ? mockItems : []),
 };
+
+/** The package summary the page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [{ id: PKG, name: 'Project', writable: true, namespace: null }],
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

@@ -648,7 +648,7 @@ describe('ObjectGrid — groups, subtotals and the footer total after a cell sav
   /** Each group as 「count · sum」, by its label. */
   const groupFigures = () => Object.fromEntries(bands().map((b) => [
     b.querySelector('.group-label')?.textContent ?? '',
-    `${b.querySelector('.group-count')?.textContent} · ${b.querySelector('.group-aggregations')?.textContent?.replace(/^\s*sum:\s*/, '')}`,
+    `${b.querySelector('.group-count')?.textContent} · ${b.querySelector('.group-aggregations')?.textContent?.replace(/^\s*Sum:\s*/, '')}`,
   ]));
   const namesIn = (label: string) => withinBand(bandOf(label)).queryAllByText(/^(Acme|Bolt|Cord)$/).map((n) => n.textContent);
   const cellOf = (container: HTMLElement, text: string) =>

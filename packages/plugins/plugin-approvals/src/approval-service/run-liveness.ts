@@ -517,12 +517,20 @@ export interface ReviseWindowSweepHost {
   listReturned(): Promise<any[]>;
   /** The run's status, or `undefined` when it cannot be told. A throw is unknown liveness too. */
   runStatus(runId: string): Promise<string | undefined>;
-  /** The id of the newest request the run opened, or `undefined` for none. */
-  latestRequestIdOfRun(runId: string): Promise<string | undefined>;
+  /** Whether the approval went on past the request (`superseded.ts`, the rule the doors ask). */
+  superseded(raw: any): Promise<boolean>;
   /** Whether the request recorded a `resubmit`: its last continuation was then the resubmit. */
   resubmitted(requestId: string): Promise<boolean>;
-  /** The sweep's close of a request whose run is dead (`ApprovalService.abandonForDeadRun`). */
-  abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<void>;
+  /** Whether the outcome of an older approval on the record waits for the request's approval, of which it is the open request. */
+  olderOutcomeWaits(raw: any): Promise<boolean>;
+  /** Whether the request has stood as it is past the reconciler's age bound. */
+  overdue(raw: any): boolean;
+  /** Whether the suspension store holds no pause of the run and the run is not advancing: it has no row, or still reports paused. A throw is no answer. */
+  runGone(runId: string): Promise<boolean>;
+  /** The requests a sweep found to have a run that was gone, until a sweep looks at them again. */
+  readonly goneBefore: Set<string>;
+  /** The sweep's close of a request whose run is dead (`ApprovalService.abandonForDeadRun`); whether it closed it. */
+  abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<boolean>;
   readonly logger?: { warn?: (msg: string, meta?: Record<string, unknown>) => void };
 }
 
@@ -538,10 +546,20 @@ export interface ReviseWindowSweepHost {
  *    inspection's, and `restoreConsumedSuspension` repairs it from that row;
  *  - its run reads terminal ({@link TERMINAL_RUN_STATUSES}); an unknown status
  *    is not death, as in the pending arm;
- *  - it is the newest request its run opened: a resubmitted round stays
- *    `returned` for good, and a later round or a later step supersedes it;
+ *  - no later request supersedes it, by the rule the doors ask
+ *    (`superseded.ts`): a later round or a later step does, and a parallel
+ *    branch's request on the same run does not (#42869);
  *  - it recorded no `resubmit`: the resubmit consumed the window and the run
  *    went on, so the run's end is not the window's.
+ *
+ * The first and the last of these leave the request to an operator's repair,
+ * and a run that is gone (a process that stopped in the resume had consumed
+ * its pause) leaves it as it is, unless the outcome of an older approval waits
+ * on the record for this one to end. Such a request is closed too, once it has
+ * stood past the reconciler's age bound and both its run and the run that
+ * carries the approval have ended or are gone. A run a process is advancing
+ * reads as gone as well, so one that is gone counts only where the sweep that
+ * looked at the request before found it so.
  *
  * The cheap reads come first: the snapshot, then the run, then the store.
  * One bad row never stops the sweep. Answers what it looked at and closed.
@@ -559,11 +577,25 @@ export async function releaseDeadReviseWindows(
     return { scanned: 0, released: 0 };
   }
   let released = 0;
+  /** Whether nothing goes on with a request that is not its window's any more, or whose run is gone. */
+  const nothingGoesOn = async (raw: any, runId: string, status: string | undefined, goneBefore: boolean): Promise<boolean> => {
+    if (!host.overdue(raw) || !(await host.olderOutcomeWaits(raw))) return false;
+    const over = async (id: string, read: string | undefined) => (read && TERMINAL_RUN_STATUSES.has(read) ? 'ended' : (await host.runGone(id)) && 'gone');
+    const root = raw.root_run_id ? String(raw.root_run_id) : runId;
+    const own = await over(runId, status);
+    const carrying = own && root !== runId ? await over(root, await host.runStatus(root)) : own;
+    if (!own || !carrying) return false;
+    if (own === 'ended' && carrying === 'ended') return true;
+    host.goneBefore.add(String(raw.id));
+    return goneBefore;
+  };
   for (const raw of rows) {
+    const goneBefore = host.goneBefore.delete(String(raw?.id));
     try {
       const runId = raw?.flow_run_id ? String(raw.flow_run_id) : '';
       if (!runId) continue;
-      if (journalsStrandedContinuation(raw?.node_config_json)) continue;
+      const stranded = journalsStrandedContinuation(raw?.node_config_json);
+      if (stranded && !host.overdue(raw)) continue;
       let status: string | undefined;
       try {
         status = await host.runStatus(runId);
@@ -573,11 +605,11 @@ export async function releaseDeadReviseWindows(
         });
         continue;
       }
-      if (!status || !TERMINAL_RUN_STATUSES.has(status)) continue;
-      if ((await host.latestRequestIdOfRun(runId)) !== String(raw.id)) continue;
-      if (await host.resubmitted(String(raw.id))) continue;
-      await host.abandonForDeadRun(raw, runId, status);
-      released++;
+      const ended = !!status && TERMINAL_RUN_STATUSES.has(status);
+      if (!ended && !(await nothingGoesOn(raw, runId, status, goneBefore))) continue;
+      if (await host.superseded(raw)) continue;
+      if (ended && (stranded || await host.resubmitted(String(raw.id))) && !(await nothingGoesOn(raw, runId, status, goneBefore))) continue;
+      if (await host.abandonForDeadRun(raw, runId, ended ? status! : 'gone')) released++;
     } catch (err: any) {
       host.logger?.warn?.('[approvals] dead-run release failed for request', {
         request: raw?.id, error: err?.message ?? String(err),

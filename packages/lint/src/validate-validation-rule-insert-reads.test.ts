@@ -98,3 +98,45 @@ describe('[#42000] a validation rule reading `previous` unguarded on insert', ()
     });
   }
 });
+
+/**
+ * [#44269] The null guard no longer reports an operand the enclosing `when`
+ * proves set. On an insert `when` itself reads `previous.<f>` through the null
+ * and faults, before the branch, so the one finding is at `when`: the branch
+ * must not take over the finding the null guard let go.
+ */
+describe('[#44269] `previous` under an enclosing `conditional` that proves the column set', () => {
+  const inner = (condition: string) => ({ name: 'inner', type: 'script', message: 'm', condition });
+  const at = (rule: Record<string, unknown>) =>
+    allFindings({ type: 'conditional', ...rule }).map((f) => [
+      f.path?.replace('objects[0].validations[0].', ''),
+      f.message.includes('but the rule runs on `insert`') ? 'insert' : 'null guard',
+    ]);
+
+  for (const [title, rule] of [
+    ['`then` under `!= null`', { when: 'previous.amount != null', then: inner('previous.amount > 1') }],
+    ['`then` under `!isBlank()`', { when: '!isBlank(previous.amount)', then: inner('previous.amount > 1') }],
+    ['`otherwise` under `== null`', { when: 'previous.amount == null', otherwise: inner('previous.amount > 1') }],
+  ] as const) {
+    it(`⭐ LIT: ${title} is told once, at the \`when\``, () => {
+      expect(at(rule)).toEqual([['when', 'insert']]);
+    });
+
+    it(`CONTROL: ${title} on \`update\` alone earns no finding`, () => {
+      expect(at({ ...rule, events: ['update'] })).toEqual([]);
+    });
+  }
+
+  it('CONTROL: the full guard in the `when` earns no finding', () => {
+    expect(at({ when: 'previous != null && previous.amount != null', then: inner('previous.amount > 1') })).toEqual([]);
+  });
+
+  it('answers as before where the null guard still reports, and on a column it never judges', () => {
+    // Not proven: the null guard's finding, and no insert finding beside it.
+    expect(at({ when: 'record.amount != null', then: inner('previous.amount > 1') })).toEqual([['then.condition', 'null guard']]);
+    // `previous` proven a row, its column not.
+    expect(at({ when: 'previous != null', then: inner('previous.amount > 1') })).toEqual([['then.condition', 'null guard']]);
+    // `n` is required, so its operand is the insert pass's in both predicates.
+    expect(at({ when: 'previous.n != null', then: inner('previous.n > 1') })).toEqual([['when', 'insert'], ['then.condition', 'insert']]);
+  });
+});

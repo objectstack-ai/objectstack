@@ -140,7 +140,7 @@ export function InspectorShell({ kindLabel, title, onClose, closeLabel: closeLab
             {kindLabel}
           </Badge>
           <div
-            className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 max-sm:[&_button]:size-11"
+            className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1 max-sm:[&_button]:size-11"
             data-testid="inspector-shell-header-actions"
           >
             {headerActions}
@@ -277,7 +277,7 @@ export function InspectorReorderButtons({
  */
 export function RequiredMarker() {
   return (
-    <span className="text-destructive ml-0.5" aria-hidden="true" data-required-marker="true">*</span>
+    <span className="text-destructive ms-0.5" aria-hidden="true" data-required-marker="true">*</span>
   );
 }
 

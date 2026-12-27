@@ -232,3 +232,91 @@ describe('a refused dataset publish is placed on its measure or dimension (objec
     expect(unplaced.message).toBe(t('engine.studio.refusal.publishUnlocated', 'en'));
   });
 });
+
+describe('a refused rule is placed on the rule (objectstack#42818)', () => {
+  const REASON = 'reads a formula field the database cannot filter on';
+  const refusedAt = (type: string, name: string, path: string): PublishFailure => ({
+    type, name, error: 'refused', issues: [{ path, message: REASON, code: 'rule-id' }],
+  });
+  const SET = { name: 'sales', rowLevelSecurity: [{ name: 'hot_deals', object: 'deal', using: 'record.dbl > 5' }, { using: 'x' }] };
+
+  it.each(['permissions[0].rowLevelSecurity[0].using', 'rowLevelSecurity.0.using'])('a permission set, %s', (path) => {
+    const refusal = publishRefusal(refusedAt('permission', 'sales', path), 'permission', SET, 'en');
+    expect(refusal.message).toBe(
+      tFormat('engine.studio.refusal.publishWhere', 'en', {
+        where: tFormat('engine.studio.refusal.policyClause', 'en', { policy: 'hot_deals', clause: t('perm.rls.using', 'en') }),
+      }),
+    );
+    expect(refusal.target).toEqual({ kind: 'policy', id: '0' });
+    expect(refusal.detail).toContain(REASON);
+  });
+
+  it('a policy with no name is named by its row, and a finding on no clause names the policy alone', () => {
+    const refusal = publishRefusal(refusedAt('permission', 'sales', 'permissions[0].rowLevelSecurity[1]'), 'permission', SET, 'en');
+    expect(refusal.message).toContain(tFormat('engine.studio.refusal.policy', 'en', { policy: '2' }));
+  });
+
+  it.each([
+    ['object', 'objects[0].validations[0].condition'],
+    ['object_extension', 'objectExtensions[0].validations[0].condition'],
+  ])('a validation rule of an %s, by its label', (type, path) => {
+    const body = { name: 'order', validations: [{ name: 'cap', label: 'Amount cap', condition: 'record.amount > 1' }] };
+    const refusal = publishRefusal(refusedAt(type, 'order', path), type, body, 'en');
+    expect(refusal.message).toBe(
+      tFormat('engine.studio.refusal.publishWhere', 'en', {
+        where: tFormat('engine.studio.refusal.rule', 'en', { rule: 'Amount cap' }),
+      }),
+    );
+    expect(refusal.target).toEqual({ kind: 'rule', id: 'cap' });
+  });
+});
+
+describe('an object of another package is told by the rule and read off the body (objectstack#44714)', () => {
+  /** The gate's prose names other objects on purpose: nothing may read it. */
+  const PROSE = 'binds object "prose_object", which is outside package "prose.package"\'s closure';
+  const outside = (path: string, rule: string) => ({ path, rule, message: PROSE });
+  const sentence = tFormat('engine.studio.refusal.publishPlain', 'en', { reason: t('engine.studio.refusal.outsidePackage', 'en') });
+  const PKG = 'com.acme.repairs';
+
+  it.each([
+    ['view', 'views[0].config.data.object', 'list-view-object-outside-closure', { name: 'v', viewKind: 'list', config: { data: { provider: 'object', object: 'crm_customer' } } }],
+    ['page', 'pages[0].regions[0].components[1].properties.object', 'page-object-outside-closure', { name: 'v', regions: [{ components: [{}, { properties: { object: 'crm_customer' } }] }] }],
+  ])('a %s', (type, path, rule, body) => {
+    const issues = [outside(path, rule)];
+    const refusal = publishRefusal({ type, name: 'v', error: 'refused', issues }, type, body, 'en', PKG);
+    expect(refusal).toEqual({
+      message: sentence,
+      detail: formatMetadataError({ issues }),
+      outside: { packageId: PKG, objects: ['crm_customer'] },
+    });
+    expect(refusal.detail).toContain(PROSE);
+  });
+
+  it('names each object once, and counts only the other issues', () => {
+    const page = { name: 'p', object: 'crm_deal', regions: [{ components: [{ properties: { object: 'crm_deal' } }, { properties: { object: 'hr_leave' } }] }] };
+    const issues = [
+      { path: 'pages[0].label', message: 'Too long' },
+      outside('pages[0].object', 'page-object-outside-closure'),
+      outside('pages[0].regions[0].components[0].properties.object', 'page-object-outside-closure'),
+      outside('pages[0].regions[0].components[1].properties.object', 'page-object-outside-closure'),
+    ];
+    const refusal = publishRefusal({ type: 'page', name: 'p', error: 'refused', issues }, 'page', page, 'en', PKG);
+    expect(refusal.outside?.objects).toEqual(['crm_deal', 'hr_leave']);
+    expect(refusal.message).toBe(`${sentence} ${tFormat('engine.studio.refusal.more', 'en', { count: 1 })}`);
+  });
+
+  it('with no body or no package it says so and offers no way out it cannot name', () => {
+    const failure = { type: 'view', name: 'v', error: 'refused', issues: [outside('views[0].object', 'list-view-object-outside-closure')] };
+    for (const refusal of [publishRefusal(failure, 'view', null, 'en', PKG), publishRefusal(failure, 'view', { name: 'v', object: 'a' }, 'en')]) {
+      expect(refusal.message).toBe(sentence);
+      expect(refusal.outside).toBeUndefined();
+    }
+  });
+
+  it('another rule with the same prose stays as it was', () => {
+    const failure = { type: 'view', name: 'v', error: 'refused', issues: [outside('views[0].object', 'list-view-object-unknown')] };
+    expect(publishRefusal(failure, 'view', { name: 'v', object: 'a' }, 'en', PKG).message).toBe(
+      t('engine.studio.refusal.publishUnlocated', 'en'),
+    );
+  });
+});

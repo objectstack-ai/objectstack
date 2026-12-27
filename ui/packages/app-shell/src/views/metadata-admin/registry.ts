@@ -337,6 +337,14 @@ export interface MetadataResourceConfig {
   createSchema?: Record<string, unknown>;
 
   /**
+   * Fields `draft` cannot work without although its schema keeps them optional,
+   * each with the catalogue key of the reason (objectstack#43588). One left
+   * unset holds the save, on create and on edit, and the reason is the inline
+   * error on that field.
+   */
+  requiredRows?: (draft: Record<string, unknown>) => Readonly<Record<string, string>>;
+
+  /**
    * The create writes the item LIVE instead of into the draft buffer, when no
    * package binding (`?package=`) is active (objectui#7611).
    *

@@ -64,6 +64,8 @@ vi.mock('../marketplaceApi', async (importOriginal) => ({
 import { ActiveOrganizationStorage } from '@object-ui/auth';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtime-config';
 import { MarketplacePage } from '../MarketplacePage';
+// The page reaches this lazily; warmed here so its first load is paid at import, not inside a test's bounded wait.
+import '@objectstack/formula/eval-permissions';
 
 const INSTALL_PATH = '/api/v1/marketplace/install-local';
 const SERVER_MESSAGE = 'SERVER-ENGLISH sentinel: installed without a compatibility check.';
@@ -129,5 +131,37 @@ describe('the catalog page\'s org install draws protocolCheckSkipped (objectstac
 
     expect(await screen.findByText('«marketplace.org.installed»')).toBeInTheDocument();
     expect(screen.queryByTestId('protocol-check-skipped')).not.toBeInTheDocument();
+  });
+});
+
+/** objectstack#43415 — what the installed app opens to callers who are not signed in. */
+describe('the catalog page\'s org install lists the addresses the app opens without a sign-in', () => {
+  it('the answer\'s list, under the installed sentence', async () => {
+    await boot({
+      ...MANAGED, hotLoaded: true,
+      openAddresses: [{ kind: 'endpoint', method: 'POST', path: '/api/v1/apps/psa/intake', name: 'psa_intake', packageId: PKG }],
+    });
+    await installFromOrgCard();
+
+    const note = await screen.findByTestId('open-addresses');
+    expect(note).toHaveTextContent('«marketplace.install.openAddresses.opens»');
+    expect(note).toHaveTextContent('POST /api/v1/apps/psa/intake');
+    expect(screen.getByText('«marketplace.org.installed»')).toBeInTheDocument();
+  });
+
+  it('a list the server could not read: a caution under the installed sentence, not silence', async () => {
+    await boot({ ...MANAGED, hotLoaded: true, openAddresses: null });
+    await installFromOrgCard();
+
+    expect(await screen.findByTestId('open-addresses-unread')).toHaveTextContent('«marketplace.install.openAddresses.unread»');
+    expect(screen.getByText('«marketplace.org.installed»')).toBeInTheDocument();
+  });
+
+  it('CONTROL: an app that opens none draws no list', async () => {
+    await boot({ ...MANAGED, hotLoaded: true });
+    await installFromOrgCard();
+
+    expect(await screen.findByText('«marketplace.org.installed»')).toBeInTheDocument();
+    expect(screen.queryByTestId('open-addresses')).not.toBeInTheDocument();
   });
 });

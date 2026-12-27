@@ -141,6 +141,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Empfangender Benutzer",
         help: "Der Benutzer, für den die Zustellung bestimmt ist. Leer, wenn der Empfänger eine E-Mail-Adresse oder Telefonnummer ist, die keinem Benutzer gehört."
       },
+      recipient_address: {
+        label: "Empfängeradresse",
+        help: "Die E-Mail-Adresse oder Telefonnummer, an die die Zustellung geht. Leer, wenn der Empfänger ein Benutzer ist (beim Lesen berechnet)."
+      },
       channel: {
         label: "Kanal"
       },
@@ -174,7 +178,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Beansprucht von",
-        help: "Knoten-ID während in_flight"
+        help: "Knoten-ID, solange der Status \"in Zustellung\" ist"
       },
       claimed_at: {
         label: "Beansprucht am (ms)"
@@ -187,6 +191,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Fehler"
+      },
+      record_change_chain: {
+        label: "Kette der Datensatzänderungen",
+        help: "Wie viele durch Datensatzänderungen gestartete Flow-Läufe zu dieser Zustellung geführt haben, und die neuesten davon. Leer, wenn es keinen gab."
       },
       created_at: {
         label: "Erstellt am"
@@ -431,6 +439,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Fehler",
         help: "Warum diese Zeile kein zugestellter Aufruf ist: der letzte Transportfehler oder — bei einer Zeile mit 0 Versuchen — warum die Zustellung nie vorbereitet werden konnte."
+      },
+      record_change_chain: {
+        label: "Kette der Datensatzänderungen",
+        help: "Wie viele durch Datensatzänderungen gestartete Flow-Läufe zu dieser Zustellung geführt haben, und die neuesten davon. Leer, wenn es keinen gab."
       },
       created_at: {
         label: "Erstellt am"

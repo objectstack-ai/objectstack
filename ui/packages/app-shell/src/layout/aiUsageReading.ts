@@ -8,19 +8,10 @@
  * (cloud#5832) both speak credits, never a token count (D5).
  */
 import { formatNumber } from '@object-ui/i18n';
-import type { AiUsageCopy, AiUsageCredits, AiUsageCreditSplit } from '../hooks/useAiUsage.js';
+import type { AiUsageCredits, AiUsageCreditSplit } from '../hooks/useAiUsage.js';
 
-/**
- * Server copy in the console's language: every Chinese script reads `zh`,
- * Japanese `ja`, Spanish `es`, every other language `en`.
- */
-export function aiUsageCopyFor(copy: AiUsageCopy, language: string | undefined): string {
-  const lang = (language ?? '').toLowerCase();
-  if (lang.startsWith('zh')) return copy.zh;
-  if (lang.startsWith('ja')) return copy.ja;
-  if (lang.startsWith('es')) return copy.es;
-  return copy.en;
-}
+/** The server's words in the console's language, by the rule every server copy follows. */
+export { serverCopyFor as aiUsageCopyFor } from '@object-ui/i18n';
 
 /** Fraction at/above which the pool is "running low" (amber + CTA). */
 export const NEAR_FULL = 0.8;

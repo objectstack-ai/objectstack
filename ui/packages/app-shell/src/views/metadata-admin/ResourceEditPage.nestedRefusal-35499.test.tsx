@@ -22,6 +22,9 @@ import '@testing-library/jest-dom/vitest';
 // The source loads these lazily; pay that load at collection, not inside a
 // case's clocked window.
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -97,13 +100,16 @@ vi.mock('./useMetadata', async (importOriginal) => {
   };
 });
 
+/** Whether the type has a client validator, and so a summary banner (objectstack#43585 mounts one without). */
+let clientValidator = true;
+
 // A validator exists and finds nothing: the banner and the refusal line read
 // the server's issues, and the live pass never replaces them.
 vi.mock('./clientValidation', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./clientValidation')>();
   return {
     ...mod,
-    hasClientValidator: () => true,
+    hasClientValidator: () => clientValidator,
     validateMetadataDraft: async () => ({ ok: true, issues: [] }),
   };
 });
@@ -112,6 +118,7 @@ import { MetadataResourceEditPage } from './ResourceEditPage';
 import { getMetadataPreview } from './preview-registry';
 
 beforeEach(() => {
+  clientValidator = true;
   vi.clearAllMocks();
 });
 afterEach(() => cleanup());
@@ -142,6 +149,9 @@ async function refuseSave(issues: Array<{ path: string; message: string }>) {
   await waitFor(() => expect(mockClient.save).toHaveBeenCalled(), { timeout: 6000 });
   await waitFor(() => expect(saveSays()).toContain('The server refused this draft'), { timeout: 6000 });
 }
+
+/** The error box's lines, or `null` when no box is drawn. */
+const summaryLines = () => screen.queryByTestId('resource-edit-error')?.textContent?.split('\n') ?? null;
 
 describe('harness', () => {
   it('renders the plain form (no designer registered for `view` here)', () => {
@@ -198,5 +208,42 @@ describe('step 5 — the Save reason never starts with a comma', () => {
     ]);
     expect(saveSays()).toContain('fix Label → not_a_locale before saving');
     expect(saveSays()).not.toMatch(/fix\s*,/);
+  }, 20000);
+});
+
+describe('the summary names the problems no field shows (objectstack#43585)', () => {
+  it.each([true, false])('two problems off the form are both named, each with its message (client validator: %s)', async (validator) => {
+    clientValidator = validator;
+    await refuseSave([
+      { path: 'extend', message: 'Required text value' },
+      { path: '', message: 'Unrecognized key: "zz". Remove it.' },
+    ]);
+    // Shown whole: a second sentence is never folded behind "More".
+    expect(summaryLines()).toEqual([
+      'Validation failed (2 issues).',
+      'extend: Required text value',
+      'Unrecognized key: "zz". Remove it.',
+    ]);
+    expect(screen.queryByTestId('refusal-more')).toBeNull();
+  }, 20000);
+
+  it('a problem drawn on its field is counted, not said again', async () => {
+    clientValidator = false;
+    await refuseSave([
+      { path: 'options.dialect', message: 'Unknown dialect' },
+      { path: 'extend', message: 'Required text value' },
+    ]);
+    expect(summaryLines()).toEqual(['Validation failed (2 issues).', 'extend: Required text value']);
+    expect(lines()).toEqual(['Unknown dialect']);
+  }, 20000);
+
+  it('CONTROL: with every problem drawn on a field the summary is the count alone', async () => {
+    clientValidator = false;
+    await refuseSave([
+      { path: 'options.dialect', message: 'Unknown dialect' },
+      { path: 'label.not_a_locale', message: 'Unrecognized locale key' },
+    ]);
+    expect(summaryLines()).toEqual(['Validation failed (2 issues).']);
+    expect(lines()).toHaveLength(2);
   }, 20000);
 });

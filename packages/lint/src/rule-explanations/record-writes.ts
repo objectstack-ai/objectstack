@@ -144,8 +144,7 @@ export const ACTION_BODY_WRITE_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
   paragraphs: [
     'An action body persists records only through `ctx.api`: ' +
       '`ctx.api.object(NAME).insert({ … })`, `.update({ id, … })` or `.updateById(id, { … })` for one record, ' +
-      '`.upsert(…)` or `.updateMany(…)`, the leaves the sandbox installs that carry fields. `ctx.api` is a ' +
-      'scoped handle on ' +
+      'or `.update({ … }, { where, multi: true })` for every record a filter matches. `ctx.api` is a scoped handle on ' +
       'the running engine, so the payload arrives as an ordinary CALLER write. An action\'s `ctx.input` ' +
       'is its params bag, validated against the action\'s own `params`, so it is never resolved against ' +
       'fields.',
@@ -229,9 +228,12 @@ export const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanatio
   paragraphs: [
     'A script action body runs in the QuickJS sandbox with only the capabilities its `body.capabilities` ' +
       'lists (none by default). The sandbox installs the `ctx.api` write leaves (`insert`, `update`, ' +
-      '`updateById`, `delete`, `updateMany`, `deleteMany`, `upsert`) behind `api.write`, and a call the ' +
+      '`updateById`, `updateEach`, `delete`) behind `api.write`, and a call the ' +
       'body was not granted throws at the call site: the action answers `403 INSUFFICIENT_PRIVILEGES` ' +
       'every time it reaches the call, and nothing is written.',
+    'A `find` or `findOne` with `lockRows: true` holds its records against other writers, so the sandbox asks for ' +
+      '`api.write` on it too. That finding is a warning and does not block a build: the rule reads ' +
+      '`lockRows: true` anywhere in the body\'s code and does not trace it to the call.',
     'The rule reads the body\'s source with comments, strings and template literals blanked, and finds ' +
       'a write leaf called through `ctx.api` (with `?.` allowed), through a local bound once to `ctx.api` ' +
       '(`const api = ctx.api`, or `api` destructured from `ctx`), or through a handle bound once to ' +
@@ -255,8 +257,10 @@ const BODY_GATES_PARAGRAPH =
   '`findOne`, `count`, `aggregate`) behind `api.read`, the write leaves behind `api.write`, ' +
   '`ctx.api.transaction(…)` behind `api.transaction`, `ctx.log.debug|info|warn|error(…)` behind `log`, ' +
   '`ctx.crypto.randomUUID()` behind `crypto.uuid`, `ctx.email.send(…)` behind `email.send` and ' +
-  '`ctx.activity.append(…)` behind `activity.append`. A call the body was not granted throws at the call site ' +
-  'with `403 INSUFFICIENT_PRIVILEGES`.';
+  '`ctx.activity.append(…)` behind `activity.append`. A `find` or `findOne` with `lockRows: true` holds its ' +
+  'records against other writers, so it needs `api.write` beside `api.read`; without it a hook body is warned about ' +
+  'under this id, and an action body under `action-body-write-capability-undeclared`. A ' +
+  'call the body was not granted throws at the call site with `403 INSUFFICIENT_PRIVILEGES`.';
 const BODY_GATES_READING =
   'The rule reads the body\'s source with comments, strings and template literals blanked, and finds a gated ' +
   'call on the `ctx` member itself (with `?.` allowed), on a local bound once to it (`const log = ctx.log`, or ' +
@@ -318,6 +322,84 @@ export const BODY_UPDATE_FIELDS_AS_OPTIONS_EXPLANATION: RuleExplanation = {
     'To fix it, move the id and the fields into the first argument, `update({ id, status: \'won\' })`, or call ' +
       '`updateById(id, { status: \'won\' })`. To write every row a filter matches, call ' +
       '`update({ status: \'won\' }, { where: { … }, multi: true })`.',
+  ],
+};
+
+export const BODY_DELETE_OPTIONS_INVALID_EXPLANATION: RuleExplanation = {
+  rule: 'body-delete-options-invalid',
+  covers: 'what the argument of delete must be',
+  paragraphs: [
+    '`ctx.api.object(NAME).delete` takes one argument, its options, and the record is named inside `where`: ' +
+      '`delete({ where: { id } })`. A body that writes `delete(id)`, `delete(id, { … })` or `delete({ id })` gives ' +
+      'the engine no `where`, and options it does not know. The engine refuses the call, so it throws and nothing ' +
+      'is deleted: an action fails on every use, and a hook, under its default `onError: \'abort\'`, fails the ' +
+      'write that ran it.',
+    'A call is reported when it can never delete, which is why the finding is an error: the argument is missing, ' +
+      'is a record id or a list, is an object with neither `where` nor `multi`, holds a key that is not an option ' +
+      'with a value that cannot be null, or has a `where` with no `id` and no `multi` beside it. A plain name ' +
+      '(`id`, `leave_id`) is taken for a record id unless the body binds it to anything that does not read as one, ' +
+      'and so is a path by its last name (`ctx.recordId`, `row.leave_id`) unless the body puts something else in a ' +
+      'member of that name. A path that ends in `id` or `_id` (`row.id`) is always taken for one. An argument in ' +
+      'any other variable, a loop variable included, and an object with a spread, a computed key or a method are ' +
+      'not judged.',
+    BODY_GATES_READING,
+    'To fix it, write `delete({ where: { id } })` for one record, or `delete({ where: { id: { $in: ids } }, multi: ' +
+      'true })` for a list of ids. `multi: true` with any other filter deletes every record the filter matches, ' +
+      'and with no filter every record in scope. If the call passes whole options held in a member whose name reads ' +
+      'as a record id (`filters.id`, `ctx.input.byId`), give the member another name or write the options in the ' +
+      'call.',
+  ],
+};
+
+export const BODY_UNRUNNABLE_WRITE_EXPLANATION: RuleExplanation = {
+  rule: 'body-unrunnable-write',
+  covers: 'which write methods a script can run',
+  paragraphs: [
+    'On `ctx.api.object(NAME)` a script writes with `insert`, `update`, `updateById`, `updateEach` and `delete`. It ' +
+      'cannot run `upsert`, `updateMany`, `deleteMany` or `deleteById`: a call throws and does nothing, whatever it is ' +
+      'given. An action fails on every use, and a hook, under its default `onError: \'abort\'`, fails the write that ' +
+      'ran it. Granting `api.write` changes nothing.',
+    'The method alone decides it, which is why the finding is an error. A body is reported once for each of the four ' +
+      'methods it calls. A method of the same name on anything else, a `Map` or an object of your own, is not judged.',
+    BODY_GATES_READING,
+    'For many records, write `update({ status: \'won\' }, { where: { … }, multi: true })` or `delete({ where: { … }, ' +
+      'multi: true })`: each reaches every record the filter matches. For one record, write `delete({ where: { id } })`. ' +
+      'For `upsert`, read the record with `findOne({ where: { … } })`, which needs the `api.read` capability, then call ' +
+      '`update({ id, … })` when there is one or `insert({ … })` when there is none, and declare the field you match on ' +
+      '`unique: true` so that two runs at once cannot insert it twice.',
+  ],
+};
+
+export const HOOK_ASYNC_RESULT_WRITE_EXPLANATION: RuleExplanation = {
+  rule: 'hook-async-result-write',
+  covers: 'why an async hook cannot change the result',
+  paragraphs: [
+    'On an `after*` event a hook may change `ctx.result`: set or remove a key, drop a row, assign another list. What ' +
+      'it leaves there reaches the caller. An `async: true` hook is not waited for, so the answer has left by the ' +
+      'time the hook is done, and its change to `ctx.result` is not used. Nothing fails, and the hook\'s other work ' +
+      'still happens.',
+    'The body is read, never run. A change is recognised on `ctx.result` itself, on a name bound to it or to one of ' +
+      'its records, on the variable of a `for … of` over it, and on the parameter of a callback such as `forEach`. A ' +
+      'change made through a function the record is handed to is not seen here; the runtime logs one warning per hook ' +
+      'when a run did change the result.',
+    'To fix it, drop `async: true` when the hook is there to change the result. When it only does work beside the ' +
+      'answer, drop the change, and keep a value you compute in a variable of your own.',
+  ],
+};
+
+export const HOOK_INSERT_RESULT_NOT_RECORD_EXPLANATION: RuleExplanation = {
+  rule: 'hook-insert-result-not-record',
+  covers: 'why an insert always answers a record',
+  paragraphs: [
+    'An insert answers the record it stored, as the hooks on `afterInsert` left it. When they leave a value on ' +
+      '`ctx.result` that is no record (`null`, `undefined`, a text, a number, a boolean, a list), the caller gets the ' +
+      'stored record all the same, and the server logs one warning. So `ctx.result = null` hides nothing.',
+    'The body is read, never run. Only a value written out in the assignment is judged, not a name or the answer of a ' +
+      'call. A hook that also runs on another event is not reported where that event can be answered with the value ' +
+      'and the body looks at `ctx.event`, at `ctx.previous` or at the shape of the result. A value that a later line of ' +
+      'the same block always replaces is not reported either.',
+    'To hide a field from the caller, remove it from the record: `delete ctx.result.field`. To answer other content, ' +
+      'assign a record: `ctx.result = { ...ctx.result, title }`. To refuse the insert, throw in a `beforeInsert` hook.',
   ],
 };
 
@@ -393,7 +475,9 @@ export const SEED_RECORD_KEY_REPEATED_EXPLANATION: RuleExplanation = {
       'masked field to two values or blanking it in one, still rewrite the row on every load.',
     'To fix it, remove one of the two records, or give the later one a key value of its own. When the records ' +
       'are meant to be different rows, key the dataset on a field, or a list of fields, whose values differ. ' +
-      'When two datasets clash, keep the column in one of them only, or give it the same value in both.',
+      'When two datasets clash, keep the column in one of them only, or give it the same value in both. The same ' +
+      'value does not settle a masked column (`secret`, `password`) that two packages both set, which is refused ' +
+      'whatever the two values are: one of the two packages stops setting it, or makes its dataset `ignore`.',
   ],
 };
 

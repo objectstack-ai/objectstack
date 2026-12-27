@@ -62,6 +62,26 @@ export type FlowRuntimeState = Partial<SpecFlowRuntimeState>;
 export type FlowRailState = FlowRuntimeRow;
 
 /**
+ * The runtime rows by flow name, as a scope of packages reads them. Two
+ * packages may each hold a flow of one name (objectstack#42773): the engine
+ * then reports a row for each, told apart by `packageId`, and the scope's own
+ * is the one kept — the first of `packageIds` that has one. A name whose rows
+ * are all other packages' has no state here: none of them is this scope's flow.
+ */
+export function flowRailStates(rows: readonly FlowRuntimeState[], packageIds: readonly string[]): Record<string, FlowRailState> {
+  const byName = new Map<string, FlowRuntimeState[]>();
+  for (const row of rows) if (row?.name) byName.set(row.name, [...(byName.get(row.name) ?? []), row]);
+  const states: Record<string, FlowRailState> = {};
+  for (const [name, held] of byName) {
+    const own = held.length === 1
+      ? held[0]
+      : packageIds.map((id) => held.find((row) => row.packageId === id)).find((row) => row !== undefined);
+    if (own) states[name] = flowRailState(own);
+  }
+  return states;
+}
+
+/**
  * Narrow one unvalidated runtime row into the rail's state. `triggerType`,
  * `reason` and `unboundCause` are kept only as non-empty strings and are
  * otherwise absent, the way the engine omits them, so a row without them, and

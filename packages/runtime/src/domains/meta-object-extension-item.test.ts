@@ -414,7 +414,7 @@ describe('[#33072] the publish door judges an extension field\'s formula as `os 
         await rig.saveAndPublish(PAIR, totalBody(BONUS));
         expect((await rig.fieldsOn()).registry).toEqual(expect.arrayContaining(['bonus__c', 'total__c']));
 
-        await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: totalBody(), mode: 'draft', packageId: PAIR });
+        await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: totalBody(), mode: 'draft', packageId: PAIR, force: true });
         const err: any = await rig.protocol.publishMetaItem({ type: TYPE, name: TARGET, packageId: PAIR }).catch((e: any) => e);
 
         expect({ code: err?.code, status: err?.status }, 'the stored self still lent bonus__c').toEqual({ code: 'INVALID_METADATA', status: 422 });
@@ -456,7 +456,7 @@ describe('[#33072] the publish door judges an extension field\'s formula as `os 
         await rig.protocol.publishMetaItem({ type: 'object', name: LEAD, packageId: PAIR });
         await rig.saveAndPublish(PAIR, totalBody(BONUS, LEAD), LEAD);
 
-        await rig.protocol.saveMetaItem({ type: TYPE, name: LEAD, item: totalBody({}, LEAD), mode: 'draft', packageId: PAIR });
+        await rig.protocol.saveMetaItem({ type: TYPE, name: LEAD, item: totalBody({}, LEAD), mode: 'draft', packageId: PAIR, force: true });
         const err: any = await rig.protocol.publishMetaItem({ type: TYPE, name: LEAD, packageId: PAIR }).catch((e: any) => e);
 
         expect({ code: err?.code, status: err?.status }, 'the stored row\'s fold still lent bonus__c').toEqual({ code: 'INVALID_METADATA', status: 422 });
@@ -619,7 +619,7 @@ describe('[#33154] the publish door judges an extension\'s validation rule as `o
         await rig.saveAndPublish(PAIR, ruleBody(condition, BONUS));
         expect(servedRules(rig)).toContain('no_blocked__c');
 
-        await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: ruleBody(condition), mode: 'draft', packageId: PAIR });
+        await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: ruleBody(condition), mode: 'draft', packageId: PAIR, force: true });
         const err: any = await rig.protocol.publishMetaItem({ type: TYPE, name: TARGET, packageId: PAIR }).catch((e: any) => e);
 
         expect({ code: err?.code, status: err?.status }, 'the stored self still lent bonus__c').toEqual({ code: 'INVALID_METADATA', status: 422 });
@@ -639,14 +639,14 @@ describe('[#33216] the publish door judges the one-hop leaf through a lookup the
         fields: { daily_hours: { name: 'daily_hours', label: 'Daily Hours', type: 'number' } },
     };
     const MANAGER = { manager__c: { type: 'lookup', label: 'Manager', reference: 'crm_contact' } };
-    /** A rule reading `record.manager__c.LEAF`, gated on the reference as the traversal check prescribes. */
+    /** A rule reading `record.manager__c.LEAF`, gated on the reference as the traversal check prescribes and on the leaf as the null guard does. */
     const ruleBody = (leaf: string) => ({
         extend: TARGET,
         fields: { ...MANAGER },
         validations: [{
             name: 'long_day__c', type: 'conditional', message: 'Refused.',
             when: 'record.manager__c != null',
-            then: { name: 'hours', type: 'script', condition: `record.manager__c.${leaf} > 12`, message: 'Refused.' },
+            then: { name: 'hours', type: 'script', condition: `record.manager__c.${leaf} != null && record.manager__c.${leaf} > 12`, message: 'Refused.' },
         }],
     });
     const formulaBody = (leaf: string) => ({
@@ -808,6 +808,75 @@ describe('[#33494] the publish door serves the winner `os build` serves when ano
         expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
         expect((err.issues ?? []).filter((i: any) => i.rule === 'expression-invalid').map((i: any) => i.where))
             .toEqual(["object 'crm_account' · objectExtensions[0] · field 's__c' expression"]);
+    }, 60_000);
+});
+
+describe('[#44107] the publish door judges the labels an extension\'s `fieldPatches` leave on the object, as `os build` does', () => {
+    const LEAD = 'crm_lead';
+    const SIBLING = 'com.acme.sibling';
+    const lead = {
+        name: LEAD,
+        label: 'Lead',
+        fields: {
+            status: { name: 'status', label: 'Status', type: 'text' },
+            stage: { name: 'stage', label: 'Stage', type: 'text' },
+        },
+    };
+    /** One package patches the vendor's `stage` into the label `status` shows. */
+    const patchIntoTaken = { extend: LEAD, fieldPatches: { stage: { label: 'Status' } } };
+    /** One package adds a field under `Status` and patches the vendor's `status` away from it. */
+    const addAndPatchAway = {
+        extend: LEAD,
+        fields: { status_two__c: { type: 'text', label: 'Status' } },
+        fieldPatches: { status: { label: 'Vendor status' } },
+    };
+    const atBuild = (...entries: readonly unknown[]) => {
+        const stack = { objects: [lead], packages: entries.map((entry) => ({ manifest: { objectExtensions: [entry] } })) };
+        return runAuthoringRules('build', { normalized: stack, parsed: stack } as any)
+            .filter((f) => f.rule === 'field-label-duplicate')
+            .map((f) => f.message);
+    };
+    /** Publish `item` from the pair, beside a sibling's registered extension when one is given. */
+    const publish = async (item: unknown, sibling?: Record<string, unknown>) => {
+        const rig = await boot([lead]);
+        if (sibling) rig.engine.registry.registerObjectExtension(sibling as any, SIBLING);
+        const err: any = await rig.saveAndPublish(PAIR, item, LEAD).then(() => undefined, (e: any) => e);
+        const fields = (rig.engine.registry.getObject(LEAD) as any).fields;
+        return {
+            err,
+            messages: (err?.issues ?? []).filter((i: any) => i.rule === 'field-label-duplicate').map((i: any) => i.message),
+            served: Object.fromEntries(['status', 'stage', 'status_two__c'].filter((n) => fields[n]).map((n) => [n, fields[n].label])),
+        };
+    };
+
+    it('⭐ LIT — a patch into a label the object already shows is refused, with the build\'s message; the vendor\'s label stays served', async () => {
+        const built = atBuild(patchIntoTaken);
+        expect(built).toHaveLength(1);
+        const { err, messages, served } = await publish(patchIntoTaken);
+        expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        expect(messages).toEqual(built);
+        expect(served).toEqual({ status: 'Status', stage: 'Stage' });
+    }, 60_000);
+
+    it('⭐ LIT — a field added under a taken label whose holder the same entry patches away publishes, and the object serves no clash', async () => {
+        expect(atBuild(addAndPatchAway)).toEqual([]);
+        const { err, served } = await publish(addAndPatchAway);
+        expect(err, JSON.stringify(err?.issues)).toBeUndefined();
+        expect(served).toEqual({ status: 'Vendor status', stage: 'Stage', status_two__c: 'Status' });
+    }, 60_000);
+
+    it('⭐ LIT — another package\'s patch of the same label decides by priority: outranked or tied, the entry is not charged', async () => {
+        for (const priority of [300, 200]) {
+            const sibling = { extend: LEAD, priority, fieldPatches: { stage: { label: 'Phase' } } };
+            expect(atBuild(sibling, patchIntoTaken)).toEqual([]);
+            const { err, served } = await publish(patchIntoTaken, sibling);
+            expect(err, JSON.stringify(err?.issues)).toBeUndefined();
+            // At 300 the sibling wins outright; a tie is registration order's.
+            if (priority === 300) expect(served).toEqual({ status: 'Status', stage: 'Phase' });
+        }
+        // The control: a sibling the entry outranks saves nothing.
+        const { messages } = await publish(patchIntoTaken, { extend: LEAD, priority: 150, fieldPatches: { stage: { label: 'Phase' } } });
+        expect(messages).toHaveLength(1);
     }, 60_000);
 });
 
@@ -1067,6 +1136,129 @@ describe('an unchanged owner object re-saved at the public door while an extensi
         const issues = (res.response?.body?.error?.details?.issues ?? []).map((i: any) => `${i.code}:${i.field}`);
         expect(issues).toEqual(['field_removed:score']);
         expect(await rig.stored(), 'nothing was written').toEqual(['score', 'title']);
+    }, 60_000);
+});
+
+describe('an extension save that removes or retypes a live field asks first, as an object save does', () => {
+    // An administrator's own fields on the vendor's Account live in the pair's
+    // extension. A write that loses one answers the object save's refusal
+    // (409 DESTRUCTIVE_CHANGE, the same `issues`), is compared with the live
+    // extension alone, and `force` lifts it.
+    const REGION = { type: 'text', label: 'Region' };
+    const TIER = { type: 'text', label: 'Tier' };
+    const live = () => ({ extend: TARGET, fields: { region__c: { ...REGION }, tier__c: { ...TIER } } });
+    const withFields = (fields: Record<string, unknown>) => ({ extend: TARGET, fields });
+    const AUTHOR: any = {
+        request: {}, environmentId: 'platform',
+        executionContext: { userId: 'u_admin', systemPermissions: ['manage_metadata', 'studio.access', 'setup.access'] },
+    };
+
+    async function extended(extraObjects: readonly Record<string, unknown>[] = []) {
+        const rig = await boot(extraObjects);
+        await rig.saveAndPublish(PAIR, live());
+        /** One extension save; the refusal's envelope, or `ok`. */
+        const save = async (item: unknown, extra: Record<string, unknown> = {}) => {
+            try {
+                await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item, mode: 'publish', packageId: PAIR, ...extra });
+                return { outcome: 'ok' as const, error: undefined as any };
+            } catch (error: any) {
+                return { outcome: 'refused' as const, error };
+            }
+        };
+        const stored = async (state = 'active') => {
+            const row: any = await rig.engine.findOne('sys_metadata', { where: { type: TYPE, name: TARGET, package_id: PAIR, state }, context: { isSystem: true } });
+            const body = typeof row?.metadata === 'string' ? JSON.parse(row.metadata) : row?.metadata;
+            return body?.fields as Record<string, { type?: string; label?: string }> | undefined;
+        };
+        return { ...rig, save, stored };
+    }
+    const envelope = (error: any) => ({ code: error?.code, status: error?.status, issues: (error?.issues ?? []).map((i: any) => `${i.code}:${i.field}`) });
+
+    it('a published save that drops a live field is refused, naming that field alone, and nothing is written', async () => {
+        const rig = await extended();
+        const { error } = await rig.save(withFields({ region__c: REGION }));
+
+        expect(envelope(error)).toEqual({ code: 'DESTRUCTIVE_CHANGE', status: 409, issues: ['field_removed:tier__c'] });
+        expect(error.issues[0].stillShownBy, 'computed, and nothing here shows the field').toEqual([]);
+        expect(error.message).toContain('re-submit with ?force=true to proceed.');
+        expect(Object.keys((await rig.stored())!).sort()).toEqual(['region__c', 'tier__c']);
+        expect((await rig.fieldsOn()).registry).toContain('tier__c');
+    }, 60_000);
+
+    it('a retype is refused as `field_type_change`, and the stored type stays', async () => {
+        const rig = await extended();
+        const { error } = await rig.save(withFields({ region__c: REGION, tier__c: { type: 'number', label: 'Tier' } }));
+
+        expect(envelope(error)).toEqual({ code: 'DESTRUCTIVE_CHANGE', status: 409, issues: ['field_type_change:tier__c'] });
+        expect((await rig.stored())!.tier__c!.type).toBe('text');
+    }, 60_000);
+
+    it('a draft save is judged against the live extension too, and leaves no draft', async () => {
+        const rig = await extended();
+        const { error } = await rig.save({ extend: TARGET, fields: {} }, { mode: 'draft' });
+
+        expect(envelope(error)).toEqual({ code: 'DESTRUCTIVE_CHANGE', status: 409, issues: ['field_removed:region__c', 'field_removed:tier__c'] });
+        expect(await rig.stored('draft')).toBeUndefined();
+    }, 60_000);
+
+    it('`force` passes it, and the field leaves the object', async () => {
+        const rig = await extended();
+        expect((await rig.save(withFields({ region__c: REGION }), { force: true })).outcome).toBe('ok');
+
+        expect(Object.keys((await rig.stored())!)).toEqual(['region__c']);
+        expect((await rig.fieldsOn()).registry).not.toContain('tier__c');
+    }, 60_000);
+
+    it('the refusal names a view that still shows the field', async () => {
+        const rig = await extended();
+        await rig.protocol.saveMetaItem({
+            type: 'view', name: `${TARGET}.by_tier`, mode: 'publish', packageId: PAIR,
+            item: { name: `${TARGET}.by_tier`, object: TARGET, viewKind: 'list', label: 'By tier', config: { type: 'grid', columns: ['name', 'tier__c'] } },
+        });
+        const { error } = await rig.save(withFields({ region__c: REGION }));
+
+        expect(envelope(error).issues).toEqual(['field_removed:tier__c']);
+        expect(error.issues[0].stillShownBy).toEqual([expect.objectContaining({ type: 'view', name: `${TARGET}.by_tier`, where: ['config.columns[1]'] })]);
+    }, 60_000);
+
+    it.each([
+        ['the same body again', withFields({ region__c: REGION, tier__c: TIER })],
+        ['a new label and a new field', withFields({ region__c: { type: 'text', label: 'Sales region' }, tier__c: TIER, size__c: { type: 'number', label: 'Size' } })],
+        ['a live field made required', withFields({ region__c: REGION, tier__c: { ...TIER, required: true } })],
+    ])('a save that loses no field answers as before: %s', async (_what, item) => {
+        const rig = await extended();
+        const { outcome, error } = await rig.save(item);
+        expect(outcome, error?.message).toBe('ok');
+    }, 60_000);
+
+    it('another package\'s extension drops none of the pair\'s fields, and may take its relabel of an app field out again', async () => {
+        const rig = await extended();
+        const ACCEXT = 'com.acme.accext';
+        await rig.protocol.installPackage({
+            manifest: { id: ACCEXT, name: 'acc-ext', version: '0.1.0', type: 'app', namespace: 'accext', dependencies: { [BASE]: '^3' } },
+        });
+        const note = { accext_note: { type: 'text', label: 'Note' } };
+        // Its first extension, compared with none of its own; it also relabels the app's `name`.
+        const first = await rig.save(withFields({ ...note, name: { type: 'text', label: 'Company' } }), { packageId: ACCEXT });
+        expect(first.outcome, first.error?.message).toBe('ok');
+        expect((await rig.fieldsOn()).registry).toEqual(expect.arrayContaining(['accext_note', 'region__c', 'tier__c']));
+
+        // The app still declares `name`, so nothing leaves the records.
+        const back = await rig.save(withFields(note), { packageId: ACCEXT });
+        expect(back.outcome, back.error?.message).toBe('ok');
+        expect((await rig.fieldsOn()).registry).toContain('name');
+        // CONTROL: its own field is a loss.
+        const { error } = await rig.save({ extend: TARGET, fields: {} }, { packageId: ACCEXT });
+        expect(envelope(error)).toEqual({ code: 'DESTRUCTIVE_CHANGE', status: 409, issues: ['field_removed:accext_note'] });
+    }, 60_000);
+
+    it('the public door answers 409 with the findings in `details.issues`', async () => {
+        const rig = await extended();
+        const res: any = await rig.dispatcher.handleMetadata(`/${TYPE}/${TARGET}`, AUTHOR, 'PUT', withFields({ region__c: REGION }), { package: PAIR });
+
+        expect({ status: res.response?.status, code: res.response?.body?.error?.code }).toEqual({ status: 409, code: 'DESTRUCTIVE_CHANGE' });
+        expect((res.response?.body?.error?.details?.issues ?? []).map((i: any) => `${i.code}:${i.field}`)).toEqual(['field_removed:tier__c']);
+        expect(Object.keys((await rig.stored())!).sort()).toEqual(['region__c', 'tier__c']);
     }, 60_000);
 });
 
@@ -1342,18 +1534,16 @@ describe('[#40349] one of two holders deleted: a rollback restores only the rema
         expect(await stored(rig)).toEqual([{ package_id: PAIR, state: 'active', fields: [], description: 'Accounts the partner resells' }]);
     }, 60_000);
 
-    it('with no holder left, a rollback answers as before (400, the write names no package), its own version or another\'s, nothing written', async () => {
-        for (const fields of ['region__c', '']) {
+    it('[#43919] with no holder left, a version goes back into the package it records, its own or the other\'s', async () => {
+        for (const [fields, holder] of [['region__c', PAIR], ['', PARTNER]] as const) {
             const rig = await partnerDeleted();
             const toVersion = await versionWith(rig, fields);
             await rig.protocol.deleteMetaItem({ type: TYPE, name: TARGET, packageId: PAIR });
-            const logBefore = await log(rig);
 
-            const caught = await refusalOf(() => rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion }));
-            expect(caught, `the rollback to [${fields}] was admitted`).toBeDefined();
-            expect({ code: caught.code, status: caught.status }).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
-            expect(await stored(rig)).toEqual([]);
-            expect(await log(rig)).toEqual(logBefore);
+            await rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion });
+            expect(await stored(rig), `the version with [${fields}]`).toEqual([
+                expect.objectContaining({ package_id: holder, state: 'active', fields: fields === '' ? [] : [fields] }),
+            ]);
         }
     }, 60_000);
 });

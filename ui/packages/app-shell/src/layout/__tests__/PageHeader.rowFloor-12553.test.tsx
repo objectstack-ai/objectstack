@@ -17,13 +17,22 @@
  *
  * jsdom applies no stylesheet and does no layout, so the class is what is
  * pinned, beside the chip class it matches. The heights themselves are a
- * browser reading (53 px at 1440 for a header with and without a chip).
+ * browser reading (53 px for a header with and without a chip).
+ *
+ * That is the header in a window under 768px. From there up the page bar has
+ * one height of its own (objectstack#43766), so the window here is 700px wide.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { PageHeader } from '../PageHeader';
+
+const realWidth = window.innerWidth;
+const setWindowWidth = (value: number) =>
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value });
+beforeEach(() => setWindowWidth(700));
+afterEach(() => setWindowWidth(realWidth));
 
 /** The flex row that holds the chip, the title and the subtitle. */
 function titleRow(): HTMLElement {

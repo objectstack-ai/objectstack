@@ -82,6 +82,8 @@ vi.mock('sonner', () => {
 });
 
 import { toast } from 'sonner';
+// The first load of this module is paid here, during collection, and not inside a case's clock.
+import '@objectstack/formula/eval-permissions';
 import { useConsoleActionRuntime, ConsoleActionRuntimeProvider } from '../useConsoleActionRuntime';
 import { modalTargetRefusalMessage } from '../../utils/modalTargetDiagnostics';
 import { useAction, usePageVariables, PageVariablesProvider, PageVariableActionBridge } from '@object-ui/react';
@@ -256,7 +258,7 @@ describe('useConsoleActionRuntime — authenticated handlers', () => {
 
     // …and the shared entitlement dialog is now open with the limit title.
     render(<>{result.current.dialogs}</>);
-    expect(await screen.findByText('You already have your production environment')).toBeTruthy();
+    expect(await screen.findByText('Your organization already has a system')).toBeTruthy();
   });
 
   it('apiHandler does NOT open the entitlement dialog for the retired flat error shape', async () => {
@@ -291,7 +293,7 @@ describe('useConsoleActionRuntime — authenticated handlers', () => {
       error: 'Each organization includes exactly one production environment.',
     });
     render(<>{result.current.dialogs}</>);
-    expect(screen.queryByText('You already have your production environment')).toBeNull();
+    expect(screen.queryByText('Your organization already has a system')).toBeNull();
   });
 
   // objectstack-ai/cloud#3487 D retires the development environment type, and
@@ -560,16 +562,18 @@ describe('useConsoleActionRuntime — authenticated handlers', () => {
 describe('modalActionHandler — a modal action is CLIENT-SIDE ONLY (objectstack#3959)', () => {
   it('opens the resolved target client-side and never POSTs to /actions', async () => {
     resolveTargetSpy.mockResolvedValue({ content: { name: 'log_call', type: 'utility' } });
+    // The runner's context rides along: the opened page reads its record off it (objectstack#45410).
+    const context = { objectName: 'crm_call', record: { id: 'c1' } };
     const { result } = renderHook(() =>
       useConsoleActionRuntime({ dataSource: {}, objects: [], objectName: 'crm_call' }),
     );
 
     await act(async () => {
-      await result.current.modalActionHandler({ name: 'log_call', type: 'modal', target: 'log_call' } as any);
+      await result.current.modalActionHandler({ name: 'log_call', type: 'modal', target: 'log_call' } as any, context);
     });
 
     expect(resolveTargetSpy).toHaveBeenCalledWith('log_call');
-    expect(modalHandlerSpy).toHaveBeenCalledWith({ content: { name: 'log_call', type: 'utility' } });
+    expect(modalHandlerSpy).toHaveBeenCalledWith({ content: { name: 'log_call', type: 'utility' } }, context);
     expect(authFetchSpy).not.toHaveBeenCalled();
   });
 
@@ -609,6 +613,27 @@ describe('modalActionHandler — a modal action is CLIENT-SIDE ONLY (objectstack
     expect(String(r.error)).toBe(
       modalTargetRefusalMessage({ actionName: 'log_call', target: 'log_call', serverHandlerHint: true }),
     );
+  });
+
+  it.each([
+    ['an action bound to the object by another package', { name: 'store_doc' }, 'com.acme.store'],
+    ['an action written inside the object', { name: 'base_doc' }, 'com.acme.base'],
+    ['a button of the page the runtime serves', {}, 'com.acme.host'],
+  ])('asks for the target in the package of %s (objectstack#43601)', async (_case, action, packageId) => {
+    const objects = [{
+      name: 'base_task',
+      _packageId: 'com.acme.base',
+      actions: [{ name: 'store_doc', target: 'document', _packageId: 'com.acme.store' }, { name: 'base_doc', target: 'document' }],
+    }];
+    const { result } = renderHook(() =>
+      useConsoleActionRuntime({ dataSource: {}, objects, objectName: 'base_task', hostPackageId: 'com.acme.host' }),
+    );
+
+    await act(async () => {
+      await result.current.modalActionHandler({ type: 'modal', target: 'document', ...action } as any);
+    });
+
+    expect(resolveTargetSpy.mock.calls).toEqual([['document', packageId]]);
   });
 
   it('prefers an inline `modal` descriptor over `target`', async () => {

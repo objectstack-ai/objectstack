@@ -55,11 +55,13 @@
  * stood (the narrower answer).
  */
 
+import type { RecordDepth } from '@objectstack/spec/contracts';
+
 /** The operation-private context key that withholds the Modify All bypass from the sharing service's probe. */
 export const WRITE_BYPASS_WITHHELD_KEY = '__writeBypassWithheld';
 
 /** The write depth the bypass-withheld question is asked at: the holder's own rows, nothing the bit adds. */
-export const WRITE_BYPASS_WITHHELD_SCOPE = 'own';
+export const WRITE_BYPASS_WITHHELD_SCOPE: RecordDepth = Object.freeze({ scope: 'own' });
 
 /** `context` with the Modify All bypass withheld: a fresh object, the caller's own untouched. */
 export function withWriteBypassWithheld<T extends Record<string, unknown>>(context: T): T {

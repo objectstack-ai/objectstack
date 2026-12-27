@@ -44,7 +44,7 @@ const lineNumberTransformer: ShikiTransformer = {
         className: [
           "inline-block",
           "min-w-10",
-          "mr-4",
+          "me-4",
           "text-right",
           "select-none",
           "text-muted-foreground",
@@ -113,13 +113,16 @@ export const CodeBlock = ({
         )}
         {...props}
       >
+        {/* Code reads left to right in every language, so its box does too. */}
         <div className="relative">
           <div
+            dir="ltr"
             className="overflow-auto dark:hidden [&>pre]:m-0 [&>pre]:bg-background! [&>pre]:p-4 [&>pre]:text-foreground! [&>pre]:text-sm [&_code]:font-mono [&_code]:text-sm"
             // biome-ignore lint/security/noDangerouslySetInnerHtml: "this is needed."
             dangerouslySetInnerHTML={{ __html: html }}
           />
           <div
+            dir="ltr"
             className="hidden overflow-auto dark:block [&>pre]:m-0 [&>pre]:bg-background! [&>pre]:p-4 [&>pre]:text-foreground! [&>pre]:text-sm [&_code]:font-mono [&_code]:text-sm"
             // biome-ignore lint/security/noDangerouslySetInnerHtml: "this is needed."
             dangerouslySetInnerHTML={{ __html: darkHtml }}

@@ -32,7 +32,7 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react';
 import React from 'react';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, interpolateNames } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { createAuthClient } from '@object-ui/auth';
 
@@ -351,7 +351,7 @@ describe('#40719 — the invitee re-opens an invitation they accepted, and plugi
 
     const state = await screen.findByTestId('accept-invitation-already-joined');
     expect(state).toHaveTextContent(zh.organization.accept.alreadyJoinedTitle);
-    expect(state).toHaveTextContent(zh.organization.accept.alreadyJoinedDescription.replace('{{orgName}}', 'Acme'));
+    expect(state).toHaveTextContent(interpolateNames(zh.organization.accept.alreadyJoinedDescription, { orgName: 'Acme' }));
     const page = screen.getByTestId('accept-invitation-page');
     expect(page).not.toHaveTextContent(zh.organization.errors.invitationNotFound);
     expect(page).not.toHaveTextContent(zh.organization.accept.errorTitle);

@@ -40,7 +40,9 @@
  * `DriverCapabilities` carries no pushdown claim (the query bits were retired
  * in 17.0.0), so pushdown is MEASURED, not read from `supports`: each floor
  * read case reports whether the driver answered exactly, with a superset, or
- * refused (`pushdown` on its result).
+ * refused (`pushdown` on its result). The `window` cases are the reads a
+ * sync-in pull makes (ADR-0153 D2): only a driver that answers them exactly can
+ * be pulled from past the row cap, and their result says so in its `note`.
  *
  * Not covered: the text table's rejection rows (the floor refuses a retired
  * operator before the driver is asked, so they test the engine, not a driver)
@@ -233,7 +235,7 @@ export class PluginDriverConformanceFailure extends Error {
 }
 
 export type PluginDriverConformanceGroup =
-  | 'shape' | 'filter' | 'count' | 'find-one' | 'order' | 'paging' | 'write' | 'outage' | 'introspect';
+  | 'shape' | 'filter' | 'window' | 'count' | 'find-one' | 'order' | 'paging' | 'write' | 'outage' | 'introspect';
 
 export interface PluginDriverConformanceCase {
   /** Stable across releases: `tier/group/fixture/case name`. */
@@ -320,6 +322,9 @@ export function createPluginDriverConformance(options: PluginDriverConformanceOp
   for (const c of filterCases()) {
     add('floor', 'filter', c.fixture, c.name, async (id) => floorFilterCase(id, await sessionFor(c.fixture), c));
   }
+  for (const c of windowCases()) {
+    add('floor', 'window', c.fixture, c.name, async (id) => floorWindowCase(id, await sessionFor(c.fixture), c));
+  }
   for (const c of FILTER_LOGIC_CASES) {
     add('floor', 'count', 'filter_logic', c.name, async (id) =>
       floorCountCase(id, await sessionFor('filter_logic'), c.filter, c.expected));
@@ -350,6 +355,9 @@ export function createPluginDriverConformance(options: PluginDriverConformanceOp
   // ── direct ───────────────────────────────────────────────────────────────
   for (const c of filterCases()) {
     add('direct', 'filter', c.fixture, c.name, async (id) => directFilterCase(id, await sessionFor(c.fixture), c));
+  }
+  for (const c of windowCases()) {
+    add('direct', 'window', c.fixture, c.name, async (id) => directFilterCase(id, await sessionFor(c.fixture), c));
   }
   for (const c of FILTER_LOGIC_CASES) {
     add('direct', 'count', 'filter_logic', c.name, async (id) =>
@@ -496,6 +504,39 @@ function filterCases(): FilterCase[] {
         expected: c.expected,
       });
     }
+  }
+  return out;
+}
+
+/**
+ * [ADR-0153 D1, D2] The windows a sync-in pull reads a source in: `lo <= field <
+ * hi`, sent as an `$and` of the two bounds, and `lo <= field` for the last one,
+ * each bound in the field's storage form. Per watermark kind (instant, day,
+ * integer) the windows tile the rows from the second value up, and every inner
+ * bound IS a stored value: a driver that sends `<=` for `<`, or `>` for `>=`,
+ * reads that row in two windows or in none.
+ */
+function windowCases(): FilterCase[] {
+  const out: FilterCase[] = [];
+  for (const [fixture, field, kind] of [
+    ['temporal', 'at', 'datetime'], ['temporal', 'on', 'date'], ['filter_text', 'score', 'integer'],
+  ] as const) {
+    const rows = fixtureNamed(fixture).rows;
+    // ISO instants and days of the years 0001 to 9999 order as text; the numbers as numbers.
+    const values = [...new Set(rows.map((r) => r[field] as string | number))]
+      .sort((a, b) => (typeof a === 'number' && typeof b === 'number' ? a - b : a < b ? -1 : 1));
+    const bounds = [values[1]!, values[Math.floor(values.length / 2)]!, values[values.length - 1]!];
+    bounds.forEach((lo, i) => {
+      const hi = bounds[i + 1];
+      const lower: FilterCondition = { [field]: { $gte: lo } };
+      out.push({
+        fixture,
+        name: `${kind}: ${hi === undefined ? 'the last window, open above' : `window ${i + 1}, bounded on both sides`}`,
+        where: hi === undefined ? lower : { $and: [lower, { [field]: { $lt: hi } }] },
+        expected: rows.filter((r) => (r[field] as string | number) >= lo && (hi === undefined || (r[field] as string | number) < hi))
+          .map((r) => r.id as string),
+      });
+    });
   }
   return out;
 }
@@ -704,6 +745,22 @@ async function floorFilterCase(id: string, session: Session, c: FilterCase): Pro
       + 'The driver returned every matching row, so the values it returned differ from what the remote holds.');
   }
   return { status: 'pass', pushdown: read.ids.length === c.expected.length ? 'exact' : 'superset' };
+}
+
+/**
+ * A floor filter case, with what the answer means for a pull: the engine reads a
+ * floored source window by window and halves one that comes back over the row
+ * cap, which ends only when the driver narrowed by both bounds.
+ */
+async function floorWindowCase(id: string, session: Session, c: FilterCase): Promise<PluginDriverConformanceOutcome> {
+  const outcome = await floorFilterCase(id, session, c);
+  if (outcome.pushdown === 'exact') return outcome;
+  return {
+    ...outcome,
+    note: outcome.pushdown === 'refused'
+      ? 'a mapping with a datasourceSource cannot pull from this driver: its windows are refused'
+      : `a mapping with a datasourceSource pulls from this driver only while the table holds at most ${EXTERNAL_ROW_CAP} rows; past them it is refused sync_bounds_not_pushed`,
+  };
 }
 
 async function floorCountCase(

@@ -23,6 +23,7 @@ import { render, screen, cleanup, waitFor, act, fireEvent } from '@testing-libra
 import '@testing-library/jest-dom';
 import { SchemaRendererContext } from '@object-ui/react';
 import { GridFieldWidget as GridField } from './grid-field/GridFieldWidget';
+import { lookupAutofillPatch } from './GridField';
 
 afterEach(cleanup);
 
@@ -147,8 +148,7 @@ describe("a lookup pick still fills the picked record's own same-named fields (o
     await show(source(own, ownFields), [lookupColumn, text('description'), text('label'), { name: 'bill_rate', label: 'bill_rate', type: 'number' as const }], {
       rate_card: null, description: null, label: null, bill_rate: null,
     });
-    // A record with a `label` field is listed under it.
-    await pick('L-senior');
+    await pick();
     await waitFor(() => expect(line()).toEqual({
       rate_card: 'rc1', description: 'Card of a senior', label: 'L-senior', bill_rate: 200,
     }));
@@ -160,5 +160,50 @@ describe("a lookup pick still fills the picked record's own same-named fields (o
     });
     await pickInList('Senior consultant');
     await waitFor(() => expect(line()).toEqual({ rate_card: 'rc1', description: 'Card of a senior', label: null }));
+  });
+});
+
+describe("a lookup pick in a line grid stores the record's id, whatever fields the record has (objectstack#43251)", () => {
+  const own = CARDS.map((c, i) => ({ ...c, value: 42 + i, label: `L-${c.seniority}` }));
+  const ownFields: Fields = { ...CARD_FIELDS, value: { type: 'number' }, label: { type: 'text' } };
+
+  it.each(pickers)('%s: a field named `value` does not become the reference', async (_name, pick) => {
+    await show(source(own, ownFields), [lookupColumn], { rate_card: null });
+    await pick();
+    await waitFor(() => expect(line()).toEqual({ rate_card: 'rc1' }));
+  });
+
+  it.each(pickers)('%s: `value` and `label` fields still copy into columns of those names', async (_name, pick) => {
+    await show(source(own, ownFields), [lookupColumn, { name: 'value', label: 'value', type: 'number' as const }, text('label')], {
+      rate_card: null, value: null, label: null,
+    });
+    await pick();
+    await waitFor(() => expect(line()).toEqual({ rate_card: 'rc1', value: 42, label: 'L-senior' }));
+  });
+
+  it('the picked line reads as the record, and a second pick replaces the reference', async () => {
+    await show(source(own, ownFields), [lookupColumn], { rate_card: null });
+    await pickInList('Senior consultant');
+    await waitFor(() => expect(screen.getAllByTestId('lookup-trigger')[0]).toHaveTextContent('Senior consultant'));
+    await pickInList('Junior consultant');
+    await waitFor(() => expect(line()).toEqual({ rate_card: 'rc2' }));
+    expect(screen.getAllByTestId('lookup-trigger')[0]).toHaveTextContent('Junior consultant');
+  });
+
+  it('with the schema unreadable the id is stored and both fields copy', async () => {
+    await show(source(own, null), [lookupColumn, text('value'), text('label')], { rate_card: null, value: null, label: null });
+    await pickInList('Senior consultant');
+    await waitFor(() => expect(line()).toEqual({ rate_card: 'rc1', value: 42, label: 'L-senior' }));
+  });
+});
+
+describe('planLookupAutofill reads the id of a record that has a `value` field (objectstack#43251)', () => {
+  const card = { id: 'rc1', code: 'RC-1', value: 42 };
+  it('stores the id, or the column\'s `idField`', () => {
+    expect(lookupAutofillPatch([], lookupColumn, card)).toEqual({ rate_card: 'rc1' });
+    expect(lookupAutofillPatch([], { ...lookupColumn, idField: 'code' }, card)).toEqual({ rate_card: 'RC-1' });
+  });
+  it("stores an authored option's value, which has no id", () => {
+    expect(lookupAutofillPatch([], lookupColumn, { value: 'senior', label: 'Senior' })).toEqual({ rate_card: 'senior' });
   });
 });

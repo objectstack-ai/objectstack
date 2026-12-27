@@ -1,8 +1,8 @@
 import React, { useRef, useState, useCallback } from 'react';
-import { Button, EmptyValue, cn } from '@object-ui/components';
+import { Button, EmptyValue, FileTypeIcon, cn } from '@object-ui/components';
 import { useUpload } from './UploadProvider.js';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { Upload, X, File as FileIcon, ImageIcon, Images, Camera, Loader2, Lock } from 'lucide-react';
+import { Upload, X, Images, Camera, Loader2, Lock } from 'lucide-react';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { toHostGroupProps } from './toHostGroupProps.js';
@@ -21,6 +21,7 @@ import {
   type FileValueView,
 } from './file-value.js';
 import { fileValueForResubmit } from './file-refused.js';
+import { filesOf, useCurrentFiles, withUploadedFiles } from './uploadedFiles.js';
 import { pickNativeImage, useNativeImagePickOffered } from './nativeImagePick.js';
 // The one view/download affordance every `file` surface renders
 // (objectui#9161) — shared with `FileCellRenderer` rather than copied.
@@ -42,21 +43,27 @@ import { FileValueAffordance, useRestrictedFileText } from './file-affordance.js
  * renders immediately instead of as a bare token until a read enriches it.
  */
 function useFileUploads(opts: {
-  files: any[];
+  /** The field's value as it is drawn now. */
+  value: any;
   multiple: boolean;
   /** Comma-joined `accept` list; a pick it does not admit is refused with a hint. */
   accept?: string;
   maxSize?: number;
-  onChange: (value: any) => void;
+  /**
+   * `added` holds the newly uploaded files of a `multiple` value, which
+   * `value` already ends with.
+   */
+  onChange: (value: any, added?: string[]) => void;
   /**
    * Holds the enclosing uploading scope for the upload's own lifetime, which
    * can outlast this widget (objectui#10180) — see `useUploadingScopeHold`.
-   * Passed by `FileField` only: `FileCell` reports into no scope today, and
-   * whether a line-item cell should is not this pipeline's call to make.
+   * Passed by `FileField` and `FileCell` alike: a line is written by the same
+   * Save as its record, so that Save waits for the line's file too.
    */
   holdScope?: () => () => void;
 }) {
-  const { files, multiple, accept, maxSize, onChange, holdScope } = opts;
+  const { value, multiple, accept, maxSize, onChange, holdScope } = opts;
+  const currentFiles = useCurrentFiles(value);
   const { upload } = useUpload();
   const { t } = useObjectTranslation();
   const [errors, setErrors] = useState<string[]>([]);
@@ -129,9 +136,9 @@ function useFileUploads(opts: {
 
       const nextValues = successful.map(({ value }) => value);
       if (multiple) {
-        // The values already on the field go back as they came, except the
-        // refused marker, which is reduced to its bare id (objectui#12339).
-        onChange([...files.map(fileValueForResubmit), ...nextValues]);
+        const next = withUploadedFiles(currentFiles.current, nextValues);
+        currentFiles.current = next;
+        onChange(next, nextValues);
       } else {
         onChange(nextValues[0]);
       }
@@ -140,7 +147,7 @@ function useFileUploads(opts: {
       setUploading(false);
       setUploadProgress({});
     }
-  }, [files, multiple, onChange, accept, maxSize, upload, t, holdScope]);
+  }, [currentFiles, multiple, onChange, accept, maxSize, upload, t, holdScope]);
 
   return { processFiles, errors, uploading, uploadProgress, recent };
 }
@@ -186,10 +193,10 @@ export function FileField({ value, onChange, field, readonly, onUploadingChange,
     : (captureMode ?? (acceptsImages && (isTouchDevice || nativePickOffered) ? 'environment' : null));
   const [isDragOver, setIsDragOver] = useState(false);
 
-  const files = value ? (Array.isArray(value) ? value : [value]) : [];
+  const files = filesOf(value);
   const holdScope = useUploadingScopeHold();
   const { processFiles, errors, uploading, uploadProgress, recent } = useFileUploads({
-    files, multiple, accept, maxSize, onChange, holdScope,
+    value, multiple, accept, maxSize, onChange: (next) => onChange(next), holdScope,
   });
   // The picked photo enters the same `processFiles` an input pick does.
   const pickNative = (camera: boolean) => pickNativeImage(camera, t as TranslateFn).then(processFiles);
@@ -294,7 +301,7 @@ export function FileField({ value, onChange, field, readonly, onUploadingChange,
           }}
           data-testid="file-field-camera-button"
         >
-          <Camera className="size-4 mr-2" />
+          <Camera className="size-4 me-2" />
           {cameraEnabled === 'user'
             ? t('fields.file.takeSelfie', { defaultValue: 'Take selfie' })
             : t('fields.file.takePhoto', { defaultValue: 'Take photo' })}
@@ -313,7 +320,7 @@ export function FileField({ value, onChange, field, readonly, onUploadingChange,
           }}
           data-testid="file-field-library-button"
         >
-          <Images className="size-4 mr-2" />
+          <Images className="size-4 me-2" />
           {t('fields.file.choosePhoto', { defaultValue: 'Choose photo' })}
         </Button>
       )}
@@ -441,9 +448,10 @@ export function FileField({ value, onChange, field, readonly, onUploadingChange,
           </div>
         )}
 
-        {/* Validation errors */}
+        {/* Refused picks and failed uploads, announced as one message: nothing
+            else on the field changes when a pick is refused. */}
         {errors.length > 0 && (
-          <div className="space-y-0.5">
+          <div role="alert" className="space-y-0.5">
             {errors.map((err, i) => (
               <p key={i} className="text-xs text-destructive">{err}</p>
             ))}
@@ -465,10 +473,8 @@ export function FileField({ value, onChange, field, readonly, onUploadingChange,
                     <Lock className="size-4 text-muted-foreground shrink-0" aria-hidden="true" />
                   ) : isImageValue(file) && file.url ? (
                     <img src={file.url} alt={file.name} className="size-8 object-cover rounded shrink-0" />
-                  ) : isImageValue(file) ? (
-                    <ImageIcon className="size-4 text-muted-foreground shrink-0" />
                   ) : (
-                    <FileIcon className="size-4 text-muted-foreground shrink-0" />
+                    <FileTypeIcon mimeType={file.mimeType} name={file.name} />
                   )}
                   {/* The reporter's DOM reading of this row was `<button>` x 1
                       and `<a>` x 0 (objectui#9161): a file already uploaded
@@ -531,7 +537,13 @@ export function FileCell({
   'data-cell': dataCell,
 }: {
   value: any;
-  onChange: (value: any) => void;
+  /**
+   * When an upload into a `multiple` cell ends, `added` holds the new files,
+   * which `value` already ends with. A host that draws its lines by position
+   * may be showing another line in this cell by then, so it adds `added` to the
+   * line the file was picked in instead of storing `value`.
+   */
+  onChange: (value: any, added?: string[]) => void;
   disabled?: boolean;
   multiple?: boolean;
   /** Comma-joined accept list for the native picker (e.g. `"image/*,.pdf"`). */
@@ -560,10 +572,12 @@ export function FileCell({
 }) {
   const { t } = useObjectTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
-  const files = value ? (Array.isArray(value) ? value : [value]) : [];
+  const files = filesOf(value);
+  const holdScope = useUploadingScopeHold();
   const { processFiles, errors, uploading, recent } = useFileUploads({
-    files, multiple: !!multiple, accept, maxSize, onChange,
+    value, multiple: !!multiple, accept, maxSize, onChange, holdScope,
   });
+  useUploadingSignal(uploading);
   const fallbackName = t('fields.file.fileFallback', { defaultValue: 'File' });
   const views = withRecentUploads(readFileValues(value, fallbackName), recent);
   const restricted = useRestrictedFileText();
@@ -609,7 +623,7 @@ export function FileCell({
           ) : isImageValue(file) && file.url ? (
             <img src={file.url} alt={file.name} className="size-5 shrink-0 rounded object-cover" />
           ) : (
-            <FileIcon className="size-3 shrink-0 text-muted-foreground" />
+            <FileTypeIcon mimeType={file.mimeType} name={file.name} className="size-3" />
           )}
           {/* THE DEFECT (objectui#9485): this chip stated a name and nothing
               else, so an attachment on a line-item grid row could not be
@@ -665,7 +679,7 @@ export function FileCell({
         </Button>
       )}
       {errors.length > 0 && (
-        <span className="w-full truncate text-xs text-destructive" title={errors.join('; ')}>
+        <span role="alert" className="w-full truncate text-xs text-destructive" title={errors.join('; ')}>
           {errors[0]}
         </span>
       )}

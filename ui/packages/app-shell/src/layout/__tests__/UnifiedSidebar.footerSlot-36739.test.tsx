@@ -17,6 +17,11 @@
  * `SidebarProvider`.
  */
 
+// Loaded here so that no case pays a dependency's first load inside its own clock
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 // The sidebar reaches the capability lint (via PhoneAppHome → HomePage), which
 // loads @objectstack/lint lazily: pay that load at collection, not in a case.
@@ -152,7 +157,7 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
   LocalizedSidebarTrigger: () => null,
 }));
 
-import { SidebarProvider } from '@object-ui/components';
+import { PAGE_BAR_HEIGHT, SidebarProvider } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 import { PhoneAppHome, PhoneAppHomeSlotProvider } from '../PhoneAppHome';
 import { SidebarFooterSlotProvider, type SidebarFooterSlotPlace } from '../sidebarFooterSlot';
@@ -286,6 +291,16 @@ describe('the docs portal: the shell\'s head and foot in no app, the docs tree a
       </MemoryRouter>,
     );
   }
+
+  it('the head\'s first row is the page bar\'s height and line; search is 28 px under it (objectstack#43758)', () => {
+    renderPortal();
+    const row = screen.getByTestId('sidebar-shell-head-app');
+    expect(row).toHaveClass(PAGE_BAR_HEIGHT, 'border-b');
+    expect(within(row).getByTestId('sidebar-docs-portal-menu-trigger')).toBeInTheDocument();
+    const search = screen.getByTestId('action:command-palette:open');
+    expect(row).not.toContainElement(search);
+    expect(search).toHaveClass('h-7', 'border', 'rounded-md');
+  });
 
   it('the head is 「Documentation」, not the remembered app; the body is the page\'s tree; the foot stays', () => {
     renderPortal();

@@ -257,7 +257,7 @@ export const ImageCropperDialog: React.FC<ImageCropperDialogProps> = ({
             onClick={rotate}
             data-testid="image-cropper-rotate"
           >
-            <RotateCw className="size-4 mr-2" />
+            <RotateCw className="size-4 me-2" />
             {t('fields.image.cropRotate')}
           </Button>
           <div className="flex justify-end gap-2">
@@ -270,7 +270,7 @@ export const ImageCropperDialog: React.FC<ImageCropperDialogProps> = ({
               disabled={!imageReady}
               data-testid="image-cropper-confirm"
             >
-              <CropIcon className="size-4 mr-2" />
+              <CropIcon className="size-4 me-2" />
               {t('fields.image.cropApply')}
             </Button>
           </div>

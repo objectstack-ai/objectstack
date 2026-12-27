@@ -543,6 +543,19 @@ describe('AnalyticsQuerySchema', () => {
     expect('timezone' in query).toBe(false);
   });
 
+  it('[#42847] refuses a timezone that is no IANA zone, naming the key and the way out', () => {
+    for (const timezone of ['Asia/Shangai', 'Mars/Olympus', '']) {
+      const parsed = AnalyticsQuerySchema.safeParse({ measures: ['orders.count'], timezone });
+      expect(parsed.success, timezone).toBe(false);
+      expect(parsed.error?.issues).toEqual([
+        expect.objectContaining({ path: ['timezone'], message: expect.stringContaining('IANA time zone name') }),
+      ]);
+    }
+    for (const timezone of ['UTC', 'Asia/Shanghai', 'Asia/Kolkata', 'US/Eastern']) {
+      expect(AnalyticsQuerySchema.safeParse({ measures: ['orders.count'], timezone }).success, timezone).toBe(true);
+    }
+  });
+
   it('should reject query without measures', () => {
     expect(() => AnalyticsQuerySchema.parse({})).toThrow();
   });

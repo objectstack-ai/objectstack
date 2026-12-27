@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AppCreationWizard, navObjectNames } from '../AppCreationWizard';
 import { wizardDraftToAppSchema } from '@object-ui/types';
 import type { AppWizardDraft, ObjectSelection } from '@object-ui/types';
@@ -18,6 +18,7 @@ import { useAdapter } from '@object-ui/react';
 // Declares the ObjectStackAdapter this page reads `getClient` off.
 import '../adapter-context-register';
 import { owningPackage, useAuthoredObjectReader } from './authoredObjectReader';
+import { AppPageWordsFrame, useAppPageToastTranslation, useAppPageTranslation } from '../appPageWords';
 import { toast } from 'sonner';
 
 /**
@@ -49,8 +50,19 @@ function pickDeclared(record: unknown, declared: ReadonlySet<string>): Record<st
 }
 
 export function EditAppPage() {
+  return (
+    <AppPageWordsFrame>
+      <EditAppPageBody />
+    </AppPageWordsFrame>
+  );
+}
+
+function EditAppPageBody() {
+  const { t } = useAppPageTranslation();
+  const { t: tt } = useAppPageToastTranslation();
   const navigate = useNavigate();
   const { appName, editAppName } = useParams();
+  const [searchParams] = useSearchParams();
   const { apps, objects, refresh } = useMetadata();
   const adapter = useAdapter();
   // objectstack#35101 — the generated nav entries' labels come from the
@@ -61,7 +73,16 @@ export function EditAppPage() {
 
   // Find the app to edit. The served list only says the app exists and where
   // it is served from: its words are translated for the console's locale.
-  const servedApp = apps.find((a: any) => a.name === targetAppName);
+  // objectstack#43777 — two packages may each ship an app of one name. The
+  // link to this page then names the package (`?package=`), and only that
+  // package's app is edited. A link that names none means the app no package
+  // owns, else the first of the name, which is the only one for a name nobody
+  // shares.
+  const requestedPackageId = searchParams.get('package');
+  const named = apps.filter((a: any) => a.name === targetAppName);
+  const servedApp = requestedPackageId
+    ? named.find((a: any) => owningPackage(a) === requestedPackageId)
+    : named.find((a: any) => owningPackage(a) === undefined) ?? named[0];
   // objectstack#35115 — the app's package is its address for the read below
   // AND the save: a packaged app is saved with `{ packageId }` (`?package=`),
   // the row the read came from. A package-less app is read and saved with no
@@ -69,6 +90,14 @@ export function EditAppPage() {
   // refused by the server at either address; naming its package writes
   // nothing the package-less save did not.
   const servedPackageId = owningPackage(servedApp);
+  // One app is its name at its package: what the read below is kept for.
+  const servedKey = servedApp ? `${servedPackageId ?? ''}/${servedApp.name}` : undefined;
+  // A shared name does not say which app was edited, so the way back is the
+  // package id, unless that opens the package's first app and this is another.
+  const returnSegment =
+    named.length > 1 && servedPackageId && apps.find((a: any) => owningPackage(a) === servedPackageId) === servedApp
+      ? servedPackageId
+      : undefined;
 
   // objectstack#35054 (route D) — the wizard edits the app as its author
   // stored it, read from the untranslated layers (`getAuthoredItem`). The
@@ -83,17 +112,18 @@ export function EditAppPage() {
     if (!servedApp?.name) return;
     let cancelled = false;
     const name = servedApp.name as string;
+    const key = `${servedPackageId ?? ''}/${name}`;
     const read = adapter?.getAuthoredItem
       ? adapter.getAuthoredItem('app', name, servedPackageId ? { packageId: servedPackageId } : {})
       : Promise.reject(new Error('No metadata client'));
     read.then(
-      (app) => { if (!cancelled) setAuthored({ for: name, app }); },
-      (err: any) => { if (!cancelled) setAuthored({ for: name, app: null, error: String(err?.message ?? err) }); },
+      (app) => { if (!cancelled) setAuthored({ for: key, app }); },
+      (err: any) => { if (!cancelled) setAuthored({ for: key, app: null, error: String(err?.message ?? err) }); },
     );
     return () => { cancelled = true; };
   }, [adapter, servedApp?.name, servedPackageId]);
   const appToEdit: Record<string, any> | undefined =
-    authored && authored.for === servedApp?.name && authored.app ? authored.app : undefined;
+    authored && authored.for === servedKey && authored.app ? authored.app : undefined;
 
   // Map metadata objects to ObjectSelection format. An object is selected when
   // the stored navigation has an object entry for it ANYWHERE, a group's
@@ -152,14 +182,14 @@ export function EditAppPage() {
             ? client.meta.saveItem('app', draft.name, merged, { packageId: servedPackageId })
             : client.meta.saveItem('app', draft.name, merged));
         }
-        toast.success(`Application "${draft.title}" updated successfully`);
+        toast.success(tt('appPages.updated', { title: draft.title }));
         await refresh?.();
-        navigate(`/apps/${draft.name}`);
+        navigate(`/apps/${returnSegment ?? draft.name}`);
       } catch (err: any) {
-        toast.error(err?.message || 'Failed to update application');
+        toast.error(err?.message || tt('appPages.updateFailed'));
       }
     },
-    [navigate, refresh, adapter, appToEdit, servedPackageId],
+    [navigate, refresh, adapter, appToEdit, servedPackageId, returnSegment, tt],
   );
 
   const handleCancel = useCallback(() => {
@@ -173,13 +203,13 @@ export function EditAppPage() {
   const handleSaveDraft = useCallback((draft: AppWizardDraft) => {
     try {
       localStorage.setItem(`objectui-edit-draft-${targetAppName}`, JSON.stringify(draft));
-      toast.info('Draft saved');
+      toast.info(tt('appPages.draftSaved'));
     } catch {
       // localStorage full
     }
-  }, [targetAppName]);
+  }, [targetAppName, tt]);
 
-  if (servedApp && (!authored || authored.for !== servedApp.name)) {
+  if (servedApp && (!authored || authored.for !== servedKey)) {
     return <div className="mx-auto max-w-4xl py-8 px-4" data-testid="edit-app-loading" />;
   }
 
@@ -187,7 +217,9 @@ export function EditAppPage() {
     return (
       <div className="mx-auto max-w-4xl py-8 px-4 text-center" data-testid="edit-app-load-failed">
         <p className="text-muted-foreground">
-          Application &quot;{targetAppName}&quot; could not be read for editing{authored?.error ? `: ${authored.error}` : '.'}
+          {authored?.error
+            ? t('appPages.unreadableReason', { name: targetAppName, reason: authored.error })
+            : t('appPages.unreadable', { name: targetAppName })}
         </p>
       </div>
     );
@@ -196,7 +228,7 @@ export function EditAppPage() {
   if (!appToEdit) {
     return (
       <div className="mx-auto max-w-4xl py-8 px-4 text-center" data-testid="edit-app-not-found">
-        <p className="text-muted-foreground">Application &quot;{targetAppName}&quot; not found.</p>
+        <p className="text-muted-foreground">{t('appPages.notFound', { name: targetAppName })}</p>
       </div>
     );
   }

@@ -90,6 +90,20 @@ function landingSegment(apps: readonly LandingApp[], app: LandingApp & { name: s
 }
 
 /**
+ * The app a last-app record names (`ui.app.last`): its package id where another
+ * app shares its name, else its name (objectstack#43614). Of several apps with
+ * that name, the one no package id opens, else the first. The same answer as
+ * app-shell's `matchAppBySegment`, spelled out here as {@link landingSegment}
+ * is and held equal by the same parity test.
+ */
+function lastOpenedApp<T extends LandingApp>(apps: readonly T[], key: string): T | undefined {
+  const byPackage = apps.find((a) => a._packageId === key);
+  if (byPackage) return byPackage;
+  const named = apps.filter((a) => a.name === key);
+  return named.find((a) => !a._packageId || apps.find((b) => b._packageId === a._packageId) !== a) ?? named[0];
+}
+
+/**
  * Is this an app somebody put into the environment, rather than one the
  * platform ships into every deployment (Setup, Studio, Account, the
  * workbench)? Setup by its own two-way test (a runtime/DB Setup carries no
@@ -173,7 +187,7 @@ export function resolveLandingPath(
     ? list.find((a) => isVisible(a) && tabPermissions[a.name] === 'default_on')
     : undefined;
   if (defaultOn) return to(defaultOn);
-  const last = lastApp ? list.find((a) => a.name === lastApp && isVisible(a)) : undefined;
+  const last = lastApp ? lastOpenedApp(list.filter(isVisible), lastApp) : undefined;
   const workbench = list.find((a) => isVisible(a) && a._packageId === WORKBENCH_PACKAGE_ID);
   if (landing === 'workbench') {
     if (workbench) return to(workbench);

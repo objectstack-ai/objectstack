@@ -16,7 +16,7 @@ import {
   getNativeHost,
   registerServiceWorker,
 } from '@object-ui/mobile';
-import { registerPlaceholders } from '@object-ui/components';
+import { registerPlaceholders, TextDirectionProvider } from '@object-ui/components';
 import { loadSpecUiRenderSchemas } from '@object-ui/react';
 import { initSentry, initRuntimeConfig, loadEvalPermissionsAdapter, getProductName, getProductShortName, getFaviconUrl, getPwaDescription, getPwaThemeColor } from '@object-ui/app-shell';
 import { loadLanguage } from './loadLanguage';
@@ -207,7 +207,9 @@ Promise.all([
     <React.StrictMode>
       <MobileProvider pwa={{ enabled: true, name: getProductName(), shortName: getProductShortName() }}>
         <I18nProvider loadLanguage={loadLanguage} loadLocales={loadLocales}>
-          <App />
+          <TextDirectionProvider>
+            <App />
+          </TextDirectionProvider>
         </I18nProvider>
       </MobileProvider>
     </React.StrictMode>

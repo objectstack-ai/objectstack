@@ -12,9 +12,8 @@ touches live on the pages it links.
 
 A Marketplace listing is an **App** listing: the customer downloads, opens and
 uninstalls exactly one App, and only a `type: 'app'` package is
-consumer-installable
-([ADR-0019](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0019-app-as-consumer-unit.md)
-D1/D2). Modules, plugins and other contributions ship **inside** that App — see
+consumer-installable.
+Modules, plugins and other contributions ship **inside** that App — see
 [Extras](#extras-dependencies-and-modules) below.
 
 The listing is a package row in the catalog plus its versions: the row carries
@@ -81,9 +80,11 @@ may be inline markdown or a path to a `.md` file next to the manifest; HotCRM's
 `README.zh-CN.md` is a path, read at publish time. Add one entry per locale you
 list in.
 
-The Console picks the entry for the viewer's language — the exact locale, then
-the bare language (`zh` reaches `zh-CN`), then `en` — and falls back to the base
-columns for a missing key. The per-locale shape is the
+The Console picks the entry for the viewer's language: the exact locale, then an
+entry in the same Chinese script (a `zh-HK` viewer reads `zh-TW` before `zh-CN`),
+then the bare language, then the language's other entries, then `en`. A key that
+entry leaves out comes from the next one, and last from the base columns. The
+per-locale shape is the
 [`translations` entry of CreatePackageRequest](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/marketplace/package.md).
 
 <Callout type="warn">
@@ -229,8 +230,8 @@ the detail.
    sample records it needs itself. The confirm says how many records go and how
    many stay, and the result says it again
    ([What a purge keeps](/docs/data-modeling/seed-data#what-a-purge-keeps)). On
-   a hosted environment, records added under a sample record can be deleted with
-   it, and the confirm says so. Behind the actions are
+   a hosted environment the purge keeps the same records; the confirm gives no
+   numbers there, and the result does. Behind the actions are
    `POST /api/v1/marketplace/install-local/:manifestId/reseed-sample-data` and
    `…/purge-sample-data`, both requiring `manage_metadata`. For an unmanaged
    copy installed with its sample data, call them with the copy's base id: they

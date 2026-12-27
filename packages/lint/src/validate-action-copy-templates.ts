@@ -19,7 +19,13 @@
  *  - a page component's inline `properties.action` (`InlineActionSchema`, the
  *    pick of `ActionSchema` an `element:button` carries): `confirmText`,
  *    `successMessage`, `description` and each `params[].helpText`, each with
- *    the locale map.
+ *    the locale map;
+ *  - [#43253] a `row-table` block's `properties.rowActions[]` entry, each key
+ *    with the locale map: `confirmText` on a `url` and an `api` entry,
+ *    `successMessage` and each `params[].helpText` (#44317) on an `api` one,
+ *    the keys those entries declare ({@link rowTableActionKeys}). An
+ *    `object_action` entry declares none: the object's own action holds the
+ *    copy, and is judged there.
  *
  * The same two steps the bulk `confirmText` pass takes, through the same
  * judge: `closedScopeTemplateRefusal` names a `${…}` or single-brace token
@@ -97,6 +103,39 @@ const ROW_COMPONENTS: ReadonlySet<string> = new Set(['action:button', 'action:ic
 /** The page components whose `properties.actions[]` members are action rows. */
 const CONTAINER_COMPONENTS: ReadonlySet<string> = new Set(['action:group', 'action:menu']);
 
+/**
+ * [#43253] The copy keys an `api` entry of a `row-table` declares: both of
+ * {@link ACTION_KEYS}, and the `helpText` of each input it collects (#44317).
+ */
+const ROW_TABLE_API_KEYS: readonly CopyKey[] = [...ACTION_KEYS, 'helpText'];
+
+/**
+ * [#43253] The copy keys one `row-table` row action declares
+ * (`RowTableRowActionSchema`, `@object-ui/types`): an `object_action` entry
+ * none, a `url` entry `confirmText`, an `api` entry {@link ROW_TABLE_API_KEYS}.
+ */
+function rowTableActionKeys(entry: AnyRec): readonly CopyKey[] {
+  if (entry.type === 'api') return ROW_TABLE_API_KEYS;
+  return entry.type === 'url' ? ['confirmText'] : [];
+}
+
+/**
+ * [#43253] A `row-table` row action as the block hands it to the runner
+ * (`RowTableActionsCell`, `ui/`), for the roots its copy reads: the runner's
+ * `params` are the entry's `values`, each key's value read from the clicked
+ * row, so a `confirmText` or `helpText` hole over `params` is filled when the
+ * entry declares `values`. The entry's own `params` are the inputs a dialog
+ * collects, handed over as `actionParams`; they bind nothing, and they carry
+ * the `helpText` texts, so the texts are read off the entry, never off this.
+ */
+function rowTableDispatch(entry: AnyRec): AnyRec {
+  return { ...entry, params: entry.values };
+}
+
+/** [#43253] What a blank string costs in a `row-table` row action: the block's reader refuses it. */
+const ROW_TABLE_BLANK_COST = 'so the block cannot read its row actions and shows an error in place of the table: '
+  + 'write the sentence, or remove the key.';
+
 /** A blank sentence — `trim()`'s whitespace set is exactly `\s`. */
 const BLANK_TEXT = /^\s*$/;
 
@@ -168,17 +207,24 @@ function sentencesOf(value: unknown, localeMap: boolean): Array<{ at: string; te
   return out;
 }
 
-/** Every finding one action's copy keys draw, at `where`. */
+/**
+ * Every finding one action's copy keys draw, at `where`. A host that answers
+ * differently says so in `host`: `blankCost` replaces {@link BLANK_COST} for a
+ * blank value (not for a blank locale-map entry), and `dispatched` is the
+ * action as the runner receives it, where the roots are read when it is not
+ * the authored `action` itself.
+ */
 function judgeAction(
   issues: ExprIssue[],
   action: AnyRec,
   where: string,
   keys: readonly CopyKey[],
   localeMap: boolean,
+  host: { readonly blankCost?: string; readonly dispatched?: AnyRec } = {},
 ): void {
   for (const key of keys) {
     const slot = SLOT_NAME[key];
-    const roots = rootsOf(key, action);
+    const roots = rootsOf(key, host.dispatched ?? action);
     for (const { path, value } of valuesOf(action, key)) {
       // A param's `helpText` takes the locale map too (#28266): each entry is
       // judged at `.<locale>`, like a `description` entry.
@@ -188,7 +234,7 @@ function judgeAction(
           issues.push({ where: located, message, source: quoted, severity: 'error' });
         };
         if (BLANK_TEXT.test(text)) {
-          refuse(`${slot} is blank, ${BLANK_COST[key]}`, text);
+          refuse(`${slot} is blank, ${(at === '' ? host.blankCost : undefined) ?? BLANK_COST[key]}`, text);
           continue;
         }
         const refusal = closedScopeTemplateRefusal(text, { slot, roots });
@@ -208,7 +254,7 @@ export interface ActionCopyTemplateScope {
   readonly actions: boolean;
   /** Each object's own `actions[]`. */
   readonly objects: boolean;
-  /** Each page's action rows and inline actions. */
+  /** Each page's action rows, inline actions and `row-table` row actions. */
   readonly pages: boolean;
 }
 
@@ -251,6 +297,15 @@ export function actionCopyTemplateIssues(stack: AnyRec, scope: ActionCopyTemplat
         if (CONTAINER_COMPONENTS.has(type) && Array.isArray(props.actions)) {
           props.actions.forEach((member: unknown, mi: number) => {
             if (isRec(member)) judgeAction(issues, member, `${path} (${type}) · actions[${mi}]`, ROW_KEYS, true);
+          });
+        }
+        if (type === 'row-table' && Array.isArray(props.rowActions)) {
+          props.rowActions.forEach((entry: unknown, ri: number) => {
+            if (!isRec(entry)) return;
+            judgeAction(
+              issues, entry, `${path} (${type}) · rowActions[${ri}]`, rowTableActionKeys(entry), true,
+              { blankCost: ROW_TABLE_BLANK_COST, dispatched: rowTableDispatch(entry) },
+            );
           });
         }
         if (isRec(props.action)) judgeAction(issues, props.action, `${path} (${type}) · action`, INLINE_KEYS, true);

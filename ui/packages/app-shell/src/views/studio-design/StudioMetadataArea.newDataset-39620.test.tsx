@@ -18,6 +18,10 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 const WRITABLE = 'com.example.crm';
 const READ_ONLY = 'com.vendor.hr';
@@ -71,9 +75,8 @@ vi.mock('../metadata-admin/index.js', () => ({
 }));
 
 let listed: Map<string, { id: string; name: string; writable: boolean; manifest: Record<string, unknown> }>;
-vi.mock('./packages-io.js', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: vi.fn(async () => listed),
+vi.mock('./packageSummaryRead.js', () => ({
+  fetchListedPackageSummaries: vi.fn(async () => listed),
 }));
 
 import { StudioMetadataArea } from './StudioMetadataArea';

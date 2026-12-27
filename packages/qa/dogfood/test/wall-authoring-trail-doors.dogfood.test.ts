@@ -103,7 +103,7 @@ interface Harness {
  * and the metadata author `manage_metadata`, inside their own organization
  * under a wall. Under `single` a fourth user is granted `setup.access` alone.
  */
-async function boot(posture: 'isolated' | 'group' | 'single'): Promise<Harness> {
+async function boot(posture: 'isolated' | 'single'): Promise<Harness> {
   const walled = posture !== 'single';
   if (walled) process.env.OS_TENANCY_POSTURE = posture;
   else delete process.env.OS_TENANCY_POSTURE;
@@ -197,7 +197,7 @@ async function expectAdmitted(h: Harness, token: string, door: Door) {
   expect(trailSize(door, res.body), door).toBe(trailSize(door, operator.body));
 }
 
-for (const posture of ['isolated', 'group'] as const) {
+for (const posture of ['isolated'] as const) {
   describe(`[#23546 · ADR-0131 D7] ${posture}: the authoring-trail doors refuse an organization admin`, () => {
     let h: Harness;
     const previous = process.env.OS_TENANCY_POSTURE;

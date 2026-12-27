@@ -56,13 +56,15 @@ import type { PicklistExtensionRegistry } from './protocol-picklist-extension-it
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
 import { withoutPlatformOrigin } from '@objectstack/metadata';
-import { noPendingDraftError } from './protocol-authoring-refusals.js';
+import { noPendingDraftError, runtimeJobRefusal } from './protocol-authoring-refusals.js';
 import { memberOption } from './protocol-bundle-members.js';
 import { evaluateRuntimeAuthoringGate, flowCallsAnotherFlow } from './runtime-authoring-gate.js';
+import { unreadableFlowVariableNames } from './flow-variable-names-held.js';
 import { toolRecordPublishOpenings } from './protocol-tool-record-publish-openings.js';
 import { toolRecordReachOf, toolRecordUnjudged } from './protocol-tool-record-targets.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { withDisabledExtensionsFolded, withDisabledRedeclarationsFolded } from './metadata-diagnostics.js';
+import { isActiveWebhookThatNeverFires } from './webhook-completeness-diagnostics.js';
 import { unresolvedConnectorSteps, type ProbeAutomation } from './build-probes.js';
 import type { PackagedRuleCopyRefusal, RuntimeAuthoringIssue, RuntimeAuthoringVerdict, RuntimePendingDeclarations } from './runtime-authoring-gate.js';
 import { savedItemNameRefusal } from '@objectstack/metadata/view-container-name';
@@ -72,7 +74,9 @@ import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
+import { bootTenancyPostureOf } from './external-object-scope-gaps.js';
 import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
+import { accessInForce } from './adjusted-access-definitions.js';
 import { heldNameCreateRefusal, type HeldNameHost } from './protocol-held-name.js';
 import { permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
 import { positionAdjustmentDoorRefusal } from './protocol-position-adjustment-judge.js';
@@ -84,10 +88,12 @@ import type { PackageClosureRegistry } from '@objectstack/metadata-core';
  * `view`, a `dataset`, a `report` and a `dashboard` only READ their object's
  * fields when they run and write no value into them. A `form` does write the
  * fields its sections name, and is here because it left the `view` type
- * (ADR-0159 D7) with those sections intact. The reason for each, and for every
+ * (ADR-0159 D7) with those sections intact. A `page` is here because its blocks
+ * read their object's fields as a view does, and a page naming a field a disabled
+ * package adds must still save (#44030). The reason for each, and for every
  * type left out, is at the call site in {@link judgeRuntimeAuthoringRules}.
  */
-const JUDGED_AGAINST_STORAGE_FOLD: ReadonlySet<string> = new Set(['view', 'form', 'dataset', 'report', 'dashboard']);
+const JUDGED_AGAINST_STORAGE_FOLD: ReadonlySet<string> = new Set(['view', 'form', 'dataset', 'report', 'dashboard', 'page']);
 
 /**
  * The `ObjectStackProtocolImplementation` members the functions below read —
@@ -128,6 +134,7 @@ export interface AuthoringGateHost {
     unknownGrantObjectSaveRefusal: ObjectStackProtocolImplementation['unknownGrantObjectSaveRefusal'];
     unknownPicklistBindingSaveRefusal: ObjectStackProtocolImplementation['unknownPicklistBindingSaveRefusal'];
     seedExternalIdSaveRefusal: ObjectStackProtocolImplementation['seedExternalIdSaveRefusal'];
+    summaryReadSaveRefusal: ObjectStackProtocolImplementation['summaryReadSaveRefusal'];
     /**
      * [ADR-0159 card ② items 5 and 7] The save door's two `form`-type
      * refusals ({@link formTypeWriteRefusal}: the package-less list over a
@@ -264,17 +271,21 @@ export function restoredBodyWriter(
 
 /** The body of `ObjectStackProtocolImplementation#refuseRestoredBodyTheSaveDoorRefuses`; the method's docblock there is its contract. */
 export async function refuseRestoredBodyTheSaveDoorRefuses(
-    this: Pick<AuthoringGateHost, 'anonymousElevatedFlowRefusal' | 'assertRuntimeAuthoringRules' | 'authoringChannel' | 'credentialChannelFor' | 'defaultRecordPageSaveRefusal' | 'externalBindingSaveRefusal' | 'getOverlayRepo' | 'permissionSetNameCollisionRefusal' | 'runAuthoringGate' | 'seedExternalIdSaveRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal'>,
+    this: Pick<AuthoringGateHost, 'anonymousElevatedFlowRefusal' | 'assertRuntimeAuthoringRules' | 'authoringChannel' | 'credentialChannelFor' | 'defaultRecordPageSaveRefusal' | 'externalBindingSaveRefusal' | 'getOverlayRepo' | 'permissionSetNameCollisionRefusal' | 'runAuthoringGate' | 'seedExternalIdSaveRefusal' | 'summaryReadSaveRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal'>,
     type: string,
     name: string,
     body: unknown,
     binding: string | null,
     source: string,
+    /** Whether this deployment schedules a stored job: a projector is registered for the type. */
+    jobsScheduled: boolean,
 ): Promise<void> {
     const nameCollision = await this.permissionSetNameCollisionRefusal(type, name, binding, 'restore', body);
     if (nameCollision) throw nameCollision;
     const hookRefusal = runtimeHookWithoutBodyRefusal(type, body, name);
     if (hookRefusal) throw hookRefusal;
+    const jobRefusal = runtimeJobRefusal(type, body, name, jobsScheduled);
+    if (jobRefusal) throw jobRefusal;
     const defaultPageRefusal = await this.defaultRecordPageSaveRefusal(type, body, name, 'restored');
     if (defaultPageRefusal) throw defaultPageRefusal;
     const bindingRefusal = await this.externalBindingSaveRefusal(type, body, name);
@@ -285,6 +296,8 @@ export async function refuseRestoredBodyTheSaveDoorRefuses(
     if (grantRefusal) throw grantRefusal;
     const picklistRefusal = await this.unknownPicklistBindingSaveRefusal(type, body, name);
     if (picklistRefusal) throw picklistRefusal;
+    const summaryRefusal = await this.summaryReadSaveRefusal(type, body, name);
+    if (summaryRefusal) throw summaryRefusal;
     const seedKeyRefusal = await this.seedExternalIdSaveRefusal(type, body, name);
     if (seedKeyRefusal) throw seedKeyRefusal;
     const repo = this.getOverlayRepo();
@@ -383,7 +396,7 @@ export function objectExtensionWriteFold(
  * [#33494] The OTHER packages' published extensions of an `object_extension`
  * write's target, as the registry holds them: each `extend` contribution
  * (`getObjectContributors`) of a package other than `writtenPackage`, with its
- * package, its merge priority and its fields, in the registry's own order
+ * package, its merge priority, its fields and patches, in the registry's order
  * (ascending priority, equal priorities in registration order). A disabled
  * package's is left out, as every served fold withholds it
  * (`isPackageDisabled`). The target as served carries their fields as plain
@@ -439,12 +452,15 @@ function publishedExtensionsOf(
             const packageId = typeof c.packageId === 'string' ? c.packageId : undefined;
             if (!keep(packageId) || disabled(packageId)) continue;
             const definition = c.definition !== null && typeof c.definition === 'object'
-                ? c.definition as { fields?: unknown }
+                ? c.definition as { fields?: unknown; fieldPatches?: unknown }
                 : {};
             out.push({
                 extend: target,
                 ...(typeof c.priority === 'number' ? { priority: c.priority } : {}),
                 fields: definition.fields,
+                // [#44107] …and its display patches: at which priority a label
+                // the target already serves was decided.
+                ...(definition.fieldPatches !== undefined ? { fieldPatches: definition.fieldPatches } : {}),
                 ...(packageId !== undefined ? { packageId } : {}),
             });
         }
@@ -476,12 +492,14 @@ export function withTargetFoldedWithout(
  * The members {@link judgeRuntimeAuthoringRules} reads: the host facts and
  * collections every judgement of the shared rules is made against.
  */
-type RuntimeRulesHost = Pick<AuthoringGateHost, 'authoringChannel' | 'engine' | 'foldStoredCollection' | 'hierarchyResolverMounted' | 'orgWallEnforced' | 'resolveSduiManifest' | 'resolveWritePackageScope' | 'rlsMembershipResolverKeys' | 'sealedFlowNodeTypeVocabulary' | 'settledNotifyChannelRoster' | 'tenancyPostureInForce'> & {
+type RuntimeRulesHost = Pick<AuthoringGateHost, 'authoringChannel' | 'engine' | 'foldStoredCollection' | 'getOverlayRepo' | 'hierarchyResolverMounted' | 'orgWallEnforced' | 'resolveSduiManifest' | 'resolveWritePackageScope' | 'rlsMembershipResolverKeys' | 'sealedFlowNodeTypeVocabulary' | 'settledNotifyChannelRoster' | 'tenancyPostureInForce'> & {
     /**
      * [#35143] The protocol's services registry reader, read per call and
      * recorded nowhere: {@link deploymentFlowNamesOf} asks its `automation`
-     * service for the flows the engine holds. Optional: a host that does not
-     * state it gets no `subflow` / `map` target judgement at the publish gate.
+     * service for the flows the engine holds, and {@link bootTenancyPostureOf}
+     * the services the boot reads its posture from. Optional: a host that does
+     * not state it gets neither a `subflow` / `map` target judgement nor an
+     * external object's scope judgement at the publish gate.
      */
     servicesRegistry?: () => (() => Map<string, any>) | undefined;
     /**
@@ -525,6 +543,13 @@ export async function judgeRuntimeAuthoringRules(
      * sentinel ⇒ nothing is narrowed.
      */
     packageId?: string | null;
+    /**
+     * [#43823] The package binding of the ACTIVE row this write replaces, where
+     * it differs from what the caller stated as `packageId`: a publish that names
+     * no package promotes into the package it resolved. Read to find that row,
+     * never to decide the closure. Absent, it is `packageId`.
+     */
+    replacesPackageId?: string | null;
     /**
      * [#10377] The declarations this write's own BATCH is publishing
      * alongside it, when the caller HAS a batch: `publishPackageDrafts`, and a
@@ -750,7 +775,7 @@ export async function judgeRuntimeAuthoringRules(
     // only. `complete` only when the registry could list, so a host that
     // cannot states nothing and an unknown name is not judged.
     const readsAgentSkills = singular === 'agent';
-    const [restoredCredentialPaths, objects, permissions, books, datasets, flows, servedApps, toolActions, toolFlows, agentSkillRows] = await Promise.all([
+    const [restoredCredentialPaths, objects, permissions, books, datasets, flows, servedApps, toolActions, toolFlows, agentSkillRows, servedPositions] = await Promise.all([
         // [#20611] The host's half of the redaction context — positions
         // only, read from the row at rest; see the evt field.
         evt.restoredCredentialPaths?.(),
@@ -768,12 +793,13 @@ export async function judgeRuntimeAuthoringRules(
         // and this publish no longer pays a `sys_metadata` round trip for a
         // collection nothing would consult.
         //
-        // [#32666] The written package's live flows, on an OBJECT write only:
-        // the subjects `flow-update-readonly-field` judges against the object
-        // (RuntimeStackContext.flows). Every other write type pays nothing for
+        // [#32666] The written package's live flows, on an OBJECT write: the
+        // subjects `flow-update-readonly-field` judges against the object
+        // (RuntimeStackContext.flows); and on a PERMISSION-SET write, whose
+        // subjects `flow-decider-write-ungranted` judges against the set. Every other write type pays nothing for
         // it, and a flow write is handed none, so its findings stay positional.
         // Flows of other packages are out of scope (the ruling's own bound).
-        singular === 'object'
+        singular === 'object' || singular === 'permission'
             ? listCollection('flow', 'flows').then((all) => flowsOfWrittenPackage(all, evt.packageId))
             : undefined,
         // [#38649] The served apps, on a translation write only (see above).
@@ -791,7 +817,18 @@ export async function judgeRuntimeAuthoringRules(
             ? Promise.all([listCollection('skill', 'skills'), this.platformSkillRows?.() ?? []])
                 .then(([served, platform]) => [...served, ...platform])
             : undefined,
+        // The positions an approval names, on the two writes that read them.
+        singular === 'flow' || singular === 'permission' ? listCollection('position', 'positions') : undefined,
     ]);
+    // What an administrator changed in Setup on an installed app's sets and
+    // positions, joined to the lists above for the one rule that asks what a
+    // person may write (`flow-decider-write-ungranted`). No store read: the
+    // registry holds the changes, as it does for the run. A flow write is
+    // judged by the joined sets alone, since no other rule of that door reads
+    // sets. A set write keeps `permissions` as listed for its other rules.
+    const inForce = servedPositions !== undefined
+        ? await accessInForce(registry, { permissions, positions: servedPositions }, singular === 'permission' ? evt.name : undefined)
+        : undefined;
     // [ADR-0150 D3] With the agent's package and the registry its closure is
     // read from, the rules judge each skill name by the rule the run resolves
     // it with — not only whether some skill carries it.
@@ -841,6 +878,10 @@ export async function judgeRuntimeAuthoringRules(
     // read here per publish and passed in so the gate stays pure.
     const tenancyPostureInForce = this.tenancyPostureInForce();
 
+    // [ADR-0015 §10] The posture the next boot judges external objects by — a
+    // host fact of the same kind, read here on an object write only.
+    const bootTenancyPosture = singular === 'object' ? bootTenancyPostureOf(this.servicesRegistry?.()?.()) : undefined;
+
     // [#25234] The keys the registered membership resolver owns — a host
     // fact of the same kind, read here per publish and passed in so the
     // gate stays pure.
@@ -863,6 +904,17 @@ export async function judgeRuntimeAuthoringRules(
     // source could not be read, and then no call is judged.
     const deploymentFlowNames = singular === 'flow' && flowCallsAnotherFlow(evt.body, evt.name)
         ? await deploymentFlowNamesOf.call(this, registeredFlowsWithDisabled(this.engine?.registry))
+        : undefined;
+
+    // The package of the live row this write replaces.
+    const replacedPackageId = (evt.replacesPackageId !== undefined ? evt.replacesPackageId : evt.packageId) ?? null;
+
+    // [#43647] On a flow write that binds a variable no `{{ }}` hole reads: the
+    // names the live flow this write replaces already binds so. It was published
+    // before the rule and may read them another way, so its edit stays possible.
+    // Any other flow write pays no read. A read that fails fails the write.
+    const heldFlowVariableNames = singular === 'flow' && unreadableFlowVariableNames(evt.body).size > 0
+        ? unreadableFlowVariableNames(await liveFlowBody.call(this, { name: evt.name, body: evt.body, packageId: replacedPackageId }))
         : undefined;
 
     // [#26188] Is a hierarchy resolver mounted — a host fact of the same kind,
@@ -911,6 +963,14 @@ export async function judgeRuntimeAuthoringRules(
         })
         : undefined;
 
+    // [#43823] On the write of an active webhook that can never fire: whether
+    // the live row this write replaces is one too. It was published before the
+    // rule reached this door, so editing it stays possible. Any other webhook
+    // write pays no read. A read that fails fails the write.
+    const replacesNeverFiringWebhook = singular === 'webhook' && isActiveWebhookThatNeverFires(evt.body)
+        ? isActiveWebhookThatNeverFires(await liveBodyAt.call(this, { type: singular, name: evt.name, packageId: replacedPackageId }))
+        : false;
+
     const judgeAgainst = (judgedObjects: unknown[]) => evaluateRuntimeAuthoringGate({
         type: singular,
         name: evt.name,
@@ -919,7 +979,8 @@ export async function judgeRuntimeAuthoringRules(
         // [#34901] A `view` write, and [ADR-0159 D7] a `form` write (a form
         // left the `view` type, its sections still name the object's fields),
         // judges its field names against the STORAGE fold
-        // ({@link withDisabledExtensionsFolded}); every other type keeps the
+        // ({@link withDisabledExtensionsFolded}), and [#44030] so does a `page`
+        // write; a type {@link JUDGED_AGAINST_STORAGE_FOLD} leaves out keeps the
         // served objects.
         //
         // A `dataset`, a `report` and a `dashboard` write are judged against
@@ -955,7 +1016,8 @@ export async function judgeRuntimeAuthoringRules(
         // [#42179] The fold comes in two readings, which differ only in a field
         // the disabled package REDECLARES, and the verdict below asks both.
         objects: judgedObjects,
-        permissions,
+        permissions: singular === 'flow' && inForce !== undefined ? inForce.permissions : permissions,
+        ...(singular === 'permission' && inForce !== undefined ? { permissionsInForce: inForce.permissions } : {}),
         books,
         datasets,
         ...(flows !== undefined ? { flows } : {}),
@@ -965,12 +1027,15 @@ export async function judgeRuntimeAuthoringRules(
         ...(pending !== undefined ? { pending } : {}),
         // [#38649] With them the translation rule judges the `apps` family.
         ...(servedApps !== undefined ? { servedApps } : {}),
+        ...(inForce !== undefined ? { servedPositions: inForce.positions } : {}),
         ...(packageScope !== undefined ? { packageScope } : {}),
         orgWallEnforced: this.orgWallEnforced(),
         // [#21476] The posture IN FORCE, for the public-form intake
         // advisory — a separate input from the requested one above, on
         // purpose: see `tenancyPostureInForce()`.
         ...(tenancyPostureInForce !== undefined ? { tenancyPostureInForce } : {}),
+        // [ADR-0015 §10] With it the gate refuses an external object that states no organization scope.
+        ...(bootTenancyPosture !== undefined ? { bootTenancyPosture } : {}),
         ...(engineJudge !== undefined ? { judgeFilter: engineJudge } : {}),
         ...(restoredCredentialPaths !== undefined ? { restoredCredentialPaths } : {}),
         ...(evt.userTextLocales !== undefined ? { userTextLocales: evt.userTextLocales } : {}),
@@ -986,6 +1051,8 @@ export async function judgeRuntimeAuthoringRules(
         ...(notifyChannelRoster !== undefined ? { notifyChannelRoster } : {}),
         // [#35143] With it the gate refuses a subflow / map call to a flow the deployment does not hold.
         ...(deploymentFlowNames !== undefined ? { deploymentFlowNames } : {}),
+        // [#43647] With it an unreadable variable name the live flow already binds is an advisory.
+        ...(heldFlowVariableNames !== undefined ? { heldFlowVariableNames } : {}),
         // [#26188] With it the gate refuses a hierarchy scope no resolver enforces.
         ...(hierarchyResolverMounted !== undefined ? { hierarchyResolverMounted } : {}),
         // [#28448] With it the gate refuses a rule copy that changes what the package owns.
@@ -1000,6 +1067,8 @@ export async function judgeRuntimeAuthoringRules(
         ...(toolRecordReach !== undefined ? { toolRecordReach } : {}),
         // [ADR-0164 D1] With it the gate refuses an agent naming a skill that does not exist.
         ...(agentSkills !== undefined ? { agentSkills } : {}),
+        // [#43823] With it the finding the live webhook already has is an advisory.
+        ...(replacesNeverFiringWebhook ? { replacesNeverFiringWebhook } : {}),
     });
     // [#42179] Judged first with every served field as the object serves it.
     // Refused there, and only where a disabled package redeclares a field of
@@ -1029,6 +1098,41 @@ export async function judgeRuntimeAuthoringRules(
         if (extra.length > 0) return { ...verdict, advisories: [...verdict.advisories, ...extra] };
     }
     return verdict;
+}
+
+/**
+ * [#43823] [#43647] The body of the live stored row at a write address: what an
+ * active write there replaces. `undefined` where there is none (a new item, a
+ * draft that was never published).
+ */
+async function liveBodyAt(
+    this: Pick<RuntimeRulesHost, 'getOverlayRepo'>,
+    address: { readonly type: string; readonly name: string; readonly packageId: string | null },
+): Promise<unknown> {
+    const repo = this.getOverlayRepo();
+    const live = await repo.get(
+        { type: address.type, name: address.name, org: 'env' } as Parameters<typeof repo.get>[0],
+        { state: 'active', packageId: address.packageId },
+    );
+    return live?.body;
+}
+
+/**
+ * [#43647] The body of the live flow a write replaces: its live stored row, else
+ * the flow the registry holds for the package that ships it (the package an
+ * override declares, or the one written into).
+ */
+async function liveFlowBody(
+    this: Pick<RuntimeRulesHost, 'engine' | 'getOverlayRepo'>,
+    write: { readonly name: string; readonly body: unknown; readonly packageId: string | null },
+): Promise<unknown> {
+    const live = await liveBodyAt.call(this, { type: 'flow', name: write.name, packageId: write.packageId });
+    if (live !== undefined) return live;
+    const overridden = (write.body as { overrides?: { package?: unknown } } | null | undefined)?.overrides?.package;
+    const shippedBy = typeof overridden === 'string' ? overridden : write.packageId;
+    if (!shippedBy || typeof this.engine?.registry?.getItem !== 'function') return undefined;
+    const shipped = this.engine.registry.getItem('flow', write.name, shippedBy) as { _packageId?: unknown } | undefined;
+    return shipped?._packageId === shippedBy ? shipped : undefined;
 }
 
 /**
@@ -1173,6 +1277,8 @@ type DraftVerdictHost = RuntimeRulesHost & Pick<AuthoringGateHost, 'collectBatch
      * service, as {@link sealedFlowNodeTypeVocabulary} does.
      */
     servicesRegistry: () => (() => Map<string, any>) | undefined;
+    /** [#43823] Where the publish of a package-unbound draft lands: the address its door resolves. */
+    packagelessDraftAddress: ObjectStackProtocolImplementation['packagelessDraftAddress'];
 };
 
 /**
@@ -1290,12 +1396,22 @@ export async function draftPublishJudgement(
     // [#29557] The body the promotion judges: a flow draft in its
     // D2-converted spelling, every other draft as stored.
     const judged = storedFlowVerdictBody(singular, body);
+    // [#43823] A package-unbound draft of an item that is live in a package is
+    // promoted into that package, so that row is the one it replaces. Resolved
+    // only for a webhook that never fires and ([#43647]) a flow with a variable
+    // name no hole reads, whose verdict turns on it.
+    const turnsOnReplaced = (singular === 'webhook' && isActiveWebhookThatNeverFires(body))
+        || (singular === 'flow' && unreadableFlowVariableNames(judged).size > 0);
+    const landsAt = turnsOnReplaced && draft.packageId === null
+        ? await this.packagelessDraftAddress(singular, draft.name)
+        : undefined;
     const verdict = await judgeRuntimeAuthoringRules.call(this, {
         type: singular,
         name: draft.name,
         state: 'active',
         body: judged,
         packageId: draft.packageId,
+        ...(landsAt !== undefined && landsAt.kind !== 'ambiguous' ? { replacesPackageId: landsAt.into } : {}),
         ...(pending !== undefined ? { pending } : {}),
         ...(channel
             ? { restoredCredentialPaths: () => channel.heldPaths({ name: draft.name, state: 'draft', item: body, packageId: draft.packageId }) }

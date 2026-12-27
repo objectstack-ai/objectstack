@@ -127,7 +127,8 @@ const READ_TYPES: readonly string[] = PACKAGE_SCOPED_TYPES.filter((type) => !OVE
 
 /** A spec-valid body per type, over the create seed where the type has one. */
 const BODY: Record<string, Row> = {
-  page: { type: 'record', regions: [{ name: 'main', components: [{ type: 'record:details' }] }] },
+  // Names no object: the create seed's placeholder object is one no package here ships.
+  page: { type: 'home', object: undefined, regions: [{ name: 'main', components: [{ type: 'element:text', properties: { content: 'Hello' } }] }] },
   action: { type: 'script', body: { language: 'expression', source: '1 + 1' } },
   dataset: { object: 'sys_user', dimensions: [], measures: [] },
   book: { groups: [] },
@@ -142,6 +143,8 @@ const BODY: Record<string, Row> = {
   ai_context: { object: 'sys_user', fields: ['name'] },
   knowledge_source: { source: { kind: 'object', object: 'hr_kb', content: ['title'] } },
   agent: { instructions: 'do it', skills: [] },
+  // [ADR-0153 D11] The one run form a stored job has.
+  job: { schedule: { type: 'interval', intervalMs: 60_000 }, pull: { mapping: 'qa_probe_mapping' } },
 };
 const bodyOf = (type: string, name: string, caption: string): Row => {
   const body: Row = { ...((getMetadataCreateSeed(type) as Row | undefined) ?? {}), ...(BODY[type] ?? {}), name };
@@ -204,8 +207,12 @@ function registryOf(type: string, steps: ReadonlyArray<'crm' | 'ship' | 'hr' | '
 }
 /** The registry a protocol reads, for the slot pins. */
 const registryAt = (protocol: Protocol) => (protocol as unknown as { engine: { registry: SchemaRegistry } }).engine.registry;
-const protocolOf = (engine: ReturnType<typeof makeFakeEngine>) =>
-  new ObjectStackProtocolImplementation(engine as never, () => new Map(), undefined) as unknown as Protocol;
+const protocolOf = (engine: ReturnType<typeof makeFakeEngine>) => {
+  const protocol = new ObjectStackProtocolImplementation(engine as never, () => new Map(), undefined);
+  // [ADR-0153 D11] The host schedules stored jobs: without this projector the save door answers a `job` 501.
+  protocol.registerMutationProjector('job', async () => undefined);
+  return protocol as unknown as Protocol;
+};
 
 /** A boot over the same stored rows: a fresh registry in `steps` order, then the boot load. Answers the protocol and whether the census named a row. */
 async function reboot(type: string, steps: ReadonlyArray<'crm' | 'ship' | 'hr' | 'others'>, from: ReturnType<typeof makeFakeEngine>) {

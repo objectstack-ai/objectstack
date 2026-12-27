@@ -121,6 +121,12 @@ describe('a new position starts with no holders', () => {
     expect(warnings).toEqual([expect.stringContaining('is NOT refused')]);
   });
 
+  it('the metadata door shows the engine it reads, which the boot check compares', () => {
+    expect((protocol as unknown as { engine?: unknown }).engine).toBe(engine);
+    expect(bindHeldCatalogNameReaders(engine as never, protocol, logger)).toBe(true);
+    expect(warnings).toEqual([]);
+  });
+
   it('the save passes once the assignments are removed', async () => {
     const row = await assign('org_a') as { id: string };
     await expect(save('position')).rejects.toMatchObject(HELD);
@@ -222,6 +228,27 @@ describe('a new position starts with no holders', () => {
     expect(await storedRows()).toHaveLength(0);
   });
 
+  it.each([
+    [undefined, 1, { success: false, failed: [expect.objectContaining({ name: NAME, error: expect.stringContaining('Send the request again') })] }, 0, true],
+    // Kept needs no restore: the judge is not asked a second time, so a name that is still held refuses nothing of it.
+    ['keep', 1, { success: true, kept: [{ type: 'position', name: NAME, change: 'deleted' }] }, 0, false],
+    ['replace', 1, { success: true, replaced: [{ type: 'position', name: NAME, change: 'deleted' }] }, 1, true],
+    ['keep', Infinity, { success: true, failedCount: 0, failed: [], kept: [{ type: 'position', name: NAME, change: 'deleted' }] }, 0, false],
+    ['replace', Infinity, { success: false, failed: [expect.objectContaining({ name: NAME, code: 'RESOURCE_CONFLICT' })] }, 0, true],
+  ] as const)('a name held when a revert compares, answered %s and held for %s ask(s): freed by the item\'s turn, the item is the finding it was', async (laterEdits, heldFor, answer, rows, again) => {
+    await save('position');
+    await save('position', NAME, { mode: 'draft', item: { name: NAME, label: 'Second' } });
+    const published = await protocol.publishPackageDrafts({ packageId: PKG } as never) as { commitId?: string };
+    await protocol.deleteMetaItem({ type: 'position', name: NAME, packageId: PKG } as never);
+    let asked = 0;
+    const holders = async () => ({ count: asked++ < heldFor ? 1 : 0, object: 'sys_user_position' });
+    bindCatalogNameHolderReaders(engine, { position: holders, permission: holders });
+    const reverted = await protocol.revertCommit({ commitId: published.commitId, laterEdits } as never);
+    expect(reverted).toMatchObject(answer);
+    // A revert that keeps every item writes nothing and records no revert commit.
+    expect([asked > 1, (await storedRows()).length, reverted.revertCommitId === undefined]).toEqual([again, rows, laterEdits === 'keep']);
+  });
+
   it('a write that carries a definition over is not a create', async () => {
     await assign('org_a');
     await save('position', NAME, { carriesDefinitionOver: true });
@@ -294,5 +321,108 @@ describe('a new permission set starts with no grants', () => {
     await save('permission');
     await grant(PKG);
     await save('permission', NAME, { item: { name: NAME, label: 'Edited', objects: {} } });
+  });
+});
+
+describe('a position or permission set that people hold is not deleted', () => {
+  const remove = (type: 'position' | 'permission', extra: Record<string, unknown> = {}) =>
+    protocol.deleteMetaItem({ type, name: NAME, packageId: PKG, ...extra } as never);
+  const refused = (message: string) => ({ ...HELD, message: expect.stringContaining(message) });
+
+  it.each([
+    ['position', () => assign('org_b')],
+    ['permission', () => grant(PKG)],
+  ] as const)('the delete of a held %s is refused, points to deactivation, and passes once nothing holds it', async (type, hold) => {
+    await save(type);
+    const row = await hold() as { id: string };
+    await expect(remove(type)).rejects.toMatchObject(refused('assignments still name it'));
+    await expect(remove(type, { actor: 'u_admin' })).rejects.toMatchObject(refused('Remove that assignment first, or deactivate the'));
+    expect(await storedRows()).toHaveLength(1);
+    await engine.delete(type === 'position' ? 'sys_user_position' : 'sys_user_permission_set', { where: { id: row.id }, ...SYSTEM } as never);
+    await remove(type);
+    expect(await storedRows()).toHaveLength(0);
+  });
+
+  it('a live invitation into the position holds it', async () => {
+    await save('position');
+    await engine.insert('sys_invitation', {
+      id: 'inv_delete', email: 'd@example.com', organization_id: 'org_a', inviter_id: 'u_admin', status: 'pending',
+      expires_at: new Date(Date.now() + 86_400_000).toISOString(), business_unit_id: 'bu_1', positions: [NAME],
+    }, SYSTEM as never);
+    await expect(remove('position')).rejects.toMatchObject(refused('Cancel those invitations first'));
+  });
+
+  describe('its rename stands', () => {
+    const NEW = 'field_rep';
+    const invite = () => engine.insert('sys_invitation', {
+      id: 'inv_rename', email: 'r@example.com', organization_id: 'org_a', inviter_id: 'u_admin', status: 'pending',
+      expires_at: new Date(Date.now() + 86_400_000).toISOString(), business_unit_id: 'bu_1', positions: [NAME],
+    }, SYSTEM as never);
+    const rename = (packageId = PKG) =>
+      save('position', NEW, { packageId, item: { name: NEW, label: 'New', renamedFrom: [NAME] } });
+
+    it('the delete passes and announces the renamed position, which takes the holders', async () => {
+      await save('position');
+      await assign('org_a');
+      await expect(remove('position')).rejects.toMatchObject(refused('To rename it, first publish the new position'));
+      await rename();
+      const announced: string[] = [];
+      protocol.onMetaItemPublished((event) => { announced.push(event.name); });
+      await remove('position');
+      expect(announced).toEqual([NEW]);
+    });
+
+    it.each<[string, () => Promise<unknown>, string]>([
+      ['a person who holds both', () => engine.insert('sys_user_position', { id: 'usp_both', user_id: `u_${seq}`, position: NEW, organization_id: 'org_a' }, SYSTEM as never), PKG],
+      ['a pending invitation', invite, PKG],
+      ['a rename another package declares', async () => undefined, SIBLING],
+    ])('%s would be left behind: still refused, naming the rename', async (_title, leave, packageId) => {
+      await save('position');
+      await assign('org_a');
+      await rename(packageId);
+      await leave();
+      await expect(remove('position')).rejects.toMatchObject(refused(`Its rename to "${NEW}" would not take all of them along.`));
+    });
+  });
+
+  it('a permission set a position hands out is refused, naming the position', async () => {
+    await save('permission');
+    await save('position', 'sales_clerk', { item: { name: 'sales_clerk', label: 'Clerk', permissionSets: [NAME] } });
+    await expect(remove('permission')).rejects.toMatchObject(refused(': the position "sales_clerk" hands it out. Take it out of that position first'));
+    await save('position', 'sales_clerk', { item: { name: 'sales_clerk', label: 'Clerk', permissionSets: [] } });
+    await remove('permission');
+  });
+
+  it('another package\'s set of the name keeps its own grants and positions out of the count', async () => {
+    await save('permission');
+    await save('permission', NAME, { packageId: FOREIGN });
+    await grant(FOREIGN);
+    await save('position', 'support_clerk', { packageId: FOREIGN, item: { name: 'support_clerk', label: 'Clerk', permissionSets: [NAME] } });
+    await remove('permission');
+    await expect(remove('permission', { packageId: FOREIGN })).rejects.toMatchObject(refused('assignments still name it'));
+  });
+
+  it('discarding a draft of a held position is not a delete', async () => {
+    await save('position');
+    await assign('org_a');
+    await save('position', NAME, { mode: 'draft', item: { name: NAME, label: 'Draft' } });
+    await remove('position', { state: 'draft' });
+    expect((await storedRows() as Array<{ state: string }>).map((r) => r.state)).toEqual(['active']);
+  });
+
+  it('reverting the commit that created a held position reports the refusal and keeps it', async () => {
+    await save('position', NAME, { mode: 'draft' });
+    const published = await protocol.publishPackageDrafts({ packageId: PKG } as never) as { commitId?: string };
+    await assign('org_a');
+    const answer = await protocol.revertCommit({ commitId: published.commitId } as never) as { failed?: unknown[] };
+    expect(answer.failed).toEqual([expect.objectContaining({ name: NAME, code: 'RESOURCE_CONFLICT', error: expect.stringContaining('Cannot delete the position') })]);
+    expect(await storedRows()).toHaveLength(1);
+  });
+
+  it('uninstalling the package is not judged', async () => {
+    await save('position');
+    await assign('org_a');
+    expect(await protocol.deletePackage({ packageId: PKG } as never)).toMatchObject({ failed: [] });
+    expect(await storedRows()).toHaveLength(0);
   });
 });

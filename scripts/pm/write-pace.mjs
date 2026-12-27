@@ -1825,7 +1825,16 @@ export async function selfTest() {
       .filter((l) => l.endsWith('.mjs'))
       .filter((n) => n !== 'scripts/pm/write-pace.mjs');
     t('git listed this directory', names.length > 5);
-    t('⛔ the roster IS the set of files that issue a write verb — an eighth one reds here', writeVerbFiles(REPO_ROOT, names, read, maskComments), [...WIRED_WRITE_TOOLS].sort());
+    // Three files send a POST that no seat's log could pace. Named one by one: another file there that writes still reds.
+    // The service paces its own writes to GitHub (`fleet-write-service/pace.mjs`), and its self-test pins that.
+    const NOT_A_SEAT_WRITE = [
+      'scripts/pm/fleet-write-service/cloudflare.mjs', // the deploy asks our own service to finish its stroke
+      'scripts/pm/fleet-write-service/receive.mjs', // the service's door hands a request to its own queue
+      'scripts/pm/fleet-write-service/writer.battery.mjs', // a test against a pretend GitHub
+    ];
+    const verbFiles = writeVerbFiles(REPO_ROOT, names, read, maskComments);
+    t('each file named as no seat write still sends one', NOT_A_SEAT_WRITE.filter((n) => !verbFiles.includes(n)), []);
+    t('⛔ the roster IS the set of files that issue a write verb — an eighth one reds here', verbFiles.filter((n) => !NOT_A_SEAT_WRITE.includes(n)), [...WIRED_WRITE_TOOLS].sort());
     t('this throttle issues no write of its own', writeVerbFiles(REPO_ROOT, ['scripts/pm/write-pace.mjs'], read, maskComments), []);
   }
 

@@ -67,13 +67,15 @@
  *
  * Nothing re-exports this module, so the published surface does not move.
  */
-import type { SharingWriteVerdict } from '@objectstack/spec/contracts';
+import type { RecordDepth, SharingWriteVerdict } from '@objectstack/spec/contracts';
 import type { PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
+import { resolveRecordDepth } from './record-depth.js';
 import { isOwnerAnchorUnprovable } from '@objectstack/spec/data';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
 import { isExternalAudienceContext, withoutOperationPrivateKeys } from '@objectstack/core';
-import { externalGrantPatch } from './external-owd-grant-stamp.js';
+import { declaresAllRecords, externalGrantPatch } from './external-owd-grant-stamp.js';
+import { delegatedOrganizationRefusal, resolveDelegatorContext } from './explain-engine.js';
 import {
   WRITE_BYPASS_WITHHELD_SCOPE,
   withWriteBypassWithheld,
@@ -99,6 +101,7 @@ export interface SharingVerdictsHost {
   resolvePreImageFloorDrop: SecurityPlugin['resolvePreImageFloorDrop'];
   resolveSharingWriteVerdict: SecurityPlugin['resolveSharingWriteVerdict'];
   resolveWriteScopeForSharing: SecurityPlugin['resolveWriteScopeForSharing'];
+  readonly tenancyPosture: SecurityPlugin['tenancyPosture'];
 }
 
 /**
@@ -110,30 +113,30 @@ type RlsFilterOptions = NonNullable<Parameters<SecurityPlugin['computeLayeredRls
 
 /** The body of `SecurityPlugin#resolveSharingReadFilter`; the method's docblock there is its contract. */
 export async function resolveSharingReadFilter(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'permissionEvaluator' | 'resolveKernelService' | 'resolvePermissionSetsForContext'>,
+  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext'>,
   object: string,
   context: any,
   resolvedSets?: PermissionSet[],
   /**
-   * [ADR-0090 D10] The depth to stamp instead of the one `getEffectiveScope`
+   * [ADR-0090 D10] The depth to stamp instead of the one {@link resolveRecordDepth}
    * answers for `resolvedSets` — what step 2.6 stamps on a DELEGATED read,
    * where the agent leg carries the intersected depth and the delegator leg
    * its own ({@link computeDelegatedReadFilter}). Absent on every
    * non-delegated call, which resolves the depth here as before.
    */
-  depth?: string,
+  depth?: RecordDepth,
 ): Promise<Record<string, unknown> | null> {
   const sharing = this.resolveKernelService?.('sharing') as
     | { buildReadFilter?: (o: string, c: any) => Promise<unknown | null> }
     | undefined;
   if (!sharing || typeof sharing.buildReadFilter !== 'function') return null;
-  // Mirror the middleware's ADR-0057 D1 depth stash. `getEffectiveScope`
-  // needs the resolved sets and the object's posture — the same two inputs
+  // Mirror the middleware's ADR-0057 D1 depth stash. `resolveRecordDepth`
+  // needs the context, its resolved sets and the object's posture — the inputs
   // the middleware feeds it — so the owner-match widens identically here.
   // [#5386] `resolvedSets` lets an in-middleware caller (the
   // controlled_by_parent derivation) pass the sets it already resolved for
   // THIS identity, instead of re-resolving them from the context.
-  let readScope: string | undefined = depth;
+  let readScope: RecordDepth | undefined = depth;
   let heldSets: PermissionSet[] | undefined = resolvedSets;
   if (readScope === undefined) {
     try {
@@ -141,12 +144,7 @@ export async function resolveSharingReadFilter(
       heldSets = permissionSets;
       if (permissionSets.length > 0) {
         const meta = await this.getObjectSecurityMeta(object);
-        readScope = this.permissionEvaluator.getEffectiveScope(
-          'read',
-          object,
-          permissionSets,
-          { isPrivate: meta.isPrivate },
-        );
+        readScope = await resolveRecordDepth(this, 'read', object, context, permissionSets, { isPrivate: meta.isPrivate });
       }
     } catch {
       // Depth is a WIDENING input: failing to resolve it leaves the owner-match
@@ -162,9 +160,14 @@ export async function resolveSharingReadFilter(
     heldSets = await this.resolvePermissionSetsForContext(context).catch(() => [] as PermissionSet[]);
   }
   const sets = heldSets ?? [];
-  const grantPatch = externalGrantPatch(context, object, 'read', (op) =>
-    this.collectRLSPolicies(sets, object, op, (context?.positions ?? []) as string[], context),
-  );
+  const grantPatch = isExternalAudienceContext(context)
+    ? externalGrantPatch(
+        context, object, 'read',
+        (op) => this.collectRLSPolicies(sets, object, op, (context?.positions ?? []) as string[], context),
+        undefined,
+        declaresAllRecords(await this.getObjectSecurityMeta(object), this.permissionEvaluator, 'read', object, sets, [readScope]),
+      )
+    : {};
   const filter = await sharing.buildReadFilter(object, {
     ...context,
     ...(readScope ? { __readScope: readScope } : {}),
@@ -176,29 +179,53 @@ export async function resolveSharingReadFilter(
 /**
  * [Ruling of record 6355206139] The EXTERNAL OWD seam's write-class stamp for
  * a rebuilt context handed to a sharing write gate (see
- * {@link resolveSharingReadFilter}); `{}` for an internal principal.
+ * {@link resolveSharingReadFilter}); `{}` for an internal principal. The
+ * agent's half of a delegated write over an object without an owner reads the
+ * person's grants, as step 2.6 does (`externalGrantHolder`); a person who does
+ * not resolve, or has no part in the operation's organization, grants nothing.
  */
 async function externalWriteGrantPatch(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'resolvePermissionSetsForContext'>,
+  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'permissionEvaluator' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
   rlsOperation: string,
   object: string,
   context: any,
+  writeScope: RecordDepth | undefined,
   resolvedSets?: PermissionSet[],
 ): Promise<Record<string, string | undefined>> {
   if (!isExternalAudienceContext(context)) return {};
-  const sets = resolvedSets ?? (await this.resolvePermissionSetsForContext(context).catch(() => [] as PermissionSet[]));
+  const setsOf = (c: any) => this.resolvePermissionSetsForContext(c).catch(() => [] as PermissionSet[]);
+  const meta = await this.getObjectSecurityMeta(object);
+  let holder: any = context;
+  let sets: PermissionSet[];
+  const depths = [writeScope];
+  if (meta.unownedBusinessObject && context?.onBehalfOf?.userId) {
+    const delegator = await resolveDelegatorContext(this.ql, context);
+    const speaks = delegator.kind === 'resolved'
+      && delegatedOrganizationRefusal(context, delegator.context, this.tenancyPosture) === undefined;
+    holder = speaks ? delegator.context : context;
+    sets = speaks ? await setsOf(holder) : [];
+    if (!writeBypassWithheld(context)) {
+      const agentSets = resolvedSets ?? (await setsOf(context));
+      // A ceiling that declares no depth narrows none (`intersectDelegatedScope`).
+      depths[0] = { scope: this.permissionEvaluator.getDeclaredScope('write', object, agentSets, { isPrivate: meta.isPrivate }) ?? 'org' };
+    }
+    depths.push(sets.length > 0 ? await resolveRecordDepth(this, 'write', object, holder, sets, { isPrivate: meta.isPrivate }) : undefined);
+  } else {
+    sets = resolvedSets ?? (await setsOf(context));
+  }
   return externalGrantPatch(
     context,
     object,
     'write',
-    (op) => this.collectRLSPolicies(sets, object, op, (context?.positions ?? []) as string[], context),
+    (op) => this.collectRLSPolicies(sets, object, op, (holder?.positions ?? []) as string[], holder),
     rlsOperation,
+    declaresAllRecords(meta, this.permissionEvaluator, 'write', object, sets, depths),
   );
 }
 
 /** The body of `SecurityPlugin#resolveSharingCanEdit`; the method's docblock there is its contract. */
 export async function resolveSharingCanEdit(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'logger' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing'>,
+  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   object: string,
   recordId: string,
   context: any,
@@ -209,7 +236,7 @@ export async function resolveSharingCanEdit(
     | undefined;
   if (!sharing || typeof sharing.canEdit !== 'function') return true;
   const writeScope = await this.resolveWriteScopeForSharing(object, context, resolvedSets);
-  const grantPatch = await externalWriteGrantPatch.call(this, 'update', object, context, resolvedSets);
+  const grantPatch = await externalWriteGrantPatch.call(this, 'update', object, context, writeScope, resolvedSets);
   try {
     return (
       (await sharing.canEdit(object, recordId, { ...context, __writeScope: writeScope, ...grantPatch })) === true
@@ -228,21 +255,16 @@ export async function resolveSharingCanEdit(
 
 /** The body of `SecurityPlugin#resolveWriteScopeForSharing`; the method's docblock there is its contract. */
 export async function resolveWriteScopeForSharing(
-  this: Pick<SharingVerdictsHost, 'getObjectSecurityMeta' | 'permissionEvaluator' | 'resolvePermissionSetsForContext'>,
+  this: Pick<SharingVerdictsHost, 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolvePermissionSetsForContext'>,
   object: string,
   context: any,
   resolvedSets?: PermissionSet[],
-): Promise<string | undefined> {
+): Promise<RecordDepth | undefined> {
   try {
     const permissionSets = resolvedSets ?? (await this.resolvePermissionSetsForContext(context));
     if (permissionSets.length === 0) return undefined;
     const meta = await this.getObjectSecurityMeta(object);
-    return this.permissionEvaluator.getEffectiveScope(
-      'write',
-      object,
-      permissionSets,
-      { isPrivate: meta.isPrivate },
-    );
+    return await resolveRecordDepth(this, 'write', object, context, permissionSets, { isPrivate: meta.isPrivate });
   } catch {
     return undefined;
   }
@@ -250,7 +272,7 @@ export async function resolveWriteScopeForSharing(
 
 /** The body of `SecurityPlugin#resolveSharingWriteVerdict`; the method's docblock there is its contract. */
 export async function resolveSharingWriteVerdict(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'logger' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing'>,
+  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   rlsOperation: string,
   object: string,
   recordId: string,
@@ -268,7 +290,7 @@ export async function resolveSharingWriteVerdict(
   const writeScope = writeBypassWithheld(context)
     ? WRITE_BYPASS_WITHHELD_SCOPE
     : await this.resolveWriteScopeForSharing(object, context, resolvedSets);
-  const grantPatch = await externalWriteGrantPatch.call(this, rlsOperation, object, context, resolvedSets);
+  const grantPatch = await externalWriteGrantPatch.call(this, rlsOperation, object, context, writeScope, resolvedSets);
   try {
     const verdict = await probe.call(sharing, object, recordId, {
       ...context,
@@ -340,7 +362,7 @@ const PREDICATE_WRITE_FLOOR_DECISION_BATCH = 25;
  * record, logged once.
  */
 export async function resolveSharingWriteVerdicts(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'logger' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing'>,
+  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   rlsOperation: string,
   object: string,
   recordIds: readonly string[],
@@ -358,7 +380,7 @@ export async function resolveSharingWriteVerdicts(
   const writeScope = writeBypassWithheld(context)
     ? WRITE_BYPASS_WITHHELD_SCOPE
     : await this.resolveWriteScopeForSharing(object, context, resolvedSets);
-  const grantPatch = await externalWriteGrantPatch.call(this, rlsOperation, object, context, resolvedSets);
+  const grantPatch = await externalWriteGrantPatch.call(this, rlsOperation, object, context, writeScope, resolvedSets);
   try {
     const verdicts = await probe.call(sharing, object, recordIds, {
       ...context,
@@ -412,7 +434,7 @@ export async function resolveSharingWriteVerdicts(
  * whose verdict cannot be resolved is a `deny`, so it keeps its floor.
  */
 export async function predicateWriteFloorDropIds(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'logger' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveWriteScopeForSharing'>,
+  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   rlsOperation: string,
   object: string,
   candidateIds: readonly (string | number | bigint)[],
@@ -446,7 +468,7 @@ export async function predicateWriteFloorDropIds(
  * its verdict is `allow`, as there.
  */
 async function predicateWriteFloorDropIdsAsSet(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'logger' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing'>,
+  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   rlsOperation: string,
   object: string,
   candidateIds: readonly (string | number | bigint)[],
@@ -603,7 +625,7 @@ export async function resolveModifyAllRecordAccess(
  * {@link PREDICATE_WRITE_FLOOR_DECISION_BATCH}; the answers are the same.
  */
 export async function modifyAllRecordAccessIds(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing'>,
+  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   rlsOperation: string,
   object: string,
   recordIds: readonly (string | number | bigint)[],

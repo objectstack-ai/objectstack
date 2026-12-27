@@ -31,7 +31,7 @@ import '@objectstack/lint';
 // of this package's (file, verb) pairs sat in the gate's DEBT ledger until
 // #5619 sank the two predicates into a package both sides already depend on.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
-import { applyConversionsToFlow, type ConversionTodoNotice } from '@objectstack/spec';
+import { applyConversionsToFlow, type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
 import { applyMetaMigrations } from '@objectstack/spec/migrations';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import {
@@ -466,6 +466,22 @@ describe('migrateStoredMetadata — flow rows via the canonicalizeFlow hook (#44
         expect(historyRows(tables)).toHaveLength(0);
     });
 
+    it("writes 'fail' for a stored `strategy: 'continue'`, and names the flow", async () => {
+        const row = { ...flowRow, metadata: { ...flowBody({ objectName: 'lead', filter: { status: 'stale' } }), errorHandling: { strategy: 'continue' } } };
+        const { engine, tables } = makeStubEngine([row]);
+        const byTheChain = (_name: string, body: unknown) => {
+            const notices: ConversionNotice[] = [];
+            return { storable: applyConversionsToFlow(body, { includeRetired: true, onNotice: (n) => { notices.push(n); } }), notices };
+        };
+        // The save door the pass writes through holds the same canonicalizer, as on a host with an engine.
+        const services = new Map([['automation', { canonicalizeStoredFlow: byTheChain }]]);
+        const report = await new ObjectStackProtocolImplementation(engine, () => services).migrateStoredMetadata({ apply: true, canonicalizeFlow: byTheChain });
+
+        expect(report.rewritten).toBe(1);
+        expect(JSON.parse(metaRows(tables)[0]!.metadata).errorHandling.strategy).toBe('fail');
+        expect(report.rows[0]!.notices).toMatchObject([{ conversionId: 'flow-error-strategy-continue-removed', from: `strategy "continue" in flow 'purge_flow'` }]);
+    });
+
     it('counts an already-canonical flow as canonical, not as a rewrite', async () => {
         const canonicalFlow = {
             type: 'flow',
@@ -556,7 +572,7 @@ describe('migrateStoredMetadata — what it declines to touch, loudly (#4327)', 
     });
 
     it('skips a type with no repository write path rather than rewriting it without history', async () => {
-        // `job` is allowEnvironmentOverlay:false + allowRuntimeCreate:false. The
+        // `queue` is allowEnvironmentOverlay:false + allowRuntimeCreate:false. The
         // skip is what this test pins, and it is unchanged; only its rationale
         // moved. It used to be "`saveMetaItem` would take the legacy raw-engine
         // branch: no history row and a forced `state: 'active'`" — #5086
@@ -564,9 +580,10 @@ describe('migrateStoredMetadata — what it declines to touch, loudly (#4327)', 
         // before persistence, and #5264 deleted the now-unreachable branch. So
         // today the pass declines a write that would be refused anyway, which
         // keeps it a reported `skipped` row instead of `failed` noise. (The
-        // fixture was an `agent` row until ADR-0164 D1 made agents creatable.)
+        // fixture was an `agent` row until ADR-0164 D1 made agents creatable,
+        // then a `job` row until ADR-0153 D11 opened its `pull` form.)
         const { engine, tables } = makeStubEngine([
-            { type: 'job', name: 'legacy_job', metadata: { name: 'legacy_job', label: 'Legacy' } },
+            { type: 'queue', name: 'legacy_queue', metadata: { name: 'legacy_queue', label: 'Legacy' } },
         ]);
         const protocol = new ObjectStackProtocolImplementation(engine);
 

@@ -270,10 +270,10 @@ describe('AvatarField — a refused pick says why (objectstack#43352)', () => {
   it.each([
     ['en', 'over 5 MB', sized('big.png', 'image/png', OVER), '"big.png" exceeds max size (5.0 MB)'],
     ['zh', 'over 5 MB', sized('big.png', 'image/png', OVER), '“big.png” 超过大小上限（5.0 MB）'],
-    ['en', 'not a picture', sized('report.pdf', 'application/pdf', 1), '"report.pdf" is not an accepted file type (image/*)'],
-    ['zh', 'not a picture', sized('report.pdf', 'application/pdf', 1), '“report.pdf” 不是允许的文件类型（image/*）'],
-    ['en', 'of no known type', sized('notes', '', 1), '"notes" is not an accepted file type (image/*)'],
-    ['zh', 'of no known type', sized('notes', '', 1), '“notes” 不是允许的文件类型（image/*）'],
+    ['en', 'not a picture', sized('report.pdf', 'application/pdf', 1), '"report.pdf" is not an accepted file type (images)'],
+    ['zh', 'not a picture', sized('report.pdf', 'application/pdf', 1), '“report.pdf” 不是允许的文件类型（图片）'],
+    ['en', 'of no known type', sized('notes', '', 1), '"notes" is not an accepted file type (images)'],
+    ['zh', 'of no known type', sized('notes', '', 1), '“notes” 不是允许的文件类型（图片）'],
   ] as const)('%s: a file %s is refused in an alert under the button, beside the limit, and never uploaded', (language, _case, file, sentence) => {
     const consoleError = vi.spyOn(console, 'error');
     const { upload, onChange } = draw(language);
@@ -286,6 +286,17 @@ describe('AvatarField — a refused pick says why (objectstack#43352)', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();
+  });
+
+  // happy-dom lays nothing out, so the pin is the utility that takes the button
+  // out of the column's stretch; a host's own class still lands beside it.
+  it('the button keeps its own width beside a message (objectstack#43453)', () => {
+    render(<AvatarField value="" onChange={vi.fn()} field={AVATAR} className="host-class" />);
+    choose(sized('big.png', 'image/png', OVER));
+    expect(screen.getByRole('alert').parentElement?.className).toContain('flex-col');
+    expect(screen.getByRole('button').className.split(' ')).toEqual(
+      expect.arrayContaining(['self-start', 'host-class']),
+    );
   });
 
   it('a second refusal replaces the first, and a good pick clears it', async () => {

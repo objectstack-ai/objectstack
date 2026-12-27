@@ -15,6 +15,8 @@
 
 import React from 'react';
 import type { DataSource } from '@object-ui/types';
+import { actionRecordPair } from '@object-ui/core';
+import { PressedRecordProvider } from './ActionRecordContext.js';
 
 /**
  * Shared registry of field names currently surfaced by `record:highlights`
@@ -297,7 +299,12 @@ export const RecordContextProvider: React.FC<RecordContextProviderProps> = ({
     value.favoriteElsewhere,
     value.objectLabelNote,
   ]);
-  return <RecordContext.Provider value={memo}>{children}</RecordContext.Provider>;
+  // An action pressed among the record's blocks is pressed on this record.
+  return (
+    <RecordContext.Provider value={memo}>
+      <PressedRecordProvider record={actionRecordPair(value.objectName, value.recordId)}>{children}</PressedRecordProvider>
+    </RecordContext.Provider>
+  );
 };
 
 /**

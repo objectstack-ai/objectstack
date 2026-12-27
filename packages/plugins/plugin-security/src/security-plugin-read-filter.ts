@@ -65,6 +65,9 @@ import { isPrincipalLessContext } from './security-plugin.js';
 import { RLS_DENY_FILTER } from './rls-compiler.js';
 import { andComposeLayers } from './tenant-layer.js';
 import { delegatedOrganizationRefusal, intersectDelegatedScope, resolveDelegatorContext } from './explain-engine.js';
+import { resolveRecordDepth } from './record-depth.js';
+import type { RecordDepth } from '@objectstack/spec/contracts';
+import { externalGrantHolder, type GrantHolder } from './external-owd-grant-stamp.js';
 import { delegatedUnitReadAdmission } from './delegated-admin-gate.js';
 
 /**
@@ -84,15 +87,16 @@ export interface ReadFilterHost {
   computeControlledByParentFilter: SecurityPlugin['computeControlledByParentFilter'];
   computeDelegatedReadFilter: SecurityPlugin['computeDelegatedReadFilter'];
   computeRlsFilter: SecurityPlugin['computeRlsFilter'];
+  controlledByParentReadFilter: SecurityPlugin['controlledByParentReadFilter'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
-  pendingApproverReadAdmission: SecurityPlugin['pendingApproverReadAdmission'];
+  pendingApproverUngrantedRead: SecurityPlugin['pendingApproverUngrantedRead'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
   resolveSharingReadFilter: SecurityPlugin['resolveSharingReadFilter'];
 }
 
 /** The body of `SecurityPlugin#getReadFilter`; the method's docblock there is its contract. */
 export async function getReadFilter(
-  this: Pick<ReadFilterHost, 'computeControlledByParentFilter' | 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'>,
+  this: Pick<ReadFilterHost, 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'>,
   object: string,
   context?: any,
 ): Promise<Record<string, unknown> | undefined> {
@@ -159,7 +163,10 @@ export async function getReadFilter(
     // sentinel for an unresolvable relation, `$in: []` for a chain the
     // registry walk refuses); a THROW propagates to the catch below, which
     // denies — the same posture as the surrounding layers.
-    const cbpFilter = this.computeControlledByParentFilter(object, 'find', context, permissionSets);
+    //
+    // [#44501] With the records a pending approval step waits on the caller
+    // for, whatever master they stand under: the middleware's own answer.
+    const cbpFilter = await this.controlledByParentReadFilter(object, 'find', context, permissionSets, null);
     // [ADR-0090 D12, ruling of record 6663849489] The THIRD thing the
     // middleware ANDs in for a read: where no set grants it, the delegated
     // business-unit read it admits beside the grant (step 2) is confined to
@@ -171,7 +178,8 @@ export async function getReadFilter(
     //
     // [#39485 · ruling 7402324742] The same for the second admission of that
     // shape: where no set grants the read, the pending approver's is confined
-    // to `id IN <the ids the approvals service vouches for>`. ⛔ Without this
+    // to `id IN <the ids the approvals service vouches for>`, and [#44501] to
+    // the details directly under those records. ⛔ Without this
     // AND, `canReadObject` admitting that read would hand every bypassing
     // door (the attachment and comment list gates, analytics) the object's
     // ordinary sharing answer, which on a `public_read` object is every row.
@@ -181,7 +189,7 @@ export async function getReadFilter(
       if (this.delegatedAdminGate) {
         unitScope = await delegatedUnitReadAdmission(this.delegatedAdminGate, object, 'find', context, permissionSets, null);
       }
-      unitScope ??= (await this.pendingApproverReadAdmission(object, 'find', context, null))?.scope ?? null;
+      unitScope ??= (await this.pendingApproverUngrantedRead(object, 'find', context, null))?.scope ?? null;
     }
     // [#4467] RLS AND controlled-by-parent AND sharing — the same
     // AND-composition the middlewares achieve by all writing into `ast.where`.
@@ -238,21 +246,11 @@ export async function computeDelegatedReadFilter(
   const delegatorSets = await this.resolvePermissionSetsForContext(delegatorContext);
   if (delegatorSets.length === 0) return RLS_DENY_FILTER;
 
-  // Step 2.6's two depth stamps, from the same two evaluator calls.
-  const meta = await this.getObjectSecurityMeta(object);
-  const delegatorScope = this.permissionEvaluator.getEffectiveScope('read', object, delegatorSets, { isPrivate: meta.isPrivate });
-  const declared = this.permissionEvaluator.getDeclaredScope('read', object, permissionSets, { isPrivate: meta.isPrivate });
-  const agentLegScope = intersectDelegatedScope(declared, delegatorScope).agentLegScope;
-
   // Layers 5 and 6 — the sibling middleware's two calls. Resolved first, as
   // the non-delegated path resolves its one sharing layer first: a sharing
   // outage denies before any RLS layer is composed.
-  const sharingFilter = await this.resolveSharingReadFilter(object, context, permissionSets, agentLegScope);
-  const delegatorSharingFilter = await this.resolveSharingReadFilter(
-    object,
-    { ...context, userId: delegatorContext.userId, onBehalfOf: undefined },
-    delegatorSets,
-    delegatorScope,
+  const sharingLayers = await delegatedSharingReadFilter.call(
+    this, object, { sets: permissionSets, context }, { sets: delegatorSets, context: delegatorContext },
   );
 
   // Layers 1 to 4 — the security middleware's own four, in its order.
@@ -262,6 +260,33 @@ export async function computeDelegatedReadFilter(
   const delCbpFilter = this.computeControlledByParentFilter(object, 'find', delegatorContext, delegatorSets);
 
   const securityLayers = andComposeLayers(andComposeLayers(filter, cbpFilter), andComposeLayers(delFilter, delCbpFilter));
-  const sharingLayers = andComposeLayers(sharingFilter, delegatorSharingFilter);
   return andComposeLayers(securityLayers, sharingLayers) ?? undefined;
+}
+
+/**
+ * The record-sharing half of a delegated read: the sharing middleware's two
+ * calls, as the agent and as the person it acts for, each at the depth step 2.6
+ * stamps for it and with the grants it stamps ({@link externalGrantHolder}).
+ */
+export async function delegatedSharingReadFilter(
+  this: Pick<ReadFilterHost, 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveSharingReadFilter'>,
+  object: string,
+  agent: GrantHolder,
+  delegator: GrantHolder,
+): Promise<Record<string, unknown> | null> {
+  const meta = await this.getObjectSecurityMeta(object);
+  // Step 2.6's two depth stamps, resolved as it resolves them.
+  const delegatorDepth = await resolveRecordDepth(this, 'read', object, delegator.context, delegator.sets, { isPrivate: meta.isPrivate });
+  const declared = this.permissionEvaluator.getDeclaredScope('read', object, agent.sets, { isPrivate: meta.isPrivate });
+  const agentDepth: RecordDepth = { scope: intersectDelegatedScope(declared, delegatorDepth.scope).agentLegScope };
+  const holder = externalGrantHolder(meta, agent, delegator);
+  const context = { ...agent.context, positions: holder.context?.positions };
+  const agentLeg = await this.resolveSharingReadFilter(object, context, holder.sets, agentDepth);
+  const delegatorLeg = await this.resolveSharingReadFilter(
+    object,
+    { ...context, userId: delegator.context.userId, onBehalfOf: undefined },
+    delegator.sets,
+    delegatorDepth,
+  );
+  return andComposeLayers(agentLeg, delegatorLeg);
 }

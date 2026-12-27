@@ -78,6 +78,10 @@
  * `updateViewConfig`, retired in objectui#12504).
  */
 
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -388,6 +392,7 @@ async function discardPanel(): Promise<void> {
 /** objectstack#39377 — 「Cancel」 on the design mode's bar, and wait until the list is the stored view again. */
 async function cancelDesignMode(): Promise<void> {
   fireEvent.click(screen.getByTestId('design-mode-cancel'));
+  fireEvent.click(screen.getByTestId('discard-question-discard'));
   await waitFor(() => expect(drawnResizable).toBeUndefined());
 }
 

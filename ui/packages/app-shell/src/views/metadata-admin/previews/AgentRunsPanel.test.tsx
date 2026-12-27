@@ -103,7 +103,7 @@ describe('#40905 AgentRunsPanel — full list (frame 5)', () => {
     const onSelectionChange = vi.fn();
     render(<AgentRunsPanel state={ready(RUNS)} variant="full" onSelectionChange={onSelectionChange} />);
     const chips = within(screen.getByRole('group', { name: 'Filter runs' })).getAllByRole('button');
-    expect(chips.map((c) => c.textContent)).toEqual(['All', 'Background', 'Test runs', 'Written', 'Skipped', 'Failed']);
+    expect(chips.map((c) => c.textContent)).toEqual(['All', 'Background', 'Existing records', 'Test runs', 'Written', 'Skipped', 'Failed']);
     fireEvent.click(screen.getByRole('button', { name: 'Skipped' }));
     expect(onSelectionChange).toHaveBeenLastCalledWith({ filter: 'skipped' });
     // The rows on screen are the read's: a chip alone never hides one.
@@ -120,6 +120,13 @@ describe('#40905 AgentRunsPanel — full list (frame 5)', () => {
     render(<AgentRunsPanel state={ready(RUNS)} variant="full" />);
     const reasons = screen.getAllByTestId('agent-runs-reason').map((r) => r.textContent);
     expect(reasons).toEqual(['Why: You may not edit the field ai_summary.', 'Why: The model call timed out.']);
+  });
+
+  it('tells a batch’s run apart, and gives its skip reason without naming a save (#42990)', () => {
+    const batchRun = run('2001', { trigger: 'batch', status: 'skipped', skipReason: 'expired', writeBack: 'none', durationMs: undefined });
+    render(<AgentRunsPanel state={ready([batchRun])} variant="full" />);
+    expect(within(rows()[0]).getAllByRole('cell')[2].textContent).toBe('Existing records');
+    expect(screen.getByTestId('agent-runs-reason').textContent).toBe('Why: the batch ran out of time');
   });
 
   it('carries the same runs as stacked rows for phone width, a failed one with its reason', () => {
@@ -364,6 +371,7 @@ describe('#40905 fetchAgentRuns — what each answer reads as', () => {
     expect(asked).toEqual([
       {},
       { trigger: 'background' },
+      { trigger: 'batch' },
       { trigger: 'test_panel' },
       { writeBack: 'written' },
       { status: 'skipped' },
@@ -428,6 +436,34 @@ describe('[#41708] every skip reason the run contract names has a sentence', () 
       }
     });
   }
+});
+
+describe('[#44115] a run skipped at the agent’s own monthly credit limit says so', () => {
+  it.each([
+    ['en', 'this agent reached its monthly credit limit'],
+    ['zh', '这个 AI 员工已达本月积分上限'],
+  ])('in %s, from the route’s answer to the row', async (locale, sentence) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({
+        success: true,
+        data: {
+          runs: [
+            run('3101', {
+              trigger: 'record_update', status: 'skipped', skipReason: 'agent_credit_limit', writeBack: 'none', durationMs: undefined,
+            }),
+          ],
+        },
+      }), { status: 200 })),
+    );
+    const result = await fetchAgentRuns('ticket_summarizer');
+    expect(result.kind).toBe('ok');
+    if (result.kind !== 'ok') return;
+    render(<AgentRunsPanel state={ready(result.data.runs as AiAgentRun[])} variant="full" locale={locale} />);
+    expect(screen.getByTestId('agent-runs-reason').textContent).toContain(sentence);
+    // The organization's budget is another cause, with another remedy.
+    expect(skipReasonText('budget_exhausted', locale)).not.toBe(sentence);
+  });
 });
 
 describe('a skip word newer than the bundle reads as a skipped run with no reason', () => {

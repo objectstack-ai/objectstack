@@ -77,9 +77,10 @@
  * leaves the declared default — on — for that call and is logged, the posture
  * the sharing-rule service takes for the same ledger on its own position
  * recipients, so a queue's position and a rule's position never disagree on
- * an outage (#29604 keeps it; the contract leaves it to this service). The one
- * caller that asks otherwise is the position switch, whose whole work is the
- * ledger's answer: {@link FailedLedgerReadAnswer}.
+ * an outage (#29604 keeps it; the contract leaves it to this service). Two
+ * callers ask otherwise ({@link FailedLedgerReadAnswer}): the position switch,
+ * whose whole work is the ledger's answer, and a sharing-rule pass reading a
+ * second time to confirm the grants it wrote.
  *
  * ## Read to completion
  *
@@ -220,9 +221,9 @@ function queueReadRefusal(name: string, organizationId: string | null, err: unkn
 
 /**
  * What a call answers when the activation ledger cannot be read. `'on'`, the
- * default, leaves the declared default. `'refuse'` rejects the call: a position
- * switch withdraws what the ledger says is off, so "on" there would answer
- * that nothing is to withdraw. An option of this plugin's own services, not of
+ * default, leaves the declared default. `'refuse'` rejects the call, for a
+ * caller that withdraws what the ledger says is off (a position switch, a pass
+ * confirming its grants): "on" there would answer that nothing is to withdraw. An option of this plugin's own services, not of
  * the `IOwnershipQueueService` contract.
  */
 export type FailedLedgerReadAnswer = 'on' | 'refuse';
@@ -259,6 +260,8 @@ interface ExpansionPass {
   refuseLedger: boolean;
   positionActive: Map<string, boolean>;
   expansions: Map<string, Promise<string[]>>;
+  /** Business-unit holder checks already answered for one person in this pass, by specification. */
+  unitChecks: Map<string, Promise<boolean>>;
 }
 
 function newPass(
@@ -266,7 +269,7 @@ function newPass(
   onFailedRead: OwnershipQueueFailedReadAnswer = 'nobody',
   onFailedLedgerRead: FailedLedgerReadAnswer = 'on',
 ): ExpansionPass {
-  return { purpose, refuse: onFailedRead === 'refuse', refuseLedger: onFailedLedgerRead === 'refuse', positionActive: new Map(), expansions: new Map() };
+  return { purpose, refuse: onFailedRead === 'refuse', refuseLedger: onFailedLedgerRead === 'refuse', positionActive: new Map(), expansions: new Map(), unitChecks: new Map() };
 }
 
 export class OwnershipQueueService implements IOwnershipQueueService {
@@ -288,7 +291,7 @@ export class OwnershipQueueService implements IOwnershipQueueService {
     organizationId: string | null,
     options?: { callerPackageId?: OwnershipQueueCallerPackage },
   ): Promise<ResolvedQueue | null> {
-    return this.resolve(name, organizationId, false, options?.callerPackageId);
+    return this.resolve(name, organizationId, newPass(), options?.callerPackageId);
   }
 
   /**
@@ -301,7 +304,7 @@ export class OwnershipQueueService implements IOwnershipQueueService {
   private async resolve(
     name: string,
     organizationId: string | null,
-    refuse: boolean,
+    { refuse, refuseLedger }: Pick<ExpansionPass, 'refuse' | 'refuseLedger'>,
     callerPackageId?: OwnershipQueueCallerPackage,
   ): Promise<ResolvedQueue | null> {
     const engine = this.engine();
@@ -316,7 +319,7 @@ export class OwnershipQueueService implements IOwnershipQueueService {
       if (refuse) throw new PackageScopedNameRefusedError(answer.refusal);
       return null;
     }
-    const declared = answer.status === 'resolved' ? await this.switchedOnDeclared(answer.item) : null;
+    const declared = answer.status === 'resolved' ? await this.switchedOnDeclared(answer.item, refuseLedger) : null;
     if (declared) {
       const authoredMembers = await this.authoredMemberSpecs(engine, [name], organizationId, refuse);
       return {
@@ -357,7 +360,7 @@ export class OwnershipQueueService implements IOwnershipQueueService {
   ): Promise<string[]> {
     const pass = newPass(options?.purpose, options?.onFailedRead, options?.onFailedLedgerRead);
     try {
-      const queue = await this.resolve(name, organizationId, pass.refuse, options?.callerPackageId);
+      const queue = await this.resolve(name, organizationId, pass, options?.callerPackageId);
       if (!queue) return [];
       return await this.expandSpecs(queue.members, organizationId, pass);
     } catch (err) {
@@ -372,12 +375,16 @@ export class OwnershipQueueService implements IOwnershipQueueService {
     userId: string,
     name: string,
     organizationId: string | null,
-    options?: { onFailedRead?: OwnershipQueueFailedReadAnswer; callerPackageId?: OwnershipQueueCallerPackage },
+    options?: {
+      onFailedRead?: OwnershipQueueFailedReadAnswer;
+      onFailedLedgerRead?: FailedLedgerReadAnswer;
+      callerPackageId?: OwnershipQueueCallerPackage;
+    },
   ): Promise<boolean> {
     if (!userId) return false;
-    const pass = newPass('access', options?.onFailedRead);
+    const pass = newPass('access', options?.onFailedRead, options?.onFailedLedgerRead);
     try {
-      const queue = await this.resolve(name, organizationId, pass.refuse, options?.callerPackageId);
+      const queue = await this.resolve(name, organizationId, pass, options?.callerPackageId);
       if (!queue) return false;
       return await this.specsReachUser(queue.members, userId, organizationId, pass);
     } catch (err) {
@@ -581,8 +588,8 @@ export class OwnershipQueueService implements IOwnershipQueueService {
   }
 
   /** `item`, unless the activation ledger switches its name off. */
-  private async switchedOnDeclared(item: DeclaredQueueItem): Promise<DeclaredQueueItem | null> {
-    const off = await this.switchedOff(QUEUE_ACTIVATION_TYPE, [item.name]);
+  private async switchedOnDeclared(item: DeclaredQueueItem, refuseLedger: boolean): Promise<DeclaredQueueItem | null> {
+    const off = await this.switchedOff(QUEUE_ACTIVATION_TYPE, [item.name], refuseLedger);
     return off.has(item.name) ? null : item;
   }
 
@@ -704,8 +711,8 @@ export class OwnershipQueueService implements IOwnershipQueueService {
 
   /**
    * Does any specification reach `userId`? The user-scoped twin of
-   * {@link expandSpecs}: a position or a team is answered by an indexed
-   * holder check rather than a full expansion, the reason
+   * {@link expandSpecs}: a position, a team or a business unit is answered by
+   * an indexed holder check rather than a full expansion, the reason
    * `PositionGraphService.holdsPosition` exists.
    *
    * [#29604] Under `onFailedRead: 'refuse'` a specification whose read fails
@@ -755,15 +762,29 @@ export class OwnershipQueueService implements IOwnershipQueueService {
         const positions = new PositionGraphService({ engine, organizationId });
         return this.holderCheck(spec, pass, () => positions.holdsPosition(userId, spec.value, organizationId ?? undefined));
       }
+      case 'business_unit':
+      case 'unit_and_subordinates': {
+        // Answered once per pass: many queues may name one unit.
+        const key = `${spec.type}::${spec.value}::${userId}`;
+        let pending = pass.unitChecks.get(key);
+        if (!pending) {
+          const units = new BusinessUnitGraphService({ engine, organizationId });
+          const width = spec.type === 'business_unit' ? 'unit' : 'subtree';
+          pending = this.holderCheck(spec, pass, () => units.reachesUser(spec.value, userId, width));
+          pass.unitChecks.set(key, pending);
+        }
+        return pending;
+      }
       default:
         return (await this.expandSpec(spec, organizationId, pass)).includes(userId);
     }
   }
 
   /**
-   * [#29503] A team or position holder check, answered in the posture the
+   * [#29503] A team, position or business-unit holder check, answered in the posture the
    * call asked for (module header). The checks themselves (`teamHasMember`,
-   * `PositionGraphService.holdsPosition`) refuse a failed read instead of
+   * `PositionGraphService.holdsPosition`, `BusinessUnitGraphService.reachesUser`)
+   * refuse a failed read instead of
    * answering `false`. Under `onFailedRead: 'nobody'` that specification
    * contributes nobody, logged once — the same answer {@link expandSpec} gives
    * the expansion, so the two twins cannot disagree. Under `'refuse'` (#29604)

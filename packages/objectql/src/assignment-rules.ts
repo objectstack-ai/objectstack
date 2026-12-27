@@ -163,8 +163,10 @@ interface ActiveRule {
   packageId: string | null;
 }
 
-/** One evaluation's memo: least-loaded counts and user-target standings, never older than the insert that asked. */
+/** One evaluation's zone and its memo: least-loaded counts and user-target standings, never older than the insert that asked. */
 interface EvaluationPass {
+  /** The zone a `criteria` reads `today()` in. See {@link AssignmentRuleEvaluator.apply}. */
+  timezone: string | undefined;
   loads: Map<string, Map<string, number>>;
   standings: Map<string, Promise<OrganizationMemberStanding>>;
 }
@@ -355,8 +357,13 @@ export class AssignmentRuleEvaluator {
   /**
    * Evaluate `object`'s rules over `candidates`, writing `owner_id` / `queue`
    * onto each row in place. Never throws.
+   *
+   * [ADR-0053 item 6] `timezone` is the insert's `ExecutionContext.timezone`,
+   * the zone its formula fields, defaults and validation rules name `today()`
+   * in, so a `criteria` names the same day. Required, so a caller says
+   * `undefined` (the UTC day) rather than leave it out.
    */
-  async apply(object: string, candidates: readonly AssignmentCandidate[]): Promise<void> {
+  async apply(object: string, candidates: readonly AssignmentCandidate[], timezone: string | undefined): Promise<void> {
     const pending = candidates.filter((c) => present(c.row[OWNER_FIELD]) === null && present(c.row[QUEUE_FIELD]) === null);
     if (pending.length === 0) return;
     const declared = this.rulesFor(object);
@@ -386,7 +393,7 @@ export class AssignmentRuleEvaluator {
 
     // Batch-local least-loaded adjustments, keyed per rule, entry and
     // organization, and user-target standings, keyed per user and organization.
-    const pass: EvaluationPass = { loads: new Map(), standings: new Map() };
+    const pass: EvaluationPass = { timezone, loads: new Map(), standings: new Map() };
     for (const candidate of pending) {
       const own = candidate.organizationId ? authored.get(candidate.organizationId) : undefined;
       // The organization's rules go first; when they could not be read the row
@@ -474,7 +481,7 @@ export class AssignmentRuleEvaluator {
     const ctx = { isSystem: true, tenantId: organizationId, positions: [], permissions: [] };
     for (const rule of rules) {
       for (const entry of rule.entries) {
-        if (!this.matches(rule, entry, row)) continue;
+        if (!this.matches(rule, entry, row, pass.timezone)) continue;
         await this.route(object, rule, entry, row, organizationId, ctx, pass);
         return; // the first matching entry of the first matching rule decides
       }
@@ -482,9 +489,9 @@ export class AssignmentRuleEvaluator {
   }
 
   /** The entry's `criteria`, interpreted against the row in flight (it is not stored yet). Absent = every row. */
-  private matches(rule: ActiveRule, entry: RuleEntry, row: Record<string, unknown>): boolean {
+  private matches(rule: ActiveRule, entry: RuleEntry, row: Record<string, unknown>, timezone: string | undefined): boolean {
     if (!entry.criteria) return true;
-    const r = ExpressionEngine.evaluate<boolean>(entry.criteria as any, { record: row } as any);
+    const r = ExpressionEngine.evaluate<boolean>(entry.criteria as any, { record: row, timezone } as any);
     if (r.ok) return r.value === true;
     this.warnOnce(`criteria::${rule.name}::${entry.name}`, `[assignment] the criteria of rule '${rule.name}' entry '${entry.name}' could not be evaluated — the entry does not match until it can`, {
       rule: rule.name, entry: entry.name, error: (r as any).error?.message,

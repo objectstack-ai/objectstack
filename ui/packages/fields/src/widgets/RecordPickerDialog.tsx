@@ -42,7 +42,7 @@ import type { DataSource, LookupColumnDef } from '@object-ui/types';
 // — shared with plugin-list's `buildEffectiveFilter` and plugin-view's
 // ObjectView, so a spec `ViewFilterRule[]` lowers in exactly one place.
 import { buildExpandFields, getDisplayTimeZone, mergeFilterNodes, subscribeDisplayTimeZone, toFilterNodeSafely, toPredicateRecord, withoutDeniedFields, type FilterNodeResult } from '@object-ui/core';
-import { useSafeFieldLabel, useDisplayLocale } from '@object-ui/i18n';
+import { useSafeFieldLabel, useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { RelatedRecordActionsProvider, useRelatedRecordActions } from '@object-ui/react';
 import { useFieldTranslation } from './useFieldTranslation.js';
@@ -57,7 +57,7 @@ import { isImeKey } from './imeKey.js';
 // cannot render two different ways (objectui#5492).
 import {
   normalizeColumn,
-  fieldToLabel,
+  lookupColumnHeading,
   resolveSchemaOptions,
   buildLookupColumnDescriptors,
   renderLookupColumnValue,
@@ -604,7 +604,7 @@ function WithoutRecordLinks({ children }: { children: React.ReactNode }): React.
 export function RecordPickerDialog({
   open,
   onOpenChange,
-  title = 'Select Record',
+  title: titleProp,
   multiple = false,
   dataSource,
   objectName,
@@ -629,7 +629,9 @@ export function RecordPickerDialog({
   // that column; `declaredDisplayField` is what the title resolver ranks.
   const displayField = declaredDisplayField ?? 'name';
   const { t } = useFieldTranslation();
-  const { translateOptions } = useSafeFieldLabel();
+  const title = titleProp ?? t('lookup.selectRecord');
+  const { translateOptions, fieldLabel } = useSafeFieldLabel();
+  const { language } = useObjectTranslation();
   // The one date/number locale resolver: tenant regional default → active UI
   // language → 'en' (objectui#4272). Read unconditionally at component level.
   const displayLocale = useDisplayLocale();
@@ -663,14 +665,20 @@ export function RecordPickerDialog({
   // Page jump input state
   const [pageJumpValue, setPageJumpValue] = useState('');
 
-  // Resolved columns
-  const resolvedColumns = useMemo<LookupColumnDef[]>(() => {
-    if (columnsProp && columnsProp.length > 0) {
-      return columnsProp.map(normalizeColumn);
-    }
-    // Auto-infer: just use displayField
-    return [{ field: displayField, label: fieldToLabel(displayField) }];
-  }, [columnsProp, displayField]);
+  // The one name of a column, for the table's head and the filter over it.
+  const withHeading = useCallback(
+    <C extends { field: string; label?: string }>(col: C): C => ({
+      ...col,
+      label: lookupColumnHeading(col, fieldsMeta?.[col.field], { objectName, fieldLabel, language }),
+    }),
+    [fieldsMeta, objectName, fieldLabel, language],
+  );
+
+  // Resolved columns; a picker that declares none shows its display field.
+  const resolvedColumns = useMemo<LookupColumnDef[]>(
+    () => (columnsProp && columnsProp.length > 0 ? columnsProp.map(normalizeColumn) : [{ field: displayField }]).map(withHeading),
+    [columnsProp, displayField, withHeading],
+  );
 
   // Field descriptors handed to the type-aware cell renderers — built by the
   // SHARED helper, the same call the inline dropdown makes, so both surfaces
@@ -742,8 +750,8 @@ export function RecordPickerDialog({
     const kept = resolvedColumns.filter(
       (c) => c.field === idField || perms.checkField(objectName, c.field, 'read'),
     );
-    return kept.length > 0 ? kept : [{ field: idField, label: fieldToLabel(idField) }];
-  }, [resolvedColumns, perms, objectName, idField]);
+    return kept.length > 0 ? kept : [withHeading({ field: idField })];
+  }, [resolvedColumns, perms, objectName, idField, withHeading]);
 
   // The filter columns as the filter bar consumes them. A picker that declares
   // `filterColumns` gets those; otherwise they come from `lookupFilters`
@@ -770,13 +778,13 @@ export function RecordPickerDialog({
         if (col.options && col.options.length > 0) return col;
         const options = schemaOptions(col.field);
         return options ? { ...col, options } : col;
-      });
+      }).map(withHeading);
     }
     if (lookupFilters && lookupFilters.length > 0) {
-      return filterColumnsFromLimit(lookupFilters, fieldsMeta, schemaOptions);
+      return filterColumnsFromLimit(lookupFilters, fieldsMeta, schemaOptions).map(withHeading);
     }
     return undefined;
-  }, [filterColumns, lookupFilters, fieldsMeta, objectName, translateOptions]);
+  }, [filterColumns, lookupFilters, fieldsMeta, objectName, translateOptions, withHeading]);
 
   // A value belongs to the control it was entered in. The metadata can arrive
   // after someone typed, and change the control: a number is no date, so the
@@ -1115,11 +1123,11 @@ export function RecordPickerDialog({
   // Render sort indicator for a column
   const renderSortIcon = useCallback((field: string) => {
     if (sortField !== field) {
-      return <ArrowUpDown className="ml-1 size-3 opacity-40" />;
+      return <ArrowUpDown className="ms-1 size-3 opacity-40" />;
     }
     return sortDirection === 'asc'
-      ? <ArrowUp className="ml-1 size-3" />
-      : <ArrowDown className="ml-1 size-3" />;
+      ? <ArrowUp className="ms-1 size-3" />
+      : <ArrowDown className="ms-1 size-3" />;
   }, [sortField, sortDirection]);
 
   // Column resize: mouse-down on drag handle
@@ -1128,10 +1136,12 @@ export function RecordPickerDialog({
       e.preventDefault();
       e.stopPropagation();
       resizeRef.current = { field, startX: e.clientX, startWidth: currentWidth };
+      // The edge is at the column's end: left of it in a right-to-left page.
+      const outward = e.currentTarget.closest('[dir]')?.getAttribute('dir') === 'rtl' ? -1 : 1;
 
       const handleMouseMove = (moveEvt: MouseEvent) => {
         if (!resizeRef.current) return;
-        const delta = moveEvt.clientX - resizeRef.current.startX;
+        const delta = outward * (moveEvt.clientX - resizeRef.current.startX);
         const newWidth = Math.max(MIN_COL_WIDTH, resizeRef.current.startWidth + delta);
         setColumnWidths(prev => ({ ...prev, [resizeRef.current!.field]: newWidth }));
       };
@@ -1173,7 +1183,7 @@ export function RecordPickerDialog({
   const renderFilterInput = useCallback(
     (col: RecordPickerFilterColumn) => {
       const val = filterValues[col.field];
-      const label = col.label || fieldToLabel(col.field);
+      const label = col.label ?? col.field;
 
       switch (col.type) {
         case 'select':
@@ -1313,18 +1323,18 @@ export function RecordPickerDialog({
           <div className="relative">
             <Search
               aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground"
+              className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground"
             />
             <Input
               placeholder={t('table.search')}
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
-              className={cn('pl-9 pr-9', PHONE_TOUCH_HEIGHT)}
+              className={cn('ps-9 pe-9', PHONE_TOUCH_HEIGHT)}
               data-testid="record-picker-search"
             />
             {loading && (
               <Loader2
-                className="absolute right-3 top-1/2 -translate-y-1/2 size-4 animate-spin text-muted-foreground"
+                className="absolute end-3 top-1/2 -translate-y-1/2 size-4 animate-spin text-muted-foreground"
                 data-testid="record-picker-loading-indicator"
               />
             )}
@@ -1413,7 +1423,7 @@ export function RecordPickerDialog({
           <button
             type="button"
             className={cn(
-              'flex w-full items-center gap-2 rounded-md border border-dashed px-3 py-2 text-left text-sm text-primary hover:bg-muted/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'flex w-full items-center gap-2 rounded-md border border-dashed px-3 py-2 text-start text-sm text-primary hover:bg-muted/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               PHONE_TOUCH_HEIGHT,
             )}
             onClick={createRow.onSelect}
@@ -1544,15 +1554,16 @@ export function RecordPickerDialog({
                               onClick={() => handleSort(col.field)}
                               aria-sort={sortField === col.field ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
                             >
-                              <span className="inline-flex items-center">
-                                {col.label || fieldToLabel(col.field)}
+                              {/* `break-keep`: a Chinese or Japanese heading wraps between words, not inside one. */}
+                              <span className="inline-flex items-center break-keep">
+                                {col.label}
                                 {renderSortIcon(col.field)}
                               </span>
                               {/* Column resize handle */}
                               <span
                                 role="separator"
                                 aria-orientation="vertical"
-                                className="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize opacity-0 group-hover:opacity-100 bg-border hover:bg-primary/50 transition-opacity"
+                                className="absolute end-0 top-0 bottom-0 w-1 cursor-col-resize opacity-0 group-hover:opacity-100 bg-border hover:bg-primary/50 transition-opacity"
                                 onMouseDown={e => {
                                   const th = e.currentTarget.parentElement;
                                   const rect = th?.getBoundingClientRect();
@@ -1656,7 +1667,7 @@ export function RecordPickerDialog({
                       type="button"
                       aria-label={t('lookup.prevPage')}
                     >
-                      <ChevronLeft className="size-4" />
+                      <ChevronLeft className="size-4 rtl:rotate-180" />
                     </Button>
                     <Input
                       className="h-7 w-12 text-center text-xs px-1"
@@ -1676,17 +1687,17 @@ export function RecordPickerDialog({
                       type="button"
                       aria-label={t('lookup.nextPage')}
                     >
-                      <ChevronRight className="size-4" />
+                      <ChevronRight className="size-4 rtl:rotate-180" />
                     </Button>
                   </div>
                 )}
               </div>
             )}
 
-            {/* Multi-select confirmation, right-aligned on the same bar.
+            {/* Multi-select confirmation, at the end of the same bar.
                 Confirm is disabled while nothing is pending (objectui#11903). */}
             {multiple && (
-              <div className="flex items-center gap-2 sm:ml-auto">
+              <div className="flex items-center gap-2 sm:ms-auto">
                 <span className="text-sm text-muted-foreground" data-testid="record-picker-selected-count">
                   {t('table.selected', { count: pendingSelection.size })}
                 </span>

@@ -74,7 +74,8 @@
  * key selects it. Today the one companion is the ban dialog's account of the
  * user's open work and its optional hand-over (`UserAssignedWorkPanel`). The
  * companion never gates Confirm: Confirm runs the action whatever the panel
- * is doing.
+ * is doing. On an AI service account's row (`agentRow`) the dialog's
+ * description is the account's too, in place of the action's own.
  *
  * ## A declared server read before submit (objectstack#31808)
  *
@@ -99,9 +100,20 @@
  *   submitted verbatim. A refused or failed read leaves it empty, so its
  *   `required` mark is what holds Confirm. The preflight is UX, not
  *   authorization: the action's endpoint still judges what it receives.
+ * - An OPTIONAL seeded param is drawn only while it has a value: an answer
+ *   that seeds nothing asks nothing of the user, and an empty read-only row
+ *   reads as something missing (objectstack#44049). What is submitted does
+ *   not change.
+ * - A param's `visible` reads the answer as `preflight`: what `path` selected,
+ *   null until the current URL answers and when the read fails. A param a hole
+ *   of the URL reads is judged without it, so the answer can never clear the
+ *   URL it answers (objectstack#44049).
+ * - A refused read draws the refusal's producer-marked `userMessage` when the
+ *   answer carries one, in place of the panel's own sentence and the
+ *   technical reason (objectstack#44049).
  */
 
-import { Suspense, useState, useEffect, useMemo, useContext, useRef } from 'react';
+import { Suspense, useState, useEffect, useId, useMemo, useContext, useRef } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -120,7 +132,8 @@ import {
 import { ChevronDown, Loader2, Lock } from 'lucide-react';
 import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import { RefusalMessage } from '../components/RefusalMessage.js';
-import { halfPlacementParam, useDelegablePlacement } from './actionParamPlacement.js';
+import { actionRefusalText } from './actionRefusalText.js';
+import { missingPlacementUnitParam, useDelegablePlacement } from './actionParamPlacement.js';
 import type { ActionDialogNotices, ActionParamDef, ActionResult, ParamCollectionHandler } from '@object-ui/core';
 import {
   evalRowPredicate,
@@ -135,6 +148,7 @@ import {
   // See `paramNeedsDependentValues` below; ⛔ never copied into a local literal
   // and never merged into the set above.
   EXPANDABLE_FIELD_TYPES,
+  withObjectUnitCode,
 } from '@object-ui/core';
 import {
   usePredicateScope,
@@ -144,9 +158,19 @@ import {
   readElementApi,
   selectElementApiPath,
   SchemaRendererContext,
+  declaredUserMessage,
   type ApiFetch,
 } from '@object-ui/react';
-import { getLazyFieldWidget, fileIdOf, buildValidationRules, resolveParamWidgetType } from '@object-ui/fields';
+import {
+  getCellRenderer,
+  getLazyFieldWidget,
+  fileIdOf,
+  buildValidationRules,
+  isMaskedFieldType,
+  resolveCellRendererType,
+  resolveParamWidgetType,
+} from '@object-ui/fields';
+import type { FieldMetadata } from '@object-ui/types';
 import { normalizeUrlFieldValue } from '@objectstack/spec/browser-safe';
 import { useInitialFieldFocus } from '@object-ui/plugin-form/core';
 import { paramToField, paramDegradesWithoutTarget } from '../utils/paramToField.js';
@@ -227,24 +251,9 @@ export interface ParamDialogState {
 }
 
 /**
- * The refusal a failed run reports, as text. `error` is declared a string,
- * but a handler bug can leak the server's `{ code, message }` object through
- * it; the runner's toast reads its `message` for the same reason, and an
- * object handed to React as a child would crash the page. `null` = the run
- * said nothing (a handler that opened its own dialog for the refusal).
- */
-function refusalText(result: ActionResult): string | null {
-  const raw: unknown = result.error;
-  if (typeof raw === 'string') return raw || null;
-  const nested = (raw as { message?: unknown } | null | undefined)?.message;
-  return typeof nested === 'string' && nested ? nested : null;
-}
-
-/**
  * Whether the refusal `text` the dialog shows is the run's producer-marked
  * `userMessage` itself (objectstack#40210): written for the person, so
- * `RefusalMessage` shows it whole. An authored `errorMessage` or the
- * platform's diagnostic is not, whatever the run also carried.
+ * `RefusalMessage` shows it whole. The run's own `error` text is not.
  */
 export function isMarkedRefusal(result: ActionResult, text: string | null): boolean {
   const marked = typeof result.userMessage === 'string' ? result.userMessage.trim() : '';
@@ -467,6 +476,35 @@ export function paramFormatErrorKey(param: ActionParamDef, value: unknown): stri
   return pattern.value.test(value) ? null : (pattern.messageKey ?? 'validation.pattern');
 }
 
+/**
+ * The i18n key of the borrowed field's limit a given value breaks, or `null`.
+ * The rules are the ones the object form checks the same field with
+ * (`buildValidationRules`): `min`, `max`, `minLength` and `maxLength`. A value
+ * outside them is marked before it is sent. As with the format, an empty or carried-over value is not judged.
+ */
+function paramLimitErrorKey(param: ActionParamDef, value: unknown): string | null {
+  if (param.carryOver || isMissingValue(value)) return null;
+  const { min, max, minLength, maxLength } = param;
+  const rules = buildValidationRules({ min, max, minLength, maxLength });
+  if (!rules) return null;
+  if (typeof value === 'number') {
+    if (rules.min && value < rules.min.value) return rules.min.messageKey;
+    if (rules.max && value > rules.max.value) return rules.max.messageKey;
+  }
+  if (typeof value === 'string') {
+    if (rules.minLength && value.length < rules.minLength.value) return rules.minLength.messageKey;
+    if (rules.maxLength && value.length > rules.maxLength.value) return rules.maxLength.messageKey;
+  }
+  return null;
+}
+
+/** The numbers a limit's message names: a length rule counts characters. */
+function paramLimitNumbers(param: ActionParamDef, key: string): { min?: number; max?: number } {
+  return key === 'validation.minLength' || key === 'validation.maxLength'
+    ? { min: param.minLength, max: param.maxLength }
+    : { min: param.min, max: param.max };
+}
+
 /** Whether a param value counts as not given — the required check's rule. */
 function isMissingValue(value: unknown): boolean {
   if (value === undefined || value === null) return true;
@@ -496,7 +534,7 @@ type PreflightView =
   | { status: 'waiting'; params: string[] }
   | { status: 'unbound'; detail: string }
   | { status: 'loading' }
-  | { status: 'failed'; detail: string }
+  | { status: 'failed'; detail: string; userMessage?: string }
   | { status: 'ready'; data: unknown };
 
 /** The sentence each problem draws, spelled out so a key census can see it. */
@@ -509,11 +547,12 @@ const PREFLIGHT_PROBLEM_KEYS = {
 /** The answer to one read, with the URL it answers. */
 type PreflightAnswer =
   | { url: string; ok: true; data: unknown; seeded: Record<string, unknown> }
-  | { url: string; ok: false; error: string };
+  | { url: string; ok: false; error: string; userMessage?: string };
 
 /**
  * The declared preflight's panel (objectstack#31808): a heading, then what the
- * read stands at. A ready answer draws each declared field through the result
+ * read stands at. A failed read whose answer carries a sentence written for
+ * the person shows that sentence alone. A ready answer draws each declared field through the result
  * dialog's own format renderer (`ResultField`), or the whole selected answer
  * as JSON when the block declares no `fields`, as the result dialog does.
  */
@@ -536,7 +575,7 @@ function PreflightPanel({ preflight, view }: { preflight: DeclaredPreflight | un
   return (
     <section
       className={cn(
-        'grid gap-2 rounded-md border p-3',
+        'grid grid-cols-1 gap-2 rounded-md border p-3',
         problem ? 'border-destructive/50 bg-destructive/10' : 'bg-muted/40',
       )}
       data-testid="action-preflight-panel"
@@ -555,8 +594,11 @@ function PreflightPanel({ preflight, view }: { preflight: DeclaredPreflight | un
           {t('actionDialog.preflight.waiting', { fields: view.params.join(', ') })}
         </p>
       )}
-      {problem && (
-        <div role="alert" className="grid gap-1 text-xs text-destructive">
+      {view.status === 'failed' && view.userMessage && (
+        <p role="alert" className="whitespace-pre-line text-sm text-destructive">{view.userMessage}</p>
+      )}
+      {problem && !(view.status === 'failed' && view.userMessage) && (
+        <div role="alert" className="grid grid-cols-1 gap-1 text-xs text-destructive">
           <p>{t(PREFLIGHT_PROBLEM_KEYS[view.status])}</p>
           {/* The technical reason is its own node, verbatim in every locale:
               it names a URL, a path or the spec's refusal. */}
@@ -574,86 +616,159 @@ function WidgetFallback() {
   return <div className="h-9 w-full animate-pulse rounded-md bg-muted" aria-hidden="true" />;
 }
 
+/** The longest text a locked row shows whole; a longer one is folded. */
+const LOCKED_ROW_TEXT_MAX = 120;
+
 /**
- * The text an expanded carry-over summary shows. DISPLAY ONLY: what is
- * submitted is the dialog's `values` entry, which nothing here writes to.
- *
- * A string is shown exactly as it will be sent — no re-indentation of a JSON
- * column — so what the user reads is what the action submits. Anything else is
- * printed as JSON for reading. `null` = there is no value to show.
+ * The types whose own read face draws an object or a list value short: a file's
+ * name, an address, the picked options. Any other object value is JSON.
  */
-function carryOverDisplayText(value: unknown): string | null {
-  if (value === undefined || value === null || value === '') return null;
-  if (typeof value === 'string') return value;
+const LOCKED_ROW_OBJECT_TYPES: ReadonlySet<string> = new Set([
+  'file', 'image', 'avatar', 'video', 'audio', 'signature', 'location', 'geolocation', 'address',
+  'select', 'multiselect', 'radio', 'checkboxes', 'tags',
+]);
+
+/** Whether a string holds a JSON object or array, as a JSON column stores one. */
+function isJsonContainerText(text: string): boolean {
+  if (!/^\s*[[{]/.test(text)) return false;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The text of a locked value that is folded away, or `null` for a value its row
+ * shows itself. JSON and long text are folded: the permission-set Clone
+ * action's row-level security facet is a JSON array of many policy objects. A
+ * masked type is never folded, so its value is never printed.
+ *
+ * A string is given exactly as it will be sent, with no re-indentation of a
+ * JSON column, so what the user reads is what the action submits.
+ */
+function foldedText(type: string, value: unknown): string | null {
+  if (EXPANDABLE_FIELD_TYPES.has(type) || isMaskedFieldType(type)) return null;
+  if (typeof value === 'string') {
+    if (LOCKED_ROW_OBJECT_TYPES.has(type)) return null;
+    const long = value.length > LOCKED_ROW_TEXT_MAX || value.trim().includes('\n');
+    return long || isJsonContainerText(value) ? value : null;
+  }
+  if (typeof value !== 'object' || value === null || LOCKED_ROW_OBJECT_TYPES.has(type)) return null;
   return JSON.stringify(value, null, 2) ?? String(value);
 }
 
 /**
- * A param that declares `carryOver` (`@objectstack/spec`'s `ActionParamSchema`,
- * the 2026-08-25 ruling whose spec half is objectstack `0e4e51b0a`, objectui#6246): a
- * collapsed READ-ONLY summary.
+ * A param the user reads and cannot change: a declared `carryOver`
+ * (`@objectstack/spec`'s `ActionParamSchema`, objectui#6246), or one the
+ * preflight answer fills. It reads as a read-only field of the Console does:
+ * the label, the value, a lock.
  *
- * ⛔ No field widget is built for it at all — not a disabled one, not a
- * read-only one. The ruling's point is that the renderer leaves NO editing
- * affordance, and a disabled input is still an input some host, extension or
- * devtools session can re-enable. The value lives only in the dialog's
- * `values`, seeded from the row, and is submitted from there verbatim.
+ * ⛔ No editing affordance is built for it, not even a disabled one: a disabled
+ * input is still an input some host, extension or devtools session can
+ * re-enable. The value lives only in the dialog's `values` and is submitted
+ * from there verbatim; nothing here writes to it.
  *
- * Collapsed by default because the values this serves are large: the
- * permission-set Clone action's row-level security facet is a JSON array of
- * many policy objects. The trigger toggles the disclosure and nothing else.
+ * A reference is drawn by its field widget's `readonly` face, which is text
+ * alone: the record's name, "loading" while it is read, and for a record this
+ * person may not read, or whose read failed, a sentence that never carries the
+ * id. The list cell prints the id in the last case. Every other value is drawn
+ * by its type's cell.
  */
-function CarryOverParam({
-  name,
-  label,
-  required,
-  helpText,
+function LockedParam({
+  param,
   value,
+  record,
+  params,
   hint,
   error,
 }: {
-  name: string;
-  label: string;
-  required?: boolean;
-  helpText?: string;
+  param: ActionParamDef;
   value: unknown;
-  hint: string;
+  /** The dialog's values, which an amount reads its currency off and a quantity its unit. */
+  record: Record<string, any>;
+  /** The dialog's params: a quantity among them makes the param it points at a unit code. */
+  params: ActionParamDef[];
+  /** A sentence beside the lock. Absent, the lock says "Read-only" to assistive technology. */
+  hint?: string;
   error?: string;
 }) {
-  const text = carryOverDisplayText(value);
+  const { t } = useObjectTranslation();
+  const labelId = useId();
+  const field = withObjectUnitCode(paramToField(param), param.name, params);
+  const folded = foldedText(field.type, value);
+  const label = (
+    <>
+      {param.label}
+      {param.required && <span className="text-destructive ms-1" aria-hidden="true">*</span>}
+    </>
+  );
+  const lock = (
+    <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground">
+      <Lock className="size-3" aria-hidden="true" />
+      {hint ?? <span className="sr-only">{t('actionDialog.carryOverHint')}</span>}
+    </span>
+  );
+  const Reference = EXPANDABLE_FIELD_TYPES.has(field.type) ? getLazyFieldWidget(field.type) : undefined;
+  // Both are registry lookups that answer one cached component per type; neither
+  // creates one during render, which the rule cannot see through the call.
+  const Cell = getCellRenderer(resolveCellRendererType(field));
   return (
-    <div className="grid gap-2" data-testid={`param-carry-over-${name}`}>
-      <Collapsible className="rounded-md border bg-muted/40">
-        <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm font-medium">
-          <span>
-            {label}
-            {required && <span className="text-destructive ml-1" aria-hidden="true">*</span>}
-          </span>
-          <span className="flex items-center gap-1 text-xs font-normal text-muted-foreground">
-            <Lock className="size-3" aria-hidden="true" />
-            {hint}
-            <ChevronDown
-              className="size-4 transition-transform group-data-[state=open]:rotate-180"
-              aria-hidden="true"
-            />
-          </span>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all border-t px-3 py-2 font-mono text-xs">
-            {text ?? '—'}
-          </pre>
-        </CollapsibleContent>
-      </Collapsible>
+    <div className="grid grid-cols-1 gap-2" data-testid={`param-carry-over-${param.name}`}>
+      {folded === null ? (
+        <>
+          <span id={labelId} className="text-sm font-medium leading-none">{label}</span>
+          <div
+            role="group"
+            aria-labelledby={labelId}
+            className="flex min-h-9 items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm"
+          >
+            {/* A cell cuts its text to one line; this is the one place the value is read, so it wraps. */}
+            <div className="min-w-0 flex-1 [overflow-wrap:anywhere] [&_.truncate]:overflow-visible [&_.truncate]:whitespace-normal">
+              {Reference ? (
+                <Suspense fallback={<WidgetFallback />}>
+                  {/* eslint-disable-next-line react-hooks/static-components */}
+                  <Reference value={value ?? null} onChange={() => {}} field={field} readonly />
+                </Suspense>
+              ) : (
+                // eslint-disable-next-line react-hooks/static-components
+                <Cell value={value} field={field as FieldMetadata} dependentValues={record} absoluteDate />
+              )}
+            </div>
+            {lock}
+          </div>
+        </>
+      ) : (
+        <Collapsible className="rounded-md border bg-muted/40">
+          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-start text-sm font-medium">
+            <span className="min-w-0">{label}</span>
+            <span className="flex items-center gap-1">
+              {lock}
+              <ChevronDown
+                className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"
+                aria-hidden="true"
+              />
+            </span>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <pre dir="auto" className="max-h-48 overflow-auto whitespace-pre-wrap break-all border-t px-3 py-2 font-mono text-xs">
+              {folded}
+            </pre>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
       {error && <p className="text-xs text-destructive">{error}</p>}
-      {helpText && <p className="whitespace-pre-line text-xs text-muted-foreground">{helpText}</p>}
+      {param.helpText && <p className="whitespace-pre-line text-xs text-muted-foreground">{param.helpText}</p>}
     </div>
   );
 }
 
 /**
  * Which widgets in this dialog are handed the dialog's live record as
- * `dependentValues` — and the reason is not one rule but TWO, over overlapping
- * families, exactly as the object form already splits them
+ * `dependentValues`. A **currency** box reads a `record`-mode amount's code off
+ * it, for its symbol and decimals. For the rest the reason is not one rule but
+ * TWO, over overlapping families, exactly as the object form already splits them
  * (`form.tsx`'s `needsDataSourceWiring` line beside its
  * `CASCADE_OPTION_WIDGET_TYPES` line).
  *
@@ -688,7 +803,9 @@ function CarryOverParam({
  */
 function paramNeedsDependentValues(widgetType: string): boolean {
   return (
-    CASCADE_OPTION_WIDGET_TYPES.has(widgetType) || EXPANDABLE_FIELD_TYPES.has(widgetType)
+    CASCADE_OPTION_WIDGET_TYPES.has(widgetType)
+    || EXPANDABLE_FIELD_TYPES.has(widgetType)
+    || widgetType === 'currency'
   );
 }
 
@@ -729,6 +846,32 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   // which is shown whole (objectstack#40210).
   const [refusalMarked, setRefusalMarked] = useState(false);
 
+  // ── The declared preflight read (objectstack#31808; see the header) ──────
+  const preflightCompanion = state.companion?.kind === 'preflight' ? state.companion : undefined;
+  const hostChrome = state.companion?.kind === 'user-assigned-work'
+    ? state.companion
+    : preflightCompanion?.hostChrome;
+  const declaredPreflight = preflightCompanion?.judged.ok ? preflightCompanion.judged.preflight : undefined;
+  const seedNames = useMemo(
+    () => new Set((declaredPreflight?.seed ?? []).map((entry) => entry.param)),
+    [declaredPreflight],
+  );
+  const template = declaredPreflight?.read.url;
+  const holeParams = useMemo(() => preflightHoleParams(template), [template]);
+  const waitingOn = holeParams.filter((name) => isMissingValue(values[name]));
+  const interpolateRead = preflightCompanion?.interpolateRead;
+  const filledUrl = useMemo(() => {
+    if (!valuesSeeded || !template || waitingOn.length > 0 || !interpolateRead) return null;
+    return interpolateRead(template, values);
+    // `waitingOn` is derived from `values` and `holeParams`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [valuesSeeded, template, interpolateRead, values, holeParams]);
+  const readUrl = filledUrl !== null && isSameOriginApiTarget(filledUrl) ? filledUrl : null;
+  // The answer to the CURRENT URL, or none. Seeds come from it alone, so a
+  // change of URL clears them the moment it happens, and what is submitted is
+  // what the panel shows.
+  const currentAnswer = answer && answer.url === readUrl ? answer : null;
+
   // A param may carry a `visible` predicate (CEL) gating it on the same scope as
   // action visibility (features / user / app / data) — e.g. `create_user`'s
   // phoneNumber param is `features.phoneNumber == true`, so the form never offers
@@ -736,11 +879,21 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   // evaluated is shown AND reported once, naming this action and the param
   // (objectui#4640) — `state.title` is the action's own label, so the console
   // line points at the dialog the user is looking at.
+  //
+  // An action that declares a preflight binds its answer as `preflight` for the
+  // params' predicates: null until the current URL answers, and when it fails.
+  // A param a hole of that URL reads is judged WITHOUT it (objectstack#44049):
+  // hiding it would clear the URL and the answer with it, which would show it
+  // again and send the read again, without end. A predicate that asks anyway
+  // faults like any other unknown name: the param stays, and the console says so.
   const scope = usePredicateScope();
-  const visibleParams = useMemo(
-    () => filterVisibleParams(state.params, scope, state.title),
-    [state.params, scope, state.title],
-  );
+  const preflightData = currentAnswer?.ok ? currentAnswer.data : null;
+  const visibleParams = useMemo(() => {
+    if (!preflightCompanion) return filterVisibleParams(state.params, scope, state.title);
+    const answerScope = { ...scope, preflight: preflightData };
+    return state.params.filter((p) =>
+      filterVisibleParams([p], holeParams.includes(p.name) ? scope : answerScope, state.title).length > 0);
+  }, [state.params, scope, state.title, preflightCompanion, preflightData, holeParams]);
 
   /**
    * Params whose FIELD-BACKED declaration could not be resolved against object
@@ -840,16 +993,6 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     setValuesSeeded(state.open);
   }, [state.open, state.params, visibleParams]);
 
-  // ── The declared preflight read (objectstack#31808; see the header) ──────
-  const preflightCompanion = state.companion?.kind === 'preflight' ? state.companion : undefined;
-  const hostChrome = state.companion?.kind === 'user-assigned-work'
-    ? state.companion
-    : preflightCompanion?.hostChrome;
-  const declaredPreflight = preflightCompanion?.judged.ok ? preflightCompanion.judged.preflight : undefined;
-  const seedNames = useMemo(
-    () => new Set((declaredPreflight?.seed ?? []).map((entry) => entry.param)),
-    [declaredPreflight],
-  );
   // A seeded param is the answer's to fill: carried as a `carryOver` value is,
   // so it is submitted verbatim and never format-checked as typed input.
   // Placement params (unit + positions) narrowed to the caller's delegable
@@ -861,17 +1004,6 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       : placedParams.map((p) => (seedNames.has(p.name) ? { ...p, carryOver: true } : p))),
     [placedParams, seedNames],
   );
-  const template = declaredPreflight?.read.url;
-  const holeParams = useMemo(() => preflightHoleParams(template), [template]);
-  const waitingOn = holeParams.filter((name) => isMissingValue(values[name]));
-  const interpolateRead = preflightCompanion?.interpolateRead;
-  const filledUrl = useMemo(() => {
-    if (!valuesSeeded || !template || waitingOn.length > 0 || !interpolateRead) return null;
-    return interpolateRead(template, values);
-    // `waitingOn` is derived from `values` and `holeParams`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valuesSeeded, template, interpolateRead, values, holeParams]);
-  const readUrl = filledUrl !== null && isSameOriginApiTarget(filledUrl) ? filledUrl : null;
   const doFetch: ApiFetch = useContext(SchemaRendererContext)?.apiFetch ?? fetch;
 
   useEffect(() => {
@@ -907,7 +1039,13 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       },
       (error: unknown) => {
         if (currentReadUrl.current !== url) return;
-        setAnswer({ url, ok: false, error: error instanceof Error ? error.message : `GET ${url} failed.` });
+        const userMessage = declaredUserMessage(error);
+        setAnswer({
+          url,
+          ok: false,
+          error: error instanceof Error ? error.message : `GET ${url} failed.`,
+          ...(userMessage ? { userMessage } : {}),
+        });
       },
     );
     // Keyed on the URL (a string) and the declaration: `doFetch` is the
@@ -915,14 +1053,15 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readUrl, declaredPreflight]);
 
-  // The answer to the CURRENT URL, or none. Seeds come from it alone, so a
-  // change of URL clears them the moment it happens, and what is submitted is
-  // what the panel shows.
-  const currentAnswer = answer && answer.url === readUrl ? answer : null;
-  const formValues = useMemo(
-    () => (currentAnswer?.ok && seedNames.size > 0 ? { ...values, ...currentAnswer.seeded } : values),
-    [values, currentAnswer, seedNames],
-  );
+  // A param its `visible` hides is not submitted, so its seed is left out too.
+  const formValues = useMemo(() => {
+    if (!currentAnswer?.ok || seedNames.size === 0) return values;
+    const next = { ...values };
+    for (const { name } of visibleParams) {
+      if (seedNames.has(name)) next[name] = currentAnswer.seeded[name];
+    }
+    return next;
+  }, [values, currentAnswer, seedNames, visibleParams]);
 
   const preflightView: PreflightView | null = (() => {
     if (!preflightCompanion) return null;
@@ -945,7 +1084,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     if (!currentAnswer) return { status: 'loading' };
     return currentAnswer.ok
       ? { status: 'ready', data: currentAnswer.data }
-      : { status: 'failed', detail: currentAnswer.error };
+      : { status: 'failed', detail: currentAnswer.error, userMessage: currentAnswer.userMessage };
   })();
 
   const handleSubmit = async () => {
@@ -958,20 +1097,21 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     // legitimately collect, so the action is not launchable from here. Confirm
     // is disabled too; this guards keyboard submit (`6cc910b6d`).
     if (unresolvedKey) return;
-    // Validate required fields, then the format of what was typed, so a
-    // malformed value is marked on its field instead of refused by the server.
+    // Validate required fields, then the format and the limits of what was
+    // typed, so a value that breaks one is marked on its field.
     const newErrors: Record<string, string> = {};
     for (const param of dialogParams) {
       if (param.required && isMissingValue(formValues[param.name])) {
         newErrors[param.name] = 'actionDialog.requiredError';
         continue;
       }
-      const formatKey = paramFormatErrorKey(param, formValues[param.name]);
-      if (formatKey) newErrors[param.name] = formatKey;
+      const value = formValues[param.name];
+      const brokenRule = paramFormatErrorKey(param, value) ?? paramLimitErrorKey(param, value);
+      if (brokenRule) newErrors[param.name] = brokenRule;
     }
-    // A placement is a unit AND positions, or neither (`actionParamPlacement.ts`).
-    const halfPlacement = halfPlacementParam(visibleParams, formValues);
-    if (halfPlacement && !newErrors[halfPlacement]) newErrors[halfPlacement] = 'actionDialog.placementIncomplete';
+    // Positions are held in a unit; a unit alone is fine (`actionParamPlacement.ts`).
+    const missingUnit = missingPlacementUnitParam(visibleParams, formValues);
+    if (missingUnit && !newErrors[missingUnit]) newErrors[missingUnit] = 'actionDialog.placementIncomplete';
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       return;
@@ -994,7 +1134,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       if (!result.success) {
         const { marks, complete } = refusalParamMarks(result, dialogParams);
         setErrors(marks);
-        const text = complete ? null : refusalText(result);
+        const text = complete ? null : actionRefusalText(result);
         setRefusal(text);
         setRefusalLines(result.refusals);
         setRefusalMarked(isMarkedRefusal(result, text));
@@ -1032,8 +1172,10 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   // do not, so a dialog of carried-over values opens on itself.
   const initialFocus = useInitialFieldFocus();
   const returnFocus = useActionDialogReturnFocus(state.open);
-  const errorText = (name: string, label: string): string | undefined =>
-    errors[name] ? t(errors[name], { label, field: label }) : undefined;
+  const errorText = (param: ActionParamDef): string | undefined => {
+    const key = errors[param.name];
+    return key ? t(key, { label: param.label, field: param.label, ...paramLimitNumbers(param, key) }) : undefined;
+  };
 
   return (
     <Dialog open={state.open} onOpenChange={(open) => {
@@ -1041,10 +1183,15 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     }}>
       {/* Bounded (objectui#12080): a flex column at most 90vh tall, in which
           only the body below can give up height (`min-h-0`) and scroll, so the
-          header and the footer always stay on screen. */}
+          header and the footer always stay on screen.
+          `break-words`, inherited by everything here, breaks a word too long
+          for its line, such as an address in a help text (objectstack#43776).
+          It needs a column that a word cannot widen, hence `grid-cols-1` on
+          every grid of this dialog: a grid with no declared column is as wide
+          as its longest word. */}
       <DialogContent
         ref={returnFocus.contentRef}
-        className={cn('flex max-h-[90vh] flex-col', isLongList && `sm:max-w-3xl ${DIALOG_VIEWPORT_GUTTER}`)}
+        className={cn('flex max-h-[90vh] flex-col break-words', isLongList && `sm:max-w-3xl ${DIALOG_VIEWPORT_GUTTER}`)}
         onOpenAutoFocus={initialFocus.onOpenAutoFocus}
         onCloseAutoFocus={(event) => {
           initialFocus.onCloseAutoFocus(event);
@@ -1060,7 +1207,11 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
               warning ahead of the action's declared description here; collapsed
               to one run-on paragraph the warning stops reading as a warning. */}
           <DialogDescription className="whitespace-pre-line">
-            {state.description || t('actionDialog.description')}
+            {/* The ban action's own description names what a person loses, so on
+                an AI service account's row the host words it (objectstack#43870). */}
+            {hostChrome?.agentRow
+              ? t('console.banDialog.agentDescription')
+              : state.description || t('actionDialog.description')}
           </DialogDescription>
         </DialogHeader>
 
@@ -1068,7 +1219,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             the dialog's edges, so the scrollbar sits on the border and a
             control's focus ring is not clipped at the sides. */}
         <div
-          className={cn('-mx-6 grid min-h-0 flex-1 gap-4 overflow-y-auto px-6 py-4', isLongList && 'sm:grid-cols-2')}
+          className={cn('-mx-6 grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto px-6 py-4', isLongList && 'sm:grid-cols-2')}
           data-testid="action-param-body"
         >
           {/* The declared read first, then any host chrome (objectstack#31808). */}
@@ -1076,7 +1227,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
           {hostChrome && (
             // Keyed by the user: another user is another subject, never a
             // stale count carried over.
-            <UserAssignedWorkPanel key={hostChrome.userId} userId={hostChrome.userId} />
+            <UserAssignedWorkPanel key={hostChrome.userId} userId={hostChrome.userId} agentRow={hostChrome.agentRow} />
           )}
           {dialogParams.map((rawParam) => {
             const param = {
@@ -1092,12 +1243,12 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             // fell back to (`6cc910b6d`).
             if (rawParam.unresolvedField) {
               return (
-                <div key={param.name} className="grid gap-2">
+                <div key={param.name} className="grid grid-cols-1 gap-2">
                   <Label>{param.label}</Label>
                   <div
                     role="alert"
                     data-testid={`param-unresolved-${param.name}`}
-                    className="grid gap-1 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
+                    className="grid grid-cols-1 gap-1 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
                   >
                     <p>{t('actionDialog.unresolvedParam')}</p>
                     {/* The locator is its own node rather than an interpolation
@@ -1114,35 +1265,35 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             // shown read-only like a carry-over, under its own hint, its value
             // the current answer's seed (`formValues`) and nothing else.
             if (seedNames.has(rawParam.name)) {
+              // Optional and empty: nothing to show. A server refusal marked
+              // on it still draws it, so the mark has a place.
+              if (!param.required && isMissingValue(formValues[param.name]) && !errors[param.name]) return null;
               return (
-                <CarryOverParam
+                <LockedParam
                   key={param.name}
-                  name={param.name}
-                  label={param.label}
-                  required={param.required}
-                  helpText={param.helpText}
+                  param={param}
                   value={formValues[param.name]}
+                  record={formValues}
+                  params={dialogParams}
                   hint={t('actionDialog.preflight.seededHint')}
                   // A mark from a Confirm made before the answer came is
                   // stale once the answer fills the value.
-                  error={isMissingValue(formValues[param.name]) ? errorText(param.name, param.label) : undefined}
+                  error={isMissingValue(formValues[param.name]) ? errorText(param) : undefined}
                 />
               );
             }
             // A declared carry-over is shown, never collected (objectui#6246):
-            // it returns BEFORE `paramToField()`, so no widget exists for it and
-            // nothing but the row seed ever writes its `values` entry.
+            // it returns before any editing control is built, so nothing but the
+            // row seed ever writes its `values` entry.
             if (rawParam.carryOver) {
               return (
-                <CarryOverParam
+                <LockedParam
                   key={param.name}
-                  name={param.name}
-                  label={param.label}
-                  required={param.required}
-                  helpText={param.helpText}
+                  param={param}
                   value={values[param.name]}
-                  hint={t('actionDialog.carryOverHint')}
-                  error={errorText(param.name, param.label)}
+                  record={values}
+                  params={dialogParams}
+                  error={errorText(param)}
                 />
               );
             }
@@ -1242,7 +1393,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             // instead of above it; help text appears underneath).
             if (field.type === 'boolean') {
               return (
-                <div key={param.name} className="grid gap-1" data-field={param.name}>
+                <div key={param.name} className="grid grid-cols-1 gap-1" data-field={param.name}>
                   <div className="flex items-start gap-2">
                     <Suspense fallback={<div className="size-4 mt-0.5 animate-pulse rounded-sm bg-muted" aria-hidden="true" />}>
                       <Widget
@@ -1273,32 +1424,32 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
                         aria-required={param.required || undefined}
                       />
                     </Suspense>
-                    <Label htmlFor={param.name} className="font-normal cursor-pointer">
+                    <Label htmlFor={param.name} className="min-w-0 font-normal cursor-pointer">
                       {param.label}
                       {/* Visual-only: the state is announced via `aria-required` on
                           the control; without `aria-hidden` the bare `*` would fold
                           into the accessible name ("Label asterisk"). */}
-                      {param.required && <span className="text-destructive ml-1" aria-hidden="true">*</span>}
+                      {param.required && <span className="text-destructive ms-1" aria-hidden="true">*</span>}
                     </Label>
                   </div>
                   {errors[param.name] && (
-                    <p className="text-xs text-destructive ml-6">{errorText(param.name, param.label)}</p>
+                    <p className="text-xs text-destructive ms-6">{errorText(param)}</p>
                   )}
                   {param.helpText && (
-                    <p className="whitespace-pre-line text-xs text-muted-foreground ml-6">{param.helpText}</p>
+                    <p className="whitespace-pre-line text-xs text-muted-foreground ms-6">{param.helpText}</p>
                   )}
                 </div>
               );
             }
 
             return (
-            <div key={param.name} className="grid gap-2" data-field={param.name}>
+            <div key={param.name} className="grid grid-cols-1 gap-2" data-field={param.name}>
               <Label htmlFor={param.name}>
                 {param.label}
                 {/* Visual-only (objectui#3299): `aria-required` on the widget is
                     the announced channel; hiding the `*` keeps it out of the
                     control's accessible name. */}
-                {param.required && <span className="text-destructive ml-1" aria-hidden="true">*</span>}
+                {param.required && <span className="text-destructive ms-1" aria-hidden="true">*</span>}
               </Label>
 
               <Suspense fallback={<WidgetFallback />}>
@@ -1310,7 +1461,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
                   className={errors[param.name] ? 'border-destructive' : ''}
                   // The widget's validation slot: it sets `aria-invalid` on its
                   // control. The message itself is drawn below, once.
-                  error={errorText(param.name, param.label)}
+                  error={errorText(param)}
                   // State channel for required (objectui#3299) — deliberately NOT
                   // the native `required` attribute (#3290 ruling: that would arm
                   // the browser's constraint-validation bubble alongside the
@@ -1324,7 +1475,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
               </Suspense>
 
               {errors[param.name] && (
-                <p className="text-xs text-destructive">{errorText(param.name, param.label)}</p>
+                <p className="text-xs text-destructive">{errorText(param)}</p>
               )}
               {param.helpText && (
                 // Kept line breaks: a help text may give one line per option.
@@ -1361,7 +1512,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             disabled={submitting || anyUploading || !!unresolvedKey}
             aria-busy={submitting || undefined}
           >
-            {submitting && <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />}
+            {submitting && <Loader2 className="me-2 size-4 animate-spin" aria-hidden="true" />}
             {anyUploading ? t('actionDialog.uploading') : (state.submitText || t('actionDialog.confirm'))}
           </Button>
         </DialogFooter>
