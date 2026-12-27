@@ -248,7 +248,7 @@ describe('where the `output` of a resume lands', () => {
 
         it('the engine’s own `$` names hold no place', () => {
             const held = new Map<string, unknown>([['$runId', 'r1'], ['ask.$answered', {}], ['ask.calc.$own', { started: 1 }]]);
-            expect(placeAnswer(held, 'ask', { calc: 1 })).toEqual({ landings: [['calc', 1]], taken: [] });
+            expect(placeAnswer(held, 'ask', { calc: 1 })).toEqual({ landings: [['calc', 1]], taken: [], intoLists: [] });
         });
 
         it('not asked of the owning service’s signal, which writes over what the step published', async () => {
@@ -354,6 +354,35 @@ describe('where the `output` of a resume lands', () => {
             await accepted(runId, { calc: { fee: 1, rate: 2 }, other: 'x' });
             await accepted(runId, { 'calc.fee': 3 });
             expect(made.reads.map((read) => read.value)).toEqual([{ fee: 1, rate: 2 }, { fee: 3, rate: 2 }]);
+        });
+
+        describe('a list is sent whole', () => {
+            const PARTS = ['0', '2', '100000', '00', 'length', 'fee', '0.fee'];
+
+            it.each(PARTS)('a key that runs into a list of an earlier answer is refused: %s', async (part) => {
+                const runId = await start(twoRounds([readsAt('ask.list')]));
+                await accepted(runId, { list: [1, 2], deep: { list: [1] } });
+                await refused(runId, { [`list.${part}`]: 9 });
+                await refused(runId, { [`deep.list.${part}`]: 9 });
+                await refused(runId, { deep: { list: [2] }, [`deep.list.${part}`]: 9 }, `deep.list.${part}`);
+                await accepted(runId, { list: [1, 9], 'deep.rate': 2 });
+                expect(made.reads.map((read) => read.value)).toEqual([[1, 2], [1, 9]]);
+                expect(await made.engine.hasSuspendedRun(runId)).toBe(false);
+            });
+
+            it.each(PARTS)('and so is one beside the list in one `output`, in either order: %s', async (part) => {
+                const runId = await start(flowOf([ASK, readsAt('ask.list')]));
+                await refused(runId, { list: [1, 2], [`list.${part}`]: 9 }, `list.${part}`);
+                await refused(runId, { [`list.${part}`]: 9, list: [1, 2] });
+                await refused(runId, { calc: { list: [] }, [`calc.list.${part}`]: 9 }, `calc.list.${part}`);
+                await accepted(runId, { list: [1, 2], listed: 1, 'calc.0': 1 });
+                expect(made.reads[0]!.value).toEqual([1, 2]);
+            });
+
+            it('a number in a key that meets no list is a name like any other', async () => {
+                const runId = await start(flowOf([ASK]));
+                await accepted(runId, { calc: { fee: 1 }, 'calc.40': 2 });
+            });
         });
 
         it('a value the flow sets above both answers is what is read after them', async () => {
@@ -495,16 +524,6 @@ describe('where the `output` of a resume lands', () => {
         it('nor does what a step puts out, at its pause or later', async () => {
             const runId = await start(flowOf([{ id: 'ask', type: 'publishes', config: { publish: { quote: 1, $answered: {}, 'calc.$answered': {} } } }]));
             expect(Object.keys(await variablesOf(runId)).filter((name) => name.startsWith('ask'))).toEqual(['ask.quote']);
-        });
-
-        it('a value sent into a list of an earlier answer is stored with the run', () => {
-            const variables = new Map<string, unknown>();
-            writeAnswer(variables, 'ask', { calc: { list: [1, 2], note: 'x' } });
-            writeAnswer(variables, 'ask', { 'calc.list.fee': 3 });
-            expect(JSON.parse(JSON.stringify(variables.get('ask.calc')))).toEqual({ list: { fee: 3 }, note: 'x' });
-            writeAnswer(variables, 'ask', { calc: { list: [1, 2] } });
-            writeAnswer(variables, 'ask', { 'calc.list.0': 3 });
-            expect(variables.get('ask.calc')).toEqual({ list: [3, 2] });
         });
 
         it('no value and no text of the flow holds it; an operator’s read of the paused run does', async () => {

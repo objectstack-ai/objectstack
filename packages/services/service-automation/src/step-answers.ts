@@ -77,10 +77,51 @@ function land(name: string, value: unknown, held: readonly string[]): Landing[] 
     return landed.every((entry) => entry !== undefined) ? landed.flat() : undefined;
 }
 
+/** Values by the parts of the names they are kept under. */
+interface ValueTree {
+    readonly parts: Map<string, ValueTree>;
+    values?: unknown[];
+}
+
+const valueTree = (): ValueTree => ({ parts: new Map() });
+
+/** Keeps `value` in `tree` under `name`. */
+function keepValue(tree: ValueTree, name: string, value: unknown): void {
+    let at = tree;
+    for (const part of name.split('.')) {
+        const next = at.parts.get(part) ?? valueTree();
+        at.parts.set(part, next);
+        at = next;
+    }
+    (at.values ??= []).push(value);
+}
+
+/** Whether `name` runs into a list that `tree` keeps: a list, or a part of an object, on the way to its last part. */
+function runsIntoList(tree: ValueTree, name: string): boolean {
+    const parts = name.split('.');
+    let at: ValueTree | undefined = tree;
+    for (let i = 0; i < parts.length - 1; i++) {
+        at = at.parts.get(parts[i]!);
+        if (at === undefined) return false;
+        for (const value of at.values ?? []) {
+            let inner: unknown = value;
+            for (let j = i + 1; j < parts.length; j++) {
+                if (Array.isArray(inner)) return true;
+                if (!isPlainObject(inner) || !Object.prototype.hasOwnProperty.call(inner, parts[j]!)) break;
+                inner = inner[parts[j]!];
+            }
+        }
+    }
+    return false;
+}
+
 /**
  * Where each key of a caller's `output` lands at step `nodeId` of a run that
  * holds `variables`, and the keys that name a place that is not free (`taken`):
  * the run holds it, or it is that of one of `steps`, the ids of the flow's steps.
+ * `intoLists` are the keys whose place runs into a list, one an earlier answer
+ * holds or one sent beside them. A list is an answer of its own and is sent
+ * whole: no part of a name is a position in it.
  *
  * Every name the run holds is compared: declared variables, the trigger's
  * record and its columns, what other steps wrote and what the step itself
@@ -93,7 +134,7 @@ export function placeAnswer(
     nodeId: string,
     output: Readonly<Record<string, unknown>>,
     steps: Iterable<string> = [],
-): { landings: Landing[]; taken: string[] } {
+): { landings: Landing[]; taken: string[]; intoLists: string[] } {
     const answered = earlierAnswers(variables, nodeId);
     const held: string[] = [];
     let stepIsHeld = false;
@@ -107,14 +148,25 @@ export function placeAnswer(
         if (liesIn(nodeId, id)) stepIsHeld = true;
         else if (liesIn(id, nodeId)) held.push(id.slice(nodeId.length + 1));
     }
-    const landings: Landing[] = [];
+    const placed: Array<readonly [key: string, landed: Landing[]]> = [];
     const taken: string[] = [];
+    const kept = valueTree();
+    for (const [name, value] of answered) keepValue(kept, name, value);
     for (const [key, value] of Object.entries(output)) {
         const landed = stepIsHeld ? undefined : land(key, value, held);
-        if (landed) landings.push(...landed);
-        else taken.push(key);
+        if (!landed) {
+            taken.push(key);
+            continue;
+        }
+        placed.push([key, landed]);
+        for (const [name, sent] of landed) keepValue(kept, name, sent);
     }
-    return { landings, taken };
+    const isInList = ([, landed]: (typeof placed)[number]): boolean => landed.some(([name]) => runsIntoList(kept, name));
+    return {
+        landings: placed.filter((entry) => !isInList(entry)).flatMap(([, landed]) => landed),
+        taken,
+        intoLists: placed.filter(isInList).map(([key]) => key),
+    };
 }
 
 /** Answers by the parts of their names; a string is the name that ends there. */
@@ -143,26 +195,10 @@ function claimPlace(tree: AnswerTree, name: string): { inside?: string; covered:
 }
 
 /**
- * Puts a container where `path` runs through a list by a name: no store keeps a
- * named part of a list, and an answer is stored with the run.
- */
-function makeRoom(answers: Record<string, unknown>, path: readonly string[], owned: WeakSet<object>): void {
-    let at: unknown = answers;
-    for (let i = 0; i < path.length - 1; i++) {
-        if (at === null || typeof at !== 'object') return;
-        const next = (at as Record<string, unknown>)[path[i]!];
-        if (Array.isArray(next) && !/^\d+$/.test(path[i + 1]!)) {
-            bindPath(answers, path.slice(0, i + 1), scopeContainer(), owned);
-            return;
-        }
-        at = next;
-    }
-}
-
-/**
  * Write a caller's `output` into `variables` under step `nodeId`, and record it.
- * What {@link placeAnswer} names as taken is not written: such a resume is
- * refused (`refuseTakenPlaces`, `./engine-resume-admission.ts`).
+ * What {@link placeAnswer} names as taken, or as running into a list, is not
+ * written: such a resume is refused (`refuseTakenPlaces`,
+ * `./engine-resume-admission.ts`).
  *
  * No two answers of a step hold one place: a value sent for a place an earlier
  * answer covers is written into that answer, and one that covers earlier
@@ -186,11 +222,7 @@ export function writeAnswer(variables: Map<string, unknown>, nodeId: string, out
             variables.delete(`${nodeId}.${earlier}`);
         }
         if (inside === undefined) answers[name] = value;
-        else {
-            const path = [inside, ...name.slice(inside.length + 1).split('.')];
-            makeRoom(answers, path, owned);
-            bindPath(answers, path, value, owned);
-        }
+        else bindPath(answers, [inside, ...name.slice(inside.length + 1).split('.')], value, owned);
     }
     const record: Array<[string, string]> = [];
     for (const [name, value] of Object.entries(answers)) {
@@ -208,7 +240,7 @@ export function writeAnswer(variables: Map<string, unknown>, nodeId: string, out
  */
 export function writeStepOutput(variables: Map<string, unknown>, nodeId: string, output: Readonly<Record<string, unknown>>): void {
     for (const [key, value] of Object.entries(output)) {
-        // The record is written by a resume alone ({@link writeAnswer}).
+        // What a step puts out writes no record of answers: {@link writeAnswer} does.
         if (key.split('.').includes(ANSWERED_SEGMENT)) continue;
         const name = `${nodeId}.${key}`;
         variables.set(name, value);

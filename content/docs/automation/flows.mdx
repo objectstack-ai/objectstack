@@ -1821,6 +1821,8 @@ at its pause (`waitUntil` of a timed `wait`). The place counts, not the
 spelling: at a step `ask`, `{ "calc.fee": 1 }` and `{ "calc": { "fee": 1 } }`
 are both `ask.calc.fee`. The place under the id of another step of the flow is
 that step's, also where the run has not reached it or takes a branch around it.
+A list is sent whole: beside `items: [1, 2]`, in the same `output` or in an
+earlier answer, a key `items.0` or `items.count` is refused the same way.
 
 So give a waiting step an id of its own: `wait_payment`, not `payment` beside a
 variable `payment`, and no id that another step's id starts with (`ask` and
@@ -3142,6 +3144,12 @@ those runs finish first. Once the rename is published, a version of the flow tha
 holds the old name can no longer be restored: a rollback to it is refused, as is
 writing the name back. So change every reader in the same release, and try the
 rename as a draft first.
+
+The names with a `$` belong to the engine, at the start of a name and after a dot
+in it. A start binds no variable with a `.$` in its name: one declared as
+`cfg.$mode` has no value in the run, its `defaultValue` included, and registering
+the flow logs a `warn` that names it. Call it `cfg_mode`. A column of the
+trigger's record with such a name is read through `record`.
 
 Each run starts from its own copy of a declared object or list `defaultValue`
 and of the trigger record (`record` and `$record`). A dotted write under a value

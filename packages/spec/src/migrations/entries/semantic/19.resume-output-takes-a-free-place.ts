@@ -15,7 +15,8 @@ export const entry: SemanticMigration = {
     + '`previous`; a key the step itself published at its pause (`waitUntil` of a timed `wait`); the place of another '
     + 'step of the flow, run or not, where one step\'s id is the start of the other\'s (`ask` and `ask.calc`); a variable '
     + 'declared under the step\'s id that has a default or came in with the start; or, where the flow comes back to the step, a value of an earlier answer '
-    + 'that the flow has changed since. And a start whose record has a column, or whose flow declares a variable, with a '
+    + 'that the flow has changed since. Also a key that runs into a list, one an earlier answer of the step holds or one sent '
+    + 'in the same `output`, by a number or by a name. And a start whose record has a column, or whose flow declares a variable, with a '
     + '`.$` in its name: no variable is bound under it',
   replacement:
     'Give each waiting step an id that no variable has and that starts no other step\'s id: a `wait` step `payment` beside '
@@ -23,7 +24,8 @@ export const entry: SemanticMigration = {
     + 'what the step publishes. Declare a variable that is the place for an answer (`wait_payment.amount`) with no '
     + '`defaultValue`, and let the condition ask whether the answer is there: `has(vars.wait_payment) && '
     + 'has(vars.wait_payment.amount) && vars.wait_payment.amount > 0`. Where the flow works on a value that came in `output`, assign the result to a name of the '
-    + 'flow\'s own (`note_clean`) and leave the step\'s name (`ask.note`) as it was sent. Read a column with a `.$` in its '
+    + 'flow\'s own (`note_clean`) and leave the step\'s name (`ask.note`) as it was sent. Send a list whole: `items`, never '
+    + '`items.0` beside it. Read a column with a `.$` in its '
     + 'name through `record`, and give a declared variable a name without one',
   reason:
     'A resume may add to a run and may not write over what the run holds. A key whose place is held answers 400 '
@@ -33,7 +35,8 @@ export const entry: SemanticMigration = {
     + 'the release is installed holds no record of the earlier answer, so the same name is refused there; a resume '
     + 'without that name goes on. An approval\'s decision and the `inputs` of a screen are as before',
   acceptanceCriteria:
-    'Registering the flows logs no line that a step waits for a resume and its id is taken; no producer logs '
+    'Registering the flows logs no line that a step waits for a resume and its id is taken, and no line that a declared '
+    + 'variable has a `.$` in its name and is not bound at a start; no producer logs '
     + 'INVALID_SIGNAL on a resume; each flow that comes back to a waiting step takes its second answer; and the runs that '
     + 'were paused at a second round at the upgrade are continued.',
 };

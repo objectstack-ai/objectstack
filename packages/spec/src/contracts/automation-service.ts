@@ -684,7 +684,7 @@ export interface AutomationResult {
      *    `output` or `variables` whose name, or any dot-separated part of it,
      *    is `__proto__`, `constructor` or `prototype`; or it sets a variable at
      *    a step that asks for none and shows no screen; or a key of its
-     *    `output` names a place the run already holds
+     *    `output` names a place the run already holds, or runs into a list
      *    ({@link ResumeSignal.output}); or it names a
      *    {@link ResumeSignal.branchLabel} the suspended node does not have, or
      *    one at a node whose out-edges carry conditions, which decide the
@@ -1115,7 +1115,9 @@ export interface ResumeSignal {
      * a column of it, what a step wrote, what this step published at its pause)
      * or the place of another step of the flow, run or not, is refused `'INVALID_SIGNAL'`, naming the key; nothing is applied and the
      * run stays suspended. The place counts, not the spelling:
-     * `{ 'calc.fee': 1 }` and `{ calc: { fee: 1 } }` are one. What an earlier
+     * `{ 'calc.fee': 1 }` and `{ calc: { fee: 1 } }` are one. A list is sent
+     * whole: a key that runs into one, sent beside it or by an earlier resume
+     * of the step, is refused the same way. What an earlier
      * resume of the same step wrote may be sent again when the flow comes back
      * to the step, unless the flow has changed it since.
      *

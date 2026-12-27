@@ -157,20 +157,30 @@ export function refuseUnaskedSupply(
 
 /**
  * The refusal of an `output` that would land on, inside or above a name the
- * run holds or the place of another step, or `null` (`./step-answers.ts`
- * states the rule, and the one thing that may be sent again). Judged against
- * the variables of the pause and the steps of the flow the run follows.
+ * run holds or the place of another step, or run into a list, or `null`
+ * (`./step-answers.ts` states the rule, and the one thing that may be sent
+ * again). Judged against the variables of the pause and the steps of the flow
+ * the run follows.
  */
 function refuseTakenPlaces(logger: Pick<Logger, 'warn'>, run: SuspendedRun, flow: FlowParsed, signal: ResumeSignal): AutomationResult | null {
     const steps = collectFlowGraphs(flow).flatMap((graph) => graph.nodes.map((step) => step.id));
-    const { taken } = placeAnswer(new Map(Object.entries(run.variables)), run.nodeId, signal.output ?? {}, steps);
-    if (taken.length === 0) return null;
+    const { taken, intoLists } = placeAnswer(new Map(Object.entries(run.variables)), run.nodeId, signal.output ?? {}, steps);
+    if (taken.length === 0 && intoLists.length === 0) return null;
     // The keys are the caller's, so they ride the structured slot, never the log message.
     logger.warn(
         `[automation] refused resume of run '${run.runId}': its \`output\` for step '${run.nodeId}' names a place that ` +
-            `is not free. The keys are in this record's meta.`,
-        { taken },
+            `is not free, or runs into a list. The keys are in this record's meta.`,
+        { taken, intoLists },
     );
+    if (taken.length === 0) {
+        return {
+            success: false,
+            code: 'INVALID_SIGNAL',
+            error:
+                `Step '${run.nodeId}' takes a list in \`output\` whole, and ${intoLists.map((key) => `'${key}'`).join(', ')} runs into one ` +
+                `that is kept under the step's id or sent beside it. Send the list as it should be. Nothing was applied`,
+        };
+    }
     const them = taken.length > 1 ? 'them' : 'it';
     return {
         success: false,
