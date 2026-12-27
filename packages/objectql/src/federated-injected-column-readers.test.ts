@@ -507,9 +507,13 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: "asks of a schema in hand whether an extension's field of the name is dropped and its lookups are listed; neither on a federated object, whose columns are the remote's",
   },
+  'hook-run-as.ts#recordFiringHook :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'the company on the pre-image of the delete in hand; the stamp asks it only for an object that carries the mark',
+  },
   'owning-company-stamp.ts#<module> :: owning_company_id': {
     disposition: 'writer',
-    why: 'stamps the company onto a record the caller writes, only where `carriesOwningCompany` answers; a source or a master is read for its mark on the same condition, so a federated one is not',
+    why: 'stamps the company onto a record the caller writes, only where `carriesOwningCompany` answers; a source, a master or the record an automation runs for is read for its mark on the same condition, so a federated one is not',
   },
   'owning-company-stamp.ts#carriesOwningCompany :: resolveInjectedColumnProvenance()': {
     disposition: 'excludes',
