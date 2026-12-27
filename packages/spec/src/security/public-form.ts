@@ -33,9 +33,8 @@ export const PUBLIC_FORM_SERVER_MANAGED_FIELDS: ReadonlySet<string> = new Set([
   'id',
   // Ownership anchor (OWD/RLS owner scoping keys off it; #3004-class forge).
   'owner_id',
-  // The business unit that owns the record (ADR-0117 D1). On a record owned by a
-  // unit it is the owner; on one owned by a person the platform writes nothing
-  // into it, and a visitor assigns a record to no unit there either.
+  // The business unit that owns the record (ADR-0117 D1). The platform writes
+  // nothing into it, and a visitor assigns a record to no unit.
   'owning_business_unit_id',
   // The company the record belongs to (ADR-0117): the engine writes it when the
   // record is created, and a guest names no company, as it names no owner.
