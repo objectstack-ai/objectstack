@@ -33,7 +33,7 @@ import { withFlowRunSlot } from './flow-slots.js';
 import { stampFlowBodyOwner } from './flow-body-owner.js';
 import { resumeRunFlowChecksum } from './run-flow-checksum.js';
 import { endedWithCalledRun, wasEndedByJudge, type askResumeJudges } from './resume-judges.js';
-import { deriveRunLinks, isRunLinkStamped, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
+import { deriveRunLinks, isRunLinkStamped, markResumed, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
 import { adoptRunRecordChangeChain } from './record-change-chain.js';
 import type { FlowNodeParsed, FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
@@ -473,7 +473,8 @@ export async function resolveDecisionSegmentContext(
     run: SuspendedRun,
     signal: ResumeSignal,
 ): Promise<AutomationContext> {
-    return withTenantCurrency.call(this, withoutStoredPosts(await deciderSegmentContext.call(this, run, signal), run.context));
+    // Marked before the currency is read: a failed read is noted against the context object, and a later copy loses the note.
+    return withTenantCurrency.call(this, markResumed(withoutStoredPosts(await deciderSegmentContext.call(this, run, signal), run.context)));
 }
 
 /**
