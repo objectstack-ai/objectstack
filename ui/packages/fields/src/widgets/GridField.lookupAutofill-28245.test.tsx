@@ -143,6 +143,7 @@ describe('GridField — a lookup cell pick fills the declared targets (objectsta
       <SchemaRendererContext.Provider value={{ dataSource: ds } as never}>
         <GridField
           value={rows}
+          storedRows={initial}
           onChange={(next: Record<string, unknown>[]) => setRows(next)}
           field={{ columns } as never}
           contextRecord={parent}

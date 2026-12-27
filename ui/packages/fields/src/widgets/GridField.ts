@@ -322,12 +322,11 @@ export function planLookupAutofill(
 
 /**
  * The `readonlyWhen` locks of a STORED line for one pick (objectstack#45719):
- * a cell is left alone while its rule holds on the line as it stood before its
- * first pick, or on the line with this pick applied (`recordOf` answers either,
- * as the rules read it): the server drops a locked field on both. What an
- * earlier pick made of the line in between is neither. The rule is the
- * column's, hidden ones included, else the child field's where the host handed
- * its definition over. A rule that cannot be evaluated locks nothing, as in the
+ * a cell is left alone while its rule holds on the line as stored, or on the
+ * line with this pick applied (`recordOf` answers either, as the rules read
+ * it): the server drops a locked field on both. The rule is the column's,
+ * hidden ones included, else the child field's where the host handed its
+ * definition over. A rule that cannot be evaluated locks nothing, as in the
  * cell.
  */
 export function storedLineLock(

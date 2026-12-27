@@ -713,6 +713,11 @@ export type GridFieldWidgetProps = FieldWidgetComponentProps<Row[]> & {
    *  Also the lookups, persons and selects of the line's full form that hang on
    *  another field (objectstack#46040): an edit empties them as it does a column. */
   offGridColumns?: readonly GridColumn[];
+  /** The lines as the server stores them, matched to `value` by id. A pick on a
+   *  stored line leaves a field alone while its `readonlyWhen` holds on that
+   *  stored line (objectstack#45719), whatever edits have made of it since.
+   *  Absent, or for a line it does not hold: the line is judged as it stands. */
+  storedRows?: readonly Row[];
 };
 
 /**
@@ -837,9 +842,7 @@ function touched(row: Row): Row {
  * the very value the line started on, and `picks`, by lookup column, the id the
  * last pick on THIS line stored and what this line's picks filled into its cells
  * (`fillsAfterPick`). The line holds it, not the grid: the same record picked on
- * another line says nothing about who wrote this one's price. `beforePicks` is a
- * stored line as it stood before its first pick: what the save compares a lock
- * with, whatever the picks since made of the line (objectstack#45719). A symbol key, as
+ * another line says nothing about who wrote this one's price. A symbol key, as
  * {@link UNTOUCHED_NEW_ROW} is: it travels with the line through a reorder and
  * reaches no write payload, and a line read from the server has none.
  */
@@ -847,7 +850,6 @@ const CELL_NOTES: unique symbol = Symbol('@object-ui/fields.cellNotes');
 interface CellNotes {
   readonly keptDefaults?: readonly string[];
   readonly picks?: Readonly<Record<string, { readonly id: unknown; readonly filled: Row }>>;
-  readonly beforePicks?: Row;
 }
 const cellNotesOf = (row: Row): CellNotes => (row as { [CELL_NOTES]?: CellNotes })[CELL_NOTES] ?? {};
 const withCellNotes = (patch: Row, notes: CellNotes): Row => Object.assign(patch, { [CELL_NOTES]: notes });
@@ -918,6 +920,7 @@ function GridFieldBody({
   columnHelp,
   offGridColumns,
   fieldAccess,
+  storedRows,
   ...props
 }: GridFieldWidgetProps) {
   // The field-level keys, read as `GridFieldMetadata` declares them and as
@@ -1165,16 +1168,17 @@ function GridFieldBody({
         : Object.fromEntries(Object.entries(newRowValues).filter(([name]) => !notes.keptDefaults?.includes(name)));
       const currency = gridAutofillCurrency(columns, picked?.sourceFields, record, columnCurrencies, tenantCurrency, columnFields, row);
       const mayWrite = (name: string) => fieldAccess?.mayWrite(name, rowHasId(row) ? 'stored' : 'new') ?? true;
-      const beforePicks = rowHasId(row) ? notes.beforePicks ?? line : undefined;
-      const isLocked = beforePicks
-        && storedLineLock(allColumns, columnFields, (filledIn) => ruleRecordOf(booleanColumns, filledIn ? { ...line, ...filledIn, [col.name]: option?.value } : beforePicks), contextRecord);
+      const lineId = lineIdOf(line);
+      const stored = lineId === undefined ? undefined : storedRows?.find((r) => sameValue(lineIdOf(r), lineId)) ?? line;
+      const isLocked = stored
+        && storedLineLock(allColumns, columnFields, (filledIn) => ruleRecordOf(booleanColumns, filledIn ? { ...line, ...filledIn, [col.name]: option?.value } : stored), contextRecord);
       const { patch: fills, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, filled, startedOn, mayWrite, isLocked }, currency);
       const patch: Row = { ...fills, [col.name]: option?.value };
       const { [col.name]: _reference, ...written } = fills;
       if (Object.keys(hostFilled).length > 0) {
         Object.assign(patch, { [HOST_FILLED_CELLS]: Object.fromEntries(Object.entries(hostFilled).filter(([name]) => !(name in patch))) });
       }
-      withCellNotes(patch, { ...notes, ...(beforePicks ? { beforePicks } : {}), picks: { ...notes.picks, [col.name]: { id: patch[col.name], filled: fillsAfterPick(filled, row, written) } } });
+      withCellNotes(patch, { ...notes, picks: { ...notes.picks, [col.name]: { id: patch[col.name], filled: fillsAfterPick(filled, row, written) } } });
       setWithheldFills((prev) => {
         const said = withheld.length + copied.length > 0;
         if (!said && !prev.has(lineKey)) return prev;
@@ -1185,7 +1189,7 @@ function GridFieldBody({
       });
       applyPatch(rowIdx, patch);
     },
-    [columns, rows, blankRow, newRowValues, lookupAutofill, applyPatch, columnCurrencies, tenantCurrency, columnFields, fieldAccess, lineKeys, allColumns, booleanColumns, contextRecord],
+    [columns, rows, blankRow, newRowValues, lookupAutofill, applyPatch, columnCurrencies, tenantCurrency, columnFields, fieldAccess, lineKeys, allColumns, booleanColumns, contextRecord, storedRows],
   );
 
   /** Set a cell to an already-typed value (lookup ids, etc.) without coercion. */

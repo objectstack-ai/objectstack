@@ -21,4 +21,10 @@ value, and the save left it out without a word. A pick now leaves such a field a
   leaves it out of the save.
 - A new record and a new line are not judged by `readonlyWhen`, so a pick fills them as before.
 
-New and optional for a widget author: `FieldWidgetComponentProps` takes `isPickTargetLocked`, the form's answer to whether a pick must leave a field alone. Without it a lookup widget fills as before.
+New and optional, for code that mounts these itself:
+
+- `FieldWidgetComponentProps` takes `isPickTargetLocked`, the form's answer to whether a pick
+  must leave a field alone. Without it a lookup widget fills as before.
+- `GridField` takes `storedRows`, the lines as the server stores them. Without it a saved
+  line is judged as it stands.
+- `@object-ui/fields` also exports `writesPastLocks` and the type `PickTargetLock`.
