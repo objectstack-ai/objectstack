@@ -536,6 +536,11 @@ export type {
   RollupSourceVisibilitySeverity,
 } from './validate-rollup-source-visibility.js';
 
+// A document total the form adds up from amounts some people may not read: the
+// form leaves it out of their save, so the author is told to use a roll-up.
+export { validateFormTotalVisibility, FORM_TOTAL_AMOUNT_UNREADABLE } from './validate-form-total-visibility.js';
+export type { FormTotalVisibilityFinding } from './validate-form-total-visibility.js';
+
 export {
   validateOrgAxisRedLines,
   ORG_AXIS_PERMISSION_INHERITANCE,

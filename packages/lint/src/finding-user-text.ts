@@ -75,6 +75,7 @@ import { COMPONENT_TYPES_USER_TEXT } from './validate-component-types.user-text.
 import { NESTED_COMPONENT_NODES_USER_TEXT } from './validate-nested-component-nodes.user-text.js';
 import { PAGE_FIELD_BINDINGS_USER_TEXT } from './validate-page-field-bindings.user-text.js';
 import { RECORD_PAGE_HEADER_USER_TEXT } from './validate-record-page-header.user-text.js';
+import { FORM_TOTAL_VISIBILITY_USER_TEXT } from './validate-form-total-visibility.user-text.js';
 import { CONNECTOR_CREDENTIAL_LITERALS_USER_TEXT } from './lint-connector-credential-literals.user-text.js';
 import { RETIRED_PERMISSION_RESIDUE_USER_TEXT } from './validate-retired-permission-residue.user-text.js';
 import { PREDICATE_PATH_REFS_USER_TEXT } from './validate-predicate-path-refs.user-text.js';
@@ -212,6 +213,7 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   COMPONENT_TYPES_USER_TEXT,
   NESTED_COMPONENT_NODES_USER_TEXT,
   RECORD_PAGE_HEADER_USER_TEXT,
+  FORM_TOTAL_VISIBILITY_USER_TEXT,
   // The connector, permission and form-view writes: the connector credential,
   // retired permission key and form predicate advisories.
   CONNECTOR_CREDENTIAL_LITERALS_USER_TEXT,
