@@ -5,8 +5,8 @@
  * hook answers to, and when the switch is read.
  *
  * A REAL engine and registry: hooks go through `bindHooks`, and `run` asks
- * `triggerHooks`, the dispatch every write takes. The running server, with its
- * doors and a restart, is
+ * `triggerHooks`, the dispatch every write takes; a read is a real `find` over
+ * a stub driver. The running server, with its doors and a restart, is
  * `packages/qa/dogfood/test/hook-switched-off-package-45495.dogfood.test.ts`.
  */
 
@@ -96,6 +96,39 @@ describe('the hooks of a switched-off package (#45495)', () => {
     expect((await run('afterInsert')).sort()).toEqual(['async', 'batch', 'blocking']);
     engine.registry.disablePackage(MODULE);
     expect(await run('afterInsert')).toEqual([]);
+  });
+
+  it.each([
+    ['another package\'s object', APP],
+    ['the package\'s own object', MODULE],
+  ])('holds for a read: beforeFind and afterFind stop at the disable and start at the enable, on %s', async (_whose, owner) => {
+    const stored = [{ id: 'a1', region: 'NA', phone: '555-0100' }, { id: 'a2', region: 'EU', phone: '555-0101' }];
+    const matches = (row: object, where: object = {}) => Object.entries(where).every(([key, value]) => (row as Record<string, unknown>)[key] === value);
+    engine.registerDriver({
+      name: 'rows', version: '0.0.0', supports: {}, connect: async () => {}, disconnect: async () => {}, checkHealth: async () => true,
+      find: async (_object: string, ast: { where?: object; limit?: number }) => {
+        const rows = stored.filter((row) => matches(row, ast.where));
+        return (typeof ast.limit === 'number' ? rows.slice(0, ast.limit) : rows).map((row) => ({ ...row }));
+      },
+    } as never, true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: 'account', fields: { id: { type: 'text', primaryKey: true }, region: { type: 'text' }, phone: { type: 'text' } },
+    } as never, owner);
+    const reads = (name: string, event: string, handler: (ctx: any) => void) =>
+      hook(name, { name, events: [event], handler: (async (ctx: unknown) => handler(ctx)) as never } as never);
+    engine.bindHooks([
+      reads('narrow', 'beforeFind', (ctx) => { ctx.input.ast.where = { region: 'NA' }; }),
+      reads('mask', 'afterFind', (ctx) => { for (const row of ctx.result) row.phone = '***'; }),
+    ], { packageId: `app:${MODULE}` });
+
+    const read = () => engine.find('account', { fields: ['id', 'region', 'phone'] });
+    const hooked = [{ id: 'a1', region: 'NA', phone: '***' }];
+    expect(await read()).toEqual(hooked);
+    engine.registry.disablePackage(MODULE);
+    expect(await read(), 'the query as asked, the result as stored').toEqual(stored);
+    engine.registry.enablePackage(MODULE);
+    expect(await read(), 'the next read, with no write in between').toEqual(hooked);
   });
 
   it('leaves a hook a plugin registers in code alone, whatever owner it names', async () => {

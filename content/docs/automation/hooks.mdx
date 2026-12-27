@@ -59,9 +59,12 @@ keeps the orchestration in checked metadata and the code in one named,
 testable unit.
 
 Both stop with their package: while a package is switched off, none of its
-hooks run, on its own objects or another package's, whoever writes the record.
-They run again from the first write after it is switched on, and what was
-written in between is not run through them.
+hooks run, on its own objects or another package's, whoever reads or writes the
+record. That includes read hooks: a query that a `beforeFind` hook narrows is
+served as asked, and a result that an `afterFind` hook reshapes is served as
+stored, so a hook that hides or masks data does not do so in that time. Hooks
+run again from the first read or write after the package is switched on, and
+what was written in between is not run through them.
 
 ## Targeting objects
 

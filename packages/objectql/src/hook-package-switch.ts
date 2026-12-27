@@ -3,13 +3,14 @@
 /**
  * [#45495, ADR-0070 D2] A switched-off package's object hooks do not run.
  *
- * "Disabled" has one meaning (#28117): the package is hidden, refused on the
- * data plane, and its automations stand still, for a write the platform makes
- * itself too. Its flows were withheld and its hooks were not. The hook binder
- * puts {@link withheldWhilePackageIsOff} around every hook it binds.
+ * The ruling on #28117 gives "disabled" one meaning: "hidden, refused on the
+ * data plane, data kept". The amendment of D2 that records it also has the
+ * package's record-change flows withheld, for in-process writes too. Neither
+ * names hooks: that they stop as the flows do is #45495. The hook binder puts
+ * {@link withheldWhilePackageIsOff} around every hook it binds.
  *
  * The switch is read when the hook would run, never when it is bound, so a
- * disable and an enable each hold from the next write on, with nothing to
+ * disable and an enable each hold from the next read or write on, with nothing to
  * re-bind. It is read ahead of everything the hook declares, its `condition`
  * included: a condition that cannot be evaluated refuses the write, and a
  * switched-off hook refuses nothing.

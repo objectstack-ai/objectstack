@@ -355,9 +355,10 @@ its data is kept.
 - **Flows.** Record-change flows on the module's objects do not run while it is
   disabled, whoever writes the record.
 - **Hooks.** The module's hooks do not run while it is disabled, on its own
-  objects and on your app's, whoever writes the record. A check that such a
-  hook makes on your app's object is not made either. Another package's hook
-  of the same name goes on.
+  objects and on your app's, whoever reads or writes the record. A check that
+  such a hook makes on your app's object is not made either, and records or
+  values that its `beforeFind` or `afterFind` hook hides or masks are served
+  as stored. Another package's hook of the same name goes on.
 - **Restart.** The choice is kept per environment and survives a restart.
 - **Authoring.** A disabled module is still read-only: edit, publish, revert
   and delete keep answering `422 WRITABLE_PACKAGE_REQUIRED`.
