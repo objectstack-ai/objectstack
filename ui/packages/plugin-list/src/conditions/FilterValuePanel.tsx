@@ -130,11 +130,11 @@ export function FilterValuePanel({ field, fields = [], row, onChange, onBack, te
         {/* The operator takes the width its words need, and a long field name
             gives way, with its full text as `title`. The name keeps its first
             letters: only then is the operator cut (objectstack#39768). */}
-        <div className="grid min-w-0 flex-1 grid-cols-[minmax(2rem,1fr)_auto] items-center gap-1.5">
+        <div className="grid min-w-0 flex-1 grid-cols-[minmax(2rem,1fr)_auto] items-center">
           <span className="truncate text-sm font-medium" title={field.label}>{field.label}</span>
           <Select value={row.operator} onValueChange={setOperator}>
             <SelectTrigger
-              className="h-7 w-auto min-w-0 gap-1 border-0 px-2 text-sm text-muted-foreground shadow-none max-sm:h-11"
+              className="ms-1.5 h-7 w-auto min-w-0 gap-1 border-0 px-2 text-sm text-muted-foreground shadow-none max-sm:h-11"
               aria-label={t('listConditions.filter.operator')}
               data-testid={`${testId}-operator`}
             >
