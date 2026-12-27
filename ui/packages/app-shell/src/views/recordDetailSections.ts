@@ -22,6 +22,7 @@
  * Pinned by `recordDetailSections.agreement-12442.test.ts` beside this file.
  */
 
+import { withoutOfferedCompany } from '@object-ui/core';
 import { deriveFieldGroupDetailSections, resolveDetailSections } from '@object-ui/plugin-detail/core';
 import { BUILT_IN_LANGUAGE_CODES, loadBuiltInLocale } from '@object-ui/i18n';
 import { AUDIT_FIELD_NAMES, HIDDEN_SYSTEM_FIELD_NAMES } from './record-detail-system-fields.js';
@@ -303,8 +304,10 @@ export function deriveRecordDetailSections(
     }
 
     // 3) Pure auto-grouping fallback.
-    const allFields = Object.keys(fields)
-      .filter((key) => !AUDIT_FIELD_NAMES.has(key) && !HIDDEN_SYSTEM_FIELD_NAMES.has(key) && !fields[key]?.hidden);
+    //    objectstack#44083 — the company column stays out, as with one company.
+    const laidOut: Record<string, any> = withoutOfferedCompany(objectDef).fields || {};
+    const allFields = Object.keys(laidOut)
+      .filter((key) => !AUDIT_FIELD_NAMES.has(key) && !HIDDEN_SYSTEM_FIELD_NAMES.has(key) && !laidOut[key]?.hidden);
     return splitPrimarySecondary(allFields);
 }
 
