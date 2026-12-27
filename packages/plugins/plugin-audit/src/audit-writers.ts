@@ -96,6 +96,7 @@ import {
   ACTIVITY_KIND_KEY,
   ACTIVITY_MILESTONE_KIND,
   ACTIVITY_TEXT_SOURCES_KEY,
+  isPlatformMaintainedColumn,
   omitPlatformMaintainedColumns,
   type ActivityTextSources,
 } from './activity-field-redaction.js';
@@ -1249,6 +1250,8 @@ type ChangeValuesShown = (key: string, field: any) => boolean;
  * stored one cannot be told from a choice and reads like an absent key. A
  * field's `trackHistory: true` still forces a no-line type on. A credential
  * field never renders values, and a no-line type only when it opts in.
+ * [#44086] Nor does the company of a record that was moved, the one platform
+ * column a change keeps: the text says it changed, the entry holds both ids.
  *
  * [#36482] The rule itself is `resolveFieldHistory` in
  * `@objectstack/spec/data`, beside the no-line type list: the metadata form
@@ -1259,7 +1262,7 @@ type ChangeValuesShown = (key: string, field: any) => boolean;
  * field by field (`activity-field-redaction.ts`).
  */
 function changeValuesShownFor(objectDef: any): ChangeValuesShown {
-  return (_key, field) => resolveFieldHistory(field, objectDef);
+  return (key, field) => !isPlatformMaintainedColumn(key, field) && resolveFieldHistory(field, objectDef);
 }
 
 /**
@@ -2886,9 +2889,10 @@ export function installAuditWriters(
     // feeds draw this row, and a `__search` companion stamped by the write is
     // no change a person made. Every summary below is composed from these two,
     // so the change, its code, its sentence and the stamped `changed_fields`
-    // agree. The ledger row above keeps the column.
-    const activityOld = omitPlatformMaintainedColumns(oldValue, getFieldDefs(ctx.object));
-    const activityNew = omitPlatformMaintainedColumns(newValue, getFieldDefs(ctx.object));
+    // agree. The ledger row above keeps the column. An update keeps the company
+    // it moved the record to; what a new record starts with is no change.
+    const activityOld = omitPlatformMaintainedColumns(oldValue, getFieldDefs(ctx.object), action === 'update');
+    const activityNew = omitPlatformMaintainedColumns(newValue, getFieldDefs(ctx.object), action === 'update');
 
     // [#6656] Masked, but computed fields KEPT: `recordLabel` reads the
     // object's title field, and an object titled by a text formula would

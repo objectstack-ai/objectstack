@@ -392,6 +392,82 @@ export interface ChangeOwnerReport {
   cascade?: ChangeOwnerCascadeOutcome[];
 }
 
+/** [#44086] One company a record can be put in. */
+export interface CompanyOption {
+  id: string;
+  name: string;
+}
+
+/** [#44086] Where `data.moveToCompany` moves the records, and what goes along. */
+export interface MoveToCompanyRequest {
+  companyId: string;
+  /** The detail objects, of those the preview lists, whose records of the same company go along. */
+  details?: string[];
+  /** To go on with details an earlier call left behind: the company they are still in, or `null` for none. */
+  from?: string | null;
+}
+
+/** [#44086] What happened to the records of one detail object. */
+export interface MoveToCompanyDetailOutcome {
+  object: string;
+  /** The detail's reference field to its master. */
+  field: string;
+  updated: number;
+  failed: number;
+  failures: Array<{ id: string; code: string; message: string }>;
+  /** Records of the former company this call did not start. */
+  remaining: number;
+  readFailure?: { code: string; message: string };
+}
+
+/** [#44086] `data.moveToCompany`'s answer, with every record that did not move listed by id. */
+export interface MoveToCompanyReport {
+  object: string;
+  field: string;
+  companyId: string;
+  updated: number;
+  /** Records that were in the company already. */
+  unchanged: number;
+  failed: number;
+  failures: Array<{ id: string; code: string; message: string }>;
+  /** Every record that moved, and the company it was in (`null` for none). */
+  moved: Array<{ id: string; from: string | null }>;
+  /** Absent when the request named no `details`. */
+  details?: MoveToCompanyDetailOutcome[];
+}
+
+/** [#44086] What one detail object of the previewed records holds. */
+export interface MoveToCompanyDetailPreview {
+  object: string;
+  label: string;
+  field: string;
+  /** Records in the same company as their master, per company the previewed records are in: these can go along. */
+  byCompany: Array<{ companyId: string | null; count: number }>;
+  /** Records without a company under a master that has one; they stay as they are. */
+  none: number;
+  /** Records of another company than their master's; they stay as they are. */
+  other: number;
+  /** The objects under this one, whose records go along by the same rule. */
+  below: Array<{ object: string; label: string }>;
+}
+
+/** [#44086] `data.previewMoveToCompany`'s answer. */
+export interface MoveToCompanyPreview {
+  object: string;
+  companies: CompanyOption[];
+  /** The records by the company they are in now. */
+  records: Array<{ companyId: string | null; count: number }>;
+  /** Ids the caller's read did not answer. */
+  unavailable: number;
+  details: MoveToCompanyDetailPreview[];
+}
+
+/** [#44086] `data.defaultCompany`'s answer. */
+export interface DefaultCompany {
+  companyId: string | null;
+  companies: CompanyOption[];
+}
+
 /**
  * [#30237] One page of `recycleBin.list`: an object's recycle-bin entries,
  * newest first. Each snapshot row carries only the fields the caller may see
@@ -9153,6 +9229,55 @@ export class ObjectStackClient {
             { method: 'GET' },
         );
         return this.unwrapResponse<{ object: string; cascades: ChangeOwnerCascadeCandidate[] }>(res);
+    },
+
+    /**
+     * [#44086] Move up to 500 records to another company of the organization:
+     * `POST /data/:object/move-company`. Each moves by its own update as the
+     * caller, which needs the transfer grant on it, and the answer lists every
+     * record that did not move with its code and sentence. `details` names the
+     * detail objects whose records of the same company go along; the others keep
+     * their company. Where `details[].remaining` is not zero, ask again for the
+     * moved records of one former company with `from` set to it. A move changes
+     * nobody's access.
+     */
+    moveToCompany: async (object: string, ids: string[], request: MoveToCompanyRequest): Promise<MoveToCompanyReport> => {
+        const route = this.getRoute('data');
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/${encodeURIComponent(object)}/move-company`,
+            { method: 'POST', body: JSON.stringify({ ...request, ids }) },
+        );
+        return this.unwrapResponse<MoveToCompanyReport>(res);
+    },
+
+    /**
+     * [#44086] What moving these records would change, and the companies on
+     * offer: `POST /data/:object/move-company/preview`. Writes nothing. Every
+     * count is of what the caller can read.
+     */
+    previewMoveToCompany: async (object: string, ids: string[]): Promise<MoveToCompanyPreview> => {
+        const route = this.getRoute('data');
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/${encodeURIComponent(object)}/move-company/preview`,
+            { method: 'POST', body: JSON.stringify({ ids }) },
+        );
+        return this.unwrapResponse<MoveToCompanyPreview>(res);
+    },
+
+    /**
+     * [#44086] The company a new record would be given if the create named none
+     * (`null` for none), and the companies to choose from:
+     * `POST /data/:object/move-company/default`. `record` holds the values the
+     * form has so far. Writes nothing; the create takes the choice as
+     * `owning_company_id`.
+     */
+    defaultCompany: async (object: string, record: Record<string, unknown>): Promise<DefaultCompany> => {
+        const route = this.getRoute('data');
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/${encodeURIComponent(object)}/move-company/default`,
+            { method: 'POST', body: JSON.stringify({ record }) },
+        );
+        return this.unwrapResponse<DefaultCompany>(res);
     },
 
     /**
