@@ -493,6 +493,9 @@ export function useObjectGridGenerateColumns({
               // here, an authored `percentDisplay: 'plain'` probability still
               // draws its progress bar in this cell.
               if ((objectDefField as any).percentDisplay !== undefined) (fieldMeta as any).percentDisplay = (objectDefField as any).percentDisplay;
+              // objectstack#45528 — the word an empty value reads ("Unlimited"):
+              // dropped here, the cell draws the dash.
+              if ((objectDefField as { nullLabel?: string }).nullLabel) fieldMeta.nullLabel = (objectDefField as { nullLabel?: string }).nullLabel;
               // objectui#11475 — a percent field's declared `max` is its STORAGE
               // statement (`percentScaleOf`: a fraction unless `max` is above
               // 1), which the percent cell now reads instead of guessing from
@@ -779,6 +782,8 @@ export function useObjectGridGenerateColumns({
             if (fieldDef.useGrouping !== undefined) fieldMeta.useGrouping = fieldDef.useGrouping;
             // The percent face, as path A copies it (objectstack#28255).
             if ((fieldDef as any).percentDisplay !== undefined) (fieldMeta as any).percentDisplay = (fieldDef as any).percentDisplay;
+            // The word an empty value reads, as path A copies it (objectstack#45528).
+            if ((fieldDef as { nullLabel?: string }).nullLabel) fieldMeta.nullLabel = (fieldDef as { nullLabel?: string }).nullLabel;
             // The percent storage statement, as path A copies it (objectui#11475).
             if (fieldDef.max !== undefined) fieldMeta.max = fieldDef.max;
             if (fieldDef.format) fieldMeta.format = fieldDef.format;
@@ -983,6 +988,8 @@ export function useObjectGridGenerateColumns({
             if (fieldDef.useGrouping !== undefined) fieldMeta.useGrouping = fieldDef.useGrouping;
             // The percent face, as path A copies it (objectstack#28255).
             if ((fieldDef as any).percentDisplay !== undefined) (fieldMeta as any).percentDisplay = (fieldDef as any).percentDisplay;
+            // The word an empty value reads, as path A copies it (objectstack#45528).
+            if ((fieldDef as { nullLabel?: string }).nullLabel) fieldMeta.nullLabel = (fieldDef as { nullLabel?: string }).nullLabel;
             // The percent storage statement, as path A copies it (objectui#11475).
             if (fieldDef.max !== undefined) fieldMeta.max = fieldDef.max;
             if (fieldDef.format) fieldMeta.format = fieldDef.format;

@@ -3,6 +3,9 @@
 import { Command, Flags } from '@oclif/core';
 import { emitJson, errorCodeFields, isExitSignal } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import { installedPackagesOf, verifiedRunIncomplete } from '../../utils/installed-packages-reading.js';
+import type { InstalledPackagesReading } from '@objectstack/cloud-connection';
 import { refuseUndeclaredObjects } from '../../utils/migrate-object-scope.js';
 // The `objectql` slot's contract (#4251) — read the registry through it rather
 // than erasing the lookup to `any`, so a rename breaks this at compile time
@@ -109,6 +112,17 @@ import type { RuntimeIndexPreflight, SeedTenancyExec } from '@objectstack/metada
  * the moment the information is worth anything. `os migrate apply` meets the same
  * rows for the indexes it builds (#42938), and `os migrate plan` counts them;
  * this command is where they are listed.
+ *
+ * ## The apps installed on the deployment
+ *
+ * They are composed as the served boot registers them (`os package install`,
+ * Setup), so their organization-scoped objects are probed with the rest.
+ * The report names what this boot read of them (`installedPackages`), and
+ * `incomplete` says when the scan does not cover the deployment: an installed
+ * app could not be read (`installed_packages_not_read`), or the host config
+ * that says which apps there are could not be loaded
+ * (`host_config_unloadable`). An empty `duplicates` beside a non-null
+ * `incomplete` is a scan of part of the deployment, never a clean one.
  */
 
 /** One `(object, field)` this run probed. */
@@ -190,8 +204,9 @@ export interface DuplicateIdentifierReport {
    * summary counters. Additive — every `1` field is unchanged in name, shape and
    * meaning — but a consumer that validates the document strictly would reject
    * the new key, so the version says plainly that there is more here now.
+   * `3` adds `installedPackages` and `incomplete`, additive in the same way.
    */
-  reportVersion: 2;
+  reportVersion: 3;
   /** ISO-8601, so archived reports sort and diff. */
   generatedAt: string;
   /** The database this describes, in the same words the migrate family prints. */
@@ -200,6 +215,18 @@ export interface DuplicateIdentifierReport {
   globalPartition: string;
   /** `null` unless `--object` narrowed the run — an archived report must not read as a full scan. */
   filter: { object: string } | null;
+  /**
+   * What the boot read of the apps installed on the deployment: the ledger, the
+   * packages it registered and those it could not. `null` where no install
+   * record was looked at.
+   */
+  installedPackages: InstalledPackagesReading | null;
+  /**
+   * Why the scan does not cover the whole deployment, or `null` when it does:
+   * `installed_packages_not_read` (an installed app's objects were not probed)
+   * or `host_config_unloadable` (which apps are installed is not known).
+   */
+  incomplete: string | null;
   /** Where the live condition was read from, and whether it could be read. */
   counters: { table: string; status: 'read' | 'absent' };
   scanned: DuplicateScanTarget[];
@@ -661,6 +688,13 @@ export interface CollectDuplicateReportOptions {
   /** Injected so the contract test can pin a stable document. */
   now?: () => Date;
   /**
+   * What the boot read of the installed apps, and why the scan is incomplete —
+   * see {@link DuplicateIdentifierReport}. Required, like the pre-flight below:
+   * a default `null` reads as "every installed app was probed".
+   */
+  installedPackages: InstalledPackagesReading | null;
+  incomplete: string | null;
+  /**
    * The `kernel:ready` index pre-flight, already collected — from
    * `collectRuntimeIndexPreflight` in `@objectstack/metadata-protocol`, which
    * owns the probes because it owns the migrations that build those indexes.
@@ -838,11 +872,13 @@ export async function collectDuplicateIdentifierReport(
   const blocked = opts.runtimeIndexPreflight.filter((p) => p.status === 'blocked');
   return {
     report: 'duplicate-identifiers',
-    reportVersion: 2,
+    reportVersion: 3,
     generatedAt: (opts.now?.() ?? new Date()).toISOString(),
     database: opts.database,
     globalPartition: globalTenant,
     filter: opts.objectFilter ? { object: opts.objectFilter } : null,
+    installedPackages: opts.installedPackages,
+    incomplete: opts.incomplete,
     counters: { table: sequencesTable, status: counterStatus },
     scanned: targets,
     skipped,
@@ -910,6 +946,12 @@ export default class MigrateDuplicates extends Command {
       stack = await bootSchemaStack({
         jsonOutput: true,
         ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
+        // The deployment's composition with the apps installed on it, whose
+        // datasources are connected as `os serve` connects them. Without a
+        // config or a compiled artifact it composes nothing (`plan`'s rule).
+        composeHostStack: true,
+        composeInstalledPackages: true,
+        composeDeclaredDatasources: true,
         deferSchemaDdl: true,
         readOnlyProbe: true,
       });
@@ -987,6 +1029,9 @@ export default class MigrateDuplicates extends Command {
         }),
         normalize: normalizeRows,
         objects: stack.allObjects(),
+        installedPackages: installedPackagesOf(stack.composition),
+        incomplete: verifiedRunIncomplete(stack.composition, 'No duplicate found',
+          describeUnloadableHostConfig(stack.composition))?.error ?? null,
         database: stack.dbLabel,
         globalTenant: GLOBAL_TENANT,
         organizationField: ORGANIZATION_FIELD,

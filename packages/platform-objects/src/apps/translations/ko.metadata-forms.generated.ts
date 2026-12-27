@@ -685,7 +685,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.list.pinned": {
         label: "버튼",
-        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 빈 목록은 모든 작업을 「더 보기」로 옮깁니다."
+        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 여기와 「더 보기」를 모두 비워 두면 작업의 기본 순서에 따라 버튼을 고릅니다. 여기를 비워 두고 「더 보기」에 이름이 있으면 모든 작업이 「더 보기」에 들어갑니다."
       },
       "actionLayout.list.more": {
         label: "「더 보기」 메뉴",
@@ -697,7 +697,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.record.pinned": {
         label: "버튼",
-        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 빈 목록은 모든 작업을 「더 보기」로 옮깁니다."
+        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 여기와 「더 보기」를 모두 비워 두면 작업의 기본 순서에 따라 버튼을 고릅니다. 여기를 비워 두고 「더 보기」에 이름이 있으면 모든 작업이 「더 보기」에 들어갑니다."
       },
       "actionLayout.record.more": {
         label: "「더 보기」 메뉴",
@@ -709,7 +709,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.selection.pinned": {
         label: "버튼",
-        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 빈 목록은 모든 작업을 「더 보기」로 옮깁니다."
+        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 여기와 「더 보기」를 모두 비워 두면 작업의 기본 순서에 따라 버튼을 고릅니다. 여기를 비워 두고 「더 보기」에 이름이 있으면 모든 작업이 「더 보기」에 들어갑니다."
       },
       "actionLayout.selection.more": {
         label: "「더 보기」 메뉴",
@@ -920,6 +920,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           bar: "막대",
           plain: "일반"
         }
+      },
+      nullLabel: {
+        label: "빈 값 표시 문구",
+        helpText: "값이 비어 있을 때 대시 대신 표시할 문구입니다(예: 무제한). 표시 전용이며 필터, 보고서, 내보내기에서는 값이 빈 상태로 유지됩니다. 계산할 수 없는 수식도 비어 있으므로 이 문구가 표시됩니다."
       },
       currencyConfig: {
         label: "통화 구성",
@@ -1318,6 +1322,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       handler: {
         label: "핸들러",
         helpText: "핸들러 함수 이름(사용 중단, `body` 권장)"
+      },
+      batch: {
+        label: "일괄",
+        helpText: "한 번의 삽입에 포함된 모든 레코드에 대해 한 번만 실행하며, 코드는 ctx.records에서 읽습니다. 레코드마다 실행하지 않습니다. 삽입 이벤트 전용"
       },
       async: {
         label: "비동기",

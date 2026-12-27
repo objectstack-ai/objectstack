@@ -91,7 +91,7 @@ export const PAGE_SECTION_GROUP_UNKNOWN_EXPLANATION: RuleExplanation = {
       'the component binds (its `dataSource.object`, then `properties.object`, then the binding it ' +
       'inherits from its container, then the page\'s `object`).',
     'A `record:details` section `{ group: \'*\' }` names no group: it draws the groups no other ' +
-      'section of the block names, then the ungrouped fields, so it is never reported.',
+      'section names, then the ungrouped fields, so it is never reported.',
   ],
 };
 

@@ -56,6 +56,7 @@ import { createSafeTranslation, useDisplayLocale, useLocalization } from "@objec
 
 import { cn } from "../lib/utils"
 import { CurrencyCodePicker } from "./currency-code-picker"
+import { isFilterCredentialType } from "./filterCredentialTypes"
 import {
   currencyCompanionId,
   currencyCompanionOf,
@@ -1444,8 +1445,9 @@ function emptyCheckArm(field: FilterFieldStorageFacts | undefined) {
 }
 
 /**
- * The operators a field stored as a JSON column takes in a filter, or
- * `undefined` for every other field (whose operators follow its type bucket).
+ * The operators a field takes in a filter when its storage narrows them (a
+ * field stored as a JSON column, a password or secret field), or `undefined`
+ * for every other field (whose operators follow its type bucket).
  *
  * The server refuses the equality, membership-list, ordering and text-match
  * operators on such a field with `400 INVALID_FILTER` — the set
@@ -1462,6 +1464,13 @@ function emptyCheckArm(field: FilterFieldStorageFacts | undefined) {
  *     — `is_empty` / `is_not_empty` only: the server's membership test is
  *     array-only, so a member picked for an object value matches nothing.
  *
+ * A CREDENTIAL field (`password`, `secret`, see {@link isFilterCredentialType})
+ * takes the same two: the server withholds its value and answers a condition
+ * that compares it with `400 INVALID_FIELD` (objectstack#45129). It accepts the
+ * null checks too, and "is empty" covers them, so they are not offered. The
+ * offer is one for every host, also where nothing refuses a comparison (a
+ * sharing rule's criteria, a flow's guard).
+ *
  * Decided from the same two field facts the server's faces read (the
  * engine's `declaredJsonStoredFields`: `STRUCTURED_JSON_TYPES` or
  * `isMultiValueField`), through the spec's own sets — never a local type list.
@@ -1476,17 +1485,17 @@ export function jsonColumnFilterOperators(
 ): readonly FilterBuilderOperator[] | undefined {
   const type = field?.type || "text"
   if (isMultiValueField({ type, multiple: field?.multiple === true })) return MULTI_VALUE_FIELD_OPERATORS
-  if (STRUCTURED_JSON_TYPES.has(type)) return STRUCTURED_JSON_FIELD_OPERATORS
+  if (STRUCTURED_JSON_TYPES.has(type) || isFilterCredentialType(type)) return EMPTY_CHECK_OPERATORS
   return undefined
 }
 
 const MULTI_VALUE_FIELD_OPERATORS: readonly FilterBuilderOperator[] = ["contains", "not_contains", "is_empty", "is_not_empty"]
-const STRUCTURED_JSON_FIELD_OPERATORS: readonly FilterBuilderOperator[] = ["is_empty", "is_not_empty"]
+const EMPTY_CHECK_OPERATORS: readonly FilterBuilderOperator[] = ["is_empty", "is_not_empty"]
 
 /**
- * The operators a fresh choice on this FIELD is offered: the JSON-column set
- * when the field is stored as one ({@link jsonColumnFilterOperators}),
- * otherwise its type bucket ({@link operatorsForFieldType}).
+ * The operators a fresh choice on this FIELD is offered: the narrowed set of
+ * a JSON column or a credential ({@link jsonColumnFilterOperators}), otherwise
+ * its type bucket ({@link operatorsForFieldType}).
  *
  * @internal exported for tests
  */

@@ -177,6 +177,22 @@ await dataSource.find('users', {
 });
 ```
 
+`$expand` names the relations to bring as whole records. `$expandFields` says how much of each to bring, and names the object it points at:
+
+```typescript
+import type { DataSource } from '@object-ui/types';
+
+declare const dataSource: DataSource;
+
+await dataSource.find('deal', {
+  $select: ['id', 'name', 'account'],
+  $expand: ['account'],
+  $expandFields: { account: { object: 'account', fields: ['id', 'name'] } },
+});
+```
+
+The table asks this way for the related fields it draws. It works them out from the related object's definition, which it takes from the optional `peekObjectSchema(objectName)`: what `getObjectSchema` would answer, when the adapter has it in hand, without a request. An adapter without that method is asked for whole records, and one that cannot bring part of a record may ignore `$expandFields`.
+
 Data-aware plugins may also use optional methods such as `batchTransaction`, `bulkUpdate`, `bulkDelete`, `getView`, or `listViewOverrides` when an adapter supports them. Keep the required CRUD methods implemented first, then add optional capabilities as your UI needs them.
 
 ### Bulk writes: per-record results and one refresh per run

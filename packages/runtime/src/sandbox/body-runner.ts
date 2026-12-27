@@ -50,7 +50,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Hook, ScriptBodyParsed } from '@objectstack/spec/data';
-import { HookBodySchema } from '@objectstack/spec/data';
+import { BATCH_HOOK_ABSENT_MEMBERS, HookBodySchema, batchHookMemberRefused } from '@objectstack/spec/data';
 import { JobSchema } from '@objectstack/spec/system';
 import type { JobHandler, JobRunOutcome } from '@objectstack/spec/contracts';
 import type { ScriptRunner, ScriptContext, ScriptResult, ScriptOrigin } from './script-runner.js';
@@ -62,6 +62,8 @@ import type { ScriptRunner, ScriptContext, ScriptResult, ScriptOrigin } from './
 // title re-composed per hook drifting from the declaration it copies, so a
 // runtime-side copy of the same rules would reproduce the defect one layer up.
 import {
+  batchHookRows,
+  bindBatchRecordTitles,
   hookRecordState,
   isPlatformNamespaceObject,
   resolveRecordTitle,
@@ -96,6 +98,7 @@ import {
   resolveInProcessHookRefusal,
   type HookRefusalI18nSource,
 } from './hook-refusal-catalogue.js';
+import { hookAnswerBy } from './hook-refusal-unit-names.js';
 import { bodyErrorPositionFields } from './body-error-position.js';
 import { isRelayedSandboxRefusal } from './quickjs-runner.js';
 import { isHookResultNotCarried } from './hook-result-carry.js';
@@ -400,10 +403,19 @@ export function withInProcessHookTitle(
   const catalogued = typeof hook !== 'string' && hook.refusals !== undefined && hook.refusals !== null;
   return async function inProcessHookHandler(engineCtx: any): Promise<unknown> {
     if (engineCtx === null || typeof engineCtx !== 'object') return handler(engineCtx);
+    const answerBy = hookAnswerBy(hook);
     const surface = buildTitleSurface(engineCtx, ql, { kind: 'hook', name: hookName });
     const readTitle = async (field?: unknown): Promise<string | null> =>
       (await surface(field === undefined || field === null ? undefined : String(field), undefined)) ?? null;
     const title = catalogued ? inProcessHostSurface(readTitle) : readTitle;
+    // [#46004] A batch hook asks a record for its title, not `ctx`.
+    const isBatch = batchHookRows(engineCtx) !== undefined;
+    if (isBatch) {
+      const ofRecord = async (row: any, field: unknown): Promise<string | null> =>
+        (await buildTitleSurface(row, ql, { kind: 'hook', name: hookName })(
+          field === undefined || field === null ? undefined : String(field), engineCtx.api)) ?? null;
+      bindBatchRecordTitles(engineCtx, catalogued ? inProcessHostSurface(ofRecord) : ofRecord);
+    }
     // [#34374] The hook's declared texts, in the organization's language — the
     // body's `ctx.text`, built by the same function.
     const readText = buildHookTextSurface(
@@ -419,7 +431,7 @@ export function withInProcessHookTitle(
     const text = catalogued ? inProcessHostSurface(readText) : readText;
     const view = new Proxy(engineCtx, {
       get: (target, prop) => {
-        if (prop === 'title') return title;
+        if (prop === 'title' && !isBatch) return title;
         if (prop === 'text') return text;
         if (prop === 'timezone') return timezone;
         if (prop === 'currency') return currency;
@@ -435,7 +447,7 @@ export function withInProcessHookTitle(
     try {
       return await withoutZoneWait(engineCtx, () => handler(view));
     } catch (err: unknown) {
-      throw resolveInProcessHookRefusal(hook as Pick<Hook, 'name' | 'refusals'>, err, engineCtx, opts);
+      throw await resolveInProcessHookRefusal(hook as Pick<Hook, 'name' | 'refusals'>, err, engineCtx, { ...opts, answerBy });
     }
   };
 }
@@ -699,6 +711,7 @@ export function hookBodyRunnerFactory(
     let toldUnusedResultChange = false;
 
     return async function boundBodyHandler(engineCtx: any): Promise<void> {
+      const answerBy = hookAnswerBy(hook);
       // [#21520] The dispatch-side half of the binding refusal above: whatever
       // admitted this event (a wildcard, a global registration), a body does not
       // run on a stored-metadata table's event, so it never receives that row
@@ -709,13 +722,16 @@ export function hookBodyRunnerFactory(
         i18n: opts.i18n, getService: opts.getService, logger: opts.logger,
         readLanguageFirst: readsLanguageFirst(body) && !firesOnPlatformRead(engineCtx),
       });
-      const sandboxCtx = buildSandboxContext(
-        engineCtx,
-        opts.ql,
-        buildBodyLogSurface(opts, { kind: 'hook', name: hook.name }),
-        buildTitleSurface(engineCtx, opts.ql, { kind: 'hook', name: hook.name }),
-        text,
-      );
+      const batchRows = batchHookRows(engineCtx);
+      const sandboxCtx = batchRows
+        ? buildBatchSandboxContext(engineCtx, batchRows, opts, hook.name, text)
+        : buildSandboxContext(
+          engineCtx,
+          opts.ql,
+          buildBodyLogSurface(opts, { kind: 'hook', name: hook.name }),
+          buildTitleSurface(engineCtx, opts.ql, { kind: 'hook', name: hook.name }),
+          text,
+        );
       installBodyDoors(
         sandboxCtx,
         opts,
@@ -729,7 +745,8 @@ export function hookBodyRunnerFactory(
       // only detected, and said once. On a `before*` event there is no result
       // yet, and the engine sets its own over whatever a handler assigned.
       const isAfterEvent = typeof engineCtx?.event === 'string' && engineCtx.event.startsWith('after');
-      const resultChange = !isAfterEvent ? undefined : hook.async === true ? 'detect' : 'carry';
+      // [#46004] The `result` of a batch hook's records is read-only.
+      const resultChange = !isAfterEvent || batchRows ? undefined : hook.async === true ? 'detect' : 'carry';
       // [#44366] After everything above has read the engine's context: awaiting
       // first would let a fire-and-forget hook read it once the engine moved on.
       Object.assign(sandboxCtx, await hookLocalization(engineCtx, opts));
@@ -761,7 +778,13 @@ export function hookBodyRunnerFactory(
             { appId: opts.appId, hook: hook.name, event: engineCtx.event },
           );
         }
-        if (!wait?.over) applyMutationsToInput(engineCtx, result, sandboxCtx.input);
+        if (wait?.over) return;
+        if (!batchRows) applyMutationsToInput(engineCtx, result, sandboxCtx.input);
+        else if (!isAfterEvent) {
+          result.mutatedRecords?.forEach(({ input, keys }, at) => {
+            applyMutationsToInput(batchRows[at], { value: undefined, durationMs: 0, mutatedInput: input, mutatedInputKeys: keys }, sandboxCtx.records![at]!.input);
+          });
+        }
       } catch (err: any) {
         // The body ran, and what it did to `ctx.result` cannot be handed on. The
         // operation fails whatever the hook's `onError` says, and the body is
@@ -776,12 +799,47 @@ export function hookBodyRunnerFactory(
         // body's throw is answered with the declared entry in the caller's
         // locale, or refused loudly when the catalogue cannot answer it.
         // Everything else leaves exactly as thrown.
-        const answered = resolveHookRefusal(hook, err, engineCtx, { i18n: opts.i18n, logger: opts.logger });
+        const answered = await resolveHookRefusal(hook, err, engineCtx, { i18n: opts.i18n, logger: opts.logger, answerBy });
         const origin = { kind: 'hook', name: hook.name } as const;
         logBodyThrow(opts, origin, answered, bodyErrorPositionFields(err, origin, body.source));
         throw answered;
       }
     };
+  };
+}
+
+/**
+ * [#46004] The sandbox context of a hook with `batch: true`: what is about the
+ * call as for any hook body, and the records of the insert in place of what is
+ * about one record.
+ */
+function buildBatchSandboxContext(
+  engineCtx: any,
+  rows: readonly any[],
+  opts: FactoryOptions,
+  hookName: string,
+  text: ScriptContext['text'],
+): ScriptContext {
+  const { object, event, session, provenance, user, api, transaction, ql } = engineCtx;
+  const origin = { kind: 'hook', name: hookName } as const;
+  const call = buildSandboxContext(
+    { object, event, session, provenance, user, api, transaction, ql },
+    opts.ql,
+    buildBodyLogSurface(opts, origin),
+    undefined,
+    text,
+  );
+  return {
+    ...call,
+    input: undefined,
+    records: rows.map((row, at) => ({
+      index: typeof row.dispatch?.index === 'number' ? row.dispatch.index : at,
+      input: unwrapProxyToPlain(row.input) ?? {},
+      ...(event === 'afterInsert' ? { result: row.result } : {}),
+    })),
+    recordRefusals: Object.fromEntries(BATCH_HOOK_ABSENT_MEMBERS.map((member) => [member, batchHookMemberRefused(member)])),
+    title: (field, source, at) => buildTitleSurface(rows[at!], opts.ql, origin)(field, source),
+    notice: (message, at) => { rows[at!].notice?.(message); },
   };
 }
 
@@ -919,7 +977,9 @@ export function actionBodyRunnerFactory(
         // exactly as a hook does: the body's throw is answered with the
         // declared entry in the caller's locale, or refused loudly when the
         // catalogue cannot answer it. Everything else leaves as thrown.
-        const answered = resolveActionRefusal(action, err, actionCtx, { i18n: opts.i18n, logger: opts.logger });
+        const answered = await resolveActionRefusal(action, err, actionCtx, {
+          i18n: opts.i18n, logger: opts.logger, ql: opts.ql, caller: doorCaller,
+        });
         const origin = { kind: 'action', name: action.name } as const;
         logBodyThrow(opts, origin, answered, bodyErrorPositionFields(err, origin, body.source));
         throw answered;

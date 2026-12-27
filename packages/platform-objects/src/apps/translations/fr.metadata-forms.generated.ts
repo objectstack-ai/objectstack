@@ -685,7 +685,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.list.pinned": {
         label: "Boutons",
-        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Une liste vide envoie toutes les actions dans Plus."
+        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Si ce champ est vide et que Plus l’est aussi, l’ordre habituel des actions choisit les boutons ; s’il est vide et que Plus contient des noms, toutes les actions sont dans Plus."
       },
       "actionLayout.list.more": {
         label: "Menu Plus",
@@ -697,7 +697,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.record.pinned": {
         label: "Boutons",
-        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Une liste vide envoie toutes les actions dans Plus."
+        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Si ce champ est vide et que Plus l’est aussi, l’ordre habituel des actions choisit les boutons ; s’il est vide et que Plus contient des noms, toutes les actions sont dans Plus."
       },
       "actionLayout.record.more": {
         label: "Menu Plus",
@@ -709,7 +709,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.selection.pinned": {
         label: "Boutons",
-        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Une liste vide envoie toutes les actions dans Plus."
+        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Si ce champ est vide et que Plus l’est aussi, l’ordre habituel des actions choisit les boutons ; s’il est vide et que Plus contient des noms, toutes les actions sont dans Plus."
       },
       "actionLayout.selection.more": {
         label: "Menu Plus",
@@ -920,6 +920,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           bar: "Barre",
           plain: "Simple"
         }
+      },
+      nullLabel: {
+        label: "Texte de la valeur vide",
+        helpText: "Mot affiché à la place d'un tiret lorsque la valeur est vide, par ex. Illimité. Affichage uniquement : la valeur reste vide dans les filtres, les rapports et les exports. Une formule qui ne peut pas être calculée est vide aussi et affiche ce mot."
       },
       currencyConfig: {
         label: "Configuration de la devise",
@@ -1318,6 +1322,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       handler: {
         label: "Gestionnaire",
         helpText: "Nom de la fonction de gestion (obsolète — préférez `body`)"
+      },
+      batch: {
+        label: "Par lot",
+        helpText: "S’exécute une seule fois pour tous les enregistrements d’une insertion, que le code lit dans ctx.records, au lieu d’une fois par enregistrement. Événements d’insertion uniquement"
       },
       async: {
         label: "Asynchrone",

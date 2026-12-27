@@ -2,7 +2,7 @@
 //
 // [#44963] A mapping with `children`, imported over the real HTTP stack by ordinary
 // signed-in people, with security, sharing, flows and webhooks on: on SQLite always, on
-// PostgreSQL where `OS_TEST_POSTGRES_URL` names an empty database.
+// PostgreSQL where `OS_TEST_POSTGRES_URL` names a server, in a database of its own.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
@@ -15,13 +15,14 @@ import { ObjectSchema, Field, defineMapping } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { ensurePair } from './customization-pair.js';
+import { ownPostgresDatabase } from './live-database.testkit.js';
 
 type Row = Record<string, any>;
 
 const PG_URL = process.env.OS_TEST_POSTGRES_URL;
 const CELLS = [
-  { name: 'sqlite', url: 'sqlite', boot: {} },
-  { name: 'postgresql (OS_TEST_POSTGRES_URL)', url: PG_URL, boot: { databaseDriver: 'postgres' as const, databaseUrl: PG_URL } },
+  { name: 'sqlite', runs: true, live: false },
+  { name: 'postgresql (OS_TEST_POSTGRES_URL)', runs: !!PG_URL, live: true },
 ];
 const APP = 'com.dogfood.import-documents';
 const ORDER = 'idc_order';
@@ -114,8 +115,9 @@ const HEADER = 'Order No.,Customer,Status,Note,Product,Quantity,Amount';
 const csv = (...lines: string[]) => [HEADER, ...lines].join('\n');
 
 for (const cell of CELLS) {
-  describe.skipIf(!cell.url)(`[#44963] one file brings orders with their lines (${cell.name})`, () => {
+  describe.skipIf(!cell.runs)(`[#44963] one file brings orders with their lines (${cell.name})`, () => {
     let stack: VerifyStack;
+    let database: Awaited<ReturnType<typeof ownPostgresDatabase>> | undefined;
     let ql: any;
     let admin: string;
     const token = {} as Record<Person, string>;
@@ -139,8 +141,9 @@ for (const cell of CELLS) {
     const settle = () => new Promise((r) => setTimeout(r, 200));
 
     beforeAll(async () => {
+      if (cell.live) database = await ownPostgresDatabase(PG_URL!, import.meta.url);
       stack = await bootStack(app, {
-        ...cell.boot,
+        ...(database ? { databaseDriver: 'postgres' as const, databaseUrl: database.url } : {}),
         security: new SecurityPlugin({
           defaultPermissionSets: [...securityDefaultPermissionSets, PermissionSetSchema.parse({ name: 'idc_base', label: 'Base', objects: {} }), ...Object.values(PEOPLE)],
           fallbackPermissionSet: 'idc_base',
@@ -158,7 +161,10 @@ for (const cell of CELLS) {
       await ensurePair(stack, admin, APP);
     }, 180_000);
 
-    afterAll(async () => { await stack?.stop(); });
+    afterAll(async () => {
+      await stack?.stop();
+      await database?.drop();
+    });
 
     it('reads both layouts: the order repeated on each row, or written once above its lines', async () => {
       const done = await load(csv(

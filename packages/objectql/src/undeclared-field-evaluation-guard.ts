@@ -15,22 +15,23 @@
  *
  * ## The set
  *
- * A name resolves when its head segment (for a filter key or a sort key) or its
- * whole name (for a group key or an aggregation operand) is a declared field of
- * the object (the MERGED schema the registry serves, so the system columns
- * `applySystemFields` materialises are members) or `id` / `created_at` /
- * `updated_at`. On the `aggregate` path a sort key may also name an
+ * A name resolves when it is a declared field of the object (the MERGED schema
+ * the registry serves, so the system columns `applySystemFields` materialises
+ * are members) or `id` / `created_at` / `updated_at`. A filter key and a sort
+ * key may also be a path: it starts at a declared field and leads away from the
+ * object, and every segment of it is a plain name. On the `aggregate` path a
+ * sort key may also name an
  * aggregation's `alias` or a group column's projected name — a column of the
  * aggregated row, not of the stored row.
  *
  * ## Positions, mirroring the data door
  *
- *  - `where` keys and each `aggregations[i].filter` key: head segment (a dotted
- *    relation hop the engine lowers is admitted by its head);
+ *  - `where` keys and each `aggregations[i].filter` key: a declared field, or a
+ *    path that starts at one (a dotted relation hop the engine lowers);
  *  - `groupBy` entries and `aggregations[i].field`: the whole name (a dotted
  *    name is out — a group / operand reaches only the object's own columns);
- *  - `orderBy` field names: head segment on `find`; on `aggregate`, the
- *    aggregated-row column set too.
+ *  - `orderBy` field names, in a list or in one node standing alone: as a filter
+ *    key on `find`; on `aggregate`, the aggregated-row column set too.
  *
  * A sort position answers `INVALID_SORT` / 400, the code the engine's own sort
  * door answers for a sort key it cannot materialise; every other position
@@ -66,9 +67,48 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function headSegment(name: string): string {
-  const dot = name.indexOf('.');
-  return dot === -1 ? name : name.slice(0, dot);
+/** A segment of a path: one or more letters, combining marks and digits of any script, `_` and `-`, in any order. */
+const PATH_SEGMENT = /^[\p{L}\p{M}\p{N}_-]+$/u;
+
+/** A segment in the table's position: the same, in plain ASCII. */
+const QUALIFIER_SEGMENT = /^[A-Za-z0-9_-]+$/;
+
+/** The longest qualified column name a SQL dialect reads: `catalog.schema.table.column`. */
+const QUALIFIED_NAME_PARTS = 4;
+
+/** The length table names are compared to: an ASCII character is one byte. */
+const COMPARED_NAME_LENGTH = 63;
+
+const comparedName = (name: string): string => name.trim().toLowerCase().slice(0, COMPARED_NAME_LENGTH);
+
+/** The names the object's own table goes by, as written: the object's, and its bound table's. */
+function ownTableNames(object: string, schema: unknown): readonly string[] {
+  const remote = (schema as { external?: { remoteName?: unknown } | null } | null | undefined)?.external?.remoteName;
+  return [object, ...(typeof remote === 'string' ? remote.split('.').slice(-1) : [])];
+}
+
+/**
+ * Whether `name` is a declared field, or a path that starts at one and leads
+ * away from the object. In a path every segment is a plain name, and the
+ * segment in the table's position of a qualified column name (the one before
+ * the last) is a plain ASCII name and not the object's own table. A segment
+ * anywhere else may carry that name: there it is a field or a key like any
+ * other. Where the table's own name is not plain ASCII, a path of three or four
+ * segments is not admitted.
+ */
+function resolvesFrom(known: ReadonlySet<string>, tableNames: readonly string[]): (name: string) => boolean {
+  const ownTable = new Set(tableNames.map(comparedName));
+  const comparable = tableNames.every((name) => /^[\x20-\x7e]*$/.test(name));
+  return (name) => {
+    if (known.has(name)) return true;
+    const segments = name.split('.');
+    if (segments.length === 1 || !known.has(segments[0] as string)) return false;
+    if (!segments.every((segment) => PATH_SEGMENT.test(segment))) return false;
+    if (segments.length > QUALIFIED_NAME_PARTS) return true;
+    if (segments.length > 2 && !comparable) return false;
+    const qualifier = segments[segments.length - 2] as string;
+    return QUALIFIER_SEGMENT.test(qualifier) && !ownTable.has(comparedName(qualifier));
+  };
 }
 
 /**
@@ -78,7 +118,7 @@ function headSegment(name: string): string {
  * field key's VALUE is NOT descended (it is an operator bag, a nested-relation
  * condition on another object, or a `{ $field }` comparand — none of which this
  * door judges; the comparand-type door that withholds a referent's name owns
- * the `{ $field }` reference). A dotted key is kept whole; its head is judged.
+ * the `{ $field }` reference). A dotted key is kept whole and judged as a path.
  *
  * Walked to EVERY combinator level — NO depth limit: a field key beneath deeply
  * nested `$and` / `$or` / `$not` groups is a field key just the same, so the
@@ -104,9 +144,15 @@ function collectFilterNames(node: unknown, out: Set<string>, seen: WeakSet<objec
 
 /** The field a `groupBy` / `orderBy` entry names (string or `{ field }`). */
 function entryField(entry: unknown): string | undefined {
-  if (typeof entry === 'string') return entry.length > 0 ? entry : undefined;
-  if (isPlainRecord(entry) && typeof entry.field === 'string' && entry.field.length > 0) return entry.field;
+  if (typeof entry === 'string') return entry;
+  if (isPlainRecord(entry) && typeof entry.field === 'string') return entry.field;
   return undefined;
+}
+
+/** The entries of an `orderBy`: a list, or one node standing alone. */
+function sortEntries(orderBy: unknown): readonly unknown[] {
+  if (Array.isArray(orderBy)) return orderBy;
+  return entryField(orderBy) !== undefined && isPlainRecord(orderBy) ? [orderBy] : [];
 }
 
 /** The column a `groupBy` entry projects: `alias ?? field` (the aggregated-row name). */
@@ -169,13 +215,14 @@ export function rejectUndeclaredFieldEvaluation(
   // entry (`assertObjectFieldsJudgeable` in `@objectstack/core`).
   if (!resolved) return;
   const { known } = resolved;
+  const resolves = resolvesFrom(known, ownTableNames(object, schema));
 
-  // where — a filter key's head.
+  // where — a declared field, or a path that starts at one.
   {
     const names = new Set<string>();
     collectFilterNames(query.where, names);
     for (const name of names) {
-      if (!known.has(headSegment(name))) throw refusal(object, operation, name, 'where', 'filter');
+      if (!resolves(name)) throw refusal(object, operation, name, 'where', 'filter');
     }
   }
 
@@ -203,17 +250,18 @@ export function rejectUndeclaredFieldEvaluation(
         if (typeof field === 'string' && field !== '*' && !known.has(field)) {
           throw refusal(object, operation, field, `aggregations[${i}].field`, 'operand');
         }
-        // aggregations[i].filter — a filter key's head, as `where`.
+        // aggregations[i].filter — as `where`.
         const filterNames = new Set<string>();
         collectFilterNames(isPlainRecord(agg) ? agg.filter : undefined, filterNames);
         for (const name of filterNames) {
-          if (!known.has(headSegment(name))) throw refusal(object, operation, name, `aggregations[${i}].filter`, 'filter');
+          if (!resolves(name)) throw refusal(object, operation, name, `aggregations[${i}].filter`, 'filter');
         }
       });
     }
-    // orderBy — the aggregated row's columns: a declared field (head), an
+    // orderBy — the aggregated row's columns: a name that resolves, an
     // aggregation alias, or a group column's projected name.
-    if (Array.isArray(query.orderBy)) {
+    const sorts = sortEntries(query.orderBy);
+    if (sorts.length > 0) {
       const aliases = new Set<string>();
       for (const agg of Array.isArray(query.aggregations) ? query.aggregations : []) {
         const alias = isPlainRecord(agg) ? agg.alias : undefined;
@@ -224,21 +272,19 @@ export function rejectUndeclaredFieldEvaluation(
         const proj = groupProjection(g);
         if (proj !== undefined) groupCols.add(proj);
       }
-      for (const entry of query.orderBy) {
+      for (const entry of sorts) {
         const field = entryField(entry);
         if (field === undefined) continue;
-        if (known.has(headSegment(field)) || aliases.has(field) || groupCols.has(field)) continue;
+        if (resolves(field) || aliases.has(field) || groupCols.has(field)) continue;
         throw refusal(object, operation, field, 'orderBy', 'sort');
       }
     }
     return;
   }
 
-  // find family — orderBy by a declared field (head).
-  if (Array.isArray(query.orderBy)) {
-    for (const entry of query.orderBy) {
-      const field = entryField(entry);
-      if (field !== undefined && !known.has(headSegment(field))) throw refusal(object, operation, field, 'orderBy', 'sort');
-    }
+  // find family — orderBy by a name that resolves.
+  for (const entry of sortEntries(query.orderBy)) {
+    const field = entryField(entry);
+    if (field !== undefined && !resolves(field)) throw refusal(object, operation, field, 'orderBy', 'sort');
   }
 }

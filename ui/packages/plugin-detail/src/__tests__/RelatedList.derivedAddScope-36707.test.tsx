@@ -13,6 +13,7 @@
  */
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import React from 'react';
 import { FilterScopeProvider, RecordContextProvider } from '@object-ui/react';
@@ -96,6 +97,12 @@ const headerTexts = (dialog: HTMLElement) =>
     .map((th) => th.textContent?.trim() ?? '')
     .filter((text) => text !== '');
 const addButton = () => document.querySelector('[data-related-enlarged-toolbar] [data-related-add]') as HTMLElement;
+/** Opens the picker from Link existing in the tab's ⋮ (objectstack#45922). */
+async function openLinkPicker() {
+  await userEvent.click(document.querySelector('[data-related-tab-menu]')!);
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Link existing' }));
+  return screen.findByTestId('record-picker-dialog');
+}
 const pickerReads = (ds: ReturnType<typeof dataSourceFor>) =>
   ds.find.mock.calls.filter(([r, p]) => r === 'contract' && !JSON.stringify(p ?? {}).includes('O-1'));
 
@@ -148,8 +155,7 @@ describe('the opportunity\'s 合同 tab picker (objectstack#36707)', () => {
   it('lists only the account\'s own unlinked contracts, led by the contract number under its label', async () => {
     const { dataSource } = renderTab({ id: 'O-1', name: 'Initech Cloud Migration', account: 'A-1' });
     await waitFor(() => expect(screen.getByText('CTR-0001')).toBeInTheDocument());
-    fireEvent.click(addButton());
-    const dialog = await screen.findByTestId('record-picker-dialog');
+    const dialog = await openLinkPicker();
     expect(await within(dialog).findByTestId('record-row-k-own')).toHaveTextContent('CTR-0003');
     expect(within(dialog).queryByTestId('record-row-k-other')).toBeNull();
     const reads = pickerReads(dataSource);
@@ -164,10 +170,11 @@ describe('the opportunity\'s 合同 tab picker (objectstack#36707)', () => {
     expect(headers).not.toContain('Name');
   });
 
-  it('a parent with no account offers no picker: 「+ 添加」 creates a contract', async () => {
+  it('a parent with no account offers no picker: New alone, and no ⋮', async () => {
     const onNew = vi.fn();
     const { dataSource } = renderTab({ id: 'O-1', name: 'Initech Cloud Migration', account: null }, { onNew });
     await waitFor(() => expect(screen.getByText('CTR-0001')).toBeInTheDocument());
+    expect(document.querySelector('[data-related-tab-menu]')).toBeNull();
     fireEvent.click(addButton());
     expect(onNew).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('record-picker-dialog')).toBeNull();
@@ -178,8 +185,7 @@ describe('the opportunity\'s 合同 tab picker (objectstack#36707)', () => {
     const { nameField: _drop, ...undeclared } = CONTRACT_SCHEMA;
     renderTab({ id: 'O-1', account: 'A-1' }, { schema: undeclared });
     await waitFor(() => expect(screen.getByText('CTR-0001')).toBeInTheDocument());
-    fireEvent.click(addButton());
-    const dialog = await screen.findByTestId('record-picker-dialog');
+    const dialog = await openLinkPicker();
     await within(dialog).findByTestId('record-row-k-own');
     expect(headerTexts(dialog)).not.toContain('Name');
   });

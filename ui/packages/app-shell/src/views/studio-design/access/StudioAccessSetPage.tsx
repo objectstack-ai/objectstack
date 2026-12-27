@@ -296,7 +296,7 @@ function AccessSetPage({
 
   const [loaded, setLoaded] = React.useState<Loaded>({ kind: 'loading' });
   const [readNonce, setReadNonce] = React.useState(0);
-  const [reading, setReading] = React.useState(false);
+  const [readOut, setReadOut] = React.useState(false);
   const [edit, setEdit] = React.useState<SetDefinition | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
@@ -319,19 +319,25 @@ function AccessSetPage({
   const current = edit ?? base;
   const dirty = !!(edit && base && definitionsDiffer(edit, base));
   const { hold, judging } = useSaveHold(dirty ? current : null, loaded.kind === 'read' ? loaded.verdict : undefined, base);
-  const readAgain = React.useCallback(() => setReadNonce((n) => n + 1), []);
-  const noteRead = useReadWithList(listedKey, dirty, readAgain);
+  // The page takes no edit from here on, not only once the read below has started.
+  const readAgain = React.useCallback(() => {
+    setReadOut(true);
+    setReadNonce((n) => n + 1);
+  }, []);
+  const { noteRead, behind } = useReadWithList(listedKey, dirty, readAgain);
+  // Nor while a save is out: what is read after it replaces the edit it carried, and any made since.
+  const reading = readOut || behind || saving;
   React.useEffect(() => {
     let cancelled = false;
     noteRead();
     // The first read of a set shows the skeleton. A re-read of the same set keeps the page, and any
     // sentence on it, on screen until the new read lands; nothing on it can be saved or edited meanwhile.
     setLoaded((prev) => (prev.kind === 'read' && prev.of === readOf ? prev : { kind: 'loading' }));
-    setReading(true);
+    setReadOut(true);
     readSetForDraft(client, name, packageId).then(
       (read) => {
         if (cancelled) return;
-        setReading(false);
+        setReadOut(false);
         if (read.kind === 'read') {
           setLoaded({
             kind: 'read',
@@ -346,7 +352,7 @@ function AccessSetPage({
       },
       (err: unknown) => {
         if (cancelled) return;
-        setReading(false);
+        setReadOut(false);
         setLoaded({ kind: 'failed', reason: refusalSentence(err) });
       },
     );
@@ -356,7 +362,9 @@ function AccessSetPage({
   }, [client, name, packageId, readOf, readNonce, noteRead]);
 
   // A re-read starts from what it read; a conflict's sentence stays until the next edit or save.
-  React.useEffect(() => {
+  // Before the browser takes its next event: a passive effect runs after the read is on screen, and
+  // would drop an edit the author has already made over it (objectstack#45925).
+  React.useLayoutEffect(() => {
     setEdit(null);
   }, [loaded]);
 
@@ -451,8 +459,8 @@ function AccessSetPage({
     setSaving(true);
     setSaveError(null);
     const outcome = await saveSetDraft(client, { name, packageId, body: edit, pin: loaded.pin });
-    setSaving(false);
     if (outcome.kind === 'refused') {
+      setSaving(false);
       if (isWriteConflict(outcome.error)) {
         // The edit is dropped now, not when the re-read lands, so the sentence is shown once, in the
         // one place it stays until the author edits or saves again.
@@ -468,6 +476,7 @@ function AccessSetPage({
     toast.success(c('save.saved'));
     onDraftSaved?.();
     await data.refresh();
+    setSaving(false);
     readAgain();
   }
 
@@ -657,7 +666,7 @@ function AccessSetPage({
           <Button size="sm" variant="outline" disabled={saving} onClick={() => setEdit(null)} data-testid="studio-access-set-discard">
             {c('save.discard')}
           </Button>
-          <Button size="sm" disabled={saving || reading || judging || hold !== null} onClick={() => void save()} data-testid="studio-access-set-save">
+          <Button size="sm" disabled={reading || judging || hold !== null} onClick={() => void save()} data-testid="studio-access-set-save">
             {saving ? c('save.saving') : c('save.save')}
           </Button>
         </div>

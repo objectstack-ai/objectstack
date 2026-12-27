@@ -113,7 +113,7 @@ import { isMeasureAggregate, requiredAggregateGrouping } from './recordCurrencyA
 export type WholeSetSummaryFields = Parameters<typeof requiredAggregateGrouping>[2];
 
 /** Find-param keys that shape the WINDOW or the row's SHAPE — never which rows match. */
-const WINDOW_KEYS: ReadonlySet<string> = new Set(['$top', '$skip', '$orderby', '$select', '$expand', '$count']);
+const WINDOW_KEYS: ReadonlySet<string> = new Set(['$top', '$skip', '$orderby', '$select', '$expand', '$expandFields', '$count']);
 
 /**
  * The aggregation nodes the columns' summaries map to — `count` first

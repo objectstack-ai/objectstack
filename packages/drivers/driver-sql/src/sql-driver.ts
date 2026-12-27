@@ -9210,7 +9210,7 @@ export class SqlDriver implements IDataDriver {
 
   protected formatInput(object: string, data: any): any {
     // [#29520 codemod] The body moved to `sql-driver-sqlite-serialisation.ts` (see `SqliteSerialisationHost`).
-    return SqliteSerialisationFacet.formatInput.call(sqliteSerialisationHost.of(this), object, data);
+    return SqliteSerialisationFacet.formatInput.call(sqliteSerialisationHost.of(this), object, FilterHelpersFacet.bindExternalBooleans(this, object, data));
   }
 
   protected formatOutput(object: string, data: any): any {

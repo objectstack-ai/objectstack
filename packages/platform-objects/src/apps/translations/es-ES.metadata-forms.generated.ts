@@ -685,7 +685,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.list.pinned": {
         label: "Botones",
-        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Una lista vacía pasa todas las acciones a Más."
+        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Si se deja vacío y no hay nada en Más, el orden habitual de las acciones elige los botones; si se deja vacío y hay nombres en Más, todas las acciones están en Más."
       },
       "actionLayout.list.more": {
         label: "Menú Más",
@@ -697,7 +697,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.record.pinned": {
         label: "Botones",
-        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Una lista vacía pasa todas las acciones a Más."
+        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Si se deja vacío y no hay nada en Más, el orden habitual de las acciones elige los botones; si se deja vacío y hay nombres en Más, todas las acciones están en Más."
       },
       "actionLayout.record.more": {
         label: "Menú Más",
@@ -709,7 +709,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.selection.pinned": {
         label: "Botones",
-        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Una lista vacía pasa todas las acciones a Más."
+        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Si se deja vacío y no hay nada en Más, el orden habitual de las acciones elige los botones; si se deja vacío y hay nombres en Más, todas las acciones están en Más."
       },
       "actionLayout.selection.more": {
         label: "Menú Más",
@@ -920,6 +920,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           bar: "Barra",
           plain: "Simple"
         }
+      },
+      nullLabel: {
+        label: "Texto del valor vacío",
+        helpText: "Palabra que se muestra en lugar de un guion cuando el valor está vacío, p. ej. Ilimitado. Solo visualización: el valor sigue vacío en filtros, informes y exportaciones. Una fórmula que no se puede calcular también está vacía y muestra esta palabra."
       },
       currencyConfig: {
         label: "Configuración de moneda",
@@ -1318,6 +1322,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       handler: {
         label: "Manejador",
         helpText: "Nombre de función manejadora (obsoleto — preferir `body`)"
+      },
+      batch: {
+        label: "Por lote",
+        helpText: "Se ejecuta una sola vez para todos los registros de una inserción, que el código lee en ctx.records, en lugar de una vez por registro. Solo eventos de inserción"
       },
       async: {
         label: "Asíncrono",

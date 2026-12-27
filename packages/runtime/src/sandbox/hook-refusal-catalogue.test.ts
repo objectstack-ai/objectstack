@@ -142,8 +142,12 @@ describe('[#43800] which languages a refusal is read in follows the package that
         expect(await sentenceIn('zh-CN', fallingBack({}, OWNER))).toBe(ZH);
     });
 
-    it('CONTROL: declared, the same caller reads the fallback, as before', async () => {
-        expect(await sentenceIn('en', fallingBack({ [OWNER]: 'en' }, OWNER))).toBe(ZH);
+    it('CONTROL: declared, a caller of a third language reads the fallback, as before', async () => {
+        expect(await sentenceIn('fr', fallingBack({ [OWNER]: 'en' }, OWNER))).toBe(ZH);
+    });
+
+    it('declared, a caller of the language the package is written in reads the message as written (#44225)', async () => {
+        expect(await sentenceIn('en', fallingBack({ [OWNER]: 'en' }, OWNER))).toBe(REFUSALS.CREDIT_LIMIT.message);
     });
 });
 

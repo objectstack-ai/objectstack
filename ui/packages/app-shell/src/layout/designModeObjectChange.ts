@@ -201,10 +201,16 @@ export function objectChangeNotes(
   const created = newFieldNotes(change, t);
   const fields = editedFieldLabels(change.fieldEdits, t);
   if (!fields) return created;
+  // Names typed over a translation alone reach that language's readers.
+  const names = Object.values(change.fieldEdits?.edited ?? {}).every(({ shown: _shown, own: _own, translation, ...rest }) => translation && Object.keys(rest).length === 0);
   const said = (first: string | undefined, then: string) => (first ? `${first} ${then}` : then);
   return {
-    note: said(created.note, t('list.editField.unsaved', { fields, defaultValue: 'Not saved: changes to the field {{fields}}. Everyone sees them once you save.' })),
-    savedNote: said(created.savedNote, t('list.editField.saved', { fields, defaultValue: 'Saved. The changes to the field {{fields}} now apply to everyone.' })),
+    note: said(created.note, names
+      ? t('list.editField.unsavedNames', { fields, defaultValue: 'Not saved: changes to the field {{fields}}. Readers in your language see them once you save.' })
+      : t('list.editField.unsaved', { fields, defaultValue: 'Not saved: changes to the field {{fields}}. Everyone sees them once you save.' })),
+    savedNote: said(created.savedNote, names
+      ? t('list.editField.savedNames', { fields, defaultValue: 'Saved. Readers in your language see the changes to the field {{fields}}.' })
+      : t('list.editField.saved', { fields, defaultValue: 'Saved. The changes to the field {{fields}} now apply to everyone.' })),
   };
 }
 

@@ -114,18 +114,26 @@ export async function readPackageItems(client: Client, type: string, packageId: 
  * Retry). It runs once the edit is saved or discarded; a save made meanwhile
  * still carries the version the page read.
  *
- * Returns what the page's read calls when it starts.
+ * Returns `noteRead`, what the page's read calls when it starts, and `behind`:
+ * this render already knows the item is about to be read again. The page takes
+ * no edit from that render on, because what the read lands would replace it
+ * (objectstack#45925: a click made before the effect below had run was lost).
  */
-export function useReadWithList(listedKey: string, dirty: boolean, readAgain: () => void): () => void {
+export function useReadWithList(
+  listedKey: string,
+  dirty: boolean,
+  readAgain: () => void,
+): { noteRead: () => void; behind: boolean } {
   const listedKeyRef = React.useRef(listedKey);
   listedKeyRef.current = listedKey;
   const readAtRef = React.useRef(listedKey);
   React.useEffect(() => {
     if (!dirty && readAtRef.current !== listedKey) readAgain();
   }, [dirty, listedKey, readAgain]);
-  return React.useCallback(() => {
+  const noteRead = React.useCallback(() => {
     readAtRef.current = listedKeyRef.current;
   }, []);
+  return { noteRead, behind: !dirty && readAtRef.current !== listedKey };
 }
 
 export function useStudioAccessSets(packageId: string, refreshKey: unknown = 0): StudioAccessSetsData {

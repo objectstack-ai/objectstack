@@ -60,6 +60,7 @@ Translation data for a single field
 | **label** | `string` | optional | Translated field label |
 | **help** | `string` | optional | Translated help text |
 | **placeholder** | `string` | optional | Translated placeholder text for form inputs |
+| **nullLabel** | `string` | optional | Translated word shown where the value is null (overlays the field's authored `nullLabel`; a field that authors none gains none) |
 | **options** | `Record<string, string>` | optional | Option value to translated label map |
 | **inlineTitle** | `never` | optional | [REMOVED] `translation.objects.CHILD.fields.FIELD.inlineTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the heading of the table a parent's form draws for a child is the label of the parent's field group that places it. Move the string to `objects.PARENT._sections.GROUP.label`. Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
 | **relatedListTitle** | `never` | optional | [REMOVED] `translation.objects.CHILD.fields.FIELD.relatedListTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — a related list's title is the label of the parent's `relatedLists` entry. Move the string to `objects.PARENT._relatedLists.LIST.label` (LIST is the child, or `CHILD.FIELD` when the child has several relationships to the parent). Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
@@ -87,7 +88,7 @@ Translation data for a single object
 | **label** | `string` | optional | Translated singular label |
 | **pluralLabel** | `string` | optional | Translated plural label |
 | **description** | `string` | optional | Translated object description |
-| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Field-level translations |
+| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; nullLabel?: string; … }>` | optional | Field-level translations |
 | **_views** | `Record<string, { label?: string; description?: string; emptyState?: object; bulkActions?: Record<string, object> }>` | optional | View translations keyed by view name |
 | **_actions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Action translations keyed by action name |
 | **_sections** | `Record<string, { label?: string; description?: string; fields?: Record<string, object> }>` | optional | Section translations keyed by section name |
@@ -105,6 +106,7 @@ Translation data for a single field
 | **label** | `string` | optional | Translated field label |
 | **help** | `string` | optional | Translated help text |
 | **placeholder** | `string` | optional | Translated placeholder text for form inputs |
+| **nullLabel** | `string` | optional | Translated word shown where the value is null (overlays the field's authored `nullLabel`; a field that authors none gains none) |
 | **options** | `Record<string, string>` | optional | Option value to translated label map |
 | **inlineTitle** | `never` | optional | [REMOVED] `translation.objects.CHILD.fields.FIELD.inlineTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the heading of the table a parent's form draws for a child is the label of the parent's field group that places it. Move the string to `objects.PARENT._sections.GROUP.label`. Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
 | **relatedListTitle** | `never` | optional | [REMOVED] `translation.objects.CHILD.fields.FIELD.relatedListTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — a related list's title is the label of the parent's `relatedLists` entry. Move the string to `objects.PARENT._relatedLists.LIST.label` (LIST is the child, or `CHILD.FIELD` when the child has several relationships to the parent). Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
@@ -222,7 +224,7 @@ Translation data for a single object
 | **label** | `string` | optional | Translated singular label |
 | **pluralLabel** | `string` | optional | Translated plural label |
 | **description** | `string` | optional | Translated object description |
-| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Field-level translations |
+| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; nullLabel?: string; … }>` | optional | Field-level translations |
 | **_views** | `Record<string, { label?: string; description?: string; emptyState?: object; bulkActions?: Record<string, object> }>` | optional | View translations keyed by view name |
 | **_actions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Action translations keyed by action name |
 | **_sections** | `Record<string, { label?: string; description?: string; fields?: Record<string, object> }>` | optional | Section translations keyed by section name |
@@ -443,7 +445,7 @@ Translation data for a single object
 | **label** | `string` | optional | Translated singular label |
 | **pluralLabel** | `string` | optional | Translated plural label |
 | **description** | `string` | optional | Translated object description |
-| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Field-level translations |
+| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; nullLabel?: string; … }>` | optional | Field-level translations |
 | **_views** | `Record<string, { label?: string; description?: string; emptyState?: object; bulkActions?: Record<string, object> }>` | optional | View translations keyed by view name |
 | **_actions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Action translations keyed by action name |
 | **_sections** | `Record<string, { label?: string; description?: string; fields?: Record<string, object> }>` | optional | Section translations keyed by section name |
@@ -727,7 +729,7 @@ Translation data for a single object
 | **label** | `string` | optional | Translated singular label |
 | **pluralLabel** | `string` | optional | Translated plural label |
 | **description** | `string` | optional | Translated object description |
-| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Field-level translations |
+| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; nullLabel?: string; … }>` | optional | Field-level translations |
 | **_views** | `Record<string, { label?: string; description?: string; emptyState?: object; bulkActions?: Record<string, object> }>` | optional | View translations keyed by view name |
 | **_actions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Action translations keyed by action name |
 | **_sections** | `Record<string, { label?: string; description?: string; fields?: Record<string, object> }>` | optional | Section translations keyed by section name |
@@ -980,7 +982,7 @@ Translation data for a single object
 | **label** | `string` | optional | Translated singular label |
 | **pluralLabel** | `string` | optional | Translated plural label |
 | **description** | `string` | optional | Translated object description |
-| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Field-level translations |
+| **fields** | `Record<string, { label?: string; help?: string; placeholder?: string; nullLabel?: string; … }>` | optional | Field-level translations |
 | **_views** | `Record<string, { label?: string; description?: string; emptyState?: object; bulkActions?: Record<string, object> }>` | optional | View translations keyed by view name |
 | **_actions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Action translations keyed by action name |
 | **_sections** | `Record<string, { label?: string; description?: string; fields?: Record<string, object> }>` | optional | Section translations keyed by section name |

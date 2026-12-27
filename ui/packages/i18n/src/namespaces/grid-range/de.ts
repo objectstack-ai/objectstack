@@ -42,6 +42,9 @@ const de = {
       takesChoice: 'Diese Spalte hat keine Option mit diesem Namen.',
       takesYesNo: 'Diese Spalte erwartet Ja oder Nein.',
       undoneSome: 'Rückgängig gemachte Datensätze: {{count}}. Nicht rückgängig gemacht: {{left}}.',
+      selectedMissing: '{{count}} der {{total}} ausgewählten Datensätze existieren nicht mehr, oder Sie haben keinen Zugriff darauf.',
+      selectedMissing_one: '{{count}} der {{total}} ausgewählten Datensätze existiert nicht mehr, oder Sie haben keinen Zugriff darauf.',
+      selectedMissing_other: '{{count}} der {{total}} ausgewählten Datensätze existieren nicht mehr, oder Sie haben keinen Zugriff darauf.',
     },
   },
 };

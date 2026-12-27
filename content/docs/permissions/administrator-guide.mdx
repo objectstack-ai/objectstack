@@ -169,7 +169,8 @@ person's primary unit.
 | When a date passes | What follows |
 |:--|:--|
 | Depth-based visibility (answered by the enterprise edition's hierarchy resolver), queues, approvers of a request opened from then on, delegated administration | At once: each reads the dates when it is asked |
-| The records a sharing rule gave through the unit, and the person's primary unit | A background pass follows the date within about five minutes. While the server is down nothing passes; the first pass after a start catches up |
+| The records a sharing rule shares with the unit, where [the unit gets one grant](/docs/permissions/sharing-rules#a-business-unit-gets-one-grant) (PostgreSQL and SQLite) | At once |
+| Those records on another database, and the person's primary unit | A background pass follows the date within about five minutes. While the server is down nothing passes; the first pass after a start catches up |
 
 Changing a date yourself, for example to one in the past, does not wait for that
 pass: access it ends is taken away before the save returns, as when you remove
@@ -179,10 +180,11 @@ once, and follows the dates at each start only.
 
 When the pass cannot bring somebody's access in step, it tries again every five
 minutes, and you can see it: under **Setup → Audit & Data → Job Runs**, the newest
-run of `sharing_passed_dates_recompute` is `failed` and its error says for how many
-people a date waits and since when. After three such runs in a row the
+run of **Update access after dates pass** is `failed` and its error says for
+how many people a date waits and since when. After three such runs in a row the
 administrators get
-[the message about a job that keeps failing](/docs/automation/jobs#when-a-job-keeps-failing).
+[the message about a job that keeps failing](/docs/automation/jobs#when-a-job-keeps-failing),
+which calls the job by its stored name, `sharing_passed_dates_recompute`.
 The run names nobody; the server log does, with the cause. Once a run is complete,
 the newest one is `success` and nothing waits any more.
 

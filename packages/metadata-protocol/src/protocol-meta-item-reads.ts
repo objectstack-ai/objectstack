@@ -29,7 +29,7 @@ import {
 } from '@objectstack/core';
 import { isPairOf, isSecurityCatalogType, isTenantAuthored, itemDiscriminator } from '@objectstack/metadata-core';
 import { boundObjectOf, storedItemPackageId } from '@objectstack/metadata/stored-item-package';
-import { isOwnPackageItem } from './protocol-own-package-item.js';
+import { isOwnPackageItem, isOwnViewRow } from './protocol-own-package-item.js';
 import type { FlowRegistration } from '@objectstack/spec/api';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -1772,10 +1772,15 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // (crm, the shipper, disabled) asked the artifact lookup at hr, whose
     // by-name fallback answers crm's artifact; the item went out under crm's
     // `_packageId` and the served face withheld it as a disabled package's.
+    // [#44111] …and a package's own published `view` ({@link isOwnViewRow}),
+    // whose literal name keeps it out of {@link isOwnPackageItem}: the read
+    // naming hr served hr's own view under crm's stamp, where the list naming
+    // hr serves it under hr's.
     const ownItemPackage = exactAddress === undefined ? storedItemPackageId(item) : undefined;
     const envelopeArtifact = artifactItem !== undefined && ownItemPackage !== undefined
         && (artifactItem as { _packageId?: unknown } | null)?._packageId !== ownItemPackage
-        && isOwnPackageItem(host.engine, request.type, request.name, ownItemPackage, item)
+        && (isOwnPackageItem(host.engine, request.type, request.name, ownItemPackage, item)
+            || isOwnViewRow(host.engine, request.type, request.name, { package_id: ownItemPackage, metadata: item }))
         ? undefined
         : artifactItem;
     // [#21738] The lock is the one item-lock resolution's, over the layers

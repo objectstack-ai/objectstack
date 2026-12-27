@@ -451,6 +451,7 @@ export type { FilterFieldType } from './filter-field-types.js';
 // Data Management - Backend Integration
 // ============================================================================
 export type {
+  ExpandedRecordFields,
   QueryParams,
   QueryResult,
   DataSource,

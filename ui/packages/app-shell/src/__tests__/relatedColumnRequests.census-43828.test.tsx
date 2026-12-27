@@ -593,6 +593,7 @@ const ROSTER: Record<string, { writes: number; why: string }> = {
   'packages/app-shell/src/views/objectViewNewField.tsx': { writes: 1, why: "the projection the list built, less the fields created and not saved yet" },
   'packages/app-shell/src/views/record-preview/RecordPreviewCard.tsx': { writes: 1, why: 'reader' },
   'packages/app-shell/src/views/recordPageReread.ts': { writes: 2, why: "the relations the record page's own read expands, handed on as they are" },
+  'packages/app-shell/src/views/widget-ref-cells/refLabelDirectory.ts': { writes: 1, why: "a flow run's id and flow name, for the job that wakes it" },
   'packages/core/src/adapters/ApiDataSource.ts': { writes: 2, why: 'an adapter: it sends what the surface asked' },
   'packages/data-objectstack/src/find-request.ts': { writes: 1, why: 'an adapter: it sends what the surface asked' },
   'packages/data-objectstack/src/index.ts': { writes: 1, why: 'an adapter: it sends what the surface asked' },

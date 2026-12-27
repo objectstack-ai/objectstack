@@ -635,6 +635,10 @@ export { wrapDeclarativeHook, HookConditionError } from './hook-wrappers.js';
 // described a batch-scoped `before*` dispatch that no longer exists.
 export type { WrapDeclarativeOptions } from './hook-wrappers.js';
 export { hookRecordState } from './hook-wrappers.js';
+// [#46004] Hooks with `batch: true`: what the body runner reads of their context.
+export { batchHookRows, bindBatchRecordTitles } from './batch-hooks.js';
+export { markHookTimeLimit } from './hook-time-limit.js';
+export type { BatchRecordTitleReader } from './batch-hooks.js';
 
 // Export record-title resolution (#11293) — "what is this record called?",
 // answered from the object's own `nameField` declaration with a formula title

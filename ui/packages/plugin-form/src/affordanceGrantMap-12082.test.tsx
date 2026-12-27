@@ -960,6 +960,16 @@ const WRITE_SITES: Record<string, WriteSite> = {
     outOfFamily('a public embeddable form submits with no signed-in principal, so there is no grant to read; the server\'s public-form policy decides'),
   'packages/plugin-form/src/LineItemsPanel.tsx :: LineItemsPanel > save :: batch':
     mapped(['relatedNew', 'relatedRowDelete', 'editFormFields'], 'packages/plugin-form/src/LineItemsPanel.tsx', FIELD_WRITE_GATE),
+  // objectstack#45942 — a step of the save above it, not an affordance: the parent total that batch wrote, written
+  // again when the amounts the server stored add up to another number. No line of its own to read.
+  'packages/plugin-form/src/LineItemsPanel.tsx :: LineItemsPanel > save :: update': {
+    ...mapped(['editFormFields'], FIELD_WRITE_GATE),
+    note: "the save's own total, brought up to the lines it stored; the server asks the edit grant of it like any other",
+  } as WriteSite,
+  'packages/plugin-form/src/MasterDetailForm.tsx :: MasterDetailDocument > sendBatch :: update': {
+    ...mapped(['editFormFields'], FIELD_WRITE_GATE),
+    note: "the save's own total, brought up to the lines it stored; the server asks the edit grant of it like any other",
+  } as WriteSite,
   'packages/plugin-form/src/MasterDetailForm.tsx :: MasterDetailDocument > sendBatch :: batch': {
     ...mapped(['createFormFields', 'editFormFields', 'relatedNew', 'relatedRowDelete'], MASTER_DETAIL, FIELD_WRITE_GATE),
     note: "the master's fields are its header ObjectForm's; its line grids' add reads relatedNew of the child, and remove relatedRowDelete on an EDIT form only — a create form's batch holds only creates, so a removed line there is never a server delete",

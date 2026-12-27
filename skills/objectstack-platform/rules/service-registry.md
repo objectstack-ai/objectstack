@@ -1,7 +1,6 @@
 # Service Registry
 
-`check:skill-examples` skips every block here: it does not resolve
-`@objectstack/core`.
+`check:skill-examples` skips every block here: each is a fragment of a plugin's own code.
 
 ## Service Registry API
 

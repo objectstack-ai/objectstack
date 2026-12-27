@@ -494,6 +494,9 @@ describe('objectstack#45521 — the fields changed on the object\'s list', () =>
       note: 'Not saved: changes to the field Mobile. Everyone sees them once you save.',
       savedNote: 'Saved. The changes to the field Mobile now apply to everyone.',
     });
+    const names = change({ phone: { own: true, translation: { locale: 'zh-CN', label: '手机' } } });
+    expect(objectChangeNotes(names, t).savedNote).toBe('Saved. Readers in your language see the changes to the field phone.');
+    expect(objectChangeNotes({ ...names, fieldEdits: { edited: { ...names.fieldEdits!.edited, ...edits.fieldEdits!.edited } } }, t).savedNote).toMatch(/apply to everyone/);
     const both = { ...edits, newFields: { added: { grade: { label: 'Grade' } } } };
     expect(objectChangeNotes(both, t).note).toMatch(/^Not saved: new field Grade\..*changes to the field Mobile\./);
     expect(objectChangeLabel(edits, t)).toBe('Field: Mobile');

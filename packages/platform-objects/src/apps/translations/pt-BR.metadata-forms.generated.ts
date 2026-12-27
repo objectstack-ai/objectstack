@@ -685,7 +685,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.list.pinned": {
         label: "Botões",
-        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Uma lista vazia passa todas as ações para Mais."
+        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Se ficar vazio e não houver nada em Mais, a ordem habitual das ações escolhe os botões; se ficar vazio e houver nomes em Mais, todas as ações ficam em Mais."
       },
       "actionLayout.list.more": {
         label: "Menu Mais",
@@ -697,7 +697,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.record.pinned": {
         label: "Botões",
-        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Uma lista vazia passa todas as ações para Mais."
+        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Se ficar vazio e não houver nada em Mais, a ordem habitual das ações escolhe os botões; se ficar vazio e houver nomes em Mais, todas as ações ficam em Mais."
       },
       "actionLayout.record.more": {
         label: "Menu Mais",
@@ -709,7 +709,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.selection.pinned": {
         label: "Botões",
-        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Uma lista vazia passa todas as ações para Mais."
+        helpText: "Nomes das ações mostradas como botões, nesta ordem, no máximo 3. Se ficar vazio e não houver nada em Mais, a ordem habitual das ações escolhe os botões; se ficar vazio e houver nomes em Mais, todas as ações ficam em Mais."
       },
       "actionLayout.selection.more": {
         label: "Menu Mais",
@@ -920,6 +920,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           bar: "Barra",
           plain: "Simples"
         }
+      },
+      nullLabel: {
+        label: "Texto do valor vazio",
+        helpText: "Palavra exibida no lugar de um travessão quando o valor está vazio, por exemplo Ilimitado. Somente exibição: o valor continua vazio em filtros, relatórios e exportações. Uma fórmula que não pode ser calculada também fica vazia e mostra esta palavra."
       },
       currencyConfig: {
         label: "Configuração de moeda",
@@ -1318,6 +1322,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       handler: {
         label: "Handler",
         helpText: "Nome da função handler (obsoleto — prefira `body`)"
+      },
+      batch: {
+        label: "Em lote",
+        helpText: "Executa uma única vez para todos os registros de uma inserção, que o código lê em ctx.records, em vez de uma vez por registro. Somente eventos de inserção"
       },
       async: {
         label: "Assíncrono",

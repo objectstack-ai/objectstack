@@ -5,12 +5,13 @@
  * converged `{ kind, dimension? }` shape (objectstack#5011).
  *
  * The widget issues a second aggregate over the shifted window and derives the
- * trend from the two values; the i18n label comes from `compareTo.kind` (plus,
- * for `previousPeriod`, the filter's own macro vocabulary).
+ * trend from the two values; the i18n label names the window compared with
+ * (objectstack#45811).
  *
  * The window is deliberately a QUARTER: the two kinds then disagree about both
  * the window (`previousYear` = same quarter −1y, `previousPeriod` = the quarter
- * before) and the label (`vs last year` / `vs last quarter`), so each case can
+ * before) and the label (`vs previous year` /
+ * `vs previous quarter`), so each case can
  * only pass by reading `.kind`. A year-scoped filter would have let a
  * `previousYear` that fell through to the previousPeriod branch pass anyway.
  *
@@ -74,7 +75,7 @@ const renderWidget = (compareTo: unknown, dataSource: unknown) =>
   );
 
 describe('ObjectMetricWidget — compareTo under { kind }', () => {
-  it('previousYear shifts the SAME quarter back one year and labels "vs last year"', async () => {
+  it('previousYear shifts the SAME quarter back one year and labels "vs previous year"', async () => {
     const src = makeSource();
     renderWidget({ kind: 'previousYear' }, src);
 
@@ -84,11 +85,11 @@ describe('ObjectMetricWidget — compareTo under { kind }', () => {
     // 120 vs 100 → +20%, labelled off `.kind` and NOT off the filter's quarter
     // tokens (which is what the previousPeriod arm reads).
     expect(await screen.findByText('20%')).toBeInTheDocument();
-    expect(await screen.findByText(/vs last year/i)).toBeInTheDocument();
-    expect(screen.queryByText(/vs last quarter/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/vs previous year/i)).toBeInTheDocument();
+    expect(screen.queryByText(/vs previous quarter/i)).not.toBeInTheDocument();
   });
 
-  it('previousPeriod substitutes current_* → last_* and labels "vs last quarter"', async () => {
+  it('previousPeriod compares with the quarter before and labels "vs previous quarter"', async () => {
     const src = makeSource();
     renderWidget({ kind: 'previousPeriod' }, src);
 
@@ -99,7 +100,7 @@ describe('ObjectMetricWidget — compareTo under { kind }', () => {
     expect(cmp.$lte < CURRENT_FROM).toBe(true);
 
     expect(await screen.findByText('20%')).toBeInTheDocument();
-    expect(await screen.findByText(/vs last quarter/i)).toBeInTheDocument();
+    expect(await screen.findByText(/vs previous quarter/i)).toBeInTheDocument();
   });
 
   it('carries a dimension without letting it touch the query', async () => {
@@ -118,7 +119,7 @@ describe('ObjectMetricWidget — compareTo under { kind }', () => {
     const src = makeSource();
     renderWidget(undefined, src);
     await waitFor(() => expect(src.aggregate).toHaveBeenCalledTimes(1));
-    expect(screen.queryByText(/vs last/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/vs previous/i)).not.toBeInTheDocument();
   });
 
   it('arrives unchanged through the registered `object-metric` block', async () => {
@@ -144,6 +145,60 @@ describe('ObjectMetricWidget — compareTo under { kind }', () => {
 
     await waitFor(() => expect(src.aggregate).toHaveBeenCalledTimes(2));
     expect(comparisonFilterOf(src).$gte).toBe(PREVIOUS_YEAR_FROM);
-    expect(await screen.findByText(/vs last year/i)).toBeInTheDocument();
+    expect(await screen.findByText(/vs previous year/i)).toBeInTheDocument();
+  });
+});
+
+// objectstack#45811 — the window compared with is the one the filter resolves to.
+describe('ObjectMetricWidget — a window that is not written with date words', () => {
+  const tile = (filter: unknown, src: unknown, fn = 'sum') =>
+    render(
+      <ObjectMetricWidget
+        objectName="deal"
+        label="Revenue"
+        aggregate={{ field: 'amount', function: fn as 'sum' }}
+        filter={filter as any}
+        compareTo={{ kind: 'previousPeriod' }}
+        dataSource={src as any}
+      />,
+    );
+
+  it('a hand-picked range compares with the days before it, not with itself', async () => {
+    const src = {
+      aggregate: vi.fn(async (_object: string, q: any) => [
+        { amount_sum: q.filter.close_date.$gte === '2026-03-03' ? 120 : 100 },
+      ]),
+    };
+    tile({ close_date: { $gte: '2026-03-03', $lte: '2026-03-20' } }, src);
+    expect(await screen.findByText('20%')).toBeInTheDocument();
+    expect(await screen.findByText('vs previous period')).toBeInTheDocument();
+    expect(src.aggregate.mock.calls.map((c: any[]) => c[1].filter.close_date)).toContainEqual({
+      $gte: '2026-02-13', $lte: '2026-03-02',
+    });
+  });
+
+  it.each([
+    ['dates nothing', { stage: 'won' }],
+    ['is open on one side', { close_date: { $gte: '{current_year_start}' } }],
+  ])('draws no comparison when the filter %s', async (_name, filter) => {
+    const src = { aggregate: vi.fn(async () => [{ amount_sum: 120 }]) };
+    tile(filter, src);
+    expect(await screen.findByText('120')).toBeInTheDocument();
+    expect(src.aggregate).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/vs previous/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['answers null', [{ amount_avg: null }]],
+    ['has no rows', []],
+  ])('draws no change when the average of the earlier window %s', async (_name, earlier) => {
+    const src = {
+      aggregate: vi.fn(async (_object: string, q: any) =>
+        (q.filter.close_date.$gte === '2026-03-03' ? [{ amount_avg: 120 }] : earlier)),
+    };
+    tile({ close_date: { $gte: '2026-03-03', $lte: '2026-03-20' } }, src, 'avg');
+    expect(await screen.findByText('120')).toBeInTheDocument();
+    expect(src.aggregate).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/vs previous/i)).not.toBeInTheDocument();
   });
 });
