@@ -3,6 +3,7 @@
 '@objectstack/driver-turso': patch
 '@objectstack/driver-mongodb': patch
 '@objectstack/driver-memory': patch
+'@objectstack/cli': patch
 ---
 
 feat(drivers): the drivers can enforce a unique rule per company
@@ -17,6 +18,7 @@ The drivers understand a third unique scope beside `'organization'` and `'global
 - **A changed scope** goes through `os migrate plan` and `os migrate apply`. From `'global'` or `'organization'` it is a safe replacement: the new index is built first, then the old one is dropped. The way back is checked for duplicates first and is refused while two companies share a value. An index that keeps its name is never rebuilt unattended.
 - **MongoDB** has no plan and apply, so the start carries the change: the new index first, then the old one goes, with a line in the log. An index that cannot be built is an `error` line that says the rule is not enforced and which index still is.
 - **The memory driver** compares the same key.
+- **`os generate migration`** sizes the columns of such a key as the driver does, and names the index in the generated file instead of writing it: its company part is an expression, so the platform builds the index at its first start.
 - On an object without the `owning_company_id` column nothing is built in its place, and the log says at `error` that the rule is not enforced.
 
 New exports of `@objectstack/driver-sql`: `COMPANY_KEY_COLUMN`, `NO_COMPANY`, `isCompanyScopedUnique`, `nullSafeKeyLiteral`, `nullSafeKeyPartSql`.
