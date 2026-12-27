@@ -3024,10 +3024,16 @@ export class SharingService implements ISharingService {
   ): Promise<void> {
     if (!shareId) throw new Error('VALIDATION_FAILED: shareId is required');
     if (context?.isSystem) {
-      await this.engine.delete('sys_record_share', {
-        where: { id: shareId },
-        context: SYSTEM_CTX,
-      });
+      const itsRow = { where: { id: shareId }, context: SYSTEM_CTX };
+      try {
+        await this.engine.delete('sys_record_share', itsRow);
+      } catch (err) {
+        // Another server removed the row first, which is what the caller wanted. Read again, because
+        // a hook inside the delete may answer the same of another record: then this row still stands.
+        const { code, object } = (err ?? {}) as { code?: unknown; object?: unknown };
+        if (code !== 'RECORD_NOT_FOUND' || object !== 'sys_record_share') throw err;
+        if ((await this.engine.find('sys_record_share', { ...itsRow, fields: ['id'], limit: 1 })).length > 0) throw err;
+      }
       return;
     }
 

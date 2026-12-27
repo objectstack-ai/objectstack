@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { recordNotFoundError } from '@objectstack/core';
 import { assertEngineDeleteDispatch } from '@objectstack/objectql';
 import {
   SharingService,
@@ -106,8 +107,10 @@ function makeFakeEngine(schemas: Record<string, any>) {
       }
       const id = options?.where?.id ?? options?.id;
       const i = table.findIndex(r => r.id === id);
-      if (i >= 0) table.splice(i, 1);
-      return { id };
+      // As `ObjectQL.delete` answers a by-id delete of a row that is not there.
+      if (i < 0) throw recordNotFoundError(object, id);
+      table.splice(i, 1);
+      return true;
     },
   };
 }
@@ -1231,6 +1234,30 @@ describe('[ADR-0111 D4] revoke ownership + source validation', () => {
       svc.revoke('shr_ghost', { userId: 'alice' }, { object: 'account', recordId: 'a1' }),
     ).rejects.toThrow(/NOT_FOUND/);
     await svc.revoke('shr_ghost', { isSystem: true }); // no throw
+  });
+
+  describe('a system revoke passes on every failure but "this row is gone"', () => {
+    const revokeWhere = async (removed: boolean, failure: Error) => {
+      engine._tables.sys_record_share = removed ? [] : [{ id: 'shr_1' }];
+      engine.delete = async () => { throw failure; };
+      await svc.revoke('shr_1', { isSystem: true });
+    };
+
+    it.each([
+      ['another record is not found, of another object', true, () => recordNotFoundError('sys_user', 'u_1')],
+      ['another share is not found, and this one still stands', false, () => recordNotFoundError('sys_record_share', 'shr_2')],
+      ['the text says so and the code does not', true, () => new Error('Record shr_1 not found in sys_record_share')],
+      ['the row is held', true, () => Object.assign(new Error('held'), { code: 'LOCK_CONFLICT', object: 'sys_record_share' })],
+    ])('%s', async (_what, removed, failure) => {
+      const error = failure();
+      await expect(revokeWhere(removed, error)).rejects.toBe(error);
+    });
+
+    it('and when it cannot be read whether the row is gone, that failure is the answer', async () => {
+      const unread = new Error('no connection');
+      engine.find = async () => { throw unread; };
+      await expect(revokeWhere(true, recordNotFoundError('sys_record_share', 'shr_1'))).rejects.toBe(unread);
+    });
   });
 });
 
