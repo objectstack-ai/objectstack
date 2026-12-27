@@ -14,7 +14,7 @@
  * - **PostgreSQL**: nothing to establish; every supported server has the clause.
  *   Another server that speaks PostgreSQL's protocol is not measured: knex's
  *   own CockroachDB client is refused, one reached through `pg` is not told apart.
- * - **MySQL family**: the SERVER decides, so its version is asked once. MySQL
+ * - **MySQL family**: the SERVER decides (`mysql-server-identity.ts`). MySQL
  *   before 8.0.1 and MariaDB before 10.6 answer the clause with a syntax error.
  *   TiDB is the reason a version is read at all: it accepts the clause and
  *   ignores it, so another transaction's row comes back looking locked while
@@ -34,6 +34,7 @@ import type { DriverOptions } from '@objectstack/spec/data';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import type { Knex } from 'knex';
 import { isMariaDbServerVersion } from './mysql-column-restatement.js';
+import { knownMysqlServer, readMysqlServer, type MysqlServerIdentity } from './mysql-server-identity.js';
 import type { CrudHost } from './sql-driver-crud.js';
 
 function refusal(code: 'LOCK_CONFLICT' | 'NOT_IMPLEMENTED' | 'PRECONDITION_REQUIRED', status: number, message: string, cause?: unknown): Error {
@@ -73,6 +74,11 @@ export function mysqlServerSkipsLockedRows(version: unknown): boolean {
   return (major - since[0]! || minor - since[1]! || patch - since[2]!) >= 0;
 }
 
+/** Whether this server skips held rows: its version does, and it is no product that only claims the version. */
+function serverSkips({ product, version }: MysqlServerIdentity): boolean {
+  return product !== 'other' && mysqlServerSkipsLockedRows(version);
+}
+
 /** The part of a knex instance that says which database and which binding it drives. */
 type KnexDialect = { client?: { dialect?: string; driverName?: string } };
 
@@ -81,25 +87,15 @@ const SQLITE_BINDINGS: ReadonlySet<string | undefined> = new Set(['better-sqlite
 
 /**
  * `supports.skipLockedRows` of a driver on this knex. On MySQL it speaks for the
- * driver: the server behind it is known only once connected.
+ * server once `connect()` has read which one it is, and for the driver before.
  */
 export function skipsLockedRows(knex: Knex): boolean {
   const { dialect, driverName } = (knex as KnexDialect).client ?? {};
-  return (dialect === 'postgresql' && driverName !== 'cockroachdb') || dialect === 'mysql' || (dialect === 'sqlite3' && SQLITE_BINDINGS.has(driverName));
-}
-
-/** The `VERSION()` of the server behind a driver's knex: one server per driver, so it is asked once. */
-const serverVersions = new WeakMap<object, string>();
-
-async function mysqlServerVersion(knex: Knex, trx: Knex.Transaction): Promise<string> {
-  const known = serverVersions.get(knex);
-  if (known !== undefined) return known;
-  // On the transaction's own connection: a second one could be a wait for the
-  // pool. It reads no table, so it takes no snapshot.
-  const answer = await trx.raw('select version() as sv');
-  const version = String(answer?.[0]?.[0]?.sv ?? '');
-  serverVersions.set(knex, version);
-  return version;
+  if (dialect === 'mysql') {
+    const server = knownMysqlServer(knex);
+    return server === undefined || serverSkips(server);
+  }
+  return (dialect === 'postgresql' && driverName !== 'cockroachdb') || (dialect === 'sqlite3' && SQLITE_BINDINGS.has(driverName));
 }
 
 /** The part of a better-sqlite3 `Database` the step below drives. */
@@ -180,14 +176,13 @@ export async function lockableWithoutWaiting(
   if (trx.isCompleted?.()) return true;
 
   const { dialect, driverName } = (this.knex as KnexDialect).client ?? {};
-  if (!skipsLockedRows(this.knex)) throw cannotSkipRefusal(object, dialect === driverName || !driverName ? dialect ?? 'this database' : `${dialect} through ${driverName}`);
-  if (dialect === 'postgresql') return true;
   if (dialect === 'mysql') {
-    const version = await mysqlServerVersion(this.knex, trx);
-    if (!mysqlServerSkipsLockedRows(version)) throw cannotSkipRefusal(object, `the server (version ${version || 'unknown'})`);
+    const server = knownMysqlServer(this.knex) ?? await readMysqlServer(this.knex, trx);
+    if (!serverSkips(server)) throw cannotSkipRefusal(object, `the server (version ${server.version || 'unknown'})`);
     return true;
   }
-
+  if (!skipsLockedRows(this.knex)) throw cannotSkipRefusal(object, dialect === driverName || !driverName ? dialect ?? 'this database' : `${dialect} through ${driverName}`);
+  if (dialect === 'postgresql') return true;
   // A rotated object's own name is a view over its shards, which no delete takes.
   const noRow = this.getBuilder(this.rotationWriteTarget(object) ?? object, options).whereRaw('0');
   this.applyTenantScope(noRow, object, options);

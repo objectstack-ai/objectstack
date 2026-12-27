@@ -254,6 +254,7 @@ import { LifecycleFacet } from './sql-driver-lifecycle.js';
 import { CrudFacet } from './sql-driver-crud.js';
 // [#29520 codemod] The sequence semantics a second face shares, stated once: the methods of the same names below hand the bodies what they read (`SequenceSemanticsHost`).
 import { SequenceSemanticsFacet } from './sql-driver-sequence-semantics.js';
+import { knownMysqlServer, type MysqlServerProduct } from './mysql-server-identity.js';
 import { skipsLockedRows } from './sql-driver-skip-locked.js';
 // [#29520 codemod] Bulk & Batch Operations: the methods of the same names below hand the bodies what they read (`BulkOperationsHost`).
 import { BulkOperationsFacet } from './sql-driver-bulk-operations.js';
@@ -5474,6 +5475,11 @@ export class SqlDriver implements IDataDriver {
     return ManagedDriftFacet.dialectName.call(managedDriftHost.of(this));
   }
 
+  /** [#45965] Which product answers a MySQL client, once connected; `undefined` before, and on every other dialect. Read structurally by `plugin-sharing`. */
+  public get serverProduct(): MysqlServerProduct | undefined {
+    return knownMysqlServer(this.knex)?.product;
+  }
+
   /** [#41874] The exact text collation a table created now names (MySQL family), else `null`; read structurally by `service-package`. */
   public textCollationForNewTables(): Promise<string | null> {
     return RotationFacet.textCollationForNewTables.call(rotationHost.of(this));
@@ -9785,6 +9791,7 @@ export class SqlDriver implements IDataDriver {
       get config() { return driver.config; },
       get declaredJournalMode() { return driver.declaredJournalMode; },
       ensureDatabaseExists: (...a) => driver.ensureDatabaseExists(...a),
+      get isMysql() { return driver.isMysql; },
       get isSqlite() { return driver.isSqlite; },
       get knex() { return driver.knex; },
       get logger() { return driver.logger; },
